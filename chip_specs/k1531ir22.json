@@ -1,0 +1,58 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531ir22",
+  "part": "КР1531ИР22",
+  "designation": "КР1531ИР22",
+  "package": {
+    "type": "DIP",
+    "pin_count": null,
+    "pinout_status": "analog-only"
+  },
+  "functions": [
+    {
+      "name": "LATCH8",
+      "bits": 8,
+      "sections": 1,
+      "control": "level-sensitive",
+      "analog_class": "74F373",
+      "source_status": "analog-only; no Soviet datasheet found"
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "d_to_q_ns": {"min": null, "typ": null, "max": null},
+    "c_to_q_ns": {"min": null, "typ": null, "max": null},
+    "enable_to_q_ns": {"min": null, "typ": null, "max": null},
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_enable_width_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": null,
+    "iil_ma": null,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {"per_package_mw": null},
+  "sources": [
+    "https://ecworld.ru/support/ssf/K1531.htm (secondary list: KR1531IR22, analog 373, 8-bit register with level control, 74F373 class)",
+    "docs/archive/datasheet-notes.md (secondary summary: Soviet PDF not found, analog only)",
+    "Soviet KR1531IR22 datasheet not found; no primary or Soviet secondary document is attached"
+  ],
+  "confidence": "secondary",
+  "status": "analog-class-only-pinout-timing-unknown",
+  "notes": "Only the 74F373 analog class is established for KR1531IR22; no Soviet datasheet or passport was found. Pins, package pin count, enable polarity, setup/hold, propagation delays, drive currents and fanout are therefore not asserted and remain null/empty. The sister KR531IR22 figures quoted in the research note (tPD C 20/18 ns, D 15/11 ns; IOL 20 mA, IOH -6.5 mA) are analog/sister-family data and are deliberately NOT copied here. Do not generate a netlist or use timing from this spec until a real KR1531IR22 document is attached."
+}

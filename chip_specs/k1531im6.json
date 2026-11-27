@@ -1,0 +1,59 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531im6",
+  "part": "КР1531ИМ6",
+  "designation": "КР1531ИМ6",
+  "package": {"type": "DIP", "pin_count": 16, "pinout_status": "analog-74F283"},
+  "functions": [
+    {"name": "ADD4", "inputs": null, "outputs": null, "sections": 1,
+     "function_table": "74F283", "carry_mode": "74F283-analog",
+     "analog_class": "74F283"}
+  ],
+  "sections": 1,
+  "pins": [
+    {"number": 1, "name": "S2", "direction": "output", "function": "sum bit 2"},
+    {"number": 2, "name": "D1.2", "direction": "input", "function": "operand 1, bit 2"},
+    {"number": 3, "name": "D0.2", "direction": "input", "function": "operand 0, bit 2"},
+    {"number": 4, "name": "S1", "direction": "output", "function": "sum bit 1"},
+    {"number": 5, "name": "D0.1", "direction": "input", "function": "operand 0, bit 1"},
+    {"number": 6, "name": "D1.1", "direction": "input", "function": "operand 1, bit 1"},
+    {"number": 7, "name": "C0", "direction": "input", "function": "carry input"},
+    {"number": 8, "name": "GND", "direction": "power", "function": "ground"},
+    {"number": 9, "name": "C4", "direction": "output", "function": "carry output"},
+    {"number": 10, "name": "S3", "direction": "output", "function": "sum bit 3"},
+    {"number": 11, "name": "D1.3", "direction": "input", "function": "operand 1, bit 3"},
+    {"number": 12, "name": "D0.3", "direction": "input", "function": "operand 0, bit 3"},
+    {"number": 13, "name": "S4", "direction": "output", "function": "sum bit 4"},
+    {"number": 14, "name": "D0.4", "direction": "input", "function": "operand 0, bit 4"},
+    {"number": 15, "name": "D1.4", "direction": "input", "function": "operand 1, bit 4"},
+    {"number": 16, "name": "VCC", "direction": "power", "function": "supply"}
+  ],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "carry_in_to_carry_out_ns": {"min": null, "typ": null, "max": 7.5},
+    "operand_to_sum_ns": {"min": null, "typ": null, "max": 9.5},
+    "carry_to_sum_ns": {"min": null, "typ": null, "max": null},
+    "tplh_by_path_ns": {"carry": 7.0, "sum": 9.5},
+    "tphl_by_path_ns": {"carry": 7.5, "sum": 9.5},
+    "load_conditions": null
+  },
+  "constraints": {"setup_ns": null, "hold_ns": null},
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null, "vil_v": null, "voh_v": null, "vol_v": null,
+    "ioh_ma": null, "iol_ma": null,
+    "iih_ma": null, "iil_ma": null,
+    "icc_ma": 55.0,
+    "input_load": null, "fanout": null
+  },
+  "power": {"per_package_mw": null},
+  "sources": [
+    "74F283 datasheet (Fairchild), analog only",
+    "Soviet KR1531IM6 datasheet not found",
+    "docs/archive/datasheet-notes.md (secondary summary)"
+  ],
+  "confidence": "secondary",
+  "status": "analog-source-pinout-timing",
+  "notes": "analog-source: 74F283 (Fairchild). No Soviet KR1531IM6 datasheet was found. 16-pin pinout: 1 S2; 2 D1.2; 3 D0.2; 4 S1; 5 D0.1; 6 D1.1; 7 C0; 8 GND; 9 C4; 10 S3; 11 D1.3; 12 D0.3; 13 S4; 14 D0.4; 15 D1.4; 16 VCC. Carry tPLH/tPHL <=7/7.5 ns; sum <=9.5/9.5 ns; Icc <=55 mA. Values are from the analog, not verified."
+}

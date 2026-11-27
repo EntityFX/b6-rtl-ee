@@ -1,0 +1,112 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1533ir22",
+  "part": "КР1533ИР22",
+  "designation": "КР1533ИР22",
+  "package": {
+    "type": "DIP",
+    "pin_count": 20,
+    "package_code": "2140.20-8",
+    "alternate_package_code": "2140.20-V",
+    "pinout_status": "secondary"
+  },
+  "functions": [
+    {
+      "name": "LATCH8",
+      "bits": 8,
+      "sections": 1,
+      "control": "level-sensitive",
+      "latch_enable": "active-high",
+      "output_enable": "active-low",
+      "analog_class": "74ALS373"
+    }
+  ],
+  "sections": 1,
+  "pins": [
+    {"number": 1, "name": "/OE", "direction": "input", "active": "low", "function": "output enable; high forces Q0-Q7 to high impedance"},
+    {"number": 2, "name": "Q0", "direction": "output", "function": "latch output bit 0"},
+    {"number": 3, "name": "D0", "direction": "input", "function": "latch data input bit 0"},
+    {"number": 4, "name": "D1", "direction": "input", "function": "latch data input bit 1"},
+    {"number": 5, "name": "Q1", "direction": "output", "function": "latch output bit 1"},
+    {"number": 6, "name": "Q2", "direction": "output", "function": "latch output bit 2"},
+    {"number": 7, "name": "D2", "direction": "input", "function": "latch data input bit 2"},
+    {"number": 8, "name": "D3", "direction": "input", "function": "latch data input bit 3"},
+    {"number": 9, "name": "Q3", "direction": "output", "function": "latch output bit 3"},
+    {"number": 10, "name": "GND", "direction": "power", "function": "ground"},
+    {"number": 11, "name": "C", "direction": "input", "function": "latch enable/clock; transparent when high"},
+    {"number": 12, "name": "Q4", "direction": "output", "function": "latch output bit 4"},
+    {"number": 13, "name": "D4", "direction": "input", "function": "latch data input bit 4"},
+    {"number": 14, "name": "D5", "direction": "input", "function": "latch data input bit 5"},
+    {"number": 15, "name": "Q5", "direction": "output", "function": "latch output bit 5"},
+    {"number": 16, "name": "Q6", "direction": "output", "function": "latch output bit 6"},
+    {"number": 17, "name": "D6", "direction": "input", "function": "latch data input bit 6"},
+    {"number": 18, "name": "D7", "direction": "input", "function": "latch data input bit 7"},
+    {"number": 19, "name": "Q7", "direction": "output", "function": "latch output bit 7"},
+    {"number": 20, "name": "VCC", "direction": "power", "function": "positive supply"}
+  ],
+  "inputs": ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "C", "/OE"],
+  "outputs": ["Q0", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7"],
+  "delays": {
+    "paths": [
+      {"from": "D0-D7", "to": "Q0-Q7", "tplh_max_ns": 16, "tphl_max_ns": 12},
+      {"from": "C", "to": "Q0-Q7", "tplh_max_ns": 23, "tphl_max_ns": 22},
+      {"from": "/OE", "to": "Q0-Q7", "zl_max_ns": 18, "lz_max_ns": 30, "zh_max_ns": 20, "hz_max_ns": 40}
+    ],
+    "d_to_q_ns": {"min": null, "typ": null, "max": 16, "tplh_max_ns": 16, "tphl_max_ns": 12},
+    "c_to_q_ns": {"min": null, "typ": null, "max": 23, "tplh_max_ns": 23, "tphl_max_ns": 22},
+    "enable_to_q_ns": {
+      "min": 18,
+      "typ": null,
+      "max": 40,
+      "zl_max_ns": 18,
+      "lz_max_ns": 30,
+      "zh_max_ns": 20,
+      "hz_max_ns": 40
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_enable_width_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vcc_tolerance_pct": 10.0,
+    "vih_v": {"min": 2.0, "max": 5.5},
+    "vil_v": {"max": 0.8},
+    "voh_v": 2.4,
+    "vol_v": 0.4,
+    "ioh_ma": {"min": -2.6, "max": -0.4},
+    "iol_ma": {"min": 12, "max": 24},
+    "voh_vol_conditions": {
+      "voh_min_v": 2.4,
+      "at_ioh_ma": -2.6,
+      "voh_alt_min_v": 2.5,
+      "at_alt_ioh_ma": -0.4,
+      "vol_max_v": 0.4,
+      "at_iol_ma": 12,
+      "vol_alt_max_v": 0.5,
+      "at_alt_iol_ma": 24
+    },
+    "iih_ua": 20,
+    "iil_ma": -0.1,
+    "cin_pf": 5,
+    "cout_pf": 7,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": 135.0,
+    "icc_ma": {"low_max": 25, "high_max": 16, "disabled_max": 27},
+    "basis": "Icc maxima are given at 5.5 V for low, high and disabled states; package power computed at 5 V from the 27 mA disabled-state maximum"
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/kr1533ir22.pdf (secondary: pinout, truth table, tPD, 3-state times, IOL/IOH, Icc, VOH/VOL, package 2140.20-8)",
+    "docs/archive/datasheet-notes.md (secondary summary)",
+    "https://ecworld.ru/support/ssf/K1533.htm (secondary list: KR1533IR22, analog 74ALS373)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical-constraints-unknown",
+  "notes": "8-bit level-sensitive latch with 3-state outputs, 74ALS373 class, 20-pin DIP (2140.20-8; alternate 2140.20-V). Pinout from the eandc datasheet: 1 /OE, 2 Q0, 3 D0, 4 D1, 5 Q1, 6 Q2, 7 D2, 8 D3, 9 Q3, 10 GND, 11 C, 12 Q4, 13 D4, 14 D5, 15 Q5, 16 Q6, 17 D6, 18 D7, 19 Q7, 20 VCC. Truth table: /OE=0 and C=1 transparent; C=0 latches; /OE=1 forces Z. tPD D->Q tPLH <=16 / tPHL <=12 ns; C->Q tPLH <=23 / tPHL <=22 ns. 3-state transitions: off->low 18 ns, low->off 30 ns, off->high 20 ns, high->off 40 ns, so the aggregate 3-state range is 18..40 ns. IOL 12 mA at VOL <=0.4 V and 24 mA at VOL <=0.5 V; IOH -2.6 mA at VOH >=2.4 V and -0.4 mA at VOH >=2.5 V. IIL <=-0.1 mA, IIH <=20 uA, Cin <=5 pF, Cout <=7 pF, Icc <=25/16/27 mA for low/high/disabled states. Vcc 5 V +/-10%, VIH 2.0..5.5 V, VIL 0..0.8 V. setup, hold and minimum enable width are not in the available datasheet and remain null; fanout is not stated. Secondary data, not verified."
+}

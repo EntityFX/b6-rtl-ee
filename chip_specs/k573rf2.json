@@ -1,0 +1,232 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k573rf2",
+  "part": "К573РФ2",
+  "designation": "К573РФ2",
+  "package": {
+    "type": "DIP",
+    "pin_count": 24,
+    "pinout_status": "unverified",
+    "detail": "24-pin DIP with UV erase window"
+  },
+  "functions": [
+    {
+      "name": "ROM",
+      "organization": "2048x8",
+      "depth": 2048,
+      "width": 8,
+      "sections": 1,
+      "erasable": "UV",
+      "output_enable": true,
+      "programming_vpp_v": 24.5
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "tacc_addr_ns": {
+      "max": 450
+    },
+    "tacc_ce_ns": {
+      "max": 450
+    },
+    "tacc_oe_ns": {
+      "max": 200
+    },
+    "tdf_ns": null,
+    "tdf_status": "not_specified",
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "write_pulse_ns": null,
+    "ce_oe_polarity": "active-low-secondary",
+    "wr_rd_polarity": "read-low-write-24.5V-secondary",
+    "note": "tDF is not specified anywhere in the TU/handbook. No setup/hold or write-pulse limits in the available TU excerpt; full mode table is missing."
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vcc_tolerance_pct": 5.0,
+    "vpp_v": {
+      "nominal": 24.5,
+      "tolerance_v": 0.5
+    },
+    "vih_v": {
+      "min": 2.4,
+      "max": "VCC"
+    },
+    "vil_v": {
+      "max": 0.4
+    },
+    "voh_v": {
+      "min": 2.4
+    },
+    "vol_v": {
+      "max": 0.4,
+      "alternate_max": 0.45
+    },
+    "ioh_ma": null,
+    "iol_ma": null,
+    "voh_test_ioh_ma": -0.4,
+    "vol_test_iol_ma": 2.1,
+    "fanout": null,
+    "input_load": null,
+    "operating_temp_c": {
+      "min": -45,
+      "max": 70
+    },
+    "note": "VOH is specified at IOH 0.4 mA and VOL at IOL 2.1 mA; maximum IOH/IOL and VIH/VIL are not in the excerpt."
+  },
+  "power": {
+    "icc_read_ma": {
+      "max": 100,
+      "alternate_max": 80
+    },
+    "icc_standby_ma": {
+      "max": 25,
+      "alternate_max": 20
+    },
+    "per_package_mw": {
+      "read_max": 500.0,
+      "standby_max": 125.0
+    },
+    "basis": "derived from max Icc at 5 V; TU lists 80/100 mA read and 20/25 mA standby for variants"
+  },
+  "sources": [
+    "https://kontest.ru/datasheet/unkn0wn/ks573rf2.pdf (original TU 6КО.348.422-02)",
+    "https://eandc.ru/pdf/mikroskhema/k573rf2.pdf (datasheet copy)",
+    "transcribed in docs/archive/datasheet-notes.md"
+  ],
+  "confidence": "secondary",
+  "status": "primary-tu-partial",
+  "notes": "2Kx8 UV-erasable ROM, 24 pins, TU 6КО.348.422-02. Confirmed: 2048x8 organization, tA(addr) 450 ns, tA(CE) 450 ns, tA(OE) 200 ns, VPP 24.5 +/-0.5 V, VCC 5 V +/-5%, VOH >= 2.4 V at IOH 0.4 mA, VOL <= 0.40/0.45 V at IOL 2.1 mA, Icc read 80/100 mA, standby 20/25 mA, 100 erase/write cycles, retention 100000/50000 h, -45..+70 C. Still unknown and left null: exact pin numbers (pinout must be taken from the TU figure), VIH/VIL limits, maximum IOH/IOL, fanout, tDF, full operating-mode table and CE/OE/WR polarity. Not verified until these fields are extracted from the TU.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 4,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "DIP24: A0-A10, D0-D7, CE, OE, WR/RD(VPP), VCC/GND; полная нумерация во фрагменте не приведена",
+      "function_table": "Read: -CE=L,-OE=L,Vpp=5В; Write: -CE=L,-OE=H,Vpp=24В; Deselect: -CE=H,Z; Storage: Vpp=5В,-CE=H,Z; Write inhibit: -CE=L,-OE=H,Vpp=24В,Z; Verify: -CE=L,-OE=L,Vpp=24В,data out",
+      "polarity": "-CE/-OE активны низким; WR/RD(VPP) — уровень программирования 24В",
+      "setup_hold_recovery_removal": "точные read/program AC не найдены; время выборки 450нс типовое для КС573РФ2; VOL/VOH не найдены",
+      "ras_cas_ac": "N/A",
+      "supply": "VCC 5В±10%; Icc<=110мА; VPP 24В; VOL/VOH не найдены",
+      "package": "210Б.24-5 (<=5г); также 2120.24-12",
+      "conflict": "ТУ 6КО.348.422-02 и бК0.347.222-02 не смешивать без пометки исполнения"
+    },
+    "citation_report": "reports/bv-refine/k573rf2-scan-citation.md",
+    "program_pulse_ms": "50±10% (TU 6KO.348.422-02, user-accepted)",
+    "tDF": "not_specified",
+    "inhibit_mode": "confirmed by tvsat scan (user-accepted, verify by clean scan)",
+    "update2_source": "docs/archive/bv-intake.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "primary_found",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "tDF"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "ТУ 6КО.348.422-02",
+          "pins": {
+            "1-8": "A8-A1",
+            "9-11": "B1-B3",
+            "12": "GND",
+            "13-17": "B4-B8",
+            "18": "CE",
+            "19": "A11",
+            "20": "OE",
+            "21": "WR/RD(Vpp)",
+            "22": "A10",
+            "23": "A9",
+            "24": "Ucc"
+          }
+        },
+        "polarity": {
+          "s": "verified",
+          "note": "Uprog 24.5±0.2 V on pin 21"
+        },
+        "mode_table": {
+          "s": "verified",
+          "modes": {
+            "read": "CE=0, OE=0, Upp=5",
+            "program": "Upp=25 (pin21)",
+            "inhibit": "запрет программирования",
+            "verify": "CE=0, OE=0, Upp=25",
+            "standby": "CE=1"
+          }
+        },
+        "read_ac": {
+          "s": "verified",
+          "val": {
+            "tA_addr_us": 0.45,
+            "tA_CE_us": 0.45,
+            "tA_OE_us": 0.2
+          }
+        },
+        "program_ac": {
+          "s": "verified",
+          "val": "prog pulse 50 ms ±10% (TU, kontest scan); detailed setup/hold: no numeric table"
+        },
+        "vol_voh": {
+          "s": "verified",
+          "val": {
+            "VOL": "0.40 V @ IOL 2.1 mA",
+            "VOH": "2.4 V @ IOH 0.4 mA"
+          }
+        },
+        "fanout": {
+          "s": "derived",
+          "note": "~1 K155 input / ~5 TTLSh inputs"
+        },
+        "tDF": {
+          "s": "not_specified",
+          "note": "absent in all docs; estimate ~100 ns per 2716 if needed"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "val": {
+            "Icc_read_mA": [
+              80,
+              100
+            ],
+            "Icc_standby_mA": [
+              20,
+              25
+            ],
+            "IwR_mA": 6,
+            "Ncy": 100,
+            "erase_nm": 253.7
+          }
+        },
+        "package": {
+          "s": "verified",
+          "val": [
+            "210Б.24-5",
+            "2120.24-12.01/17/18"
+          ]
+        },
+        "tu_note": "two TUs exist (6КО.348.422-02 and бК0.347.222-02); DO NOT MERGE"
+      }
+    },
+    "update3": {
+      "date": "2026-11-27",
+      "source": "docs/archive/bv-intake.md",
+      "table_1_6": "Lebedev table 1.6: Storage S5=1 others X Z; Programming Uпрк=25V (OCR CE/OE ambiguous, expect CE pulse 0/OE=1 by 2716 convention, visual verify); Verify/control S5=0 OE=0 Uпрк=25V; Read S5=0 OE=0 Uпрк=5V; UV erase 30 min",
+      "programming_polarity": "needs visual verification (OCR distorted)"
+    }
+  }
+}

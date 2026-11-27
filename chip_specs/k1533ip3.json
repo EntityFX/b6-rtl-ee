@@ -1,0 +1,362 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1533ip3",
+  "part": "КР1533ИП3",
+  "designation": "КР1533ИП3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 24,
+    "package_code": "4118.24-1",
+    "pinout_status": "secondary"
+  },
+  "tu": "бК0.347.364-03ТУ",
+  "functions": [
+    {
+      "name": "ALU4",
+      "bits": 4,
+      "operations": 16,
+      "inputs": 14,
+      "outputs": 8,
+      "sections": 1,
+      "function_table": "unverified",
+      "carry_mode": "unverified",
+      "analog_class": "SN74ALS181",
+      "analog_resolution": {
+        "status": "resolved-secondary",
+        "decision": "SN74ALS181",
+        "sources_agreeing": [
+          "eandc",
+          "platan",
+          "chipdip",
+          "ka-elcom",
+          "integral"
+        ],
+        "outlier": "1993 handbook says SN74LS181; that is the K555IP3 class"
+      }
+    }
+  ],
+  "sections": 1,
+  "pins": [
+    {
+      "number": 1,
+      "name": "B0",
+      "direction": "input",
+      "function": "operand B bit 0"
+    },
+    {
+      "number": 2,
+      "name": "A0",
+      "direction": "input",
+      "function": "operand A bit 0"
+    },
+    {
+      "number": 3,
+      "name": "SE3",
+      "direction": "input",
+      "function": "function select bit 3"
+    },
+    {
+      "number": 4,
+      "name": "SE2",
+      "direction": "input",
+      "function": "function select bit 2"
+    },
+    {
+      "number": 5,
+      "name": "SE1",
+      "direction": "input",
+      "function": "function select bit 1"
+    },
+    {
+      "number": 6,
+      "name": "SE0",
+      "direction": "input",
+      "function": "function select bit 0"
+    },
+    {
+      "number": 7,
+      "name": "/CRn",
+      "direction": "input",
+      "active": "low",
+      "function": "carry input"
+    },
+    {
+      "number": 8,
+      "name": "M",
+      "direction": "input",
+      "function": "mode control"
+    },
+    {
+      "number": 9,
+      "name": "F0",
+      "direction": "output",
+      "function": "result bit 0"
+    },
+    {
+      "number": 10,
+      "name": "F1",
+      "direction": "output",
+      "function": "result bit 1"
+    },
+    {
+      "number": 11,
+      "name": "F2",
+      "direction": "output",
+      "function": "result bit 2"
+    },
+    {
+      "number": 12,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    },
+    {
+      "number": 13,
+      "name": "F3",
+      "direction": "output",
+      "function": "result bit 3"
+    },
+    {
+      "number": 14,
+      "name": "A=B",
+      "direction": "output",
+      "function": "equality output"
+    },
+    {
+      "number": 15,
+      "name": "X",
+      "direction": "output",
+      "function": "X output (function not confirmed)"
+    },
+    {
+      "number": 16,
+      "name": "/CRn+4",
+      "direction": "output",
+      "active": "low",
+      "function": "carry output"
+    },
+    {
+      "number": 17,
+      "name": "Y",
+      "direction": "output",
+      "function": "Y output (function not confirmed)"
+    },
+    {
+      "number": 18,
+      "name": "B3",
+      "direction": "input",
+      "function": "operand B bit 3"
+    },
+    {
+      "number": 19,
+      "name": "A3",
+      "direction": "input",
+      "function": "operand A bit 3"
+    },
+    {
+      "number": 20,
+      "name": "B2",
+      "direction": "input",
+      "function": "operand B bit 2"
+    },
+    {
+      "number": 21,
+      "name": "A2",
+      "direction": "input",
+      "function": "operand A bit 2"
+    },
+    {
+      "number": 22,
+      "name": "B1",
+      "direction": "input",
+      "function": "operand B bit 1"
+    },
+    {
+      "number": 23,
+      "name": "A1",
+      "direction": "input",
+      "function": "operand A bit 1"
+    },
+    {
+      "number": 24,
+      "name": "VCC",
+      "direction": "power",
+      "function": "positive supply"
+    }
+  ],
+  "inputs": [
+    "A0",
+    "A1",
+    "A2",
+    "A3",
+    "B0",
+    "B1",
+    "B2",
+    "B3",
+    "SE0",
+    "SE1",
+    "SE2",
+    "SE3",
+    "M",
+    "/CRn"
+  ],
+  "outputs": [
+    "F0",
+    "F1",
+    "F2",
+    "F3",
+    "A=B",
+    "X",
+    "Y",
+    "/CRn+4"
+  ],
+  "delays": {
+    "paths": [
+      {
+        "from": "/CRn",
+        "to": "F0-F3",
+        "tplh_max_ns": 24,
+        "tphl_max_ns": 26
+      },
+      {
+        "from": "/CRn",
+        "to": "/CRn+4",
+        "tplh_max_ns": 25,
+        "tphl_max_ns": 26
+      },
+      {
+        "from": "A0-A3/B0-B3",
+        "to": "Y",
+        "tplh_max_ns": 32,
+        "tphl_max_ns": 34
+      },
+      {
+        "from": "A0-A3/B0-B3",
+        "to": "F0-F3",
+        "tplh_min_ns": 32,
+        "tplh_max_ns": 34,
+        "tphl_min_ns": 26,
+        "tphl_max_ns": 34
+      },
+      {
+        "from": "A0-A3/B0-B3",
+        "to": "A=B",
+        "tplh_max_ns": 90,
+        "tphl_max_ns": 70
+      }
+    ],
+    "tplh_ns": {
+      "min": null,
+      "typ": null,
+      "max": 90
+    },
+    "tphl_ns": {
+      "min": null,
+      "typ": null,
+      "max": 70
+    },
+    "operand_to_result_ns": {
+      "min": null,
+      "typ": null,
+      "max": 34
+    },
+    "carry_to_result_ns": {
+      "min": null,
+      "typ": null,
+      "max": 26
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": 2.5,
+    "vol_v": 0.4,
+    "ioh_ma": null,
+    "iol_ma": {
+      "min": -60,
+      "max": -10
+    },
+    "iih_ua": [
+      20,
+      60,
+      80,
+      100
+    ],
+    "iil_ma": {
+      "min": -1.0,
+      "max": -0.2
+    },
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null,
+    "icc_ma": {
+      "typ": 21,
+      "max": 22
+    }
+  },
+  "sources": [
+    "https://eandc.ru/catalog/1533ip3/ (secondary: ТУ бК0.347.364-03ТУ, корпус 4118.24-1, pinout)",
+    "ipelectron.ru PDF (secondary KR1533IP3 datasheet)",
+    "1993 handbook, pp. 104-108 (secondary; outlier analog claim SN74LS181)",
+    "Integral catalog (secondary; SN74ALS181)",
+    "https://www.platan.ru/cgi-bin/qwery.pl/id=22455 (SN74ALS181N marking)",
+    "https://ka-elcom.ru/ (SN74ALS181N, package 2142.24-2)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical-function-table-unknown",
+  "notes": "Secondary data only; no primary passport is attached. Pinout is the 24-pin research pinout for package 4118.24-1. The tPLH/tPHL figures are the per-path maxima recorded for the 181-class ALU (24-90 ns); the data-to-F rows are ranges (tPLH 32-34 ns, tPHL 26-34 ns). VOH is a minimum and VOL a maximum; IIH/IIL/IOL and Icc are the source ranges, not separately measured. The 16-operation function table and carry polarity are not extracted, so function_table and carry_mode stay unverified; X/Y functions are not asserted beyond their pin names. Analog is resolved as SN74ALS181 by eandc, Integral, Platan, ChipDip and ka-elcom; the 1993 handbook's SN74LS181 is treated as an outlier (LS181 is the K555IP3 class). The exact TU variant still needs a primary paper check: бК0.347.364-03ТУ vs 6К0.348.806-03ТУ.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified_partial",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "timing_ac"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "ipelectron.ru/catalog/1533ip3/ (24 pins, 4118.24-1)"
+        },
+        "function_table": {
+          "s": "verified",
+          "note": "16 ops, positive logic"
+        },
+        "polarity": {
+          "s": "verified"
+        },
+        "timing_ac": {
+          "s": "missing_detail",
+          "fallback": "ALS181 analog only"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "tu": "бК0.347.364-03ТУ"
+        },
+        "package": {
+          "s": "verified",
+          "val": "4118.24-1"
+        },
+        "analog": {
+          "s": "conflict",
+          "desc": "ALS181 (4 src) vs LS181 (1993 ref)"
+        }
+      }
+    }
+  }
+}

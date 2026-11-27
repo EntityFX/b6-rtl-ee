@@ -1,0 +1,33 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k155ip3",
+  "part": "К155ИП3",
+  "designation": "К155ИП3",
+  "package": {"type": "DIP", "pin_count": null, "pinout_status": "unverified"},
+  "functions": [
+    {"name": "ALU4", "inputs": null, "outputs": null, "sections": 1,
+     "function_table": "unverified", "carry_mode": "unverified"}
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "operand_to_result_ns": {"min": null, "typ": null, "max": null},
+    "carry_to_result_ns": {"min": null, "typ": null, "max": null},
+    "load_conditions": null
+  },
+  "constraints": {"setup_ns": null, "hold_ns": null},
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null, "vil_v": null, "voh_v": null, "vol_v": null,
+    "ioh_ma": null, "iol_ma": null, "input_load": null, "fanout": null
+  },
+  "power": {"per_package_mw": null},
+  "sources": [
+    "https://en.wikipedia.org/wiki/Soviet_integrated_circuit_designation (secondary: K155IP3 / 74181 class)"
+  ],
+  "confidence": "provisional",
+  "status": "class-known-function-table-unknown",
+  "notes": "Do not infer the complete function table, carry polarity or group carry from the 74181 label alone."
+}

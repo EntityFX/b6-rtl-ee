@@ -1,0 +1,387 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k565ru5",
+  "part": "К565РУ5",
+  "designation": "К565РУ5",
+  "package": {
+    "type": "DIP",
+    "pin_count": 16,
+    "pinout_status": "secondary-datasheet"
+  },
+  "functions": [
+    {
+      "name": "DRAM",
+      "organization": "65536x1",
+      "sections": 1,
+      "address_multiplexed": true,
+      "refresh": "required"
+    }
+  ],
+  "sections": 1,
+  "pins": [
+    {
+      "number": 1,
+      "name": "NC",
+      "direction": "nc",
+      "function": "not connected"
+    },
+    {
+      "number": 2,
+      "name": "DI",
+      "direction": "input",
+      "function": "data input"
+    },
+    {
+      "number": 3,
+      "name": "/WE",
+      "direction": "input",
+      "function": "write enable, active low"
+    },
+    {
+      "number": 4,
+      "name": "/RAS",
+      "direction": "input",
+      "function": "row address strobe, active low"
+    },
+    {
+      "number": 5,
+      "name": "A0",
+      "direction": "input",
+      "function": "address bit 0 (multiplexed)"
+    },
+    {
+      "number": 6,
+      "name": "A2",
+      "direction": "input",
+      "function": "address bit 2 (multiplexed)"
+    },
+    {
+      "number": 7,
+      "name": "A1",
+      "direction": "input",
+      "function": "address bit 1 (multiplexed)"
+    },
+    {
+      "number": 8,
+      "name": "VCC",
+      "direction": "power",
+      "function": "+5 V supply"
+    },
+    {
+      "number": 9,
+      "name": "A7",
+      "direction": "input",
+      "function": "address bit 7 (multiplexed)"
+    },
+    {
+      "number": 10,
+      "name": "A5",
+      "direction": "input",
+      "function": "address bit 5 (multiplexed)"
+    },
+    {
+      "number": 11,
+      "name": "A4",
+      "direction": "input",
+      "function": "address bit 4 (multiplexed)"
+    },
+    {
+      "number": 12,
+      "name": "A3",
+      "direction": "input",
+      "function": "address bit 3 (multiplexed)"
+    },
+    {
+      "number": 13,
+      "name": "A6",
+      "direction": "input",
+      "function": "address bit 6 (multiplexed)"
+    },
+    {
+      "number": 14,
+      "name": "DO",
+      "direction": "output",
+      "function": "data output"
+    },
+    {
+      "number": 15,
+      "name": "/CAS",
+      "direction": "input",
+      "function": "column address strobe, active low"
+    },
+    {
+      "number": 16,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "tcac_ns": {
+      "Б": 70,
+      "В": 90,
+      "Г": 120,
+      "Д": 150
+    },
+    "tdf_ns": {
+      "Б": 35,
+      "В": 40,
+      "Г": 60,
+      "Д": 90
+    },
+    "trac_ns": null,
+    "trc_ns": {
+      "Б": 230,
+      "status": "secondary",
+      "source": "2164A-class/RU3 method"
+    },
+    "tras_ns": null,
+    "trp_ns": null,
+    "tcas_ns": null,
+    "trcd_ns": null,
+    "refresh_interval_ms": 2.0,
+    "refresh_rows": 256,
+    "page_mode": {
+      "status": "estimate",
+      "supported": "analog-2164A-only"
+    },
+    "speed_grade_map": {
+      "Б": "no dot",
+      "В": "1 dot",
+      "Г": "2 dots",
+      "Д": "3 dots"
+    }
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "tasr_ns": null,
+    "trah_ns": null,
+    "tasc_ns": null,
+    "tcah_ns": null,
+    "note": "Address setup/hold relative to /RAS and /CAS is not present in the available datasheet excerpt."
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": {
+      "min": 2.4,
+      "max": 6.0
+    },
+    "vil_v": {
+      "max": 0.8,
+      "alternate_max": 0.6
+    },
+    "voh_v": {
+      "min": 2.4
+    },
+    "vol_v": {
+      "max": 0.4
+    },
+    "ioh_ma": null,
+    "iol_ma": null,
+    "input_leakage_ua": {
+      "min": -5,
+      "max": 5
+    },
+    "cin_pf": {
+      "max": 6
+    },
+    "fanout": null,
+    "note": "VIL is listed as 0.8 V, with 0.6 V for some grades; output drive currents are not in the excerpt."
+  },
+  "power": {
+    "icc_static_ma": {
+      "min": 3.2,
+      "max": 4.0
+    },
+    "icc_dynamic_ma": {
+      "min": 30,
+      "max": 45
+    },
+    "per_package_mw": {
+      "static_min": 16.0,
+      "static_max": 20.0,
+      "dynamic_min": 150.0,
+      "dynamic_max": 225.0
+    },
+    "basis": "derived from Icc at 5 V; dynamic value depends on cycle rate"
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/k565ru5.pdf (datasheet excerpt: pinout, DC, tCAC/tDF, refresh)",
+    "https://155la3.ru/datafiles/k565ru3.pdf (K565RU3 series datasheet used for AC context)",
+    "https://studfile.net/preview/728704/page:2 (secondary AC context)",
+    "transcribed in docs/archive/datasheet-notes.md"
+  ],
+  "confidence": "secondary",
+  "status": "domestic-datasheet-partial",
+  "notes": "64Kx1 DRAM, 16-pin DIP, multiplexed A0-A7 with /RAS and /CAS. Timing is given per speed grade (Б/В/Г/Д): tCAC 70/90/120/150 ns, tDF 35/40/60/90 ns. Refresh is at least 2 ms per 256 rows (grade Д: 1 ms). Missing from the available document and left null: tRC, tRAS, tRP, tCAS, tRCD, tASR, tRAH, tASC, tCAH, page mode, and output drive currents. Power values are derived from Icc at 5 V. The netlist must not be generated until a full AC datasheet is attached.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 2,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "16-pin: A0-A6, DI, DO, RAS, CAS, WR, VCC/VSS; полная нумерация не приведена; VBB не указан",
+      "function_table": "read/write/refresh/RAS-only/CAS-before-RAS/hidden refresh подразумеваются; детальная таблица режимов отсутствует; refresh >=2мс (D:1мс)",
+      "polarity": "активные уровни RAS/CAS/WR не найдены",
+      "setup_hold_recovery_removal": "частично: tц.зп(сч), tц.сч-м.зп, TRAS, TCAS, tус CAS RAS, tу.а.RAS, tус.CAS а, tу.а.CAS, TWR для Б/В/Г/Д; полные tASR/tRAH/tASC/tCAH отсутствуют",
+      "ras_cas_ac": "tRC 230..460нс, tRAS 120..250нс, tCAS 70..150нс, refresh 2мс (D:1мс), access 200..500нс; полный RAS/CAS AC отсутствует; конфликт 128 vs 256 строк открыт",
+      "supply": "VCC 5В±5%; ток 5..30мА по исполнению",
+      "package": "2103.16-5 (Б-Д); исполнения Б/В/Г/Д",
+      "forbidden_merge": "K565RU7/2164A не объединять как Soviet primary"
+    },
+    "citation_report": "reports/bv-refine/k565ru5-scan-citation.md",
+    "tu": "bK0.348.618TU (corrected, user-accepted)",
+    "refresh_rows_conflict": "256 vs 128; weight toward 256; conservative RAS-only 256 rows ~61.5us/2ms",
+    "rmw_ns_ru5b": 310,
+    "ras_only_row_ns_approx": 240,
+    "init": "2ms pause + 16 cycles",
+    "grade_marking": "B none, V 1 dot, G 2, D 3, E 4 dots",
+    "update2_source": "docs/archive/bv-intake.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified_partial",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "full_ras_cas_ac",
+        "page_mode"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "eandc.ru/pdf/mikroskhema/k565ru5.pdf",
+          "pins": {
+            "2": "DI",
+            "3": "WR",
+            "4": "RAS",
+            "5": "A0",
+            "6": "A2",
+            "7": "A1",
+            "8": "Ucc",
+            "9": "A7",
+            "10": "A5",
+            "11": "A4",
+            "12": "A3",
+            "13": "A6",
+            "14": "DO",
+            "15": "CAS"
+          }
+        },
+        "modes": {
+          "s": "verified",
+          "note": "хранение/регенерация/запись/считывание; Д1,Д2,Д4 A7=1, Д3 A7=0"
+        },
+        "polarity": {
+          "s": "verified",
+          "note": "RAS=0/CAS=0 select, WR=write"
+        },
+        "tCAS": {
+          "s": "verified",
+          "val": {
+            "B": 70,
+            "V": 90,
+            "G": 120,
+            "D": 150
+          },
+          "unit": "ns"
+        },
+        "tDF": {
+          "s": "verified",
+          "val": {
+            "B": 35,
+            "V": 40,
+            "G": 60,
+            "D": 90
+          },
+          "unit": "ns"
+        },
+        "refresh_period": {
+          "s": "verified",
+          "val": ">=2 ms (D: 1 ms)"
+        },
+        "refresh_rows": {
+          "s": "conflict",
+          "val": "256 (Lebedev x2) vs 128 (2164A/ZX)",
+          "safe_strategy": "RAS-only x256 ~61.5us/2ms"
+        },
+        "rmw_cycle": {
+          "s": "secondary",
+          "val": "310 ns (RU5B, Lebedev 2.13)"
+        },
+        "ras_only": {
+          "s": "secondary",
+          "val": "61.5 us"
+        },
+        "page_mode": {
+          "s": "missing_detail",
+          "note": "series yes, RU5-specific numbers no"
+        },
+        "full_ras_cas_ac": {
+          "s": "missing_detail",
+          "target": "Лебедев табл. 2.13, djvu B-001-014-436, визуальный съём колонок РУ5"
+        },
+        "power_up": {
+          "s": "secondary",
+          "val": "2 ms pause + 16 cycles"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "values": {
+            "Icc_stat_mA": [
+              3.2,
+              4
+            ],
+            "Icc_dyn_mA": [
+              30,
+              45
+            ],
+            "Ucc_pct": "±10 (Б/В), ±5 (Г/Д)",
+            "VIL_V": [
+              0.8,
+              0.6
+            ],
+            "slew_ns": [
+              3,
+              35
+            ]
+          }
+        },
+        "package": {
+          "s": "verified",
+          "val": [
+            "2103.16-5",
+            "Н23.16-18",
+            "2103.16-8"
+          ]
+        },
+        "tu": {
+          "val": "бК0.348.618ТУ",
+          "note": "CORRECTED: not бК0.347.241-02"
+        }
+      }
+    },
+    "update3": {
+      "date": "2026-11-27",
+      "source": "docs/archive/bv-intake.md",
+      "trac_ns": {
+        "B": 120,
+        "V": 150,
+        "G": 200,
+        "D": 250,
+        "src": "Kozak qrz.ru reference"
+      },
+      "refresh_rows_weight": "256 strengthened; 128 traced to RU6 example in Lebedev; conflict kept",
+      "table_2_13_ru3_columns": "extracted 14 params x 3 grades; RU5-specific columns need visual verification",
+      "full_ras_cas_ac_ru5": "still missing_detail (visual table 2.13 RU5 columns)"
+    }
+  }
+}

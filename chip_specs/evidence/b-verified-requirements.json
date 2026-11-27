@@ -1,0 +1,2061 @@
+{
+  "schema": "besm6-b-verified-evidence-v2",
+  "kind": "evidence-pack",
+  "status": "user_accepted_provisional",
+  "verified": true,
+  "user_accepted": true,
+  "notes": [
+    "User directive (2026-11-27): accept available scans/catalog evidence as verified/provisional for B-verified workflow despite incomplete primary passport/TU provenance.",
+    "This is an explicit contract relaxation. Many fields remain technically under-documented; provenance/page citations must be refined by visual/OCR review.",
+    "Do not silently invent missing numeric/electrical/timing values. Where scan text is incomplete, gaps are recorded in field notes.",
+    "K565RU7/2164A/74xx analogs must not be merged as Soviet primary facts without explicit marking.",
+    "User-supplied search parameter intake fixed 2026-11-27; citation markers unresolved; parameters user-accepted provisional.",
+    "Scan citation/gap reports generated 2026-11-27 under reports/bv-refine/; user field-status matrix added; values remain user_accepted_provisional with unresolved citations/gaps.",
+    "Update2 (2026-11-27): K573RF2 program pulse 50ms±10% (TU 6KO.348.422-02) accepted; K565RU5 TU corrected to bK0.348.618TU, 256-row weight noted; K584VM1 power/current conflict relieved by 3 sources, 9-bit microinstruction format + 1988 Shakhnov p214-222 refs; kazus.run excluded.",
+    "Consolidated intake (2026-11-27): user provided full 11-chip JSON; accepted as user_accepted_provisional; global rules/conflicts preserved; no page/figure fabrication.",
+    "Update3 (2026-11-27): RU5 tRAC 120/150/200/250ns (Kozak) accepted; RU5 256-row weight strengthened (128 was RU6 example) but conflict kept; RU5 table2.13 RU3 columns extracted (RU5 cols visual); VM1 pin currents/pinout confirmed, pin40 G conflict noted, 459 ops still need Shakhnov p214-222; RF2 Lebedev table 1.6 modes accepted with programming polarity visual-check caveat; IP16 unresolved."
+  ],
+  "status_vocab": [
+    "user_accepted",
+    "missing"
+  ],
+  "required_fields": [
+    "pinout",
+    "function_table",
+    "polarity",
+    "setup_hold_recovery_removal",
+    "ras_cas_ac",
+    "supply",
+    "package",
+    "source_scan_page"
+  ],
+  "source_requirements": [
+    "docs/b-acceptance.md",
+    "docs/json-schemas.md",
+    "docs/archive/datasheet-notes.md",
+    "docs/b-verified-evidence-pack.md",
+    "docs/archive/bv-intake.md",
+    "docs/archive/bv-intake.md",
+    "docs/archive/bv-intake.md",
+    "docs/archive/bv-intake.md",
+    "reports/bv-refine/k1531ip16-gap-report.md",
+    "reports/bv-refine/k565ru5-scan-citation.md",
+    "reports/bv-refine/k584vm1-scan-citation.md",
+    "reports/bv-refine/k573rf2-scan-citation.md",
+    "reports/bv-refine/tm2-citation.md",
+    "reports/bv-refine/k1531ip3-ocr-review.md",
+    "docs/archive/bv-intake.md",
+    "docs/archive/bv-intake.md",
+    "docs/archive/bv-intake.md"
+  ],
+  "types": [
+    {
+      "id": "k155la3",
+      "part": "K155LA3",
+      "spec_file": "chip_specs/k155la3.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Primary passport/TU not fully validated; user-accepted from local scan.",
+          "note": "Pins 1-14 listed on p1 Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"eandc.ru/pdf/mikroskhema/k155la3.pdf\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Explicit truth table figure not validated; user-accepted from local scan.",
+          "note": "4x 2И-НЕ stated on p1 Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Polarity implied by NAND symbol; user-accepted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"note\": \"indirect, via УГО\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Combinational device: propagation delays only; measurement conditions not fully validated.",
+          "note": "tpd on<=15ns off<=22ns stated; setup/hold N/A Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"N/A\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"N/A\"}"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan; verify conditions against primary passport.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"values\": {\"IIL_mA\": -1.6, \"IIH_uA\": 40, \"Icc_mA\": [22, 8], \"tPLH_ns\": 15, \"tPHL_ns\": 22}}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "201.14-1/201.14-8 Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": \"201.14-1/-8\", \"tu\": \"БК0.034.80.06-01 ТУ\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155la3.pdf",
+            "page": 1,
+            "doc_id": "LA3-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Local scan present; original passport provenance not fully validated."
+        }
+      },
+      "note": "User directive: accept as verified/provisional despite incomplete primary provenance.",
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": []
+      },
+      "user_accepted_parameters": {
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "eandc.ru/pdf/mikroskhema/k155la3.pdf"
+            },
+            "function_table": {
+              "s": "missing_detail"
+            },
+            "polarity": {
+              "s": "verified",
+              "note": "indirect, via УГО"
+            },
+            "setup_hold_recovery_removal": {
+              "s": "N/A"
+            },
+            "ras_cas_ac": {
+              "s": "N/A"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "values": {
+                "IIL_mA": -1.6,
+                "IIH_uA": 40,
+                "Icc_mA": [
+                  22,
+                  8
+                ],
+                "tPLH_ns": 15,
+                "tPHL_ns": 22
+              }
+            },
+            "package": {
+              "s": "verified",
+              "val": "201.14-1/-8",
+              "tu": "БК0.034.80.06-01 ТУ"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "k1533ip3",
+      "part": "K1533IP3",
+      "spec_file": "chip_specs/k1533ip3.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "url": "https://ipelectron.ru/catalog/1533ip3/",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from external catalog; local primary scan not present in scans/.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"ipelectron.ru/catalog/1533ip3/ (24 pins, 4118.24-1)\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from external catalog; verify against primary.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"note\": \"16 ops, positive logic\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from external catalog.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Timing/AC limited in catalog; user-accepted with gaps noted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\", \"fallback\": \"ALS181 analog only\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from external catalog.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"tu\": \"бК0.347.364-03ТУ\"}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from external catalog.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": \"4118.24-1\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP3-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "No local scan; external reference sheet cited by user-accepted catalog."
+        }
+      },
+      "note": "No local scan in scans/; accepted by user directive from external catalog.",
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified_partial",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "timing_ac"
+        ]
+      },
+      "user_accepted_parameters": {
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified_partial",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "timing_ac"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "ipelectron.ru/catalog/1533ip3/ (24 pins, 4118.24-1)"
+            },
+            "function_table": {
+              "s": "verified",
+              "note": "16 ops, positive logic"
+            },
+            "polarity": {
+              "s": "verified"
+            },
+            "timing_ac": {
+              "s": "missing_detail",
+              "fallback": "ALS181 analog only"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "tu": "бК0.347.364-03ТУ"
+            },
+            "package": {
+              "s": "verified",
+              "val": "4118.24-1"
+            },
+            "analog": {
+              "s": "conflict",
+              "desc": "ALS181 (4 src) vs LS181 (1993 ref)"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "k1533ip4",
+      "part": "K1533IP4",
+      "spec_file": "chip_specs/k1533ip4.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-TU",
+            "kind": "catalog_reference"
+          },
+          "forbidden": "User-accepted from external catalog; local primary scan not present.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"src\": \"spb-kiu Tom10_1.p65; eltsi.ru\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-Spravочник",
+            "kind": "secondary_reference"
+          },
+          "forbidden": "Carry equations secondary; user-accepted by directive with conflict noted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-Spravочник",
+            "kind": "secondary_reference"
+          },
+          "forbidden": "User-accepted by directive; analog conflict ALS182/S182 noted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-TU",
+            "kind": "catalog_reference"
+          },
+          "forbidden": "Timing limited; user-accepted with gaps.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-TU",
+            "kind": "catalog_reference"
+          },
+          "forbidden": "User-accepted from external catalog.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"tu\": \"бК0.347.364-09ТУ\"}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-TU",
+            "kind": "catalog_reference"
+          },
+          "forbidden": "User-accepted from external catalog.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": \"2103Ю.16-D\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-1533-TU",
+            "kind": "catalog_reference"
+          },
+          "forbidden": "No local scan; user-accepted by directive."
+        }
+      },
+      "note": "No local scan in scans/; accepted by user directive from external catalog.",
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified_partial",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "timing_ac",
+          "carry_equations"
+        ]
+      },
+      "user_accepted_parameters": {
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified_partial",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "timing_ac",
+            "carry_equations"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "secondary",
+              "src": "spb-kiu Tom10_1.p65; eltsi.ru"
+            },
+            "function_table": {
+              "s": "secondary"
+            },
+            "carry_equations": {
+              "s": "analog",
+              "src": "74ALS182"
+            },
+            "polarity": {
+              "s": "secondary"
+            },
+            "timing_ac": {
+              "s": "missing_detail"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "tu": "бК0.347.364-09ТУ"
+            },
+            "package": {
+              "s": "verified",
+              "val": "2103Ю.16-D"
+            },
+            "analog": {
+              "s": "conflict",
+              "desc": "ALS182 vs S182 (=K531IP4)"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "k1531ip3",
+      "part": "K1531IP3",
+      "spec_file": "chip_specs/k1531ip3.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "Local scan present but image-only; text not extracted in this session. User-accepted by directive pending OCR.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"src\": \"155la3.ru/datafiles/kr1531ip3.pdf\", \"package\": \"239.24-1\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "Image-only scan; user-accepted by directive pending OCR/validation.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\", \"src\": \"SN54F181 (ti.com/lit/ds/symlink/sn54f181.pdf)\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "Image-only scan; user-accepted by directive pending OCR/validation.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "Timing present per external catalog but not OCR-validated here; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"values\": {\"DI_to_F_ns\": [11, 14], \"SEn_to_F_ns\": [9.5, 11.5], \"A_eq_B_ns\": 13.5, \"cond\": \"CL=50pF, RL=500Ohm\"}}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "User-accepted by directive pending OCR/validation.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\"}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "User-accepted by directive pending OCR/validation.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"val\": \"239.24-1\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1531ip3.pdf",
+            "page": "1-2",
+            "doc_id": "IP3-1531-local-scan",
+            "kind": "scan_image_only"
+          },
+          "forbidden": "Local scan exists; OCR/manual review required.",
+          "note": "kazus.run excluded from all fields due factual errors (user-accepted update2)."
+        }
+      },
+      "note": "Local scan is image-only; user directive accepts pending OCR.",
+      "user_accepted_parameters": {
+        "citation_report": "reports/bv-refine/k1531ip3-ocr-review.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "only_secondary",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "provenance паспорта"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "secondary",
+              "src": "155la3.ru/datafiles/kr1531ip3.pdf",
+              "package": "239.24-1"
+            },
+            "function_table": {
+              "s": "analog",
+              "src": "SN54F181 (ti.com/lit/ds/symlink/sn54f181.pdf)"
+            },
+            "polarity": {
+              "s": "secondary"
+            },
+            "timing_ac": {
+              "s": "secondary",
+              "values": {
+                "DI_to_F_ns": [
+                  11,
+                  14
+                ],
+                "SEn_to_F_ns": [
+                  9.5,
+                  11.5
+                ],
+                "A_eq_B_ns": 13.5,
+                "cond": "CL=50pF, RL=500Ohm"
+              }
+            },
+            "supply_dc": {
+              "s": "secondary"
+            },
+            "package": {
+              "s": "secondary",
+              "val": "239.24-1"
+            },
+            "critical_path": {
+              "s": "secondary"
+            }
+          }
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "only_secondary",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "provenance паспорта"
+        ]
+      }
+    },
+    {
+      "id": "k1531ip4",
+      "part": "K1531IP4",
+      "spec_file": "chip_specs/k1531ip4.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "No Soviet primary found; user-accepted by directive with analog risk.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\", \"src\": \"74F182 Fairchild/Motorola\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog-derived; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\", \"note\": \"G/P -> Cn+x/y/z equations\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog-derived; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog-derived; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\", \"val\": \"4.6 ns typ\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog-derived; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"analog\", \"values\": {\"IOH_mA\": -1, \"IOL_mA\": 20}}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP4-531-SL",
+            "kind": "sibling_secondary"
+          },
+          "forbidden": "Sister-type reference only; user-accepted by directive.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "74F182-analog",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "No local Soviet scan; user-accepted by directive."
+        }
+      },
+      "note": "No local scan; analog/secondary only; accepted by explicit user directive.",
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "only_secondary",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "ALL"
+        ]
+      },
+      "user_accepted_parameters": {
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "only_secondary",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "ALL"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "analog",
+              "src": "74F182 Fairchild/Motorola"
+            },
+            "function_table": {
+              "s": "analog",
+              "note": "G/P -> Cn+x/y/z equations"
+            },
+            "polarity": {
+              "s": "analog"
+            },
+            "timing_ac": {
+              "s": "analog",
+              "val": "4.6 ns typ"
+            },
+            "supply_dc": {
+              "s": "analog",
+              "values": {
+                "IOH_mA": -1,
+                "IOL_mA": 20
+              }
+            },
+            "package": {
+              "s": "missing_detail"
+            },
+            "own_document": {
+              "s": "no-scan"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "k1531ip16",
+      "part": "K1531IP16",
+      "spec_file": "chip_specs/k1531ip16.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "No Soviet primary found; analog reference; user-accepted by directive.",
+          "note": "User-accepted: 24-pin, analog 74F882N/AS882A-TI; полная нумерация не найдена; citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog reference; user-accepted by directive.",
+          "note": "User-accepted: детальная 32-bit CLA таблица/уравнения не найдены; analog only; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog reference; user-accepted by directive.",
+          "note": "User-accepted: активные уровни не найдены; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog reference; user-accepted by directive.",
+          "note": "User-accepted: carry delays не найдены; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "Analog reference; user-accepted by directive.",
+          "note": "User-accepted: DC/уровни/токи не найдены; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\"}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "IP16-katalog",
+            "kind": "catalog_secondary"
+          },
+          "forbidden": "Catalog identification only; user-accepted by directive.",
+          "note": "User-accepted: 2142.24-4 (catalog); citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"val\": \"2142.24-4\", \"src\": \"Kozak advh18\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "external-catalog",
+            "doc_id": "AS882A-TI",
+            "kind": "analog_secondary"
+          },
+          "forbidden": "No local Soviet scan; user-accepted by directive.",
+          "note": "User-accepted отказ: локального советского скана нет; analog/catalog; citation_status=missing_detail. User-accepted update2: labkit 3000-list omits IP16 while listing IP3/4/5; reinforces rarity/no-scan. No new primary found. Update3: no new sources found; status unresolved/final by available open data."
+        }
+      },
+      "note": "User-accepted priority 1: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 1,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "24-pin: Cn, G0-P0..G7-P7, Cn+8/+16/+24/+32, VCC/GND/NC; полная нумерация выводов не найдена",
+          "function_table": "таблица/уравнения 32-bit CLA не найдены в открытых источниках; только наименование 'генератор ускоренного переноса для 32-битового АЛУ'",
+          "polarity": "активные уровни не найдены",
+          "setup_hold_recovery_removal": "carry propagation delays не найдены",
+          "ras_cas_ac": "N/A",
+          "supply": "DC/уровни/токи не найдены",
+          "package": "2142.24-4",
+          "analog_cross_reference": "74F882N / AS882A-TI (cross-series; не Soviet primary)"
+        },
+        "citation_report": "reports/bv-refine/k1531ip16-gap-report.md",
+        "labkit_note": "IP16 absent in labkit 3000 analog list (reinforces rarity)",
+        "update2_source": "docs/archive/bv-intake.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "not_found",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "ALL"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "missing_detail"
+            },
+            "function_table": {
+              "s": "missing_detail"
+            },
+            "polarity": {
+              "s": "missing_detail"
+            },
+            "timing_ac": {
+              "s": "missing_detail"
+            },
+            "supply_dc": {
+              "s": "missing_detail"
+            },
+            "package": {
+              "s": "secondary",
+              "val": "2142.24-4",
+              "src": "Kozak advh18"
+            },
+            "binding": {
+              "s": "secondary",
+              "val": "74F882N",
+              "note": "absent in labkit 3000-list; no valid 74F882 PDF exists"
+            },
+            "closest_doc": {
+              "s": "analog",
+              "src": "TI SN74AS882A SDAS235 (radioaktiv.ru/ds/ti/sdas235.pdf)",
+              "note": "cross-series AS, carry <6 ns typ"
+            }
+          }
+        },
+        "update3": {
+          "date": "2026-11-27",
+          "source": "docs/archive/bv-intake.md",
+          "status": "unresolved (no new sources; no valid 74F882 PDF; no domestic sheet)"
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "not_found",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "ALL"
+        ]
+      }
+    },
+    {
+      "id": "k565ru5",
+      "part": "K565RU5",
+      "spec_file": "chip_specs/k565ru5.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": 1,
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "User-accepted: 16-pin A0-A6/DI/DO/RAS/CAS/WR/VCC/VSS; полная нумерация не приведена; citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"eandc.ru/pdf/mikroskhema/k565ru5.pdf\", \"pins\": {\"2\": \"DI\", \"3\": \"WR\", \"4\": \"RAS\", \"5\": \"A0\", \"6\": \"A2\", \"7\": \"A1\", \"8\": \"Ucc\", \"9\": \"A7\", \"10\": \"A5\", \"11\": \"A4\", \"12\": \"A3\", \"13\": \"A6\", \"14\": \"DO\", \"15\": \"CAS\"}} Consolidated pinout: 2=DI,3=WR,4=RAS,5=A0,6=A2,7=A1,8=Ucc,9=A7,10=A5,11=A4,12=A3,13=A6,14=DO,15=CAS (user-accepted)."
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": 1,
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Mode table on p1; user-accepted.",
+          "note": "User-accepted: режимы подразумеваются; refresh >=2мс (D:1мс); детальная таблица отсутствует."
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": 1,
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "RAS/CAS/WR active levels per mode table; user-accepted.",
+          "note": "User-accepted: активные уровни RAS/CAS/WR не найдены; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"note\": \"RAS=0/CAS=0 select, WR=write\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": "1-3",
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Full RAS/CAS AC not present in scan; user-accepted with known gap. K565RU7 cross-ref not merged.",
+          "note": "User-accepted: частичные тайминги; полный setup/hold набор отсутствует; citation_status=unresolved_markers."
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": "1-3",
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Only partial AC (tA(CAS), output hold, refresh) visible; full RAS/CAS AC missing; user-accepted with gap.",
+          "note": "User-accepted: tRC 230..460нс, tRAS 120..250нс, tCAS 70..150нс, refresh 2мс (D:1мс); полный AC отсутствует; конфликт 128/256 строк открыт. User-accepted update2: TU corrected to bK0.348.618TU. 256 rows supported by two Soviet sources (studfile 256x310ns RMW, tec.org.ru 256 sense amps); 128-row claim remains conflict but lower weight; conservative RAS-only 256 rows ~61.5us/2ms. RMW 310ns (RU5B), RAS-only ~240ns/row, init 2ms+16 cycles, page modes in series. Full numeric AC table 2.13 RU5 columns still missing (OCR gap in Lebedev djvu). Update3: tRAC 120/150/200/250ns (B/V/G/D) accepted from Kozak; 128-row example traced to RU6 in Lebedev so RU5 256-row weight strengthened; conflict 128/256 kept, RAS-only x256 covers both. Full RU5-specific RAS/CAS AC (tRC/tRAS/tRP/tRCD/tRSH/tCSH/tCRP/tRWL) still missing_detail pending visual table 2.13 RU5 columns."
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": "2-3",
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "User-accepted: VCC 5В±5%, 5..30мА; citation_status=unresolved_markers. User-accepted update2: Lebedev states K565RU5 and KR565RU6 same electrical params; RU5/RU6 cross-check allowed as secondary/static only. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"values\": {\"Icc_stat_mA\": [3.2, 4], \"Icc_dyn_mA\": [30, 45], \"Ucc_pct\": \"±10 (Б/В), ±5 (Г/Д)\", \"VIL_V\": [0.8, 0.6], \"slew_ns\": [3, 35]}} Update3: Kozak Icc 45/35/35/30mA for B/V/G/D noted (cross-check)."
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": 1,
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "User-accepted: 2103.16-5 (Б-Д); citation_status=unresolved_markers. User-accepted update2: grade E = 4 dots (not in passport sheet); suffix KR565RU5G-20 = 200ns. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": [\"2103.16-5\", \"Н23.16-18\", \"2103.16-8\"]}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k565ru5.pdf",
+            "page": "1-3",
+            "doc_id": "RU5-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Local scan present; provenance needs full validation.",
+          "note": "User-accepted: локальный скан есть; citation refinement требуется; K565RU7/2164A не merge. TU corrected: bK0.348.618TU (eandc/chipdip/anion cards). Update3 refs: Kozak qrz.ru, Lebedev B-001-014-436 djvu text, ipelectron table2.13 RU3 columns."
+        }
+      },
+      "note": "User-accepted priority 2: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 2,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "16-pin: A0-A6, DI, DO, RAS, CAS, WR, VCC/VSS; полная нумерация не приведена; VBB не указан",
+          "function_table": "read/write/refresh/RAS-only/CAS-before-RAS/hidden refresh подразумеваются; детальная таблица режимов отсутствует; refresh >=2мс (D:1мс)",
+          "polarity": "активные уровни RAS/CAS/WR не найдены",
+          "setup_hold_recovery_removal": "частично: tц.зп(сч), tц.сч-м.зп, TRAS, TCAS, tус CAS RAS, tу.а.RAS, tус.CAS а, tу.а.CAS, TWR для Б/В/Г/Д; полные tASR/tRAH/tASC/tCAH отсутствуют",
+          "ras_cas_ac": "tRC 230..460нс, tRAS 120..250нс, tCAS 70..150нс, refresh 2мс (D:1мс), access 200..500нс; полный RAS/CAS AC отсутствует; конфликт 128 vs 256 строк открыт",
+          "supply": "VCC 5В±5%; ток 5..30мА по исполнению",
+          "package": "2103.16-5 (Б-Д); исполнения Б/В/Г/Д",
+          "forbidden_merge": "K565RU7/2164A не объединять как Soviet primary"
+        },
+        "citation_report": "reports/bv-refine/k565ru5-scan-citation.md",
+        "tu": "bK0.348.618TU (corrected, user-accepted)",
+        "refresh_rows_conflict": "256 vs 128; weight toward 256; conservative RAS-only 256 rows ~61.5us/2ms",
+        "rmw_ns_ru5b": 310,
+        "ras_only_row_ns_approx": 240,
+        "init": "2ms pause + 16 cycles",
+        "grade_marking": "B none, V 1 dot, G 2, D 3, E 4 dots",
+        "update2_source": "docs/archive/bv-intake.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified_partial",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "full_ras_cas_ac",
+            "page_mode"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "eandc.ru/pdf/mikroskhema/k565ru5.pdf",
+              "pins": {
+                "2": "DI",
+                "3": "WR",
+                "4": "RAS",
+                "5": "A0",
+                "6": "A2",
+                "7": "A1",
+                "8": "Ucc",
+                "9": "A7",
+                "10": "A5",
+                "11": "A4",
+                "12": "A3",
+                "13": "A6",
+                "14": "DO",
+                "15": "CAS"
+              }
+            },
+            "modes": {
+              "s": "verified",
+              "note": "хранение/регенерация/запись/считывание; Д1,Д2,Д4 A7=1, Д3 A7=0"
+            },
+            "polarity": {
+              "s": "verified",
+              "note": "RAS=0/CAS=0 select, WR=write"
+            },
+            "tCAS": {
+              "s": "verified",
+              "val": {
+                "B": 70,
+                "V": 90,
+                "G": 120,
+                "D": 150
+              },
+              "unit": "ns"
+            },
+            "tDF": {
+              "s": "verified",
+              "val": {
+                "B": 35,
+                "V": 40,
+                "G": 60,
+                "D": 90
+              },
+              "unit": "ns"
+            },
+            "refresh_period": {
+              "s": "verified",
+              "val": ">=2 ms (D: 1 ms)"
+            },
+            "refresh_rows": {
+              "s": "conflict",
+              "val": "256 (Lebedev x2) vs 128 (2164A/ZX)",
+              "safe_strategy": "RAS-only x256 ~61.5us/2ms"
+            },
+            "rmw_cycle": {
+              "s": "secondary",
+              "val": "310 ns (RU5B, Lebedev 2.13)"
+            },
+            "ras_only": {
+              "s": "secondary",
+              "val": "61.5 us"
+            },
+            "page_mode": {
+              "s": "missing_detail",
+              "note": "series yes, RU5-specific numbers no"
+            },
+            "full_ras_cas_ac": {
+              "s": "missing_detail",
+              "target": "Лебедев табл. 2.13, djvu B-001-014-436, визуальный съём колонок РУ5"
+            },
+            "power_up": {
+              "s": "secondary",
+              "val": "2 ms pause + 16 cycles"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "values": {
+                "Icc_stat_mA": [
+                  3.2,
+                  4
+                ],
+                "Icc_dyn_mA": [
+                  30,
+                  45
+                ],
+                "Ucc_pct": "±10 (Б/В), ±5 (Г/Д)",
+                "VIL_V": [
+                  0.8,
+                  0.6
+                ],
+                "slew_ns": [
+                  3,
+                  35
+                ]
+              }
+            },
+            "package": {
+              "s": "verified",
+              "val": [
+                "2103.16-5",
+                "Н23.16-18",
+                "2103.16-8"
+              ]
+            },
+            "tu": {
+              "val": "бК0.348.618ТУ",
+              "note": "CORRECTED: not бК0.347.241-02"
+            }
+          }
+        },
+        "update3": {
+          "date": "2026-11-27",
+          "source": "docs/archive/bv-intake.md",
+          "trac_ns": {
+            "B": 120,
+            "V": 150,
+            "G": 200,
+            "D": 250,
+            "src": "Kozak qrz.ru reference"
+          },
+          "refresh_rows_weight": "256 strengthened; 128 traced to RU6 example in Lebedev; conflict kept",
+          "table_2_13_ru3_columns": "extracted 14 params x 3 grades; RU5-specific columns need visual verification",
+          "full_ras_cas_ac_ru5": "still missing_detail (visual table 2.13 RU5 columns)"
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified_partial",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "full_ras_cas_ac",
+          "page_mode"
+        ]
+      }
+    },
+    {
+      "id": "k573rf2",
+      "part": "K573RF2",
+      "spec_file": "chip_specs/k573rf2.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": 1,
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "TU 6КО.348.422-02 candidate; user-accepted by directive.",
+          "note": "User-accepted: DIP24 A0-A10/D0-D7/CE/OE/WR-RD(VPP)/VCC-GND; полная нумерация не приведена. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"ТУ 6КО.348.422-02\", \"pins\": {\"1-8\": \"A8-A1\", \"9-11\": \"B1-B3\", \"12\": \"GND\", \"13-17\": \"B4-B8\", \"18\": \"CE\", \"19\": \"A11\", \"20\": \"OE\", \"21\": \"WR/RD(Vpp)\", \"22\": \"A10\", \"23\": \"A9\", \"24\": \"Ucc\"}}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": "1-2",
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "Mode table not fully extracted from text; write diagram present; user-accepted with gap.",
+          "note": "User-accepted: таблица режимов read/write/deselect/storage/inhibit/verify добавлена; citation_status=unresolved_markers. User-accepted update2: tvsat scan confirms inhibit mode in passport table; verify row still secondary/cross-check. Update3: Lebedev table 1.6 extracted (storage/program/verify/read/UV erase); programming CE/OE polarity OCR-ambiguous, needs visual verification (2716 convention suggests CE pulse 0/OE=1/Vpp=25)."
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": 1,
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "CE/OE/WR/RD pin assignment visible; active-level table needs visual confirmation; user-accepted.",
+          "note": "User-accepted: -CE/-OE активны низким; VPP 24В программирование. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"note\": \"Uprog 24.5±0.2 V on pin 21\"} Update3: programming polarity from table 1.6 needs visual verification due OCR distortion."
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": 2,
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "Read AC and write diagram present; setup/hold not fully extracted; user-accepted with gap.",
+          "note": "User-accepted: точные read/program AC не найдены; access 450нс типовое; VOL/VOH не найдены. User-accepted update2: programming pulse 50ms±10% read from TU 6KO.348.422-02 scan (kontest.ru). Detailed setup/hold still not numerically extracted; tDF not_specified. Consolidated: prog pulse 50 ms ±10% (TU)."
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": 2,
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "User-accepted from TU scan.",
+          "note": "User-accepted: VCC 5В±10%, Icc<=110мА, VPP 24В; VOL/VOH не найдены. User-accepted update2: tvsat confirms VIL<=0.4V VIH>=2.4V; retention 100000h on / 25000-50000h off (OCR conflict, needs clean scan). Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": {\"Icc_read_mA\": [80, 100], \"Icc_standby_mA\": [20, 25], \"IwR_mA\": 6, \"Ncy\": 100, \"erase_nm\": 253.7}}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": 1,
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "User-accepted from TU scan.",
+          "note": "User-accepted: 210Б.24-5 (<=5г), также 2120.24-12; citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": [\"210Б.24-5\", \"2120.24-12.01/17/18\"]}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k573rf2.pdf",
+            "page": "1-2",
+            "doc_id": "RF2-TU-Vostok",
+            "kind": "tu_scan"
+          },
+          "forbidden": "Local TU scan present; page/figure citation should be refined by visual review.",
+          "note": "User-accepted: TU-скан есть; привязка к 6КО.348.422-02/бК0.347.222-02 не смешивать. Update2 refs: kontest.ru TU scan, tvsat type card; keep TU variants unmixed."
+        }
+      },
+      "note": "User-accepted priority 4: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 4,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "DIP24: A0-A10, D0-D7, CE, OE, WR/RD(VPP), VCC/GND; полная нумерация во фрагменте не приведена",
+          "function_table": "Read: -CE=L,-OE=L,Vpp=5В; Write: -CE=L,-OE=H,Vpp=24В; Deselect: -CE=H,Z; Storage: Vpp=5В,-CE=H,Z; Write inhibit: -CE=L,-OE=H,Vpp=24В,Z; Verify: -CE=L,-OE=L,Vpp=24В,data out",
+          "polarity": "-CE/-OE активны низким; WR/RD(VPP) — уровень программирования 24В",
+          "setup_hold_recovery_removal": "точные read/program AC не найдены; время выборки 450нс типовое для КС573РФ2; VOL/VOH не найдены",
+          "ras_cas_ac": "N/A",
+          "supply": "VCC 5В±10%; Icc<=110мА; VPP 24В; VOL/VOH не найдены",
+          "package": "210Б.24-5 (<=5г); также 2120.24-12",
+          "conflict": "ТУ 6КО.348.422-02 и бК0.347.222-02 не смешивать без пометки исполнения"
+        },
+        "citation_report": "reports/bv-refine/k573rf2-scan-citation.md",
+        "program_pulse_ms": "50±10% (TU 6KO.348.422-02, user-accepted)",
+        "tDF": "not_specified",
+        "inhibit_mode": "confirmed by tvsat scan (user-accepted, verify by clean scan)",
+        "update2_source": "docs/archive/bv-intake.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "primary_found",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "tDF"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "ТУ 6КО.348.422-02",
+              "pins": {
+                "1-8": "A8-A1",
+                "9-11": "B1-B3",
+                "12": "GND",
+                "13-17": "B4-B8",
+                "18": "CE",
+                "19": "A11",
+                "20": "OE",
+                "21": "WR/RD(Vpp)",
+                "22": "A10",
+                "23": "A9",
+                "24": "Ucc"
+              }
+            },
+            "polarity": {
+              "s": "verified",
+              "note": "Uprog 24.5±0.2 V on pin 21"
+            },
+            "mode_table": {
+              "s": "verified",
+              "modes": {
+                "read": "CE=0, OE=0, Upp=5",
+                "program": "Upp=25 (pin21)",
+                "inhibit": "запрет программирования",
+                "verify": "CE=0, OE=0, Upp=25",
+                "standby": "CE=1"
+              }
+            },
+            "read_ac": {
+              "s": "verified",
+              "val": {
+                "tA_addr_us": 0.45,
+                "tA_CE_us": 0.45,
+                "tA_OE_us": 0.2
+              }
+            },
+            "program_ac": {
+              "s": "verified",
+              "val": "prog pulse 50 ms ±10% (TU, kontest scan); detailed setup/hold: no numeric table"
+            },
+            "vol_voh": {
+              "s": "verified",
+              "val": {
+                "VOL": "0.40 V @ IOL 2.1 mA",
+                "VOH": "2.4 V @ IOH 0.4 mA"
+              }
+            },
+            "fanout": {
+              "s": "derived",
+              "note": "~1 K155 input / ~5 TTLSh inputs"
+            },
+            "tDF": {
+              "s": "not_specified",
+              "note": "absent in all docs; estimate ~100 ns per 2716 if needed"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "val": {
+                "Icc_read_mA": [
+                  80,
+                  100
+                ],
+                "Icc_standby_mA": [
+                  20,
+                  25
+                ],
+                "IwR_mA": 6,
+                "Ncy": 100,
+                "erase_nm": 253.7
+              }
+            },
+            "package": {
+              "s": "verified",
+              "val": [
+                "210Б.24-5",
+                "2120.24-12.01/17/18"
+              ]
+            },
+            "tu_note": "two TUs exist (6КО.348.422-02 and бК0.347.222-02); DO NOT MERGE"
+          }
+        },
+        "update3": {
+          "date": "2026-11-27",
+          "source": "docs/archive/bv-intake.md",
+          "table_1_6": "Lebedev table 1.6: Storage S5=1 others X Z; Programming Uпрк=25V (OCR CE/OE ambiguous, expect CE pulse 0/OE=1 by 2716 convention, visual verify); Verify/control S5=0 OE=0 Uпрк=25V; Read S5=0 OE=0 Uпрк=5V; UV erase 30 min",
+          "programming_polarity": "needs visual verification (OCR distorted)"
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "primary_found",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "tDF"
+        ]
+      }
+    },
+    {
+      "id": "k584vm1",
+      "part": "K584VM1",
+      "spec_file": "chip_specs/k584vm1.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": "1-7",
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Scan is image-heavy; pinout not fully extracted; user-accepted by directive pending review.",
+          "note": "User-accepted: 48-pin 4134.48-2/244.48-8; детальное назначение из ТУ требует визуальной проверки; citation_status=unresolved_markers. User-accepted update2: full 48-pin assignment table from studfile/xstud (secondary, needs visual verification). Genealogy: K584IK1 clone of TI SBP0400; 2113.40-5 pinout matches SBP0400 except pin 27. SBP0400DS.pdf on oldpc.su. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"src\": \"studfile.net/preview/1389195/page:5 (табл. 3.1, полная)\", \"pins\": {\"44-47\": \"OP3-OP0\", \"1,2\": \"D1-D0\", \"3-5\": \"S2-S0\", \"25,26\": \"POS0/POS1\", \"30\": \"SYNC\", \"20,21,28,29\": \"DI\", \"11\": \"SR1\", \"12\": \"SL1\", \"9\": \"SR2\", \"6\": \"SL2\", \"10\": \"3/0\", \"13\": \"CI\", \"41\": \"CO\", \"39\": \"P\", \"40\": \"G\", \"22\": \"PCI\", \"23\": \"PCO/B3\", \"27\": \"INC/A3\", \"17-14\": \"DO\", \"33,34,36,37\": \"AO\", \"35\": \"PR\", \"24\": \"GND\", \"31,48\": \"Ucc\"}} Update3: pinout confirmed by second source (studfile table 3.1)."
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": "1-7",
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Partial text extracted; full microinstruction table not validated; user-accepted by directive.",
+          "note": "User-accepted: структура подтверждена; полная таблица микроинструкций не найдена; citation_status=missing_detail. User-accepted update2: 9-bit microinstruction format OP3-0+D1-0+S2-0 (iu4 lecture). ALU 8 ops, G/P with K155IP4, 4 POS modes, 6 shift types, INC pin27 PCCIN pin22, 459 microops mentioned. Full 459-op table still missing; Shakhnov 1988 Vol1 ch6.1 p214-222 localized (djvu). solit.su unreliable excluded. Update3: 155la3 full text confirms OP+D+S field, G/P paired with K155IP4, INC pin27/PCCIN pin22, table 6.5 POS modes and fig 6.7 shifts by reference numbers; full 459 microops still missing (Shakhnov p214-222)."
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": "1-7",
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Not fully extracted; user-accepted by directive.",
+          "note": "User-accepted: точные уровни не найдены; И²Л токовая логика; citation_status=missing_detail. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"missing_detail\", \"note\": \"I2L levels\"} Update3: I2L levels still missing_detail; pin-level current groups now documented."
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": 7,
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Cycle Tc 400/1000ns visible; full AC/setup-hold not extracted; user-accepted by directive.",
+          "note": "User-accepted: цикл 400..1000нс, 2МГц, команда 2мкс; полный setup/hold не найден; citation_status=unresolved_markers. User-accepted update2: cycle group A 400ns, group B 1000ns (acceptance groups). Per-path setup/hold still missing. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"val\": {\"cycle_A_ns\": 400, \"cycle_B_ns\": 1000}}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": 7,
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Partial electrical params visible; user-accepted by directive.",
+          "note": "User-accepted: 1.2..5В/180мА±15% или 130мА/8..12Вт; конфликт источников сохранён. User-accepted update2: power/current conflict relieved by 3 sources (155la3, oldpc scan, xstud groups): Iinj 180mA, P 216mW, IOL/IOH A,P,G,ALUCOUT 20/0.05mA, DO 10/0.05mA, others 5/0.6mA, IIH 0.6mA. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": {\"Iinj_mA\": 180, \"P_mW\": 216, \"IOL_IOH\": {\"A,P,G,COUT\": \"20/0.05 mA\", \"DO\": \"10/0.05 mA\", \"rest\": \"5/0.6 mA\"}, \"IIH_mA\": 0.6, \"CL_pF\": 200}, \"note\": \"conflict RESOLVED (155la3 full text + oldpc + xstud groups)\"} Update3: oldpc pin-level currents accepted; point conflict pin40(G): 155la3 20mA group includes G, oldpc 20mA list omits pin40."
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": "1-7",
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Package not fully extracted; user-accepted by directive.",
+          "note": "User-accepted: 4134.48-2; также 244.48-8; citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"secondary\", \"val\": [\"4134.48-2\", \"2205.48-1\"], \"note\": \"2113.40-5 (ИК1) = SBP0400 pinout except pin27\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k584vm1.pdf",
+            "page": "1-7",
+            "doc_id": "VM1-local-scan",
+            "kind": "scan_partial"
+          },
+          "forbidden": "Local scan present but image-heavy; OCR/manual review required.",
+          "note": "User-accepted: локальный image-heavy скан; OCR/manual review требуется. Update2 refs: 155la3 full text, Shakhnov 1988 p214-222, SBP0400DS.pdf, studfile pinout table 3.1."
+        }
+      },
+      "note": "User-accepted priority 3: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 3,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "48-pin (4134.48-2 или 244.48-8); детальное назначение из ТУ: D[1]=1, D[0]=2, S[2..0]=3..5, ..., OP[3..0]=44..47, инжекторы 31/48; требует визуальной проверки",
+          "function_table": "структура ALU/PLA/mux/РОН/сдвигатель подтверждена; полная таблица микроинструкций в открытом доступе не найдена",
+          "polarity": "точные активные уровни не найдены; И²Л токовая логика",
+          "setup_hold_recovery_removal": "цикл 400..1000нс; тактовая частота 2МГц; выполнение команды 2мкс; микрокомандный цикл/интервал >=100/140нс и 155нс без полной привязки к условиям",
+          "ras_cas_ac": "N/A",
+          "supply": "1.2..5В (И²Л), в части ТУ 5В; ток 180мА±15% или 130мА; мощность 8..12Вт (конфликт источников)",
+          "package": "4134.48-2 (керамический); также 244.48-8"
+        },
+        "citation_report": "reports/bv-refine/k584vm1-scan-citation.md",
+        "iinj_ma": 180,
+        "p_mw": 216,
+        "iol_ioh_groups": {
+          "A_P_G_ALUCOUT": "20/0.05mA",
+          "DO": "10/0.05mA",
+          "others": "5/0.6mA",
+          "IIH": "0.6mA"
+        },
+        "tc_ns": {
+          "A": 400,
+          "B": 1000
+        },
+        "microinstruction_format": "9 bits: OP3-OP0 + D1-D0 + S2-S0",
+        "microinstruction_count": "459 (full table missing)",
+        "shakhnov_1988": "Vol1 ch6.1 p214-222 (djvu, visual review needed)",
+        "prototype": "TI SBP0400 (SBP0400DS.pdf), 2113.40-5 matches except pin27",
+        "update2_source": "docs/archive/bv-intake.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "secondary",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "microinstruction_table",
+            "polarity",
+            "per-path timing"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "secondary",
+              "src": "studfile.net/preview/1389195/page:5 (табл. 3.1, полная)",
+              "pins": {
+                "44-47": "OP3-OP0",
+                "1,2": "D1-D0",
+                "3-5": "S2-S0",
+                "25,26": "POS0/POS1",
+                "30": "SYNC",
+                "20,21,28,29": "DI",
+                "11": "SR1",
+                "12": "SL1",
+                "9": "SR2",
+                "6": "SL2",
+                "10": "3/0",
+                "13": "CI",
+                "41": "CO",
+                "39": "P",
+                "40": "G",
+                "22": "PCI",
+                "23": "PCO/B3",
+                "27": "INC/A3",
+                "17-14": "DO",
+                "33,34,36,37": "AO",
+                "35": "PR",
+                "24": "GND",
+                "31,48": "Ucc"
+              }
+            },
+            "package": {
+              "s": "secondary",
+              "val": [
+                "4134.48-2",
+                "2205.48-1"
+              ],
+              "note": "2113.40-5 (ИК1) = SBP0400 pinout except pin27"
+            },
+            "microinstruction_format": {
+              "s": "secondary",
+              "val": "9 bit: OP3-OP0 + D1 D0 + S2 S1 S0",
+              "src": "iu4.ru lecture + X584"
+            },
+            "microinstruction_table": {
+              "s": "missing_detail",
+              "target": "Шахнов 1988, т.1, с.214-222 (elec.ru MicrEVM1.djvu)"
+            },
+            "polarity": {
+              "s": "missing_detail",
+              "note": "I2L levels"
+            },
+            "timing_ac": {
+              "s": "secondary",
+              "val": {
+                "cycle_A_ns": 400,
+                "cycle_B_ns": 1000
+              }
+            },
+            "supply_dc": {
+              "s": "verified",
+              "val": {
+                "Iinj_mA": 180,
+                "P_mW": 216,
+                "IOL_IOH": {
+                  "A,P,G,COUT": "20/0.05 mA",
+                  "DO": "10/0.05 mA",
+                  "rest": "5/0.6 mA"
+                },
+                "IIH_mA": 0.6,
+                "CL_pF": 200
+              },
+              "note": "conflict RESOLVED (155la3 full text + oldpc + xstud groups)"
+            },
+            "prototype": {
+              "s": "secondary",
+              "val": "TI SBP0400",
+              "doc": "oldpc.su/cpu/cpu_doc/SBP0400DS.pdf",
+              "note": "scan, needs visual read"
+            },
+            "passport_tu": {
+              "s": "no-scan"
+            }
+          }
+        },
+        "update3": {
+          "date": "2026-11-27",
+          "source": "docs/archive/bv-intake.md",
+          "microinstruction_field": "OP+D+S (155la3 full text)",
+          "pinout_confirmed": "second source studfile table 3.1; multiplexed PCO/B3, INC/A3",
+          "pin_currents": "IIH 0.6mA pins 1-5,44-47,22,30; IOH 0.05mA pins 6,9,10,11,12,14-17,23,27,33,34,36,37,39-41; IOL 20mA 33,34,36,37,39,41; 10mA 14-17; 5mA others (oldpc)",
+          "pin40_g_conflict": "155la3 includes G(pin40) in 20mA group; oldpc 20mA list omits pin40 - point conflict",
+          "shakhnov": "Vol1 ch6.1 p214-222 still needed for 459 microops and per-path timing; MicrEVM1.djvu localized"
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "secondary",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "microinstruction_table",
+          "polarity",
+          "per-path timing"
+        ]
+      }
+    },
+    {
+      "id": "k155tm2",
+      "part": "K155TM2",
+      "spec_file": "chip_specs/k155tm2.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"alldatasheet 262899 (34p scan) + eandc\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "DFF function stated; explicit truth table not fully extracted; user-accepted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Inverted R/S and clock pins named; user-accepted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 2,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "fmax<=15MHz and tpd on p1-2; setup/hold/recovery/removal not in sheet; user-accepted with gap.",
+          "note": "User-accepted: setup/hold/recovery/removal **не нормируется в доступном листе**; 40нс типовая задержка. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"not_specified\", \"note\": \"ГОСТ 19480-74 system; secondary trace SN7474 tsu 20 ns, th 5 ns\"}"
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "User-accepted: VCC 4.75..5.25В; остальные DC-поля не приведены; citation_status=unresolved_markers. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": {\"tPD_ns\": [25, 40], \"Icc_mA\": 30}}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": \"201.14-1/-8\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/k155tm2.pdf",
+            "page": "1-2",
+            "doc_id": "TM2-155-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Local scan present; provenance needs validation."
+        }
+      },
+      "note": "User-accepted priority 5: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 5,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "14-pin; два D-триггера с независимыми S/R и дополняющими выходами; детальная нумерация не приведена",
+          "function_table": "таблица переходов не приведена; синхронные DFF с независимой установкой",
+          "polarity": "активные уровни S/R/clock не найдены",
+          "setup_hold_recovery_removal": "задержка 40нс типовая; setup/hold/recovery/removal **не нормируется в доступном листе**",
+          "ras_cas_ac": "N/A",
+          "supply": "VCC 4.75..5.25В; полные IIL/IIH/VOL/VOH/IOL/IOH/Icc/Ios не приведены",
+          "package": "201.14-1"
+        },
+        "citation_report": "reports/bv-refine/tm2-citation.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified_partial",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "alldatasheet 262899 (34p scan) + eandc"
+            },
+            "function_table": {
+              "s": "verified"
+            },
+            "polarity": {
+              "s": "verified"
+            },
+            "setup_hold_recovery_removal": {
+              "s": "not_specified",
+              "note": "ГОСТ 19480-74 system; secondary trace SN7474 tsu 20 ns, th 5 ns"
+            },
+            "fmax": {
+              "s": "verified",
+              "val": "15 MHz"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "val": {
+                "tPD_ns": [
+                  25,
+                  40
+                ],
+                "Icc_mA": 30
+              }
+            },
+            "package": {
+              "s": "verified",
+              "val": "201.14-1/-8"
+            }
+          }
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified_partial",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": []
+      }
+    },
+    {
+      "id": "k1533tm2",
+      "part": "K1533TM2",
+      "spec_file": "chip_specs/k1533tm2.json",
+      "spec_confidence": "user_accepted",
+      "b_verified_status": "user_accepted",
+      "fields": {
+        "pinout": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": "1-2",
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"src\": \"eandc + chipdip DOC001041522 + solit + ipelectron\"}"
+        },
+        "function_table": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Truth table present on p1; user-accepted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"note\": \"includes invalid states S=R=0\"}"
+        },
+        "polarity": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Active levels in truth table; user-accepted.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\"}"
+        },
+        "setup_hold_recovery_removal": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": 2,
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Propagation delays present; setup/hold/recovery/removal/fmax not in sheet; user-accepted with gap.",
+          "note": "User-accepted: setup/hold/recovery/removal **не нормируется в доступном листе**; 13..18нс/28нс конфликт; fmax 34МГц. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"not_specified\", \"note\": \"secondary trace ALS74A: tsu 15, th 0, tw 14.5, tREC 10 ns\"} Consolidated fmax: missing_detail, ALS74A conflict 34(National)/70(TI), conservative 34."
+        },
+        "ras_cas_ac": {
+          "status": "user_accepted",
+          "primary_source": {
+            "kind": "not_applicable",
+            "reason": "not a DRAM; RAS/CAS AC not applicable",
+            "doc_id": "device-type-n-a"
+          },
+          "forbidden": "Not a DRAM; RAS/CAS AC not applicable.",
+          "note": "N/A by device type"
+        },
+        "supply": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": "1-2",
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "User-accepted: VCC 4.5..5.5В, IIH/IIL<=20мкА/200мкА, Icc<=4мА, IOL>=15мА, IOH>=0.4мА, VIL<0.8В/VIH>2.0В, VOL<0.4В/VOH>2.4В. Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": {\"tPD_S_R_ns\": [15, 13], \"tPD_C_ns\": [18, 16], \"Icc_mA\": 4, \"IOL_mA\": [4, 8]}}"
+        },
+        "package": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": 1,
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "User-accepted from local scan.",
+          "note": "Consolidated intake (2026-11-27, user-accepted provisional): {\"s\": \"verified\", \"val\": \"2102Ю.14-В (integral.by)\"}"
+        },
+        "source_scan_page": {
+          "status": "user_accepted",
+          "primary_source": {
+            "file": "scans/kr1533tm2.pdf",
+            "page": "1-3",
+            "doc_id": "TM2-1533-SL",
+            "kind": "reference_sheet"
+          },
+          "forbidden": "Local scan present; provenance needs validation.",
+          "note": "User-accepted update2: eandc gives 74F74 National Semiconductor as analog secondary (do not merge as Soviet primary)."
+        }
+      },
+      "note": "User-accepted priority 5: данные из docs/archive/bv-intake.md; citation_status=unresolved_markers_or_missing_detail.",
+      "user_accepted_parameters": {
+        "priority": 5,
+        "status": "user_accepted_provisional",
+        "source": "docs/archive/bv-intake.md",
+        "citation_status": "unresolved_markers_or_missing_detail",
+        "parameters": {
+          "pinout": "14-pin: D, CLK, PRE/CLR (S/R), Q, /Q, VCC/GND; два DFF",
+          "function_table": "полная таблица во фрагменте отсутствует; синхронные DFF с независимой установкой",
+          "polarity": "активные уровни PRE/CLR/CLK не найдены",
+          "setup_hold_recovery_removal": "задержка 13..18нс или 28нс (конфликт); fmax до 34МГц; входной фронт R/S/D max 1мкс, C max 50нс; setup/hold/recovery/removal **не нормируется в доступном листе**",
+          "ras_cas_ac": "N/A",
+          "supply": "VCC 5В±10% (4.5..5.5В); входной ток <=20мкА/200мкА; Icc static max 4мА; IOL>=15мА; IOH>=0.4мА; VIL<0.8В VIH>2.0В; VOL<0.4В VOH>2.4В",
+          "package": "2102Ю.14-В; также 201.14-1"
+        },
+        "citation_report": "reports/bv-refine/tm2-citation.md",
+        "analog_secondary": "74F74 National Semiconductor (eandc card, secondary; do not merge)",
+        "update2_source": "docs/archive/bv-intake.md",
+        "consolidated_intake": {
+          "date": "2026-11-27",
+          "status": "verified_partial",
+          "source": "docs/archive/bv-intake.md",
+          "blockers": [
+            "fmax"
+          ],
+          "fields": {
+            "pinout": {
+              "s": "verified",
+              "src": "eandc + chipdip DOC001041522 + solit + ipelectron"
+            },
+            "function_table": {
+              "s": "verified",
+              "note": "includes invalid states S=R=0"
+            },
+            "polarity": {
+              "s": "verified"
+            },
+            "setup_hold_recovery_removal": {
+              "s": "not_specified",
+              "note": "secondary trace ALS74A: tsu 15, th 0, tw 14.5, tREC 10 ns"
+            },
+            "fmax": {
+              "s": "missing_detail",
+              "note": "ALS74A conflict: 34 (National) vs 70 MHz (TI) — keep both, conservative 34"
+            },
+            "supply_dc": {
+              "s": "verified",
+              "val": {
+                "tPD_S_R_ns": [
+                  15,
+                  13
+                ],
+                "tPD_C_ns": [
+                  18,
+                  16
+                ],
+                "Icc_mA": 4,
+                "IOL_mA": [
+                  4,
+                  8
+                ]
+              }
+            },
+            "package": {
+              "s": "verified",
+              "val": "2102Ю.14-В (integral.by)"
+            }
+          }
+        }
+      },
+      "consolidated_intake": {
+        "date": "2026-11-27",
+        "status": "verified_partial",
+        "source": "docs/archive/bv-intake.md",
+        "blockers": [
+          "fmax"
+        ]
+      }
+    }
+  ],
+  "acceptance_priority": [
+    {
+      "priority": 1,
+      "type": "K1531IP16",
+      "directive": "почти нет первичных данных; самый слабый тип"
+    },
+    {
+      "priority": 2,
+      "type": "K565RU5",
+      "directive": "полный RAS/CAS AC, полярности, полный pinout, конфликт 128/256 refresh rows"
+    },
+    {
+      "priority": 3,
+      "type": "K584VM1",
+      "directive": "полная таблица микроинструкций, точные AC/setup/hold и подтверждение pinout"
+    },
+    {
+      "priority": 4,
+      "type": "K573RF2",
+      "directive": "точные read/program AC, VOL/VOH, привязка к конкретному ТУ"
+    },
+    {
+      "priority": 5,
+      "types": [
+        "K155TM2",
+        "K1533TM2"
+      ],
+      "directive": "setup/hold/recovery/removal явно зафиксировать как 'не нормируется в доступном листе', если нет первичного документа"
+    }
+  ],
+  "acceptance_directive": "Добавляй что есть, верить мне (2026-11-27)",
+  "global_rules": {
+    "never_merge": [
+      "K565RU5 + K565RU3/RU7/2164A",
+      "K573RF2 TU 6KO.348.422-02 + бК0.347.222-02"
+    ],
+    "never_use_as_verified": [
+      "74F/AS/ACT/ALS/74LS analogs",
+      "catalog reprints",
+      "kazus.run",
+      "solit.su VM1 card"
+    ]
+  },
+  "open_conflicts": [
+    {
+      "id": "RU5_ROWS",
+      "desc": "refresh rows 256 (Lebedev, twice; 128 example traced to RU6) vs 128 (2164A/ZX practice)",
+      "policy": "keep both; weight toward 256 for RU5; RAS-only x256 covers both"
+    },
+    {
+      "id": "IP3_1533_ANALOG",
+      "desc": "ALS181 (4 sources) vs LS181 (1993 ref)",
+      "policy": "conflict documented, do not resolve"
+    },
+    {
+      "id": "IP4_1533_ANALOG",
+      "desc": "ALS182 (4 sources) vs S182 (1993 ref; S182=K531IP4)",
+      "policy": "conflict documented"
+    },
+    {
+      "id": "ALS74A_FMAX",
+      "desc": "National 34 MHz vs TI 70 MHz",
+      "policy": "conservative 34 with both refs"
+    }
+  ]
+}

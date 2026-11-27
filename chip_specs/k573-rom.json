@@ -1,0 +1,26 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k573-rom",
+  "part": "К573 (тип не утверждён)",
+  "designation": "К573РФ?",
+  "package": {"type": "DIP", "pin_count": null, "pinout_status": "unverified"},
+  "functions": [
+    {"name": "ROM", "depth": null, "width": null, "sections": 1,
+     "output_enable": "unverified"}
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {"access_ns": null, "output_enable_ns": null},
+  "constraints": {"setup_ns": null, "hold_ns": null},
+  "electrical": {
+    "vcc_read_v": null, "vih_v": null, "vil_v": null,
+    "voh_v": null, "vol_v": null, "ioh_ma": null, "iol_ma": null
+  },
+  "power": {"read_mw": null, "program_mw": null},
+  "sources": ["project placeholder; exact K573 type not selected"],
+  "confidence": "provisional",
+  "status": "type-not-selected",
+  "notes": "Do not use legacy 16384-cell or depth-256 constants as a real package. Select a full designation and datasheet first."
+}

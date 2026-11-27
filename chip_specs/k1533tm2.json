@@ -1,0 +1,267 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1533tm2",
+  "part": "КР1533ТМ2",
+  "designation": "КР1533ТМ2",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "pinout_status": "secondary"
+  },
+  "functions": [
+    {
+      "name": "DFF",
+      "inputs": 4,
+      "outputs": 2,
+      "sections": 2,
+      "edge": "positive",
+      "async_set": "active-low",
+      "async_clear": "active-low",
+      "analog_class": "74ALS74"
+    }
+  ],
+  "sections": 2,
+  "pins": [
+    {
+      "number": 1,
+      "name": "/R1",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous reset 1"
+    },
+    {
+      "number": 2,
+      "name": "D1",
+      "direction": "input",
+      "function": "data input 1"
+    },
+    {
+      "number": 3,
+      "name": "C1",
+      "direction": "input",
+      "function": "clock input 1"
+    },
+    {
+      "number": 4,
+      "name": "/S1",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous set 1"
+    },
+    {
+      "number": 5,
+      "name": "Q1",
+      "direction": "output",
+      "function": "true output 1"
+    },
+    {
+      "number": 6,
+      "name": "/Q1",
+      "direction": "output",
+      "function": "complementary output 1"
+    },
+    {
+      "number": 7,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    },
+    {
+      "number": 8,
+      "name": "/Q2",
+      "direction": "output",
+      "function": "complementary output 2"
+    },
+    {
+      "number": 9,
+      "name": "Q2",
+      "direction": "output",
+      "function": "true output 2"
+    },
+    {
+      "number": 10,
+      "name": "/S2",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous set 2"
+    },
+    {
+      "number": 11,
+      "name": "C2",
+      "direction": "input",
+      "function": "clock input 2"
+    },
+    {
+      "number": 12,
+      "name": "D2",
+      "direction": "input",
+      "function": "data input 2"
+    },
+    {
+      "number": 13,
+      "name": "/R2",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous reset 2"
+    },
+    {
+      "number": 14,
+      "name": "VCC",
+      "direction": "power",
+      "function": "positive supply"
+    }
+  ],
+  "inputs": [
+    "D1",
+    "C1",
+    "/S1",
+    "/R1",
+    "D2",
+    "C2",
+    "/S2",
+    "/R2"
+  ],
+  "outputs": [
+    "Q1",
+    "/Q1",
+    "Q2",
+    "/Q2"
+  ],
+  "delays": {
+    "tplh_ns": {
+      "min": null,
+      "typ": null,
+      "max": 18
+    },
+    "tphl_ns": {
+      "min": null,
+      "typ": null,
+      "max": 16
+    },
+    "clk_to_q_ns": {
+      "tplh_max_ns": 18,
+      "tphl_max_ns": 16
+    },
+    "async_to_q_ns": {
+      "tplh_max_ns": 15,
+      "tphl_max_ns": 13
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": 15,
+    "hold_ns": 0,
+    "min_clock_width_ns": 14.5,
+    "min_pulse_ns": null,
+    "recovery_ns": 10,
+    "removal_ns": null,
+    "fmax_mhz": 34,
+    "fmax_note": "conservative National DM74ALS74A value; TI SN74ALS74A lists 70 MHz",
+    "setup_hold_source": "secondary: DM74ALS74A; not present in the Soviet passport",
+    "source_quality": "secondary"
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": 20,
+    "iil_ma": {
+      "set_reset": -0.4,
+      "data_clock": -0.2
+    },
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null,
+    "icc_ma": {
+      "max": 4
+    }
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/kr1533tm2.pdf (secondary; 74ALS74, 14-pin pinout)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical-constraints-unknown",
+  "notes": "Secondary datasheet data only; no primary passport is attached. Pinout is the 14-pin research pinout (1 /R1, 2 D1, 3 C1, 4 /S1, 5 Q1, 6 /Q1, 7 GND, 8 /Q2, 9 Q2, 10 /S2, 11 C2, 12 D2, 13 /R2, 14 VCC). Positive edge and active-low asynchronous set/clear follow the 74ALS74 class and the /S, /R pin names, not an extracted truth table. tPD: C->Q tPLH <=18 / tPHL <=16 ns; R/S->Q tPLH <=15 / tPHL <=13 ns. Setup, hold, fmax/maximum clock and minimum pulse width are absent from the source and remain null; secondary ALS74 estimates (tsu ~15 ns, th ~0, fmax ~50 MHz) are deliberately not adopted. No 30/70/100 MHz number is accepted as a design guarantee. VIH/VIL/VOH/VOL and IOH/IOL are not given, so they stay null.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 5,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "14-pin: D, CLK, PRE/CLR (S/R), Q, /Q, VCC/GND; два DFF",
+      "function_table": "полная таблица во фрагменте отсутствует; синхронные DFF с независимой установкой",
+      "polarity": "активные уровни PRE/CLR/CLK не найдены",
+      "setup_hold_recovery_removal": "задержка 13..18нс или 28нс (конфликт); fmax до 34МГц; входной фронт R/S/D max 1мкс, C max 50нс; setup/hold/recovery/removal **не нормируется в доступном листе**",
+      "ras_cas_ac": "N/A",
+      "supply": "VCC 5В±10% (4.5..5.5В); входной ток <=20мкА/200мкА; Icc static max 4мА; IOL>=15мА; IOH>=0.4мА; VIL<0.8В VIH>2.0В; VOL<0.4В VOH>2.4В",
+      "package": "2102Ю.14-В; также 201.14-1"
+    },
+    "citation_report": "reports/bv-refine/tm2-citation.md",
+    "analog_secondary": "74F74 National Semiconductor (eandc card, secondary; do not merge)",
+    "update2_source": "docs/archive/bv-intake.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified_partial",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "fmax"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "eandc + chipdip DOC001041522 + solit + ipelectron"
+        },
+        "function_table": {
+          "s": "verified",
+          "note": "includes invalid states S=R=0"
+        },
+        "polarity": {
+          "s": "verified"
+        },
+        "setup_hold_recovery_removal": {
+          "s": "not_specified",
+          "note": "secondary trace ALS74A: tsu 15, th 0, tw 14.5, tREC 10 ns"
+        },
+        "fmax": {
+          "s": "missing_detail",
+          "note": "ALS74A conflict: 34 (National) vs 70 MHz (TI) — keep both, conservative 34"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "val": {
+            "tPD_S_R_ns": [
+              15,
+              13
+            ],
+            "tPD_C_ns": [
+              18,
+              16
+            ],
+            "Icc_mA": 4,
+            "IOL_mA": [
+              4,
+              8
+            ]
+          }
+        },
+        "package": {
+          "s": "verified",
+          "val": "2102Ю.14-В (integral.by)"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531la3",
+  "part": "КР1531ЛА3",
+  "designation": "КР1531ЛА3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "pinout_status": "unverified"
+  },
+  "functions": [
+    {
+      "name": "NAND2",
+      "inputs": 2,
+      "outputs": 1,
+      "sections": 4,
+      "analog_class": "74F00"
+    }
+  ],
+  "sections": 4,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "tplh_ns": {"min": null, "typ": 3.6, "max": null},
+    "tphl_ns": {"min": null, "typ": 3.9, "max": null},
+    "value_qualifier": "dealer card gives 3.6/3.9 ns without a 'no more than' limit; recorded as typ, not max",
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_pulse_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": 2.7,
+    "vol_v": 0.5,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": 20,
+    "iil_ma": -0.6,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": 51.0,
+    "icc_ma": {"high_max": 2.8, "low_max": 10.2},
+    "basis": "Icc dealer figures are <=2.8 mA at high output and <=10.2 mA at low output; package power computed at 5 V from the 10.2 mA maximum"
+  },
+  "sources": [
+    "https://ipelectron.ru/katalog/elektronnye_komponenty/integralnye_skhemy/integralnye_logicheskie_skhemy/standartnaya_tsifrovaya_logika/seriya_1531/kr1531la3_mikroskhema/ (dealer card: DIP14, IIL/IIH, Icc, VOH/VOL, tPLH/tPHL)",
+    "docs/archive/datasheet-notes.md (secondary summary)",
+    "https://ecworld.ru/support/ssf/K1531.htm (secondary list: KR1531LA3, analog 74F00)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-dealer-electrical-timing-pinout-unknown",
+  "notes": "Four independent 2-input NAND sections, 74F00 class, DIP14. Data comes from an ipelectron dealer card, not from a Soviet passport/TU: IIL <=-0.6 mA, IIH <=20 uA; VOH >=2.7 V, VOL <=0.5 V; Icc <=2.8 mA at high output and <=10.2 mA at low output. The card states tPD 3.6 ns turn-on and 3.9 ns turn-off without a limit qualifier, so these are recorded as typ and not as guaranteed maxima. The card confirms DIP14 but gives no pin-number drawing, VIH/VIL, IOH/IOL or fanout, so pins, input levels, drive and fanout remain null/empty. Secondary dealer data, not verified."
+}

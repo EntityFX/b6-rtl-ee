@@ -1,0 +1,228 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k584vm1",
+  "part": "К584ВМ1",
+  "designation": "К584ВМ1 / КР584ВМ1",
+  "package": {
+    "type": "DIP",
+    "pin_count": null,
+    "pinout_status": "incomplete"
+  },
+  "functions": [
+    {
+      "name": "BIT_SLICE4",
+      "bits": 4,
+      "technology": "I2L",
+      "sections": 1,
+      "microinstruction_set": "unknown",
+      "internal_registers": "unknown"
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "operand_to_result_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "carry_to_result_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "fmax_mhz": null
+  },
+  "cycle": {
+    "group_a_ns": 400,
+    "group_b_ns": 1000,
+    "note": "Minimum microinstruction cycle, not a gate propagation delay"
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": 0.05,
+    "iol_ma": 20.0,
+    "iih_ma": 0.6,
+    "iil_ma": null,
+    "injection_current_ma": 180.0,
+    "iol_ioh_by_group": {
+      "a_p_g_alu_cout_ma": {
+        "iol": 20.0,
+        "ioh": 0.05
+      },
+      "do_ma": {
+        "iol": 10.0,
+        "ioh": 0.05
+      },
+      "other_ma": {
+        "iol": 5.0,
+        "ioh": 0.6
+      }
+    },
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": 216.0
+  },
+  "sources": [
+    "https://155la3.ru/datafiles/k584vm1.pdf (primary scan, 7 pages; main parameters on p. 7)",
+    "docs/archive/datasheet-notes.md (secondary summary; its IOL/IOH wording is ambiguous)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-partial-pinout-microcode-incomplete",
+  "notes": "4-bit I2L CPU slice. Injector current 180 mA; power 216 mW; IIH 0.6 mA. IOL/IOH: A,P,G,ALU COUT 20/0.05 mA; DO 10/0.05 mA; other pins 5/0.6 mA. Cycle group A 400 ns, group B 1000 ns (this is a microinstruction cycle, not a gate tPD). Pinout and microinstruction set are incomplete: 459 operations are mentioned but not extracted, and a full pin map is absent, so pins remain empty. Partial secondary data, not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 3,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "48-pin (4134.48-2 или 244.48-8); детальное назначение из ТУ: D[1]=1, D[0]=2, S[2..0]=3..5, ..., OP[3..0]=44..47, инжекторы 31/48; требует визуальной проверки",
+      "function_table": "структура ALU/PLA/mux/РОН/сдвигатель подтверждена; полная таблица микроинструкций в открытом доступе не найдена",
+      "polarity": "точные активные уровни не найдены; И²Л токовая логика",
+      "setup_hold_recovery_removal": "цикл 400..1000нс; тактовая частота 2МГц; выполнение команды 2мкс; микрокомандный цикл/интервал >=100/140нс и 155нс без полной привязки к условиям",
+      "ras_cas_ac": "N/A",
+      "supply": "1.2..5В (И²Л), в части ТУ 5В; ток 180мА±15% или 130мА; мощность 8..12Вт (конфликт источников)",
+      "package": "4134.48-2 (керамический); также 244.48-8"
+    },
+    "citation_report": "reports/bv-refine/k584vm1-scan-citation.md",
+    "iinj_ma": 180,
+    "p_mw": 216,
+    "iol_ioh_groups": {
+      "A_P_G_ALUCOUT": "20/0.05mA",
+      "DO": "10/0.05mA",
+      "others": "5/0.6mA",
+      "IIH": "0.6mA"
+    },
+    "tc_ns": {
+      "A": 400,
+      "B": 1000
+    },
+    "microinstruction_format": "9 bits: OP3-OP0 + D1-D0 + S2-S0",
+    "microinstruction_count": "459 (full table missing)",
+    "shakhnov_1988": "Vol1 ch6.1 p214-222 (djvu, visual review needed)",
+    "prototype": "TI SBP0400 (SBP0400DS.pdf), 2113.40-5 matches except pin27",
+    "update2_source": "docs/archive/bv-intake.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "secondary",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "microinstruction_table",
+        "polarity",
+        "per-path timing"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "secondary",
+          "src": "studfile.net/preview/1389195/page:5 (табл. 3.1, полная)",
+          "pins": {
+            "44-47": "OP3-OP0",
+            "1,2": "D1-D0",
+            "3-5": "S2-S0",
+            "25,26": "POS0/POS1",
+            "30": "SYNC",
+            "20,21,28,29": "DI",
+            "11": "SR1",
+            "12": "SL1",
+            "9": "SR2",
+            "6": "SL2",
+            "10": "3/0",
+            "13": "CI",
+            "41": "CO",
+            "39": "P",
+            "40": "G",
+            "22": "PCI",
+            "23": "PCO/B3",
+            "27": "INC/A3",
+            "17-14": "DO",
+            "33,34,36,37": "AO",
+            "35": "PR",
+            "24": "GND",
+            "31,48": "Ucc"
+          }
+        },
+        "package": {
+          "s": "secondary",
+          "val": [
+            "4134.48-2",
+            "2205.48-1"
+          ],
+          "note": "2113.40-5 (ИК1) = SBP0400 pinout except pin27"
+        },
+        "microinstruction_format": {
+          "s": "secondary",
+          "val": "9 bit: OP3-OP0 + D1 D0 + S2 S1 S0",
+          "src": "iu4.ru lecture + X584"
+        },
+        "microinstruction_table": {
+          "s": "missing_detail",
+          "target": "Шахнов 1988, т.1, с.214-222 (elec.ru MicrEVM1.djvu)"
+        },
+        "polarity": {
+          "s": "missing_detail",
+          "note": "I2L levels"
+        },
+        "timing_ac": {
+          "s": "secondary",
+          "val": {
+            "cycle_A_ns": 400,
+            "cycle_B_ns": 1000
+          }
+        },
+        "supply_dc": {
+          "s": "verified",
+          "val": {
+            "Iinj_mA": 180,
+            "P_mW": 216,
+            "IOL_IOH": {
+              "A,P,G,COUT": "20/0.05 mA",
+              "DO": "10/0.05 mA",
+              "rest": "5/0.6 mA"
+            },
+            "IIH_mA": 0.6,
+            "CL_pF": 200
+          },
+          "note": "conflict RESOLVED (155la3 full text + oldpc + xstud groups)"
+        },
+        "prototype": {
+          "s": "secondary",
+          "val": "TI SBP0400",
+          "doc": "oldpc.su/cpu/cpu_doc/SBP0400DS.pdf",
+          "note": "scan, needs visual read"
+        },
+        "passport_tu": {
+          "s": "no-scan"
+        }
+      }
+    },
+    "update3": {
+      "date": "2026-11-27",
+      "source": "docs/archive/bv-intake.md",
+      "microinstruction_field": "OP+D+S (155la3 full text)",
+      "pinout_confirmed": "second source studfile table 3.1; multiplexed PCO/B3, INC/A3",
+      "pin_currents": "IIH 0.6mA pins 1-5,44-47,22,30; IOH 0.05mA pins 6,9,10,11,12,14-17,23,27,33,34,36,37,39-41; IOL 20mA 33,34,36,37,39,41; 10mA 14-17; 5mA others (oldpc)",
+      "pin40_g_conflict": "155la3 includes G(pin40) in 20mA group; oldpc 20mA list omits pin40 - point conflict",
+      "shakhnov": "Vol1 ch6.1 p214-222 still needed for 459 microops and per-path timing; MicrEVM1.djvu localized"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531tm2",
+  "part": "КР1531ТМ2",
+  "designation": "КР1531ТМ2",
+  "package": {"type": "DIP", "pin_count": 14, "pinout_status": "secondary-74F74"},
+  "functions": [
+    {"name": "DFF", "inputs": 4, "outputs": 2, "sections": 2,
+     "edge": "positive", "async_set": "active-low",
+     "async_clear": "active-low", "analog_class": "74F74"}
+  ],
+  "sections": 2,
+  "pins": [
+    {"number": 1, "name": "/R1", "direction": "input", "function": "async clear 1"},
+    {"number": 2, "name": "D1", "direction": "input", "function": "data 1"},
+    {"number": 3, "name": "C1", "direction": "input", "function": "clock 1"},
+    {"number": 4, "name": "/S1", "direction": "input", "function": "async set 1"},
+    {"number": 5, "name": "Q1", "direction": "output", "function": "output 1"},
+    {"number": 6, "name": "/Q1", "direction": "output", "function": "inverted output 1"},
+    {"number": 7, "name": "GND", "direction": "power", "function": "ground"},
+    {"number": 8, "name": "/Q2", "direction": "output", "function": "inverted output 2"},
+    {"number": 9, "name": "Q2", "direction": "output", "function": "output 2"},
+    {"number": 10, "name": "/S2", "direction": "input", "function": "async set 2"},
+    {"number": 11, "name": "C2", "direction": "input", "function": "clock 2"},
+    {"number": 12, "name": "D2", "direction": "input", "function": "data 2"},
+    {"number": 13, "name": "/R2", "direction": "input", "function": "async clear 2"},
+    {"number": 14, "name": "VCC", "direction": "power", "function": "supply"}
+  ],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "clk_to_q_ns": {"min": null, "typ": null, "max": 11.6, "tplh": 11.6, "tphl": 10.16},
+    "async_to_q_ns": {"min": null, "typ": null, "max": 12.8, "tplh": 12.8, "tphl": 9.32},
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": 3,
+    "hold_ns": 1,
+    "min_clock_width_ns": 5,
+    "recovery_ns": 2,
+    "removal_ns": null,
+    "fmax_mhz": 100,
+    "setup_hold_source": "secondary: Fairchild 74F74 DS009469",
+    "relabel_risk": "parts sold as KR1531TM2 are often remarked SN74F74N",
+    "source_quality": "secondary"
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null, "vil_v": null, "voh_v": null, "vol_v": null,
+    "ioh_ma": null, "iol_ma": null,
+    "iih_ma": 0.02, "iil_ma": null,
+    "iil_d_c_ma": -0.6, "iil_r_s_ma": -1.8,
+    "icc_ma": 16.0,
+    "input_load": null, "fanout": null
+  },
+  "power": {"per_package_mw": null},
+  "sources": [
+    "eandc.ru / chipdip.ru datasheet for KR1531TM2 (74F74), secondary",
+    "K155TM2 pinout used for the 14-pin package (pinout documented separately)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-relabel-risk",
+  "notes": "Dual D flip-flop, 74F74 class, 14 pins. tPD C->Q 11.6/10.16 ns and S/R->Q 12.8/9.32 ns (tPLH/tPHL); Icc <=16 mA; IIL D/C <=-0.6 mA, R/S <=-1.8 mA; IIH <=20 uA. setup/hold/min pulse width/recovery/removal/fmax are not in the document and remain null. WARNING: parts currently sold as KR1531TM2 are often relabeled SN74F74N; check the marking before use. Secondary data, not verified."
+}

@@ -1,0 +1,61 @@
+{
+  "tapes": [
+    {
+      "name": "monsys.9",
+      "tape_id": "0xB6FBB3E73009",
+      "bytes": 1769472,
+      "sha256": "e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b",
+      "words": 294912,
+      "zones": 288,
+      "checksum48": "0x5394DA541831",
+      "first_word": "7240000002200000",
+      "first_disasm": "vtm (16),utc"
+    },
+    {
+      "name": "librar.12",
+      "tape_id": "0xB298B2872012",
+      "bytes": 1966080,
+      "sha256": "4fbfb41bfac01949eafa084fb35fd915c211ed16f9417694b107bc0f23f0bb14",
+      "words": 327680,
+      "zones": 320,
+      "checksum48": "0x7801AB42A5B8",
+      "first_word": "000003051400",
+      "first_disasm": "atx,uj 51400"
+    },
+    {
+      "name": "librar.37",
+      "tape_id": "0xB298B2872037",
+      "bytes": 2605056,
+      "sha256": "0575e9bba22a87a1d59de4a2586d698d6fbb0bc3cff0a6d1db7a63428c0f0bc7",
+      "words": 434176,
+      "zones": 424,
+      "checksum48": "0xF31335113F04",
+      "first_word": "000002716440",
+      "first_disasm": "atx,u1a 16440"
+    },
+    {
+      "name": "bemsh.739",
+      "tape_id": "0x929CF08636D9",
+      "bytes": 172032,
+      "sha256": "69458c72286e9fe8ed3bc1d448ed20754d59259bfb5d7a7484850446481d0850",
+      "words": 28672,
+      "zones": 28,
+      "checksum48": "0x0021AAFF4C60",
+      "first_word": "1244000013000605",
+      "first_disasm": "vtm 40000(2),uj 605(2)"
+    },
+    {
+      "name": "b.7",
+      "tape_id": "0x880000000007",
+      "bytes": 141312,
+      "sha256": "7d6d864a103f309b5adca2a46abacffbc3d226aadd7c4a372c4fcea912c33f80",
+      "words": 23552,
+      "zones": 23,
+      "checksum48": "0xA74B9AECA7C6",
+      "first_word": "000002115040",
+      "first_disasm": "atx,*21 15040"
+    }
+  ],
+  "word_bits": 48,
+  "source": "EntityFX/besm6.net tapes/"
+}

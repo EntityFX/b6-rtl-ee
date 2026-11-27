@@ -1,0 +1,140 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531ip3",
+  "part": "КР1531ИП3",
+  "designation": "КР1531ИП3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 24,
+    "pinout_status": "unverified"
+  },
+  "functions": [
+    {
+      "name": "ALU4",
+      "inputs": null,
+      "outputs": null,
+      "sections": 1,
+      "function_table": "unknown",
+      "carry_mode": "unverified",
+      "analog_class": "74F181"
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "operand_to_result_ns": {
+      "min": 10.0,
+      "typ": null,
+      "max": 14.0
+    },
+    "operand_to_carry_ns": {
+      "min": 8.0,
+      "typ": null,
+      "max": 8.5
+    },
+    "select_to_result_ns": {
+      "min": 9.5,
+      "typ": null,
+      "max": 11.5
+    },
+    "a_eq_b_ns": {
+      "min": null,
+      "typ": null,
+      "max": 13.5
+    },
+    "carry_to_result_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ma": null,
+    "iil_ma": null,
+    "iil_select_ma": -2.4,
+    "icc_ma": 65.0,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null
+  },
+  "sources": [
+    "https://155la3.ru/datafiles/kr1531ip3.pdf (74F181 class, 24-pin package 239.24-1)",
+    "docs/archive/datasheet-notes.md (secondary summary)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-timing-extracted-function-table-unknown",
+  "notes": "4-bit ALU, 74F181 class, 24-pin package. tPD: DI->F 10-14 ns, DI->CRG/CRP 8-8.5 ns, SEn->F 9.5-11.5 ns, A=B 13.5 ns. Icc <=65 mA; IIL(SEn) <=-2.4 mA; 5 V. The function table and carry polarity were not extracted, and the pinout is not listed, so pins remain empty. Timing values are secondary, not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "citation_report": "reports/bv-refine/k1531ip3-ocr-review.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "only_secondary",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "provenance паспорта"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "secondary",
+          "src": "155la3.ru/datafiles/kr1531ip3.pdf",
+          "package": "239.24-1"
+        },
+        "function_table": {
+          "s": "analog",
+          "src": "SN54F181 (ti.com/lit/ds/symlink/sn54f181.pdf)"
+        },
+        "polarity": {
+          "s": "secondary"
+        },
+        "timing_ac": {
+          "s": "secondary",
+          "values": {
+            "DI_to_F_ns": [
+              11,
+              14
+            ],
+            "SEn_to_F_ns": [
+              9.5,
+              11.5
+            ],
+            "A_eq_B_ns": 13.5,
+            "cond": "CL=50pF, RL=500Ohm"
+          }
+        },
+        "supply_dc": {
+          "s": "secondary"
+        },
+        "package": {
+          "s": "secondary",
+          "val": "239.24-1"
+        },
+        "critical_path": {
+          "s": "secondary"
+        }
+      }
+    }
+  }
+}

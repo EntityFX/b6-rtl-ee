@@ -1,0 +1,80 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1533la3",
+  "part": "КР1533ЛА3",
+  "designation": "КР1533ЛА3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "package_code": "201.14-1",
+    "alternate_package_code": "4306.14-A",
+    "pinout_status": "secondary"
+  },
+  "functions": [
+    {
+      "name": "NAND2",
+      "inputs": 2,
+      "outputs": 1,
+      "sections": 4,
+      "analog_class": "74ALS00"
+    }
+  ],
+  "sections": 4,
+  "pins": [
+    {"number": 1, "name": "1A", "direction": "input", "function": "NAND gate 1 input A"},
+    {"number": 2, "name": "1B", "direction": "input", "function": "NAND gate 1 input B"},
+    {"number": 3, "name": "1Y", "direction": "output", "function": "NAND gate 1 output"},
+    {"number": 4, "name": "2A", "direction": "input", "function": "NAND gate 2 input A"},
+    {"number": 5, "name": "2B", "direction": "input", "function": "NAND gate 2 input B"},
+    {"number": 6, "name": "2Y", "direction": "output", "function": "NAND gate 2 output"},
+    {"number": 7, "name": "GND", "direction": "power", "function": "ground"},
+    {"number": 8, "name": "3Y", "direction": "output", "function": "NAND gate 3 output"},
+    {"number": 9, "name": "3A", "direction": "input", "function": "NAND gate 3 input A"},
+    {"number": 10, "name": "3B", "direction": "input", "function": "NAND gate 3 input B"},
+    {"number": 11, "name": "4Y", "direction": "output", "function": "NAND gate 4 output"},
+    {"number": 12, "name": "4A", "direction": "input", "function": "NAND gate 4 input A"},
+    {"number": 13, "name": "4B", "direction": "input", "function": "NAND gate 4 input B"},
+    {"number": 14, "name": "VCC", "direction": "power", "function": "positive supply"}
+  ],
+  "inputs": ["1A", "1B", "2A", "2B", "3A", "3B", "4A", "4B"],
+  "outputs": ["1Y", "2Y", "3Y", "4Y"],
+  "delays": {
+    "tplh_ns": {"min": null, "typ": null, "max": 8},
+    "tphl_ns": {"min": null, "typ": null, "max": 12},
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_pulse_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vcc_tolerance_pct": 10.0,
+    "vih_v": {"min": 2.0, "max": 5.5},
+    "vil_v": {"max": 0.8},
+    "voh_v": 2.5,
+    "vol_v": 0.5,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": 20,
+    "iil_ma": -0.2,
+    "cin_pf": 5,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_gate_mw": 3.75,
+    "per_package_mw": 15.0,
+    "icc_ma": {"low_max": 3, "high_max": 0.85},
+    "basis": "Icc is given at 5.5 V for low and high output states; package power computed at 5 V from the 3 mA low-state maximum, per-gate value is package/4"
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/kr1533la3.pdf (secondary: pinout, tPLH/tPHL, IIL/IIH, Icc, VOH/VOL, VIH/VIL, Cin, package 201.14-1)",
+    "docs/archive/datasheet-notes.md (secondary summary)",
+    "https://ecworld.ru/support/ssf/K1533.htm (secondary list: KR1533LA3, analog 74ALS00)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical",
+  "notes": "Four independent 2-input NAND sections, 74ALS00 class, 14-pin DIP (201.14-1; alternate 4306.14-A). Pinout from the eandc datasheet: 1,2,4,5,9,10,12,13 inputs; 3,6,8,11 outputs; 7 GND; 14 VCC. tPLH <=8 ns and tPHL <=12 ns. VOH >=2.5 V and VOL <=0.5 V; VIH 2.0..5.5 V, VIL 0..0.8 V; IIL <=-0.2 mA, IIH <=20 uA; Cin <=5 pF; Icc <=3 mA at low output and <=0.85 mA at high output. Vcc 5 V +/-10%. IOH/IOL and fanout are not given in the available datasheet and remain null, as are measurement load conditions. Secondary data, not verified."
+}

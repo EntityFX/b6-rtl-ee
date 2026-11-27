@@ -1,0 +1,267 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1533ip4",
+  "part": "КР1533ИП4",
+  "designation": "КР1533ИП4",
+  "package": {
+    "type": "DIP",
+    "pin_count": 16,
+    "package_code": "402.16-32",
+    "pinout_status": "secondary"
+  },
+  "tu": "бК0.347.364-09ТУ",
+  "functions": [
+    {
+      "name": "CLA4",
+      "bits": 4,
+      "group_inputs": 4,
+      "inputs": 9,
+      "outputs": 5,
+      "sections": 1,
+      "function_table": "secondary-analog-equations",
+      "carry_mode": "lookahead",
+      "equations_status": "secondary-analog",
+      "equations": {
+        "P": "P3 & P2 & P1 & P0",
+        "G_internal": "G3 | (P3 & G2) | (P3 & P2 & G1) | (P3 & P2 & P1 & G0)",
+        "/G": "NOT(G_internal)",
+        "Cn+x": "G0 | (P0 & Cn)",
+        "Cn+y": "G1 | (P1 & G0) | (P1 & P0 & Cn)",
+        "Cn+z": "G2 | (P2 & G1) | (P2 & P1 & G0) | (P2 & P1 & P0 & Cn)"
+      },
+      "analog_class": "SN74ALS182",
+      "analog_resolution": {
+        "status": "resolved-secondary",
+        "decision": "SN74ALS182",
+        "sources_agreeing": [
+          "eandc",
+          "platan",
+          "chipdip",
+          "ka-elcom",
+          "integral"
+        ],
+        "outlier": "1993 handbook says SN74S182; that is the K531IP4 class"
+      }
+    }
+  ],
+  "sections": 1,
+  "pins": [
+    {
+      "number": 1,
+      "name": "G1",
+      "direction": "input",
+      "function": "group generate input 1"
+    },
+    {
+      "number": 2,
+      "name": "P1",
+      "direction": "input",
+      "function": "group propagate input 1"
+    },
+    {
+      "number": 3,
+      "name": "G0",
+      "direction": "input",
+      "function": "group generate input 0"
+    },
+    {
+      "number": 4,
+      "name": "P0",
+      "direction": "input",
+      "function": "group propagate input 0"
+    },
+    {
+      "number": 5,
+      "name": "G3",
+      "direction": "input",
+      "function": "group generate input 3"
+    },
+    {
+      "number": 6,
+      "name": "P3",
+      "direction": "input",
+      "function": "group propagate input 3"
+    },
+    {
+      "number": 7,
+      "name": "P",
+      "direction": "output",
+      "function": "group propagate output"
+    },
+    {
+      "number": 8,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    },
+    {
+      "number": 9,
+      "name": "Cn+z",
+      "direction": "output",
+      "function": "generated carry output z"
+    },
+    {
+      "number": 10,
+      "name": "/G",
+      "direction": "output",
+      "active": "low",
+      "function": "group generate output"
+    },
+    {
+      "number": 11,
+      "name": "Cn+y",
+      "direction": "output",
+      "function": "generated carry output y"
+    },
+    {
+      "number": 12,
+      "name": "Cn+x",
+      "direction": "output",
+      "function": "generated carry output x"
+    },
+    {
+      "number": 13,
+      "name": "Cn",
+      "direction": "input",
+      "function": "carry input"
+    },
+    {
+      "number": 14,
+      "name": "G2",
+      "direction": "input",
+      "function": "group generate input 2"
+    },
+    {
+      "number": 15,
+      "name": "P2",
+      "direction": "input",
+      "function": "group propagate input 2"
+    },
+    {
+      "number": 16,
+      "name": "VCC",
+      "direction": "power",
+      "function": "positive supply"
+    }
+  ],
+  "inputs": [
+    "G0",
+    "G1",
+    "G2",
+    "G3",
+    "P0",
+    "P1",
+    "P2",
+    "P3",
+    "Cn"
+  ],
+  "outputs": [
+    "Cn+x",
+    "Cn+y",
+    "Cn+z",
+    "/G",
+    "P"
+  ],
+  "delays": {
+    "tplh_ns": {
+      "min": 28,
+      "typ": null,
+      "max": 38
+    },
+    "tphl_ns": {
+      "min": 28,
+      "typ": null,
+      "max": 38
+    },
+    "path_resolution": "aggregate-only; the secondary source gives 28-38 ns for tPLH/tPHL but does not split carry-in-to-carry-out from operand-to-carry",
+    "carry_in_to_carry_out_ns": null,
+    "operand_to_carry_ns": null,
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": 2.5,
+    "vol_v": 0.4,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "io_ma": {
+      "min": -112,
+      "max": -10
+    },
+    "iih_ua": 20,
+    "iil_ma": -0.2,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null,
+    "icc_ma": {
+      "max": 15
+    }
+  },
+  "sources": [
+    "1993 handbook, pp. 109-112 (secondary; outlier analog claim SN74S182)",
+    "Integral catalog (secondary; SN54ALS182 / 74ALS182)",
+    "https://www.platan.ru/ (marking EKF1533IP4D / SN74ALS182D)",
+    "https://www.chipdip.ru/product/ekf1533ip4-d-sn74als182d-90-97-8091856356",
+    "https://ka-elcom.ru/product/ekf1533ip4-sn74als182d-90-97-sxema-uskorennogo-perenosa/"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical-equations-analog",
+  "notes": "Secondary data only; no primary passport is attached. Pinout is the 16-pin research pinout for package 402.16-32. The CLA equations are the canonical 74x182 positive-logic form, marked secondary-analog because the Soviet primary table was not extracted; /G is written as the inverse of the group-generate term to match the pin name, and the Cn+x/y/z polarities follow the pin names rather than an independently checked primary table. tPLH/tPHL are known only as an aggregate 28-38 ns range, so carry-in-to-carry-out and operand-to-carry are left null. VOH is a minimum, VOL a maximum; IIH/IIL/IO and Icc are the source limits. Analog is resolved as SN74ALS182 by eandc, Integral, Platan, ChipDip and ka-elcom; the 1993 handbook's SN74S182 is treated as an outlier (S182 is the K531IP4 class).",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified_partial",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "timing_ac",
+        "carry_equations"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "secondary",
+          "src": "spb-kiu Tom10_1.p65; eltsi.ru"
+        },
+        "function_table": {
+          "s": "secondary"
+        },
+        "carry_equations": {
+          "s": "analog",
+          "src": "74ALS182"
+        },
+        "polarity": {
+          "s": "secondary"
+        },
+        "timing_ac": {
+          "s": "missing_detail"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "tu": "бК0.347.364-09ТУ"
+        },
+        "package": {
+          "s": "verified",
+          "val": "2103Ю.16-D"
+        },
+        "analog": {
+          "s": "conflict",
+          "desc": "ALS182 vs S182 (=K531IP4)"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531ip16",
+  "part": "КР1531ИП16",
+  "designation": "КР1531ИП16",
+  "package": {
+    "type": "DIP",
+    "pin_count": 24,
+    "pinout_status": "unknown"
+  },
+  "functions": [
+    {
+      "name": "CLA32",
+      "inputs": null,
+      "outputs": null,
+      "sections": 1,
+      "function_table": "unknown",
+      "carry_mode": "unknown",
+      "analog_class": "74F882"
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "carry_in_to_carry_out_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "operand_to_carry_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": null,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null
+  },
+  "sources": [
+    "docs/archive/datasheet-notes.md (class only: 74F882, 24-pin package 2142.24-4)",
+    "no Soviet or primary KR1531IP16 document found"
+  ],
+  "confidence": "provisional",
+  "status": "class-only-no-document",
+  "notes": "Only the 74F882 class and a 24-pin package (2142.24-4) are known. No document was found for pinout, function table, propagation delays or electrical data; values remain null. AS882/ACT11882 figures were not used as estimates. Not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 1,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "24-pin: Cn, G0-P0..G7-P7, Cn+8/+16/+24/+32, VCC/GND/NC; полная нумерация выводов не найдена",
+      "function_table": "таблица/уравнения 32-bit CLA не найдены в открытых источниках; только наименование 'генератор ускоренного переноса для 32-битового АЛУ'",
+      "polarity": "активные уровни не найдены",
+      "setup_hold_recovery_removal": "carry propagation delays не найдены",
+      "ras_cas_ac": "N/A",
+      "supply": "DC/уровни/токи не найдены",
+      "package": "2142.24-4",
+      "analog_cross_reference": "74F882N / AS882A-TI (cross-series; не Soviet primary)"
+    },
+    "citation_report": "reports/bv-refine/k1531ip16-gap-report.md",
+    "labkit_note": "IP16 absent in labkit 3000 analog list (reinforces rarity)",
+    "update2_source": "docs/archive/bv-intake.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "not_found",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "ALL"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "missing_detail"
+        },
+        "function_table": {
+          "s": "missing_detail"
+        },
+        "polarity": {
+          "s": "missing_detail"
+        },
+        "timing_ac": {
+          "s": "missing_detail"
+        },
+        "supply_dc": {
+          "s": "missing_detail"
+        },
+        "package": {
+          "s": "secondary",
+          "val": "2142.24-4",
+          "src": "Kozak advh18"
+        },
+        "binding": {
+          "s": "secondary",
+          "val": "74F882N",
+          "note": "absent in labkit 3000-list; no valid 74F882 PDF exists"
+        },
+        "closest_doc": {
+          "s": "analog",
+          "src": "TI SN74AS882A SDAS235 (radioaktiv.ru/ds/ti/sdas235.pdf)",
+          "note": "cross-series AS, carry <6 ns typ"
+        }
+      }
+    },
+    "update3": {
+      "date": "2026-11-27",
+      "source": "docs/archive/bv-intake.md",
+      "status": "unresolved (no new sources; no valid 74F882 PDF; no domestic sheet)"
+    }
+  }
+}

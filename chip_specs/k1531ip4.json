@@ -1,0 +1,116 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k1531ip4",
+  "part": "КР1531ИП4",
+  "designation": "КР1531ИП4",
+  "package": {
+    "type": "DIP",
+    "pin_count": 16,
+    "pinout_status": "analog-only"
+  },
+  "functions": [
+    {
+      "name": "CLA4",
+      "inputs": null,
+      "outputs": null,
+      "sections": 1,
+      "function_table": "74F182-equations",
+      "carry_mode": "74F182-analog",
+      "analog_class": "74F182"
+    }
+  ],
+  "sections": 1,
+  "pins": [],
+  "inputs": [],
+  "outputs": [],
+  "delays": {
+    "propagation_ns": {
+      "min": null,
+      "typ": 5.0,
+      "max": null
+    },
+    "carry_in_to_carry_out_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "operand_to_carry_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_package_mw": null
+  },
+  "sources": [
+    "74F182 datasheet (Philips/Motorola/Fairchild), analog only",
+    "Soviet KR1531IP4 document not found"
+  ],
+  "confidence": "secondary",
+  "status": "analog-only-no-soviet-document",
+  "notes": "analog-source: 74F182 (Philips/Motorola/Fairchild). No Soviet KR1531IP4 document was found. 16-pin package and tPD approx. 5.0 ns typ. are from the 74F182 analog; equations are known by class but the pin map was not extracted, so pins remain empty. IOH/IOL/fanout are not copied from the analog. Not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "only_secondary",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [
+        "ALL"
+      ],
+      "fields": {
+        "pinout": {
+          "s": "analog",
+          "src": "74F182 Fairchild/Motorola"
+        },
+        "function_table": {
+          "s": "analog",
+          "note": "G/P -> Cn+x/y/z equations"
+        },
+        "polarity": {
+          "s": "analog"
+        },
+        "timing_ac": {
+          "s": "analog",
+          "val": "4.6 ns typ"
+        },
+        "supply_dc": {
+          "s": "analog",
+          "values": {
+            "IOH_mA": -1,
+            "IOL_mA": 20
+          }
+        },
+        "package": {
+          "s": "missing_detail"
+        },
+        "own_document": {
+          "s": "no-scan"
+        }
+      }
+    }
+  }
+}

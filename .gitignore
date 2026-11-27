@@ -1,0 +1,22 @@
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.venv/
+artifacts/
+*.log
+.opencode/
+.vscode/
+
+# Generated reports and binary dumps are intentionally not source-controlled.
+reports/
+scans/
+*.bin
+besm6_disk.bin
+besm6_drum.bin
+ec_trace.log
+punch.out
+stdarray.out
+
+# C# bridge build output (references the neighbouring besm6.net repository).
+tools/CSharpBridge/bin/
+tools/CSharpBridge/obj/

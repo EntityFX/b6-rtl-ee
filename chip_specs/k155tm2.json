@@ -1,0 +1,270 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k155tm2",
+  "part": "К155ТМ2",
+  "designation": "К155ТМ2",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "package_code": "201.14-1",
+    "alternate_package_code": "201.14-8",
+    "pinout_status": "secondary"
+  },
+  "functions": [
+    {
+      "name": "DFF",
+      "inputs": 4,
+      "outputs": 2,
+      "sections": 2,
+      "edge": "positive",
+      "async_set": "active-low",
+      "async_clear": "active-low",
+      "analog_class": "7474"
+    }
+  ],
+  "sections": 2,
+  "pins": [
+    {
+      "number": 1,
+      "name": "/R1",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous reset 1"
+    },
+    {
+      "number": 2,
+      "name": "D1",
+      "direction": "input",
+      "function": "data input 1"
+    },
+    {
+      "number": 3,
+      "name": "C1",
+      "direction": "input",
+      "function": "clock input 1"
+    },
+    {
+      "number": 4,
+      "name": "/S1",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous set 1"
+    },
+    {
+      "number": 5,
+      "name": "Q1",
+      "direction": "output",
+      "function": "true output 1"
+    },
+    {
+      "number": 6,
+      "name": "/Q1",
+      "direction": "output",
+      "active": "low",
+      "function": "complementary output 1"
+    },
+    {
+      "number": 7,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    },
+    {
+      "number": 8,
+      "name": "/Q2",
+      "direction": "output",
+      "active": "low",
+      "function": "complementary output 2"
+    },
+    {
+      "number": 9,
+      "name": "Q2",
+      "direction": "output",
+      "function": "true output 2"
+    },
+    {
+      "number": 10,
+      "name": "/S2",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous set 2"
+    },
+    {
+      "number": 11,
+      "name": "C2",
+      "direction": "input",
+      "function": "clock input 2"
+    },
+    {
+      "number": 12,
+      "name": "D2",
+      "direction": "input",
+      "function": "data input 2"
+    },
+    {
+      "number": 13,
+      "name": "/R2",
+      "direction": "input",
+      "active": "low",
+      "function": "asynchronous reset 2"
+    },
+    {
+      "number": 14,
+      "name": "VCC",
+      "direction": "power",
+      "function": "positive supply"
+    }
+  ],
+  "inputs": [
+    "D1",
+    "C1",
+    "/S1",
+    "/R1",
+    "D2",
+    "C2",
+    "/S2",
+    "/R2"
+  ],
+  "outputs": [
+    "Q1",
+    "/Q1",
+    "Q2",
+    "/Q2"
+  ],
+  "delays": {
+    "tplh_ns": {
+      "min": null,
+      "typ": null,
+      "max": 40
+    },
+    "tphl_ns": {
+      "min": null,
+      "typ": null,
+      "max": 25
+    },
+    "clk_to_q_ns": {
+      "tplh_max_ns": null,
+      "tphl_max_ns": null
+    },
+    "async_to_q_ns": {
+      "tplh_max_ns": null,
+      "tphl_max_ns": null
+    },
+    "path_resolution": "datasheet gives only aggregate turn-on/turn-off tPD (40/25 ns); clock-to-Q and async-to-Q are not separated",
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": 20,
+    "hold_ns": 5,
+    "min_clock_width_ns": null,
+    "min_pulse_ns": null,
+    "recovery_ns": null,
+    "removal_ns": null,
+    "fmax_mhz": 15,
+    "fmax_analog_mhz": 25,
+    "setup_hold_source": "secondary: SN7474-class; not present in the Soviet passport",
+    "source_quality": "secondary"
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vcc_tolerance_pct": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": 2.4,
+    "vol_v": 0.4,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": {
+      "data": 40,
+      "set_clock": 80
+    },
+    "iil_ma": {
+      "data_set": -1.6,
+      "clock_reset": -3.2
+    },
+    "isc_ma": {
+      "min": -55,
+      "max": -18
+    },
+    "input_load": null,
+    "fanout": null
+  },
+  "power": {
+    "per_flip_flop_mw": 78.75,
+    "per_package_mw": 157.5,
+    "icc_ma": {
+      "max": 30
+    },
+    "basis": "datasheet gives <=78.75 mW per flip-flop; package value is 2 x 78.75 mW. Icc <=30 mA at 5 V would be 150 mW, so the two source figures differ slightly and both are recorded"
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/k155tm2.pdf (secondary: pinout, tPD, fmax, IIL/IIH, Isc, Icc, VOH/VOL, package 201.14-1)",
+    "docs/archive/datasheet-notes.md (secondary summary)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical-constraints-unknown",
+  "notes": "Dual positive-edge D flip-flop, 7474 class, 14-pin DIP (201.14-1; alternate 201.14-8). Pinout from the eandc datasheet: 1 /R1, 2 D1, 3 C1, 4 /S1, 5 Q1, 6 /Q1, 7 GND, 8 /Q2, 9 Q2, 10 /S2, 11 C2, 12 D2, 13 /R2, 14 VCC. The source text has an OCR slip 'Q7' at pin 5; it is Q1 by the pin sequence. /R and /S are active-low. tPD turn-on <=40 ns and turn-off <=25 ns, mapped to tPLH/tPHL; the datasheet does not split clock-to-Q from async-to-Q, so those path fields stay null. fmax <=15 MHz. VOH >=2.4 V, VOL <=0.4 V. IIL <=-1.6 mA on D/S pins and <=-3.2 mA on C/R pins; IIH <=40 uA on D pins and <=80 uA on S/C pins; Isc -18..-55 mA; Icc <=30 mA; static power <=78.75 mW per flip-flop. setup, hold, recovery, removal and minimum pulse/clock width are NOT in the datasheet and remain null; the secondary SN7474 estimates (tsu ~20 ns, th ~5 ns) are deliberately not adopted. VIH/VIL and IOH/IOL are absent and remain null. Secondary data, not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "priority": 5,
+    "status": "user_accepted_provisional",
+    "source": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "parameters": {
+      "pinout": "14-pin; два D-триггера с независимыми S/R и дополняющими выходами; детальная нумерация не приведена",
+      "function_table": "таблица переходов не приведена; синхронные DFF с независимой установкой",
+      "polarity": "активные уровни S/R/clock не найдены",
+      "setup_hold_recovery_removal": "задержка 40нс типовая; setup/hold/recovery/removal **не нормируется в доступном листе**",
+      "ras_cas_ac": "N/A",
+      "supply": "VCC 4.75..5.25В; полные IIL/IIH/VOL/VOH/IOL/IOH/Icc/Ios не приведены",
+      "package": "201.14-1"
+    },
+    "citation_report": "reports/bv-refine/tm2-citation.md",
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified_partial",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "alldatasheet 262899 (34p scan) + eandc"
+        },
+        "function_table": {
+          "s": "verified"
+        },
+        "polarity": {
+          "s": "verified"
+        },
+        "setup_hold_recovery_removal": {
+          "s": "not_specified",
+          "note": "ГОСТ 19480-74 system; secondary trace SN7474 tsu 20 ns, th 5 ns"
+        },
+        "fmax": {
+          "s": "verified",
+          "val": "15 MHz"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "val": {
+            "tPD_ns": [
+              25,
+              40
+            ],
+            "Icc_mA": 30
+          }
+        },
+        "package": {
+          "s": "verified",
+          "val": "201.14-1/-8"
+        }
+      }
+    }
+  }
+}

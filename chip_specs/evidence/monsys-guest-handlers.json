@@ -1,0 +1,81 @@
+{
+  "schema": "besm6-monsys-guest-handler-map-v1",
+  "status": "extracted",
+  "coverage": "partial",
+  "created": "2026-11-28",
+  "verified": false,
+  "installable": false,
+  "control_bits": "absent-in-functional-memory-do-not-invent",
+  "extraction_boundary": "stop_completed",
+  "encoded_words_source": "final functional guest memory",
+  "word_encoding": "hex48-lowercase",
+  "byte_format": "word48-be6",
+  "sha256_scope": "SHA-256 over concatenated 6-byte big-endian words in 'words' order",
+  "status_vocab": ["extracted", "blocked"],
+  "sources": [
+    {"path": "tapes/monsys.9", "sha256": "e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b", "role": "primary SIMH image; zone 0o35 base word 29696 maps guest 0x000..0x3FF", "route_proven": true},
+    {"path": "tapes/monsys.9", "sha256": "e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b", "role": "separate duplicate window base word 65792 (zone 64 sector-1 offset)", "route_proven": false},
+    {"path": "reports/csharp-fortran/fixture.json", "sha256": "54149f31ab9d3a422314b0a5d135dbef5bf687b8ad710cf699486cf76a1fd065", "role": "load-time fixture, K=1032, vectors zero"},
+    {"path": "reports/csharp-fortran/initial-memory.bin", "sha256": "86d1184237a55ba232194a002ae689d597bea8c4d9985f5b45708b65d1ae5c71", "role": "initial guest memory, word48-be6"},
+    {"path": "reports/csharp-fortran/reference-memory.bin", "sha256": "0ea15d00ddf4b2c69af57822f236490d68a686e9f8804b72e935e80f153c1fe1", "role": "final functional hosted guest memory at stop_completed, word48-be6"},
+    {"path": "reports/csharp-fortran-reference/reference-memory.bin", "sha256": "0ea15d00ddf4b2c69af57822f236490d68a686e9f8804b72e935e80f153c1fe1", "role": "same final memory in reference export directory"},
+    {"path": "reports/csharp-fortran-reference/reference.json", "sha256": "a95c1bdccbc797b33a15883dc94e74c7e35205d6083220ab71f4729983a277aa", "role": "final registers; result.stopped=true; hardwareOsBootProven=false"}
+  ],
+  "provenance": {
+    "loader": "MonsysBootstrapper: words 1032..1043, table 1536..1544, K=1032; guest page 0 loaded by *70 3010(1)",
+    "control_words": [
+      {"address": 1538, "word": "80c000011081", "decoded": "read, physIo, unit 17, page 0, zone 0o201, sectIo 256 words"},
+      {"address": 1544, "word": "80c00001101d", "decoded": "read, unit 17, page 0, zone 0o35, 1024 words to guest 0..0x3FF"}
+    ],
+    "tape_windows": [
+      {"zone": "0o35", "start_word": 29696, "guest_base": "0x000", "words": 1024, "sha256": "3ccfee1a8dff7348d605ee90b3a08f120e9d84109d262e38046cead1d295716f", "route_proven": true},
+      {"zone": "64 sector-1 offset", "start_word": 65792, "words": 1024, "sha256": "db984b545636c150e9d4bf45fac1dccf925c41c483906459684fc50b0467c66f", "route_proven": false}
+    ],
+    "range_sha256": {
+      "guest_0x168_0x177": "b04d428e34e69292a5a376f1a6a7a38f5b57e5bce76d76590883284c8d616a3d",
+      "tape_30056_30071": "b04d428e34e69292a5a376f1a6a7a38f5b57e5bce76d76590883284c8d616a3d",
+      "tape_66152_66167": "b04d428e34e69292a5a376f1a6a7a38f5b57e5bce76d76590883284c8d616a3d"
+    }
+  },
+  "return_ij_basis": "ABI contract only: SupervisorControl.cs:157-171,205-215; HostedSupervisorBridge.cs:65-72; book/09-execution-madlen.md:684-696. Not observed in guest execution.",
+  "blockers": [
+    "B1 0x140/0x141 are zero in initial and final guest memory; no real guest word",
+    "B2 0x178..0x17F words preserved but are tape data/text, not handler entries; excluded from install",
+    "B3 return IJ 2/3 is ABI contract, not observed in guest code or execution",
+    "B4 first *70 needs physIo drum17->disk24 hosted policy; no hardware passport",
+    "B5 hardwareOsBootProven=false; no machine fetch of extracted words",
+    "B6 duplicate tape window 65792 has route_proven=false",
+    "B7 0x17A/0x17B self-modified between tape and stop_completed memory",
+    "B8 physical 50-bit control bits absent in functional 48-bit dump; raw50/invert_left/invert_right must not be invented; installable=false"
+  ],
+  "vectors": [
+    {"vector": "0x168", "opcode": "0x28", "entry": "0x168", "words": ["da016a00817a"], "sha256": "bacfcc211d1dca2ba1ff6241da4f215961c125adbf9e60bee634dfe0c9432708", "return_ij": 2, "status": "extracted", "tape_offsets": [30056, 66152], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window; initial memory zero"},
+    {"vector": "0x169", "opcode": "0x29", "entry": "0x169", "words": ["0981ce0c0000"], "sha256": "79ac45d74c274c2576d8f75448825dd1f68140a8a4b8db39c8c46110d7b110e1", "return_ij": 2, "status": "extracted", "tape_offsets": [30057, 66153], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16a", "opcode": "0x2a", "entry": "0x16a", "words": ["0381d1090000"], "sha256": "dc71387aa95d635408826022ebb9716623c3160ce551d71eeae6971e463ac417", "return_ij": 2, "status": "extracted", "tape_offsets": [30058, 66154], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16b", "opcode": "0x2b", "entry": "0x16b", "words": ["0010000c0163"], "sha256": "ed4ad54f52725f626c0b12715bbe321656daefcbcc4f635b34af6ed530ba793e", "return_ij": 2, "status": "extracted", "tape_offsets": [30059, 66155], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16c", "opcode": "0x2c", "entry": "0x16c", "words": ["e0300100000e"], "sha256": "331b600f9fff19d3e639cdc5fa13b226f253f8201a2040441e9488f8acd6f750", "return_ij": 2, "status": "extracted", "tape_offsets": [30060, 66156], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16d", "opcode": "0x2d", "entry": "0x16d", "words": ["e0800200000f"], "sha256": "e043aa31cf842a19b44f70d46c6533e5f1d7bd0eead497fbb5dfd5092f866b7e", "return_ij": 2, "status": "extracted", "tape_offsets": [30061, 66157], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16e", "opcode": "0x2e", "entry": "0x16e", "words": ["e0800302100d"], "sha256": "f26bf9d12a2fade30cc8aec6c46cc39e5e1e26236465002c908d72cd2303c6c5", "return_ij": 2, "status": "extracted", "tape_offsets": [30062, 66158], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x16f", "opcode": "0x2f", "entry": "0x16f", "words": ["dc0000090000"], "sha256": "95a881b75fc00a10ffe45736c59e76386d55bfe2429d9d3d32ca1519ef0f9c93", "return_ij": 2, "status": "extracted", "tape_offsets": [30063, 66159], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x170", "opcode": "0x30", "entry": "0x170", "words": ["e0800500000e"], "sha256": "ae41b22cfb6888a4d8cdca1964f733bc6d822d9c0e9ba52f307682dbe69a2e4c", "return_ij": 2, "status": "extracted", "tape_offsets": [30064, 66160], "evidence": "same address also mapped from opcode 0x80; handler role unverified"},
+    {"vector": "0x171", "opcode": "0x31", "entry": "0x171", "words": ["e0800600100f"], "sha256": "10b9910722b5997f81b53fc9ae0fdbb44dc6774394ccd9c55da7869750f18e44", "return_ij": 2, "status": "extracted", "tape_offsets": [30065, 66161], "evidence": "same address also mapped from opcode 0x88; handler role unverified"},
+    {"vector": "0x172", "opcode": "0x32", "entry": "0x172", "words": ["0c0164090000"], "sha256": "38f63d92e4924bfbfe32da70cf8f6ef0f1cef36ff8d47f8804f27c61fb50d506", "return_ij": 2, "status": "extracted", "tape_offsets": [30066, 66162], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x173", "opcode": "0x33", "entry": "0x173", "words": ["ea00000c016c"], "sha256": "97d30da224ec3192db89c498e6ecc2790cb7efefcf609400f6604f08d63e167b", "return_ij": 2, "status": "extracted", "tape_offsets": [30067, 66163], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x174", "opcode": "0x34", "entry": "0x174", "words": ["02000ee08000"], "sha256": "f3eb43cdd513828b2ccc22f72178221df07efa76244c5e792bfb7828836717e1", "return_ij": 2, "status": "extracted", "tape_offsets": [30068, 66164], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x175", "opcode": "0x35", "entry": "0x175", "words": ["0101790c0154"], "sha256": "c3bbfeb67e5b5ec626159accfab504143daf261b6c91ded595d15c61a2dde8b1", "return_ij": 2, "status": "extracted", "tape_offsets": [30069, 66165], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x176", "opcode": "0x36", "entry": "0x176", "words": ["00800009800f"], "sha256": "509fe9a953dbcf9ae3699be204efed40f2fa305b981f8cd1b1e903660db3986c", "return_ij": 2, "status": "extracted", "tape_offsets": [30070, 66166], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x177", "opcode": "0x37", "entry": "0x177", "words": ["0010000c0154"], "sha256": "793ac8a864b6d657ae5a7de1335a1d47ccefd00b88cc7384d277b3770b28e38f", "return_ij": 2, "status": "extracted", "tape_offsets": [30071, 66167], "evidence": "guest word matches monsys.9 zone 0o35 and duplicate window"},
+    {"vector": "0x178", "opcode": "0x38", "entry": "0x178", "words": ["000000000008"], "sha256": "33935bd20b29e71c259688628b274310649244541a297726019eb69c5c4b7c57", "return_ij": 2, "status": "blocked", "tape_offsets": [30072, 66168], "evidence": "word is tape data, not handler entry; *70 is served by hosted E70"},
+    {"vector": "0x179", "opcode": "0x39", "entry": "0x179", "words": ["5f5f5f5f5f5f"], "sha256": "3ab4d5f9321f7a3ef6d502d4c82e9e78b77822abb149b3275cf62d02dac3aa36", "return_ij": 2, "status": "blocked", "tape_offsets": [30073, 66169], "evidence": "text filler in tape zone 0o35, not handler entry"},
+    {"vector": "0x17a", "opcode": "0x3a", "entry": "0x17a", "words": ["c32be7ca1b40"], "sha256": "2b344de0e4cf28b4ec5f49cbbc9e87a2ff5e201b0a10e17b650f1d5802131bea", "return_ij": 2, "status": "blocked", "tape_offsets": [30074, 66170], "evidence": "final word differs from both tape windows: self-modification; not handler evidence"},
+    {"vector": "0x17b", "opcode": "0x3b", "entry": "0x17b", "words": ["0011800001f8"], "sha256": "986d086ee666514967c091f568e666ab139957037ebb0e9f10d9836e7c0d1ca7", "return_ij": 2, "status": "blocked", "tape_offsets": [30075, 66171], "evidence": "matches zone 0o35 only; not a proven handler entry"},
+    {"vector": "0x17c", "opcode": "0x3c", "entry": "0x17c", "words": ["c32be7ca1b40"], "sha256": "2b344de0e4cf28b4ec5f49cbbc9e87a2ff5e201b0a10e17b650f1d5802131bea", "return_ij": 2, "status": "blocked", "tape_offsets": [30076, 66172], "evidence": "data word in zone 0o35, not handler entry"},
+    {"vector": "0x17d", "opcode": "0x3d", "entry": "0x17d", "words": ["2a454e442046"], "sha256": "064bc7c59f64b16493fb2739516462978f58236b1a1bcca04b26bbc4e5c402c1", "return_ij": 2, "status": "blocked", "tape_offsets": [30077, 66173], "evidence": "ASCII text fragment, not handler entry"},
+    {"vector": "0x17e", "opcode": "0x3e", "entry": "0x17e", "words": ["494c45202020"], "sha256": "7e5b6b54059cef0ea324e82885c6cfd89e240018833413296c038befa4661082", "return_ij": 2, "status": "blocked", "tape_offsets": [30078, 66174], "evidence": "ASCII text fragment, not handler entry"},
+    {"vector": "0x17f", "opcode": "0x3f", "entry": "0x17f", "words": ["202020202020"], "sha256": "399141be1d30ac2656d89eedcf0d8dcedaa72d6c29bf959cae243dc7b1442cf6", "return_ij": 2, "status": "blocked", "tape_offsets": [30079, 66175], "evidence": "space filler, not handler entry"},
+    {"vector": "0x170", "opcode": "0x80", "entry": "0x170", "words": ["e0800500000e"], "sha256": "ae41b22cfb6888a4d8cdca1964f733bc6d822d9c0e9ba52f307682dbe69a2e4c", "return_ij": 2, "status": "extracted", "tape_offsets": [30064, 66160], "role_unverified": true, "dedupe_key": "0x170", "evidence": "ABI vector from SupervisorControl; same guest word as op 0x30; entry role for *80 unverified"},
+    {"vector": "0x171", "opcode": "0x88", "entry": "0x171", "words": ["e0800600100f"], "sha256": "10b9910722b5997f81b53fc9ae0fdbb44dc6774394ccd9c55da7869750f18e44", "return_ij": 2, "status": "extracted", "tape_offsets": [30065, 66161], "role_unverified": true, "dedupe_key": "0x171", "evidence": "ABI vector from SupervisorControl; same guest word as op 0x31; entry role for *88 unverified"},
+    {"vector": "0x141", "opcode": null, "entry": null, "words": [], "sha256": null, "return_ij": 3, "status": "blocked", "tape_offsets": [], "evidence": "zero in initial and final guest memory; no real guest word; IJ 3 is ABI contract only"},
+    {"vector": "0x140", "opcode": null, "entry": null, "words": [], "sha256": null, "return_ij": 3, "status": "blocked", "tape_offsets": [], "evidence": "zero in initial and final guest memory; internal interrupt vector; no real guest word"}
+  ]
+}

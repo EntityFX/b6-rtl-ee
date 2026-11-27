@@ -1,0 +1,154 @@
+# Прогноз трудозатрат и матрица готовности
+
+Дата: 27.11.2026, обновлено 28.11.2026. Оценка в человеко-днях для одного инженера; это прогноз, не обязательство. AI-оценка отдельно: [`ai-effort-forecast.md`](ai-effort-forecast.md).
+
+## Текущий срез
+
+- **Общая готовность: ~38.4%** (пересчёт по P50-весам: `209.79 / 546`).
+- Контуры: **A 68%**, **B ~66%** (`user_accepted_provisional`), **C 3%**.
+- **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
+- **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
+- **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
+- Ворота: последний подтверждённый полный `discover` — **1490 OK** (`628.325s`; 1445 базовых + 45 W1-тестов). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
+- D4/runtime: default path не изменён; host substitution и fake boot запрещены.
+- W0: четыре параллельных research-трека по
+  [`parallel-workplan.md`](parallel-workplan.md); отчёты A
+  ([`w0-track-a-native-supervisor.md`](w0-track-a-native-supervisor.md)), B
+  ([`w0-track-b-guest-handler.md`](w0-track-b-guest-handler.md)), C
+  ([`w0-track-c-e70-irq.md`](w0-track-c-e70-irq.md)) и D
+  ([`w0-track-d-memory-timing.md`](w0-track-d-memory-timing.md)) записаны.
+- W1: opt-in native profile и 45 новых targeted-тестов
+  ([`w1-native-profile.md`](w1-native-profile.md)); `hardwareOsBootProven=false`,
+  guest handler и `MapDrumToDisk` остаются blocker'ами.
+
+## Правило пересчёта
+
+Готовность пересчитывается по проверяемым доказательствам: тесты, block-матрица, netlist/BOM, S7, evidence-контракты. Не повышать процент за саму выполненную работу без результата.
+
+Формула: `Σ(P50_weight_i × ready_i) / Σ(P50_weight_i)`.
+
+| Версия | Пересчёт |
+|---|---|
+| после S6 | 9.8% → 25.5% |
+| после S7 | 25.5% → 27.8% |
+| после волн 5–8 (B-logical) | 32.7% → 36.5% |
+| текущий срез | 36.5% → **38.4%** |
+| MONSYS job staging, 28.11.2026 | **38.4% → 38.4%** |
+| Dhrystone hosted diagnostic, 28.11.2026 | **38.4% → 38.4%** |
+
+Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
+
+Для записи 28.11.2026: восемь тестов подготовки задания, включая точное
+совпадение drum 1 с C# S7-фикстурой и 256 шагов; Dhrystone drum совпал с
+отдельным C# load-time экспортом, выполнено 100000 hosted шагов без STOP;
+выведено начало заголовка MONSYS.
+Нового verified запуска задания или аппаратной загрузки нет, поэтому вес S7
+и общий процент не повышены. Полный hosted прогон S7 с подготовленным Python
+барабаном дошёл до STOP за 1365277 шагов; вывод 2502 знака равен C#. CPU,
+память и носители в этом отдельном прогоне не сравнивались.
+
+Диагностический запуск Dhrystone на 5000 проходов остановился после 315137
+шагов перед неподдержанным `*57`. Контрольный раздел на Python не получен;
+C# с тем же исходником завершился с 18 контрольными значениями. Результат не
+является verified и не повышает готовность. Интеграционные тесты допускают
+внешний каталог фикстур; отсутствие стандартных образов отмечается skip.
+
+## Сводный прогноз
+
+| Показатель | Low | P50 | P80 | P90 |
+|---|---:|---:|---:|---:|
+| Без резерва | 322 | **546** | 700 | 820 |
+| С резервом 20% | 386 | **655** | 850 | 1000 |
+
+Ориентир: 1 инженер — P50 ≈ 3 года; 2 инженера — ≈ 1.5 года; 3 инженера — ≈ 1 год, но нужны роли HDL/verification, PCB, OS/compiler.
+
+## WBS и остаток
+
+| Этап | P50 | Готово | Остаток P50 | Комментарий |
+|---|---:|---:|---:|---|
+| S0 Инвентаризация | 3 | 90% | 0 | — |
+| S1 Двойники/паспорта | 25 | 58% | 11 | B-verified user-accepted; primary gaps остаются |
+| S2 Событийное ядро | 25 | 33% | 17 | — |
+| S3 Примитивы/timing | 18 | 48% | 9 | учтена часть user-accepted таймингов |
+| S4 DFF/БАК/setup | 25 | 42% | 15 | без измеренных setup/hold |
+| S5 CPU/память | 70 | 78% | 15 | B-logical 16/16; S7 default path |
+| S6 Машина без host-экстракодов | 65 | 100% | 0 | D2 закрыт |
+| S7 ОС/компиляторы/D4 | 110 | 15% | 94 | D4.1/D4.2 ABI + D4.3 contract slices (interrupt/extracode/IO boundaries), 0x141 refuse; boot не доказан |
+| S8 Все .dub/D0–D5 | 40 | 27% | 29 | — |
+| S9 BOM/макет | 75 | 22% | 59 | пользовательские спецификации приняты, физики нет |
+| S10 Железо/приёмка | 90 | 2% | 88 | — |
+| **Итого** | **546** | **38.4%** | **337** | 20% резерв → 655 дней |
+
+Разбор взвешенной суммы:
+
+```text
+0.90×3 + 0.58×25 + 0.33×25 + 0.48×18 + 0.42×25 +
+0.78×70 + 1.00×65 + 0.15×110 + 0.27×40 + 0.22×75 + 0.02×90
+= 209.79
+209.79 / 546 = 38.4%
+```
+
+## Контуры
+
+| Контур | Готовность | Что есть | Главный блокер |
+|---|---:|---|---|
+| A Functional `.dub` | 68% | 14/14 локальных STOP, 208 принято, 37 подготовлено, 32 исполнено | S7/S8 |
+| B Chip simulator | ~66% | B-logical 16/16, B-verified user-accepted provisional, netlist/BOM/timing, S7 functional | не primary-валидированные паспорта; hardware OS boot |
+| C Physical machine | 3% | планы/оценки | нет плат, подтверждённых паспортов, измерений |
+
+Ключевые B-подсистемы: регистры 85%, комбинаторика 75%, control word 80%, цифровые двойники 60%, event core 55%, sequential 47%, БАК 55%, ALU 59%, memory 55%, microcode 32%, interrupts/IO 62%, BOM/timing 55%.
+
+## Критический путь и риски
+
+```text
+S1 → S2/S3 → S4 → S5 → S6 → S7 → S8 → S9 → S10
+```
+
+1. **S7** — гостевая ОС/компиляторы и реальный cold boot: 94 дня остатка; `hardwareOsBootProven=false`.
+2. **S5** — CPU/память: 15 дней остатка по текущей оценке, но высокая цена ошибок конвейера.
+3. **S10** — физическая сборка: 88 дней; зависит от паспортов/закупки/измерений.
+
+Риски: analog/cross-type данные не становятся Soviet primary; 74xx/2164A/K565RU7 не merge; C# — оракул, не целевая машина; частоты/корпуса не финальны до primary validation; полный резерв не покрывает отсутствие бумажных паспортов.
+
+## Следующий шаг
+
+Полная карта разрывов: [`full-machine-gap-analysis.md`](full-machine-gap-analysis.md).
+Порядок срезов (все новые режимы — opt-in/native profile, default S7 не трогается):
+
+1. **Shadow baseline:** сохранить S7 gate и полный `unittest discover`
+   (**1445 OK**) как отправную точку; новые режимы только opt-in/native.
+2. **Один супервизорный владелец:** в native profile перенести контракт
+   `SupervisorControl` (вектора `0x140+op`/`0x170`/`0x171`/`0x141`, M14/M23/M26/M27,
+   `IJ 2/3`, fault-таблицу), без `HostedSupervisorBridge`.
+3. **Реальный гостевой обработчик:** получить из лент MONSYS слова по векторам
+   и зафиксировать адреса/SHA; при отсутствии источника — explicit blocker.
+4. **Host-free первый `*70`:** реализовать или явно отклонить drum 17 → disk 24
+   как device route; проверить перенос 256 слов эталонного сектора.
+5. **Completion → interrupt → re-entry:** замкнуть ready → `0x141` → guest ISR →
+   `IJ 3`; hosted/Python-обработчик не подменяет гостевой код.
+6. **Остальные экстракоды и физическая память:** guest/hardware владельцы вместо
+   hosted-сервисов; 50-битные control-биты, BRZ/BRS, RP/RZ, DMA/refresh/арбитраж.
+7. **B-verified:** при необходимости primary-валидации — визуальный съём RU5
+   табл. 2.13 (колонки РУ5) и Шахнов 1988 т.1 с.214–222; IP16 остаётся unresolved.
+
+Пересчёт 27.11.2026: **38.4% → 38.4%**. Доказательства: trace-bound тест,
+перенос extracode address в M14, отрицательные тесты конфликтов,
+`test_d4*.py` — **58 OK**, targeted netlist — **31 OK**, S7 gate сохранён,
+полный `discover` — **1445 OK**. Анализ C# и карта разрывов подтверждают,
+что guest transport, автоматическая маршрутизация и загрузка ОС не добавлены;
+веса/проценты этапов не повышены.
+
+Пересчёт 28.11.2026: **38.4% → 38.4%**. Добавлены research-отчёты W0 C и D:
+IRQ-callback `on_transfer_complete` отсутствует; control-bit политика `Form`
+и physical DMA bypass не реализованы. Файлы runtime/C# не изменялись, новых
+verified-тестов нет; готовность не повышается.
+
+Финальный пересчёт 28.11.2026 (W1 + очистка): **38.4% → 38.4%**.
+Доказательства: полный `unittest discover` **1490 OK** (`628.325s`),
+S7 comparator `step=1365277 halted=True unhandled=()`, `memory_diffs=0`,
+`PY 2502 CS 2502 equal=True` — гейт сохранён; 45 новых W1-тестов зелёные;
+консолидация Markdown **29 → 6** архивных файлов и удаление мусора не меняют
+функциональную готовность. `hardwareOsBootProven=false`, реальный guest handler,
+RAS/CAS/refresh, паспорта и физическая сборка по-прежнему не подтверждены;
+веса этапов не повышаются.

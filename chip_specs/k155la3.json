@@ -1,0 +1,232 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "k155la3",
+  "part": "К155ЛА3",
+  "designation": "К155ЛА3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "package_code": "201.14-1",
+    "alternate_package_code": "201.14-8",
+    "pinout_status": "secondary"
+  },
+  "tu": "БК0.034.80.06-01",
+  "functions": [
+    {
+      "name": "NAND2",
+      "inputs": 2,
+      "outputs": 1,
+      "sections": 4,
+      "analog_class": "7400"
+    }
+  ],
+  "sections": 4,
+  "pins": [
+    {
+      "number": 1,
+      "name": "1A",
+      "direction": "input",
+      "function": "NAND gate 1 input A"
+    },
+    {
+      "number": 2,
+      "name": "1B",
+      "direction": "input",
+      "function": "NAND gate 1 input B"
+    },
+    {
+      "number": 3,
+      "name": "1Y",
+      "direction": "output",
+      "function": "NAND gate 1 output"
+    },
+    {
+      "number": 4,
+      "name": "2A",
+      "direction": "input",
+      "function": "NAND gate 2 input A"
+    },
+    {
+      "number": 5,
+      "name": "2B",
+      "direction": "input",
+      "function": "NAND gate 2 input B"
+    },
+    {
+      "number": 6,
+      "name": "2Y",
+      "direction": "output",
+      "function": "NAND gate 2 output"
+    },
+    {
+      "number": 7,
+      "name": "GND",
+      "direction": "power",
+      "function": "ground"
+    },
+    {
+      "number": 8,
+      "name": "3Y",
+      "direction": "output",
+      "function": "NAND gate 3 output"
+    },
+    {
+      "number": 9,
+      "name": "3A",
+      "direction": "input",
+      "function": "NAND gate 3 input A"
+    },
+    {
+      "number": 10,
+      "name": "3B",
+      "direction": "input",
+      "function": "NAND gate 3 input B"
+    },
+    {
+      "number": 11,
+      "name": "4Y",
+      "direction": "output",
+      "function": "NAND gate 4 output"
+    },
+    {
+      "number": 12,
+      "name": "4A",
+      "direction": "input",
+      "function": "NAND gate 4 input A"
+    },
+    {
+      "number": 13,
+      "name": "4B",
+      "direction": "input",
+      "function": "NAND gate 4 input B"
+    },
+    {
+      "number": 14,
+      "name": "VCC",
+      "direction": "power",
+      "function": "positive supply"
+    }
+  ],
+  "inputs": [
+    "1A",
+    "1B",
+    "2A",
+    "2B",
+    "3A",
+    "3B",
+    "4A",
+    "4B"
+  ],
+  "outputs": [
+    "1Y",
+    "2Y",
+    "3Y",
+    "4Y"
+  ],
+  "delays": {
+    "tplh_ns": {
+      "min": null,
+      "typ": null,
+      "max": 15
+    },
+    "tphl_ns": {
+      "min": null,
+      "typ": null,
+      "max": 22
+    },
+    "load_conditions": null
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_pulse_ns": null
+  },
+  "electrical": {
+    "vcc_nominal_v": 5.0,
+    "vcc_tolerance_pct": 5.0,
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": 2.4,
+    "vol_v": 0.4,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "iih_ua": 40,
+    "iil_ma": -1.6,
+    "isc_ma": {
+      "min": -55,
+      "max": -18
+    },
+    "input_load": null,
+    "fanout": 10,
+    "fanout_basis": "calculated from the 7400-class IOL/IIL ratio (10 standard TTL inputs); the datasheet has no separate fanout line"
+  },
+  "power": {
+    "per_gate_mw": 19.7,
+    "per_package_mw": 78.8,
+    "icc_ma": {
+      "low_max": 22,
+      "high_max": 8
+    },
+    "basis": "per-gate static power from the datasheet; package value is 4 x 19.7 mW; Icc low/high-state maxima are given at 5 V"
+  },
+  "sources": [
+    "https://eandc.ru/pdf/mikroskhema/k155la3.pdf (secondary: pinout, tPLH/tPHL, IIL/IIH, Isc, Icc, VOH/VOL, package 201.14-1)",
+    "docs/archive/datasheet-notes.md (secondary summary)",
+    "https://en.wikipedia.org/wiki/Soviet_integrated_circuit_designation (secondary: K155LA3 / 7400 class)"
+  ],
+  "confidence": "secondary",
+  "status": "secondary-pinout-timing-electrical",
+  "notes": "Four independent 2-input NAND sections, 74xx00 class, 14-pin DIP (201.14-1; alternate 201.14-8). Pinout confirmed from the eandc datasheet: 1 1A, 2 1B, 3 1Y, 4 2A, 5 2B, 6 2Y, 7 GND, 8 3Y, 9 3A, 10 3B, 11 4Y, 12 4A, 13 4B, 14 VCC. tPLH <=15 ns and tPHL <=22 ns; VOH >=2.4 V and VOL <=0.4 V; IIL <=-1.6 mA, IIH <=40 uA; Isc -18..-55 mA; Icc <=22 mA at low output and <=8 mA at high output; static power <=19.7 mW per gate. Fanout 10 standard TTL inputs is a calculation from the current limits, not a separate passport line. VIH/VIL and IOH/IOL are not present in the available datasheet text and remain null, as do measurement load conditions. Secondary data, not verified.",
+  "user_accepted_intake": {
+    "date": "2026-11-27",
+    "status": "user_accepted_provisional",
+    "file": "docs/archive/bv-intake.md",
+    "citation_status": "unresolved_markers_or_missing_detail",
+    "note": "Parameters supplied by user from search results; accepted by directive for B-verified workflow, not primary-passport validation."
+  },
+  "user_accepted_parameters": {
+    "consolidated_intake": {
+      "date": "2026-11-27",
+      "status": "verified",
+      "source": "docs/archive/bv-intake.md",
+      "blockers": [],
+      "fields": {
+        "pinout": {
+          "s": "verified",
+          "src": "eandc.ru/pdf/mikroskhema/k155la3.pdf"
+        },
+        "function_table": {
+          "s": "missing_detail"
+        },
+        "polarity": {
+          "s": "verified",
+          "note": "indirect, via УГО"
+        },
+        "setup_hold_recovery_removal": {
+          "s": "N/A"
+        },
+        "ras_cas_ac": {
+          "s": "N/A"
+        },
+        "supply_dc": {
+          "s": "verified",
+          "values": {
+            "IIL_mA": -1.6,
+            "IIH_uA": 40,
+            "Icc_mA": [
+              22,
+              8
+            ],
+            "tPLH_ns": 15,
+            "tPHL_ns": 22
+          }
+        },
+        "package": {
+          "s": "verified",
+          "val": "201.14-1/-8",
+          "tu": "БК0.034.80.06-01 ТУ"
+        }
+      }
+    }
+  }
+}
