@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Explicit hosted diagnostic: stage .dub on drum 1 and run guest MONSYS.
 
-Uses a C# load-time bootstrap fixture and BlockIo. Not a native/hardware boot,
-not a verification of job output, and not the default .dub execution path.
+Uses either a C# load-time fixture or a source-backed Python bootstrap, and
+BlockIo. Not a native/hardware boot, not a verification of job output, and not
+the default .dub execution path.
 """
 from __future__ import annotations
 
@@ -15,19 +16,21 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "harness"))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "chips"))
 import dubna  # noqa: E402
 from monsys_job import DRUM_WORDS, stage_job  # noqa: E402
 from boot_probe import load_fixture  # noqa: E402
+from monsys_bootstrap import prepare_hosted_bootstrap  # noqa: E402
 
 
 def prepare(job_path, fixture_path):
     """Create a diagnostic machine; validate inputs before mutating its drum."""
     job_path, fixture_path = Path(job_path), Path(fixture_path)
     data = job_path.read_bytes()
-    parsed = dubna.parse_dub(job_path)
-    if any(directive == "tape" for directive, _ in parsed.cards):
-        raise ValueError("job tape cards are not supported by this diagnostic")
     lines = data.decode("utf-8-sig").splitlines()
+    if any(dubna.parse_control_card(line)[0] == "tape" for line in lines
+           if line.startswith("*")):
+        raise ValueError("job tape cards are not supported by this diagnostic")
     words = stage_job(lines)
     manifest = json.loads((fixture_path / "fixture.json").read_text(encoding="utf-8-sig"))
     if manifest.get("loadKind") != "hosted-monsys-bootstrap":
@@ -69,12 +72,26 @@ def run(machine, io, max_steps):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=Path)
-    parser.add_argument("--fixture", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--fixture", type=Path)
+    source.add_argument("--monsys-tape", type=Path,
+                        help="directly prepare C#-equivalent bootstrap from this image")
+    parser.add_argument("--expected-tape-sha256",
+                        help="required with --monsys-tape")
     parser.add_argument("--max-steps", type=int, default=10000)
     parser.add_argument("--hosted-diagnostic", action="store_true", required=True,
                         help="explicitly opt into hosted extracode services")
     args = parser.parse_args()
-    machine, io, info = prepare(args.job, args.fixture)
+    if args.monsys_tape is not None:
+        if args.expected_tape_sha256 is None:
+            parser.error("--expected-tape-sha256 is required with --monsys-tape")
+        machine, io, info = prepare_hosted_bootstrap(
+            args.job, args.monsys_tape, expected_sha256=args.expected_tape_sha256,
+            hosted_diagnostic=True)
+    else:
+        if args.expected_tape_sha256 is not None:
+            parser.error("--expected-tape-sha256 is only valid with --monsys-tape")
+        machine, io, info = prepare(args.job, args.fixture)
     result = run(machine, io, args.max_steps)
     print(json.dumps({**info, **result}, ensure_ascii=False, indent=2))
     return 0 if result["halted"] and not result["error"] and not result["unhandled"] else 1

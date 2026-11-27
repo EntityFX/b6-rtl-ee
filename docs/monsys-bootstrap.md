@@ -91,7 +91,24 @@ python -B -X utf8 tools/monsys_job_probe.py <job.dub> `
   --fixture reports/csharp-fortran --hosted-diagnostic --max-steps 10000
 ```
 
-Он исполняет MONSYS и транслятор на `BlockMachine`, используя `BlockIo` для
+Без C# load-time fixture, используя исходную ленту и подготовку bootstrap
+непосредственно в Python (`chips/monsys_bootstrap.py`):
+
+```powershell
+python -B -X utf8 tools/monsys_job_probe.py examples/fortran.dub `
+  --monsys-tape tapes/monsys.9 `
+  --expected-tape-sha256 e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b `
+  --hosted-diagnostic --max-steps 3000000
+```
+
+Подготовка сверена побайтово с C# load-time fixture: 32768 слов памяти,
+все M0..M15, A/Y/R/C/ApplyC/K/H и содержимое drum 1; первые 256 шагов также
+совпадают по состоянию и памяти. Проверены отказ без явного hosted opt-in,
+несовпадение SHA и запрет `*tape`/raw путей. Пять тестов
+`tests/test_monsys_bootstrap.py` прошли. В таком режиме Dhrystone снова
+остановился перед `*57` на шаге 315137; полного результата пока нет.
+
+Оба режима исполняют MONSYS и транслятор на `BlockMachine`, используя `BlockIo` для
 hosted экстракодов; не вызывается из default `.dub` и не обслуживает карточки
 `*tape`. Временная копия Dhrystone с 5000 проходами подготовлена на drum 1 и
 прошла 100000 шагов без исключения/необработанных экстракодов; выведено начало
