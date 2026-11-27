@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from address_unit import AddressUnit  # noqa: E402
 from alu_block import AluBlock  # noqa: E402
 from decode_block import DecodeBlock  # noqa: E402
-from decoder import decode  # noqa: E402
+from decoder import NATIVE_EXTRACODES, decode  # noqa: E402
 from microcode_block import MicrocodeBlock  # noqa: E402
 from pipeline_block import BakBrzBlock, StoreAcceptance  # noqa: E402
 from supervisor_block import SupervisorBlock  # noqa: E402
@@ -418,7 +418,10 @@ class BlockMachine:
             # Observation only: UCOMMAND reflects the issued opcode, while the
             # serial executor below remains the sole owner of guest semantics.
             self.microcode_block.observe(instruction.index, instruction.kind)
-        if not instruction.block_supported:
+        # Supervisor vector entry is opt-in and does not claim the vector has
+        # an installed guest handler. Default/hosted support stays unchanged.
+        native_extra = self.native_profile is not None and name in NATIVE_EXTRACODES
+        if not instruction.block_supported and not native_extra:
             raise UnsupportedInstruction(
                 f"{name}: not in block-machine support matrix ({instruction.kind})")
         # C# BeginFetchedInstruction applies C/ApplyC to the instruction's
@@ -661,12 +664,13 @@ class BlockMachine:
                 self.address.apply_c = True
             else:
                 self.address.apply_c = False
-        elif name in ("*61", "*63", "*64", "*65", "*67", "*72", "*74", "*75", "*76",
-                      "*50", "*51", "*52", "*53", "*54", "*55", "*56", "*70"):
+        elif native_extra or name in ("*61", "*63", "*64", "*65", "*67", "*72", "*74", "*75", "*76",
+                                      "*50", "*51", "*52", "*53", "*54", "*55", "*56", "*70"):
             if self.native_profile is not None:
                 # Native ABI: no hosted callback, no Python/C# service math.
-                # C# DispatchSupervisor saves K + H as the return word.
-                return_word = (self.fetch.k + (1 if self.fetch.half else 0)) & MASK15
+                # C# advances K/H before DispatchSupervisor, then saves K+H.
+                # For either original half this is the next word.
+                return_word = (self.fetch.k + 1) & MASK15
                 cpu_transfer = self.native_profile.enter_extracode(
                     name, eff, return_word)
             else:
@@ -691,10 +695,12 @@ class BlockMachine:
                                    else self.memory.read_math(control_address) & MASK48)
                     self.uvu_block.observe(name, eff, control, control_address)
                 jump = self.extracode(name, eff, self)
-            self.mode = set_mode(self.mode, R_LOG)
+                # Functional C# ExtracodeInstructionExecutor sets logical R;
+                # native DispatchSupervisor does not perform this operation.
+                self.mode = set_mode(self.mode, R_LOG)
             # Extracodes are long instructions: the second half-word is consumed.
             long_instruction = True
-            if name == "*74":
+            if name == "*74" and self.native_profile is None:
                 halted = True
         elif name.startswith("*"):
             raise UnsupportedInstruction(f"{name}: extracode not implemented in block machine")

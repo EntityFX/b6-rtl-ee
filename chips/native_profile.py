@@ -111,7 +111,8 @@ class NativeProfile:
     def fetch_word(self, address):
         return self.memory.fetch_instruction(
             address, right=bool(self.machine.fetch.half),
-            protection_blocked=bool(self.supervisor.status & 0x002))
+            protection_blocked=bool(self.supervisor.status & 0x002),
+            supervisor=self.supervisor.supervisor.is_supervisor)
 
     def flush(self):
         published = self.memory.flush_all()
@@ -124,7 +125,11 @@ class NativeProfile:
         if not isinstance(name, str) or not name.startswith("*") or len(name) < 2:
             raise NativeProfileError(f"bad extracode name: {name!r}")
         try:
-            return int(name[1:], 8)
+            mnemonic = int(name[1:], 8)
+            # Long extracodes are encoded as opcode 0x80/0x88, not 0o20/0o21.
+            if mnemonic in (0o20, 0o21):
+                return {0o20: 0x80, 0o21: 0x88}[mnemonic]
+            return mnemonic
         except ValueError as error:
             raise NativeProfileError(f"bad extracode name: {name!r}") from error
 

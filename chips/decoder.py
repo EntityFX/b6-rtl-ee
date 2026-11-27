@@ -23,6 +23,9 @@ ARITHMETIC = {
     "e+x", "e-x", "e+n", "e-n", "asx", "asn", "rte", "yta",
 }
 PRIVILEGED = {"mod", "ext"}
+# C# supervisor accepts all short extracodes 050..077 plus long 020/021.
+# This is a vector-entry capability, not a claim that guest handlers exist.
+NATIVE_EXTRACODES = frozenset(f"*{opcode:o}" for opcode in range(0o50, 0o100)) | {"*20", "*21"}
 BLOCK_SUPPORTED = (
     MEMORY | INDEX | CONTROL | {"ntr"} |
     {"a+x", "a-x", "x-a", "amx", "aax", "aex", "aox",

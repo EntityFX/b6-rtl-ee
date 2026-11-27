@@ -53,6 +53,8 @@ def _planning_total(include_assoc: bool) -> int:
 class PhysicalBomDeltaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not delta.BOM_JSON.exists():
+            raise unittest.SkipTest("generated reports/bom.json not installed")
         cls.status = delta.collect()
         cls.report = delta.report(cls.status)
 

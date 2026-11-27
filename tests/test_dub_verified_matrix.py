@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -20,9 +21,16 @@ import block_suite as BS  # noqa: E402
 HELLO = SIM / "dubs" / "hello.dub"
 MANIFEST = DS.builtin_manifest()
 TARGET = DS.resolve_target(HELLO, MANIFEST)
-EXPECTED = DS.expected_from_target(TARGET)
+if "BESM6_FIXTURES_ROOT" in os.environ:
+    root = Path(os.environ["BESM6_FIXTURES_ROOT"]) / "csharp-hello"
+    TARGET = {**TARGET, "reference": str(root / "reference.json"),
+              "fixture": str(root / "fixture.json")}
+ORACLE_AVAILABLE = DS._oracle_path(TARGET["reference"]).exists()
+EXPECTED = DS.expected_from_target(TARGET) if ORACLE_AVAILABLE else None
 
 
+@unittest.skipUnless(ORACLE_AVAILABLE or "BESM6_FIXTURES_ROOT" in os.environ,
+                     "C# hello fixture not installed; see docs/monsys-bootstrap.md")
 class DubVerifiedMatrixTests(unittest.TestCase):
     def setUp(self):
         self.base = DS.make_functional_snapshot(HELLO, max_halves=50_000)
