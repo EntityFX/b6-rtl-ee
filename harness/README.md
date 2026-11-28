@@ -5,7 +5,7 @@
 > функциональное ядро и host-экстракоды, `GateCore` — последовательное
 > целочисленное подмножество. Владение регистрами, контракты конвейера и
 > критерии полной реализации: [логическая машина](../docs/logical-machine.md).
-> Проверка кандидатов и экспорт из C#: [эксперименты](../docs/candidate-experiments.md).
+> Проверка гейтов и C#-контура: [gate-план](../docs/csharp-gatesim-plan.md).
 > Загрузка `.dub`: [статус](../docs/dub-loading-status.md). Единый вход —
 > `harness/machine.py`; прогон — `tools/dub_suite.py`.
 > Карточки микросхем: [chips/specs](../chips/specs/README.md).

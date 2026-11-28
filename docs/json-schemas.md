@@ -312,27 +312,11 @@ NAND-netlist, логические/no-netlist блоки и покрытие м�
 - `totals`/top-level package counts относятся к явным netlist; логические блоки
   не дают нулевых gate/package totals.
 
-## `tools/b_logical_status.py` (read-only, non-file contract)
-
-`python tools/b_logical_status.py [--json]` печатает read-only статус B-logical
-из реальных реестров. Это не файл-отчёт в `reports/`, не BOM, не паспорт и не
-timing claim; команда не должна писать файлы и мутировать реестры.
-
-JSON-форма (`--json`, schema `besm6-b-logical-status-v1`) содержит:
-
-- `explicit_netlists`: `count`, `circuits`, `status_counts`, `timing_status`,
-  `verified`;
-- `b_logical_eligible`: `coverage_mapping`, `covered`, `uncovered`,
-  `total_gaps`, `covered_ids`, `uncovered_ids`, `pairs`;
-- `exceptions_without_own_netlist`: список uncovered logical/no-netlist блоков;
-- `machine_netlist_totals`: агрегаты `machine_netlist.summary()`;
-- `full_machine_registry`: агрегаты `full_machine_netlist.summary()`;
-- `netlists[]`: `id`, `status`, `timing_status`, `verified`;
-- `b_verified`, `b_verified_reason`.
-
-Текущее ожидаемое состояние: `b_verified="BLOCKED"`, `timing_status="unknown"`,
-`verified=false`, пока нет primary passports/pinout/RAS-CAS AC/setup-hold-recovery-removal
-и ns/timing measurements.
+> Удалено при чистке 29.11.2026: read-only инструмент `tools/b_logical_status.py`
+> и его JSON-контракт `besm6-b-logical-status-v1`. Актуальные статусы netlist
+> берутся напрямую из `chips/machine_netlist.py` и
+> `chips/full_machine_netlist.py`; `timing_status="unknown"` и `verified=false`
+> без primary passports/pinout/RAS-CAS AC/setup-hold-recovery-removal остаются в силе.
 
 ## `not_specified` vs `null` vs `unknown`
 

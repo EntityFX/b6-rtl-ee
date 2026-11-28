@@ -14,11 +14,13 @@
   `cu.decode`, `cu.supervisor`, БАК/БРЗ и observe-only `cu.microcode`.
   Лимит `3_000_000` полуслов, без supervisor-профиля C#.
 - Сравнение: внешний C#-эталон, а не вызов C# внутри целевой машины.
+- `tools/compare_boot.py` удалён при агрессивной чистке 29.11.2026. Точное
+  сравнение с C#-эталоном сохраняется в `tests/test_s7_boot.py`; воспроизводимый
+  зонд — `tools/boot_probe.py`:
 
 ```powershell
-python -X utf8 tools/compare_boot.py `
+python -X utf8 tools/boot_probe.py `
   --fixture reports/csharp-fortran `
-  --reference reports/csharp-fortran-reference `
   --max-steps 3000000 --no-loop-detect
 ```
 
@@ -53,7 +55,7 @@ Python `step=1365277` отличается на единицу, потому ч�
    было найдено на шаге 452302 именно здесь.
 3. `E64` в `harness/dubna.py` начинает `_e64SkipLines` с `0`, как C#;
    убрана лишняя ведущая новая строка. `io.finish()` вызывается на STOP
-   в `boot_probe.py` и `compare_boot.py`.
+   в `tests/test_s7_boot.py` (и исторически в `tools/boot_probe.py`).
 4. STOP сдвигает `K/H` перед исполнением; `*74` дополнительно потребляет
    второе полуслово, поэтому финальный `K=0o430`, а не `0o427`.
 5. При интеграции БРЗ принятые записи перестали немедленно попадать в MRAM:
@@ -109,11 +111,12 @@ groundwork boundary contracts; see `tests/test_d4_*contract*.py`) зафикси
 `unittest discover` — **1620 OK** (`667.035s`), а этот же S7-компаратор
 повторён в основном процессе с прежним результатом
 (`step=1365277 halted=True unhandled=()`, `memory_diffs=0`,
-`PY 2502 CS 2502 equal=True`). Отдельный синтетический differential
-`tools/native_device_differential.py` показал 0 расхождений на 24 границах
-host-free маршрута `*57 → *70 → EXT/DMA → 0x141 → IJ2/IJ3`, но он не использует
-реальные слова MONSYS и не меняет статус S7/D4: холодная загрузка ОС и
-аппаратный guest-обработчик по-прежнему не доказаны.
+`PY 2502 CS 2502 equal=True`). Отдельный синтетический differential `tools/native_device_differential.py`
+(удалён при чистке 29.11.2026 как экспериментальный инструмент) исторически
+показал 0 расхождений на 24 границах host-free маршрута
+`*57 → *70 → EXT/DMA → 0x141 → IJ2/IJ3`, но он не использовал реальные слова
+МОНСЫС и не меняет статус S7/D4: холодная загрузка ОС и аппаратный
+guest-обработчик по-прежнему не доказаны.
 
 Обновление 28.11.2026 (hosted E57/E50): MONSYS-hosted путь расширен до
 C#-эквивалентных `*57` FIND/ASSIGN/RELEASE и файловых подкоманд и полного `*50`

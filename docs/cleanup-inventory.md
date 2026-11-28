@@ -1,114 +1,88 @@
-# Инвентаризация очистки `sim`
+# Инвентаризация агрессивной очистки `sim`
 
-Этап S0 единого плана. Действие по каждому файлу: **keep**, **migrate**,
-**archive**, **remove-later**. Ничего не удаляется, пока новый путь не имеет
-эквивалентных тестов. Исходные образы, пользовательские PDF/PPTX и чужие
-изменения не затрагиваются.
+Дата: **29.11.2026**. Решение пользователя: «агрессивно», сохранить
+**simulation + gates + specs + boot**, делать в отдельной ветке/worktree.
+База: коммит `5246813` (`master`). Worktree `core-cleanup`, ветка
+`cleanup/core-aggressive`. Исходные образы лент, пользовательские документы
+вне `sim`, `reports/` и сгенерированные `bin/`/`obj/` не трогались.
 
-Фактическая очистка выполнена 28.11.2026: удалены корневые `*.bin`,
-`ec_trace.log`, кэши Python; 29 устаревших/промежуточных `.md` объединены в
-6 архивных документов в `docs/archive/`. Ссылки в коде, тестах и JSON
-перенаправлены на новые пути.
+Результат: **597 → 451** отслеживаемых файлов, удалено **146**
+(по областям: docs 18, tests 113, tools 15). Удаление staged; коммит создаётся
+в этой ветке, `master` не изменяется.
 
-## Целевое ядро
+## Что сохранено
 
-| Путь | Действие | Причина |
-|---|---|---|
-| `AGENTS.md` | keep | правила проекта и актуальный вход |
-| `manifest.json` | keep | контрольные суммы исходных лент |
-| `docs/hardware-implementation-plan.md` | keep | единый план |
-| `docs/logical-machine.md` | keep | блоки и конвейер |
-| `docs/dub-loading-status.md` | keep | фактическое покрытие `.dub` |
-| `docs/candidate-experiments.md` | keep | проверенные гипотезы кандидатов |
-| `chips/register_map.py` | keep | единственный реестр регистров |
-| `chips/netlist.py` | keep | базовые NAND-сети и контроль слова |
-| `chips/chip_budget.py` | keep | предварительная смета; заменить BOM из netlist |
-| `chips/candidate_models.py` | keep | эксперименты АЛУ/памяти |
-| `chips/specs/*.md` | keep | карточки элементной базы |
-| `chip_specs/*` | keep | цифровые двойники, S1 |
-| `harness/machine.py` | keep | единый вход `.dub` |
-| `harness/dubna.py` | keep до S7 | загрузчик/экстракоды; заменить гостевым |
-| `harness/besm6_core.py` | keep до S7 | независимый функциональный эталон |
-| `tools/dub_suite.py` | keep | матрица `.dub` |
-| `tools/besm6tape.py` | keep | разбор лент |
-| `tools/csharp_fixture.py` | keep | импорт начального состояния C# |
-| `tools/CSharpBridge/` | keep | внешний оракул/экспорт, не целевой исполнитель |
-| `dubs/` | keep | локальный приёмочный набор |
-| `examples/` | keep | 194 локальные копии примеров |
-| `tapes/` | keep | исходные образы |
-| `tests/test_register_map.py` | keep | реестр/алиасы |
-| `tests/test_netlist.py` | keep | комбинационные примитивы |
-| `tests/test_candidate_models.py` | keep | геометрия/АЛУ |
-| `tests/test_csharp_fixture.py` | keep | импорт/контроль |
-| `tests/test_machine_dubs.py` | keep | локальные `.dub` |
-
-## Legacy: сохранить, затем изолировать
-
-| Путь | Действие | Условие |
-|---|---|---|
-| `chips/k584.py` | migrate → `legacy/` | после замены `dubna.py`/`machine.py` новым путём |
-| `chips/vcore.py` | migrate → `legacy/` | после переноса примитивов и тестов в timing/netlist |
-| `harness/harness.py` | migrate → `legacy/` | после переноса уровней 0–15 в новый тестовый набор |
-| `harness/transport_compile.py` | migrate → `legacy/` | после сохранения сгенерированного задания/ленты |
-| `tests/Besm6.Runtime.Tests/Besm6MathAndTapeTests.cs` | archive | если не используется локальными тестами |
-
-Правило: legacy не импортируется целевым путём. Два источника истины для
-регистров, слова или арифметики не допускаются.
-
-## Артефакты и сгенерированное
-
-| Путь | Действие | Причина |
-|---|---|---|
-| `chips/__pycache__/`, `harness/__pycache__/` | remove-later | кэш Python, не исходник |
-| `tests/__pycache__/`, `tools/__pycache__/` | remove-later | кэш Python, не исходник |
-| `reports/` | migrate → `artifacts/` | результаты прогонов, не исходники |
-| `reports/*.json`, `reports/*.txt` | archive | исторические измерения |
-| `besm6_disk.bin` | removed 28.11.2026 | нет ссылок в целевом пути |
-| `besm6_drum.bin` | removed 28.11.2026 | нет ссылок в целевом пути |
-| `ec_trace.log` | removed 28.11.2026 | фрагмент перенесён в `docs/archive/d4-slices.md` |
-| `.pytest_cache/`, `__pycache__/` | removed 28.11.2026 | сгенерированные кэши, добавлены в `.gitignore` |
-| `punch.out`, `stdarray.out` | remove-later | временный вывод C#-проверки |
-| `examples/**/*.json` | keep | конфигурации/примеры, не артефакты |
-| `examples/**/*.pas`, `*.f`, `*.txt` | keep | исходники/ожидаемые данные заданий |
-
-## Не трогать
-
-- `C:\projects\besm6.net\docs\Solopiy_Gibadullin_BESM6_SSI.pdf`;
-- `C:\projects\besm6.net\docs\ЭВМ БЭСМ-6 - AI.pptx`;
-- `C:\projects\besm6.net\docs\ЭВМ БЭСМ-6 - FINAL.pptx`;
-- любые пользовательские файлы вне `sim`.
-
-## Порядок выполнения
-
-1. Зафиксировать baseline тестов и матрицу `.dub`.
-2. Создать `legacy/` и `artifacts/`, перенести без изменения содержимого.
-3. Заменить импорты целевого пути; тесты должны проходить без legacy.
-4. Удалить кэш/временные файлы.
-5. Проверить, что все команды из `AGENTS.md` работают из `sim` без
-   `besm6.net`.
-6. Зафиксировать результат в `docs/dub-loading-status.md` и BOM.
-
-## Фактическая консолидация Markdown (28.11.2026)
-
-| Архив | Поглощено файлов | Что вошло |
+| Группа | Файлов | Причина |
 |---|---:|---|
-| `docs/archive/bv-intake.md` | 8 | B-verified intake, field-матрицы, search/scan/catalog, wave11 workpackages |
-| `docs/archive/bv-captures.md` | 7 | capture-отчёты и шаблон wave12 |
-| `docs/archive/parallel-waves.md` | 6 | параллельные планы волн 4–8 |
-| `docs/archive/d4-slices.md` | 3 | первый `*70`, wave11 D4, wave12 coldboot design |
-| `docs/archive/bom-planning.md` | 3 | BOM-оценки, цены, физический delta |
-| `docs/archive/datasheet-notes.md` | 2 | даташит-исследования и wanted-список |
+| `examples/` | 234 | примеры заданий и ожидаемые данные, загрузка ОС |
+| `chips/` | 106 | симуляция: блоки, netlist, sequential, floating, machine core |
+| `tools/` | 34 | `dub_suite`, `block_suite`, `boot_probe`, экспорт/self-check gate-формата, `GateSimCSharp`, `CSharpBridge` |
+| `chip_specs/` | 22 | спецификации и evidence, включая guest-handler map |
+| `docs/` | 13 | рабочие документы, без архива и отчётов волн |
+| `tests/` | 12 | минимальные smoke/контрактные тесты сохранённого пути |
+| `dubs/` | 14 | локальный приёмочный набор |
+| `harness/` | 7 | единый вход `.dub`, functional reference, machinery |
+| `tapes/` | 6 | исходные образы носителей |
+| root | 3 | `AGENTS.md`, `manifest.json`, `.gitignore` |
 
-Итого: **29 → 6** файлов, чистое сокращение на **23**. Активные документы
-(`AGENTS.md`, `effort-forecast.md`, `hardware-implementation-plan.md`,
-`logical-machine.md`, `block-machine.md`, `b-verified-evidence-pack.md`,
-`b-acceptance.md`, `json-schemas.md`, `alu-options.md`, W0/W1-отчёты,
-карточки спецификаций) сохранены.
+Список сохранённых тестов: `test_register_map.py`, `test_netlist.py`,
+`test_machine_core.py`, `test_machine_dubs.py`, `test_s7_boot.py`,
+`test_dub_verified_matrix.py`, `test_csharp_fixture.py`,
+`test_gatesim_exporter.py`, `test_gatesim_hardware_contracts.py`,
+`test_twin_model.py`, `test_verify_tapes.py`, `test_generate_gatesim_csharp.py`.
 
-## Критерий завершения S0
+## Что удалено
 
-- каждый файл имеет действие;
-- нет импортов legacy в целевом пути;
-- `reports/` не считается исходником;
-- тесты запускаются из `sim`;
-- удаление не затронуло исходные образы и пользовательские документы.
+| Область | Удалено | Обоснование |
+|---|---:|---|
+| `tests/` | 113 | legacy-, experiment- и volume-тесты; сохранены только 12 контрактных и smoke-тестов |
+| `docs/` (верхний уровень) | 12 | `alu-options`, `candidate-experiments`, `d4-hardware-os-boot-groundwork`, `full-machine-gap-analysis`, `monsys-guest-handler-map`, `parallel-workplan`, `three-hour-runbook`, `w0-track-a…d`, `w1-native-profile` — промежуточные отчёты, не рабочие спецификации |
+| `docs/archive/` | 6 | `bom-planning`, `bv-captures`, `bv-intake`, `d4-slices`, `datasheet-notes`, `parallel-waves` — консолидированы ранее, вторичные источники |
+| `tools/NativeDeviceOracle/` | 2 | диагностический оракул 28.11.2026, не целевой путь |
+| `tools/GeneratedGateSim/` | 5 | экспериментальный straight-line генератор; генератор `tools/generate_gatesim_csharp.py` и результаты оставлены |
+| прочие `tools/*.py` | 8 | `b_logical_status`, `chip_spec_evidence_lint`, `compare_boot`, `guest_handoff_probe`, `guest_handoff_reference`, `monsys_job_probe`, `native_device_differential`, `physical_bom_delta` — probe/experiment-инструменты без сохранённых тестов |
+
+Исключение: `tools/boot_probe.py` был включён в список удаления, но **возвращён** —
+`tests/test_s7_boot.py` импортирует `load_fixture`; без него С7-регрессия не
+запускается.
+
+## Исправленные ссылки
+
+После удаления в сохранённых файлах не осталось ссылок на несуществующие
+рабочие файлы. Все упоминания удалённых инструментов явно помечены как
+исторические (`docs/effort-forecast.md`, `docs/s7-boot-status.md`,
+`docs/hardware-implementation-plan.md`, `docs/monsys-bootstrap.md`,
+`docs/csharp-gatesim-plan.md`, `docs/json-schemas.md`,
+`docs/b-verified-evidence-pack.md`, `docs/logical-machine.md`,
+`docs/block-machine.md`, `harness/README.md`).
+
+Проверка markdown-ссылок: две отсутствующие цели — `reports/csharp-fortran/`
+и `reports/csharp-fortran-reference/`. Это ожидаемые внешние C#-фикстуры,
+не хранящиеся в репозитории; `test_s7_boot.py` пропускается без
+`BESM6_FIXTURES_ROOT`.
+
+## Проверки после чистки
+
+- `python -X utf8 -m compileall -q chips harness tools tests` — exit `0`
+  (Python 3.12.14 из `C:\Users\SolopiyA\.cache\codex-runtimes\...`).
+- Импорт всех 12 сохранённых тестовых модулей — `12 OK, 0 failed`; это
+  проверка связности импортов, **не** прогон тестов.
+- `dotnet build tools/GateSimCSharp -c Release` — `0` предупреждений, `0` ошибок.
+- Экспорт netlist в новый временный каталог: 33 блока / 36 схем / 52 298 проводов /
+  47 953 NAND / 12 003 корпуса, SHA-256 бинарника
+  `e738c157c75f5127356db98b22f771250db16fa280ed177befee30485505214b`.
+- Gate self-test: `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`.
+- Contracts self-test (`--native-profile native --contracts-self-test`):
+  `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`.
+- `dotnet build tools/CSharpBridge -c Release` **не выполняется из этого
+  worktree**: csproj ссылается на соседний `..\..\..\besm6.net`, которого нет
+  по пути worktree. Это ограничение расположения, не регрессия чистки;
+  ссылка остаётся как external oracle, не целевой исполнитель.
+- Полный Python `unittest discover` намеренно не запускался по решению
+  пользователя; текущий результат не заявляется.
+
+## Готовность
+
+**38.4% → 38.4%**, 29.11.2026. Чистка сократила состав репозитория и убрала
+висячие ссылки, но не добавила новых verified-результатов машины или gate-level
+boot. `hardwareOsBootProven=false`, `timingStatus="unknown"`.

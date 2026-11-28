@@ -12,15 +12,11 @@
 - Ворота: последний подтверждённый полный `discover` — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
-- W0: четыре параллельных research-трека по
-  [`parallel-workplan.md`](parallel-workplan.md); отчёты A
-  ([`w0-track-a-native-supervisor.md`](w0-track-a-native-supervisor.md)), B
-  ([`w0-track-b-guest-handler.md`](w0-track-b-guest-handler.md)), C
-  ([`w0-track-c-e70-irq.md`](w0-track-c-e70-irq.md)) и D
-  ([`w0-track-d-memory-timing.md`](w0-track-d-memory-timing.md)) записаны.
-- W1: opt-in native profile и 45 новых targeted-тестов
-  ([`w1-native-profile.md`](w1-native-profile.md)); `hardwareOsBootProven=false`,
-  guest handler и `MapDrumToDisk` остаются blocker'ами.
+- W0/W1: отчёты параллельных треков удалены при агрессивной чистке
+  29.11.2026. Итоговые факты (opt-in native profile, `hardwareOsBootProven=false`,
+  guest handler и `MapDrumToDisk` как blocker'ы) остались в этом документе и в
+  [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md); 45 targeted-тестов в
+  текущем урезанном наборе не сохранялись.
 - Hosted E57/E50 (28.11.2026): C#-эквивалентный `*57` и полный `*50` портированы
   как явный диагностический сервис; `tests/test_block_io_e57.py` — **3 OK**,
   `tests/test_hosted_math_service.py` — **14 OK**. Dhrystone после E57 дошёл до
@@ -44,6 +40,7 @@
 | Native synthetic device differential, 28.11.2026 | **38.4% → 38.4%** |
 | Hosted E57/E50 service port, 28.11.2026 | **38.4% → 38.4%** |
 | C# native ISA differential, 29.11.2026 | **38.4% → 38.4%** |
+| Агрессивная чистка (worktree `core-cleanup`), 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -86,10 +83,13 @@ default machine 7 и D4 boundary 6 OK. Слово вектора с ленты �
 подтверждены; FIND и результат benchmark не получены. Это не native boot и
 готовность остаётся **38.4% → 38.4%**, 28.11.2026.
 
-Синтетический host-free differential `tools/native_device_differential.py`
-(28.11.2026) прошёл через `*57 → guest vector → *70 → EXT-порты → DMA →
-IRQ 0x141 → IJ2/IJ3` без вызова hosted-сервиса. Независимый C#-оракул
-(`tools/NativeDeviceOracle`) и Python совпали на 24 согласованных границах по
+Исторический (28.11.2026) синтетический host-free differential
+`tools/native_device_differential.py` и независимый C#-оракул
+`tools/NativeDeviceOracle` удалены при агрессивной чистке 29.11.2026 как
+экспериментальные инструменты; ниже сохранён их результат как архивная запись,
+не как воспроизводимая команда. Прогон проходил через
+`*57 → guest vector → *70 → EXT-порты → DMA → IRQ 0x141 → IJ2/IJ3` без вызова
+hosted-сервиса. Оракул и Python совпали на 24 согласованных границах по
 K/H/A/Y/R/C/ApplyC, M0..M15, M14/M23/M26/M27 и I/O-полям; расхождений памяти
 (32768 слов, SHA-256 `fc3a5e5d63d0465f3b42be442f899b2b4813c12dec627ef4d9b83494ec165abd`)
 и носителя (1032 слова, SHA-256
@@ -184,8 +184,11 @@ S1 → S2/S3 → S4 → S5 → S6 → S7 → S8 → S9 → S10
 
 ## Следующий шаг
 
-Полная карта разрывов: [`full-machine-gap-analysis.md`](full-machine-gap-analysis.md).
-Порядок срезов (все новые режимы — opt-in/native profile, default S7 не трогается):
+Карта разрывов `full-machine-gap-analysis.md` удалена при чистке 29.11.2026;
+текущая граница зафиксирована в
+[`csharp-gatesim-plan.md`](csharp-gatesim-plan.md) и в разделе «Ограничения»
+`docs/block-machine.md`. Порядок срезов (все новые режимы — opt-in/native
+profile, default S7 не трогается):
 
 1. **Shadow baseline:** сохранить S7 gate и полный `unittest discover`
    (**1445 OK**) как отправную точку; новые режимы только opt-in/native.
@@ -246,3 +249,15 @@ gate self-test `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808
 вентильным или аппаратным boot: `guestExecution="executed"`,
 `hardwareOsBootProven=false`, `timingStatus="unknown"`. Веса S7/S8 не
 повышаются.
+
+Пересчёт задачи Aggressive cleanup, 29.11.2026: **38.4% → 38.4%**.
+Доказательства: `597 → 451` отслеживаемый файл, удалено 146 (docs 18,
+tests 113, tools 15); сохранены simulation/gates/specs/boot и 12 контрактных
+тестов; `compileall` exit `0`, импорт 12/12 тестовых модулей, сборка
+`GateSimCSharp` `0/0`, gate self-test
+`015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`,
+contracts self-test `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`.
+Чистка убрала висячие ссылки и experiment-инструменты, но не добавила
+verified-результатов gate-level или hardware boot; полный Python `unittest
+discover` не запускался по решению пользователя. Подробности —
+[`cleanup-inventory.md`](cleanup-inventory.md).

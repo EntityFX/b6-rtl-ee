@@ -71,7 +71,8 @@
 неизвестные символы не отбрасываются молча. Слишком длинные серии пробелов и
 некорректные raw-карты тоже отвергаются.
 
-В `tests/test_monsys_job.py` побайтово проверены все 32768 слов барабана
+Исторически в `tests/test_monsys_job.py` (удалён при чистке 29.11.2026)
+побайтово проверены все 32768 слов барабана
 из C#-фикстуры `reports/csharp-fortran` и начальные 256 шагов относительно
 той же фикстуры. Дополнительно экспортирован во временный каталог новый C#
 load-time snapshot для `dhrystone-baseline-ftn.dub` с `NUMBER=5000`: все
@@ -84,29 +85,19 @@ load-time snapshot для `dhrystone-baseline-ftn.dub` с `NUMBER=5000`: все
 достиг STOP за 1365277 шагов без unhandled; весь вывод (2502 знака) совпал
 с C# reference. Финальные CPU, память и носители в этом прогоне не сравнивались.
 
-Для отдельного **hosted** диагностического прогона:
+Отдельный **hosted** диагностический зонд `tools/monsys_job_probe.py` и его
+тесты (`tests/test_monsys_job.py`, `tests/test_monsys_bootstrap.py`) удалены при
+агрессивной чистке 29.11.2026. Ниже — архивная запись результатов, не
+воспроизводимая команда. Текущий поддерживаемый вход для `.dub` —
+`tools/dub_suite.py` и `tools/block_suite.py`; hosted-обслуживание в нём не
+включается молча.
 
-```powershell
-python -B -X utf8 tools/monsys_job_probe.py <job.dub> `
-  --fixture reports/csharp-fortran --hosted-diagnostic --max-steps 10000
-```
-
-Без C# load-time fixture, используя исходную ленту и подготовку bootstrap
-непосредственно в Python (`chips/monsys_bootstrap.py`):
-
-```powershell
-python -B -X utf8 tools/monsys_job_probe.py examples/fortran.dub `
-  --monsys-tape tapes/monsys.9 `
-  --expected-tape-sha256 e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b `
-  --hosted-diagnostic --max-steps 3000000
-```
-
-Подготовка сверена побайтово с C# load-time fixture: 32768 слов памяти,
+Архив: подготовка сверена побайтово с C# load-time fixture — 32768 слов памяти,
 все M0..M15, A/Y/R/C/ApplyC/K/H и содержимое drum 1; первые 256 шагов также
-совпадают по состоянию и памяти. Проверены отказ без явного hosted opt-in,
-несовпадение SHA и запрет `*tape`/raw путей. Пять тестов
-`tests/test_monsys_bootstrap.py` прошли. В таком режиме Dhrystone снова
-остановился перед `*57` на шаге 315137; полного результата пока нет.
+совпадали по состоянию и памяти. Были проверены отказ без явного hosted opt-in,
+несовпадение SHA и запрет `*tape`/raw путей (пять тестов тогда прошли). В том
+режиме Dhrystone снова останавливался перед `*57` на шаге 315137; полного
+результата получено не было.
 
 Оба режима исполняют MONSYS и транслятор на `BlockMachine`, используя `BlockIo` для
 hosted экстракодов; не вызывается из default `.dub` и не обслуживает карточки

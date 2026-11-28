@@ -13,17 +13,18 @@
 
 ## Источники
 
-- Локальные сканы: `C:\projects\sim\scans\` (см. `docs/archive/bv-intake.md`, SHA256/страницы/извлечение).
-- Внешний каталог: `docs/archive/bv-intake.md`.
-- Машиночитаемый evidence: `chip_specs/evidence/b-verified-requirements.json`.
-- User-provided search parameters (2026-11-27): `docs/archive/bv-intake.md` (provisional; citation markers unresolved).
-- User-provided field-status matrix (2026-11-27): `docs/archive/bv-intake.md` (user status labels preserved; mapped to v2 `user_accepted_provisional`).
-- User-provided update 2 (2026-11-27): `docs/archive/bv-intake.md` (TU/program pulse/RU5 TU correction/256-row weight/K584VM1 currents+refs; user-accepted provisional).
-- User-provided consolidated intake (2026-11-27): `docs/archive/bv-intake.md` (11 chips, global rules, open conflicts; accepted as sufficient by user directive).
-- User-provided update 3 (2026-11-27): `docs/archive/bv-intake.md` (RU5 tRAC/Kozak, RU5 256-row weight strengthened, VM1 pin currents/pinout confirmation, RF2 Lebedev table 1.6 with OCR caveat, IP16 unresolved).
-- Scan citation/gap reports (2026-11-27): `reports/bv-refine/*.md`.
-- Требования/шаблоны: `docs/b-acceptance.md`, `docs/archive/datasheet-notes.md`,
-  `docs/archive/bv-captures.md`.
+- Машиночитаемый evidence и принятые пользователем параметры:
+  `chip_specs/evidence/b-verified-requirements.json`, а также карточки
+  `chip_specs/*.json`.
+- Первичные и пользовательские материалы (локальные сканы
+  `C:\projects\sim\scans\`, внешний каталог, search parameters, field-status
+  matrix, update 2, consolidated intake и update 3 от 27.11.2026) были
+  сведены в этот JSON; подробные intake/capture/даташит-заметки удалены при
+  чистке 29.11.2026. Citation-маркеры остаются `unresolved_markers`/
+  `missing_detail`; page/figure/table не выдумываются.
+- Исторические scan citation/gap reports: `reports/bv-refine/*.md`
+  (артефакты, не исходники).
+- Требования/шаблоны: `docs/b-acceptance.md`, `chip_specs/README.md`.
 
 ## Приоритет уточнения (директива 2026-11-27)
 

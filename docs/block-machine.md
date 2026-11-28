@@ -151,10 +151,8 @@ baseline и сравниваются только в режиме `--hosted-io`.
 
 ```powershell
 python -X utf8 -m unittest discover -s tests -q
-python -X utf8 tools/compare_boot.py `
-  --fixture reports/csharp-fortran `
-  --reference reports/csharp-fortran-reference `
-  --max-steps 3000000 --no-loop-detect
+python -X utf8 tools/boot_probe.py <job.dub> `
+  --fixture reports/csharp-fortran --max-steps 3000000
 ```
 
 ## Ограничения
