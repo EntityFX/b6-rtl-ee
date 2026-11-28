@@ -188,7 +188,8 @@ public static class MachineNetlistReader
         string sliceKind = "adder";
         if (slice.TryGetProperty("kind", out JsonElement kindElement))
             sliceKind = kindElement.GetString() ?? "";
-        if (sliceKind is not ("adder" or "kh" or "fetch_decode" or "memory"))
+        if (sliceKind is not ("adder" or "kh" or "fetch_decode" or "memory"
+                              or "address_bridge" or "register_file"))
             throw new InvalidDataException($"Unsupported machine slice kind: {sliceKind}");
         string[] external = slice.GetProperty("external_inputs")
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
@@ -201,6 +202,12 @@ public static class MachineNetlistReader
         if (sliceKind == "memory" && width != 673)
             throw new InvalidDataException(
                 $"memory slices must expose 673 state bits, got {width}.");
+        if (sliceKind == "address_bridge" && width != 223)
+            throw new InvalidDataException(
+                $"address_bridge slices must expose 223 state bits, got {width}.");
+        if (sliceKind == "register_file" && width != 450)
+            throw new InvalidDataException(
+                $"register_file slices must expose 450 state bits, got {width}.");
         if (sliceKind == "adder" && width < 1)
             throw new InvalidDataException($"Adder slices must have a positive width, got {width}.");
         var inputNames = ports.Where(p => p.Kind == 0).Select(p => p.Name).ToHashSet();

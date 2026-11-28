@@ -1,8 +1,10 @@
 """Export a gate-level CPU-internal slice for the C# v2 gate machine.
 
 Slices: ``adder`` (adder -> register -> DFF), ``kh`` (K/H fetch next-state),
-``fetch_decode`` (K/H + half-word latch + decode) and ``memory`` (logical page
-map/protection plus an eight-word 50-bit DFF array).  The v2 format adds explicit DFF
+``fetch_decode`` (K/H + half-word latch + decode), ``memory`` (logical page
+map/protection plus an eight-word 50-bit DFF array), ``address_bridge``
+(EA -> page map) and ``register_file`` (8x50 BRZ file with read-out).  The v2
+format adds explicit DFF
 capture records and explicit inter-block link records to the flat NAND graph
 of the v1 exporter.  It is intentionally a separate exporter: v1 hashes and
 the verified combinational self-check stay untouched.  No timing, pinout,
@@ -323,10 +325,11 @@ def export_slice(spec, destination: Path) -> ExportResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode", "memory"),
+    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode", "memory",
+                                           "address_bridge", "register_file"),
                         default="adder")
     parser.add_argument("--width", type=int, default=4,
-                        help="adder data width; ignored for --kind kh/fetch_decode/memory")
+                        help="adder data width; ignored for other kinds")
     args = parser.parse_args()
     if args.kind == "kh":
         spec = cpu_internal_netlist.build_kh_slice()
@@ -334,6 +337,12 @@ def main() -> int:
         spec = cpu_internal_netlist.build_fetch_decode_slice()
     elif args.kind == "memory":
         spec = cpu_internal_netlist.build_memory_slice()
+    elif args.kind == "address_bridge":
+        from gate_address_bridge import build_address_bridge_slice
+        spec = build_address_bridge_slice()
+    elif args.kind == "register_file":
+        from gate_register_file import build_register_file_slice
+        spec = build_register_file_slice()
     else:
         spec = cpu_internal_netlist.build_slice(args.width)
     result = export_slice(spec, args.output_dir)

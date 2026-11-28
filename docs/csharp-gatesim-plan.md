@@ -425,3 +425,70 @@ RAS/CAS, refresh, арбитража, задержек, pinout и электри
 исполнения команд, I/O и guest boot; `hardwareOsBootProven=false`,
 `verified=false`, `timingStatus="unknown"`. Готовность: **38.4% → 38.4%**,
 дата **29.11.2026**.
+
+### 8.4. Address bridge slice (29.11.2026)
+
+Параллельно создан отдельный срез
+`chips/gate_address_bridge.py::build_address_bridge_slice()`: он берёт уже
+проверенную NAND-сеть 32:1 приписки/защиты из `memory_block.build_mapping_circuit()`
+и подаёт на неё EA/RP/RZ через явные порты. DFF-состояние — единственный
+владелец 223 бит: RP(32×5) с начальной картой `(p*7+3)%32`, RZ(32), EA(15),
+физический адрес(15), признак защиты(1). `PageMap.translate()`,
+`PageMap.is_protected()` и NAND-наблюдение `evaluate_translate()` /
+`evaluate_protected()` служат oracle, а не вторым исполнителем.
+
+Экспортёр получил `--kind address_bridge`; C#-читатель принимает новый kind и
+проверяет ширину 223. При интеграции найдена и устранена несовместимость: DFF
+`load/clear` и все внешние имена должны быть реальными портами схемы `io.*`,
+а не виртуальными `bridge.*`, иначе `resolve()` экспортёра и `SetInput()` в C#
+не находят провод. После приведения к `io.*` 50 link-ов «внешний вход →
+pass-through» стали ненужными: pre = 207 вместо 257, состояние и trace hash не
+изменились.
+
+Экспорт: 2 схемы (`mapping`, `io`), 1270 проводов, 563 NAND, 257 портов,
+430 link (207 pre / 0 mid / 223 post), 223 DFF, 141 корпус, глубина 11.
+Binary SHA-256
+`844110fb9a2af93d9e7b22e63fe48c8add37b6ecbfff4722590d693d34843b87`.
+20 half-steps Python↔C# совпали; финальный `stateSha256 =
+bd6f1785fc0de5879dd62824966cdddf2b58712ebc3b26558351dec797620f7c`.
+`tests/test_gate_address_bridge.py` — **4 OK**: структура, 24 шага oracle,
+приоритет clear, воспроизводимый trace.
+
+### 8.5. Register file, stress и кросс-языковая интеграция (29.11.2026)
+
+Второй параллельный срез — `chips/gate_register_file.py::build_register_file_slice()`:
+8 экземпляров канонического `BRZ` по 50 бит плюс 50-битный регистр чтения,
+ровно 450 DFF. NAND-дешифратор записи `we0..we7` и 8:1 mux-дерево чтения
+построены явно; `RegisterBank(IntCell)` из `chips/register_map.py` используется
+только как oracle. Адрес дешифратора дополнительно выведен отдельным внешним
+портом `write_decode.a0..2`, потому что блок 0 оценивается до mid-link'ов;
+та же самая величина подаётся на `io.addr`, а mid-link повторно её утверждает.
+Это сохраняет один драйвер на провод в экспортёре.
+
+Экспорт: 3 схемы (`write_decode`, `read_out`, `io`), 2481 провод, 1113 NAND,
+462 порта, 857 link (401 pre / 6 mid / 450 post), 450 DFF, 279 корпусов,
+глубина 9. Binary SHA-256
+`fde60ef0276e0ae365b233bbd4370c9fdb843d20a9d683262a3720791b7f77d5`.
+20 half-steps Python↔C# совпали; финальный `stateSha256 =
+d2b6d32df6970e5293345423d93023cdcc090117da3c86d96431752b44ccb6a3`.
+`tests/test_gate_register_file.py` — **6 OK** (структура, таблица истинности
+дешифратора, посемейное сравнение с BRZ, mux чтения, приоритет clear, trace).
+
+Независимый стресс `tests/test_gate_memory_stress.py` — **4 OK**: 323 такта и
+323 собственных вектора без `step_inputs()`, все 32 страницы при offset 0 и
+1023, границы страниц/банков, 8 слов × по 8 тактов, вращение RZ, clear,
+конфликт `clear+write`, `Logic.X` на clear. Сверено 217 379 полных состояний
+по 673 DFF в основном сценарии (235 550 по файлу) и 646 NAND-наблюдений
+(702 по файлу). Отчёт — [`gate-memory-audit.md`](gate-memory-audit.md),
+STATUS `executed`, не `verified`: `prot` наблюдается, но не запрещает запись,
+после `clear` RP не восстанавливается.
+
+`tests/test_gate_machine_integration.py` — **2 OK**: экспорт новых kind и
+полный 20-шаговый trace C# совпадает с Python reference; манифест, бинарный
+SHA, счётчики, `guestExecution="none"`, `hardwareOsBootProven=false`,
+`verified=false`, `timingStatus="unknown"` проверены явно. Итог целевого
+прогона: `tests.test_gate_machine` **16 OK** + четыре новых файла **16 OK** =
+**32 OK**; `dotnet build tools/GateSimCSharp -c Release` — `0/0`; gate
+self-test `015a7be0…` и contracts self-test `9b0e4e63…` без изменений.
+Композитного раннера, исполнения команд, полной памяти, I/O и guest boot по-прежнему
+нет. Готовность: **38.4% → 38.4%**, дата **29.11.2026**.

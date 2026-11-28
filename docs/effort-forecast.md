@@ -335,3 +335,28 @@ SHA-256 состояний Python/C#, проверку clear/hold/load и исп
 `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
 повышаются. Подробности — [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md),
 раздел 8.3.
+
+Пересчёт задачи параллельных gate-срезов и интеграции, 29.11.2026:
+**38.4% → 38.4%**. Доказательства: `address_bridge` — 563 NAND, 430 link
+(207 pre / 0 mid / 223 post), 223 DFF, binary SHA-256
+`844110fb9a2af93d9e7b22e63fe48c8add37b6ecbfff4722590d693d34843b87`,
+`stateSha256 = bd6f1785fc0de5879dd62824966cdddf2b58712ebc3b26558351dec797620f7c`;
+`register_file` — 1113 NAND, 857 link (401 pre / 6 mid / 450 post), 450 DFF,
+binary SHA-256 `fde60ef0276e0ae365b233bbd4370c9fdb843d20a9d683262a3720791b7f77d5`,
+`stateSha256 = d2b6d32df6970e5293345423d93023cdcc090117da3c86d96431752b44ccb6a3`.
+Экспортёр и C#-читатель приняли оба kind; внешние имена адресного моста
+приведены к реальным портам `io.*`, поэтому trace не изменился. Целевые тесты:
+`tests.test_gate_machine` **16 OK**, `test_gate_address_bridge` **4 OK**,
+`test_gate_register_file` **6 OK**, `test_gate_memory_stress` **4 OK**,
+`test_gate_machine_integration` **2 OK** — итого **32 OK**; `compileall` exit
+`0`, `dotnet build tools/GateSimCSharp -c Release` — `0/0`; gate self-test
+`015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808` и
+contracts self-test
+`9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1` без
+изменений. Стресс памяти：`docs/gate-memory-audit.md`, 323 такта, STATUS
+`executed`. Это всё ещё изолированные логические срезы: нет композитного
+раннера, связи EA→memory, исполнения команд, полной 32К×50 памяти с
+RAS/CAS/refresh, gate-level I/O и guest boot. `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
+повышаются. Подробности — [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md),
+разделы 8.4–8.5, и [`gate-boot-blockers.md`](gate-boot-blockers.md).

@@ -158,6 +158,43 @@ public sealed class GateMachine
                 inputs["io.load_rz"] = LogicLevel.One;
                 inputs["io.clear"] = LogicLevel.Zero;
                 return inputs;
+            case "address_bridge":
+                if (netlist.Width != 223)
+                    throw new InvalidDataException(
+                        $"address_bridge slices must expose 223 state bits, got {netlist.Width}.");
+                int bridgeAddress = (step * 37) & 0x7FFF;
+                for (int bit = 0; bit < 15; bit++)
+                    inputs[$"io.ea{bit}"] = ((bridgeAddress >> bit) & 1) == 1
+                        ? LogicLevel.One : LogicLevel.Zero;
+                for (int page = 0; page < 32; page++)
+                    inputs[$"io.rz{page}"] = (step / 3 + page) % 5 == 0
+                        ? LogicLevel.One : LogicLevel.Zero;
+                inputs["io.clear"] = LogicLevel.Zero;
+                inputs["io.load_ea"] = LogicLevel.One;
+                inputs["io.load_rz"] = LogicLevel.One;
+                return inputs;
+            case "register_file":
+                if (netlist.Width != 450)
+                    throw new InvalidDataException(
+                        $"register_file slices must expose 450 state bits, got {netlist.Width}.");
+                int fileAddress = step & 7;
+                ulong fileData = (unchecked((ulong)(long)step) * 0x9E3779B97F4A7C15UL)
+                    & ((1UL << 50) - 1);
+                for (int bit = 0; bit < 3; bit++)
+                {
+                    LogicLevel addressBit = ((fileAddress >> bit) & 1) == 1
+                        ? LogicLevel.One : LogicLevel.Zero;
+                    inputs[$"io.addr{bit}"] = addressBit;
+                    // Block 0 is evaluated before mid links, so the decoder
+                    // port carries the same address as io.addr.
+                    inputs[$"write_decode.a{bit}"] = addressBit;
+                }
+                for (int bit = 0; bit < 50; bit++)
+                    inputs[$"io.data{bit}"] = ((fileData >> bit) & 1) == 1
+                        ? LogicLevel.One : LogicLevel.Zero;
+                inputs["io.write"] = step % 4 == 0 ? LogicLevel.Zero : LogicLevel.One;
+                inputs["io.clear"] = LogicLevel.Zero;
+                return inputs;
             default:
                 throw new InvalidDataException($"Unsupported machine slice kind: {netlist.Kind}");
         }
