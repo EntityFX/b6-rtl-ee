@@ -114,3 +114,14 @@ groundwork boundary contracts; see `tests/test_d4_*contract*.py`) зафикси
 host-free маршрута `*57 → *70 → EXT/DMA → 0x141 → IJ2/IJ3`, но он не использует
 реальные слова MONSYS и не меняет статус S7/D4: холодная загрузка ОС и
 аппаратный guest-обработчик по-прежнему не доказаны.
+
+Обновление 28.11.2026 (hosted E57/E50): MONSYS-hosted путь расширен до
+C#-эквивалентных `*57` FIND/ASSIGN/RELEASE и файловых подкоманд и полного `*50`
+по `HostedMathService`, включая DATE/CTIME/STIME с явным guest-time callback.
+Это снимает функциональные остановы Dhrystone на `*57` и `*50 70200`, но не
+меняет S7/D4: сервисы остаются host-обвязкой с opt-in `hosted_e57`, реальный
+гостевой обработчик, native I/O и холодная загрузка ОС не доказаны.
+Targeted-тесты E57/E50 зелёные (`3 OK` + `14 OK`); полный `discover` после
+изменений — **1640 OK** (`885.873s`). Финальный Dhrystone-прогон завершился
+ошибкой инфраструктуры `Shell.NotFoundError` и не объявляется завершённым.
+`hardwareOsBootProven=false`.

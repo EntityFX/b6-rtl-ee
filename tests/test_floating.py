@@ -5,8 +5,11 @@ import unittest
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "harness"))
 sys.path.insert(0, str(SIM / "chips"))
+from besm6_core import besm6_highest_bit as oracle_highest_bit  # noqa: E402
 from dubna import besm6_to_double, double_to_besm6  # noqa: E402
-from floating import FloatingAlu, R_ADD, R_LOG, R_MULT, BIT41, BIT48  # noqa: E402
+from floating import (  # noqa: E402
+    BIT41, BIT48, R_ADD, R_LOG, R_MULT, FloatingAlu, besm6_highest_bit,
+)
 
 
 class FloatingAluTests(unittest.TestCase):
@@ -53,6 +56,31 @@ class FloatingAluTests(unittest.TestCase):
         a, y = self.alu.shift(0x1, 0, 1)
         self.assertEqual(a, 0)
         self.assertEqual(y, 1 << 47)
+
+    def test_highest_bit_matches_csharp_numbering(self):
+        # Independent transcription of C# ProcessorBitOperations.Besm6HighestBit
+        # and the bit-scan loop from BitOperationOptimizationTests.
+        def reference(value):
+            value &= (1 << 48) - 1
+            if value == 0:
+                return 48
+            n, count = 32, 0
+            while n:
+                shifted = value >> n
+                if shifted:
+                    count += n
+                    value = shifted
+                n >>= 1
+            return 48 - count
+
+        vectors = [0, 1, 2, 6, 0o777, 1 << 46, 1 << 47, (1 << 48) - 1]
+        vectors.extend(1 << bit for bit in range(48))
+        vectors.extend((0x5A5A5A5A5A5A + step * 0x9E3779B97F4A7) & ((1 << 48) - 1)
+                       for step in range(64))
+        for value in vectors:
+            expected = reference(value)
+            self.assertEqual(besm6_highest_bit(value), expected, hex(value))
+            self.assertEqual(oracle_highest_bit(value), expected, hex(value))
 
     def test_overflow_flag_is_preserved(self):
         # Large exponent addition is allowed by the reference arithmetic but

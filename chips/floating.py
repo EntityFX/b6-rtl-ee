@@ -302,7 +302,15 @@ def alu_shift(acc: int, y_reg: int, nbits: int):
 
 
 def besm6_highest_bit(val: int) -> int:
-    return 48 if val == 0 else val.bit_length() - 16
+    """C# ProcessorBitOperations.Besm6HighestBit numbering.
+
+    The result is the BESM-6 bit number from the most significant end: bit 0 is
+    the 48-bit word's bit 47 and bit 47 is bit 0. ``0`` returns 48. The old
+    ``bit_length() - 16`` formula produced negative indices for small positive
+    words and diverged from the C# oracle on ANX.
+    """
+    val &= BITS48
+    return 48 if val == 0 else 49 - val.bit_length()
 
 
 def besm6_count_ones(word: int) -> int:

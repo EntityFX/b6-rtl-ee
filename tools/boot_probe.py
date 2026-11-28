@@ -20,8 +20,12 @@ def load_fixture(root):
     data = (root / fixture["memory"]["file"]).read_bytes()
     machine = BlockMachine()
     io = machine.attach_block_io()
+    io.hosted_e57 = True
+    host_dir = root / "host-files"
+    io.host_file_directory = host_dir if host_dir.is_dir() else None
     disk = next(m for m in fixture["media"] if m["kind"] == "Disk" and m["unit"] == 24)
-    io.mount_disk(24, root / disk["file"], root)
+    io.mount_disk(24, root / disk["file"], root,
+                  volume_id=disk.get("volumeId"))
     drum = next(m for m in fixture["media"] if m["kind"] == "Drum" and m["unit"] == 1)
     drum_bytes = (root / drum["file"]).read_bytes()
     io.load_drum(1, [int.from_bytes(drum_bytes[i:i + 6], "big")

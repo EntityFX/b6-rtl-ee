@@ -1,0 +1,187 @@
+# Отдельный план: C#-вентильный симулятор с обвязкой из `besm6.net`
+
+Дата: 28.11.2026.
+
+Это отдельный инженерный план перехода от текущего функционального стенда к
+быстрому C#-симулятору явных NAND-сетей. Документ не меняет готовность и не
+утверждает hardware boot. Экспортёр теперь реализован в
+[`tools/export_gatesim_netlist.py`](../tools/export_gatesim_netlist.py).
+
+## 1. Цель и границы
+
+Цель — получить C#-проект, который:
+
+1. загружает те же образы и задания, что и текущий эталон;
+2. исполняет **явную NAND-сеть** из `chips/machine_netlist.py`, а не
+   Functional S7;
+3. использует программную обвязку, скопированную из оригинального симулятора
+   `besm6.net`, но только как host/stestbench;
+4. сравнивает результат с `tools/CSharpBridge/` по контрольным точкам, дампам
+   памяти и финальным носителям.
+
+Запреты, которые сохраняются:
+
+- `besm6.net` не модифицируется без отдельной явной задачи;
+- в вентильный контур не вызывается `MachineCore`, `FunctionalProcessorSimulation`,
+  `harness/besm6_core.execute_half` или любой другой функциональный исполнитель;
+- default-контур `.dub` и Functional S7 не переключаются молча на новый backend;
+- новый backend работает только по явному `opt-in`, например
+  `--backend gatesim-csharp`;
+- hosted-путь остаётся явно помеченным диагностическим режимом.
+
+Итог первой версии — **provisional chip-level functional simulator**, а не
+электрически подтверждённая модель. Паспортные задержки, pinout, fanout и power
+по-прежнему `unknown`.
+
+## 2. Что копируем из `besm6.net`
+
+Копируем host-обвязку в новый проект `tools/GateSimCSharp/Host/` под namespace
+`Besm6.GateSim.Host`. Источник — соседний репозиторий
+`C:\Users\SolopiyA\projects\besm6.net`, но сам репозиторий не изменяется.
+
+### 2.1 Копируем как основу
+
+| Исходный файл | Назначение после копирования |
+|---|---|
+| `src/Besm6.Runtime/Storage/TapeImage.cs` | чтение/запись 48-битных образов лент, дисков и барабанов |
+| `src/Besm6.Runtime/Loading/TapeMountService.cs` | монтирование по `volume id`, `RELEASE`, scratch, registry путей |
+| `src/Besm6.Runtime/Loading/JobParser.cs` | разбор `.dub` |
+| `src/Besm6.Runtime/Loading/DubnaLoader.cs` | сценарий загрузки, вывод, ввод, точки останова; исполняющий слой заменяется адаптером |
+| `src/Besm6.Runtime/Loading/RuntimeAssets.cs` | Catalog встроенных лент |
+| `src/Besm6.Runtime/Loading/StorageMountInfo.cs` | описание смонтированного носителя |
+| `src/Besm6.Runtime/Loading/MachineDeviceConfiguration.cs` | конфигурация устройств |
+| `src/Besm6.Runtime/Loading/MachineJobConfiguration.cs` | конфигурация задания |
+| `src/Besm6.Runtime/Loading/MonsysBootstrapper.cs` | MONSYS bootstrap как host-сценарий, без подмены гостевого handler |
+| `src/Besm6.Runtime/Loading/LoadResult.cs` | результат загрузки |
+| `src/Besm6.Runtime/Configuration/Config.cs` | поиск каталога лент |
+| `src/Besm6.Cli/RunOptions.cs`, `RunCommand.cs`, `RunOutput.cs` | CLI-формат и отчётность как образец |
+
+### 2.2 Адаптируем обязательно
+
+- `DubnaLoader` тесно связан с `_exec` и функциональным `MachineCore`. После
+  копирования оставляем только разбор задания, монтирование, вывод/ввод и
+  lifecycle; вместо `_exec` вводим интерфейс `IGateMachine`.
+- `MonsysBootstrapper` содержал `MapDrumToDisk` как hosted-сервис. Host-слой
+  может монтировать образ по `volume id`, но само перенаправление `*70` должно
+  быть реализовано в вентильном backend или явно помечено как диагностический
+  hardware-профиль.
+- `ExecutionLoop.cs` **не копируем как активный исполнитель**. Допускается
+ 移植 только合同条款 `ExecutionCheckpoint` в формат контрольных точек.
+- `MachineCore.cs`, `Processor/*`, `Execution/*` не копируем в вентильный контур.
+
+### 2.3 Что остаётся в `CSharpBridge`
+
+`tools/CSharpBridge/` остаётся эталонным экспортером:
+
+- исходное load-time состояние;
+- memory-dump;
+- trace stride/hashes;
+- автоматический экспорт финальных носителей;
+- `reference.json` как независимый oracle.
+
+GateSimCSharp может ссылаться только на читатели образов и контрольных сумм,
+не на исполняющий `Besm6.Runtime`.
+
+## 3. Экспортёр netlist
+
+Реализован `tools/export_gatesim_netlist.py`.
+
+Команда:
+
+```powershell
+python -X utf8 tools/export_gatesim_netlist.py --output-dir reports/gatesim-netlist-20261128
+```
+
+Экспортёр:
+
+- строит свежие копии всех явных блоков через `machine_netlist.collect()`;
+- не использует сохранённые totals;
+- присваивает глобальные индексы проводам всех блоков;
+- распределяет корпуса K155LA3 последовательно по всем схемам;
+- пишет `gatesim-netlist.bin` и `gatesim-netlist.manifest.json`;
+- никогда не перезаписывает существующий каталог;
+- фиксирует SHA-256 бинарника, хэши исходных Python-файлов и схему формата.
+
+Формат:
+
+```text
+header     <8sIIIIIIIII   magic/version/counts
+gates      <IIIIIII       a, b, y, block, circuit, package, section
+ports      <IIIIII        kind, wire, block, circuit, name_offset, name_len
+strings    UTF-8          имена портов и констант
+```
+
+Типы портов: `0=input`, `1=output`, `2=constant_zero`, `3=constant_one`.
+
+Манифест содержит `wire_labels`, описание блоков, итоги и явные метки:
+
+```json
+{
+  "timing": "zero-delay-topological",
+  "physical_pinout_verified": false,
+  "verified": false,
+  "timing_status": "unknown"
+}
+```
+
+Это важно: экспортированная сеть остаётся функциональным NAND-графом, а не
+паспортной схемой корпуса.
+
+## 4. Структура будущего C#-проекта
+
+```text
+tools/GateSimCSharp/
+  GateSimCSharp.csproj
+  Program.cs                 // --backend gatesim-csharp, CLI
+  NetlistFormat.cs           // заголовок и константы формата
+  NetlistReader.cs           // чтение бинарника и манифеста
+  Evaluator.cs               // плоские массивы, уровневый вычислитель
+  Clock.cs                   // такт и фиксация регистров
+  Testbench.cs               // обвязка из besm6.net
+  IGateMachine.cs            // контракт между Testbench и Evaluator
+  CheckpointWriter.cs        // общий формат с CSharpBridge
+  Host/                      // скопированная host-обвязка
+```
+
+Вычислитель использует только плоские массивы `uint[]`/`byte[]`, без объекта на
+каждый вентиль. Тактовая модель на первом этапе:
+
+1. оценка комбинационной логики в топологическом порядке;
+2. фиксация регистров по фронту;
+3. запись контрольной точки.
+
+Event-driven режим и паспортные задержки — второй этап, после functional match.
+
+## 5. Верификация
+
+Порядок обязательных проверок:
+
+1. Экспорт детерминирован: два прогона дают одинаковые `binary_sha256`.
+2. Итоги экспорта совпадают с `machine_netlist.summary()` по NAND и packages.
+3. C#-загрузчик читает ровно `gate_count`/`port_count` записей и сверяет hash.
+4. Короткий прогон 100 000 тактов: состояния регистров сравниваются с тем же
+   графом в Python-вычислителе.
+5. Короткое окно эталонного C#-trace вокруг шага `4 730 702`.
+6. Полное сравнение CPU/output/memory/final media только после шагов 1–5.
+
+Статусы разделяются: `executed` не означает `verified`. Запись `verified`
+появляется только после полного совпадения чекпоинтов CPU, памяти, вывода и
+носителей.
+
+## 6. Оценка и готовность
+
+| Этап | Оценка |
+|---|---:|
+| Экспортёр (этот шаг) | готов |
+| Копирование/адаптация host-обвязки | 1–2 дня |
+| C#-загрузчик и levelized evaluators | 2–3 дня |
+| Adapter + контрольные точки | 1–2 дня |
+| Короткие differential-окна | 1–3 дня |
+
+Минимальный рабочий вариант: **5–10 дней**. Скорость 5 млн тактов остаётся в
+диапазоне минут/десятков минут; точное число будет измерено после первого
+прогона.
+
+Готовность по [`effort-forecast.md`](effort-forecast.md) не меняется:
+**38.4% → 38.4%**, дата **28.11.2026**. Экспорт и план не являются новым
+verified-результатом машины.

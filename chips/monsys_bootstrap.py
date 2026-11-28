@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "harness"))
-from block_io import BlockIo  # noqa: E402
+from block_io import BlockIo, TAPE_MONSYS  # noqa: E402
 from machine_core import BlockMachine  # noqa: E402
 from monsys_job import DRUM_WORDS, stage_job  # noqa: E402
 import dubna  # noqa: E402
@@ -65,9 +65,10 @@ def prepare_hosted_bootstrap(job_path, monsys_path, *, expected_sha256,
         raise ValueError("MONSYS tape SHA-256 mismatch")
 
     machine = BlockMachine()
-    io = BlockIo(machine, tapes_dir=monsys_path.parent, job=job)
+    io = BlockIo(machine, tapes_dir=monsys_path.parent, job=job, hosted_e57=True)
     machine.extracode = io
-    io.mount_disk(MONSYS_UNIT, monsys_path, monsys_path.parent)
+    io.mount_disk(MONSYS_UNIT, monsys_path, monsys_path.parent,
+                  volume_id=TAPE_MONSYS)
     io.load_drum(DRUM_UNIT, words + [0] * (DRUM_WORDS - len(words)))
     for base, payload in ((BOOT_ENTRY, BOOT_WORDS), (TABLE_BASE, BOOT_TABLE)):
         for offset, word in enumerate(payload):

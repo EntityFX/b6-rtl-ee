@@ -7,7 +7,7 @@ SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "harness"))
 sys.path.insert(0, str(SIM / "chips"))
 import dubna as D  # noqa: E402
-from block_io import BlockIo  # noqa: E402
+from block_io import BlockIo, TAPE_MONSYS  # noqa: E402
 from machine_core import BlockMachine  # noqa: E402
 
 
@@ -159,6 +159,65 @@ class BlockIoTests(unittest.TestCase):
         base = (1 << 10) + (2 << 8)
         self.assertEqual([machine.memory.read_math(base + i) for i in range(256)],
                          words[offset:offset + 256])
+
+    def test_hosted_e70_writes_physical_memory_not_the_remapped_math_page(self):
+        # C# hosted services receive IHostMemory: E70's page field is a physical
+        # address.  A live RP map must not redirect the transfer.
+        machine, io, words = self._mount_fake_disk()
+        machine.memory.mapping.set_page(31, 30)
+        ctrl = ((17 << 12) | (31 << 30) | (1 << 38) | (1 << 39))
+        machine.a.clock(ctrl)
+        io("*70", 0, machine)
+        physical = 31 * 1024
+        self.assertEqual([machine.memory.read_raw(physical + i) for i in range(16)],
+                         words[:16])
+        self.assertEqual([machine.memory.read_raw(30 * 1024 + i) for i in range(16)],
+                         [0] * 16)
+        self.assertEqual(machine.memory.read_raw(physical + 1), words[1])
+        self.assertNotEqual(machine.memory.read_math(physical + 1), words[1])
+
+    def test_physio_clone_survives_e57_release_and_remount(self):
+        # C# MapDrumToDisk clones disk 24 once at MONSYS boot.  E57 RELEASE and a
+        # later ASSIGN of unit 24 must not replace the private physIo image.
+        machine, io, words = self._mount_fake_disk()
+        directory = Path(io.disk_paths[24].parent)
+        empty = directory / "empty.bin"
+        empty.write_bytes(bytes(1024 * 1024 * 6))
+        io._release_tapes(1 << 47)  # unit 24
+        io.mount_disk(24, empty, directory)
+        ctrl = ((17 << 12) | (31 << 30) | (1 << 38) | (1 << 39))
+        machine.a.clock(ctrl)
+        io("*70", 0, machine)
+        self.assertEqual([machine.memory.read_raw(31 * 1024 + i) for i in range(16)],
+                         words[:16])
+        self.assertNotEqual(io.mapped_disk_words[:16], [0] * 16)
+
+    def test_e57_assign_after_release_remounts_disk_by_volume_id(self):
+        # C# keeps TapeImage objects after RELEASE.  A fixture exports the MONSYS
+        # image under its own name, so ASSIGN must remount that same file instead
+        # of creating an empty scratch disk with the same volume id.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        words = [zone * 0x10000 + index for zone in range(8)
+                 for index in range(1024)]
+        path = root / "exported-disk.bin"
+        path.write_bytes(b"".join(word.to_bytes(6, "big") for word in words))
+        machine = BlockMachine()
+        io = BlockIo(machine)
+        io.mount_disk(24, path, root, volume_id=TAPE_MONSYS)
+        io._release_tapes(1 << 47)  # unit 24
+        self.assertIsNone(io.io.mounts.get(24))
+        self.assertNotIn(24, io.io.disk_images)
+        self.assertTrue(io._mount_tape(TAPE_MONSYS, 24, False))
+        self.assertEqual(io.io.mounts.get(24), path.name)
+        ctrl = (1 | (2 << 30) | (24 << 12) | (1 << 39))
+        machine.a.clock(ctrl)
+        io("*70", 0, machine)
+        offset = 1 * 1024
+        self.assertEqual([machine.memory.read_raw(2048 + i) for i in range(16)],
+                         words[offset:offset + 16])
+        self.assertNotIn(24, io.io.disk_images)
 
     def test_non_physio_drum_does_not_touch_mapped_disk(self):
         machine, io, words = self._mount_fake_disk()

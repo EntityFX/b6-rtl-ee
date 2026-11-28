@@ -2,8 +2,9 @@
 """Explicit hosted diagnostic: stage .dub on drum 1 and run guest MONSYS.
 
 Uses either a C# load-time fixture or a source-backed Python bootstrap, and
-BlockIo. Not a native/hardware boot, not a verification of job output, and not
-the default .dub execution path.
+BlockIo. `--stream` writes guest output to stdout as lines are emitted; the
+machine-readable summary then goes to stderr. Not a native/hardware boot, not
+a verification of job output, and not the default .dub execution path.
 """
 from __future__ import annotations
 
@@ -46,15 +47,28 @@ def prepare(job_path, fixture_path):
                          "scope": "hosted-diagnostic-not-hardware-boot"}
 
 
-def run(machine, io, max_steps):
+def run(machine, io, max_steps, stream=False):
     if type(max_steps) is not int or max_steps < 1:
         raise ValueError("max_steps must be positive")
     steps = 0
     error = None
+    printed = 0
+
+    def flush_new():
+        nonlocal printed
+        if not stream:
+            return
+        lines = io.io.output
+        while printed < len(lines):
+            sys.stdout.write(lines[printed])
+            printed += 1
+        sys.stdout.flush()
+
     try:
         while steps < max_steps and not machine.halted:
             machine.step()
             steps += 1
+            flush_new()
             if io.unhandled:
                 error = "unhandled extracode: " + ", ".join(io.unhandled)
                 break
@@ -62,11 +76,21 @@ def run(machine, io, max_steps):
                 machine.trace.clear()  # diagnostic bounds memory; not CPU state
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
-    output = io.finish() if machine.halted else "".join(io.io.output)
-    return {"steps": steps, "halted": machine.halted, "error": error,
-            "unhandled": list(io.unhandled), "k_octal": f"{machine.fetch.k:o}",
-            "half": machine.fetch.half, "output": output,
-            "verified": False, "hardwareOsBootProven": False}
+    finally:
+        if machine.halted and callable(getattr(io, "finish", None)):
+            io.finish()
+        flush_new()
+
+    result = {"steps": steps, "halted": machine.halted, "error": error,
+              "unhandled": list(io.unhandled), "k_octal": f"{machine.fetch.k:o}",
+              "half": machine.fetch.half,
+              "output": "".join(io.io.output),
+              "verified": False, "hardwareOsBootProven": False}
+    if stream:
+        summary = {key: value for key, value in result.items() if key != "output"}
+        summary["output_streamed"] = True
+        print(json.dumps(summary, ensure_ascii=False, indent=2), file=sys.stderr)
+    return result
 
 
 def main():
@@ -81,6 +105,8 @@ def main():
     parser.add_argument("--max-steps", type=int, default=10000)
     parser.add_argument("--hosted-diagnostic", action="store_true", required=True,
                         help="explicitly opt into hosted extracode services")
+    parser.add_argument("--stream", action="store_true",
+                        help="print guest output to stdout as soon as it is emitted")
     args = parser.parse_args()
     if args.monsys_tape is not None:
         if args.expected_tape_sha256 is None:
@@ -92,8 +118,9 @@ def main():
         if args.expected_tape_sha256 is not None:
             parser.error("--expected-tape-sha256 is only valid with --monsys-tape")
         machine, io, info = prepare(args.job, args.fixture)
-    result = run(machine, io, args.max_steps)
-    print(json.dumps({**info, **result}, ensure_ascii=False, indent=2))
+    result = run(machine, io, args.max_steps, stream=args.stream)
+    if not args.stream:
+        print(json.dumps({**info, **result}, ensure_ascii=False, indent=2))
     return 0 if result["halted"] and not result["error"] and not result["unhandled"] else 1
 
 

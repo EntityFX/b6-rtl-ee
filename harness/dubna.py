@@ -12,7 +12,6 @@ HostedPrintService.*.cs, HostedMathService.*.cs, HostedStorageService.Transfers.
 """
 from __future__ import annotations
 
-import math
 import re
 import sys
 from dataclasses import dataclass, field
@@ -26,6 +25,7 @@ sys.path.insert(0, str(ROOT / "chips"))
 import besm6tape as bt  # noqa: E402
 import harness as H  # noqa: E402
 import k584 as K  # noqa: E402
+from math_service import HostedMathService  # noqa: E402
 
 MASK48 = (1 << 48) - 1
 MASK64 = (1 << 64) - 1
@@ -521,6 +521,54 @@ def double_to_besm6(value: float) -> int:
     return H.double_to_besm6(value)
 
 
+class _E50RamAdapter:
+    """Raw host-memory view for the hosted *50 service."""
+
+    def __init__(self, io, cpu):
+        self.io = io
+        self.cpu = cpu
+
+    def read_word(self, address):
+        return self.io.read(self.cpu, address)
+
+    def write_word(self, address, value):
+        self.io.write(self.cpu, address, value)
+
+
+class _E50CpuAdapter:
+    """Minimal register surface expected by HostedMathService."""
+
+    def __init__(self, io, cpu):
+        self.io = io
+        self.cpu = cpu
+        self.ram = _E50RamAdapter(io, cpu)
+
+    @property
+    def a(self):
+        return self.cpu.a
+
+    @a.setter
+    def a(self, value):
+        self.cpu.a = value & MASK48
+
+    def get_m(self, index):
+        return self.cpu.m[index]
+
+    def set_m(self, index, value):
+        if index == 0:
+            return
+        if hasattr(self.cpu, "set_m"):
+            self.cpu.set_m(index, value)
+        else:
+            self.cpu.m[index] = value & 0x7FFF
+
+    def set_y(self, value):
+        if hasattr(self.cpu, "set_y"):
+            self.cpu.set_y(value)
+        else:
+            self.cpu.y = value & MASK48
+
+
 class DubnaIO:
     """Минимальный host-сервис экстракодов «Дубна» для симуляции К584."""
 
@@ -540,10 +588,18 @@ class DubnaIO:
         self.overprint = False
         self.line_count = 0
         self.unhandled: list[str] = []
+        # Hosted *50 owns parser/formatter state across calls; keep one service
+        # per CPU so a repeated E50 014 continues from its saved pointer.
+        self.math_service: Optional[HostedMathService] = None
+        self._e50_service: Optional[HostedMathService] = None
+        self._e50_cpu = None
         self.mounts = dict(DEFAULT_UNIT_TAPES)
         # Эмулируемые записываемые диски/ленты: unit -> {абсолютный_индекс_слова: word}.
         # Нужны для «записи результата на ленту» (Fortran unit 1) и чтения обратно.
         self.disk_images: dict[int, dict[int, int]] = {}
+        # C# TapeImage.WriteFromMemory is a no-op for read-only images. Hosted
+        # E57 mounts declare this explicitly; scratch/result disks stay writable.
+        self.read_only_units: set[int] = set()
         if jobs:
             self.mounts.update(jobs.tape_mounts)
 
@@ -913,35 +969,14 @@ class DubnaIO:
 
     # ── E50 ──────────────────────────────────────────────────────────────────
     def e50(self, cpu, fn: int) -> None:
-        noop = {52, 57, 61, 62, 66, 67, 130, 131, 133, 136, 139,
-                28815, 28819, 28830, 29331, 29824, 29833, 29836,
-                29838, 29840, 29841, 29842, 30848, 31161, 31163, 31872}
-        if fn in noop:
+        service = self.math_service
+        if service is not None and getattr(service, "cpu", None) is cpu:
+            service.execute(fn)
             return
-        if fn == 55:
-            # HostedClockService.DateWord() with UseWallClock=false: fixed
-            # 04.07.2024 23:45:56 (octal 401622215052540).
-            cpu.a = ((4 << 42) | (7 << 34) | (2 << 30) | (4 << 26) |
-                     (2 << 24) | (3 << 20) | (4 << 16) | (5 << 12) |
-                     (5 << 8) | (6 << 4))
-            return
-        value = besm6_to_double(cpu.a)
-        ops = {
-            0: math.sqrt, 1: math.sin, 2: math.cos, 3: math.atan,
-            4: math.asin, 5: math.log, 6: math.exp, 7: math.floor,
-        }
-        if fn in ops:
-            try:
-                result = ops[fn](max(value, 0) if fn == 0 and value < 0 else value)
-            except (ValueError, OverflowError):
-                result = 0.0
-            cpu.a = double_to_besm6(float(result))
-            return
-        if fn in (12, 15):
-            # Разбор/форматирование текста пока не реализованы полностью.
-            self.unhandled.append(f"*50 {fn:o}")
-            return
-        self.unhandled.append(f"*50 {fn:o}")
+        if self._e50_service is None or self._e50_cpu is not cpu:
+            self._e50_service = HostedMathService(_E50CpuAdapter(self, cpu))
+            self._e50_cpu = cpu
+        self._e50_service.execute(fn)
 
     # ── E70 ──────────────────────────────────────────────────────────────────
     def tape_word(self, name: str, zone: int, index: int) -> int:
@@ -978,6 +1013,8 @@ class DubnaIO:
                     self.write(cpu, addr + i, self.tape_word(name, zone, i))
             else:
                 # Запись: зона/страница по 1024 слова, как в C# WriteFromMemory.
+                if unit in getattr(self, "read_only_units", ()):
+                    return
                 if scratch is None:
                     scratch = self.disk_images[unit] = {}
                 for i in range(1024):

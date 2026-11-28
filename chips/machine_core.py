@@ -421,13 +421,17 @@ class BlockMachine:
         # Supervisor vector entry is opt-in and does not claim the vector has
         # an installed guest handler. Default/hosted support stays unchanged.
         native_extra = self.native_profile is not None and name in NATIVE_EXTRACODES
+        # E57 stays outside the default block-support matrix. Only an explicitly
+        # attached hosted service may opt in; native *57 remains a guest vector.
+        hosted_e57 = name == "*57" and bool(getattr(self.extracode, "hosted_e57", False))
         native_device = self.native_profile is not None and name in ("ext", "*33")
         native_register = self.native_profile is not None and name == "mod"
         if (native_device or native_register) and not self.supervisor_block.is_supervisor:
             raise UnsupportedInstruction(f"{name}: device access requires supervisor mode")
         if (native_device or native_register) and self.native_profile.device_ports is None:
             raise UnsupportedInstruction(f"{name}: native device ports are not attached")
-        if not instruction.block_supported and not native_extra and not native_device and not native_register:
+        if (not instruction.block_supported and not native_extra and not hosted_e57
+                and not native_device and not native_register):
             raise UnsupportedInstruction(
                 f"{name}: not in block-machine support matrix ({instruction.kind})")
         # C# BeginFetchedInstruction applies C/ApplyC to the instruction's
@@ -719,7 +723,7 @@ class BlockMachine:
                 self.address.apply_c = True
             else:
                 self.address.apply_c = False
-        elif native_extra or name in ("*61", "*63", "*64", "*65", "*67", "*72", "*74", "*75", "*76",
+        elif native_extra or hosted_e57 or name in ("*61", "*63", "*64", "*65", "*67", "*72", "*74", "*75", "*76",
                                       "*50", "*51", "*52", "*53", "*54", "*55", "*56", "*70"):
             if self.native_profile is not None:
                 # Native ABI: no hosted callback, no Python/C# service math.

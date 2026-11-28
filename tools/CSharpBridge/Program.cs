@@ -5,9 +5,9 @@ using Besm6.Runtime;
 using Besm6.Runtime.Loading;
 
 // Export a LOAD-TIME fixture. Never claim this hosted bootstrap is a hardware OS boot.
-if (args.Length is < 3 or > 7)
+if (args.Length is < 3 or > 11)
 {
-    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma]");
+    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma] [trace-stride] [trace-hashes] [memory-dump-step] [memory-dump-file]");
     return 2;
 }
 string repo = Path.GetFullPath(args[0]);
@@ -21,7 +21,14 @@ int[] memWatch = args.Length >= 7
     ? args[6].Split(',', StringSplitOptions.RemoveEmptyEntries)
         .Select(s => Convert.ToInt32(s, 8)).Distinct().ToArray()
     : Array.Empty<int>();
+long traceStride = args.Length >= 8 ? long.Parse(args[7]) : 1;
+bool traceHashes = args.Length >= 9 && bool.Parse(args[8]);
+long memoryDumpStep = args.Length >= 10 ? long.Parse(args[9]) : 0;
+string? memoryDumpFile = args.Length >= 11 ? args[10] : null;
+if ((memoryDumpStep > 0) != (memoryDumpFile is not null))
+    throw new ArgumentException("Memory dump step and file must be supplied together.");
 if (steps < 0) throw new ArgumentException("Reference instruction limit cannot be negative.");
+if (traceStride < 1) throw new ArgumentException("Trace stride must be positive.");
 if (Directory.Exists(destination) || File.Exists(destination))
     throw new IOException("Use a new output directory; exports are never overwritten.");
 if (!File.Exists(jobPath) || !Directory.Exists(Path.Combine(repo, "tapes")))
@@ -54,7 +61,7 @@ object CpuState() => new {
     rightHalf = machine.Cpu.RightInstruction,
     m = Enumerable.Range(0, 16).Select(machine.Cpu.GetM).ToArray(),
 };
-object SaveMemory(string file)
+byte[] MemoryBytes()
 {
     byte[] bytes = new byte[checked((int)machine.Memory.Size * 6)];
     for (uint address = 0; address < machine.Memory.Size; address++)
@@ -62,6 +69,11 @@ object SaveMemory(string file)
         ulong word = machine.Memory.Read(address).Value;
         for (int b = 0; b < 6; b++) bytes[checked((int)address * 6 + b)] = (byte)(word >> (40 - 8 * b));
     }
+    return bytes;
+}
+object SaveMemory(string file)
+{
+    byte[] bytes = MemoryBytes();
     File.WriteAllBytes(Path.Combine(destination, file), bytes);
     return new { file, sha256 = Hash(bytes), words = machine.Memory.Size, format = "word48-be6" };
 }
@@ -110,6 +122,8 @@ if (steps > 0)
         loader.InstructionTrace = (k, word) =>
         {
             long step = ++seen;
+            if (step == memoryDumpStep && memoryDumpFile is not null)
+                File.WriteAllBytes(Path.Combine(destination, memoryDumpFile), MemoryBytes());
             if (memTrace is not null)
             {
                 foreach (int address in memWatch)
@@ -123,8 +137,18 @@ if (steps > 0)
                     }
                 }
             }
-            if (step >= traceStart)
-                trace.WriteLine(JsonSerializer.Serialize(new { step, k, word, cpu = CpuState() }, json));
+            if (step >= traceStart && (step - traceStart) % traceStride == 0)
+            {
+                object record = traceHashes
+                    ? new {
+                        step, k, word, cpu = CpuState(),
+                        memorySha256 = Hash(MemoryBytes()),
+                        outputSha256 = Hash(Encoding.UTF8.GetBytes(output.ToString())),
+                        outputLength = output.Length,
+                    }
+                    : new { step, k, word, cpu = CpuState() };
+                trace.WriteLine(JsonSerializer.Serialize(record, json));
+            }
         };
     }
     var result = loader.RunLoaded();
@@ -132,9 +156,19 @@ if (steps > 0)
     trace?.Dispose();
     memTrace?.Flush();
     memTrace?.Dispose();
+    var finalMedia = new List<object>();
+    foreach (var mount in loader.StorageMounts)
+    {
+        var image = loader.GetMountedImage(mount.Kind, mount.Unit)
+            ?? throw new InvalidOperationException("Final mounted image is not available.");
+        string file = $"final-media-{mount.Kind.ToLowerInvariant()}-{mount.Unit}.bin";
+        File.WriteAllBytes(Path.Combine(destination, file), image.Data);
+        finalMedia.Add(new { mount.Kind, mount.Unit, mount.VolumeId, file,
+            sha256 = Hash(image.Data), words = image.NumWords });
+    }
     var reference = new { mode = "csharp-functional-hosted-reference", requestedInstructionLimit = steps,
         result, cpu = CpuState(), memory = SaveMemory("reference-memory.bin"),
-        output = output.ToString(), hardwareOsBootProven = false };
+        output = output.ToString(), finalMedia, hardwareOsBootProven = false };
     File.WriteAllText(Path.Combine(destination, "reference.json"), JsonSerializer.Serialize(reference, json));
     Console.WriteLine(JsonSerializer.Serialize(reference, json));
     if (result.ErrorMessage is not null) return 1;

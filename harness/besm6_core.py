@@ -314,7 +314,9 @@ def alu_shift(acc: int, y_reg: int, nbits: int):
 
 
 def besm6_highest_bit(val: int) -> int:
-    return 48 if val == 0 else val.bit_length() - 16
+    """Match C# ProcessorBitOperations.Besm6HighestBit (BESM bit numbering)."""
+    val &= BITS48
+    return 48 if val == 0 else 49 - val.bit_length()
 
 
 def besm6_count_ones(word: int) -> int:

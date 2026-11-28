@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **1620 OK** (`667.035s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0: четыре параллельных research-трека по
@@ -21,6 +21,11 @@
 - W1: opt-in native profile и 45 новых targeted-тестов
   ([`w1-native-profile.md`](w1-native-profile.md)); `hardwareOsBootProven=false`,
   guest handler и `MapDrumToDisk` остаются blocker'ами.
+- Hosted E57/E50 (28.11.2026): C#-эквивалентный `*57` и полный `*50` портированы
+  как явный диагностический сервис; `tests/test_block_io_e57.py` — **3 OK**,
+  `tests/test_hosted_math_service.py` — **14 OK**. Dhrystone после E57 дошёл до
+  `*50 70200` (4 447 253 шага); пробел закрыт, полный повторный прогон ещё не
+  завершён. S7/D4 и hardware boot статус не изменены.
 
 ## Правило пересчёта
 
@@ -37,6 +42,7 @@
 | MONSYS job staging, 28.11.2026 | **38.4% → 38.4%** |
 | Dhrystone hosted diagnostic, 28.11.2026 | **38.4% → 38.4%** |
 | Native synthetic device differential, 28.11.2026 | **38.4% → 38.4%** |
+| Hosted E57/E50 service port, 28.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -93,6 +99,19 @@ FIND, первый настоящий `*70`, подтверждённый guest-
 **1620 OK**, точный S7-компаратор — `step=1365277 halted=True unhandled=()`,
 `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. `hardwareOsBootProven=false`;
 вес S7 и общая готовность не повышены: **38.4% → 38.4%**, 28.11.2026.
+
+Hosted E57/E50, 28.11.2026: `*57` FIND/ASSIGN/RELEASE и файловые подкоманды
+портированы по `HostedStorageService.Files.cs`, полный `*50` — по
+`HostedMathService.Operations.cs`/`E50.cs` и `HostedClockService*.cs`.
+Доказательства: `tests/test_block_io_e57.py` **3 OK**,
+`tests/test_hosted_math_service.py` **14 OK**, расширенная observing-таблица
+`uvu_block` и targeted decoder/native/diagnostics зелёные. Dhrystone с `*57`
+дошёл до `*50 70200` и полного листинга компилятора; затем service reply
+`28800` добавлен. После изменений полный `unittest discover` подтверждён:
+**1640 OK** (`885.873s`). Повторный Dhrystone-прогон до STOP завершился ошибкой
+инфраструктуры `Shell.NotFoundError`, результата нет; guest handler/native
+I/O/hardware boot отсутствуют, поэтому веса S7/S8 и общая готовность не
+повышены: **38.4% → 38.4%**, 28.11.2026.
 
 Bootstrap из `MonsysBootstrapper.Boot` подготовлен в Python с явным hosted
 opt-in, проверкой хеша и без C# fixture: 5 тестов OK, включая полное начальное
@@ -203,3 +222,12 @@ S7 comparator `step=1365277 halted=True unhandled=()`, `memory_diffs=0`,
 функциональную готовность. `hardwareOsBootProven=false`, реальный guest handler,
 RAS/CAS/refresh, паспорта и физическая сборка по-прежнему не подтверждены;
 веса этапов не повышаются.
+
+Итоговый пересчёт текущей задачи, 28.11.2026: **38.4% → 38.4%**.
+Доказательства: `*57` hosted opt-in и полный `*50` портированы по C#,
+`tests/test_block_io_e57.py` **3 OK**, `tests/test_hosted_math_service.py`
+**14 OK**, Dhrystone дошёл до `*50 70200` и полного листинга компилятора.
+Полный `discover` после изменений — **1640 OK** (`885.873s`); повторный
+Dhrystone до STOP завершился `Shell.NotFoundError` инфраструктуры, без
+verified-совпадения вывода/счётчиков с C# и без hardware boot веса S7/S8 не
+повышаются. `hardwareOsBootProven=false`.

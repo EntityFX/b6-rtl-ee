@@ -6,6 +6,7 @@ SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "harness"))
 sys.path.insert(0, str(SIM / "chips"))
 import dubna as D  # noqa: E402
+from floating import R_LOG  # noqa: E402
 from machine_core import BlockMachine, DebugWatchAbort  # noqa: E402
 
 
@@ -61,6 +62,25 @@ class InstructionBlockTests(unittest.TestCase):
         self.assertEqual(self.machine.read(0o100), 0o555)
         self.assertEqual(self.machine.address.get_m(15), 0o101)
         self.assertEqual(self.machine.a.value, 0o777)
+
+    def test_anx_uses_csharp_highest_bit_numbering(self):
+        # C# ProcessorBitOperations.Besm6HighestBit(6) is 46: BESM bit 0 is the
+        # 48-bit word's bit 47. A=6 therefore shifts Y left until bit 47 is set.
+        self.machine.address.set_m(1, 0o100)
+        operand = 0o777
+        self.machine.memory.write_math(0o111, operand)
+        self.machine.a.clock(6)
+        self.machine.y.clock(0)
+        self.step("anx", 0o11, 1)
+        self.assertEqual(self.machine.a.value, operand + 46)
+        self.assertEqual(self.machine.y.value, 1 << 47)
+        self.assertTrue(self.machine.mode & R_LOG)
+
+        self.machine.a.clock(0)
+        self.machine.y.clock(0o123)
+        self.step("anx", 0o11, 1)
+        self.assertEqual(self.machine.a.value, operand)
+        self.assertEqual(self.machine.y.value, 0)
 
     def test_its_pushes_a_and_sti_pops_to_index(self):
         self.machine.a.clock(0o1234)

@@ -1,5 +1,6 @@
 """MONSYS job staging: independent C# fixture and fail-closed inputs."""
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -119,6 +120,35 @@ class MonsysJobTests(unittest.TestCase):
         self.assertEqual(result["steps"], 1)
         self.assertIn("unhandled extracode", result["error"])
         self.assertFalse(result["verified"])
+
+    def test_stream_writes_output_before_the_probe_finishes(self):
+        class IO:
+            def __init__(self):
+                self.unhandled = []
+                self.io = type("Printer", (), {"output": []})()
+
+            def finish(self):
+                self.io.output.append("[end]\n")
+
+        class Machine:
+            def __init__(self):
+                self.halted = False
+                self.trace = []
+                self.fetch = type("Fetch", (), {"k": 0, "half": 0})()
+                self.count = 0
+
+            def step(self):
+                self.count += 1
+                io.io.output.append(f"L{self.count}\n")
+                self.halted = self.count == 2
+
+        io = IO()
+        buffer = StringIO()
+        with patch("sys.stdout", buffer):
+            result = run(Machine(), io, 10, stream=True)
+        self.assertEqual(buffer.getvalue(), "L1\nL2\n[end]\n")
+        self.assertEqual(result["output"], "L1\nL2\n[end]\n")
+        self.assertTrue(result["halted"])
 
 
 if __name__ == "__main__":
