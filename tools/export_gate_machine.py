@@ -1,7 +1,8 @@
 """Export a gate-level CPU-internal slice for the C# v2 gate machine.
 
-Two slices are supported: ``adder`` (adder -> register -> DFF) and ``kh``
-(K/H fetch next-state -> register -> DFF).  The v2 format adds explicit DFF
+Slices: ``adder`` (adder -> register -> DFF), ``kh`` (K/H fetch next-state),
+``fetch_decode`` (K/H + half-word latch + decode) and ``memory`` (logical page
+map/protection plus an eight-word 50-bit DFF array).  The v2 format adds explicit DFF
 capture records and explicit inter-block link records to the flat NAND graph
 of the v1 exporter.  It is intentionally a separate exporter: v1 hashes and
 the verified combinational self-check stay untouched.  No timing, pinout,
@@ -322,15 +323,17 @@ def export_slice(spec, destination: Path) -> ExportResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode"),
+    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode", "memory"),
                         default="adder")
     parser.add_argument("--width", type=int, default=4,
-                        help="adder data width; ignored for --kind kh/fetch_decode")
+                        help="adder data width; ignored for --kind kh/fetch_decode/memory")
     args = parser.parse_args()
     if args.kind == "kh":
         spec = cpu_internal_netlist.build_kh_slice()
     elif args.kind == "fetch_decode":
         spec = cpu_internal_netlist.build_fetch_decode_slice()
+    elif args.kind == "memory":
+        spec = cpu_internal_netlist.build_memory_slice()
     else:
         spec = cpu_internal_netlist.build_slice(args.width)
     result = export_slice(spec, args.output_dir)

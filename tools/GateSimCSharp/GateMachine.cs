@@ -137,6 +137,27 @@ public sealed class GateMachine
                     }
                 }
                 break;
+            case "memory":
+                if (netlist.Width != 673)
+                    throw new InvalidDataException(
+                        $"memory slices must expose 673 state bits, got {netlist.Width}.");
+                int memoryAddress = ((step / 8) % 32) * 1024 + ((step * 37) & 0x3FF);
+                ulong memoryData = (unchecked((ulong)(long)step) * 0x2545F4914F6CDD1DUL)
+                    & ((1UL << 50) - 1);
+                for (int bit = 0; bit < 15; bit++)
+                    inputs[$"io.a{bit}"] = ((memoryAddress >> bit) & 1) == 1
+                        ? LogicLevel.One : LogicLevel.Zero;
+                for (int bit = 0; bit < 50; bit++)
+                    inputs[$"io.d{bit}"] = ((memoryData >> bit) & 1) == 1
+                        ? LogicLevel.One : LogicLevel.Zero;
+                for (int page = 0; page < 32; page++)
+                    inputs[$"io.rz{page}"] = (step / 4 + page) % 7 == 0
+                        ? LogicLevel.One : LogicLevel.Zero;
+                inputs["io.write"] = step % 3 == 0 ? LogicLevel.Zero : LogicLevel.One;
+                inputs["io.load_addr"] = LogicLevel.One;
+                inputs["io.load_rz"] = LogicLevel.One;
+                inputs["io.clear"] = LogicLevel.Zero;
+                return inputs;
             default:
                 throw new InvalidDataException($"Unsupported machine slice kind: {netlist.Kind}");
         }

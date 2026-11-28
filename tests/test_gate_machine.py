@@ -1,9 +1,9 @@
 """Cross-language gate-level sequential slices: Python reference vs C# runner.
 
-The slices are small CPU-internal NAND datapaths (adder or K/H next-state into
-a load/hold/clear register) with explicit DFF capture and explicit inter-block
-links.  They are not a complete CPU, not guest execution and not an
-electrical/gate-boot proof.
+The slices are small CPU-internal NAND datapaths (adder, K/H next-state,
+fetch/decode, logical memory) with explicit DFF capture and explicit
+inter-block links.  They are not a complete CPU, not guest execution and not
+an electrical/gate-boot proof.
 """
 from __future__ import annotations
 
@@ -21,9 +21,78 @@ sys.path.insert(0, str(SIM / "tools"))
 
 import cpu_internal_netlist as CIN  # noqa: E402
 import export_gate_machine as EGM  # noqa: E402
+from candidate_models import FoldedRU5Memory  # noqa: E402
 from decode_block import DecodeBlock  # noqa: E402
 from frontend import FetchUnit  # noqa: E402
+from memory_block import PageMap  # noqa: E402
 from netlist import Logic  # noqa: E402
+
+
+class _MemoryOracle:
+    """PageMap + FoldedRU5Memory mirror of the eight-word gate slice.
+
+    It computes the state *after* each edge from the previous RP/RZ/word
+    contents and the current inputs.  No DRAM controller or timing is modelled.
+    """
+
+    def __init__(self, pages):
+        self.pages = tuple(pages)
+        self.page_map = PageMap()
+        self.page_map.pages = self.pages
+        self.page_map.protection = 0
+        self.storage = FoldedRU5Memory(lanes=50)
+        self.words = [0] * CIN.MEMORY_WORDS
+        self.addr = 0
+        self.rz = 0
+
+    def expected(self, inputs):
+        address = GateMachineTests._bits_to_int(
+            [inputs[f"io.a{bit}"] for bit in range(15)], 15)
+        data = GateMachineTests._bits_to_int(
+            [inputs[f"io.d{bit}"] for bit in range(CIN.MEMORY_WORD_BITS)],
+            CIN.MEMORY_WORD_BITS)
+        rz = 0
+        for page in range(32):
+            if inputs[f"io.rz{page}"] == Logic.ONE:
+                rz |= 1 << page
+        write = inputs["io.write"] == Logic.ONE
+
+        # Mapping reads the new address but the old RZ/RP cells through pre
+        # links; read-out sees the word array before this edge, and the write
+        # is captured on the edge itself.
+        physical = self.page_map.translate(address)
+        protected = bool(self.rz & (1 << (address // 1024)))
+        self.page_map.protection = self.rz
+        if self.page_map.evaluate_translate(address) != physical:
+            raise AssertionError("PageMap NAND translate disagrees with integer path")
+        if self.page_map.evaluate_protected(address) != protected:
+            raise AssertionError("PageMap NAND protection disagrees with integer path")
+
+        target = physical & (CIN.MEMORY_WORDS - 1)
+        read_value = self.words[target]
+        if write:
+            self.words[target] = data
+            self.storage.write_raw(target, data)
+
+        result = {}
+        for page in range(32):
+            for bit in range(5):
+                result[f"rp{page}b{bit}"] = (self.pages[page] >> bit) & 1
+            result[f"rz{page}"] = (rz >> page) & 1
+        for bit in range(15):
+            result[f"addr{bit}"] = (address >> bit) & 1
+            result[f"phys{bit}"] = (physical >> bit) & 1
+        result["prot"] = int(protected)
+        for word in range(CIN.MEMORY_WORDS):
+            for bit in range(CIN.MEMORY_WORD_BITS):
+                result[f"word{word}b{bit}"] = (self.words[word] >> bit) & 1
+        for bit in range(CIN.MEMORY_WORD_BITS):
+            result[f"dout{bit}"] = (read_value >> bit) & 1
+
+        self.rz = rz
+        self.page_map.protection = rz
+        self.addr = address
+        return result
 
 
 class GateMachineTests(unittest.TestCase):
@@ -33,6 +102,14 @@ class GateMachineTests(unittest.TestCase):
         "k": (15, 0), "h": (1, 15), "w": (24, 16), "op": (7, 40),
         "ea": (15, 47), "reg": (4, 62), "long": (1, 66),
     }
+
+    @staticmethod
+    def _level_int(level):
+        if level == Logic.ONE:
+            return 1
+        if level == Logic.ZERO:
+            return 0
+        raise AssertionError(f"Unexpected level: {level!r}")
 
     @staticmethod
     def _bits_to_int(levels, count, offset=0):
@@ -345,6 +422,104 @@ class GateMachineTests(unittest.TestCase):
             self.assertEqual(report["machine"]["links"], len(spec.links))
             self.assertEqual(report["machine"]["dff"], 67)
             self.assertEqual(len(report["finalState"]), 67)
+            self.assertEqual(report["stateTrace"], expected)
+            self.assertEqual(report["stateSha256"], expected[-1])
+            self.assertFalse(report["hardwareOsBootProven"])
+            self.assertFalse(report["verified"])
+            self.assertEqual(report["timingStatus"], "unknown")
+
+    def test_memory_slice_structure_is_explicit(self):
+        spec = CIN.build_memory_slice()
+        self.assertEqual(spec.kind, "memory")
+        self.assertEqual(spec.width, 673)
+        self.assertEqual(CIN.MEMORY_WIDTH, 673)
+        self.assertEqual(len(spec.dff), 673)
+        self.assertEqual(
+            [name for name, _ in spec.circuits],
+            ["mapping", "word_select", "read_out", "io"],
+        )
+        links = {kind: 0 for kind in ("pre", "mid", "post")}
+        for kind, _, _ in spec.links:
+            links[kind] += 1
+        self.assertEqual(links, {"pre": 608, "mid": 6, "post": 673})
+        self.assertEqual(len(spec.external_inputs), 101)
+        self.assertIn("io.a14", spec.external_inputs)
+        self.assertIn("io.d49", spec.external_inputs)
+        self.assertIn("io.rz31", spec.external_inputs)
+        names = [record["name"] for record in spec.dff]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual(names[0], "rp0b0")
+        self.assertEqual(names[160], "rz0")
+        self.assertEqual(names[192], "addr0")
+        self.assertEqual(names[207], "phys0")
+        self.assertEqual(names[222], "prot")
+        self.assertEqual(names[223], "word0b0")
+        self.assertEqual(names[623], "dout0")
+        self.assertTrue(all(record["clear"] == "io.clear" for record in spec.dff))
+        self.assertTrue(all(record["hold"] == "io.$zero" for record in spec.dff))
+        self.assertEqual(
+            spec.dff[0]["initial"], CIN.MEMORY_INITIAL_PAGES[0] & 1)
+        self.assertEqual(
+            spec.dff[1]["initial"], (CIN.MEMORY_INITIAL_PAGES[0] >> 1) & 1)
+
+    def test_memory_reference_matches_page_map_and_storage(self):
+        spec = CIN.build_memory_slice()
+        machine = CIN.GateMachineReference(spec)
+        oracle = _MemoryOracle(CIN.MEMORY_INITIAL_PAGES)
+        for step in range(20):
+            inputs = CIN.step_inputs(step, spec)
+            expected = oracle.expected(inputs)
+            machine.step(inputs)
+            for record, level in zip(spec.dff, machine.state()):
+                self.assertEqual(
+                    self._level_int(level), expected[record["name"]],
+                    f"step {step} {record['name']}",
+                )
+        for word in range(CIN.MEMORY_WORDS):
+            self.assertEqual(oracle.storage.read_raw(word), oracle.words[word])
+
+    def test_memory_clear_precedes_load_and_hold(self):
+        spec = CIN.build_memory_slice()
+        machine = CIN.GateMachineReference(spec)
+        for _ in range(3):
+            machine.step()
+        inputs = dict(CIN.step_inputs(3, spec))
+        inputs["io.clear"] = Logic.ONE
+        machine.step(inputs)
+        self.assertTrue(all(level == Logic.ZERO for level in machine.state()))
+
+    def test_memory_csharp_matches_python_state_trace(self):
+        spec = CIN.build_memory_slice()
+        reference = CIN.GateMachineReference(spec)
+        expected = []
+        for _ in range(20):
+            reference.step()
+            expected.append(CIN.state_hash(reference.state()))
+
+        with tempfile.TemporaryDirectory() as directory:
+            export = EGM.export_slice(spec, Path(directory) / "memory-netlist")
+            manifest = json.loads(export.manifest.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["slice"]["kind"], "memory")
+            self.assertEqual(manifest["slice"]["width"], 673)
+            run = subprocess.run(
+                [self.dotnet, "run", "--project", str(SIM / "tools" / "GateSimCSharp"),
+                 "-c", "Release", "--no-build", "--",
+                 "--machine-dir", str(export.directory),
+                 "--machine-steps", str(len(expected)), "--machine-trace"],
+                capture_output=True, text=True, timeout=300,
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            report = json.loads(run.stdout)
+            self.assertEqual(report["machine"]["kind"], "memory")
+            self.assertEqual(report["machine"]["width"], 673)
+            self.assertEqual(
+                report["machine"]["gates"],
+                sum(len(circuit.gates) for _, circuit in spec.circuits),
+            )
+            self.assertEqual(report["machine"]["links"], len(spec.links))
+            self.assertEqual(report["machine"]["dff"], 673)
+            self.assertEqual(len(report["finalState"]), 673)
+            self.assertEqual(report["steps"], len(expected))
             self.assertEqual(report["stateTrace"], expected)
             self.assertEqual(report["stateSha256"], expected[-1])
             self.assertFalse(report["hardwareOsBootProven"])

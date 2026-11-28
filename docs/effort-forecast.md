@@ -44,6 +44,7 @@
 | Gate-level sequential slice CPU internals, 29.11.2026 | **38.4% → 38.4%** |
 | K/H gate-level next-state slice, 29.11.2026 | **38.4% → 38.4%** |
 | Fetch + gate-level instruction decode slice, 29.11.2026 | **38.4% → 38.4%** |
+| Logical memory slice (page map + 8×50 array), 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -315,3 +316,22 @@ contracts self-test
 I/O, guest boot, задержек и pinout; `hardwareOsBootProven=false`,
 `timingStatus="unknown"`. Веса S5/S7/S8 не повышаются. Подробности —
 [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.2.
+
+Пересчёт задачи logical memory slice, 29.11.2026: **38.4% → 38.4%**.
+Доказательства: v2-срез `build_memory_slice()` с 2023 NAND, 1287 явными link
+(608 pre / 6 mid / 673 post), 673 DFF и единственным владельцем RP/RZ/адреса/физического
+адреса/защиты/массива 8×50/выходного регистра; oracle сверяет каждый бит с
+`PageMap` (включая NAND-наблюдение) и `FoldedRU5Memory(lanes=50)`.
+`tests/test_gate_machine.py` — **16 OK**, включая 20-шаговое совпадение
+SHA-256 состояний Python/C#, проверку clear/hold/load и исправление
+инициализации эталона из `record["initial"]`. `compileall` exit `0`,
+`dotnet build tools/GateSimCSharp` — `0/0`; gate/contracts self-test хэши
+без изменений. Binary SHA-256
+`f66f5b494fbcda2f9b5e3cb06bdcc16683376ce4145c8790b79411ffa86b69a7`,
+финальный `stateSha256 =
+8ca7444038dfac7137e4cc846d244345e2b6a8e598dfd30f69a8a7a3b5b76cca`.
+Это логический срез: 8 слов вместо 32К×50, нет RAS/CAS, refresh, арбитража,
+задержек, pinout, исполнения команд, I/O и guest boot. `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
+повышаются. Подробности — [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md),
+раздел 8.3.
