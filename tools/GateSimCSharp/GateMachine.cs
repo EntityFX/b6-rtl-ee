@@ -1,0 +1,169 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace EntityFX.Besm6.GateSim;
+
+/// <summary>
+/// Gate-level sequential runner for the v2 CPU-internal slice.
+///
+/// One StepHalf() is: apply pre links, evaluate the NAND graph in topological
+/// order, apply post links, then capture DFF Q from the resolved next-state
+/// function.  This is deliberately separate from Host.NativeMachine/NativeIsa:
+/// no ISA is interpreted here and no guest or host I/O is available.
+/// </summary>
+public sealed class GateMachine
+{
+    private readonly MachineNetlist _netlist;
+    private readonly byte[] _state;
+    private readonly Dictionary<string, uint> _inputWires = new(StringComparer.Ordinal);
+    private readonly (uint Source, uint Target)[] _preLinks;
+    private readonly (uint Source, uint Target)[] _midLinks;
+    private readonly (uint Source, uint Target)[] _postLinks;
+    private readonly uint _firstBlock;
+
+    public GateMachine(MachineNetlist netlist)
+    {
+        _netlist = netlist;
+        _state = new byte[netlist.WireCount];
+        Array.Fill(_state, (byte)LogicLevel.X);
+        foreach (MachinePortRecord port in netlist.Ports)
+        {
+            if (port.Kind == 2) _state[port.Wire] = (byte)LogicLevel.Zero;
+            else if (port.Kind == 3) _state[port.Wire] = (byte)LogicLevel.One;
+            else if (port.Kind == 0) _inputWires[port.Name] = port.Wire;
+        }
+        _preLinks = netlist.Links.Where(link => link.Kind == LinkKind.Pre)
+            .Select(link => (link.Source, link.Target)).ToArray();
+        _midLinks = netlist.Links.Where(link => link.Kind == LinkKind.Mid)
+            .Select(link => (link.Source, link.Target)).ToArray();
+        _postLinks = netlist.Links.Where(link => link.Kind == LinkKind.Post)
+            .Select(link => (link.Source, link.Target)).ToArray();
+        _firstBlock = netlist.GateBlock.Length == 0 ? 0 : netlist.GateBlock[0];
+        foreach (MachineDffRecord dff in netlist.Dffs)
+            _state[dff.Q] = (byte)dff.Initial;
+    }
+
+    public long Steps { get; private set; }
+    public MachineNetlist Netlist => _netlist;
+
+    public void SetInput(string name, LogicLevel level)
+    {
+        if (!_inputWires.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown input port: {name}", nameof(name));
+        _state[wire] = (byte)level;
+    }
+
+    public void Evaluate()
+    {
+        foreach ((uint source, uint target) in _preLinks)
+            _state[target] = _state[source];
+        EvaluateGates(block: _firstBlock);
+        foreach ((uint source, uint target) in _midLinks)
+            _state[target] = _state[source];
+        for (uint block = _firstBlock + 1; block <= _netlist.BlockCount; block++)
+            EvaluateGates(block);
+        foreach ((uint source, uint target) in _postLinks)
+            _state[target] = _state[source];
+    }
+
+    public void Capture()
+    {
+        var next = new byte[_netlist.Dffs.Length];
+        for (int index = 0; index < _netlist.Dffs.Length; index++)
+        {
+            MachineDffRecord dff = _netlist.Dffs[index];
+            next[index] = ResolveNext(
+                (LogicLevel)_state[dff.D],
+                (LogicLevel)_state[dff.Load],
+                (LogicLevel)_state[dff.Hold],
+                (LogicLevel)_state[dff.Clear],
+                (LogicLevel)_state[dff.Q]);
+        }
+        for (int index = 0; index < _netlist.Dffs.Length; index++)
+            _state[_netlist.Dffs[index].Q] = next[index];
+        Steps++;
+    }
+
+    public void StepHalf()
+    {
+        Evaluate();
+        Capture();
+    }
+
+    public IReadOnlyList<LogicLevel> StateLevels() =>
+        _netlist.Dffs.Select(dff => (LogicLevel)_state[dff.Q]).ToArray();
+
+    public string StateHash()
+    {
+        var text = new StringBuilder();
+        foreach (LogicLevel level in StateLevels())
+            text.Append(LevelChar(level));
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(text.ToString())))
+            .ToLowerInvariant();
+    }
+
+    public static Dictionary<string, LogicLevel> StepInputs(int step, int width)
+    {
+        if (step < 0) throw new ArgumentOutOfRangeException(nameof(step));
+        if (width < 1) throw new ArgumentOutOfRangeException(nameof(width));
+        var inputs = new Dictionary<string, LogicLevel>(StringComparer.Ordinal);
+        for (int index = 0; index < width; index++)
+            inputs[$"adder.b{index}"] = ((step + index) & 1) == 0
+                ? LogicLevel.Zero : LogicLevel.One;
+        inputs["adder.cin"] = (step & 1) == 0 ? LogicLevel.Zero : LogicLevel.One;
+        inputs["reg.load"] = step % 7 == 0 ? LogicLevel.Zero : LogicLevel.One;
+        inputs["reg.clear"] = step % 11 == 0 ? LogicLevel.One : LogicLevel.Zero;
+        return inputs;
+    }
+
+    public static char LevelChar(LogicLevel level) => level switch
+    {
+        LogicLevel.Zero => '0',
+        LogicLevel.One => '1',
+        LogicLevel.X => 'X',
+        LogicLevel.Z => 'Z',
+        _ => '?',
+    };
+
+    private void EvaluateGates(uint block)
+    {
+        for (int index = 0; index < _netlist.GateCount; index++)
+        {
+            if (_netlist.GateBlock[index] != block) continue;
+            _state[_netlist.Y[index]] = Nand(_state[_netlist.A[index]], _state[_netlist.B[index]]);
+        }
+    }
+
+    private static byte Nand(byte a, byte b)
+    {
+        if (a == (byte)LogicLevel.Zero || b == (byte)LogicLevel.Zero)
+            return (byte)LogicLevel.One;
+        if (a == (byte)LogicLevel.One && b == (byte)LogicLevel.One)
+            return (byte)LogicLevel.Zero;
+        return (byte)LogicLevel.X;
+    }
+
+    private static int[] Options(LogicLevel level) => level is LogicLevel.X or LogicLevel.Z
+        ? new[] { 0, 1 }
+        : new[] { (int)level };
+
+    private static byte ResolveNext(
+        LogicLevel d, LogicLevel load, LogicLevel hold, LogicLevel clear, LogicLevel old)
+    {
+        var outcomes = new HashSet<int>();
+        foreach (int clearBit in Options(clear))
+        foreach (int holdBit in Options(hold))
+        foreach (int loadBit in Options(load))
+        foreach (int dataBit in Options(d))
+        foreach (int oldBit in Options(old))
+        {
+            outcomes.Add(clearBit == 1 ? 0
+                : holdBit == 1 ? oldBit
+                : loadBit == 1 ? dataBit
+                : oldBit);
+        }
+        if (outcomes.SetEquals(new[] { 0 })) return (byte)LogicLevel.Zero;
+        if (outcomes.SetEquals(new[] { 1 })) return (byte)LogicLevel.One;
+        return (byte)LogicLevel.X;
+    }
+}

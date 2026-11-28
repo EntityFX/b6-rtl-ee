@@ -289,3 +289,37 @@ netlist через явный плоский вычислитель. Guest-ко�
 Готовность по [`effort-forecast.md`](effort-forecast.md) после трансляции не
 меняется: **38.4% → 38.4%**, дата **29.11.2026**. Новых verified-результатов
 машины нет: проверен только 5000-тактный прогон комбинационного графа.
+
+## 8. Последовательный gate-level срез CPU internals (29.11.2026)
+
+Добавлен отдельный v2-формат и детерминированный прогон последовательной
+схемы без guest-кода и без I/O:
+
+- `chips/cpu_internal_netlist.py` — `build_slice(width=4)`: adder → register →
+  DFF. Всё хранение находится в DFF; NAND-граф остаётся ацикличным.
+- `tools/export_gate_machine.py` — экспорт `besm6-gate-machine-netlist-v2`
+  (magic `BESMGATE`, version `2`); в бинарнике явные gate/port/link/dff записи,
+  в manifest — контроль SHA и счётчики. v1-экспорт и его self-test не изменены.
+- `tools/GateSimCSharp/MachineNetlistFormat.cs`, `MachineNetlistReader.cs`,
+  `GateMachine.cs` — валидация формата и отдельный gate-level runner. Он не
+  вызывает `NativeMachine`/`NativeIsa` и не интерпретирует команды.
+- `Program.cs`: `--machine-dir`, `--machine-steps`, `--machine-trace`; отчёт
+  `besm6-gate-machine-run-v1` явно содержит `guestExecution=none`,
+  `hardwareOsBootProven=false`, `verified=false`, `timingStatus=unknown`.
+
+Явные link-фазы: `pre` (captured state → входы adder), `mid` (после вентилей
+adder, до вентилей регистра), `post` (результат регистра → DFF D). Без фазы
+`mid` C# сэмплировал бы устаревшую сумму предыдущего такта; это расхождение
+было найдено и устранено до приёмки. DFF копирует уже решённый регистром
+`next`; clear/load не применяются повторно.
+
+Экспорт width=4: 2 схемы, 89 проводов, 58 NAND, 32 порта, 16 link (8 pre,
+4 mid, 4 post), 4 DFF, 15 корпусов, глубина 12. Тест
+`tests/test_gate_machine.py`: **4 OK** — структура, детерминизм экспорта,
+совпадение всех восьми хэшей состояний Python/C# и отказ на подменённом
+SHA manifest. trace: `9af15b33…`, `a5c3dd48…`, `9af15b33…`, `a5c3dd48…`,
+`9af15b33…`, `a5c3dd48…`, `9af15b33…`, `9af15b33…`.
+
+Это проверенный **sequential slice**, не полный процессор: нет decode, памяти,
+прерываний, конвейерных интерфейсов, guest-загрузки, задержек, pinout и
+электрической квалификации. Готовность: **38.4% → 38.4%**, дата **29.11.2026**.

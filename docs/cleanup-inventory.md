@@ -6,20 +6,21 @@
 `cleanup/core-aggressive`. Исходные образы лент, пользовательские документы
 вне `sim`, `reports/` и сгенерированные `bin/`/`obj/` не трогались.
 
-Результат: **597 → 451** отслеживаемых файлов, удалено **146**
-(по областям: docs 18, tests 113, tools 15). Удаление staged; коммит создаётся
-в этой ветке, `master` не изменяется.
+Результат базового коммита `d43d45c`: **597 → 451** отслеживаемых файлов,
+удалено **146** (по областям: docs 18, tests 113, tools 15). `master` не
+изменяется. После коммита добавлены 6 файлов последовательного gate-level среза машины
+(chips/tools/tests/C#), текущий состав — **457** отслеживаемых файлов.
 
 ## Что сохранено
 
 | Группа | Файлов | Причина |
 |---|---:|---|
 | `examples/` | 234 | примеры заданий и ожидаемые данные, загрузка ОС |
-| `chips/` | 106 | симуляция: блоки, netlist, sequential, floating, machine core |
-| `tools/` | 34 | `dub_suite`, `block_suite`, `boot_probe`, экспорт/self-check gate-формата, `GateSimCSharp`, `CSharpBridge` |
+| `chips/` | 107 | симуляция: блоки, netlist, sequential, floating, machine core, gate-level slice |
+| `tools/` | 38 | `dub_suite`, `block_suite`, `boot_probe`, экспорт/self-check gate-формата, `GateSimCSharp`, `CSharpBridge`, v2 gate-machine exporter |
 | `chip_specs/` | 22 | спецификации и evidence, включая guest-handler map |
 | `docs/` | 13 | рабочие документы, без архива и отчётов волн |
-| `tests/` | 12 | минимальные smoke/контрактные тесты сохранённого пути |
+| `tests/` | 13 | минимальные smoke/контрактные тесты сохранённого пути и gate-среза |
 | `dubs/` | 14 | локальный приёмочный набор |
 | `harness/` | 7 | единый вход `.dub`, functional reference, machinery |
 | `tapes/` | 6 | исходные образы носителей |
@@ -29,7 +30,8 @@
 `test_machine_core.py`, `test_machine_dubs.py`, `test_s7_boot.py`,
 `test_dub_verified_matrix.py`, `test_csharp_fixture.py`,
 `test_gatesim_exporter.py`, `test_gatesim_hardware_contracts.py`,
-`test_twin_model.py`, `test_verify_tapes.py`, `test_generate_gatesim_csharp.py`.
+`test_twin_model.py`, `test_verify_tapes.py`, `test_generate_gatesim_csharp.py`,
+`test_gate_machine.py`.
 
 ## Что удалено
 
@@ -65,8 +67,8 @@
 
 - `python -X utf8 -m compileall -q chips harness tools tests` — exit `0`
   (Python 3.12.14 из `C:\Users\SolopiyA\.cache\codex-runtimes\...`).
-- Импорт всех 12 сохранённых тестовых модулей — `12 OK, 0 failed`; это
-  проверка связности импортов, **не** прогон тестов.
+- Импорт всех 13 тестовых модулей (12 после чистки + `test_gate_machine.py`)
+  — `13 OK, 0 failed`; это проверка связности импортов, **не** прогон тестов.
 - `dotnet build tools/GateSimCSharp -c Release` — `0` предупреждений, `0` ошибок.
 - Экспорт netlist в новый временный каталог: 33 блока / 36 схем / 52 298 проводов /
   47 953 NAND / 12 003 корпуса, SHA-256 бинарника
@@ -74,6 +76,9 @@
 - Gate self-test: `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`.
 - Contracts self-test (`--native-profile native --contracts-self-test`):
   `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`.
+- Gate-level slice: `tests/test_gate_machine.py` — **4 OK**; Python и C#
+  совпадают по всем восьми хэшам состояний, экспорт детерминирован, подмена
+  SHA manifest отклоняется. v2 netlist: 58 NAND, 16 link, 4 DFF.
 - `dotnet build tools/CSharpBridge -c Release` **не выполняется из этого
   worktree**: csproj ссылается на соседний `..\..\..\besm6.net`, которого нет
   по пути worktree. Это ограничение расположения, не регрессия чистки;
@@ -84,5 +89,6 @@
 ## Готовность
 
 **38.4% → 38.4%**, 29.11.2026. Чистка сократила состав репозитория и убрала
-висячие ссылки, но не добавила новых verified-результатов машины или gate-level
+висячие ссылки; добавленный gate-level slice проверен на уровне NAND/DFF/link,
+но не является полной машиной и не добавляет verified gate-level или hardware
 boot. `hardwareOsBootProven=false`, `timingStatus="unknown"`.

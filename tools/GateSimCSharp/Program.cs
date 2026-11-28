@@ -25,6 +25,9 @@ int ticks = 0;
 int progressInterval = 100_000;
 bool selfTest = false;
 bool contractsSelfTest = false;
+string? machineDirectory = null;
+int machineSteps = 64;
+bool machineTrace = false;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -64,6 +67,16 @@ for (int index = 0; index < args.Length; index++)
             break;
         case "--contracts-self-test":
             contractsSelfTest = true;
+            break;
+        case "--machine-dir":
+            machineDirectory = Value(args, ref index);
+            break;
+        case "--machine-steps":
+            machineSteps = int.Parse(Value(args, ref index));
+            if (machineSteps < 1) throw new ArgumentException("--machine-steps must be positive.");
+            break;
+        case "--machine-trace":
+            machineTrace = true;
             break;
         case "--observed-checkpoints":
             observedCheckpoints = Value(args, ref index);
@@ -109,6 +122,11 @@ for (int index = 0; index < args.Length; index++)
                   --progress <n>       print progress every n ticks; 0 disables (default 100000)
                   --self-test          deterministic cross-language output hash
 
+                   Gate-level sequential slice (v2 netlist, no guest and no I/O):
+                   --machine-dir <dir>   directory with gate-machine-netlist.bin
+                   --machine-steps <n>   number of DFF half-steps (default 64)
+                   --machine-trace       include one stateSha256 per half-step
+
                   Native contracts are opt-in only:
                   --native-profile native   enable the explicit native contract surface
                   --contracts-self-test     deterministic guest/I/O/IRQ/DRAM vectors
@@ -132,6 +150,48 @@ for (int index = 0; index < args.Length; index++)
         default:
             throw new ArgumentException($"Unknown option: {args[index]}");
     }
+}
+
+if (machineDirectory is not null)
+{
+    MachineNetlist machineNetlist = MachineNetlistReader.LoadDirectory(machineDirectory);
+    var machine = new GateMachine(machineNetlist);
+    var trace = new List<string>();
+    for (int index = 0; index < machineSteps; index++)
+    {
+        foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist.Width))
+            machine.SetInput(name, level);
+        machine.StepHalf();
+        if (machineTrace) trace.Add(machine.StateHash());
+    }
+    var machineReport = new
+    {
+        schema = "besm6-gate-machine-run-v1",
+        machine = new
+        {
+            schema = machineNetlist.Schema,
+            binarySha256 = machineNetlist.BinarySha256,
+            version = machineNetlist.Version,
+            width = machineNetlist.Width,
+            wires = machineNetlist.WireCount,
+            gates = machineNetlist.GateCount,
+            ports = machineNetlist.Ports.Length,
+            links = machineNetlist.Links.Length,
+            dff = machineNetlist.Dffs.Length,
+        },
+        steps = machine.Steps,
+        finalState = machine.StateLevels()
+            .Select(GateMachine.LevelChar).Select(ch => ch.ToString()).ToArray(),
+        stateSha256 = machine.StateHash(),
+        stateTrace = machineTrace ? trace.ToArray() : null,
+        guestExecution = "none",
+        hardwareOsBootProven = false,
+        verified = false,
+        timingStatus = "unknown",
+    };
+    Console.WriteLine(JsonSerializer.Serialize(machineReport,
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true }));
+    return 0;
 }
 
 bool nativeOptions = nativeBoot || guestMapPath is not null || e70ControlHex is not null

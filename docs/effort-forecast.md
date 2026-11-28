@@ -41,6 +41,7 @@
 | Hosted E57/E50 service port, 28.11.2026 | **38.4% → 38.4%** |
 | C# native ISA differential, 29.11.2026 | **38.4% → 38.4%** |
 | Агрессивная чистка (worktree `core-cleanup`), 29.11.2026 | **38.4% → 38.4%** |
+| Gate-level sequential slice CPU internals, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -251,7 +252,7 @@ gate self-test `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808
 повышаются.
 
 Пересчёт задачи Aggressive cleanup, 29.11.2026: **38.4% → 38.4%**.
-Доказательства: `597 → 451` отслеживаемый файл, удалено 146 (docs 18,
+Доказательства: `597 → 451` отслеживаемых файлов, удалено 146 (docs 18,
 tests 113, tools 15); сохранены simulation/gates/specs/boot и 12 контрактных
 тестов; `compileall` exit `0`, импорт 12/12 тестовых модулей, сборка
 `GateSimCSharp` `0/0`, gate self-test
@@ -261,3 +262,15 @@ contracts self-test `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c
 verified-результатов gate-level или hardware boot; полный Python `unittest
 discover` не запускался по решению пользователя. Подробности —
 [`cleanup-inventory.md`](cleanup-inventory.md).
+
+Пересчёт задачи Gate-level sequential slice, 29.11.2026: **38.4% → 38.4%**.
+Доказательства: v2 netlist (`chips/cpu_internal_netlist.py`,
+`tools/export_gate_machine.py`) с 58 NAND, 16 явными link (8 pre / 4 mid /
+4 post) и 4 DFF; C# `GateMachine` отделён от `NativeMachine`/`NativeIsa`;
+`tests/test_gate_machine.py` — **4 OK**, включая посемейное совпадение восьми
+SHA-256 состояний Python/C# и отказ при подменённом SHA manifest. Сборка
+`GateSimCSharp` — `0/0`. Это последовательный adder/register slice
+без decode, памяти, I/O, guest execution, задержек и pinout; он не заменяет
+C# ISA boot и не доказывает hardware/gate OS boot. `hardwareOsBootProven=false`,
+`timingStatus="unknown"`; веса S5/S7/S8 не повышаются. Подробности —
+[`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.
