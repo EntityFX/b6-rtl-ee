@@ -42,6 +42,7 @@
 | C# native ISA differential, 29.11.2026 | **38.4% → 38.4%** |
 | Агрессивная чистка (worktree `core-cleanup`, слита в `master`), 29.11.2026 | **38.4% → 38.4%** |
 | Gate-level sequential slice CPU internals, 29.11.2026 | **38.4% → 38.4%** |
+| K/H gate-level next-state slice, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -286,3 +287,18 @@ contracts self-test `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c
 Перенос расположения и документации не добавляет verified gate-level/hardware
 boot; `hardwareOsBootProven=false`, `timingStatus="unknown"`. Полный Python
 `unittest discover` по-прежнему не заявляется как запущенный.
+
+Пересчёт задачи K/H gate-level next-state slice, 29.11.2026: **38.4% → 38.4%**.
+Доказательства: v2-срез `build_kh_slice()` с 312 NAND, 64 явными link
+(32 pre / 16 mid / 16 post) и 16 DFF; `slice.kind` в manifest и чтение старых
+v2-manifest без этого поля как `adder`; `tests/test_gate_machine.py` — **9 OK**,
+включая oracle `FetchUnit`, контракт clear/hold/load и 20-шаговое посемейное
+совпадение SHA-256 состояний Python/C#. `compileall` exit `0`,
+`dotnet build tools/GateSimCSharp` и `tools/CSharpBridge` — `0/0`; gate
+self-test `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`,
+contracts self-test
+`9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`.
+Это K/H-срез без decode, памяти, I/O, guest execution, задержек и pinout; он не
+доказывает hardware/gate OS boot. `hardwareOsBootProven=false`,
+`timingStatus="unknown"`; веса S5/S7/S8 не повышаются. Подробности —
+[`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.1.

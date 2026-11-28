@@ -102,15 +102,32 @@ public sealed class GateMachine
             .ToLowerInvariant();
     }
 
-    public static Dictionary<string, LogicLevel> StepInputs(int step, int width)
+    public static Dictionary<string, LogicLevel> StepInputs(int step, MachineNetlist netlist)
     {
         if (step < 0) throw new ArgumentOutOfRangeException(nameof(step));
-        if (width < 1) throw new ArgumentOutOfRangeException(nameof(width));
+        ArgumentNullException.ThrowIfNull(netlist);
         var inputs = new Dictionary<string, LogicLevel>(StringComparer.Ordinal);
-        for (int index = 0; index < width; index++)
-            inputs[$"adder.b{index}"] = ((step + index) & 1) == 0
-                ? LogicLevel.Zero : LogicLevel.One;
-        inputs["adder.cin"] = (step & 1) == 0 ? LogicLevel.Zero : LogicLevel.One;
+        switch (netlist.Kind)
+        {
+            case "adder":
+                for (int index = 0; index < netlist.Width; index++)
+                    inputs[$"adder.b{index}"] = ((step + index) & 1) == 0
+                        ? LogicLevel.Zero : LogicLevel.One;
+                inputs["adder.cin"] = (step & 1) == 0 ? LogicLevel.Zero : LogicLevel.One;
+                break;
+            case "kh":
+                if (netlist.Width != 16)
+                    throw new InvalidDataException($"KH slices must be 16 bits wide, got {netlist.Width}.");
+                inputs["kh.branch"] = step % 5 == 3 ? LogicLevel.One : LogicLevel.Zero;
+                for (int index = 0; index < 15; index++)
+                {
+                    bool bit = step % 13 == 0 || ((step + 3 * index) & 1) == 1;
+                    inputs[$"kh.branch_addr{index}"] = bit ? LogicLevel.One : LogicLevel.Zero;
+                }
+                break;
+            default:
+                throw new InvalidDataException($"Unsupported machine slice kind: {netlist.Kind}");
+        }
         inputs["reg.load"] = step % 7 == 0 ? LogicLevel.Zero : LogicLevel.One;
         inputs["reg.clear"] = step % 11 == 0 ? LogicLevel.One : LogicLevel.Zero;
         return inputs;

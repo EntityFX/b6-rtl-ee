@@ -323,3 +323,35 @@ SHA manifest. trace: `9af15b33…`, `a5c3dd48…`, `9af15b33…`, `a5c3dd48…`,
 Это проверенный **sequential slice**, не полный процессор: нет decode, памяти,
 прерываний, конвейерных интерфейсов, guest-загрузки, задержек, pinout и
 электрической квалификации. Готовность: **38.4% → 38.4%**, дата **29.11.2026**.
+
+### 8.1. K/H next-state slice (29.11.2026)
+
+Добавлен второй срез того же v2-формата: `chips/cpu_internal_netlist.py::build_kh_slice()`.
+Он берёт готовую NAND-сеть `chips/frontend.py::build_kh_circuit()` (15-разрядный
+K плюс 1-разрядный H), пропускает `k_next/h_next` через тот же
+`build_register_circuit(16)` и фиксирует результат в 16 DFF. Хранение K/H
+принадлежит только DFF-записям среза; целочисленные методы `FetchUnit` и
+`kh_next_reference()` используются как независимые oracle, а не как исполнитель
+в gate-level контуре.
+
+Экспортёр получил `--kind kh` (по умолчанию `--kind adder`, `--width` относится
+только к adder). В manifest добавлен `slice.kind`; бинарный формат и version `2`
+не изменены. C#-читатель принимает старые v2-manifest без `slice.kind` как
+`adder`, поэтому прежние экспорты остаются читаемыми. `GateMachine.StepInputs()`
+теперь получает весь `MachineNetlist` и выбирает детерминированный драйвер по
+`kind`: для KH `kh.branch=1` каждый `step % 5 == 3`, биты `kh.branch_addr` меняются
+по `(step + 3*index) & 1` и все единицы при `step % 13 == 0`; `reg.load`/`reg.clear`
+общие для обоих срезов. Отчёт `--machine-dir` включает `machine.kind`.
+
+Экспорт KH: 2 схемы, 414 проводов, 312 NAND, 102 порта, 64 link (32 pre,
+16 mid, 16 post), 16 DFF, 79 корпусов, глубина 38. Binary SHA-256
+`a0949d0b2ef568106ed4c895426be3207b14b8b4501b8fa2a8348a47c1ae63ed`.
+Посемейное сравнение Python reference и C# runner на 20 half-steps совпало;
+последний `stateSha256 = b18ff078089b719715e6ad40459ad6d6cf3642910e499ec65f826b33a90db999`.
+
+`tests/test_gate_machine.py`: **9 OK** — добавлены структура KH, oracle
+`FetchUnit`, проверка контракта register clear/hold/load, 20-шаговый Python↔C#
+trace и красный/зелёный тест совместимости старого v2-manifest без `kind`.
+Gate runner по-прежнему отделён от `NativeMachine`/`NativeIsa`; guest-кода,
+decode, памяти, I/O, задержек и pinout нет. Готовность: **38.4% → 38.4%**,
+дата **29.11.2026**.

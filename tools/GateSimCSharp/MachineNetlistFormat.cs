@@ -22,6 +22,7 @@ public sealed record MachineDffRecord(
 public sealed class MachineNetlist
 {
     public required string Schema { get; init; }
+    public required string Kind { get; init; }
     public required string BinarySha256 { get; init; }
     public required uint Version { get; init; }
     public required uint WireCount { get; init; }

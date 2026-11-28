@@ -1,9 +1,11 @@
-"""Export the gate-level CPU-internal slice for the C# v2 gate machine.
+"""Export a gate-level CPU-internal slice for the C# v2 gate machine.
 
-The v2 format adds explicit DFF capture records and explicit inter-block link
-records to the flat NAND graph of the v1 exporter.  It is intentionally a
-separate exporter: v1 hashes and the verified combinational self-check stay
-untouched.  No timing, pinout, electrical or verified-machine claim is made.
+Two slices are supported: ``adder`` (adder -> register -> DFF) and ``kh``
+(K/H fetch next-state -> register -> DFF).  The v2 format adds explicit DFF
+capture records and explicit inter-block link records to the flat NAND graph
+of the v1 exporter.  It is intentionally a separate exporter: v1 hashes and
+the verified combinational self-check stay untouched.  No timing, pinout,
+electrical or verified-machine claim is made.
 """
 from __future__ import annotations
 
@@ -245,6 +247,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
         stream.write(binary_bytes)
 
     totals = {
+        "kind": spec.kind,
         "width": spec.width,
         "circuits": len(spec.circuits),
         "wires": wire_count,
@@ -296,6 +299,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
         },
         "source_hashes": _source_hashes(),
         "slice": {
+            "kind": spec.kind,
             "width": spec.width,
             "external_inputs": list(spec.external_inputs),
             "dff_names": [record["name"] for record in spec.dff],
@@ -318,9 +322,14 @@ def export_slice(spec, destination: Path) -> ExportResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--width", type=int, default=4)
+    parser.add_argument("--kind", choices=("adder", "kh"), default="adder")
+    parser.add_argument("--width", type=int, default=4,
+                        help="adder data width; ignored for --kind kh")
     args = parser.parse_args()
-    spec = cpu_internal_netlist.build_slice(args.width)
+    if args.kind == "kh":
+        spec = cpu_internal_netlist.build_kh_slice()
+    else:
+        spec = cpu_internal_netlist.build_slice(args.width)
     result = export_slice(spec, args.output_dir)
     print(json.dumps({
         "schema": SCHEMA,

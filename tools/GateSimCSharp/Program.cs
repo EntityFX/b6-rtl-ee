@@ -159,7 +159,7 @@ if (machineDirectory is not null)
     var trace = new List<string>();
     for (int index = 0; index < machineSteps; index++)
     {
-        foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist.Width))
+        foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
             machine.SetInput(name, level);
         machine.StepHalf();
         if (machineTrace) trace.Add(machine.StateHash());
@@ -170,6 +170,7 @@ if (machineDirectory is not null)
         machine = new
         {
             schema = machineNetlist.Schema,
+            kind = machineNetlist.Kind,
             binarySha256 = machineNetlist.BinarySha256,
             version = machineNetlist.Version,
             width = machineNetlist.Width,

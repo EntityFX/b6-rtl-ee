@@ -181,9 +181,22 @@ public static class MachineNetlistReader
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
         if (labels.Length != wireCount)
             throw new InvalidDataException("wire_labels length differs from wire_count.");
-        string[] external = root.GetProperty("slice").GetProperty("external_inputs")
+        JsonElement slice = root.GetProperty("slice");
+        // v2 exports before the KH slice had no explicit kind; they were all
+        // adder slices.  Keep reading those manifests instead of bumping the
+        // binary format version.
+        string sliceKind = "adder";
+        if (slice.TryGetProperty("kind", out JsonElement kindElement))
+            sliceKind = kindElement.GetString() ?? "";
+        if (sliceKind is not ("adder" or "kh"))
+            throw new InvalidDataException($"Unsupported machine slice kind: {sliceKind}");
+        string[] external = slice.GetProperty("external_inputs")
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
-        int width = root.GetProperty("slice").GetProperty("width").GetInt32();
+        int width = slice.GetProperty("width").GetInt32();
+        if (sliceKind == "kh" && width != 16)
+            throw new InvalidDataException($"KH slices must be 16 bits wide, got {width}.");
+        if (sliceKind == "adder" && width < 1)
+            throw new InvalidDataException($"Adder slices must have a positive width, got {width}.");
         var inputNames = ports.Where(p => p.Kind == 0).Select(p => p.Name).ToHashSet();
         foreach (string name in external)
         {
@@ -194,6 +207,7 @@ public static class MachineNetlistReader
         return new MachineNetlist
         {
             Schema = schema,
+            Kind = sliceKind,
             BinarySha256 = actualHash,
             Version = version,
             WireCount = wireCount,

@@ -1,10 +1,14 @@
-"""Gate-level CPU-internal slice used by the C# sequential gate runner.
+"""Gate-level CPU-internal slices used by the C# sequential gate runner.
 
-This module builds an explicit, acyclic NAND datapath with explicit DFF
-capture and explicit inter-block links: an adder feeds a load/hold/clear
-register, and the register output feeds both the adder and the next state.
+Each slice is an explicit, acyclic NAND datapath with explicit DFF capture and
+explicit inter-block links.  Current slices:
 
-It is a *slice*, not a complete CPU: no instruction decode, memory, I/O or
+``adder``
+    adder -> load/hold/clear register -> DFF.
+``kh``
+    K/H instruction-address next-state -> the same register contract -> DFF.
+
+These are *slices*, not a complete CPU: no instruction decode, memory, I/O or
 guest boot.  All storage is in DFF records; the NAND graph itself has no
 combinational feedback.  Timing stays ``unknown`` and nothing here is claimed
 as an electrically qualified or verified machine.
@@ -24,6 +28,7 @@ from netlist import Circuit, Logic, logic  # noqa: E402
 from sequential import build_register_circuit  # noqa: E402
 
 SCHEMA = "besm6-cpu-internal-slice-v1"
+MASK15 = (1 << 15) - 1
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,7 @@ class SliceSpec:
     links: tuple     # (kind, source, target)
     dff: tuple       # dicts with name/d/q/load/hold/clear/initial
     external_inputs: tuple
+    kind: str = "adder"
 
     def circuit_map(self):
         return dict(self.circuits)
@@ -78,20 +84,102 @@ def build_slice(width: int = 4) -> SliceSpec:
         links=tuple(links),
         dff=tuple(dff),
         external_inputs=external,
+        kind="adder",
     )
 
 
-def step_inputs(step: int, width: int) -> dict:
+def build_kh_slice() -> SliceSpec:
+    """Build the 15-bit K + 1-bit H fetch next-state path through a register.
+
+    K/H ownership stays in the DFF records of this slice; the existing
+    ``FetchUnit`` integer methods are used only as an independent oracle.  No
+    memory word is read and no guest instruction is executed here.
+    """
+    from frontend import build_kh_circuit
+
+    kh = build_kh_circuit()
+    register = build_register_circuit(16)
+    width = 16
+
+    links = []
+    dff = []
+    for index in range(15):
+        links.append(("pre", f"q{index}", f"kh.k{index}"))
+    links.append(("pre", "h", "kh.h"))
+    for index in range(width):
+        links.append(("pre", f"q{index}" if index < 15 else "h",
+                      f"reg.q{index}"))
+    for index in range(15):
+        links.append(("mid", f"kh.k_next{index}", f"reg.d{index}"))
+    links.append(("mid", "kh.h_next", "reg.d15"))
+    for index in range(15):
+        links.append(("post", f"reg.next{index}", f"d{index}"))
+        dff.append({
+            "name": f"q{index}",
+            "d": f"d{index}",
+            "q": f"q{index}",
+            "load": "reg.$one",
+            "hold": "reg.$zero",
+            "clear": "reg.$zero",
+            "initial": 0,
+        })
+    links.append(("post", "reg.next15", "dh"))
+    dff.append({
+        "name": "h",
+        "d": "dh",
+        "q": "h",
+        "load": "reg.$one",
+        "hold": "reg.$zero",
+        "clear": "reg.$zero",
+        "initial": 0,
+    })
+
+    external = tuple(["kh.branch"]
+                     + [f"kh.branch_addr{index}" for index in range(15)]
+                     + ["reg.load", "reg.clear"])
+    return SliceSpec(
+        width=width,
+        circuits=(("kh", kh), ("reg", register)),
+        links=tuple(links),
+        dff=tuple(dff),
+        external_inputs=external,
+        kind="kh",
+    )
+
+
+def step_inputs(step: int, spec: SliceSpec) -> dict:
     """Deterministic input pattern shared by the Python and C# runners."""
     if type(step) is not int or step < 0:
         raise ValueError("step must be a non-negative integer")
     result = {}
-    for index in range(width):
-        result[f"adder.b{index}"] = Logic.ONE if ((step + index) & 1) else Logic.ZERO
-    result["adder.cin"] = Logic.ONE if (step & 1) else Logic.ZERO
+    if spec.kind == "adder":
+        for index in range(spec.width):
+            result[f"adder.b{index}"] = Logic.ONE if ((step + index) & 1) else Logic.ZERO
+        result["adder.cin"] = Logic.ONE if (step & 1) else Logic.ZERO
+    elif spec.kind == "kh":
+        result["kh.branch"] = Logic.ONE if step % 5 == 3 else Logic.ZERO
+        for index in range(15):
+            all_ones = step % 13 == 0
+            bit = 1 if all_ones or ((step + 3 * index) & 1) else 0
+            result[f"kh.branch_addr{index}"] = Logic.ONE if bit else Logic.ZERO
+    else:
+        raise ValueError(f"Unknown slice kind: {spec.kind}")
     result["reg.load"] = Logic.ZERO if step % 7 == 0 else Logic.ONE
     result["reg.clear"] = Logic.ONE if step % 11 == 0 else Logic.ZERO
     return result
+
+
+def kh_next_reference(k: int, h: int, branch: int, branch_address: int):
+    """Independent integer oracle for the K/H NAND next-state function."""
+    if k not in range(MASK15 + 1) or branch_address not in range(MASK15 + 1):
+        raise ValueError("K and branch address must fit 15 bits")
+    if h not in (0, 1) or branch not in (0, 1):
+        raise ValueError("H and branch must be bits")
+    if branch:
+        return branch_address, 0
+    if h:
+        return (k + 1) & MASK15, 0
+    return k, 1
 
 
 def _capture_next(d: Logic, load: Logic, hold: Logic, clear: Logic, old: Logic) -> Logic:
@@ -139,7 +227,17 @@ class GateMachineReference:
         return self.q
 
     def step(self, inputs=None):
-        inputs = step_inputs(self.steps, self.spec.width) if inputs is None else inputs
+        inputs = step_inputs(self.steps, self.spec) if inputs is None else inputs
+        if self.spec.kind == "adder":
+            self._step_adder(inputs)
+        elif self.spec.kind == "kh":
+            self._step_kh(inputs)
+        else:
+            raise ValueError(f"Unknown slice kind: {self.spec.kind}")
+        self.steps += 1
+        return self.q
+
+    def _step_adder(self, inputs):
         adder = self.circuits["adder"]
         register = self.circuits["reg"]
         adder_inputs = {
@@ -166,8 +264,33 @@ class GateMachineReference:
                           self.q[index])
             for index in range(self.spec.width)
         )
-        self.steps += 1
-        return self.q
+
+    def _step_kh(self, inputs):
+        kh = self.circuits["kh"]
+        register = self.circuits["reg"]
+        kh_inputs = {f"k{index}": self.q[index] for index in range(15)}
+        kh_inputs["h"] = self.q[15]
+        kh_inputs["branch"] = inputs["kh.branch"]
+        kh_inputs.update({
+            f"branch_addr{index}": inputs[f"kh.branch_addr{index}"]
+            for index in range(15)
+        })
+        next_kh = kh.evaluate(kh_inputs)
+
+        reg_inputs = {
+            f"d{index}": next_kh[f"k_next{index}"] for index in range(15)
+        }
+        reg_inputs["d15"] = next_kh["h_next"]
+        reg_inputs.update({f"q{index}": self.q[index] for index in range(16)})
+        reg_inputs["load"] = inputs["reg.load"]
+        reg_inputs["clear"] = inputs["reg.clear"]
+        next_bits = register.evaluate(reg_inputs)
+        self.q = tuple(
+            _capture_next(next_bits[f"next{index}"],
+                          Logic.ONE, Logic.ZERO, Logic.ZERO,
+                          self.q[index])
+            for index in range(16)
+        )
 
 
 def state_hash(levels) -> str:
