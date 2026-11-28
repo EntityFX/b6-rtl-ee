@@ -40,7 +40,7 @@
 | Native synthetic device differential, 28.11.2026 | **38.4% → 38.4%** |
 | Hosted E57/E50 service port, 28.11.2026 | **38.4% → 38.4%** |
 | C# native ISA differential, 29.11.2026 | **38.4% → 38.4%** |
-| Агрессивная чистка (worktree `core-cleanup`), 29.11.2026 | **38.4% → 38.4%** |
+| Агрессивная чистка (worktree `core-cleanup`, слита в `master`), 29.11.2026 | **38.4% → 38.4%** |
 | Gate-level sequential slice CPU internals, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
@@ -274,3 +274,15 @@ SHA-256 состояний Python/C# и отказ при подменённом
 C# ISA boot и не доказывает hardware/gate OS boot. `hardwareOsBootProven=false`,
 `timingStatus="unknown"`; веса S5/S7/S8 не повышаются. Подробности —
 [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.
+
+Пересчёт после переноса всей работы в `C:\Users\SolopiyA\projects\sim`,
+29.11.2026: **38.4% → 38.4%**. Доказательства: `master` переведён с
+`5246813` на `e2a2af8` fast-forward (`d43d45c` cleanup + `e2a2af8` gate slice),
+457 отслеживаемых файлов, рабочее дерево чистое до правки отчётности;
+`compileall` exit `0`, `tests/test_gate_machine.py` **4 OK**,
+`dotnet build tools/GateSimCSharp` и `tools/CSharpBridge` — `0/0`,
+gate self-test `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`,
+contracts self-test `9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`.
+Перенос расположения и документации не добавляет verified gate-level/hardware
+boot; `hardwareOsBootProven=false`, `timingStatus="unknown"`. Полный Python
+`unittest discover` по-прежнему не заявляется как запущенный.

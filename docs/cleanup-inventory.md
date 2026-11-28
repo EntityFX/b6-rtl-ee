@@ -2,14 +2,17 @@
 
 Дата: **29.11.2026**. Решение пользователя: «агрессивно», сохранить
 **simulation + gates + specs + boot**, делать в отдельной ветке/worktree.
-База: коммит `5246813` (`master`). Worktree `core-cleanup`, ветка
-`cleanup/core-aggressive`. Исходные образы лент, пользовательские документы
+База: коммит `5246813` (`master`). Работа выполнена в worktree `core-cleanup`,
+ветка `cleanup/core-aggressive`; затем по явной директиве пользователя всё
+слито в `C:\Users\SolopiyA\projects\sim` fast-forward: `d43d45c` (чистка) и
+`e2a2af8` (gate-level slice). Исходные образы лент, пользовательские документы
 вне `sim`, `reports/` и сгенерированные `bin/`/`obj/` не трогались.
 
 Результат базового коммита `d43d45c`: **597 → 451** отслеживаемых файлов,
-удалено **146** (по областям: docs 18, tests 113, tools 15). `master` не
-изменяется. После коммита добавлены 6 файлов последовательного gate-level среза машины
-(chips/tools/tests/C#), текущий состав — **457** отслеживаемых файлов.
+удалено **146** (по областям: docs 18, tests 113, tools 15). После коммита
+добавлены 6 файлов последовательного gate-level среза машины
+(chips/tools/tests/C#), текущий состав — **457** отслеживаемых файлов в
+`master`.
 
 ## Что сохранено
 
@@ -79,10 +82,14 @@
 - Gate-level slice: `tests/test_gate_machine.py` — **4 OK**; Python и C#
   совпадают по всем восьми хэшам состояний, экспорт детерминирован, подмена
   SHA manifest отклоняется. v2 netlist: 58 NAND, 16 link, 4 DFF.
-- `dotnet build tools/CSharpBridge -c Release` **не выполняется из этого
-  worktree**: csproj ссылается на соседний `..\..\..\besm6.net`, которого нет
-  по пути worktree. Это ограничение расположения, не регрессия чистки;
-  ссылка остаётся как external oracle, не целевой исполнитель.
+- `dotnet build tools/CSharpBridge -c Release` в исходном worktree не
+  выполнялся: csproj ссылается на соседний `..\..\..\besm6.net`, которого нет
+  по пути worktree. После переноса работы в `C:\Users\SolopiyA\projects\sim`
+  сборка прошла: `0` предупреждений, `0` ошибок. `besm6.net` остаётся external
+  oracle, не целевым исполнителем.
+- После fast-forward в `C:\Users\SolopiyA\projects\sim` повторены: `compileall`
+  exit `0`, `tests/test_gate_machine.py` **4 OK**, `GateSimCSharp` `0/0`,
+  `CSharpBridge` `0/0`, gate self-test и contracts self-test с прежними хэшами.
 - Полный Python `unittest discover` намеренно не запускался по решению
   пользователя; текущий результат не заявляется.
 
