@@ -22,3 +22,5 @@ tools/CSharpBridge/bin/
 tools/CSharpBridge/obj/
 tools/NativeDeviceOracle/bin/
 tools/NativeDeviceOracle/obj/
+tools/GateSimCSharp/bin/
+tools/GateSimCSharp/obj/
