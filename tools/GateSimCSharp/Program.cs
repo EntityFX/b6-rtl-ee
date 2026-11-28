@@ -1,13 +1,30 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using EntityFX.Besm6.GateSim;
 using EntityFX.Besm6.GateSim.Host;
+using EntityFX.Besm6.GateSim.Native;
 
 string? netlistDirectory = null;
 string? fixtureDirectory = null;
+string nativeProfile = "none";
+string? guestMapPath = null;
+string? e70ControlHex = null;
+string? extracodeName = null;
+string? observedCheckpoints = null;
+string? referenceCheckpoints = null;
+string? observedFinal = null;
+string? referenceFinal = null;
+bool nativeBoot = false;
+int nativeSteps = 20_000_000;
+int checkpointEvery = 0;
+int checkpointStart = 1;
+string? observedCheckpointsOut = null;
+string? observedFinalOut = null;
 int ticks = 0;
 int progressInterval = 100_000;
 bool selfTest = false;
+bool contractsSelfTest = false;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -31,6 +48,57 @@ for (int index = 0; index < args.Length; index++)
         case "--self-test":
             selfTest = true;
             break;
+        case "--native-profile":
+            nativeProfile = Value(args, ref index);
+            if (nativeProfile is not ("none" or "native"))
+                throw new ArgumentException("--native-profile must be none or native");
+            break;
+        case "--guest-map":
+            guestMapPath = Value(args, ref index);
+            break;
+        case "--e70-control":
+            e70ControlHex = Value(args, ref index);
+            break;
+        case "--extracode":
+            extracodeName = Value(args, ref index);
+            break;
+        case "--contracts-self-test":
+            contractsSelfTest = true;
+            break;
+        case "--observed-checkpoints":
+            observedCheckpoints = Value(args, ref index);
+            break;
+        case "--reference-checkpoints":
+            referenceCheckpoints = Value(args, ref index);
+            break;
+        case "--observed-final":
+            observedFinal = Value(args, ref index);
+            break;
+        case "--reference-final":
+            referenceFinal = Value(args, ref index);
+            break;
+        case "--native-boot":
+            nativeBoot = true;
+            break;
+        case "--steps":
+            nativeSteps = int.Parse(Value(args, ref index));
+            if (nativeSteps < 1) throw new ArgumentException("--steps must be positive.");
+            break;
+        case "--checkpoint-every":
+            checkpointEvery = int.Parse(Value(args, ref index));
+            if (checkpointEvery < 0)
+                throw new ArgumentException("--checkpoint-every cannot be negative.");
+            break;
+        case "--checkpoint-start":
+            checkpointStart = int.Parse(Value(args, ref index));
+            if (checkpointStart < 1) throw new ArgumentException("--checkpoint-start must be positive.");
+            break;
+        case "--observed-checkpoints-out":
+            observedCheckpointsOut = Value(args, ref index);
+            break;
+        case "--observed-final-out":
+            observedFinalOut = Value(args, ref index);
+            break;
         case "--help":
             Console.WriteLine("""
                 EntityFX.Besm6.GateSim
@@ -40,6 +108,25 @@ for (int index = 0; index < args.Length; index++)
                   --ticks <n>          evaluate the NAND graph n times
                   --progress <n>       print progress every n ticks; 0 disables (default 100000)
                   --self-test          deterministic cross-language output hash
+
+                  Native contracts are opt-in only:
+                  --native-profile native   enable the explicit native contract surface
+                  --contracts-self-test     deterministic guest/I/O/IRQ/DRAM vectors
+                  --guest-map <file>        validate a data-only guest map
+                  --e70-control <hex>       decode and route one *70 control word
+                  --extracode <name>        show explicit refusal for hosted services
+
+                  Native guest execution (requires --fixture and --native-profile native):
+                   --native-boot             execute the loaded guest image through NativeIsa
+                   --steps <n>               maximum completed half-steps (default 20000000)
+                   --checkpoint-every <n>    write CSharpBridge-format checkpoints every n steps
+                   --checkpoint-start <n>    begin checkpoint output at step n (default 1)
+                   --observed-checkpoints-out <jsonl>
+                   --observed-final-out <json>
+
+                   Differential comparison against CSharpBridge:
+                  --observed-checkpoints <jsonl> --reference-checkpoints <jsonl>
+                  --observed-final <json> --reference-final <reference.json>
                 """);
             return 0;
         default:
@@ -47,9 +134,29 @@ for (int index = 0; index < args.Length; index++)
     }
 }
 
-if (netlistDirectory is null && fixtureDirectory is null)
+bool nativeOptions = nativeBoot || guestMapPath is not null || e70ControlHex is not null
+    || extracodeName is not null || contractsSelfTest;
+if (nativeOptions && nativeProfile != "native")
 {
-    Console.Error.WriteLine("Specify --netlist-dir or --fixture. Use --help for details.");
+    Console.Error.WriteLine("Native contracts require --native-profile native (explicit opt-in).");
+    return 2;
+}
+if (nativeBoot && fixtureDirectory is null)
+{
+    Console.Error.WriteLine("--native-boot requires a CSharpBridge --fixture directory.");
+    return 2;
+}
+if (!nativeBoot && (checkpointEvery != 0 || checkpointStart != 1
+    || observedCheckpointsOut is not null || observedFinalOut is not null))
+{
+    Console.Error.WriteLine(
+        "--steps/--checkpoint-every/--observed-*-out require --native-boot with --native-profile native.");
+    return 2;
+}
+if (netlistDirectory is null && fixtureDirectory is null && !nativeOptions
+    && observedCheckpoints is null && observedFinal is null)
+{
+    Console.Error.WriteLine("Specify --netlist-dir, --fixture or a native/comparison option. Use --help for details.");
     return 2;
 }
 
@@ -60,9 +167,10 @@ GateNetlist? netlist = netlistDirectory is null
     : NetlistReader.LoadDirectory(netlistDirectory);
 
 object? fixtureSummary = null;
+GateFixture? fixture = null;
 if (fixtureDirectory is not null)
 {
-    GateFixture fixture = FixtureLoader.Load(fixtureDirectory);
+    fixture = FixtureLoader.Load(fixtureDirectory);
     fixtureSummary = new
     {
         directory = fixture.Directory,
@@ -120,6 +228,143 @@ if (netlist is not null)
     }
 }
 
+object? nativeReport = null;
+if (nativeProfile == "native")
+{
+    object? guestReport = null;
+    if (guestMapPath is not null)
+    {
+        using JsonDocument guestDocument = JsonDocument.Parse(File.ReadAllBytes(guestMapPath));
+        SortedDictionary<int, GuestVectorEntry> map = SupervisorAbi.LoadGuestMap(guestDocument.RootElement);
+        string refusal;
+        try
+        {
+            SupervisorAbi.PrepareInstalledDispatch(map.Keys.First(), map);
+            refusal = "unexpected dispatch acceptance";
+        }
+        catch (GuestVectorUnavailableException error)
+        {
+            refusal = error.Message;
+        }
+        guestReport = new
+        {
+            schema = SupervisorAbi.GuestMapSchema,
+            vectors = map.Values.Select(entry => new
+            {
+                vector = $"0x{entry.Vector:x}",
+                entry = $"0x{entry.Entry:x}",
+                opcode = entry.Opcode,
+                status = entry.Status,
+                guestWordsInstalled = entry.GuestWordsInstalled,
+                returnIj = entry.ReturnIj,
+                sha256 = entry.Sha256,
+                evidence = entry.Evidence,
+                wordCount = entry.Words.Count,
+            }).ToArray(),
+            extractedDispatchRefused = refusal,
+            guestExecution = "refused: guest words are data only in this profile",
+        };
+    }
+
+    object? hardwareReport = null;
+    if (e70ControlHex is not null)
+    {
+        string text = e70ControlHex.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? e70ControlHex[2..] : e70ControlHex;
+        ulong control = Convert.ToUInt64(text, 16);
+        E70Transfer transfer = HardwareIo.DecodeE70(control);
+        object? route;
+        try
+        {
+            E70Exchange exchange = HardwareIo.PlanE70(transfer);
+            route = new
+            {
+                kind = exchange.Route, unit = exchange.Unit,
+                engineUnit = exchange.EngineUnitOrController,
+                channel = exchange.Channel, controller = exchange.Controller,
+                zone = exchange.Zone, sector = exchange.Sector,
+                memoryAddress = exchange.MemAddress, isRead = exchange.IsRead,
+                words = exchange.Words, wordsPlanned = exchange.WordsPlanned,
+                readyBit = $"0x{exchange.ReadyBit:x}",
+            };
+        }
+        catch (UnsupportedExtracodeException error)
+        {
+            route = new { refused = error.Reason };
+        }
+        hardwareReport = new
+        {
+            extracode = "*70",
+            control = $"0x{control:x}",
+            decoded = new
+            {
+                isRead = transfer.IsRead, physIo = transfer.PhysIo, sectIo = transfer.SectIo,
+                rawSect = transfer.RawSect, unit = transfer.Unit, tract = transfer.Tract,
+                sector = transfer.Sector, paragraph = transfer.Paragraph,
+                memPage = transfer.MemPage, memAddress = transfer.MemAddress,
+                words = transfer.Words, device = transfer.Device,
+                mappedDisk = transfer.MappedDisk, rawValid = transfer.RawValid,
+                zone = transfer.Zone, seek = transfer.Seek,
+            },
+            route,
+        };
+    }
+    if (extracodeName is not null)
+    {
+        object decision;
+        try
+        {
+            ExtracodeDecision accepted = HardwareIo.Dispatch(extracodeName, 0);
+            decision = new { accepted = accepted.Accepted, halt = accepted.Halt, reason = accepted.Reason };
+        }
+        catch (UnsupportedExtracodeException error)
+        {
+            decision = new { accepted = false, refused = error.Reason };
+        }
+        hardwareReport = hardwareReport is null
+            ? new { extracodes = new[] { decision } }
+            : new { e70 = hardwareReport, extracodes = new[] { decision } };
+    }
+
+    ContractSelfTestResult? contracts = contractsSelfTest ? ContractSelfTest.Run() : null;
+    object? bootReport = null;
+    if (nativeBoot)
+    {
+        bootReport = RunNativeBoot(fixture!, nativeSteps, checkpointEvery, checkpointStart,
+            observedCheckpointsOut, observedFinalOut, progressInterval);
+    }
+    nativeReport = new
+    {
+        profile = nativeProfile,
+        guest = guestReport,
+        hardwareIo = hardwareReport,
+        contracts = contracts is null ? null : new
+        {
+            vectors = contracts.Vectors,
+            outputSha256 = contracts.OutputSha256,
+        },
+        boot = bootReport,
+        guestExecution = bootReport is null ? "refused" : "executed",
+        hardwareOsBootProven = false,
+        timingStatus = "unknown",
+    };
+}
+
+CheckpointComparison? checkpointComparison = null;
+if (observedCheckpoints is not null || referenceCheckpoints is not null)
+{
+    if (observedCheckpoints is null || referenceCheckpoints is null)
+        throw new ArgumentException("checkpoint comparison needs both observed and reference paths");
+    checkpointComparison = CheckpointComparer.CompareCheckpoints(observedCheckpoints, referenceCheckpoints);
+}
+FinalComparison? finalComparison = null;
+if (observedFinal is not null || referenceFinal is not null)
+{
+    if (observedFinal is null || referenceFinal is null)
+        throw new ArgumentException("final comparison needs both observed and reference paths");
+    finalComparison = CheckpointComparer.CompareFinal(observedFinal, referenceFinal, fixture);
+}
+
 var report = new
 {
     schema = "besm6-gatesim-run-v1",
@@ -138,6 +383,22 @@ var report = new
         timingStatus = "unknown",
     },
     fixture = fixtureSummary,
+    native = nativeReport,
+    checkpointComparison = checkpointComparison is null ? null : new
+    {
+        observedRecords = checkpointComparison.ObservedRecords,
+        referenceRecords = checkpointComparison.ReferenceRecords,
+        compared = checkpointComparison.Compared,
+        verified = checkpointComparison.Verified,
+        mismatches = checkpointComparison.Mismatches.Take(16).ToArray(),
+        observedOnly = checkpointComparison.ObservedOnly,
+        referenceOnly = checkpointComparison.ReferenceOnly,
+    },
+    finalComparison = finalComparison is null ? null : new
+    {
+        verified = finalComparison.Verified,
+        mismatches = finalComparison.Mismatches.Take(16).ToArray(),
+    },
     selfTest = selfTestHash is null ? null : new { vectors = 4, outputSha256 = selfTestHash },
     ticks = ticks == 0 ? null : new
     {
@@ -181,4 +442,72 @@ static string FormatDuration(TimeSpan value)
     if (value.TotalHours >= 1)
         return $"{(int)value.TotalHours:D2}:{value.Minutes:D2}:{value.Seconds:D2}";
     return $"{value.Minutes:D2}:{value.Seconds:D2}";
+}
+
+static object RunNativeBoot(GateFixture fixture, int maxSteps, int checkpointEvery, int checkpointStart,
+    string? checkpointsPath, string? finalPath, int progressEvery)
+{
+    var machine = new NativeMachine(fixture);
+    using StreamWriter? checkpoints = CreateWriter(checkpointsPath);
+    using StreamWriter? final = CreateWriter(finalPath);
+    int checkpointsWritten = 0;
+    int executed = 0;
+    var watch = Stopwatch.StartNew();
+    while (executed < maxSteps && !machine.Halted)
+    {
+        executed = machine.Step();
+        if (checkpointEvery > 0 && executed >= checkpointStart
+            && executed % checkpointEvery == 0 && checkpoints is not null)
+        {
+            machine.WriteCheckpoint(checkpoints, executed);
+            checkpointsWritten++;
+        }
+        if (progressEvery > 0 && executed % progressEvery == 0 && executed < maxSteps)
+        {
+            Console.Error.WriteLine(
+                $"[GateSim] native: {executed}/{maxSteps} half-steps, " +
+                $"K={Convert.ToString(machine.CpuK & 0x7FFF, 8)}, " +
+                $"elapsed={FormatDuration(watch.Elapsed)}");
+        }
+    }
+    watch.Stop();
+    if (final is not null) machine.WriteFinalState(final);
+
+    string stopReason;
+    if (machine.Fault is not null) stopReason = "fault";
+    else if (machine.Unhandled.Count != 0) stopReason = "unhandled";
+    else if (machine.Halted) stopReason = "stop";
+    else stopReason = "step-limit";
+
+    JsonElement cpu;
+    using (JsonDocument document = JsonDocument.Parse(machine.CpuSnapshotJson()))
+        cpu = document.RootElement.Clone();
+
+    return new
+    {
+        requestedSteps = maxSteps,
+        executedSteps = executed,
+        checkpointsWritten,
+        checkpointFile = checkpointsPath,
+        finalFile = finalPath,
+        halted = machine.Halted,
+        stopReason,
+        fault = machine.Fault,
+        unhandledCount = machine.Unhandled.Count,
+        unhandled = machine.Unhandled.Take(16).ToArray(),
+        cpu,
+        outputSha256 = machine.OutputSha256(),
+        memorySha256 = machine.MemorySha256(),
+        disk24Sha256 = machine.Disk24Sha256(),
+        elapsedSeconds = watch.Elapsed.TotalSeconds,
+    };
+}
+
+static StreamWriter? CreateWriter(string? path)
+{
+    if (path is null) return null;
+    string fullPath = Path.GetFullPath(path);
+    string? parent = Path.GetDirectoryName(fullPath);
+    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+    return new StreamWriter(fullPath, false, new UTF8Encoding(false));
 }

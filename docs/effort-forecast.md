@@ -1,6 +1,6 @@
 # Прогноз трудозатрат и матрица готовности
 
-Дата: 27.11.2026, обновлено 28.11.2026. Оценка в человеко-днях для одного инженера; это прогноз, не обязательство. AI-оценка отдельно: [`ai-effort-forecast.md`](ai-effort-forecast.md).
+Дата: 27.11.2026, обновлено 29.11.2026. Оценка в человеко-днях для одного инженера; это прогноз, не обязательство. AI-оценка отдельно: [`ai-effort-forecast.md`](ai-effort-forecast.md).
 
 ## Текущий срез
 
@@ -43,6 +43,7 @@
 | Dhrystone hosted diagnostic, 28.11.2026 | **38.4% → 38.4%** |
 | Native synthetic device differential, 28.11.2026 | **38.4% → 38.4%** |
 | Hosted E57/E50 service port, 28.11.2026 | **38.4% → 38.4%** |
+| C# native ISA differential, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -231,3 +232,17 @@ RAS/CAS/refresh, паспорта и физическая сборка по-пр
 Dhrystone до STOP завершился `Shell.NotFoundError` инфраструктуры, без
 verified-совпадения вывода/счётчиков с C# и без hardware boot веса S7/S8 не
 повышаются. `hardwareOsBootProven=false`.
+
+Финальный пересчёт задачи C# GateSim, 29.11.2026: **38.4% → 38.4%**.
+Доказательства: `dotnet build tools/GateSimCSharp -c Release` — `0` ошибок и
+предупреждений; opt-in `--native-profile native --native-boot` выполнил
+`13376911` half-steps, дал `1337/1337` контрольных точек и `verified=true`
+по финальным CPU/памяти/выводу/носителям; контрактный self-test
+`9b0e4e63980ff09f82962d522d894092330c579809b4a46c1dafe2bba5c3e8f1`,
+gate self-test `015a7be01535967e4728d5b9c7d89eda8ac72bf3b0b26c302aff7fb0ab5c3808`.
+Полный Python `unittest discover` был остановлен по явному решению
+пользователя, поэтому его текущий результат не заявляется. Полученный
+результат относится к C# ISA-порту `chips/machine_core.py` и не является
+вентильным или аппаратным boot: `guestExecution="executed"`,
+`hardwareOsBootProven=false`, `timingStatus="unknown"`. Веса S7/S8 не
+повышаются.

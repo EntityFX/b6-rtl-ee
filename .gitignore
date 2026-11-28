@@ -24,3 +24,5 @@ tools/NativeDeviceOracle/bin/
 tools/NativeDeviceOracle/obj/
 tools/GateSimCSharp/bin/
 tools/GateSimCSharp/obj/
+tools/GeneratedGateSim/bin/
+tools/GeneratedGateSim/obj/
