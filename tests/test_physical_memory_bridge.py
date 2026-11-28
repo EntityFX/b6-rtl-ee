@@ -9,7 +9,7 @@ sys.path.insert(0, str(SIM / "chips"))
 
 from memory_control_policy import MemoryControlFault, Word50Policy  # noqa: E402
 from physical_memory_bridge import (  # noqa: E402
-    ControlBitsAbsent, MemoryProtectionFault, PhysicalMemoryBridge,
+    ControlBitsAbsent, MemoryProtectionFault, NativeDmaConflict, PhysicalMemoryBridge,
 )
 
 
@@ -107,6 +107,28 @@ class PhysicalMemoryBridgeTests(unittest.TestCase):
         self.bridge.dma_write(0o6000, [raw, raw])
         self.assertEqual(self.bridge.snapshot()["dma_words"], 3)
         self.assertEqual(self.bridge.read_raw(0o6001), raw)
+
+    def test_dma_conflict_refuses_until_explicit_coherence(self):
+        old = command_word(0o123)
+        new = command_word(0o456)
+        self.bridge.import_raw50(0o2000, old)
+        self.assertEqual(self.bridge.fetch_instruction(0o2000), 0o123)
+        self.bridge.enqueue_store(0o2000, 0o111, invert_left=False, invert_right=False)
+        untouched = self.bridge.read_raw(0o1777)
+        with self.assertRaises(NativeDmaConflict):
+            self.bridge.dma_write(0o1777, [new, new])
+        self.assertEqual(self.bridge.read_raw(0o1777), untouched)
+        with self.assertRaises(NativeDmaConflict):
+            self.bridge.dma_read_word(0o2000)
+        self.bridge.flush_all()
+        self.assertEqual(self.bridge.fetch_instruction(0o2000), 0o111)
+        with self.assertRaisesRegex(NativeDmaConflict, "cached instruction"):
+            self.bridge.dma_write_word(0o2000, new)
+        self.bridge.invalidate_buffers(0o2000)
+        self.bridge.dma_write_word(0o2000, new)
+        self.assertEqual(self.bridge.fetch_instruction(0o2000), 0o456)
+        with self.assertRaises(ValueError):
+            self.bridge.dma_write(32767, [new, new])
 
     def test_supervisor_direct_fetch_allows_physical_page_zero(self):
         raw = command_word(0o040100)

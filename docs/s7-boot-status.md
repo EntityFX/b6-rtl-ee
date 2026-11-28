@@ -104,3 +104,13 @@ D4.1/D4.2 ABI harness slices (`0x140`/M27/`ij 3`, extracode M26/`ij 2`,
 groundwork boundary contracts; see `tests/test_d4_*contract*.py`) зафиксированы
 как контрактные границы; это не boot proof, не guest handler wiring, и
 `hardwareOsBootProven` остаётся `false`.
+
+Обновление 28.11.2026: после изменений native device-портов полный
+`unittest discover` — **1620 OK** (`667.035s`), а этот же S7-компаратор
+повторён в основном процессе с прежним результатом
+(`step=1365277 halted=True unhandled=()`, `memory_diffs=0`,
+`PY 2502 CS 2502 equal=True`). Отдельный синтетический differential
+`tools/native_device_differential.py` показал 0 расхождений на 24 границах
+host-free маршрута `*57 → *70 → EXT/DMA → 0x141 → IJ2/IJ3`, но он не использует
+реальные слова MONSYS и не меняет статус S7/D4: холодная загрузка ОС и
+аппаратный guest-обработчик по-прежнему не доказаны.

@@ -421,7 +421,13 @@ class BlockMachine:
         # Supervisor vector entry is opt-in and does not claim the vector has
         # an installed guest handler. Default/hosted support stays unchanged.
         native_extra = self.native_profile is not None and name in NATIVE_EXTRACODES
-        if not instruction.block_supported and not native_extra:
+        native_device = self.native_profile is not None and name in ("ext", "*33")
+        native_register = self.native_profile is not None and name == "mod"
+        if (native_device or native_register) and not self.supervisor_block.is_supervisor:
+            raise UnsupportedInstruction(f"{name}: device access requires supervisor mode")
+        if (native_device or native_register) and self.native_profile.device_ports is None:
+            raise UnsupportedInstruction(f"{name}: native device ports are not attached")
+        if not instruction.block_supported and not native_extra and not native_device and not native_register:
             raise UnsupportedInstruction(
                 f"{name}: not in block-machine support matrix ({instruction.kind})")
         # C# BeginFetchedInstruction applies C/ApplyC to the instruction's
@@ -553,21 +559,57 @@ class BlockMachine:
                 self.a.clock(SATURATE if result.overflow else result.a)
                 self.y.clock(saved_y)
                 self.overflow = self.overflow or result.overflow
+        elif native_register:
+            if eff & 0x80:
+                self.a.clock(self.native_profile.read_device_register(eff))
+                self.mode = set_mode(self.mode, R_LOG)
+            else:
+                self.native_profile.write_device_register(eff, self.a.value)
+        elif native_device:
+            # C# DispatchSupervisor routes EXT/*33 to device ports; bit 0x800
+            # selects read. This is a logical device transaction, not *70.
+            if eff & 0x800:
+                self.a.clock(self.native_profile.read_device(eff))
+                self.mode = set_mode(self.mode, R_LOG)
+            else:
+                self.native_profile.write_device(eff, self.a.value)
         elif name == "ita":
-            self.a.clock(self.address.get_m(eff & 0xF))
+            if self.native_profile is not None and self.supervisor_block.is_supervisor:
+                self.a.clock(self.supervisor_block.read_modifier(eff & 0x1F))
+            else:
+                self.a.clock(self.address.get_m(eff & 0xF))
             self.mode = set_mode(self.mode, R_LOG)
         elif name == "ati":
-            self.address.set_m(eff & 0xF, self.a.value & MASK15)
+            if self.native_profile is not None and self.supervisor_block.is_supervisor:
+                self.supervisor_block.write_modifier(eff & 0x1F, self.a.value & MASK15)
+            else:
+                self.address.set_m(eff & 0xF, self.a.value & MASK15)
         elif name == "j+m":
-            target = addr & 0xF
-            self.address.set_m(target, self.address.get_m(target) +
-                                self.address.get_m(reg))
+            if self.native_profile is not None and self.supervisor_block.is_supervisor:
+                target = addr & 0x1F
+                value = self.address.get_m(reg)
+                if target < 16:
+                    value += self.supervisor_block.read_modifier(target)
+                self.supervisor_block.write_modifier(target, value & MASK15)
+            else:
+                target = addr & 0xF
+                self.address.set_m(target, self.address.get_m(target) +
+                                    self.address.get_m(reg))
         elif name == "mtj":
-            self.address.set_m(addr & 0xF, self.address.get_m(reg))
+            if self.native_profile is not None and self.supervisor_block.is_supervisor:
+                self.supervisor_block.write_modifier(addr & 0x1F, self.address.get_m(reg))
+            else:
+                self.address.set_m(addr & 0xF, self.address.get_m(reg))
         elif name == "vtm":
-            self.address.set_m(reg, addr)
+            if self.native_profile is not None and self.supervisor_block.is_supervisor and reg == 0:
+                self.supervisor_block.status = (self.supervisor_block.status & ~0x403) | (addr & 0x403)
+            else:
+                self.address.set_m(reg, addr)
         elif name == "utm":
-            self.address.set_m(reg, eff)
+            if self.native_profile is not None and self.supervisor_block.is_supervisor and reg == 0:
+                self.supervisor_block.status = (self.supervisor_block.status & ~0x403) | (addr & 0x403)
+            else:
+                self.address.set_m(reg, eff)
         elif name == "uj":
             jump = eff
         elif name == "uza":
@@ -605,21 +647,31 @@ class BlockMachine:
             m15 = self.address.get_m(15)
             self.write(m15, self.a.value)
             self.address.set_m(15, m15 + 1)
-            self.a.clock(self.address.get_m(eff & 0xF))
+            if self.native_profile is not None and self.supervisor_block.is_supervisor:
+                self.a.clock(self.supervisor_block.read_modifier(eff & 0x1F))
+            else:
+                self.a.clock(self.address.get_m(eff & 0xF))
             self.mode = set_mode(self.mode, R_LOG)
         elif name == "sti":
             # C# BeginSti/FinishSti: the popped stack pointer (or A for M15)
             # supplies the load address; the target register receives the
             # ORIGINAL accumulator's low 15 bits.
             saved_a = self.a.value
-            target = eff & 0xF
+            native_supervisor = (self.native_profile is not None and
+                                 self.supervisor_block.is_supervisor)
+            target = eff & (0x1F if native_supervisor else 0xF)
             if target == 15:
                 load_address = saved_a & MASK15
             else:
                 self.address.set_m(15, (self.address.get_m(15) - 1) & MASK15)
                 load_address = self.address.get_m(15)
-            self.address.set_m(target, saved_a & MASK15)
-            self.a.clock(self.read(load_address))
+            if native_supervisor:
+                popped = self.read(load_address)
+                self.supervisor_block.write_modifier(target, saved_a & MASK15)
+                self.a.clock(popped)
+            else:
+                self.address.set_m(target, saved_a & MASK15)
+                self.a.clock(self.read(load_address))
             self.mode = set_mode(self.mode, R_LOG)
         elif name == "vjm":
             # C# advances the instruction half before execution, so the saved
@@ -633,7 +685,10 @@ class BlockMachine:
             supervisor = getattr(self, "supervisor_block", None)
             if supervisor is None:
                 raise UnsupportedInstruction(f"{name}: supervisor block is not attached")
-            cpu_transfer = supervisor.return_from_interrupt(reg)
+            if self.native_profile is not None:
+                cpu_transfer = self.native_profile.supervisor.return_from_interrupt(reg)
+            else:
+                cpu_transfer = supervisor.return_from_interrupt(reg)
             long_instruction = True
         elif name == "*36":
             if self.address.get_m(reg) == 0:

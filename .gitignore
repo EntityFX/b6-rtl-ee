@@ -20,3 +20,5 @@ stdarray.out
 # C# bridge build output (references the neighbouring besm6.net repository).
 tools/CSharpBridge/bin/
 tools/CSharpBridge/obj/
+tools/NativeDeviceOracle/bin/
+tools/NativeDeviceOracle/obj/

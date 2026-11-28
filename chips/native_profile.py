@@ -25,6 +25,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from native_io_bridge import NativeIoBridge  # noqa: E402
+from native_irq_delivery import NativeIrqDelivery  # noqa: E402
+from native_device_ports import NativeDevicePorts  # noqa: E402
 from native_supervisor import (  # noqa: E402
     EXTERNAL_INTERRUPTS_BLOCKED,
     NativeSupervisor,
@@ -39,13 +41,15 @@ SUPPORTED = (
     "native_50_bit_memory_accesses",
     "device_completion_to_0x141",
     "ij_return_through_existing_machine_path",
+    "single_owner_irq_handoff_with_explicit_ack_refusal",
+    "opt_in_guest_disk_drum_ports_subset",
 )
 
 UNSUPPORTED = (
     "hosted_service_dispatch",
     "guest_handler_word_installation",
     "first_monsys_e70_map_drum_to_disk_route",
-    "guest_device_port_instructions",
+    "guest_device_port_instructions_outside_selected_disk_drum_subset",
     "hardware_os_boot",
     "electrical_timing",
 )
@@ -70,10 +74,12 @@ class NativeProfile:
         if getattr(self.memory, "backing", None) is not machine.memory:
             raise NativeProfileError(
                 "memory bridge must wrap the machine's single memory owner")
-        self.io = io
-        if io is not None and getattr(io, "machine", None) not in (None, machine):
-            raise NativeProfileError("I/O bridge belongs to another machine")
+        self.io = None
         self.events = []
+        self.irq_delivery = None
+        self.device_ports = None
+        if io is not None:
+            self.attach_io(io)
 
     # ------------------------------------------------------------- metadata
     def _record(self, event, **fields):
@@ -84,11 +90,62 @@ class NativeProfile:
     def attach_io(self, io):
         if not isinstance(io, NativeIoBridge):
             raise TypeError("io must be a NativeIoBridge")
+        if self.io is not None and self.io is not io:
+            raise NativeProfileError("native I/O owner is already attached")
         if getattr(io, "machine", None) not in (None, self.machine):
             raise NativeProfileError("I/O bridge belongs to another machine")
+        if (not callable(getattr(self.memory, "dma_read_word", None)) or
+                not callable(getattr(self.memory, "dma_write_word", None)) or
+                io.adapter.read_raw != self.memory.dma_read_word or
+                io.adapter.write_raw != self.memory.dma_write_word):
+            raise NativeProfileError(
+                "I/O DMA callbacks must use the native memory owner's DMA methods")
+        if io.adapter.uvu_block is not self.machine.uvu_block:
+            raise NativeProfileError("I/O interrupt block must be the machine's owner")
         self.io = io
+        self.irq_delivery = NativeIrqDelivery(io)
         self._record("attach_io", profile=io.report()["profile"])
         return io
+
+    def attach_device_ports(self, ports):
+        if not isinstance(ports, NativeDevicePorts):
+            raise TypeError("ports must be a NativeDevicePorts")
+        if self.io is not ports.io:
+            raise NativeProfileError("ports must share the attached I/O owner")
+        if self.device_ports is not None and self.device_ports is not ports:
+            raise NativeProfileError("native device-port owner is already attached")
+        self.device_ports = ports
+        self._record("attach_device_ports", scope=ports.report()["scope"])
+        return ports
+
+    def read_device(self, address):
+        self.supervisor.supervisor.require_supervisor()
+        if self.device_ports is None:
+            raise NativeProfileError("native device ports are not attached")
+        return self.device_ports.read(address)
+
+    def write_device(self, address, value):
+        self.supervisor.supervisor.require_supervisor()
+        if self.device_ports is None:
+            raise NativeProfileError("native device ports are not attached")
+        ack_pending = (self.irq_delivery is not None and
+                       self.irq_delivery.snapshot()["ack_required"])
+        return self.device_ports.write(address, value, ack_pending=ack_pending)
+
+    def read_device_register(self, address):
+        self.supervisor.supervisor.require_supervisor()
+        if self.device_ports is None:
+            raise NativeProfileError("native device ports are not attached")
+        register = address & 0x7F
+        result = self.device_ports.read_register(register)
+        # C# SupervisorControl.ReadRegister(037) merges internal and external.
+        return (result | self.supervisor.supervisor.internal_interrupts) & ((1 << 48) - 1)
+
+    def write_device_register(self, address, value):
+        self.supervisor.supervisor.require_supervisor()
+        if self.device_ports is None:
+            raise NativeProfileError("native device ports are not attached")
+        return self.device_ports.write_register(address & 0x7F, value)
 
     # ----------------------------------------------------------- memory hooks
     def _invert_store(self):
@@ -151,18 +208,25 @@ class NativeProfile:
         """Take one latched device IRQ and enter the guest at ``0x141``."""
         if self.io is None:
             return None
-        irq = self.io.pending_irq
+        if self.irq_delivery is None or self.irq_delivery.io is not self.io:
+            self.irq_delivery = NativeIrqDelivery(self.io)
+        irq = self.io.pending_irq()
         if irq is None:
             return None
-        if self.supervisor.status & EXTERNAL_INTERRUPTS_BLOCKED:
-            self._record("external_blocked", ready_bits=irq["ready_bits"])
-            return None
+        # A completion is not automatically a pending interrupt in the C#
+        # controller: the source must also be enabled by the external mask.
+        if isinstance(self.io, NativeIoBridge):
+            masked = self.io.adapter.uvu_block.pending_external()
+            if not (masked & irq["ready_bits"]):
+                self._record("external_mask_blocked", ready_bits=irq["ready_bits"])
+                return None
         k = self.machine.fetch.k if current_k is None else current_k
-        transfer = self.supervisor.enter_external(k)
+        transfer = self.irq_delivery.deliver_external(self.supervisor, k)
         if transfer is None:
+            if self.supervisor.status & EXTERNAL_INTERRUPTS_BLOCKED:
+                self._record("external_blocked", ready_bits=irq["ready_bits"])
             return None
         self.supervisor.apply_transfer(transfer)
-        self.io.take_interrupt()
         record = {
             "event": "external_entry", "vector": transfer.k, "k": k,
             "ready_bits": irq["ready_bits"], "source": irq["source"],
@@ -184,5 +248,7 @@ class NativeProfile:
             "supervisor": self.supervisor.report(),
             "memory": self.memory.report(),
             "io": self.io.report() if self.io is not None else None,
+            "device_ports": self.device_ports.report() if self.device_ports is not None else None,
+            "irq_delivery": self.irq_delivery.report() if self.irq_delivery is not None else None,
             "events": [dict(event) for event in self.events],
         }

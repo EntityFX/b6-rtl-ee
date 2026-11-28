@@ -364,6 +364,22 @@ class UvuBlock:
             raise ValueError("External interrupt bits must fit 48 bits")
         self._external |= bits
 
+    def drive_wired_external(self, bits, asserted):
+        """Drive device-owned wired lines; guest acknowledge cannot clear them.
+
+        C# clears ready lines when an exchange starts and raises them when it
+        completes. Only the device may deassert a wired line; the guest-facing
+        REG 037 acknowledge retains its existing wired-bit semantics.
+        """
+        if type(bits) is not int or not 0 <= bits <= MASK48 or bits & ~WIRED_INTERRUPTS:
+            raise ValueError("wired external bits must be a subset of wired lines")
+        if type(asserted) is not bool:
+            raise TypeError("asserted must be bool")
+        if asserted:
+            self._external |= bits
+        else:
+            self._external &= ~bits & MASK48
+
     def set_external_mask(self, mask):
         if type(mask) is not int or not 0 <= mask <= MASK48:
             raise ValueError("External interrupt mask must fit 48 bits")

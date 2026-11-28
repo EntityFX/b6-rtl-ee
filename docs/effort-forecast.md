@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **1490 OK** (`628.325s`; 1445 базовых + 45 W1-тестов). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **1620 OK** (`667.035s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0: четыре параллельных research-трека по
@@ -36,6 +36,7 @@
 | текущий срез | 36.5% → **38.4%** |
 | MONSYS job staging, 28.11.2026 | **38.4% → 38.4%** |
 | Dhrystone hosted diagnostic, 28.11.2026 | **38.4% → 38.4%** |
+| Native synthetic device differential, 28.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -77,6 +78,21 @@ default machine 7 и D4 boundary 6 OK. Слово вектора с ленты �
 остановлена до I/O. Физические control-биты и начальный supervisor-state не
 подтверждены; FIND и результат benchmark не получены. Это не native boot и
 готовность остаётся **38.4% → 38.4%**, 28.11.2026.
+
+Синтетический host-free differential `tools/native_device_differential.py`
+(28.11.2026) прошёл через `*57 → guest vector → *70 → EXT-порты → DMA →
+IRQ 0x141 → IJ2/IJ3` без вызова hosted-сервиса. Независимый C#-оракул
+(`tools/NativeDeviceOracle`) и Python совпали на 24 согласованных границах по
+K/H/A/Y/R/C/ApplyC, M0..M15, M14/M23/M26/M27 и I/O-полям; расхождений памяти
+(32768 слов, SHA-256 `fc3a5e5d63d0465f3b42be442f899b2b4813c12dec627ef4d9b83494ec165abd`)
+и носителя (1032 слова, SHA-256
+`bbc1fb06dc044f7c8757b16455d966b8702a70805e8755721d68e179df3476c1`) нет,
+host-вызовов 0. Это синтетическая программа, а не реальный MONSYS: обработчик
+FIND, первый настоящий `*70`, подтверждённый guest-acknowledge и аппаратная
+загрузка ОС по-прежнему отсутствуют. После изменений полный `discover` —
+**1620 OK**, точный S7-компаратор — `step=1365277 halted=True unhandled=()`,
+`memory_diffs=0`, `PY 2502 CS 2502 equal=True`. `hardwareOsBootProven=false`;
+вес S7 и общая готовность не повышены: **38.4% → 38.4%**, 28.11.2026.
 
 Bootstrap из `MonsysBootstrapper.Boot` подготовлен в Python с явным hosted
 opt-in, проверкой хеша и без C# fixture: 5 тестов OK, включая полное начальное

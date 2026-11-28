@@ -214,8 +214,11 @@ class UvuAdapterTests(unittest.TestCase):
         ready = self.adapter.ready()
         self.assertFalse(ready["drum1_free"])
         self.assertTrue(ready["drum2_free"])
+        self.assertEqual(self.adapter.uvu_block.pending_external(), DRUM2_FREE)
         self.adapter.run()
         self.assertTrue(self.adapter.ready()["drum1_free"])
+        self.assertEqual(self.adapter.uvu_block.pending_external(),
+                         DRUM1_FREE | DRUM2_FREE)
 
         self.adapter.attach_disk(0, [0] * ZONE_WORDS)
         self.adapter.begin_e70(

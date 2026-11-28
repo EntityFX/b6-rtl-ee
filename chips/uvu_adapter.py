@@ -58,9 +58,8 @@ ASSUMPTIONS = (
     "channel can encode zones 0..1023",
     "the E70 disk path always moves a full 1024-word zone; sect_io is ignored "
     "there, as in C#",
-    "UvuBlock receives ready raises through raise_external; its wired "
-    "external bits cannot be cleared by an acknowledge, so "
-    "engine.interrupt_bits is the authoritative ready state",
+    "UvuBlock receives device-driven ready raises and deassertions; guest "
+    "acknowledge cannot clear an asserted wired line",
     "physIo/MapDrumToDisk is C# policy and is rejected, not presented as a "
     "controller passport",
 )
@@ -115,15 +114,12 @@ class UvuAdapter:
     # ── callbacks ─────────────────────────────────────────────────────────
     def _on_raise(self, bits):
         self.events.append(("raise", bits))
-        # Only public UvuBlock methods may change the interrupt state.
-        self.uvu_block.raise_external(bits)
+        self.uvu_block.drive_wired_external(bits, True)
         self.uvu_block.notify()
 
     def _on_clear(self, bits):
         self.events.append(("clear", bits))
-        # UvuBlock treats the ready lines as wired external bits: an
-        # acknowledge cannot clear them.  The engine therefore remains the
-        # authoritative owner of the ready state; no private cell is touched.
+        self.uvu_block.drive_wired_external(bits, False)
 
     def _on_notify(self):
         if self.notify is not None:

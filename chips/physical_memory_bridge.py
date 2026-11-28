@@ -71,6 +71,10 @@ class MemoryProtectionFault(NativeMemoryError):
         super().__init__(f"protected page {page} for {kind}")
 
 
+class NativeDmaConflict(NativeMemoryError):
+    """A DMA access conflicts with an unpublished CPU store."""
+
+
 @dataclass(frozen=True)
 class BufferedStore:
     address: int
@@ -377,8 +381,8 @@ class PhysicalMemoryBridge:
         self._write_physical(physical, raw)
 
     def dma_read(self, physical, count):
-        if type(count) is not int or count < 0:
-            raise ValueError("count must be non-negative")
+        self._check_dma_range(physical, count)
+        self._check_dma_conflicts(physical, count)
         words = [self.read_raw(physical + index) for index in range(count)]
         self.dma_words += len(words)
         self._record("dma_read", physical=physical, count=count)
@@ -386,11 +390,36 @@ class PhysicalMemoryBridge:
 
     def dma_write(self, physical, words):
         values = list(words)
+        self._check_dma_range(physical, len(values))
+        for raw in values:
+            Word50Policy.validate_raw(raw)
+        self._check_dma_conflicts(physical, len(values))
+        if any(physical <= entry.physical < physical + len(values) for entry in self._brs):
+            raise NativeDmaConflict(
+                "DMA overlaps a cached instruction; explicit coherence is required")
         for offset, raw in enumerate(values):
-            self.write_raw(physical + offset, raw)
+            address = physical + offset
+            self.write_raw(address, raw)
         self.dma_words += len(values)
         self._record("dma_write", physical=physical, count=len(values))
         return len(values)
+
+    def _check_dma_range(self, physical, count):
+        if type(physical) is not int or type(count) is not int or count < 0:
+            raise ValueError("DMA address and non-negative count must be integers")
+        if not 0 <= physical <= MEMORY_WORDS or physical + count > MEMORY_WORDS:
+            raise ValueError("DMA range exceeds physical memory")
+
+    def _check_dma_conflicts(self, physical, count):
+        if any(physical <= entry.physical < physical + count for entry in self._brz):
+            raise NativeDmaConflict(
+                "DMA overlaps an unpublished CPU store; arbitration is required")
+
+    def dma_read_word(self, physical):
+        return self.dma_read(physical, 1)[0]
+
+    def dma_write_word(self, physical, raw):
+        self.dma_write(physical, [raw])
 
     def store_command(self, address, data):
         """Host/supervisor command store: flush aliases, then command control."""
