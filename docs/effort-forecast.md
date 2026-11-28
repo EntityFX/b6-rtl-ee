@@ -43,6 +43,7 @@
 | Агрессивная чистка (worktree `core-cleanup`, слита в `master`), 29.11.2026 | **38.4% → 38.4%** |
 | Gate-level sequential slice CPU internals, 29.11.2026 | **38.4% → 38.4%** |
 | K/H gate-level next-state slice, 29.11.2026 | **38.4% → 38.4%** |
+| Fetch + gate-level instruction decode slice, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -302,3 +303,15 @@ contracts self-test
 доказывает hardware/gate OS boot. `hardwareOsBootProven=false`,
 `timingStatus="unknown"`; веса S5/S7/S8 не повышаются. Подробности —
 [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.1.
+
+Пересчёт задачи fetch + gate-level decode slice, 29.11.2026:
+**38.4% → 38.4%**. Доказательства: v2-срез `build_fetch_decode_slice()` с
+263 NAND, 107 явными link (40 pre / 0 mid / 67 post), 67 DFF и единственным
+владельцем состояний K/H/W/opcode/EA/reg/long; `tests/test_gate_machine.py` —
+**12 OK**, включая посемейное сравнение каждого поля с `DecodeBlock` и
+20-шаговое совпадение SHA-256 состояний Python/C#. `compileall` exit `0`,
+`dotnet build tools/GateSimCSharp` — `0/0`. Срез декодирует внешне поданное
+полуслово и сдвигает K/H, но не исполняет команды, не читает память, не имеет
+I/O, guest boot, задержек и pinout; `hardwareOsBootProven=false`,
+`timingStatus="unknown"`. Веса S5/S7/S8 не повышаются. Подробности —
+[`csharp-gatesim-plan.md`](csharp-gatesim-plan.md), раздел 8.2.

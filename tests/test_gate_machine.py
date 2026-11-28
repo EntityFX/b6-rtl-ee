@@ -21,6 +21,7 @@ sys.path.insert(0, str(SIM / "tools"))
 
 import cpu_internal_netlist as CIN  # noqa: E402
 import export_gate_machine as EGM  # noqa: E402
+from decode_block import DecodeBlock  # noqa: E402
 from frontend import FetchUnit  # noqa: E402
 from netlist import Logic  # noqa: E402
 
@@ -28,15 +29,19 @@ from netlist import Logic  # noqa: E402
 class GateMachineTests(unittest.TestCase):
     steps = 8
     width = 4
+    fetch_layout = {
+        "k": (15, 0), "h": (1, 15), "w": (24, 16), "op": (7, 40),
+        "ea": (15, 47), "reg": (4, 62), "long": (1, 66),
+    }
 
     @staticmethod
-    def _bits_to_int(levels, count):
+    def _bits_to_int(levels, count, offset=0):
         result = 0
-        for index, level in enumerate(levels[:count]):
+        for bit, level in enumerate(levels[offset:offset + count]):
             if level == Logic.ONE:
-                result |= 1 << index
+                result |= 1 << bit
             elif level != Logic.ZERO:
-                raise AssertionError(f"Unexpected level at bit {index}: {level!r}")
+                raise AssertionError(f"Unexpected level at bit {offset + bit}: {level!r}")
         return result
 
     @classmethod
@@ -243,6 +248,103 @@ class GateMachineTests(unittest.TestCase):
             self.assertEqual(report["machine"]["dff"], 16)
             self.assertEqual(len(report["finalState"]), 16)
             self.assertEqual(report["steps"], len(expected))
+            self.assertEqual(report["stateTrace"], expected)
+            self.assertEqual(report["stateSha256"], expected[-1])
+            self.assertFalse(report["hardwareOsBootProven"])
+            self.assertFalse(report["verified"])
+            self.assertEqual(report["timingStatus"], "unknown")
+
+    def test_fetch_decode_slice_structure_is_explicit(self):
+        spec = CIN.build_fetch_decode_slice()
+        self.assertEqual(spec.kind, "fetch_decode")
+        self.assertEqual(spec.width, 67)
+        self.assertEqual(
+            [name for name, _ in spec.circuits],
+            ["kh", "decode", "fetch_input", "control"],
+        )
+        self.assertEqual(len(spec.dff), 67)
+        links = {kind: 0 for kind in ("pre", "mid", "post")}
+        for kind, _, _ in spec.links:
+            links[kind] += 1
+        self.assertEqual(links, {"pre": 40, "mid": 0, "post": 67})
+        self.assertEqual(len(spec.external_inputs), 42)
+        self.assertIn("fetch_input.w23", spec.external_inputs)
+        self.assertIn("control.load", spec.external_inputs)
+        self.assertIn("control.clear", spec.external_inputs)
+        self.assertTrue(all(record["load"] == "control.load" for record in spec.dff))
+        self.assertTrue(all(record["clear"] == "control.clear" for record in spec.dff))
+
+    def test_fetch_decode_reference_matches_decode_and_fetch_oracles(self):
+        spec = CIN.build_fetch_decode_slice()
+        machine = CIN.GateMachineReference(spec)
+        decoder = DecodeBlock()
+        for step in range(16):
+            inputs = CIN.step_inputs(step, spec)
+            levels = machine.state()
+            k = self._bits_to_int(levels, *self.fetch_layout["k"])
+            h = self._bits_to_int(levels, *self.fetch_layout["h"])
+            branch = int(inputs["kh.branch"] == Logic.ONE)
+            address = self._bits_to_int(
+                [inputs[f"kh.branch_addr{index}"] for index in range(15)], 15)
+            half = self._bits_to_int(
+                [inputs[f"fetch_input.w{index}"] for index in range(24)], 24)
+            previous_half = self._bits_to_int(levels, *self.fetch_layout["w"])
+            next_k, next_h = CIN.kh_next_reference(k, h, branch, address)
+            command = decoder.decode(previous_half)
+            expected = {
+                "k": next_k,
+                "h": next_h,
+                "w": half,
+                "op": command.index,
+                "ea": command.addr,
+                "reg": command.reg,
+                "long": int(command.is_long),
+            }
+            if inputs["control.clear"] == Logic.ONE:
+                expected = {name: 0 for name in expected}
+            elif inputs["control.load"] == Logic.ZERO:
+                expected = {
+                    name: self._bits_to_int(levels, *self.fetch_layout[name])
+                    for name in expected
+                }
+            machine.step(inputs)
+            after = machine.state()
+            for name, (count, offset) in self.fetch_layout.items():
+                self.assertEqual(
+                    self._bits_to_int(after, count, offset), expected[name],
+                    f"step {step} field {name}",
+                )
+
+    def test_fetch_decode_csharp_matches_python_state_trace(self):
+        spec = CIN.build_fetch_decode_slice()
+        reference = CIN.GateMachineReference(spec)
+        expected = []
+        for _ in range(20):
+            reference.step()
+            expected.append(CIN.state_hash(reference.state()))
+
+        with tempfile.TemporaryDirectory() as directory:
+            export = EGM.export_slice(spec, Path(directory) / "fetch-decode-netlist")
+            manifest = json.loads(export.manifest.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["slice"]["kind"], "fetch_decode")
+            run = subprocess.run(
+                [self.dotnet, "run", "--project", str(SIM / "tools" / "GateSimCSharp"),
+                 "-c", "Release", "--no-build", "--",
+                 "--machine-dir", str(export.directory),
+                 "--machine-steps", str(len(expected)), "--machine-trace"],
+                capture_output=True, text=True, timeout=300,
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            report = json.loads(run.stdout)
+            self.assertEqual(report["machine"]["kind"], "fetch_decode")
+            self.assertEqual(report["machine"]["width"], 67)
+            self.assertEqual(
+                report["machine"]["gates"],
+                sum(len(circuit.gates) for _, circuit in spec.circuits),
+            )
+            self.assertEqual(report["machine"]["links"], len(spec.links))
+            self.assertEqual(report["machine"]["dff"], 67)
+            self.assertEqual(len(report["finalState"]), 67)
             self.assertEqual(report["stateTrace"], expected)
             self.assertEqual(report["stateSha256"], expected[-1])
             self.assertFalse(report["hardwareOsBootProven"])

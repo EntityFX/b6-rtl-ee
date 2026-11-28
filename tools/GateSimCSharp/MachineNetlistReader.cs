@@ -188,13 +188,16 @@ public static class MachineNetlistReader
         string sliceKind = "adder";
         if (slice.TryGetProperty("kind", out JsonElement kindElement))
             sliceKind = kindElement.GetString() ?? "";
-        if (sliceKind is not ("adder" or "kh"))
+        if (sliceKind is not ("adder" or "kh" or "fetch_decode"))
             throw new InvalidDataException($"Unsupported machine slice kind: {sliceKind}");
         string[] external = slice.GetProperty("external_inputs")
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
         int width = slice.GetProperty("width").GetInt32();
         if (sliceKind == "kh" && width != 16)
             throw new InvalidDataException($"KH slices must be 16 bits wide, got {width}.");
+        if (sliceKind == "fetch_decode" && width != 67)
+            throw new InvalidDataException(
+                $"fetch_decode slices must expose 67 state bits, got {width}.");
         if (sliceKind == "adder" && width < 1)
             throw new InvalidDataException($"Adder slices must have a positive width, got {width}.");
         var inputNames = ports.Where(p => p.Kind == 0).Select(p => p.Name).ToHashSet();

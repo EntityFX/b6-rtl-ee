@@ -355,3 +355,34 @@ trace и красный/зелёный тест совместимости ст�
 Gate runner по-прежнему отделён от `NativeMachine`/`NativeIsa`; guest-кода,
 decode, памяти, I/O, задержек и pinout нет. Готовность: **38.4% → 38.4%**,
 дата **29.11.2026**.
+
+### 8.2. Fetch + decode slice (29.11.2026)
+
+Следующий срез двигает gate-level машину к реальной выборке команды:
+`chips/cpu_internal_netlist.py::build_fetch_decode_slice()` объединяет уже
+проверенные NAND-сети `kh` и `decode` с явным latch-входом полуслова и общим
+контролем записи. DFF-состояние среза — единственный владелец 67 бит:
+K(15), H(1), W(24), opcode(7), EA(15), reg(4), long(1). Decode читает
+**предыдущее** W через pre-link, а новое полуслово фиксируется в W на том же
+фронте; поэтому нельзя принять декодирование за чтение памяти —
+памяти в срезе нет, полуслово подаётся внешним детерминированным драйвером.
+
+Добавлен `--kind fetch_decode`; `GateMachine.StepInputs()` формирует
+`fetch_input.w0..w23` по битам `(step*3 + index*5) & 3`, те же KH-входы и
+`control.load`/`control.clear` вместо `reg.load`/`reg.clear`. C#-читатель
+проверяет ширину 67 для этого kind; старые v2-manifest без `kind` по-прежнему
+читаются как `adder`.
+
+Экспорт: 4 схемы (`kh`, `decode`, `fetch_input`, `control`), 487 проводов,
+263 NAND, 157 портов, 107 link (40 pre, 0 mid, 67 post), 67 DFF, 67 корпусов,
+глубина 38. Binary SHA-256
+`3b0c1922074453041c0fd0c158be2fccacb9fcdde1dd198b98bc2237e2b55e0b`.
+20 half-steps Python↔C# совпали; финальный
+`stateSha256 = 1d5e2dfc24ed551d56e08f9a91e0323e725dd4b9d6aed903deacc70701ed096e`.
+
+`tests/test_gate_machine.py`: **12 OK**. Новые проверки сверяют структуру,
+каждое поле с `DecodeBlock.decode()` и `kh_next_reference()`, контракт
+clear/hold/load и полный 20-шаговый trace Python/C#. Это всё ещё не
+исполнение команд: netlist не читает память, не выполняет микрооперации, не
+имеет I/O, guest boot, задержек и pinout. Готовность: **38.4% → 38.4%**,
+дата **29.11.2026**.

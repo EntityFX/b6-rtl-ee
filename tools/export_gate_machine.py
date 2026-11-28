@@ -322,12 +322,15 @@ def export_slice(spec, destination: Path) -> ExportResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--kind", choices=("adder", "kh"), default="adder")
+    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode"),
+                        default="adder")
     parser.add_argument("--width", type=int, default=4,
-                        help="adder data width; ignored for --kind kh")
+                        help="adder data width; ignored for --kind kh/fetch_decode")
     args = parser.parse_args()
     if args.kind == "kh":
         spec = cpu_internal_netlist.build_kh_slice()
+    elif args.kind == "fetch_decode":
+        spec = cpu_internal_netlist.build_fetch_decode_slice()
     else:
         spec = cpu_internal_netlist.build_slice(args.width)
     result = export_slice(spec, args.output_dir)
