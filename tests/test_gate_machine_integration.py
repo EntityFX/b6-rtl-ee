@@ -23,6 +23,11 @@ import cpu_internal_netlist as CIN  # noqa: E402
 import export_gate_machine as EGM  # noqa: E402
 import gate_address_bridge as AB  # noqa: E402
 import gate_register_file as RF  # noqa: E402
+import gate_microsequence as MS  # noqa: E402
+import gate_alu52 as ALU  # noqa: E402
+import gate_dram_control as DRAM  # noqa: E402
+import gate_guest_io as GUEST  # noqa: E402
+import gate_composite as COMP  # noqa: E402
 from netlist import Logic  # noqa: E402
 
 
@@ -108,6 +113,84 @@ class GateMachineIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(expected[-1],
                          "d2b6d32df6970e5293345423d93023cdcc090117da3c86d96431752b44ccb6a3")
+
+    def _trace(self, spec, reference, inputs_for_step, initial):
+        state = initial
+        trace = []
+        for step in range(self.steps):
+            state = reference(spec, inputs_for_step(step), state)
+            trace.append(CIN.state_hash(state))
+        return trace
+
+    def _assert_cross_language(self, spec, expected, directory_name, final_hash):
+        report, manifest = self._run_csharp(spec, directory_name)
+        self.assertEqual(report["stateTrace"], expected)
+        self.assertEqual(report["stateSha256"], expected[-1])
+        self.assertEqual(expected[-1], final_hash)
+        self.assertEqual(
+            report["machine"]["binarySha256"],
+            manifest["format"]["binary_sha256"],
+        )
+        self.assertEqual(manifest["slice"]["front_blocks"],
+                         getattr(spec, "front_blocks", 1))
+
+    def test_microsequence_python_matches_csharp(self):
+        spec = MS.build_microsequence_slice()
+        initial = tuple(MS.INITIAL_LEVELS[record["initial"]]
+                        for record in spec.dff)
+        expected = self._trace(
+            spec, MS.microsequence_reference, MS.microsequence_inputs, initial)
+        self._assert_cross_language(
+            spec, expected, "microsequence-netlist",
+            "f921373126f991e9565d72dd6e0b7efed41cf17357cf0736a13eecaae140e49e")
+
+    def test_alu52_python_matches_csharp(self):
+        spec = ALU.build_alu52_slice()
+        expected = self._trace(
+            spec, ALU.alu52_reference, ALU.alu52_inputs,
+            ALU.alu52_initial_state(spec))
+        self._assert_cross_language(
+            spec, expected, "alu52-netlist",
+            "41f1bf8f73b8eb0ef5b3e94c02d8ef5336354b6cca5b9457319e4662a240d362")
+
+    def test_dram_control_python_matches_csharp(self):
+        spec = DRAM.build_dram_control_slice()
+        expected = self._trace(
+            spec, DRAM.dram_control_reference, DRAM.dram_control_inputs,
+            DRAM.initial_state(spec))
+        self._assert_cross_language(
+            spec, expected, "dram-control-netlist",
+            "85b80fcf1cd5aa0604d76072cc0a2f83389c359fb5788c392fd9254ca99006ea")
+
+    def test_guest_io_python_matches_csharp(self):
+        spec = GUEST.build_guest_io_slice()
+        expected = self._trace(
+            spec, GUEST.guest_io_reference, GUEST.guest_io_inputs,
+            GUEST.guest_io_initial_state(spec))
+        self._assert_cross_language(
+            spec, expected, "guest-io-netlist",
+            "61ea28f953fd7d7d73298a4e9ebe592d0e85366d4826c27befcefa1491a25f03")
+
+    def test_full_composite_python_matches_csharp(self):
+        spec = COMP.build_composite_slice()
+        initial = tuple({0: Logic.ZERO, 1: Logic.ONE, 2: Logic.X, 3: Logic.Z}[record["initial"]]
+                        for record in spec.dff)
+        expected = []
+        state = initial
+        for step in range(self.steps):
+            state = COMP.composite_reference(
+                spec, COMP.composite_inputs(step, spec), state)
+            expected.append(CIN.state_hash(state))
+        report, manifest = self._run_csharp(spec, "composite-netlist")
+        self.assertEqual(report["stateTrace"], expected)
+        self.assertEqual(report["stateSha256"], expected[-1])
+        self.assertEqual(expected[-1],
+                         "fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178")
+        self.assertEqual(report["machine"]["binarySha256"],
+                         manifest["format"]["binary_sha256"])
+        self.assertEqual(report["machine"]["frontBlocks"], 7)
+        self.assertEqual(manifest["slice"]["front_blocks"], 7)
+        self.assertEqual(report["guestExecution"], "none")
 
 
 if __name__ == "__main__":

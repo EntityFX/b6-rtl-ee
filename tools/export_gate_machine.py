@@ -304,6 +304,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
         "slice": {
             "kind": spec.kind,
             "width": spec.width,
+            "front_blocks": getattr(spec, "front_blocks", 1),
             "external_inputs": list(spec.external_inputs),
             "dff_names": [record["name"] for record in spec.dff],
         },
@@ -325,9 +326,10 @@ def export_slice(spec, destination: Path) -> ExportResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--kind", choices=("adder", "kh", "fetch_decode", "memory",
-                                           "address_bridge", "register_file"),
-                        default="adder")
+    parser.add_argument("--kind", choices=(
+        "adder", "kh", "fetch_decode", "memory", "address_bridge", "register_file",
+        "microsequence", "alu52", "dram_control", "guest_io", "composite"),
+        default="adder")
     parser.add_argument("--width", type=int, default=4,
                         help="adder data width; ignored for other kinds")
     args = parser.parse_args()
@@ -343,6 +345,21 @@ def main() -> int:
     elif args.kind == "register_file":
         from gate_register_file import build_register_file_slice
         spec = build_register_file_slice()
+    elif args.kind == "microsequence":
+        from gate_microsequence import build_microsequence_slice
+        spec = build_microsequence_slice()
+    elif args.kind == "alu52":
+        from gate_alu52 import build_alu52_slice
+        spec = build_alu52_slice()
+    elif args.kind == "dram_control":
+        from gate_dram_control import build_dram_control_slice
+        spec = build_dram_control_slice()
+    elif args.kind == "guest_io":
+        from gate_guest_io import build_guest_io_slice
+        spec = build_guest_io_slice()
+    elif args.kind == "composite":
+        from gate_composite import build_composite_slice
+        spec = build_composite_slice()
     else:
         spec = cpu_internal_netlist.build_slice(args.width)
     result = export_slice(spec, args.output_dir)

@@ -16,10 +16,41 @@ public sealed class GateMachine
     private readonly MachineNetlist _netlist;
     private readonly byte[] _state;
     private readonly Dictionary<string, uint> _inputWires = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, uint> _dffWires = new(StringComparer.Ordinal);
     private readonly (uint Source, uint Target)[] _preLinks;
     private readonly (uint Source, uint Target)[] _midLinks;
     private readonly (uint Source, uint Target)[] _postLinks;
     private readonly uint _firstBlock;
+    private readonly uint _frontBlocks;
+
+    private const ulong Mask52 = (1UL << 52) - 1;
+    private const ulong AluMix = 0x2545F4914F6CDD1DUL;
+    private const ulong AluHash = 0x9E3779B97F4A7C15UL;
+    private const ulong AluSecond = 0x5851F42D4C957F2DUL;
+    private static readonly (ulong A, ulong B)[] AluEdgeOperands =
+    [
+        (0, 0),
+        (Mask52, 0),
+        (0, Mask52),
+        (Mask52, Mask52),
+        (1UL << 51, 0),
+        (0, 1UL << 51),
+        (1, 0),
+        (0, 1),
+        (1UL << 51, 1),
+        ((1UL << 51) - 1, 1),
+        (Mask52, 1),
+        (1, Mask52),
+    ];
+    private static readonly ulong[] GuestVectors = [0x140, 0x141, 0x170, 0x171];
+    // Python literals are octal: 0o51..0o54 = 41..44, 0o64/0o50 = 52/40.
+    private static readonly ulong[] GuestExtracodes = [41, 42, 43, 44];
+    private static readonly ulong[] UnsupportedExtracodes = [52, 40];
+    private static readonly ulong[] GuestWords =
+    [
+        0x140000000001UL, 0x141000000002UL,
+        0x170000000003UL, 0x171000000004UL,
+    ];
 
     public GateMachine(MachineNetlist netlist)
     {
@@ -39,8 +70,14 @@ public sealed class GateMachine
         _postLinks = netlist.Links.Where(link => link.Kind == LinkKind.Post)
             .Select(link => (link.Source, link.Target)).ToArray();
         _firstBlock = netlist.GateBlock.Length == 0 ? 0 : netlist.GateBlock[0];
+        _frontBlocks = (uint)Math.Clamp(netlist.FrontBlocks, 1,
+            Math.Max(1, (int)netlist.BlockCount));
         foreach (MachineDffRecord dff in netlist.Dffs)
+        {
+            if (!_dffWires.TryAdd(dff.Name, dff.Q))
+                throw new InvalidDataException($"Duplicate DFF name: {dff.Name}");
             _state[dff.Q] = (byte)dff.Initial;
+        }
     }
 
     public long Steps { get; private set; }
@@ -53,14 +90,31 @@ public sealed class GateMachine
         _state[wire] = (byte)level;
     }
 
+    /// <summary>Seed a DFF Q wire for an explicit diagnostic testbench.</summary>
+    public void SetDff(string name, LogicLevel level)
+    {
+        if (!_dffWires.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown DFF: {name}", nameof(name));
+        _state[wire] = (byte)level;
+    }
+
+    /// <summary>Read a DFF Q wire for an explicit diagnostic testbench.</summary>
+    public LogicLevel GetDff(string name)
+    {
+        if (!_dffWires.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown DFF: {name}", nameof(name));
+        return (LogicLevel)_state[wire];
+    }
+
     public void Evaluate()
     {
         foreach ((uint source, uint target) in _preLinks)
             _state[target] = _state[source];
-        EvaluateGates(block: _firstBlock);
+        for (uint block = _firstBlock; block < _firstBlock + _frontBlocks; block++)
+            EvaluateGates(block);
         foreach ((uint source, uint target) in _midLinks)
             _state[target] = _state[source];
-        for (uint block = _firstBlock + 1; block <= _netlist.BlockCount; block++)
+        for (uint block = _firstBlock + _frontBlocks; block <= _netlist.BlockCount; block++)
             EvaluateGates(block);
         foreach ((uint source, uint target) in _postLinks)
             _state[target] = _state[source];
@@ -195,6 +249,126 @@ public sealed class GateMachine
                 inputs["io.write"] = step % 4 == 0 ? LogicLevel.Zero : LogicLevel.One;
                 inputs["io.clear"] = LogicLevel.Zero;
                 return inputs;
+            case "microsequence":
+                if (netlist.Width != 71)
+                    throw new InvalidDataException(
+                        $"microsequence slices must expose 71 state bits, got {netlist.Width}.");
+                int opcode = step & 0x7F;
+                for (int index = 0; index < 7; index++)
+                    inputs[$"io.opcode{index}"] = BitLevel((ulong)opcode, index);
+                inputs["io.valid"] = LogicLevel.One;
+                inputs["io.operand_ready"] = Level(step % 3 != 0);
+                inputs["io.fault"] = Level(step % 17 == 0);
+                inputs["io.completion_held"] = Level(step % 11 == 0);
+                inputs["io.general_clear"] = Level(step % 19 == 0);
+                inputs["io.clear"] = LogicLevel.Zero;
+                return inputs;
+            case "alu52":
+                if (netlist.Width != 165)
+                    throw new InvalidDataException(
+                        $"alu52 slices must expose 165 state bits, got {netlist.Width}.");
+                ulong a, b;
+                if (step < AluEdgeOperands.Length)
+                {
+                    a = AluEdgeOperands[step].A;
+                    b = AluEdgeOperands[step].B;
+                }
+                else
+                {
+                    ulong s = (ulong)step;
+                    a = unchecked((s * AluMix) ^ ((s >> 3) * AluHash)) & Mask52;
+                    b = unchecked(((s + 1) * AluSecond) ^ (s << 17)) & Mask52;
+                }
+                for (int bit = 0; bit < 52; bit++)
+                {
+                    inputs[$"io.a{bit}"] = BitLevel(a, bit);
+                    inputs[$"io.b{bit}"] = BitLevel(b, bit);
+                }
+                int aluOp = step % 8;
+                for (int bit = 0; bit < 3; bit++)
+                    inputs[$"io.op{bit}"] = BitLevel((ulong)aluOp, bit);
+                inputs["io.carry_in"] = Level(((step / 8) & 1) == 1);
+                inputs["io.load"] = LogicLevel.One;
+                inputs["io.clear"] = LogicLevel.Zero;
+                inputs["io.start"] = Level(step % 3 != 0);
+                return inputs;
+            case "dram_control":
+                if (netlist.Width != 148)
+                    throw new InvalidDataException(
+                        $"dram_control slices must expose 148 state bits, got {netlist.Width}.");
+                int dramPage = (step / 8) % 32;
+                int dramPhase = step % 8;
+                int offset = dramPhase switch
+                {
+                    0 => 0,
+                    7 => 1023,
+                    _ => unchecked(step * 137 + 3) & 1023,
+                };
+                int dramAddress = dramPage * 1024 + offset;
+                ulong dramData = unchecked(((ulong)step * AluMix) + 0x123456789ABCUL)
+                    & ((1UL << 50) - 1);
+                for (int bit = 0; bit < 15; bit++)
+                    inputs[$"io.addr{bit}"] = BitLevel((ulong)dramAddress, bit);
+                for (int bit = 0; bit < 50; bit++)
+                    inputs[$"io.data{bit}"] = BitLevel(dramData, bit);
+                int cycle = step % 32;
+                int cpu, dma, refresh, we, load, clear;
+                switch (cycle)
+                {
+                    case 0: cpu = dma = refresh = we = 0; load = 0; clear = 1; break;
+                    case 1: cpu = dma = refresh = we = 1; load = 1; clear = 0; break;
+                    case 2: cpu = 0; dma = 1; refresh = 0; we = 1; load = 1; clear = 0; break;
+                    case 3: cpu = 0; dma = 0; refresh = 1; we = 0; load = 1; clear = 0; break;
+                    case 4: cpu = 1; dma = 0; refresh = 0; we = 1; load = 1; clear = 0; break;
+                    case 5: cpu = 1; dma = 1; refresh = 0; we = 0; load = 1; clear = 0; break;
+                    case 6: cpu = 0; dma = 1; refresh = 0; we = 0; load = 1; clear = 0; break;
+                    case 7: cpu = 1; dma = 0; refresh = 1; we = 0; load = 1; clear = 0; break;
+                    default:
+                        cpu = cycle % 2 == 1 ? 1 : 0;
+                        dma = cycle % 3 == 0 ? 1 : 0;
+                        refresh = cycle % 5 == 0 ? 1 : 0;
+                        we = cycle % 4 is 1 or 2 ? 1 : 0;
+                        load = 1; clear = 0; break;
+                }
+                inputs["io.we"] = Level(we == 1);
+                inputs["io.cpu_req"] = Level(cpu == 1);
+                inputs["io.dma_req"] = Level(dma == 1);
+                inputs["io.refresh_req"] = Level(refresh == 1);
+                inputs["io.load"] = Level(load == 1);
+                inputs["io.clear"] = Level(clear == 1);
+                return inputs;
+            case "guest_io":
+                if (netlist.Width != 165)
+                    throw new InvalidDataException(
+                        $"guest_io slices must expose 165 state bits, got {netlist.Width}.");
+                int guestPhase = step % 6;
+                int guestClass = guestPhase % GuestVectors.Length;
+                ulong vector = GuestVectors[guestClass];
+                ulong extracode = guestPhase < GuestVectors.Length
+                    ? GuestExtracodes[guestPhase]
+                    : UnsupportedExtracodes[guestPhase - GuestVectors.Length];
+                ulong guestWord = GuestWords[guestClass];
+                for (int bit = 0; bit < 48; bit++)
+                {
+                    inputs[$"io.vector{bit}"] = BitLevel(vector, bit);
+                    inputs[$"io.command{bit}"] = BitLevel(guestWord, bit);
+                    inputs[$"io.guest_word{bit}"] = BitLevel(guestWord, bit);
+                }
+                for (int bit = 0; bit < 7; bit++)
+                    inputs[$"io.extracode{bit}"] = BitLevel(extracode, bit);
+                inputs["io.valid"] = LogicLevel.One;
+                inputs["io.ready"] = Level(step % 4 != 0);
+                inputs["io.install"] = Level(step % 8 == 0);
+                inputs["io.clear"] = LogicLevel.Zero;
+                return inputs;
+            case "composite":
+                // A composite owns many prefixed children.  Every child port is
+                // driven here first; explicit inter-block links then override
+                // the ports that have a real source.  The name-based driver is
+                // mirrored byte for byte in chips/gate_composite.py.
+                foreach (string name in netlist.ExternalInputs)
+                    inputs[name] = CompositeInput(name, step);
+                return inputs;
             default:
                 throw new InvalidDataException($"Unsupported machine slice kind: {netlist.Kind}");
         }
@@ -205,6 +379,38 @@ public sealed class GateMachine
         inputs[clearName] = step % 11 == 0 ? LogicLevel.One : LogicLevel.Zero;
         return inputs;
     }
+
+    private static LogicLevel CompositeInput(string name, int step)
+    {
+        if (name.EndsWith(".clear", StringComparison.Ordinal)) return LogicLevel.Zero;
+        if (name.Contains(".load", StringComparison.Ordinal)
+            || name.EndsWith(".valid", StringComparison.Ordinal)
+            || name.EndsWith(".install", StringComparison.Ordinal)
+            || name.EndsWith(".start", StringComparison.Ordinal))
+            return LogicLevel.One;
+        if (name.EndsWith(".ready", StringComparison.Ordinal))
+            return step % 4 == 0 ? LogicLevel.Zero : LogicLevel.One;
+        if (name.EndsWith(".write", StringComparison.Ordinal))
+            return step % 3 == 0 ? LogicLevel.Zero : LogicLevel.One;
+        if (name.Contains(".rz", StringComparison.Ordinal))
+        {
+            int tail = name.Length - 1;
+            while (tail >= 0 && char.IsDigit(name[tail])) tail--;
+            int index = tail + 1 < name.Length && int.TryParse(name.AsSpan(tail + 1), out int parsed)
+                ? parsed : 0;
+            return (step / 4 + index) % 7 == 0 ? LogicLevel.One : LogicLevel.Zero;
+        }
+        if (name.EndsWith(".branch", StringComparison.Ordinal))
+            return step % 5 == 3 ? LogicLevel.One : LogicLevel.Zero;
+        byte digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{step}:{name}"))[0];
+        return (digest & 1) == 1 ? LogicLevel.One : LogicLevel.Zero;
+    }
+
+    private static LogicLevel Level(bool one) =>
+        one ? LogicLevel.One : LogicLevel.Zero;
+
+    private static LogicLevel BitLevel(ulong value, int index) =>
+        ((value >> index) & 1) == 1 ? LogicLevel.One : LogicLevel.Zero;
 
     public static char LevelChar(LogicLevel level) => level switch
     {

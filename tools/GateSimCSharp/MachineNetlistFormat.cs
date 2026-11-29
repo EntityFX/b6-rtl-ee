@@ -42,4 +42,7 @@ public sealed class MachineNetlist
     public required string[] WireLabels { get; init; }
     public required string[] ExternalInputs { get; init; }
     public required int Width { get; init; }
+
+    /// <summary>Number of leading circuits evaluated before the mid link phase.</summary>
+    public int FrontBlocks { get; init; } = 1;
 }

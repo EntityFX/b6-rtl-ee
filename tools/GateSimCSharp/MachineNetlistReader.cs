@@ -189,11 +189,18 @@ public static class MachineNetlistReader
         if (slice.TryGetProperty("kind", out JsonElement kindElement))
             sliceKind = kindElement.GetString() ?? "";
         if (sliceKind is not ("adder" or "kh" or "fetch_decode" or "memory"
-                              or "address_bridge" or "register_file"))
+                              or "address_bridge" or "register_file"
+                              or "microsequence" or "alu52" or "dram_control"
+                              or "guest_io" or "composite"))
             throw new InvalidDataException($"Unsupported machine slice kind: {sliceKind}");
         string[] external = slice.GetProperty("external_inputs")
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
         int width = slice.GetProperty("width").GetInt32();
+        int frontBlocks = 1;
+        if (slice.TryGetProperty("front_blocks", out JsonElement frontElement))
+            frontBlocks = frontElement.GetInt32();
+        if (frontBlocks < 1 || frontBlocks > blockCount)
+            throw new InvalidDataException($"Invalid front_blocks {frontBlocks} for {blockCount} circuits.");
         if (sliceKind == "kh" && width != 16)
             throw new InvalidDataException($"KH slices must be 16 bits wide, got {width}.");
         if (sliceKind == "fetch_decode" && width != 67)
@@ -240,6 +247,7 @@ public static class MachineNetlistReader
             WireLabels = labels,
             ExternalInputs = external,
             Width = width,
+            FrontBlocks = frontBlocks,
         };
     }
 

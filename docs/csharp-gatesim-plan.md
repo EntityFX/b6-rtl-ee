@@ -1,6 +1,6 @@
 # Отдельный план: C#-вентильный симулятор с обвязкой из `besm6.net`
 
-Дата: 28.11.2026.
+Дата: 28.11.2026, обновлено 29.11.2026.
 
 Это отдельный инженерный план перехода от текущего функционального стенда к
 быстрому C#-симулятору явных NAND-сетей. Документ не меняет готовность и не
@@ -227,6 +227,39 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 `guestExecution="executed"`, `hardwareOsBootProven=false`,
 `timingStatus="unknown"`.
 
+### 5.2 Gate-level composite и диагностический `atx`, 29.11.2026
+
+Добавлены изолированные срезы `microsequence`, `alu52`, `dram_control`,
+`guest_io` и композит `chips/gate_composite.py`. В `GateMachine.StepInputs()`
+реализованы драйверы всех новых `kind`; таргетированная серия Python↔C#
+составляет **64/64 OK** (10 kind, включая композит).
+
+При интеграции найден и исправлен дефект порядка link-фаз: child-линки
+перекрывали межблочные источники `us_io.fault/completion_held`, поэтому
+микропоследователь читал синтетический драйвер вместо реального статуса.
+Теперь `SliceSpec.links = root_links + child_links`. Новый эталонный композит:
+
+```text
+1813 DFF, 3984 link, 14649 NAND, 27 circuits, front_blocks=7
+binarySha256 = 4dc76f412751671ed2441a03f8c33cfdb9c700f239ff9755e1584209b84346ec
+stateSha256  = fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178
+```
+
+Добавлен явный диагностический режим `--machine-command atx`
+(`tests/test_gate_one_command.py`). Он засевает архитектурные A/BRZ в DFF,
+подменяет только синтетические порты testbench и за четыре half-step даёт:
+
+```text
+memoryWord2 = brz0 = 0x123456789ABC
+retire=One, hold=Zero, stage=00
+stateTrace[3] = 794d2512cbb70ca25d5f369199af6a590fe39c0a3ee933386c0f4c8a8e5027c5
+guestExecution="none", verified=false, hardwareOsBootProven=false
+```
+
+Functional oracle — `harness/besm6_core.execute_half` (`atx 2`, reg 0), который
+вызывается **только в тесте**, не из gate-контура. Это проверка границы
+память/BRZ, а не владение A/Y/R/C/ApplyC/M0..M15 и не полная ISA-команда.
+
 ## 6. Оценка и готовность
 
 | Этап | Состояние |
@@ -238,7 +271,7 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 | Native ISA adapter + контрольные точки | реализован, opt-in; `1337/1337` чекпоинтов verified |
 | Короткие differential-окна | `210/10000/80000/200000/440000/2200000` verified |
 | Полный C# native differential | `13376911` half-steps, чекпоинты и финал verified |
-| Вентильный guest boot | не реализован; `GateEvaluator` остаётся отдельным контуром |
+| Вентильный guest boot | не реализован; есть композитный structural trace и `atx`-boundary как `executed`; `GateEvaluator` остаётся отдельным контуром |
 
 По измеренным ~4 950 тактов/с 5 млн тактов занимают около **17 минут**;
 13.4 млн — около **45 минут**. Это экстраполяция levelized-контура, не

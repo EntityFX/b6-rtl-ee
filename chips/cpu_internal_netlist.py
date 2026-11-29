@@ -53,6 +53,7 @@ class SliceSpec:
     dff: tuple       # dicts with name/d/q/load/hold/clear/initial
     external_inputs: tuple
     kind: str = "adder"
+    front_blocks: int = 1
 
     def circuit_map(self):
         return dict(self.circuits)
@@ -486,10 +487,11 @@ def _evaluate_linked(spec, circuits, inputs, q):
             for port, level in values.items():
                 levels[f"{name}.{port}"] = level
 
-    evaluate_blocks(0, 1)
+    front = max(1, min(getattr(spec, "front_blocks", 1), len(spec.circuits)))
+    evaluate_blocks(0, front)
     for source, target in phases["mid"]:
         levels[target] = read(source)
-    evaluate_blocks(1, len(spec.circuits))
+    evaluate_blocks(front, len(spec.circuits))
     for source, target in phases["post"]:
         levels[target] = read(source)
 

@@ -28,6 +28,7 @@ bool contractsSelfTest = false;
 string? machineDirectory = null;
 int machineSteps = 64;
 bool machineTrace = false;
+string? machineCommand = null;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -78,6 +79,9 @@ for (int index = 0; index < args.Length; index++)
         case "--machine-trace":
             machineTrace = true;
             break;
+        case "--machine-command":
+            machineCommand = Value(args, ref index);
+            break;
         case "--observed-checkpoints":
             observedCheckpoints = Value(args, ref index);
             break;
@@ -126,6 +130,7 @@ for (int index = 0; index < args.Length; index++)
                    --machine-dir <dir>   directory with gate-machine-netlist.bin
                    --machine-steps <n>   number of DFF half-steps (default 64)
                    --machine-trace       include one stateSha256 per half-step
+                    --machine-command atx seed one explicit diagnostic command
 
                   Native contracts are opt-in only:
                   --native-profile native   enable the explicit native contract surface
@@ -152,17 +157,103 @@ for (int index = 0; index < args.Length; index++)
     }
 }
 
+static void SetBit(GateMachine machine, string name, ulong value, int bit) =>
+    machine.SetDff(name, ((value >> bit) & 1) == 1 ? LogicLevel.One : LogicLevel.Zero);
+
+static ulong ReadWord(GateMachine machine, Func<int, string> name, int width)
+{
+    ulong value = 0;
+    for (int bit = 0; bit < width; bit++)
+        if (machine.GetDff(name(bit)) == LogicLevel.One) value |= 1UL << bit;
+    return value;
+}
+
+static void SeedAtxCommand(GateMachine machine)
+{
+    const ulong half = 2;
+    const ulong accumulator = 0x123456789ABCUL;
+    for (int bit = 0; bit < 24; bit++)
+    {
+        SetBit(machine, $"fd_w{bit}", half, bit);
+        SetBit(machine, $"hw{bit}", half, bit);
+    }
+    for (int bit = 0; bit < 15; bit++)
+    {
+        SetBit(machine, $"fd_ea{bit}", 2, bit);
+        SetBit(machine, $"mem_addr{bit}", 2, bit);
+    }
+    for (int bit = 0; bit < 50; bit++)
+    {
+        SetBit(machine, $"mem_dout{bit}", half, bit);
+        SetBit(machine, $"mem_word2b{bit}", 0, bit);
+        SetBit(machine, $"rf_brz0b{bit}", accumulator, bit);
+        SetBit(machine, $"rf_dout{bit}", accumulator, bit);
+        SetBit(machine, $"st{bit}", accumulator, bit);
+        SetBit(machine, $"alu_a{bit}", accumulator, bit);
+        SetBit(machine, $"alu_r{bit}", accumulator, bit);
+    }
+}
+
+static void ApplyAtxDriver(GateMachine machine, MachineNetlist netlist, int step)
+{
+    foreach ((string name, LogicLevel level) in GateMachine.StepInputs(step, netlist))
+        machine.SetInput(name, level);
+    // The command testbench replaces only the synthetic ports that would
+    // otherwise stall or fault an ordinary short instruction.  It never calls
+    // an ISA executor from inside the gate path.
+    machine.SetInput("us_io.operand_ready", LogicLevel.One);
+    machine.SetInput("guest_io.valid", LogicLevel.Zero);
+    machine.SetInput("guest_io.ready", LogicLevel.Zero);
+    machine.SetInput("guest_io.install", LogicLevel.Zero);
+    machine.SetInput("mem_io.load_rz", LogicLevel.Zero);
+    for (int page = 0; page < 32; page++)
+        machine.SetInput($"mem_io.rz{page}", LogicLevel.Zero);
+    machine.SetInput("root.clear", LogicLevel.Zero);
+}
+
 if (machineDirectory is not null)
 {
     MachineNetlist machineNetlist = MachineNetlistReader.LoadDirectory(machineDirectory);
+    if (machineCommand is not null && machineCommand != "atx")
+        throw new ArgumentException($"Unsupported gate command: {machineCommand}");
+    if (machineCommand is not null && machineNetlist.Kind != "composite")
+        throw new InvalidDataException("--machine-command requires a composite netlist.");
     var machine = new GateMachine(machineNetlist);
+    if (machineCommand is not null) SeedAtxCommand(machine);
     var trace = new List<string>();
     for (int index = 0; index < machineSteps; index++)
     {
-        foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
+        if (machineCommand is not null) ApplyAtxDriver(machine, machineNetlist, index);
+        else foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
             machine.SetInput(name, level);
         machine.StepHalf();
         if (machineTrace) trace.Add(machine.StateHash());
+    }
+    object? commandReport = null;
+    if (machineCommand is not null)
+    {
+        commandReport = new
+        {
+            name = machineCommand,
+            half = 2,
+            accumulator = "0x123456789ABC",
+            memoryWord2 = ReadWord(machine, bit => $"mem_word2b{bit}", 50),
+            brz0 = ReadWord(machine, bit => $"rf_brz0b{bit}", 50),
+            stage = new
+            {
+                bit0 = machine.GetDff("us_stage0").ToString(),
+                bit1 = machine.GetDff("us_stage1").ToString(),
+            },
+            strobes = new Dictionary<string, string>
+            {
+                ["rpk"] = machine.GetDff("us_rpk").ToString(),
+                ["pvr"] = machine.GetDff("us_pvr").ToString(),
+                ["spop"] = machine.GetDff("us_spop").ToString(),
+                ["izop"] = machine.GetDff("us_izop").ToString(),
+                ["retire"] = machine.GetDff("us_retire").ToString(),
+                ["hold"] = machine.GetDff("us_hold").ToString(),
+            },
+        };
     }
     var machineReport = new
     {
@@ -179,12 +270,14 @@ if (machineDirectory is not null)
             ports = machineNetlist.Ports.Length,
             links = machineNetlist.Links.Length,
             dff = machineNetlist.Dffs.Length,
+            frontBlocks = machineNetlist.FrontBlocks,
         },
         steps = machine.Steps,
         finalState = machine.StateLevels()
             .Select(GateMachine.LevelChar).Select(ch => ch.ToString()).ToArray(),
         stateSha256 = machine.StateHash(),
         stateTrace = machineTrace ? trace.ToArray() : null,
+        command = commandReport,
         guestExecution = "none",
         hardwareOsBootProven = false,
         verified = false,

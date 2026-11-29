@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **156 OK** (`605.198s`, 29.11.2026 после gate composite/atx). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0/W1: отчёты параллельных треков удалены при агрессивной чистке
@@ -45,6 +45,7 @@
 | K/H gate-level next-state slice, 29.11.2026 | **38.4% → 38.4%** |
 | Fetch + gate-level instruction decode slice, 29.11.2026 | **38.4% → 38.4%** |
 | Logical memory slice (page map + 8×50 array), 29.11.2026 | **38.4% → 38.4%** |
+| Gate composite + diagnostic `atx` boundary, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -360,3 +361,28 @@ RAS/CAS/refresh, gate-level I/O и guest boot. `verified=false`,
 `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
 повышаются. Подробности — [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md),
 разделы 8.4–8.5, и [`gate-boot-blockers.md`](gate-boot-blockers.md).
+
+Пересчёт задачи gate composite + диагностический `atx`, 29.11.2026:
+**38.4% → 38.4%**. Доказательства: композит из 7 children, 27 circuits,
+1813 DFF, 3984 link (2041 pre / 130 mid / 1813 post), 14 649 NAND,
+20 587 проводов, 3 669 packages, depth 129, `front_blocks=7`; binary SHA-256
+`4dc76f412751671ed2441a03f8c33cfdb9c700f239ff9755e1584209b84346ec`,
+20-step `stateSha256 = fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178`.
+Найден и исправлен дефект порядка линков: `root_links + child_links`, иначе
+микропоследователь читал синтетические `fault/completion_held` вместо
+межблочных сигналов. Добавлены `StepInputs()` для `microsequence`, `alu52`,
+`dram_control`, `guest_io`; таргетированная Python↔C# серия — **64/64 OK**.
+`--machine-command atx` с oracle `besm6_core.execute_half` и тестом
+`tests/test_gate_one_command.py` дал `memoryWord2 = brz0 = 0x123456789ABC`,
+`retire=One`, `hold=Zero`, `stage=00`, 4-step trace
+`794d2512cbb70ca25d5f369199af6a590fe39c0a3ee933386c0f4c8a8e5027c5`.
+Сборка `dotnet build tools/GateSimCSharp -c Release` — `0` предупреждений,
+`0` ошибок; полный Python `unittest discover` после изменений — **156 OK**
+(`605.198s`). Это boundary test с внешним засевом A/BRZ: gate-контур всё ещё
+не владеет A/Y/R/C/ApplyC/M0..M15, нет полной ISA-команды, guest boot и
+электрической квалификации. Отчёты сохраняют `guestExecution="none"`,
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`;
+веса S5/S7/S8 не повышаются. Подробности —
+[`gate-readiness-checklist.md`](gate-readiness-checklist.md),
+[`csharp-gatesim-plan.md`](csharp-gatesim-plan.md) §5.2 и
+[`gate-boot-blockers.md`](gate-boot-blockers.md).
