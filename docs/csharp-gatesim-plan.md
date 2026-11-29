@@ -227,23 +227,23 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 `guestExecution="executed"`, `hardwareOsBootProven=false`,
 `timingStatus="unknown"`.
 
-### 5.2 Gate-level composite и диагностический `atx`, 29.11.2026
+### 5.2 Gate-level composite и диагностические команды, 29.11.2026
 
 Добавлены изолированные срезы `microsequence`, `alu52`, `dram_control`,
 `guest_io`, затем `arch_address` и композит `chips/gate_composite.py`. В
 `GateMachine.StepInputs()` реализованы драйверы всех новых `kind`, включая
-`arch_address`; таргетированная серия Python↔C# после добавления архитектурного
-владельца — **15/15 OK** (6 тестов среза, 8 кросс-языковых и `atx`).
+`arch_address`.
 
 При интеграции найден и исправлен дефект порядка link-фаз: child-линки
 перекрывали межблочные источники `us_io.fault/completion_held`, поэтому
 микропоследователь читал синтетический драйвер вместо реального статуса.
-Теперь `SliceSpec.links = root_links + child_links`. Новый эталонный композит:
+Теперь `SliceSpec.links = root_links + child_links`. Текущий эталонный композит:
 
 ```text
-2171 DFF, 4885 link, 15628 NAND, 30 circuits, 922 ports, front_blocks=8
-binarySha256 = a56c7cbc1f0d7a4fc0e0ec477cc1ebd4f9311940b4099406058eea1b7d868268
-stateSha256  = 601ad8c3b747affcd5e3ec7bf6d07fa0d1ea52f3a10954c55ed4738b8e9316d9
+8 children + 2 front circuits (opdecode, store-control), 34 circuits
+2233 DFF, 5142 link, 16880 NAND, 922 ports, front_blocks=10
+binarySha256 = 0c7d31c2f3f9247fca305fbd8113a68e1ef193f5c3db29642c85acd9a45c45ee
+stateSha256  = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0
 ```
 
 Отдельный срез `arch_address` владеет 358 DFF: A/Y/R/C/ApplyC/M1..M15 и EA;
@@ -251,22 +251,44 @@ M0 — проводной ноль, C/M16 — одна клетка. EA вычи
 `fd_ea/fd_reg` и сверяется с `AddressUnit.effective`; Python↔C# trace
 `762af90fb02c014bee012e5b74bbca8e916346483749df5802ff420cc3adc95a`.
 
-Добавлен явный диагностический режим `--machine-command atx`
-(`tests/test_gate_one_command.py`). Он засевает только gate-owned `arch_a` и
-`fd_ea`, подменяет синтетические порты testbench и за пять half-step даёт:
+### 5.3 Опкодный контроль и четыре command-boundary, 29.11.2026
+
+Добавлен явный NAND-декодер `chips/gate_opcode_control.py`. Он строит минтермы
+всех 80 опкодов на этапе сборки, но во время прогона остаётся вентильной сетью:
+`aax/aex/aox` выбирают AND/XOR/OR, `atx/stx` только разрешают запись в память,
+остальные опкоды дают `unsupported` и запрещают writeback. Из-за фиксированного порядка
+фаз v2 декодер дублирован front-схемой `opdecode`, читающей те же DFF `fd_w`:
+её результат идёт mid-линком в back-схему `decoder`, а raw `rpk` фиксирует
+`dop/dvalid/dwrite_*` в DFF. `store-control` разрешает `IZOP` сигналом
+`dwrite_memory` и повторно подаёт `mem_word_select.write` в mid-фазе.
+
+`tests/test_gate_one_command.py` теперь покрывает четыре диагностические
+команды `--machine-command <atx|aax|aex|aox>`. Тест засевает только gate-owned
+`fd_w/hw`, `fd_ea`, `arch_a/arch_y/arch_r` и память `mem_word2b`, подменяет
+синтетические порты testbench и сверяет результат с
+`harness/besm6_core.execute_half`, который вызывается **только в тесте**, не из
+gate-контура. Python и C# дают одинаковые 5-step trace:
 
 ```text
-archA = ea = memoryWord2 = brz0 = 0x123456789ABC
-rpk=One, pvr=One, izop=Zero, retire=Zero, hold=Zero, stage=01
-stateTrace[4] = 2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416
-guestExecution="none", verified=false, hardwareOsBootProven=false
+atx  acd94d5504b33ca1e11c20509731dd3712b5c833005748eb3ad1cbba9b3641b1
+     A=EA=mem[2]=BRZ0=0x123456789ABC
+aax  e9df0286e84c2be262bdb5f7fc8357dd39fbc785c5c565ea5f67ec1a5c18fb6c
+     A=0x020406080A0C, Y=0, R=4
+aex  12a9adb4f0ba01219b156b8ce0342f1f71c30bdc0bf9c76a4d6ed87a82c46822
+     A=0x1D3B597795B3, Y=0x123456789ABC, R=4
+aox  2d2d63766e3c16485523afdee6e784e9fb42893428cd81daa40c97170df8c89e
+     A=0x1F3F5F7F9FBF, Y=0, R=4
 ```
 
 Пятый полушаг добавлен, потому что строб `retire` фиксируется в DFF на
-следующем фронте. Functional oracle — `harness/besm6_core.execute_half`
-(`atx 2`, reg 0), который вызывается **только в тесте**, не из gate-контура.
-Это проверка границы память/BRZ, а не полная ISA-команда: write-стробы
-регистров в композите held, opcode→ALU-operation не декодирован.
+следующем фронте. B-операнд логических команд берётся прямо из DFF `mem_word2b`
+(адрес 2), потому что `mem_dout` во front-фазе на такт позже; общий
+EA→physical operand mux остаётся blocker'ом. Отчёты сохраняют
+`guestExecution="none"`, `verified=false`, `hardwareOsBootProven=false`,
+`timingStatus="unknown"`. Это диагностическая граница, а не полная ISA-программа.
+Таргетированная серия после изменений — **22 OK**, полный Python
+`unittest discover` — **170 OK** (`563.591s`), сборка `GateSimCSharp` — `0/0`.
+Готовность: **38.4% → 38.4%**, дата **29.11.2026**.
 
 ## 6. Оценка и готовность
 
@@ -279,7 +301,7 @@ guestExecution="none", verified=false, hardwareOsBootProven=false
 | Native ISA adapter + контрольные точки | реализован, opt-in; `1337/1337` чекпоинтов verified |
 | Короткие differential-окна | `210/10000/80000/200000/440000/2200000` verified |
 | Полный C# native differential | `13376911` half-steps, чекпоинты и финал verified |
-| Вентильный guest boot | не реализован; есть композитный structural trace и `atx`-boundary как `executed`; `GateEvaluator` остаётся отдельным контуром |
+| Вентильный guest boot | не реализован; есть композитный structural trace и четыре command-boundary (`atx/aax/aex/aox`) как `executed`; `GateEvaluator` остаётся отдельным контуром |
 
 По измеренным ~4 950 тактов/с 5 млн тактов занимают около **17 минут**;
 13.4 млн — около **45 минут**. Это экстраполяция levelized-контура, не
@@ -288,10 +310,10 @@ verified-результат машины. Замечание: при актив�
 `apphost.exe`; сначала завершить процесс, затем `dotnet build`.
 
 Готовность по [`effort-forecast.md`](effort-forecast.md) не меняется:
-**38.4% → 38.4%**, дата **29.11.2026**. Новый verified-результат относится к
-native ISA-порту (`guestExecution="executed"`), а не к вентильному boot;
-`hardwareOsBootProven=false`, `timingStatus="unknown"`. Поэтому веса S7/S8
-не повышаются.
+**38.4% → 38.4%**, дата **29.11.2026**. Верифицированный полный прогон относится
+к native ISA-порту (`guestExecution="executed"`), а не к вентильному boot;
+новые gate-level command-boundary остаются `executed`. `hardwareOsBootProven=false`,
+`timingStatus="unknown"`, поэтому веса S7/S8 не повышаются.
 
 ## 7. Эксперимент: трансляция netlist в C# (28–29.11.2026)
 

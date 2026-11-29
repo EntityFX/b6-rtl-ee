@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **163 OK** (`516.745s`, 29.11.2026 после arch address/register owner). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **170 OK** (`563.591s`, 29.11.2026 после opcode decode и четырёх command-boundary). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0/W1: отчёты параллельных треков удалены при агрессивной чистке
@@ -47,6 +47,7 @@
 | Logical memory slice (page map + 8×50 array), 29.11.2026 | **38.4% → 38.4%** |
 | Gate composite + diagnostic `atx` boundary, 29.11.2026 | **38.4% → 38.4%** |
 | Arch address/register owner in gate composite, 29.11.2026 | **38.4% → 38.4%** |
+| Opcode decode + four command boundaries, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -408,5 +409,33 @@ trace `2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416`.
 `unittest discover` — **163 OK** (`516.745s`). Write-стробы регистров в
 композите ещё held, opcode→ALU-operation не декодирован, полной ISA-команды,
 guest boot и электрической квалификации нет. `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
+повышаются.
+
+Пересчёт задачи opcode decode + четыре command-boundary, 29.11.2026:
+**38.4% → 38.4%**. Доказательства: новый explicit NAND-декодер
+`chips/gate_opcode_control.py` и front-схемы `opdecode`/`store-control` в
+композите. Композит вырос до 8 children + 2 front circuits, 34 схем, 2233 DFF,
+5142 link, 16 880 NAND, 922 портов, `front_blocks=10`; binary SHA-256
+`0c7d31c2f3f9247fca305fbd8113a68e1ef193f5c3db29642c85acd9a45c45ee`, 20-step
+`stateSha256 =
+d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0`.
+`aax/aex/aox` выбирают AND/XOR/OR, `atx/stx` только разрешают запись в память,
+остальные опкоды дают `unsupported` и запрещают writeback; DFF `dop`,
+`dvalid`, `dwrite_*` фиксируются на raw RPK. Четыре диагностические команды в
+`tests/test_gate_one_command.py` сверены с `besm6_core.execute_half` в Python и
+C#: `atx`
+`acd94d5504b33ca1e11c20509731dd3712b5c833005748eb3ad1cbba9b3641b1`,
+`aax` `e9df0286e84c2be262bdb5f7fc8357dd39fbc785c5c565ea5f67ec1a5c18fb6c`,
+`aex` `12a9adb4f0ba01219b156b8ce0342f1f71c30bdc0bf9c76a4d6ed87a82c46822`,
+`aox` `2d2d63766e3c16485523afdee6e784e9fb42893428cd81daa40c97170df8c89e`.
+Таргетированная серия — **22 OK**; полный Python `unittest discover` — **170 OK**
+(`563.591s`); `compileall` exit `0`;
+`dotnet build tools/GateSimCSharp -c Release` — `0/0`. Экспорт детерминирован
+только при ordered tuples в декодере; set-итерация меняла binary SHA-256 между
+процессами. B-операнд логических команд по-прежнему берётся прямо из
+`mem_word2b` (адрес 2), а не через общий EA→physical operand mux; C/M/ApplyC и
+BRZ-arbitration, арифметика/floating, 76 остальных опкодов, guest boot и
+электрическая квалификация отсутствуют. `verified=false`,
 `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
 повышаются.

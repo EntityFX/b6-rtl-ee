@@ -64,8 +64,9 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] Единый v2 формат `BESMGATE`, `version=2`, явный `slice.kind` и
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
-- [x] Композитный срез `chips/gate_composite.py`: 8 children, 30 схем,
-  2171 DFF, 4885 link, 15 628 NAND, 922 внешних порта, `front_blocks=8`.
+- [x] Композитный срез `chips/gate_composite.py`: 8 children + 2 front-схемы
+  (`opdecode`, `store-control`), 34 схемы, 2233 DFF, 5142 link, 16 880 NAND,
+  922 внешних порта, `front_blocks=10`.
 - [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
   `arch_ea → mem_io.a/dram_io.addr`, `arch_a → mem_io.d/rf_io.data`,
   `mem_dout → dram_io.data/alu_io.b`, `rf_dout → store.reg/alu_io.a`,
@@ -77,29 +78,40 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = 601ad8c3b747affcd5e3ec7bf6d07fa0d1ea52f3a10954c55ed4738b8e9316d9`,
-  `frontBlocks=8`, `guestExecution="none"`, `verified=false`,
+  `stateSha256 = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0`,
+  binary SHA-256
+  `0c7d31c2f3f9247fca305fbd8113a68e1ef193f5c3db29642c85acd9a45c45ee`,
+  `frontBlocks=10`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] Name-based composite driver mirror Python↔C# проверен отдельным тестом
   `tests/test_gate_composite_driver.py`.
-- [x] `executed`: диагностический `--machine-command atx` в
-  `tests/test_gate_one_command.py`. Functional oracle
-  `besm6_core.execute_half` записывает `A=0x123456789ABC` в `memory[2]`;
-  тест засевает только gate-владельца `arch_a` и защёлку `fd_ea`, не BRZ/ALU.
-  Python- и C#-раннеры дают `archA = ea = memoryWord2 = brz0 =
-  0x123456789ABC`, `rpk=One`, `pvr=One`, `retire=Zero`, `hold=Zero`,
-  `stage=01`, 5-step trace
-  `2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416`.
-  Пятый полушаг нужен, потому что строб `retire` сам фиксируется на следующем
-  фронте. Это граница память/BRZ, а не полная ISA-команда и не `verified`.
+- [x] `executed`: четыре диагностические команды в
+  `tests/test_gate_one_command.py` — `atx`, `aax`, `aex`, `aox`. Functional
+  oracle `besm6_core.execute_half` сверяет A/Y/R и память; тест засевает только
+  gate-владельцев `arch_a/arch_y/arch_r`, `fd_w/hw` и `fd_ea`, не BRZ/ALU.
+  opcode→ALU-operation декодируется front-схемой `opdecode` из W, фиксируется
+  на raw `us_microfront.rpk` и управляет A/Y/R writeback; `atx/stx` выдают
+  только разрешение записи в память, остальные опкоды явно `invalid`.
+  5-step trace Python↔C# совпадает:
+  `atx` `acd94d5504b33ca1e11c20509731dd3712b5c833005748eb3ad1cbba9b3641b1`
+  (`A=EA=mem[2]=BRZ0=0x123456789ABC`);
+  `aax` `e9df0286e84c2be262bdb5f7fc8357dd39fbc785c5c565ea5f67ec1a5c18fb6c`
+  (`A=0x020406080A0C`, `Y=0`, `R=4`);
+  `aex` `12a9adb4f0ba01219b156b8ce0342f1f71c30bdc0bf9c76a4d6ed87a82c46822`
+  (`A=0x1D3B597795B3`, `Y=0x123456789ABC`, `R=4`);
+  `aox` `2d2d63766e3c16485523afdee6e784e9fb42893428cd81daa40c97170df8c89e`
+  (`A=0x1F3F5F7F9FBF`, `Y=0`, `R=4`). Пятый полушаг нужен, потому что строб
+  `retire` сам фиксируется на следующем фронте. Это диагностическая граница с
+  внешним засевом A/Y/R и прямым B-операндом из `mem_word2b`, а не полная
+  ISA-команда и не `verified`.
 - [ ] Полный тактовый/конвейерный протокол между блоками согласован не только
   по link-фазам, но и по реальным стробам готовности/ожидания/фиксации
   результата.
-- [ ] Композитная машина исполняет хотя бы одну полную команду из 80 опкодов с
-  записью результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
-  Gate-владелец A/Y/R/C/ApplyC/M1..M15 и EA уже встроен, но write-стробы
-  регистров в composites held, opcode→ALU-operation не декодирован, а `atx`
-  остаётся диагностической границей с внешним засевом A.
+- [ ] Композитная машина исполняет полный набор из 80 опкодов с записью
+  результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
+  Покрыты только `atx` и логические `aax/aex/aox`; C/M/ApplyC и BRZ-write
+  обновляются только в изолированных срезах, общий EA→physical operand mux и
+  арифметика/floating остаются unmodelled.
 - [ ] Композитная машина исполняет связку команд, brush/переходы и
   самомодификацию без host-помощи.
 
@@ -163,9 +175,9 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] hex/timestamp/BOM и pinout не выдаются за паспорт; `K155/K584/K565/K573`
   остаются кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
-  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 15/15 targeted,
-  163 OK полный `discover` (`516.745s`), C# build `0/0`; новый `atx`-boundary
-  остаётся `executed`, а не `verified`.
+  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 22/22 targeted,
+  полный `unittest discover` **170 OK** (`563.591s`), C# build `0/0`;
+  четыре command-boundary остаются `executed`, а не `verified`.
 - [ ] Полный hardware acceptance plan с BOM, timing_paths, fan-out и мощностью
   закрыт по [`hardware-implementation-plan.md`](hardware-implementation-plan.md).
 
@@ -174,6 +186,7 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = 601ad8…`) является
-лишь structural integration checkpoint, а `atx` (`2c9eb9…`) — диагностический
-boundary test с внешним засевом только `arch_a` и `fd_ea`.
+guest-работы. Настоящий композитный прогон (`stateSha256 = d95936…`) является
+лишь structural integration checkpoint, а четыре command-boundary (`atx`, `aax`,
+`aex`, `aox`) — диагностические тесты с внешним засевом gate-owned регистров и
+прямым B-операндом из `mem_word2b`.

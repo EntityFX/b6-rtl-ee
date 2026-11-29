@@ -32,10 +32,11 @@ if str(HERE) not in sys.path:
 from cpu_internal_netlist import (  # noqa: E402
     SliceSpec, _evaluate_linked, build_fetch_decode_slice, build_memory_slice,
 )
+from decode_block import build_decode_circuit  # noqa: E402
 from gate_address_bridge import build_address_bridge_slice  # noqa: E402
 from gate_arch_address import build_arch_address_slice  # noqa: E402
 from gate_register_file import build_register_file_slice  # noqa: E402
-from netlist import Circuit, Logic, mux2  # noqa: E402
+from netlist import Circuit, Logic, and2, mux2  # noqa: E402
 
 SLICE_KIND = "composite"
 
@@ -50,6 +51,13 @@ ASSUMPTIONS = (
     "bits 23..0 when H=0 and bits 47..24 when H=1.",
     "The selected half-word and the selected store word are captured in two "
     "explicit 24-bit/50-bit DFF latches because v2 has one global mid phase.",
+    "Opcode→ALU decode and A/Y/R writeback controls are latched on RPK; only "
+    "aax/aex/aox select ALU operations, atx/stx only permit a memory write, "
+    "and every other opcode gates writes off.",
+    "The one-command testbench takes the ALU B operand from the addressed word "
+    "DFF (word 2) because the latched read-out register is one edge late for "
+    "the front-phase operand network; a general EA→physical operand mux is "
+    "still unmodelled.",
     "Guest vector/status encodings and channel handshakes are project-level "
     "dispatch assumptions derived from the data-only native adapters.",
     "All NAND evaluation is zero-delay topological four-state logic.",
@@ -59,7 +67,7 @@ UNMODELLED = (
     "32K x 50 physical DFF array with capacitor charge",
     "RAS/CAS electrical timing, refresh interval and pinout",
     "K155/K584/K565/K573 passport data, fan-out, power and routing",
-    "opcode-to-ALU-operation decode and ALU-result writeback selection",
+    "arithmetic/floating opcode semantics beyond the aax/aex/aox logical subset",
     "guest instruction execution, OS handlers and host callbacks",
     "block I/O media, interrupt acknowledge and checkpoint S7 comparison",
 )
@@ -157,12 +165,34 @@ def _store_glue():
     return circuit
 
 
+def _retire_glue():
+    """Gate the latched writeback controls with the retiring strobe."""
+    circuit = Circuit("retire-gate")
+    retire = circuit.input("retire")
+    valid = circuit.input("valid")
+    for name in ("write_a", "write_y", "write_r"):
+        control = circuit.input(name)
+        circuit.output(f"load_{name[6:]}",
+                       and2(circuit, retire, and2(circuit, valid, control)))
+    return circuit
+
+
+def _store_control_glue():
+    """Permit the IZOP memory write only for a decoded store opcode."""
+    circuit = Circuit("store-control")
+    izop = circuit.input("izop")
+    permit = circuit.input("write_mem")
+    circuit.output("write", and2(circuit, izop, permit))
+    return circuit
+
+
 def build_composite_slice() -> SliceSpec:
     """Join all gate-level blocks without changing any child's storage owner."""
     from gate_alu52 import build_alu52_slice
     from gate_dram_control import build_dram_control_slice
     from gate_guest_io import build_guest_io_slice
     from gate_microsequence import build_microsequence_slice
+    from gate_opcode_control import build_opcode_control_circuit
 
     children = (
         ("fd_", build_fetch_decode_slice()),
@@ -190,6 +220,26 @@ def build_composite_slice() -> SliceSpec:
             # so the duplicate mid link must be removed here only.
             owned = {f"rf_write_decode.a{bit}" for bit in range(3)}
             prefixed_links = tuple(link for link in prefixed_links if link[2] not in owned)
+        if prefix == "alu_":
+            # The standalone slice feeds its operand network from its own A/B
+            # latch Q wires.  In the composite the current architectural A and
+            # memory read-out are the real operands; the latch is only a state
+            # owner.  Remove the stale latch drivers so root links can drive
+            # the exact same inputs from the owning blocks.
+            owned = ({
+                f"alu_operand.a{bit}" for bit in range(52)
+            } | {
+                f"alu_operand.b{bit}" for bit in range(52)
+            })
+            prefixed_links = tuple(link for link in prefixed_links if link[2] not in owned)
+        if prefix == "mem_":
+            # The gated store permit is re-driven in the mid phase as soon as
+            # the decoded control is stable; the child's own pre link would
+            # otherwise be a second driver of the same NAND decoder input.
+            prefixed_links = tuple(
+                link for link in prefixed_links
+                if link[2] != "mem_word_select.write"
+            )
         # The v2 runner evaluates only global block 0 before the single mid
         # phase.  Every child's own block 0 must therefore come first; its
         # mid links can then see those outputs before any later child block.
@@ -201,9 +251,20 @@ def build_composite_slice() -> SliceSpec:
 
     halfword = _halfword_glue()
     store = _store_glue()
+    # The opcode-control network reads the same half-word decode as the fetch
+    # slice, but as a front block so its result is available in the mid phase.
+    # The fetch slice's own `fd_decode` is a back block; a mid link could not
+    # read it until after the decoder below had already been evaluated.
+    opdecode = build_decode_circuit()
+    store_control = _store_control_glue()
+    decoder = build_opcode_control_circuit()
+    retire = _retire_glue()
     root = Circuit("root")
     root.input("clear")
+    front_circuits.extend((("opdecode", opdecode),
+                           ("store_control", store_control)))
     circuits = front_circuits + back_circuits + [
+        ("decoder", decoder), ("retire", retire),
         ("halfword", halfword), ("store", store), ("root", root),
     ]
     external.append("root.clear")
@@ -227,6 +288,22 @@ def build_composite_slice() -> SliceSpec:
                 "initial": 0,
             })
 
+    def add_decode_latch(name: str, source: str) -> None:
+        """Capture one decoded control bit on the raw RPK micro strobe.
+
+        Raw ``us_microfront.rpk`` is used, not the ``us_rpk`` DFF: the fetched
+        W/DFF decode is only visible after the front phase, while the strobe DFF
+        itself is one edge late.  Latching on the raw strobe makes the decoded
+        operation available for the SPOP edge.
+        """
+        d = f"d{name}"
+        add_link("post", source, d)
+        dff.append({
+            "name": name, "d": d, "q": name,
+            "load": "us_microfront.rpk", "hold": "root.$zero",
+            "clear": "root.clear", "initial": 0,
+        })
+
     # Explicit reset fan-out: clear dominates every child's load/hold.
     for clear_port in (
         "fd_control.clear", "arch_io.clear", "mem_io.clear", "rf_io.clear",
@@ -246,20 +323,67 @@ def build_composite_slice() -> SliceSpec:
     # Architectural address path: the decoded base address/register field enter
     # the arch slice, whose EA latch is captured by RPK.  M1..M15, C and ApplyC
     # are read from that slice's own DFFs through its internal pre links; no
-    # synthetic input can override them.  Register write strobes are held here;
-    # the standalone slice tests their capture contract.
+    # synthetic input can override them.  A/Y/R write data and strobes come from
+    # the decoded command latch below; C/M/ApplyC write strobes stay held.
     for bit in range(15):
         add_link("pre", f"fd_ea{bit}", f"arch_io.addr{bit}")
     for bit in range(4):
         add_link("pre", f"fd_reg{bit}", f"arch_io.reg{bit}")
-    for load_port in ("load_a", "load_y", "load_r", "load_c", "load_applyc",
-                      "load_m"):
+    for load_port in ("load_c", "load_applyc", "load_m"):
         add_link("pre", "root.$zero", f"arch_io.{load_port}")
     add_link("pre", "us_rpk", "arch_io.load_ea")
 
+    # Opcode control: the front `opdecode` block decodes the same W latch DFFs
+    # as fetch/decode, one edge before `fd_op` is captured.  Its opcode reaches
+    # the back `decoder` through a mid link; the raw RPK micro strobe then
+    # latches the operation and write controls for SPOP/RETIRE.  Unsupported
+    # opcodes latch valid=0 and gate every write off; no silent zero result.
+    for bit in range(24):
+        add_link("pre", f"fd_w{bit}", f"opdecode.h{bit}")
+    for bit in range(7):
+        add_link("mid", f"opdecode.op{bit}", f"decoder.op{bit}")
+    for bit in range(6):
+        add_link("pre", f"arch_r{bit}", f"decoder.r{bit}")
+    for bit in range(48):
+        add_link("pre", f"arch_a{bit}", f"decoder.a{bit}")
+    for bit in range(3):
+        add_decode_latch(f"dop{bit}", f"decoder.aluop{bit}")
+    add_decode_latch("dvalid", "decoder.valid")
+    for bit in range(6):
+        add_decode_latch(f"dr{bit}", f"decoder.rmode{bit}")
+    for bit in range(48):
+        add_decode_latch(f"dy{bit}", f"decoder.wy{bit}")
+    for name in ("write_a", "write_y", "write_r", "write_memory"):
+        add_decode_latch(f"d{name}", f"decoder.{name}")
+
+    add_link("pre", "us_izop", "store_control.izop")
+    add_link("pre", "dwrite_memory", "store_control.write_mem")
+    # The memory child's own pre link copies mem_io.write into its NAND word
+    # decoder before the mid phase, so the gate must re-drive that circuit
+    # input directly as well as the public port.
+    add_link("mid", "store_control.write", "mem_io.write")
+    add_link("mid", "store_control.write", "mem_word_select.write")
+
+    for source, target in (
+        ("us_retire", "retire.retire"),
+        ("dvalid", "retire.valid"),
+        ("dwrite_a", "retire.write_a"),
+        ("dwrite_y", "retire.write_y"),
+        ("dwrite_r", "retire.write_r"),
+    ):
+        add_link("pre", source, target)
+    for name in ("a", "y", "r"):
+        add_link("post", f"retire.load_{name}", f"arch_io.load_{name}")
+
+    for bit in range(48):
+        add_link("pre", f"alu_r{bit}", f"arch_io.w_a{bit}")
+        add_link("pre", f"dy{bit}", f"arch_io.w_y{bit}")
+    for bit in range(6):
+        add_link("pre", f"dr{bit}", f"arch_io.w_r{bit}")
+
     # The effective address, not the raw decoded field, drives both the logical
-    # memory and DRAM FSM.  A is the canonical store/BRZ data source for the
-    # diagnostic atx boundary; ALU-result selection remains unmodelled.
+    # memory and DRAM FSM.  A is the canonical store/BRZ data source; the ALU
+    # result is selected only for the architectural register writeback.
     for bit in range(15):
         add_link("pre", f"arch_ea{bit}", f"mem_io.a{bit}")
         add_link("pre", f"arch_ea{bit}", f"dram_io.addr{bit}")
@@ -273,7 +397,6 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"mem_dout{bit}", f"dram_io.data{bit}")
         add_link("pre", f"rf_dout{bit}", f"store.reg{bit}")
         add_link("pre", f"alu_r{bit}", f"store.alu{bit}")
-    add_link("pre", "us_izop", "mem_io.write")
     add_link("pre", "us_rpk", "mem_io.load_addr")
     add_link("pre", "us_izop", "store.sel")
 
@@ -294,16 +417,28 @@ def build_composite_slice() -> SliceSpec:
     add_link("pre", "guest_busy", "us_io.completion_held")
     add_link("pre", "root.clear", "us_io.general_clear")
 
-    # ALU: BRZ and the memory word are the two 52-bit operands; the upper two
-    # bits are explicit zeroes.  SPOP starts and loads the result latch.
+    # ALU: A and the memory word are the two 52-bit operands; the upper two
+    # bits are explicit zeroes.  The operand network is driven directly from
+    # the owning blocks (the standalone latch-Q links were removed above), and
+    # the latched opcode decoder, not raw opcode bits, selects the operation.
+    for bit in range(48):
+        add_link("pre", f"arch_a{bit}", f"alu_io.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"alu_operand.a{bit}")
+    # The latched read-out register is one edge late for a front-phase ALU
+    # operand.  The diagnostic one-command path therefore takes B directly
+    # from the addressed word DFF (word 2 is the testbench address); the full
+    # EA→physical-address operand mux remains a blocker.
     for bit in range(50):
-        add_link("pre", f"rf_dout{bit}", f"alu_io.a{bit}")
-        add_link("pre", f"mem_dout{bit}", f"alu_io.b{bit}")
-    for bit in (50, 51):
+        add_link("pre", f"mem_word2b{bit}", f"alu_io.b{bit}")
+        add_link("pre", f"mem_word2b{bit}", f"alu_operand.b{bit}")
+    for bit in (48, 49, 50, 51):
         add_link("pre", "root.$zero", f"alu_io.a{bit}")
+        add_link("pre", "root.$zero", f"alu_operand.a{bit}")
+    for bit in (50, 51):
         add_link("pre", "root.$zero", f"alu_io.b{bit}")
+        add_link("pre", "root.$zero", f"alu_operand.b{bit}")
     for bit in range(3):
-        add_link("pre", f"fd_op{bit}", f"alu_io.op{bit}")
+        add_link("pre", f"dop{bit}", f"alu_io.op{bit}")
     add_link("pre", "root.$zero", "alu_io.carry_in")
     add_link("pre", "us_spop", "alu_io.load")
     add_link("pre", "us_spop", "alu_io.start")
@@ -345,7 +480,7 @@ def build_composite_slice() -> SliceSpec:
         dff=tuple(dff),
         external_inputs=tuple(external),
         kind=SLICE_KIND,
-        front_blocks=len(children),
+        front_blocks=len(front_circuits),
     )
 
 

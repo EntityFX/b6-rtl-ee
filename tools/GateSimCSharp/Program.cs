@@ -130,7 +130,7 @@ for (int index = 0; index < args.Length; index++)
                    --machine-dir <dir>   directory with gate-machine-netlist.bin
                    --machine-steps <n>   number of DFF half-steps (default 64)
                    --machine-trace       include one stateSha256 per half-step
-                    --machine-command atx seed one explicit diagnostic command
+                    --machine-command <atx|aax|aex|aox> seed one explicit gate command
 
                   Native contracts are opt-in only:
                   --native-profile native   enable the explicit native contract surface
@@ -168,31 +168,48 @@ static ulong ReadWord(GateMachine machine, Func<int, string> name, int width)
     return value;
 }
 
-static void SeedAtxCommand(GateMachine machine)
+static (ulong Half, ulong Accumulator, ulong Y, ulong Mode, ulong MemoryWord)
+    CommandSeed(string name) => name switch
 {
-    const ulong half = 2;
-    const ulong accumulator = 0x123456789ABCUL;
+    "atx" => (2UL, 0x123456789ABCUL, 0UL, 0UL, 0UL),
+    // aox index 13, address 2, register 0: A = A | memory[2], Y = 0, R_LOG.
+    "aax" => ((9UL << 12) | 2UL, 0x123456789ABCUL,
+              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
+    "aex" => ((10UL << 12) | 2UL, 0x123456789ABCUL,
+              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
+    "aox" => ((13UL << 12) | 2UL, 0x123456789ABCUL,
+              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
+    _ => throw new ArgumentException($"Unsupported gate command: {name}"),
+};
+
+static void SeedCommand(GateMachine machine, string name)
+{
+    (ulong half, ulong accumulator, ulong y, ulong mode, ulong word) = CommandSeed(name);
     for (int bit = 0; bit < 24; bit++)
     {
         SetBit(machine, $"fd_w{bit}", half, bit);
         SetBit(machine, $"hw{bit}", half, bit);
     }
-    // The decoded address latch and the gate-owned A register are the only
-    // architectural inputs.  fetch_decode owns fd_ea/fd_reg; the arch slice
-    // computes EA from that latched address plus M[reg] and optional C.  atx
-    // uses register 0, so M0 is the wired zero and ApplyC stays clear.
+    // fetch_decode owns fd_ea/fd_reg; the arch slice computes EA from the
+    // latched address plus M[reg] and optional C.  Both diagnostics use
+    // register 0, so M0 is the wired zero and ApplyC stays clear.
     for (int bit = 0; bit < 15; bit++)
         SetBit(machine, $"fd_ea{bit}", 2, bit);
     for (int bit = 0; bit < 50; bit++)
     {
-        SetBit(machine, $"mem_dout{bit}", half, bit);
-        SetBit(machine, $"mem_word2b{bit}", 0, bit);
+        SetBit(machine, $"mem_dout{bit}", name == "atx" ? half : 0UL, bit);
+        SetBit(machine, $"mem_word2b{bit}", word, bit);
     }
     for (int bit = 0; bit < 48; bit++)
+    {
         SetBit(machine, $"arch_a{bit}", accumulator, bit);
+        SetBit(machine, $"arch_y{bit}", y, bit);
+    }
+    for (int bit = 0; bit < 6; bit++)
+        SetBit(machine, $"arch_r{bit}", mode, bit);
 }
 
-static void ApplyAtxDriver(GateMachine machine, MachineNetlist netlist, int step)
+static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step)
 {
     foreach ((string name, LogicLevel level) in GateMachine.StepInputs(step, netlist))
         machine.SetInput(name, level);
@@ -217,16 +234,16 @@ static void ApplyAtxDriver(GateMachine machine, MachineNetlist netlist, int step
 if (machineDirectory is not null)
 {
     MachineNetlist machineNetlist = MachineNetlistReader.LoadDirectory(machineDirectory);
-    if (machineCommand is not null && machineCommand != "atx")
+    if (machineCommand is not null && machineCommand is not ("atx" or "aax" or "aex" or "aox"))
         throw new ArgumentException($"Unsupported gate command: {machineCommand}");
     if (machineCommand is not null && machineNetlist.Kind != "composite")
         throw new InvalidDataException("--machine-command requires a composite netlist.");
     var machine = new GateMachine(machineNetlist);
-    if (machineCommand is not null) SeedAtxCommand(machine);
+    if (machineCommand is not null) SeedCommand(machine, machineCommand);
     var trace = new List<string>();
     for (int index = 0; index < machineSteps; index++)
     {
-        if (machineCommand is not null) ApplyAtxDriver(machine, machineNetlist, index);
+        if (machineCommand is not null) ApplyCommandDriver(machine, machineNetlist, index);
         else foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
             machine.SetInput(name, level);
         machine.StepHalf();
@@ -235,12 +252,19 @@ if (machineDirectory is not null)
     object? commandReport = null;
     if (machineCommand is not null)
     {
+        (ulong half, ulong accumulator, _, _, ulong word) = CommandSeed(machineCommand);
         commandReport = new
         {
             name = machineCommand,
-            half = 2,
-            accumulator = "0x123456789ABC",
+            half = half,
+            accumulator = $"0x{accumulator:X}",
+            memoryWord2Seed = word,
             archA = ReadWord(machine, bit => $"arch_a{bit}", 48),
+            archY = ReadWord(machine, bit => $"arch_y{bit}", 48),
+            archR = ReadWord(machine, bit => $"arch_r{bit}", 6),
+            aluResult = ReadWord(machine, bit => $"alu_r{bit}", 52),
+            decodedOp = ReadWord(machine, bit => $"dop{bit}", 3),
+            decodedValid = machine.GetDff("dvalid").ToString(),
             ea = ReadWord(machine, bit => $"arch_ea{bit}", 15),
             memoryWord2 = ReadWord(machine, bit => $"mem_word2b{bit}", 50),
             brz0 = ReadWord(machine, bit => $"rf_brz0b{bit}", 50),
