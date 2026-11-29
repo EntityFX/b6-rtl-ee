@@ -241,8 +241,8 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 
 ```text
 8 children + 2 front circuits (opdecode, store-control), 34 circuits
-2233 DFF, 5142 link, 16880 NAND, 922 ports, front_blocks=10
-binarySha256 = 0c7d31c2f3f9247fca305fbd8113a68e1ef193f5c3db29642c85acd9a45c45ee
+2233 DFF, 5492 link, 17933 NAND, 922 ports, front_blocks=10
+binarySha256 = 5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb
 stateSha256  = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0
 ```
 
@@ -251,7 +251,7 @@ M0 — проводной ноль, C/M16 — одна клетка. EA вычи
 `fd_ea/fd_reg` и сверяется с `AddressUnit.effective`; Python↔C# trace
 `762af90fb02c014bee012e5b74bbca8e916346483749df5802ff420cc3adc95a`.
 
-### 5.3 Опкодный контроль и четыре command-boundary, 29.11.2026
+### 5.3 Опкодный контроль и семь command-boundary, 29.11.2026
 
 Добавлен явный NAND-декодер `chips/gate_opcode_control.py`. Он строит минтермы
 всех 80 опкодов на этапе сборки, но во время прогона остаётся вентильной сетью:
@@ -262,32 +262,38 @@ M0 — проводной ноль, C/M16 — одна клетка. EA вычи
 `dop/dvalid/dwrite_*` в DFF. `store-control` разрешает `IZOP` сигналом
 `dwrite_memory` и повторно подаёт `mem_word_select.write` в mid-фазе.
 
-`tests/test_gate_one_command.py` теперь покрывает четыре диагностические
-команды `--machine-command <atx|aax|aex|aox>`. Тест засевает только gate-owned
-`fd_w/hw`, `fd_ea`, `arch_a/arch_y/arch_r` и память `mem_word2b`, подменяет
+`tests/test_gate_one_command.py` теперь покрывает четыре команды и семь
+диагностических случаев (`atx/aax/aex/aox`, `atx5/aax5/aox7`). CLI получает
+`--machine-command <name> --machine-address <n>`. Тест засевает gate-owned
+`fd_w/hw`, `fd_ea/arch_ea`, `arch_a/arch_y/arch_r`, все восемь
+`mem_word0b..7b` и `mem_phys0..2`, подменяет
 синтетические порты testbench и сверяет результат с
 `harness/besm6_core.execute_half`, который вызывается **только в тесте**, не из
 gate-контура. Python и C# дают одинаковые 5-step trace:
 
 ```text
-atx  acd94d5504b33ca1e11c20509731dd3712b5c833005748eb3ad1cbba9b3641b1
+atx  f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b
      A=EA=mem[2]=BRZ0=0x123456789ABC
-aax  e9df0286e84c2be262bdb5f7fc8357dd39fbc785c5c565ea5f67ec1a5c18fb6c
+aax  ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c
      A=0x020406080A0C, Y=0, R=4
-aex  12a9adb4f0ba01219b156b8ce0342f1f71c30bdc0bf9c76a4d6ed87a82c46822
+aex  c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3
      A=0x1D3B597795B3, Y=0x123456789ABC, R=4
-aox  2d2d63766e3c16485523afdee6e784e9fb42893428cd81daa40c97170df8c89e
+aox  f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87
      A=0x1F3F5F7F9FBF, Y=0, R=4
+atx5 ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564
+aax5 2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53
+aox7 2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04
 ```
 
 Пятый полушаг добавлен, потому что строб `retire` фиксируется в DFF на
-следующем фронте. B-операнд логических команд берётся прямо из DFF `mem_word2b`
-(адрес 2), потому что `mem_dout` во front-фазе на такт позже; общий
-EA→physical operand mux остаётся blocker'ом. Отчёты сохраняют
+следующем фронте. B-операнд выбирается встроенным в `alu_operand` NAND 8:1
+mux из всех восьми `mem_word0b..7b` по защёлке `mem_phys0..2`; адрес в показе
+засевается тестом, а прямое дерево `fd_ea → mem_phys` без засева остаётся
+blocker'ом. Отдельный NAND-тест проверяет все восемь слов и X. Отчёты сохраняют
 `guestExecution="none"`, `verified=false`, `hardwareOsBootProven=false`,
 `timingStatus="unknown"`. Это диагностическая граница, а не полная ISA-программа.
 Таргетированная серия после изменений — **22 OK**, полный Python
-`unittest discover` — **170 OK** (`563.591s`), сборка `GateSimCSharp` — `0/0`.
+`unittest discover` — **174 OK** (`566.088s`), сборка `GateSimCSharp` — `0/0`.
 Готовность: **38.4% → 38.4%**, дата **29.11.2026**.
 
 ## 6. Оценка и готовность
@@ -301,7 +307,7 @@ EA→physical operand mux остаётся blocker'ом. Отчёты сохра
 | Native ISA adapter + контрольные точки | реализован, opt-in; `1337/1337` чекпоинтов verified |
 | Короткие differential-окна | `210/10000/80000/200000/440000/2200000` verified |
 | Полный C# native differential | `13376911` half-steps, чекпоинты и финал verified |
-| Вентильный guest boot | не реализован; есть композитный structural trace и четыре command-boundary (`atx/aax/aex/aox`) как `executed`; `GateEvaluator` остаётся отдельным контуром |
+| Вентильный guest boot | не реализован; есть композитный structural trace и семь command-boundary (`atx/aax/aex/aox`, `atx5/aax5/aox7`) как `executed`; `GateEvaluator` остаётся отдельным контуром |
 
 По измеренным ~4 950 тактов/с 5 млн тактов занимают около **17 минут**;
 13.4 млн — около **45 минут**. Это экстраполяция levelized-контура, не

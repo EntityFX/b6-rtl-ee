@@ -190,6 +190,46 @@ class GateAlu52Tests(unittest.TestCase):
                         f"gate output used as link target: {endpoint}",
                     )
 
+    def test_composite_operand_mux_selects_all_words_and_propagates_x(self):
+        """Direct NAND truth table for the fused 8:1 composite B mux."""
+        circuit = GA.build_composite_operand_circuit()
+        self.assertEqual(circuit.name, "alu52-composite-operand")
+        mask50 = (1 << 50) - 1
+        words = [((word + 1) * 0x010101010101) & mask50 for word in range(8)]
+        self.assertEqual(len(set(words)), 8)
+
+        def evaluate(select, override=None):
+            levels = {bit: Logic.ONE if (select >> bit) & 1 else Logic.ZERO
+                      for bit in range(3)}
+            if override is not None:
+                levels.update(override)
+            inputs = {f"sel{bit}": levels[bit] for bit in range(3)}
+            for word in range(8):
+                for bit in range(50):
+                    inputs[f"w{word}{bit}"] = (
+                        Logic.ONE if (words[word] >> bit) & 1 else Logic.ZERO)
+            for bit in range(52):
+                inputs[f"a{bit}"] = Logic.ZERO
+            for bit in range(3):
+                inputs[f"op{bit}"] = (
+                    Logic.ONE if bit == PASS_B else Logic.ZERO)
+            inputs["carry_in"] = Logic.ZERO
+            return circuit.evaluate(inputs)
+
+        for select in range(8):
+            output = evaluate(select)
+            for bit in range(52):
+                expected = ((Logic.ONE if (words[select] >> bit) & 1
+                             else Logic.ZERO) if bit < 50 else Logic.ZERO)
+                self.assertEqual(output[f"b{bit}"], expected)
+                self.assertEqual(output[f"alu_b{bit}"], expected)
+
+        # An unknown select bit with differing data must produce X, never a
+        # silently chosen default word.
+        output = evaluate(0, override={0: Logic.X})
+        self.assertEqual(output["b0"], Logic.X)
+        self.assertEqual(output["alu_b0"], Logic.X)
+
     def test_seventy_two_steps_match_arithmetic_and_logical_oracles(self):
         spec = GA.build_alu52_slice()
         oracle = AluBlock()

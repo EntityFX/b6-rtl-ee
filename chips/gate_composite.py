@@ -30,6 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from cpu_internal_netlist import (  # noqa: E402
+    MEMORY_SELECT_BITS, MEMORY_WORD_BITS, MEMORY_WORDS,
     SliceSpec, _evaluate_linked, build_fetch_decode_slice, build_memory_slice,
 )
 from decode_block import build_decode_circuit  # noqa: E402
@@ -54,10 +55,10 @@ ASSUMPTIONS = (
     "Opcode→ALU decode and A/Y/R writeback controls are latched on RPK; only "
     "aax/aex/aox select ALU operations, atx/stx only permit a memory write, "
     "and every other opcode gates writes off.",
-    "The one-command testbench takes the ALU B operand from the addressed word "
-    "DFF (word 2) because the latched read-out register is one edge late for "
-    "the front-phase operand network; a general EA→physical operand mux is "
-    "still unmodelled.",
+    "The composite operand block selects ALU B from the eight memory-word "
+    "DFFs through a NAND 8:1 mux driven by the low bits of the latched "
+    "physical address. The diagnostic testbench seeds that latch because SPOP "
+    "reads it before the current effective address propagates.",
     "Guest vector/status encodings and channel handshakes are project-level "
     "dispatch assumptions derived from the data-only native adapters.",
     "All NAND evaluation is zero-delay topological four-state logic.",
@@ -188,7 +189,7 @@ def _store_control_glue():
 
 def build_composite_slice() -> SliceSpec:
     """Join all gate-level blocks without changing any child's storage owner."""
-    from gate_alu52 import build_alu52_slice
+    from gate_alu52 import build_alu52_slice, build_composite_operand_circuit
     from gate_dram_control import build_dram_control_slice
     from gate_guest_io import build_guest_io_slice
     from gate_microsequence import build_microsequence_slice
@@ -221,11 +222,17 @@ def build_composite_slice() -> SliceSpec:
             owned = {f"rf_write_decode.a{bit}" for bit in range(3)}
             prefixed_links = tuple(link for link in prefixed_links if link[2] not in owned)
         if prefix == "alu_":
-            # The standalone slice feeds its operand network from its own A/B
-            # latch Q wires.  In the composite the current architectural A and
-            # memory read-out are the real operands; the latch is only a state
-            # owner.  Remove the stale latch drivers so root links can drive
-            # the exact same inputs from the owning blocks.
+            # The standalone operand block takes an external 52-bit B.  In the
+            # composite the eight memory-word DFFs and the latched physical
+            # address are the real operands, so the front block is replaced by
+            # one with the 8:1 mux fused into it.  The A/B latch Q links are
+            # stale owners and must be removed: A is driven from arch_a, B is
+            # built inside the operand block, and the B latch is only observed.
+            child_circuits = tuple(
+                (name, build_composite_operand_circuit())
+                if name == "alu_operand" else (name, circuit)
+                for name, circuit in child_circuits
+            )
             owned = ({
                 f"alu_operand.a{bit}" for bit in range(52)
             } | {
@@ -417,26 +424,27 @@ def build_composite_slice() -> SliceSpec:
     add_link("pre", "guest_busy", "us_io.completion_held")
     add_link("pre", "root.clear", "us_io.general_clear")
 
-    # ALU: A and the memory word are the two 52-bit operands; the upper two
-    # bits are explicit zeroes.  The operand network is driven directly from
-    # the owning blocks (the standalone latch-Q links were removed above), and
-    # the latched opcode decoder, not raw opcode bits, selects the operation.
+    # ALU: A comes from arch_a; B is selected inside the front operand block
+    # from all eight memory-word DFFs by the low bits of the latched physical
+    # address.  The selected raw B is re-driven to the pass-through B latch in
+    # the mid phase because alu_io is a back block.  The upper two bits of both
+    # operands are explicit zeroes; the latched opcode decoder, not raw opcode
+    # bits, selects the operation.
     for bit in range(48):
         add_link("pre", f"arch_a{bit}", f"alu_io.a{bit}")
         add_link("pre", f"arch_a{bit}", f"alu_operand.a{bit}")
-    # The latched read-out register is one edge late for a front-phase ALU
-    # operand.  The diagnostic one-command path therefore takes B directly
-    # from the addressed word DFF (word 2 is the testbench address); the full
-    # EA→physical-address operand mux remains a blocker.
-    for bit in range(50):
-        add_link("pre", f"mem_word2b{bit}", f"alu_io.b{bit}")
-        add_link("pre", f"mem_word2b{bit}", f"alu_operand.b{bit}")
+    for bit in range(MEMORY_SELECT_BITS):
+        add_link("pre", f"mem_phys{bit}", f"alu_operand.sel{bit}")
+    for word in range(MEMORY_WORDS):
+        for bit in range(MEMORY_WORD_BITS):
+            add_link("pre", f"mem_word{word}b{bit}", f"alu_operand.w{word}{bit}")
+    for bit in range(MEMORY_WORD_BITS):
+        add_link("mid", f"alu_operand.b{bit}", f"alu_io.b{bit}")
     for bit in (48, 49, 50, 51):
         add_link("pre", "root.$zero", f"alu_io.a{bit}")
         add_link("pre", "root.$zero", f"alu_operand.a{bit}")
     for bit in (50, 51):
         add_link("pre", "root.$zero", f"alu_io.b{bit}")
-        add_link("pre", "root.$zero", f"alu_operand.b{bit}")
     for bit in range(3):
         add_link("pre", f"dop{bit}", f"alu_io.op{bit}")
     add_link("pre", "root.$zero", "alu_io.carry_in")

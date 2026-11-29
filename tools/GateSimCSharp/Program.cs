@@ -29,6 +29,7 @@ string? machineDirectory = null;
 int machineSteps = 64;
 bool machineTrace = false;
 string? machineCommand = null;
+int machineAddress = 2;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -82,6 +83,11 @@ for (int index = 0; index < args.Length; index++)
         case "--machine-command":
             machineCommand = Value(args, ref index);
             break;
+        case "--machine-address":
+            machineAddress = int.Parse(Value(args, ref index));
+            if (machineAddress is < 0 or > 0xFFF)
+                throw new ArgumentException("--machine-address must be in 0..0xFFF.");
+            break;
         case "--observed-checkpoints":
             observedCheckpoints = Value(args, ref index);
             break;
@@ -130,7 +136,8 @@ for (int index = 0; index < args.Length; index++)
                    --machine-dir <dir>   directory with gate-machine-netlist.bin
                    --machine-steps <n>   number of DFF half-steps (default 64)
                    --machine-trace       include one stateSha256 per half-step
-                    --machine-command <atx|aax|aex|aox> seed one explicit gate command
+                    --machine-command <name>  seed atx/aax/aex/aox (default: none)
+                    --machine-address <n>     short-op address for that command (default 2)
 
                   Native contracts are opt-in only:
                   --native-profile native   enable the explicit native contract surface
@@ -168,45 +175,50 @@ static ulong ReadWord(GateMachine machine, Func<int, string> name, int width)
     return value;
 }
 
-static (ulong Half, ulong Accumulator, ulong Y, ulong Mode, ulong MemoryWord)
-    CommandSeed(string name) => name switch
+static CommandSeed CommandSeedFor(string name, int address) => name switch
 {
-    "atx" => (2UL, 0x123456789ABCUL, 0UL, 0UL, 0UL),
-    // aox index 13, address 2, register 0: A = A | memory[2], Y = 0, R_LOG.
-    "aax" => ((9UL << 12) | 2UL, 0x123456789ABCUL,
-              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
-    "aex" => ((10UL << 12) | 2UL, 0x123456789ABCUL,
-              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
-    "aox" => ((13UL << 12) | 2UL, 0x123456789ABCUL,
-              0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL),
+    // Register 0 and ApplyC clear: M0 is the wired zero in the arch slice.
+    "atx" => new(name, (ulong)address, 0x123456789ABCUL, 0UL, 0UL, 0UL, address),
+    // aax/aex/aox indices 9/10/13, Y=0, R_LOG: A = A &/^/| memory[address].
+    "aax" => new(name, (9UL << 12) | (ulong)address, 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
+    "aex" => new(name, (10UL << 12) | (ulong)address, 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
+    "aox" => new(name, (13UL << 12) | (ulong)address, 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
     _ => throw new ArgumentException($"Unsupported gate command: {name}"),
 };
 
-static void SeedCommand(GateMachine machine, string name)
+static void SeedCommand(GateMachine machine, CommandSeed seed)
 {
-    (ulong half, ulong accumulator, ulong y, ulong mode, ulong word) = CommandSeed(name);
     for (int bit = 0; bit < 24; bit++)
     {
-        SetBit(machine, $"fd_w{bit}", half, bit);
-        SetBit(machine, $"hw{bit}", half, bit);
+        SetBit(machine, $"fd_w{bit}", seed.Half, bit);
+        SetBit(machine, $"hw{bit}", seed.Half, bit);
     }
-    // fetch_decode owns fd_ea/fd_reg; the arch slice computes EA from the
-    // latched address plus M[reg] and optional C.  Both diagnostics use
-    // register 0, so M0 is the wired zero and ApplyC stays clear.
+    // The arch EA latch feeds the page mapper one edge before the operand mux
+    // reads the latched physical address; seed both so the diagnostic
+    // precondition is stable from the first half-step.
     for (int bit = 0; bit < 15; bit++)
-        SetBit(machine, $"fd_ea{bit}", 2, bit);
+    {
+        SetBit(machine, $"fd_ea{bit}", (ulong)seed.Address, bit);
+        SetBit(machine, $"arch_ea{bit}", (ulong)seed.Address, bit);
+    }
     for (int bit = 0; bit < 50; bit++)
     {
-        SetBit(machine, $"mem_dout{bit}", name == "atx" ? half : 0UL, bit);
-        SetBit(machine, $"mem_word2b{bit}", word, bit);
+        SetBit(machine, $"mem_dout{bit}", seed.Name == "atx" ? seed.Half : 0UL, bit);
+        for (int word = 0; word < 8; word++)
+            SetBit(machine, $"mem_word{word}b{bit}", seed.WordSeed(word), bit);
     }
+    for (int bit = 0; bit < 3; bit++)
+        SetBit(machine, $"mem_phys{bit}", (ulong)seed.OperandWord, bit);
     for (int bit = 0; bit < 48; bit++)
     {
-        SetBit(machine, $"arch_a{bit}", accumulator, bit);
-        SetBit(machine, $"arch_y{bit}", y, bit);
+        SetBit(machine, $"arch_a{bit}", seed.Accumulator, bit);
+        SetBit(machine, $"arch_y{bit}", seed.Y, bit);
     }
     for (int bit = 0; bit < 6; bit++)
-        SetBit(machine, $"arch_r{bit}", mode, bit);
+        SetBit(machine, $"arch_r{bit}", seed.Mode, bit);
 }
 
 static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step)
@@ -239,7 +251,9 @@ if (machineDirectory is not null)
     if (machineCommand is not null && machineNetlist.Kind != "composite")
         throw new InvalidDataException("--machine-command requires a composite netlist.");
     var machine = new GateMachine(machineNetlist);
-    if (machineCommand is not null) SeedCommand(machine, machineCommand);
+    CommandSeed seed = machineCommand is null
+        ? default : CommandSeedFor(machineCommand, machineAddress);
+    if (machineCommand is not null) SeedCommand(machine, seed);
     var trace = new List<string>();
     for (int index = 0; index < machineSteps; index++)
     {
@@ -252,13 +266,15 @@ if (machineDirectory is not null)
     object? commandReport = null;
     if (machineCommand is not null)
     {
-        (ulong half, ulong accumulator, _, _, ulong word) = CommandSeed(machineCommand);
         commandReport = new
         {
-            name = machineCommand,
-            half = half,
-            accumulator = $"0x{accumulator:X}",
-            memoryWord2Seed = word,
+            name = seed.Name,
+            half = seed.Half,
+            address = seed.Address,
+            accumulator = $"0x{seed.Accumulator:X}",
+            memoryWordSeed = seed.MemoryWord,
+            memoryWordSeeds = Enumerable.Range(0, 8)
+                .Select(word => $"0x{seed.WordSeed(word):X}").ToArray(),
             archA = ReadWord(machine, bit => $"arch_a{bit}", 48),
             archY = ReadWord(machine, bit => $"arch_y{bit}", 48),
             archR = ReadWord(machine, bit => $"arch_r{bit}", 6),
@@ -266,7 +282,10 @@ if (machineDirectory is not null)
             decodedOp = ReadWord(machine, bit => $"dop{bit}", 3),
             decodedValid = machine.GetDff("dvalid").ToString(),
             ea = ReadWord(machine, bit => $"arch_ea{bit}", 15),
-            memoryWord2 = ReadWord(machine, bit => $"mem_word2b{bit}", 50),
+            physicalWord = ReadWord(machine, bit => $"mem_phys{bit}", 3),
+            selectedMemoryWord = ReadWord(
+                machine, bit => $"mem_word{seed.OperandWord}b{bit}", 50),
+            aluB = ReadWord(machine, bit => $"alu_b{bit}", 52),
             brz0 = ReadWord(machine, bit => $"rf_brz0b{bit}", 50),
             stage = new
             {
@@ -693,4 +712,20 @@ static StreamWriter? CreateWriter(string? path)
     string? parent = Path.GetDirectoryName(fullPath);
     if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
     return new StreamWriter(fullPath, false, new UTF8Encoding(false));
+}
+
+// Type declarations must follow every top-level statement in Program.cs.
+readonly record struct CommandSeed(
+    string Name, ulong Half, ulong Accumulator, ulong Y, ulong Mode,
+    ulong MemoryWord, int Address)
+{
+    // Short half-words use opcode in bits 12..17 and the address in bits 0..11.
+    // atx is opcode index 0, so its half is just the address.
+    public int OperandWord => Address & 0x7;
+
+    public ulong WordSeed(int word) =>
+        word == OperandWord
+            ? MemoryWord
+            : (0xA5A5A5A5A5A5UL ^ ((ulong)word * 0x000100010001UL))
+              & 0x3FFFFFFFFFFFFUL; // 50-bit mask
 }

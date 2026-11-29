@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **170 OK** (`563.591s`, 29.11.2026 после opcode decode и четырёх command-boundary). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **174 OK** (`566.088s`, 29.11.2026 после fused operand mux и семи command-boundary). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0/W1: отчёты параллельных треков удалены при агрессивной чистке
@@ -439,3 +439,33 @@ BRZ-arbitration, арифметика/floating, 76 остальных опкод
 электрическая квалификация отсутствуют. `verified=false`,
 `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
 повышаются.
+
+Пересчёт задачи fused 8:1 operand mux + адреса 2/5/7, 29.11.2026:
+**38.4% → 38.4%**. Доказательства: `build_composite_operand_circuit()` в
+`chips/gate_alu52.py` и его включение в front-блок композита; восемь слов
+`mem_word0b..7b` и `mem_phys0..2` связаны с `alu_operand.w*/sel*`, выбранное
+слово mid-линком идёт в `alu_io.b`. Заменён прямой testbench-источник
+`mem_word2b`. Композит: 34 схемы, 2233 DFF, 5492 link, 17 933 NAND, 922 порта,
+`front_blocks=10`; binary SHA-256
+`5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb`, 20-step
+`stateSha256 =
+d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0`
+(не изменился: синтетические входы не различают слова в нулевом состоянии).
+Семь диагностических случаев в `tests/test_gate_one_command.py` сверены с
+`besm6_core.execute_half` в Python и C#: `atx`
+`f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b`,
+`aax` `ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c`,
+`aex` `c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3`,
+`aox` `f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87`,
+`atx5` `ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564`,
+`aax5` `2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53`,
+`aox7` `2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04`.
+Прямой NAND-тест в `tests/test_gate_alu52.py` проходит все восемь слов и
+X-распространение. Таргетированная серия — **22 OK**; полный Python
+`unittest discover` — **174 OK** (`566.088s`); `compileall` exit `0`;
+`dotnet build tools/GateSimCSharp -c Release` — `0/0`. Физический адрес в
+композитном показе по-прежнему засевается тестом; живой путь
+`fd_ea → mem_phys` без засева, C/M/ApplyC и BRZ-arbitration, арифметика/floating,
+76 остальных опкодов, guest boot и электрическая квалификация отсутствуют.
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса
+S5/S7/S8 не повышаются.

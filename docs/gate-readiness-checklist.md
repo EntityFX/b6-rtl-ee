@@ -65,12 +65,14 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
 - [x] Композитный срез `chips/gate_composite.py`: 8 children + 2 front-схемы
-  (`opdecode`, `store-control`), 34 схемы, 2233 DFF, 5142 link, 16 880 NAND,
+  (`opdecode`, `store-control`), 34 схемы, 2233 DFF, 5492 link, 17 933 NAND,
   922 внешних порта, `front_blocks=10`.
 - [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
   `arch_ea → mem_io.a/dram_io.addr`, `arch_a → mem_io.d/rf_io.data`,
-  `mem_dout → dram_io.data/alu_io.b`, `rf_dout → store.reg/alu_io.a`,
-  `alu_r → store.alu`, microsequence strobes→load/write/start, reset→все clear.
+  `mem_dout → dram_io.data`, `mem_phys0..2 → alu_operand.sel`,
+  `mem_word0b..7b → alu_operand.w0..w7`, `alu_operand.b → alu_io.b` (mid),
+  `rf_dout → store.reg/alu_io.a`, `alu_r → store.alu`, microsequence
+  strobes→load/write/start, reset→все clear.
 - [x] Два дополнительных DFF-	registration latch: 24-bit half-word и 50-bit
   store word, чтобы обойти единственную глобальную mid-фазу v2. Это проектное
   допущение, не скрытый Python-регистр.
@@ -80,38 +82,46 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
   `stateSha256 = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0`,
   binary SHA-256
-  `0c7d31c2f3f9247fca305fbd8113a68e1ef193f5c3db29642c85acd9a45c45ee`,
+  `5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb`,
   `frontBlocks=10`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] Name-based composite driver mirror Python↔C# проверен отдельным тестом
   `tests/test_gate_composite_driver.py`.
-- [x] `executed`: четыре диагностические команды в
-  `tests/test_gate_one_command.py` — `atx`, `aax`, `aex`, `aox`. Functional
-  oracle `besm6_core.execute_half` сверяет A/Y/R и память; тест засевает только
-  gate-владельцев `arch_a/arch_y/arch_r`, `fd_w/hw` и `fd_ea`, не BRZ/ALU.
-  opcode→ALU-operation декодируется front-схемой `opdecode` из W, фиксируется
-  на raw `us_microfront.rpk` и управляет A/Y/R writeback; `atx/stx` выдают
-  только разрешение записи в память, остальные опкоды явно `invalid`.
+- [x] `executed`: семь диагностических случаев в
+  `tests/test_gate_one_command.py` — `atx`, `aax`, `aex`, `aox` плюс адреса 5 и 7
+  (`atx5`, `aax5`, `aox7`). Functional oracle `besm6_core.execute_half` сверяет
+  A/Y/R и память; тест засевает gate-владельцев `arch_a/arch_y/arch_r`,
+  `fd_w/hw`, `fd_ea/arch_ea`, все восемь `mem_word0b..7b` и `mem_phys0..2`, но
+  не BRZ/ALU. opcode→ALU-operation декодируется front-схемой `opdecode` из W,
+  фиксируется на raw `us_microfront.rpk` и управляет A/Y/R writeback; `atx/stx`
+  выдают только разрешение записи в память, остальные опкоды явно `invalid`.
   5-step trace Python↔C# совпадает:
-  `atx` `acd94d5504b33ca1e11c20509731dd3712b5c833005748eb3ad1cbba9b3641b1`
+  `atx` `f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b`
   (`A=EA=mem[2]=BRZ0=0x123456789ABC`);
-  `aax` `e9df0286e84c2be262bdb5f7fc8357dd39fbc785c5c565ea5f67ec1a5c18fb6c`
+  `aax` `ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c`
   (`A=0x020406080A0C`, `Y=0`, `R=4`);
-  `aex` `12a9adb4f0ba01219b156b8ce0342f1f71c30bdc0bf9c76a4d6ed87a82c46822`
+  `aex` `c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3`
   (`A=0x1D3B597795B3`, `Y=0x123456789ABC`, `R=4`);
-  `aox` `2d2d63766e3c16485523afdee6e784e9fb42893428cd81daa40c97170df8c89e`
-  (`A=0x1F3F5F7F9FBF`, `Y=0`, `R=4`). Пятый полушаг нужен, потому что строб
-  `retire` сам фиксируется на следующем фронте. Это диагностическая граница с
-  внешним засевом A/Y/R и прямым B-операндом из `mem_word2b`, а не полная
-  ISA-команда и не `verified`.
+  `aox` `f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87`
+  (`A=0x1F3F5F7F9FBF`, `Y=0`, `R=4`);
+  `atx5` `ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564`,
+  `aax5` `2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53`,
+  `aox7` `2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04`.
+  Пятый полушаг нужен, потому что строб `retire` сам фиксируется на следующем
+  фронте. B-операнд выбирается встроенным NAND 8:1 mux из всех восьми слов по
+  защёлканому `mem_phys0..2`; прямая таблица истинности и X-распространение
+  проверены в `tests/test_gate_alu52.py`. Это диагностическая граница с внешним
+  засевом A/Y/R и физического адреса, а не полная ISA-команда и не `verified`.
 - [ ] Полный тактовый/конвейерный протокол между блоками согласован не только
   по link-фазам, но и по реальным стробам готовности/ожидания/фиксации
   результата.
 - [ ] Композитная машина исполняет полный набор из 80 опкодов с записью
   результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
   Покрыты только `atx` и логические `aax/aex/aox`; C/M/ApplyC и BRZ-write
-  обновляются только в изолированных срезах, общий EA→physical operand mux и
-  арифметика/floating остаются unmodelled.
+  обновляются только в изолированных срезах. Встроенный NAND mux физического адреса
+  структурно готов и проверен отдельной таблицей истинности, но в композитном
+  контуре физический адрес засевается тестом; арифметика/floating остаются
+  unmodelled.
 - [ ] Композитная машина исполняет связку команд, brush/переходы и
   самомодификацию без host-помощи.
 
@@ -176,8 +186,8 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   остаются кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
   **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 22/22 targeted,
-  полный `unittest discover` **170 OK** (`563.591s`), C# build `0/0`;
-  четыре command-boundary остаются `executed`, а не `verified`.
+  полный `unittest discover` **174 OK** (`566.088s`), C# build `0/0`;
+  семь command-boundary остаются `executed`, а не `verified`.
 - [ ] Полный hardware acceptance plan с BOM, timing_paths, fan-out и мощностью
   закрыт по [`hardware-implementation-plan.md`](hardware-implementation-plan.md).
 
@@ -187,6 +197,6 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
 guest-работы. Настоящий композитный прогон (`stateSha256 = d95936…`) является
-лишь structural integration checkpoint, а четыре command-boundary (`atx`, `aax`,
-`aex`, `aox`) — диагностические тесты с внешним засевом gate-owned регистров и
-прямым B-операндом из `mem_word2b`.
+лишь structural integration checkpoint, а семь command-boundary (`atx`, `aax`,
+`aex`, `aox`, `atx5`, `aax5`, `aox7`) — диагностические тесты с внешним засевом
+gate-owned регистров и физического адреса для встроенного operand mux.

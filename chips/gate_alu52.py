@@ -45,7 +45,10 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from alu_block import build_alu_circuit  # noqa: E402
-from cpu_internal_netlist import SliceSpec, _evaluate_linked  # noqa: E402
+from cpu_internal_netlist import (  # noqa: E402
+    MEMORY_SELECT_BITS, MEMORY_WORD_BITS, MEMORY_WORDS,
+    SliceSpec, _evaluate_linked,
+)
 from netlist import Circuit, Logic, and2, mux2, not1, or2, xor2  # noqa: E402
 from vcore import (  # noqa: E402
     ADD, AND, OR, PASS_A, PASS_B, REVSUB, SUB, XOR,
@@ -83,6 +86,9 @@ ASSUMPTIONS = (
     "ADD uses external carry_in; SUB/REVSUB force carry_in=1 through not1/mux gates.",
     "Logical ops ignore carry_in and force the raw carry flag to zero.",
     "Every 3-bit code 0..7 is defined; other logic levels propagate X and set unsupported.",
+    "The composite operand variant selects B from eight 50-bit memory-word "
+    "DFFs through a NAND 8:1 mux driven by the latched physical-address bits; "
+    "this is a project wiring assumption, not a reconstructed hardware path.",
 )
 UNMODELLED = (
     "Mantissa/exponent arithmetic, normalization and rounding (floating block).",
@@ -142,14 +148,8 @@ def _onehot_mux(circuit, selects, values):
     return level[0]
 
 
-def _build_operand():
+def _build_operand_logic(circuit, a, b, op, carry_in):
     """Complement/mux network feeding the existing 52-bit NAND adder."""
-    circuit = Circuit("alu52-operand")
-    a = circuit.input_bus("a", SLICE_WIDTH)
-    b = circuit.input_bus("b", SLICE_WIDTH)
-    op = circuit.input_bus("op", OP_BITS)
-    carry_in = circuit.input("carry_in")
-
     selected = _decode_op(circuit, op)
     is_sub, is_rev = selected[SUB], selected[REVSUB]
     is_arith = _or_tree(circuit, (selected[ADD], is_sub, is_rev))
@@ -166,9 +166,62 @@ def _build_operand():
 
     sub_or_rev = or2(circuit, is_sub, is_rev)
     arithmetic_carry = mux2(circuit, sub_or_rev, carry_in, circuit.one)
+    return alu_a, alu_b, and2(circuit, is_arith, arithmetic_carry)
+
+
+def _build_operand():
+    """Standalone operand block with an externally supplied 52-bit B."""
+    circuit = Circuit("alu52-operand")
+    a = circuit.input_bus("a", SLICE_WIDTH)
+    b = circuit.input_bus("b", SLICE_WIDTH)
+    op = circuit.input_bus("op", OP_BITS)
+    carry_in = circuit.input("carry_in")
+    alu_a, alu_b, cin = _build_operand_logic(circuit, a, b, op, carry_in)
     circuit.output_bus("alu_a", alu_a)
     circuit.output_bus("alu_b", alu_b)
-    circuit.output("cin", and2(circuit, is_arith, arithmetic_carry))
+    circuit.output("cin", cin)
+    return circuit
+
+
+def build_composite_operand_circuit():
+    """Front operand block whose B is selected from the memory-word DFFs.
+
+    The v2 runner has only pre/mid/post links: a separate front mux could not
+    feed another front block in the same phase, and a back mux would be too
+    late for the ALU's own mid links.  The 8:1 mux is therefore fused into the
+    operand block itself.  All selection inputs are DFF Q wires driven through
+    pre links; the raw selected word is also exposed as ``b`` so the composite
+    can drive the pass-through ALU B latch after the front phase.  This is a
+    structural wiring choice, not a second executor or a Python operand path.
+    """
+    circuit = Circuit("alu52-composite-operand")
+    a = circuit.input_bus("a", SLICE_WIDTH)
+    op = circuit.input_bus("op", OP_BITS)
+    carry_in = circuit.input("carry_in")
+    select = circuit.input_bus("sel", MEMORY_SELECT_BITS)
+    words = tuple(circuit.input_bus(f"w{word}", MEMORY_WORD_BITS)
+                  for word in range(MEMORY_WORDS))
+    select_bar = tuple(not1(circuit, bit) for bit in select)
+
+    b = []
+    for index in range(SLICE_WIDTH):
+        if index >= MEMORY_WORD_BITS:
+            b.append(circuit.zero)
+            continue
+        layer = [words[word][index] for word in range(MEMORY_WORDS)]
+        for level in range(MEMORY_SELECT_BITS):
+            layer = [
+                mux2(circuit, select[level], layer[offset], layer[offset + 1],
+                     select_bar[level])
+                for offset in range(0, len(layer), 2)
+            ]
+        b.append(layer[0])
+
+    circuit.output_bus("b", tuple(b))
+    alu_a, alu_b, cin = _build_operand_logic(circuit, a, tuple(b), op, carry_in)
+    circuit.output_bus("alu_a", alu_a)
+    circuit.output_bus("alu_b", alu_b)
+    circuit.output("cin", cin)
     return circuit
 
 
