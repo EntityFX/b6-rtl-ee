@@ -66,7 +66,7 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 - [x] Единый v2 формат `BESMGATE`, `version=2`, явный `slice.kind` и
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
-- [x] CPU-only композит `chips/gate_composite.py`: 37 схем, 2102 DFF, 40 110
+- [x] CPU-only композит `chips/gate_composite.py`: 37 схем, 2102 DFF, 40 395
   NAND, 6879 links, 7117 портов, `front_blocks=14`; устройства и guest-I/O
   вынесены из NetList и остаются программными.
 - [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
@@ -84,9 +84,9 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = 3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167`,
+  `stateSha256 = 850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828`,
   binary SHA-256
-  `8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36`,
+  `c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949`,
   `frontBlocks=14`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] C# `--machine-verify` — основной structural NetList verifier: topology,
@@ -162,9 +162,10 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 - [ ] Gate-level boot доходит до устойчивого состояния после задания:
   воспроизводимая загрузка, выполненное задание, проверенный вывод, состояние
   носителей, работоспособность после задания. Сейчас C# gate CPU + 32K software
-  memory загружает fixture и проходит первые half-steps, но на long `*70`
-  расходится с `CSharpBridge`; 10 000-step прогон заканчивается `K=0`, не
-  boot/Dhrystone.
+  memory загружает fixture и проходит первые half-steps, но непрерывный
+  fetch/decode расходится с `CSharpBridge`; с диагностическим software-fetch
+  после 2 000 шагов `K=30705/retired=500`, reference на 500 инструкций —
+  `K=22357`. Это не boot/Dhrystone.
 - [ ] POLY/Functional S7 results не подменяются hardware boot; разница между
   `executed` и `verified` отражена в отчёте.
 
@@ -201,10 +202,10 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = 361218…`) является
+guest-работы. Настоящий композитный прогон (`stateSha256 = 850e77…`) является
 лишь structural integration checkpoint; 19 command-boundary случаев — диагностические
 тесты с внешним засевом gate-owned регистров и физического адреса. Непрерывный
 Dhrystone прогон через gate CPU + software memory пока **не** является boot:
-после первого long `*70` последовательность K/H/fetch-decode расходится с
-`CSharpBridge` (gate уходит на правую половину, reference — на K+1). Это
-зафиксировано как blocker, а не как успех.
+с диагностическим software-fetch после 2 000 шагов `K=30705/retired=500`,
+reference на 500 инструкций — `K=22357`; расходятся fetch/decode и operand-read.
+Это зафиксировано как blocker, а не как успех.

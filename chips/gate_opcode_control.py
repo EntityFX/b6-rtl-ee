@@ -109,6 +109,7 @@ R_SOURCE["asn"] = 1
 STACK_SOURCE = {name: 1 for name in STACK_POP_NAMES}
 STACK_SOURCE.update({name: 2 for name in STACK_PUSH_NAMES})
 HALT_NAMES = ("stop", "mod", "ext", "ij")
+EXTRACODE_NAMES = tuple(name for name in all_opcodes() if name.startswith("*"))
 GATE_IMPLEMENTED_NAMES = tuple(dict.fromkeys(
     LOGICAL_NAMES + STORE_NAMES + LOAD_A_FROM_MEMORY_NAMES
     + LOAD_A_FROM_M_NAMES + A_FROM_Y_NAMES

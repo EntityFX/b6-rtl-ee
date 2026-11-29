@@ -123,6 +123,14 @@ public sealed class GateMachine
         return (LogicLevel)_state[wire];
     }
 
+    /// <summary>Drive a DFF D wire for an explicit software-fetch testbench.</summary>
+    public void SetDffInput(string name, LogicLevel level)
+    {
+        if (!_dffInputs.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown DFF input: {name}", nameof(name));
+        _state[wire] = (byte)level;
+    }
+
     /// <summary>
     /// Read the resolved D input of a DFF after Evaluate().  This is the
     /// boundary at which a gate-owned readout becomes visible without

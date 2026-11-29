@@ -497,6 +497,7 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"arch_c{bit}", f"execution_mem_addr.c{bit}")
         add_link("pre", f"arch_c{bit}", f"execution_branch.c{bit}")
         add_link("pre", f"fd_k{bit}", f"execution_m_write.pc{bit}")
+        add_link("pre", f"fd_k{bit}", f"execution_branch.pc{bit}")
         add_link("pre", f"arch_m15b{bit}", f"execution_mem_addr.m15{bit}")
         for index in range(1, 16):
             name = f"m{index}b{bit}"

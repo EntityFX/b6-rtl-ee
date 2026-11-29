@@ -195,9 +195,9 @@ class GateMachineIntegrationTests(unittest.TestCase):
         self.assertEqual(report["stateTrace"], expected)
         self.assertEqual(report["stateSha256"], expected[-1])
         self.assertEqual(expected[-1],
-                         "3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167")
+                         "850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828")
         self.assertEqual(report["machine"]["binarySha256"],
-                         "8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36")
+                         "c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949")
         self.assertEqual(report["machine"]["binarySha256"],
                          manifest["format"]["binary_sha256"])
         self.assertEqual(report["machine"]["frontBlocks"], 14)

@@ -265,10 +265,10 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 Теперь `SliceSpec.links = root_links + child_links`. Текущий эталонный композит:
 
 ```text
-CPU-only composite: 37 circuits, 2102 DFF, 40110 NAND, 6879 links
+CPU-only composite: 37 circuits, 2102 DFF, 40395 NAND, 6879 links
 7117 ports, front_blocks=14
-binarySha256 = 8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36
-stateSha256  = 3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167
+binarySha256 = c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949
+stateSha256  = 850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828
 ```
 
 Устройства и guest-I/O в этот NetList не входят; `gate_guest_io` остаётся
@@ -338,23 +338,23 @@ dotnet run --project tools/GateSimCSharp -c Release -- `
 
 Ограничения, которые нужно снять до Dhrystone:
 
-1. Gate-команды, встречающиеся в реальном Dhrystone trace: `utc`, `xta`,
-   `stx`, `asn`; сейчас `utc/xta/stx` частичны, `asn` — trap.
-2. `*70` и другие extracode-обмены должны уходить в программный device-слой
-   по явному протоколу, без подмены гостевой математики/печати.
-3. Нужен C# checkpoint comparer, который сравнивает gate CPU + software memory
-   с `CSharpBridge` на одних и тех же шагах, включая память и output.
-4. Загрузка ОС считается достигнутой только после воспроизводимого MONSYS
+1. `utc`, `xta`, `asn` уже исполняются gate-датapath; `stx` остаётся частичным
+   (write/read-разделение через software memory), `*70/*57` идут в
+   `GateDeviceBridge`.
+2. Нужен C# checkpoint comparer, который сравнивает gate CPU + software memory
+   с `CSharpBridge` на одних и тех же retire-границах, включая память и output.
+3. Загрузка ОС считается достигнутой только после воспроизводимого MONSYS
    bootstrap, выполнения задания, проверенного вывода и состояния носителей;
    короткий fixture fetch и command-boundary этого не доказывают.
 
 Текущий результат 29.11.2026: gate CPU + software memory загружает
-`reports/csharp-dhrystone-gate-20261129` и проходит начальные half-steps, но
-непрерывный прогон на 10 000 шагов расходится с CSharpBridge после long `*70`:
-gate выполняет правую половину слова и уходит на `K=0`, reference переходит на
-K+1/H=0. Причина — не device service (он уже вызывается для `*70/*57`), а
-непрерывная fetch/decode/K-H последовательность композита. Это blocker, не
-`verified` boot. C# CPU trace (`--machine-cpu-trace`) и 32K `softwareMemory`
+`reports/csharp-dhrystone-gate-20261129`. Диагностический
+`--machine-software-fetch` обходит сломанную per-step fetch-фазу и позволяет
+пройти дальше, но это **не** gate-fetch. С ним после 2 000 half-steps
+`retired=500`, gate `K=30705`; CSharpBridge на 500 инструкций даёт `K=22357`,
+`A=29670709822392`, `R=7`. Расхождение остаётся в fetch/decode/K-H и
+operand-read фазе (`mem_dout`/`mem_phys`), а не в device service. Это blocker,
+не `verified` boot. CPU trace (`--machine-cpu-trace`) и 32K `softwareMemory`
 сохранены в `reports/gate-dhrystone-*.json` для следующего шага.
 
 ## 6. Оценка и готовность
@@ -368,7 +368,7 @@ K+1/H=0. Причина — не device service (он уже вызываетс�
 | Native ISA adapter + контрольные точки | реализован, opt-in; `1337/1337` чекпоинтов verified |
 | Короткие differential-окна | `210/10000/80000/200000/440000/2200000` verified |
 | Полный C# native differential | `13376911` half-steps, чекпоинты и финал verified |
-| Вентильный guest boot | не реализован; есть композитный structural trace и семь command-boundary (`atx/aax/aex/aox`, `atx5/aax5/aox7`) как `executed`; `GateEvaluator` остаётся отдельным контуром |
+| Вентильный guest boot | не реализован; есть CPU-only композит, 80/80 decode, 17 команд `executed`, 19 command-boundary случаев и C# software memory/device bridge как `executed`; непрерывный fetch/decode расходится с CSharpBridge, поэтому boot/Dhrystone не `verified` |
 
 По измеренным ~4 950 тактов/с 5 млн тактов занимают около **17 минут**;
 13.4 млн — около **45 минут**. Это экстраполяция levelized-контура, не

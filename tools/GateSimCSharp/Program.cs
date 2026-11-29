@@ -36,6 +36,7 @@ int machineCheckpointEvery = 0;
 bool machineVerify = false;
 int machineVerifySteps = 64;
 bool machineSeedFirst = false;
+bool machineSoftwareFetch = false;
 bool machineCpuTrace = false;
 
 for (int index = 0; index < args.Length; index++)
@@ -117,6 +118,9 @@ for (int index = 0; index < args.Length; index++)
         case "--machine-seed-first":
             machineSeedFirst = true;
             break;
+        case "--machine-software-fetch":
+            machineSoftwareFetch = true;
+            break;
         case "--machine-cpu-trace":
             machineCpuTrace = true;
             break;
@@ -176,6 +180,8 @@ for (int index = 0; index < args.Length; index++)
                     --machine-verify-steps <n> half-steps for the repeatability check (default 64)
                     --machine-seed-first      seed fd_w/hw from fixture K for a guest run
                                                (the live-fetch probe leaves this off)
+                    --machine-software-fetch  diagnostic: seed fetch/decode latches
+                                               from K/H each half-step (not gate fetch)
                     --machine-cpu-trace       include K/H/A/Y/R/trap/halt per half-step
 
                   Gate fixture import (load-time state, no guest execution):
@@ -348,6 +354,8 @@ static void SeedFirstInstruction(GateMachine machine, GateFixture fixture,
     for (int bit = 0; bit < 7; bit++)
         machine.SetDff($"fd_op{bit}", ((opcode >> bit) & 1) == 1
             ? LogicLevel.One : LogicLevel.Zero);
+    machine.SetDff("fd_long", ((half >> 19) & 1) == 1
+        ? LogicLevel.One : LogicLevel.Zero);
 }
 
 static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step)
@@ -444,6 +452,7 @@ if (machineDirectory is not null)
     var trace = new List<string>();
     var cpuTrace = new List<object>();
     var commandStrobes = new List<object>();
+    long retired = 0;
     using StreamWriter? gateCheckpoints = machineCheckpointsOut is null
         ? null : CreateWriter(machineCheckpointsOut);
     for (int index = 0; index < machineSteps; index++)
@@ -454,16 +463,31 @@ if (machineDirectory is not null)
             machine.SetInput(name, level);
         if (softwareMemory is not null)
         {
+            bool dataStage = !machineSoftwareFetch
+                || machine.GetDff("us_spop") == LogicLevel.One;
             softwareMemory.SeedWindow(machine,
-                GateSoftwareMemory.ReadAddress(machine));
+                GateSoftwareMemory.ReadAddress(machine), dataStage);
+            if (machineSoftwareFetch)
+                softwareMemory.SeedDecodeQ(machine);
+            else
+                GateSoftwareMemory.SyncOpcode(machine);
             machine.Evaluate();
+            if (machineSoftwareFetch)
+            {
+                GateSoftwareMemory.PinDecodeD(machine);
+                GateSoftwareMemory.PinMemoryD(machine);
+            }
             softwareMemory.ObserveWrite(machine);
             machine.Capture();
             deviceBridge?.TryHandleTrap(machine, softwareMemory);
+            if (machine.HasDff("us_retire")
+                && machine.GetDff("us_retire") == LogicLevel.One) retired++;
         }
         else
         {
             machine.StepHalf();
+            if (machine.HasDff("us_retire")
+                && machine.GetDff("us_retire") == LogicLevel.One) retired++;
         }
         if (machineCommand is not null)
             commandStrobes.Add(new
@@ -480,6 +504,7 @@ if (machineDirectory is not null)
             cpuTrace.Add(new
             {
                 step = index + 1,
+                retired,
                 k = cpuSnapshot.K,
                 h = cpuSnapshot.RightHalf,
                 a = cpuSnapshot.A,
@@ -488,8 +513,13 @@ if (machineDirectory is not null)
                 trap = machine.GetDff("gate_trap").ToString(),
                 halted = machine.GetDff("gate_halted").ToString(),
                 fdOp = (int)ReadWord(machine, bit => $"fd_op{bit}", 7),
+                fdLong = machine.GetDff("fd_long").ToString(),
                 fdW = $"0x{ReadWord(machine, bit => $"fd_w{bit}", 24):X6}",
                 hw = $"0x{ReadWord(machine, bit => $"hw{bit}", 24):X6}",
+                fdEa = (int)ReadWord(machine, bit => $"fd_ea{bit}", 15),
+                memAddr = (int)ReadWord(machine, bit => $"gate_mem_addr{bit}", 15),
+                memPhys = (int)ReadWord(machine, bit => $"mem_phys{bit}", 3),
+                memDout = $"0x{ReadWord(machine, bit => $"mem_dout{bit}", 48):X12}",
                 rpk = machine.GetDff("us_rpk").ToString(),
                 spop = machine.GetDff("us_spop").ToString(),
                 retire = machine.GetDff("us_retire").ToString(),
@@ -570,6 +600,7 @@ if (machineDirectory is not null)
             frontBlocks = machineNetlist.FrontBlocks,
         },
         steps = machine.Steps,
+        retired,
         finalState = machine.StateLevels()
             .Select(GateMachine.LevelChar).Select(ch => ch.ToString()).ToArray(),
         stateSha256 = machine.StateHash(),

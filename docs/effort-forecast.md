@@ -488,11 +488,12 @@ verified-результата. Седьмые command-boundary и компози
 подкачивает 32K×48 fixture в 8-словное gate-окно; `GateDeviceBridge` вызывает
 `*70/*57` software-слой; `chips/gate_shift.py` — 96-битный NAND barrel shifter,
 все `-64..63` совпали с `floating.alu_shift`; `asn` переведён из trap в
-`executed`. Композит: 37 circuits, 2102 DFF, 40 110 NAND, 6879 link, 7117
-портов, `front_blocks=14`; binary `8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36`,
-20-step `3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167`.
+`executed`. Композит: 37 circuits, 2102 DFF, 40 395 NAND, 6879 link, 7117
+портов, `front_blocks=14`; binary `c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949`,
+20-step `850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828`.
 80/80 decode, 17 executed, 14 частично, 3 halt, 46 trap. Полный `unittest
 discover` — **202 OK** (`1003.291s`), C# build `0/0`. Непрерывный Dhrystone
-gate-прогон 10 000 шагов **не boot**: после long `*70` K/H/fetch-decode
-расходится с CSharpBridge, финал `K=0`; `verified=false`,
+gate-прогон с диагностическим software-fetch **не boot**: после 2 000 шагов
+`K=30705/retired=500`, reference на 500 инструкций — `K=22357`;
+fetch/decode и operand-read расходятся, `verified=false`,
 `hardwareOsBootProven=false`. Веса S5/S7/S8 не повышаются.

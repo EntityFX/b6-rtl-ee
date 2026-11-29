@@ -23,7 +23,7 @@ if str(HERE) not in sys.path:
 from decoder import all_opcodes  # noqa: E402
 from gate_opcode_control import (  # noqa: E402
     A_FROM_A_NAMES, A_FROM_Y_NAMES, A_SOURCE_BITS, BRANCH_NAMES, BRANCH_SOURCE,
-    BRANCH_SOURCE_BITS, HALT_NAMES, LOAD_A_FROM_M_NAMES,
+    BRANCH_SOURCE_BITS, EXTRACODE_NAMES, HALT_NAMES, LOAD_A_FROM_M_NAMES,
     LOAD_A_FROM_MEMORY_NAMES, LOGICAL_NAMES, M_SOURCE, M_SOURCE_BITS,
     M_TARGET_FROM_EFF_NAMES, M_WRITE_NAMES, MEMORY_WRITE_NAMES,
     PC_WRITE_NAMES, STACK_POP_NAMES, STACK_PUSH_NAMES, STACK_BITS,
@@ -320,6 +320,7 @@ def build_branch_glue() -> Circuit:
     a = c.input_bus("a", A_BITS)
     r = c.input_bus("r", R_BITS)
     mem = c.input_bus("mem", 50)
+    pc = c.input_bus("pc", PC_BITS)
     m_buses = _m_inputs(c)
     reg = _reg_inputs(c)
     hits = _hits(c, op)
@@ -350,7 +351,17 @@ def build_branch_glue() -> Circuit:
     sources = (eff, addr, tuple(mem[bit] for bit in range(M_BITS)))
     source_sel = _encode(c, hits, BRANCH_SOURCE, BRANCH_SOURCE_BITS)
     branch_addr = _mux_bus(c, sources, source_sel, M_BITS)
-    c.output("take", take)
+    # A long opcode or an extracode consumes the whole word.  If it also has a
+    # branch condition, that explicit target wins; otherwise K advances to the
+    # next word with H=0 instead of executing the second half.
+    extracode = _group(c, hits, EXTRACODE_NAMES)
+    pc_plus_one, _carry = adder(c, pc,
+                                tuple(c.one if bit == 0 else c.zero
+                                      for bit in range(PC_BITS)))
+    branch_addr = tuple(
+        mux2(c, take, pc_plus_one[bit], branch_addr[bit])
+        for bit in range(M_BITS))
+    c.output("take", or2(c, take, extracode))
     c.output_bus("branch_addr", branch_addr)
     return c
 
