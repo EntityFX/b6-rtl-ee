@@ -36,6 +36,7 @@ import besm6tape as bt  # noqa: E402
 import cpu_internal_netlist as CIN  # noqa: E402
 import export_gate_machine as EGM  # noqa: E402
 import gate_composite as COMP  # noqa: E402
+from decoder import all_opcodes  # noqa: E402
 from netlist import Logic  # noqa: E402
 
 
@@ -68,9 +69,11 @@ class _Case:
     expected_mode: int
     expected_memory: int
     trace: tuple[str, ...]
+    m1: int = 0
 
 
 class GateOneCommandTests(unittest.TestCase):
+    names = tuple(all_opcodes())
     address = 2
     accumulator = 0x123456789ABC
     # BRZ writeback needs five half-steps: the retiring strobe DFF itself is
@@ -84,11 +87,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x123456789ABC, expected_y=0, expected_mode=0,
             expected_memory=0x123456789ABC,
             trace=(
-                "5101fb1f60505fe4711af0c2da98cbb0ad787550b55dd4239493c01f18d4ffac",
-                "682732857e66a366a344c00485c3e4577f7f3f633e0bc0037e860b4325c4ceb0",
-                "8a33b7e78c6872d46cd9a80867be025f3e4bc50fcc2d044f6445712ae0646830",
-                "cd20b0ce45f2ce09e05a7d5bf747820f70e0ee116e49c316f084223eb31214a4",
-                "f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b",
+                "3f185a6155296f4c6379e7b0c008b6c6f0c571cb9cef01429f247c5a3ce73fc1",
+                "34fe86d9a65daa2e26deaeb6bbcac25b4992e26d0ab2179caba1f83c211570e3",
+                "f97983dad05c8e58d8ad8fc59e8d2aa38a17ba10d2434fa0843c2f56b8da838f",
+                "582f8b740724491bfbe0c71716b1bbc4e0fe70bfe0ceb16a575a618d80a10710",
+                "dfd877966a023731e6cb04522a4ef8442a5b7186d5f975acffa042b8e58060c1",
             ),
         ),
         "aax": _Case(
@@ -98,11 +101,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x020406080A0C, expected_y=0, expected_mode=0x04,
             expected_memory=0x0F0F0F0F0F0F,
             trace=(
-                "08c862080fa2405a39df2db44441df24b06a1de08504827544fb60a17060986d",
-                "f250dfb45c9401c1c941410d3e984a28c22db7066a9c5558d751ad67fd201f1d",
-                "da35c7be0e6dbc47c55255fefd47a588649d95b65816b14a98f85c9258f9dd0f",
-                "3ef61f01c1da2700aaf75a4351156be137972efe05eebf580385ea1c6940881b",
-                "ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c",
+                "83983e76cd54db34356f42d28fb91271f8cd16fce01d815d8ffb03eb73be7fc7",
+                "fe690c07f2bb335d131425d5baa5bc0e39924dd0a6aeed2f4d18427da2953957",
+                "7f3edbd058ee920dbfd1ec6ccc12724b45f707545eea4273b237d4d552355301",
+                "67ed943785c93ed357b66e3290c136c8a5ca732028f584b4838e7250584ca5d7",
+                "60052b23b6eb374f894d6fb515e7b086f71719ee685e5a0cad011c72f55a2fb3",
             ),
         ),
         "aex": _Case(
@@ -112,11 +115,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x1D3B597795B3, expected_y=0x123456789ABC,
             expected_mode=0x04, expected_memory=0x0F0F0F0F0F0F,
             trace=(
-                "9b1416fc010e1dc2b0a96f56a6aeca054fb6b7d310da8d9ad0501710d60129e3",
-                "9fd1f61bbc51069e4eded820f2836b7aa543b0a8997c8f38713717c3b8bad537",
-                "e2ee1fc30cdf280e3e170f123ad7f6f3228da8f2a5257ff1c0605eed66163d69",
-                "8768094997e88e86724a7725ecff3c65f018212c9d7295213bb98a2e3d673367",
-                "c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3",
+                "52fa0dbd087f6aad69ddeaef86fa4ae7e8e160701348f9c329514952701de632",
+                "c0a6689e87d5474a68e1766c41f0cba12f7420885c620a32d8e69a493547e6e5",
+                "3cddc1c8fdcb70d1da892982448c4a725436266403fc5cc07749c59b045c2b11",
+                "5a37b071e41bef6640cb86a89831dd52c4c4af2e9169bee62e5b45ec37470a65",
+                "5724f4e7203ca12369fd495d917ab857c4791f8a218ff678fac53806d8e64b05",
             ),
         ),
         "aox": _Case(
@@ -126,11 +129,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x1F3F5F7F9FBF, expected_y=0, expected_mode=0x04,
             expected_memory=0x0F0F0F0F0F0F,
             trace=(
-                "08b291b60b9a902fc91e0df80e02d959d871dcd451400922bfb76f65ba710fc6",
-                "4c2ffe1384634d3bec8ec2150ff92513f64f0404b7307d8ff0797768409255f0",
-                "70d438b1c5d5b07eead3165bbb894e550890feefa47e1432e8c76e7c6ba91f34",
-                "2c47ecfc8bb18eb52ae2b67136fd54b9e9a9bfae3aad5af0d2568df081a587c3",
-                "f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87",
+                "a277a66f50aab7e0ddce343ba410f05426fca0cb41445cd1b5b48f99e4099b58",
+                "557667559b633b83db81c4f5eb7fef3d067ddd48e428ca3cd385add545480237",
+                "5bcc48e55f162b6b58443885248959ee63f42d2ffe74d9547ee76c71c73e08c8",
+                "a98808db48b26476db6963e895350f40dc2f5b7ee26a0853e6ab355444a4c76f",
+                "22782a580531da0b9c2993fe04f9bc5cf4c16c39ed4d12f63833cf1d946cb37a",
             ),
         ),
         "atx5": _Case(
@@ -139,11 +142,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x123456789ABC, expected_y=0, expected_mode=0,
             expected_memory=0x123456789ABC,
             trace=(
-                "a6da4238282330c922d613e99c215e3d5e9370b903bf168276a0b87a715c40d5",
-                "e11818fdf09f3a038be2f0d2494eef02ec4edfa2f346b5e17bb082e0a6523b56",
-                "793bf49dd3901dc16981c4fa762526feb1f0e33a4a560d6cc1433e0325e538c1",
-                "5e76cbfacec2febb173c6ad68b491e6f5d46012402d1da689006326324e1d812",
-                "ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564",
+                "e127e892e6f776aca3d8dfdfd57c8d919e6740274631811a9ddfad52e33194b7",
+                "7ca19a8dfe1b7152a64ae489e7815e0cfd2944de9c8ce3ce3ebc622ad583b9b3",
+                "78155959789c0f69d9ed0109ce05df90bfd3a0119b9103b8bbfef7772bd6fabc",
+                "2466c55788a8b8b53939f45ca6bc9d2d8d2d640b66d9a1f647ac971c104626cb",
+                "54b4eeef48416a6f8363fcb75f29e2e59bc3b69017e4f94bd3300cef19d1a468",
             ),
         ),
         "aax5": _Case(
@@ -153,11 +156,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x020406080A0C, expected_y=0, expected_mode=0x04,
             expected_memory=0x0F0F0F0F0F0F,
             trace=(
-                "a1792f795d719465e28639f4fe485df7eb2842156cc018ea201143b93e81625c",
-                "5aed88468d62e7b3184937007dae7cd14161f60bd86d3f98459375cda8e8eb4b",
-                "0a3e8a61158449cc4c4cd70c1e8c0fdd804c2789d264f631cc2b0397e33eb550",
-                "c5fd03de466770cf20d3699e934df4442b7b98bd16c20d4fd1099cd571c51b33",
-                "2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53",
+                "1deb0ac3e72e4e8f6da490c07b4c23635a39c3d761b1ff7f1668a8ff328191cb",
+                "b745ca908fe70c8b828bbff0283dce019978e54fd130c57f6b0be1f7e1d6fb16",
+                "560724bdcf8820ca42f7cd6ecbaab9005becb75aea26b7737ca8c9bb85be25a2",
+                "aeaaa4ce64bb5a098a7e8a640280d3449f2d06917a454d70fe441d1adca70a16",
+                "c87ba47eebea456733b56dd55bbb44fe8f67f70e26d555d3746ecae9b049162a",
             ),
         ),
         "aox7": _Case(
@@ -167,11 +170,11 @@ class GateOneCommandTests(unittest.TestCase):
             expected_a=0x1F3F5F7F9FBF, expected_y=0, expected_mode=0x04,
             expected_memory=0x0F0F0F0F0F0F,
             trace=(
-                "effe0bb6c9db03f42666483a0f1c4cde417c5d78c9749f5ad287739377e185ca",
-                "933c8774c13c4deeb94666b3d23494be26a5145afe22d34c2d6aebc12a1bb863",
-                "2f4c9e683ef6ce1dd63540f7276f38b0318d213adb150097893516366f39bee8",
-                "32e03b8f40def695f3c2ad9d1335bbd69636e9323218f50d50f5518defa59948",
-                "2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04",
+                "9ec91a2ee6d1688b4025c1c3f586522174d47debeb9f7cb20893beecc98639c6",
+                "c8a93b6368b5db343e020a52336656463b9eb420cdef97292b8d2ad00a61659e",
+                "29c577fae4014e869454de3be9ddf29155ac9cf4dec53a694476dbd234db6251",
+                "8aec6334486118f25bdc1caee348497efd5d51e128cacd744fd489ff2fd93c75",
+                "5755bb9c1b442361e82ccd9130f5c969d90f065cc70a6846dda5f3baf1666b96",
             ),
         ),
     }
@@ -202,11 +205,22 @@ class GateOneCommandTests(unittest.TestCase):
                 state[indices[f"{prefix}{bit}"]] = (
                     Logic.ONE if (value >> bit) & 1 else Logic.ZERO)
 
+        name, _addr, _reg, _long = bt.decode_half(case.half)
+        opcode = bt.all_opcodes().index(name) if hasattr(bt, "all_opcodes") else None
+        if opcode is None:
+            import decoder
+            opcode = decoder.all_opcodes().index(name)
         for bit in range(24):
             state[indices[f"fd_w{bit}"]] = (
                 Logic.ONE if (case.half >> bit) & 1 else Logic.ZERO)
             state[indices[f"hw{bit}"]] = (
                 Logic.ONE if (case.half >> bit) & 1 else Logic.ZERO)
+        for bit in range(7):
+            state[indices[f"fd_op{bit}"]] = (
+                Logic.ONE if (opcode >> bit) & 1 else Logic.ZERO)
+        for bit in range(15):
+            state[indices[f"gate_mem_addr{bit}"]] = (
+                Logic.ONE if (case.address >> bit) & 1 else Logic.ZERO)
         set_word("fd_ea", case.address, 15)
         # The arch EA latch feeds the page mapper one edge before the operand
         # mux reads the latched physical address.  Seed it consistently so the
@@ -227,6 +241,11 @@ class GateOneCommandTests(unittest.TestCase):
         set_word("arch_a", case.accumulator, 48)
         set_word("arch_y", case.y, 48)
         set_word("arch_r", case.mode, 6)
+        # Mirror the C# command seed: M1 clear, M2 sentinel.  These M DFFs are
+        # gate-owned state, so seeding them is a testbench precondition, not a
+        # Python writeback path.
+        set_word("arch_m1b", case.m1, 15)
+        set_word("arch_m2b", 0x2222, 15)
         return tuple(state)
 
     @staticmethod
@@ -347,6 +366,11 @@ class GateOneCommandTests(unittest.TestCase):
         self.assertEqual(command["archR"], case.expected_mode)
         self.assertEqual(command["aluResult"], case.expected_a)
         self.assertEqual(command["decodedValid"], "One")
+        self.assertEqual(command["fdOp"], self.names.index(case.command))
+        self.assertEqual(command["gateTrap"], "Zero")
+        self.assertEqual(command["gateHalted"], "Zero")
+        self.assertEqual(command["gateBranch"], "Zero")
+        self.assertEqual(command["gateMemAddr"], case.address)
         self.assertEqual(command["ea"], case.address)
         self.assertEqual(command["physicalWord"], operand_word)
         self.assertEqual(command["selectedMemoryWord"], case.expected_memory)
@@ -361,7 +385,7 @@ class GateOneCommandTests(unittest.TestCase):
         self.assertEqual(report["stateSha256"], case.trace[-1])
         self.assertEqual(report["steps"], self.steps)
         self.assertEqual(report["machine"]["kind"], "composite")
-        self.assertEqual(report["machine"]["frontBlocks"], 10)
+        self.assertEqual(report["machine"]["frontBlocks"], 14)
         self.assertEqual(
             report["machine"]["binarySha256"],
             manifest["format"]["binary_sha256"],

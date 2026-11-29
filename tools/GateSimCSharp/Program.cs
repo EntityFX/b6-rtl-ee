@@ -30,6 +30,13 @@ int machineSteps = 64;
 bool machineTrace = false;
 string? machineCommand = null;
 int machineAddress = 2;
+string? machineFixtureDirectory = null;
+string? machineCheckpointsOut = null;
+int machineCheckpointEvery = 0;
+bool machineVerify = false;
+int machineVerifySteps = 64;
+bool machineSeedFirst = false;
+bool machineCpuTrace = false;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -88,6 +95,31 @@ for (int index = 0; index < args.Length; index++)
             if (machineAddress is < 0 or > 0xFFF)
                 throw new ArgumentException("--machine-address must be in 0..0xFFF.");
             break;
+        case "--machine-fixture":
+            machineFixtureDirectory = Value(args, ref index);
+            break;
+        case "--machine-checkpoints-out":
+            machineCheckpointsOut = Value(args, ref index);
+            break;
+        case "--machine-checkpoint-every":
+            machineCheckpointEvery = int.Parse(Value(args, ref index));
+            if (machineCheckpointEvery < 0)
+                throw new ArgumentException("--machine-checkpoint-every cannot be negative.");
+            break;
+        case "--machine-verify":
+            machineVerify = true;
+            break;
+        case "--machine-verify-steps":
+            machineVerifySteps = int.Parse(Value(args, ref index));
+            if (machineVerifySteps < 1)
+                throw new ArgumentException("--machine-verify-steps must be positive.");
+            break;
+        case "--machine-seed-first":
+            machineSeedFirst = true;
+            break;
+        case "--machine-cpu-trace":
+            machineCpuTrace = true;
+            break;
         case "--observed-checkpoints":
             observedCheckpoints = Value(args, ref index);
             break;
@@ -136,8 +168,21 @@ for (int index = 0; index < args.Length; index++)
                    --machine-dir <dir>   directory with gate-machine-netlist.bin
                    --machine-steps <n>   number of DFF half-steps (default 64)
                    --machine-trace       include one stateSha256 per half-step
-                    --machine-command <name>  seed atx/aax/aex/aox (default: none)
+                    --machine-command <name>  seed a gate command testbench (default: none)
+                                               atx/aax/aex/aox/xta/vtm/utm/ati/ita/
+                                               utc/uj/uza/u1a/vlm/stop/asn/ntr
                     --machine-address <n>     short-op address for that command (default 2)
+                    --machine-verify          C# structural + deterministic NetList check
+                    --machine-verify-steps <n> half-steps for the repeatability check (default 64)
+                    --machine-seed-first      seed fd_w/hw from fixture K for a guest run
+                                               (the live-fetch probe leaves this off)
+                    --machine-cpu-trace       include K/H/A/Y/R/trap/halt per half-step
+
+                  Gate fixture import (load-time state, no guest execution):
+                   --machine-fixture <dir>   CSharpBridge fixture to seed gate DFFs
+                                               and the software 32K memory device
+                   --machine-checkpoints-out <jsonl>  gate-state checkpoint output
+                   --machine-checkpoint-every <n>     write every n half-steps
 
                   Native contracts are opt-in only:
                   --native-profile native   enable the explicit native contract surface
@@ -175,17 +220,63 @@ static ulong ReadWord(GateMachine machine, Func<int, string> name, int width)
     return value;
 }
 
+// Decode tables are compile-time command metadata only.  The gate path never
+// calls an ISA executor; these helpers build the half-word latch preconditions.
+static ulong ShortHalf(int opcode, int address, int register = 0) =>
+    (ulong)(((opcode & 0x3F) << 12) | (address & 0xFFF) | ((register & 0xF) << 20))
+    & 0xFFFFFFUL;
+
+static ulong LongHalf(int longOpcode, int address, int register = 0) =>
+    (ulong)(((longOpcode & 0xF) << 15) | (1 << 19)
+            | ((register & 0xF) << 20) | (address & 0x7FFF))
+    & 0xFFFFFFUL;
+
 static CommandSeed CommandSeedFor(string name, int address) => name switch
 {
     // Register 0 and ApplyC clear: M0 is the wired zero in the arch slice.
-    "atx" => new(name, (ulong)address, 0x123456789ABCUL, 0UL, 0UL, 0UL, address),
+    "atx" => new(name, ShortHalf(0, address), 0x123456789ABCUL, 0UL, 0UL,
+                 0UL, 0UL, address, 0),
     // aax/aex/aox indices 9/10/13, Y=0, R_LOG: A = A &/^/| memory[address].
-    "aax" => new(name, (9UL << 12) | (ulong)address, 0x123456789ABCUL,
-                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
-    "aex" => new(name, (10UL << 12) | (ulong)address, 0x123456789ABCUL,
-                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
-    "aox" => new(name, (13UL << 12) | (ulong)address, 0x123456789ABCUL,
-                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, address),
+    "aax" => new(name, ShortHalf(9, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, 0UL, address, 9),
+    "aex" => new(name, ShortHalf(10, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, 0UL, address, 10),
+    "aox" => new(name, ShortHalf(13, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0x0F0F0F0F0F0FUL, 0UL, address, 13),
+    // Long vtm has index 68: opcode bits h15..18 = 4, h19 = 1, address h0..14.
+    // Register 1 is selected so the M write is observable without touching M0.
+    "vtm" => new(name, LongHalf(4, address, 1), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 68),
+    // utm writes the effective address; nonzero M1 proves it is not the raw field.
+    "utm" => new(name, LongHalf(5, address, 1), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0x1111UL, address, 69),
+    // ati/ita address M by the decoded address field; M2 is the observed target.
+    "ati" => new(name, ShortHalf(32, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 32),
+    "ita" => new(name, ShortHalf(34, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 34),
+    // xta loads A from memory and forces R_LOG.
+    "xta" => new(name, ShortHalf(8, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x1234UL, 0UL, address, 8),
+    // Branches: utc/uj take unconditionally; uza/u1a use logical R/A.
+    "utc" => new(name, LongHalf(2, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0UL, 0UL, address, 66),
+    "uj" => new(name, LongHalf(8, address), 0x123456789ABCUL,
+                0xAAAAAAAAAAAAUL, 0x04UL, 0UL, 0UL, address, 72),
+    "uza" => new(name, LongHalf(6, address), 0UL, 0xAAAAAAAAAAAAUL,
+                 0x04UL, 0UL, 0UL, address, 70),
+    "u1a" => new(name, LongHalf(7, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0x04UL, 0UL, 0UL, address, 71),
+    // vlm increments M[reg] and branches when it was nonzero.
+    "vlm" => new(name, LongHalf(15, address, 1), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0x1111UL, address, 79),
+    // stop halts through the gate halt latch; asn is an explicit gate trap.
+    "stop" => new(name, LongHalf(11, address), 0x123456789ABCUL,
+                  0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 75),
+    "asn" => new(name, ShortHalf(30, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 30),
+    "ntr" => new(name, ShortHalf(31, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 31),
     _ => throw new ArgumentException($"Unsupported gate command: {name}"),
 };
 
@@ -196,6 +287,14 @@ static void SeedCommand(GateMachine machine, CommandSeed seed)
         SetBit(machine, $"fd_w{bit}", seed.Half, bit);
         SetBit(machine, $"hw{bit}", seed.Half, bit);
     }
+    // The full execution networks read the captured opcode latch.  The
+    // testbench seeds it from the same authoritative command table; no ISA
+    // executor participates in the gate path.
+    for (int bit = 0; bit < 7; bit++)
+        SetBit(machine, $"fd_op{bit}", (ulong)seed.Opcode, bit);
+    // The memory mapping block consumes a front-phase address latch.
+    for (int bit = 0; bit < 15; bit++)
+        SetBit(machine, $"gate_mem_addr{bit}", (ulong)seed.Address, bit);
     // The arch EA latch feeds the page mapper one edge before the operand mux
     // reads the latched physical address; seed both so the diagnostic
     // precondition is stable from the first half-step.
@@ -219,6 +318,36 @@ static void SeedCommand(GateMachine machine, CommandSeed seed)
     }
     for (int bit = 0; bit < 6; bit++)
         SetBit(machine, $"arch_r{bit}", seed.Mode, bit);
+    // M1 is an explicit testbench precondition; M2 is a sentinel that must be
+    // held or deliberately overwritten by the selected gate command.
+    for (int bit = 0; bit < 15; bit++)
+    {
+        SetBit(machine, $"arch_m1b{bit}", seed.M1, bit);
+        SetBit(machine, $"arch_m2b{bit}", 0x2222UL, bit);
+    }
+}
+
+static void SeedFirstInstruction(GateMachine machine, GateFixture fixture,
+    GateFixtureBridge.SeedReport report)
+{
+    ulong word = report.Fetch.FixtureWord;
+    ulong half = fixture.CpuState.RightHalf
+        ? word & 0xFFFFFFUL
+        : (word >> 24) & 0xFFFFFFUL;
+    for (int bit = 0; bit < 24; bit++)
+    {
+        LogicLevel level = ((half >> bit) & 1) == 1
+            ? LogicLevel.One : LogicLevel.Zero;
+        machine.SetDff($"fd_w{bit}", level);
+        machine.SetDff($"hw{bit}", level);
+    }
+    // Decode metadata only; no instruction is executed here.
+    int opcode = ((half >> 19) & 1) == 0
+        ? (int)((half >> 12) & 0x3F)
+        : 64 + (int)((((half >> 12) & 0xF8) >> 3) & 0xF);
+    for (int bit = 0; bit < 7; bit++)
+        machine.SetDff($"fd_op{bit}", ((opcode >> bit) & 1) == 1
+            ? LogicLevel.One : LogicLevel.Zero);
 }
 
 static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step)
@@ -229,9 +358,7 @@ static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int 
     // otherwise stall or fault an ordinary short instruction.  It never calls
     // an ISA executor from inside the gate path.
     machine.SetInput("us_io.operand_ready", LogicLevel.One);
-    machine.SetInput("guest_io.valid", LogicLevel.Zero);
-    machine.SetInput("guest_io.ready", LogicLevel.Zero);
-    machine.SetInput("guest_io.install", LogicLevel.Zero);
+    machine.SetInput("mem_io.write", LogicLevel.Zero);
     machine.SetInput("mem_io.load_rz", LogicLevel.Zero);
     for (int page = 0; page < 32; page++)
         machine.SetInput($"mem_io.rz{page}", LogicLevel.Zero);
@@ -243,25 +370,135 @@ static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int 
     machine.SetInput("root.clear", LogicLevel.Zero);
 }
 
+static object BuildDecodeProbe(GateMachine machine)
+{
+    int decodedOpcodeIndex = (int)ReadWord(machine, bit => $"fd_op{bit}", 7);
+    LogicLevel decodedValidInput = machine.GetDffInput("dvalid");
+    return new
+    {
+        steps = machine.Steps,
+        halfWordLatch = $"0x{ReadWord(machine, bit => $"hw{bit}", 24):X6}",
+        decodedHalf = $"0x{ReadWord(machine, bit => $"fd_w{bit}", 24):X6}",
+        decodedOpcodeIndex,
+        decodedMnemonic = GateOpcodeTable.Name(decodedOpcodeIndex),
+        decodedValid = decodedValidInput.ToString(),
+        decodedValidLatched = machine.GetDff("dvalid").ToString(),
+        decodedValidScope = "front opdecode control latch; may lag fd_op",
+        // The explicit latch is derived from decoder.unsupported and describes
+        // the same fd_op latch as decodedMnemonic.  It is never inferred from
+        // stale dvalid or from host arithmetic on the half-word.
+        decodedUnsupported = machine.GetDff("dunsupported").ToString(),
+        decodedAluOp = ReadWord(machine, bit => $"dop{bit}", 3),
+        gateCpu = GateFixtureBridge.ReadCpu(machine),
+        scope = "gate decode observation only; no guest execution",
+    };
+}
+
+if (machineVerify && machineDirectory is null)
+    throw new ArgumentException("--machine-verify requires --machine-dir.");
 if (machineDirectory is not null)
 {
     MachineNetlist machineNetlist = MachineNetlistReader.LoadDirectory(machineDirectory);
-    if (machineCommand is not null && machineCommand is not ("atx" or "aax" or "aex" or "aox"))
+    if (machineCommand is not null && machineCommand is not (
+        "atx" or "aax" or "aex" or "aox" or "xta" or "vtm" or "utm" or "ati"
+        or "ita" or "utc" or "uj" or "uza" or "u1a" or "vlm" or "stop" or "asn"
+        or "ntr"))
         throw new ArgumentException($"Unsupported gate command: {machineCommand}");
     if (machineCommand is not null && machineNetlist.Kind != "composite")
         throw new InvalidDataException("--machine-command requires a composite netlist.");
+    if (machineFixtureDirectory is not null && machineCommand is not null)
+        throw new ArgumentException("--machine-fixture and --machine-command are mutually exclusive.");
+    if (machineFixtureDirectory is not null && machineNetlist.Kind != "composite")
+        throw new InvalidDataException("--machine-fixture requires a composite netlist.");
+    if (machineFixtureDirectory is not null && fixtureDirectory is not null)
+        throw new ArgumentException("Use --machine-fixture (not --fixture) for gate import.");
+    bool checkpointOptions = machineCheckpointsOut is not null || machineCheckpointEvery != 0;
+    if (checkpointOptions && machineFixtureDirectory is null)
+        throw new ArgumentException("Gate checkpoints require --machine-fixture.");
+    if ((machineCheckpointsOut is null) != (machineCheckpointEvery == 0))
+        throw new ArgumentException("--machine-checkpoints-out and --machine-checkpoint-every must be supplied together.");
+
+    MachineNetlistVerifier.Result? netlistVerification = machineVerify
+        ? MachineNetlistVerifier.Verify(machineNetlist, machineVerifySteps)
+        : null;
+    if (netlistVerification is { Ok: false })
+        throw new InvalidDataException(
+            "NetList verification failed: " + string.Join("; ", netlistVerification.Errors));
     var machine = new GateMachine(machineNetlist);
+    GateFixture? machineFixture = null;
+    GateFixtureBridge.SeedReport? fixtureReport = null;
+    GateSoftwareMemory? softwareMemory = null;
+    GateDeviceBridge? deviceBridge = null;
+    if (machineFixtureDirectory is not null)
+    {
+        machineFixture = FixtureLoader.Load(machineFixtureDirectory);
+        fixtureReport = GateFixtureBridge.Seed(machineFixture, machine);
+        if (machineSeedFirst)
+            SeedFirstInstruction(machine, machineFixture, fixtureReport);
+        softwareMemory = new GateSoftwareMemory(machineFixture.Memory);
+        deviceBridge = new GateDeviceBridge(machineFixture);
+    }
     CommandSeed seed = machineCommand is null
         ? default : CommandSeedFor(machineCommand, machineAddress);
     if (machineCommand is not null) SeedCommand(machine, seed);
     var trace = new List<string>();
+    var cpuTrace = new List<object>();
+    var commandStrobes = new List<object>();
+    using StreamWriter? gateCheckpoints = machineCheckpointsOut is null
+        ? null : CreateWriter(machineCheckpointsOut);
     for (int index = 0; index < machineSteps; index++)
     {
-        if (machineCommand is not null) ApplyCommandDriver(machine, machineNetlist, index);
+        if (machineCommand is not null || machineFixture is not null)
+            ApplyCommandDriver(machine, machineNetlist, index);
         else foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
             machine.SetInput(name, level);
-        machine.StepHalf();
+        if (softwareMemory is not null)
+        {
+            softwareMemory.SeedWindow(machine,
+                GateSoftwareMemory.ReadAddress(machine));
+            machine.Evaluate();
+            softwareMemory.ObserveWrite(machine);
+            machine.Capture();
+            deviceBridge?.TryHandleTrap(machine, softwareMemory);
+        }
+        else
+        {
+            machine.StepHalf();
+        }
+        if (machineCommand is not null)
+            commandStrobes.Add(new
+            {
+                step = index + 1,
+                rpk = machine.GetDff("us_rpk").ToString(),
+                retire = machine.GetDff("us_retire").ToString(),
+                gateMemAddr = ReadWord(machine, bit => $"gate_mem_addr{bit}", 15),
+                archM1 = ReadWord(machine, bit => $"arch_m1b{bit}", 15),
+            });
+        if (machineCpuTrace)
+        {
+            GateFixtureBridge.CpuSnapshot cpuSnapshot = GateFixtureBridge.ReadCpu(machine);
+            cpuTrace.Add(new
+            {
+                step = index + 1,
+                k = cpuSnapshot.K,
+                h = cpuSnapshot.RightHalf,
+                a = cpuSnapshot.A,
+                y = cpuSnapshot.Y,
+                r = cpuSnapshot.R,
+                trap = machine.GetDff("gate_trap").ToString(),
+                halted = machine.GetDff("gate_halted").ToString(),
+                fdOp = (int)ReadWord(machine, bit => $"fd_op{bit}", 7),
+                fdW = $"0x{ReadWord(machine, bit => $"fd_w{bit}", 24):X6}",
+                hw = $"0x{ReadWord(machine, bit => $"hw{bit}", 24):X6}",
+                rpk = machine.GetDff("us_rpk").ToString(),
+                spop = machine.GetDff("us_spop").ToString(),
+                retire = machine.GetDff("us_retire").ToString(),
+            });
+        }
         if (machineTrace) trace.Add(machine.StateHash());
+        if (gateCheckpoints is not null && (index + 1) % machineCheckpointEvery == 0)
+            GateFixtureBridge.WriteCheckpoint(gateCheckpoints, machine, machineFixture!,
+                index + 1, fixtureReport!.Fetch.LogicalAddress);
     }
     object? commandReport = null;
     if (machineCommand is not null)
@@ -278,9 +515,20 @@ if (machineDirectory is not null)
             archA = ReadWord(machine, bit => $"arch_a{bit}", 48),
             archY = ReadWord(machine, bit => $"arch_y{bit}", 48),
             archR = ReadWord(machine, bit => $"arch_r{bit}", 6),
+            archM1 = ReadWord(machine, bit => $"arch_m1b{bit}", 15),
+            archM2 = ReadWord(machine, bit => $"arch_m2b{bit}", 15),
+            register = seed.Name is "vtm" or "utm" or "vlm" ? 1 : 0,
+            m1 = seed.M1,
+            fdOp = ReadWord(machine, bit => $"fd_op{bit}", 7),
+            k = ReadWord(machine, bit => $"fd_k{bit}", 15),
+            h = machine.GetDff("fd_h").ToString(),
             aluResult = ReadWord(machine, bit => $"alu_r{bit}", 52),
             decodedOp = ReadWord(machine, bit => $"dop{bit}", 3),
             decodedValid = machine.GetDff("dvalid").ToString(),
+            gateTrap = machine.GetDff("gate_trap").ToString(),
+            gateHalted = machine.GetDff("gate_halted").ToString(),
+            gateBranch = machine.GetDff("gate_branch").ToString(),
+            gateMemAddr = ReadWord(machine, bit => $"gate_mem_addr{bit}", 15),
             ea = ReadWord(machine, bit => $"arch_ea{bit}", 15),
             physicalWord = ReadWord(machine, bit => $"mem_phys{bit}", 3),
             selectedMemoryWord = ReadWord(
@@ -292,6 +540,7 @@ if (machineDirectory is not null)
                 bit0 = machine.GetDff("us_stage0").ToString(),
                 bit1 = machine.GetDff("us_stage1").ToString(),
             },
+            stepStrobes = commandStrobes,
             strobes = new Dictionary<string, string>
             {
                 ["rpk"] = machine.GetDff("us_rpk").ToString(),
@@ -325,7 +574,56 @@ if (machineDirectory is not null)
             .Select(GateMachine.LevelChar).Select(ch => ch.ToString()).ToArray(),
         stateSha256 = machine.StateHash(),
         stateTrace = machineTrace ? trace.ToArray() : null,
+        cpuTrace = machineCpuTrace ? cpuTrace.ToArray() : null,
         command = commandReport,
+        fixture = machineFixture is null ? null : new
+        {
+            directory = machineFixture.Directory,
+            loadKind = machineFixture.LoadKind,
+            jobSha256 = machineFixture.JobSha256,
+            memorySha256 = machineFixture.MemorySha256,
+            memoryWords = machineFixture.Memory.Size,
+            media = machineFixture.Media.Select(item => new
+            {
+                kind = item.Kind, unit = item.Unit, words = item.Words, sha256 = item.Sha256,
+            }).ToArray(),
+        },
+        fixtureBridge = fixtureReport,
+        softwareMemory = softwareMemory is null ? null : new
+        {
+            words = GateSoftwareMemory.Words,
+            windowWords = GateSoftwareMemory.WindowWords,
+            reads = softwareMemory.Reads,
+            writes = softwareMemory.Writes,
+            writeLog = softwareMemory.WriteLog,
+            memorySha256 = softwareMemory.Sha256(),
+            scope = "software 32K x 48 device attached to the gate CPU window",
+        },
+        deviceBridge = deviceBridge is null ? null : new
+        {
+            handled = deviceBridge.Handled,
+            unhandled = deviceBridge.Unhandled,
+            output = deviceBridge.OutputText,
+            scope = "software device layer; gate CPU owns issue and registers",
+        },
+        netlistVerification = netlistVerification is null ? null : new
+        {
+            ok = netlistVerification.Ok,
+            schema = netlistVerification.Schema,
+            kind = netlistVerification.Kind,
+            binarySha256 = netlistVerification.BinarySha256,
+            wireCount = netlistVerification.WireCount,
+            gateCount = netlistVerification.GateCount,
+            dffCount = netlistVerification.DffCount,
+            linkCount = netlistVerification.LinkCount,
+            executedSteps = netlistVerification.ExecutedSteps,
+            repeatableStateSha256 = netlistVerification.RepeatableStateSha256,
+            reportSha256 = MachineNetlistVerifier.ReportSha256(netlistVerification),
+            errors = netlistVerification.Errors,
+        },
+        decodeProbe = machineFixture is null ? null : BuildDecodeProbe(machine),
+        checkpointFile = machineCheckpointsOut,
+        checkpointEvery = machineCheckpointEvery,
         guestExecution = "none",
         hardwareOsBootProven = false,
         verified = false,
@@ -717,7 +1015,7 @@ static StreamWriter? CreateWriter(string? path)
 // Type declarations must follow every top-level statement in Program.cs.
 readonly record struct CommandSeed(
     string Name, ulong Half, ulong Accumulator, ulong Y, ulong Mode,
-    ulong MemoryWord, int Address)
+    ulong MemoryWord, ulong M1, int Address, int Opcode)
 {
     // Short half-words use opcode in bits 12..17 and the address in bits 0..11.
     // atx is opcode index 0, so its half is just the address.

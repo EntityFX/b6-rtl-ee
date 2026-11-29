@@ -17,6 +17,8 @@ public sealed class GateMachine
     private readonly byte[] _state;
     private readonly Dictionary<string, uint> _inputWires = new(StringComparer.Ordinal);
     private readonly Dictionary<string, uint> _dffWires = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, uint> _dffInputs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LogicLevel> _dffInitial = new(StringComparer.Ordinal);
     private readonly (uint Source, uint Target)[] _preLinks;
     private readonly (uint Source, uint Target)[] _midLinks;
     private readonly (uint Source, uint Target)[] _postLinks;
@@ -79,6 +81,10 @@ public sealed class GateMachine
         {
             if (!_dffWires.TryAdd(dff.Name, dff.Q))
                 throw new InvalidDataException($"Duplicate DFF name: {dff.Name}");
+            if (!_dffInputs.TryAdd(dff.Name, dff.D))
+                throw new InvalidDataException($"Duplicate DFF input: {dff.Name}");
+            if (!_dffInitial.TryAdd(dff.Name, (LogicLevel)dff.Initial))
+                throw new InvalidDataException($"Duplicate DFF initial level: {dff.Name}");
             _state[dff.Q] = (byte)dff.Initial;
         }
     }
@@ -101,6 +107,14 @@ public sealed class GateMachine
         _state[wire] = (byte)level;
     }
 
+    /// <summary>Read a resolved input-port wire after Evaluate.</summary>
+    public LogicLevel GetInput(string name)
+    {
+        if (!_inputWires.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown input port: {name}", nameof(name));
+        return (LogicLevel)_state[wire];
+    }
+
     /// <summary>Read a DFF Q wire for an explicit diagnostic testbench.</summary>
     public LogicLevel GetDff(string name)
     {
@@ -108,6 +122,29 @@ public sealed class GateMachine
             throw new ArgumentException($"Unknown DFF: {name}", nameof(name));
         return (LogicLevel)_state[wire];
     }
+
+    /// <summary>
+    /// Read the resolved D input of a DFF after Evaluate().  This is the
+    /// boundary at which a gate-owned readout becomes visible without
+    /// clocking unrelated state; it is not an ISA read.
+    /// </summary>
+    public LogicLevel GetDffInput(string name)
+    {
+        if (!_dffInputs.TryGetValue(name, out uint wire))
+            throw new ArgumentException($"Unknown DFF: {name}", nameof(name));
+        return (LogicLevel)_state[wire];
+    }
+
+    /// <summary>Exported initial level of a DFF, used to recover wired page maps.</summary>
+    public LogicLevel GetDffInitial(string name)
+    {
+        if (!_dffInitial.TryGetValue(name, out LogicLevel level))
+            throw new ArgumentException($"Unknown DFF: {name}", nameof(name));
+        return level;
+    }
+
+    /// <summary>True when the exported netlist owns a named DFF.</summary>
+    public bool HasDff(string name) => _dffWires.ContainsKey(name);
 
     public void Evaluate()
     {

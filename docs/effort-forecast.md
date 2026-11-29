@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **174 OK** (`566.088s`, 29.11.2026 после fused operand mux и семи command-boundary). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
+- Ворота: последний подтверждённый полный `discover` — **202 OK** (`1003.291s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory). Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`.
 - Netlist: **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0/W1: отчёты параллельных треков удалены при агрессивной чистке
@@ -481,3 +481,18 @@ S5/S7/S8 не повышаются.
 verified-результата. Седьмые command-boundary и композит остаются `executed`;
 `hardwareOsBootProven=false`, `timingStatus="unknown"`, веса S5/S7/S8 не
 повышаются.
+
+Пересчёт CPU-only gate + C# NetList + software memory + `asn`,
+29.11.2026: **38.4% → 38.4%**. Доказательства: C# `MachineNetlistVerifier`
+(`--machine-verify`) проверяет структуру и repeatable state; `GateSoftwareMemory`
+подкачивает 32K×48 fixture в 8-словное gate-окно; `GateDeviceBridge` вызывает
+`*70/*57` software-слой; `chips/gate_shift.py` — 96-битный NAND barrel shifter,
+все `-64..63` совпали с `floating.alu_shift`; `asn` переведён из trap в
+`executed`. Композит: 37 circuits, 2102 DFF, 40 110 NAND, 6879 link, 7117
+портов, `front_blocks=14`; binary `8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36`,
+20-step `3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167`.
+80/80 decode, 17 executed, 14 частично, 3 halt, 46 trap. Полный `unittest
+discover` — **202 OK** (`1003.291s`), C# build `0/0`. Непрерывный Dhrystone
+gate-прогон 10 000 шагов **не boot**: после long `*70` K/H/fetch-decode
+расходится с CSharpBridge, финал `K=0`; `verified=false`,
+`hardwareOsBootProven=false`. Веса S5/S7/S8 не повышаются.

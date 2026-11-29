@@ -2,9 +2,11 @@
 
 Дата: 29.11.2026. Документ — рабочий журнал перехода от изолированных
 gate-level срезов к машине, которая сама загружает гостевую ОС и выполняет
-Dhrystone. Отмеченный чекбокс [`x`] означает **только** то, что указанное
-доказательство получено; он не повышает `verified` и не означает hardware boot.
-Для пунктов без доказательства статус остаётся `[ ]`.
+Dhrystone. Поопкодная матрица «что gated, что нет» находится в
+[`gate-opcode-checklist.md`](gate-opcode-checklist.md). Отмеченный чекбокс [`x`]
+означает **только** то, что указанное доказательство получено; он не повышает
+`verified` и не означает hardware boot. Для пунктов без доказательства статус
+остаётся `[ ]`.
 
 Правила отметки:
 
@@ -64,15 +66,17 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] Единый v2 формат `BESMGATE`, `version=2`, явный `slice.kind` и
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
-- [x] Композитный срез `chips/gate_composite.py`: 8 children + 2 front-схемы
-  (`opdecode`, `store-control`), 34 схемы, 2233 DFF, 5492 link, 17 933 NAND,
-  922 внешних порта, `front_blocks=10`.
+- [x] CPU-only композит `chips/gate_composite.py`: 37 схем, 2102 DFF, 40 110
+  NAND, 6879 links, 7117 портов, `front_blocks=14`; устройства и guest-I/O
+  вынесены из NetList и остаются программными.
 - [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
   `arch_ea → mem_io.a/dram_io.addr`, `arch_a → mem_io.d/rf_io.data`,
   `mem_dout → dram_io.data`, `mem_phys0..2 → alu_operand.sel`,
   `mem_word0b..7b → alu_operand.w0..w7`, `alu_operand.b → alu_io.b` (mid),
   `rf_dout → store.reg/alu_io.a`, `alu_r → store.alu`, microsequence
-  strobes→load/write/start, reset→все clear.
+  strobes→load/write/start, reset→все clear. Дополнительные execution-glue
+  читают `fd_op/fd_reg/fd_ea` и M/C/ApplyC, комбинационно вычисляют EA и
+  управляют A/Y/R/M writeback, branch, stack-address и halt/trap.
 - [x] Два дополнительных DFF-	registration latch: 24-bit half-word и 50-bit
   store word, чтобы обойти единственную глобальную mid-фазу v2. Это проектное
   допущение, не скрытый Python-регистр.
@@ -80,48 +84,43 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0`,
+  `stateSha256 = 3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167`,
   binary SHA-256
-  `5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb`,
-  `frontBlocks=10`, `guestExecution="none"`, `verified=false`,
+  `8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36`,
+  `frontBlocks=14`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
+- [x] C# `--machine-verify` — основной structural NetList verifier: topology,
+  single-driver wires, ports, external inputs, DFF load/hold/clear и
+  repeatable state в `MachineNetlistVerifier`; Python в этом вызове не
+  исполняется. `tests/test_gate_csharp_netlist_verify.py` — 2 OK.
+- [x] `Host/GateSoftwareMemory.cs` — программная 32K×48 память для gate CPU:
+  заполняет 8-словное окно из текущего EA и переносит `us_izop`-запись обратно.
+  Это device-слой, не второй ISA-исполнитель; полного 32K×50 с RAS/CAS/refresh
+  в gate NetList по-прежнему нет.
 - [x] Name-based composite driver mirror Python↔C# проверен отдельным тестом
   `tests/test_gate_composite_driver.py`.
-- [x] `executed`: семь диагностических случаев в
-  `tests/test_gate_one_command.py` — `atx`, `aax`, `aex`, `aox` плюс адреса 5 и 7
-  (`atx5`, `aax5`, `aox7`). Functional oracle `besm6_core.execute_half` сверяет
-  A/Y/R и память; тест засевает gate-владельцев `arch_a/arch_y/arch_r`,
-  `fd_w/hw`, `fd_ea/arch_ea`, все восемь `mem_word0b..7b` и `mem_phys0..2`, но
-  не BRZ/ALU. opcode→ALU-operation декодируется front-схемой `opdecode` из W,
-  фиксируется на raw `us_microfront.rpk` и управляет A/Y/R writeback; `atx/stx`
-  выдают только разрешение записи в память, остальные опкоды явно `invalid`.
-  5-step trace Python↔C# совпадает:
-  `atx` `f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b`
-  (`A=EA=mem[2]=BRZ0=0x123456789ABC`);
-  `aax` `ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c`
-  (`A=0x020406080A0C`, `Y=0`, `R=4`);
-  `aex` `c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3`
-  (`A=0x1D3B597795B3`, `Y=0x123456789ABC`, `R=4`);
-  `aox` `f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87`
-  (`A=0x1F3F5F7F9FBF`, `Y=0`, `R=4`);
-  `atx5` `ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564`,
-  `aax5` `2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53`,
-  `aox7` `2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04`.
-  Пятый полушаг нужен, потому что строб `retire` сам фиксируется на следующем
-  фронте. B-операнд выбирается встроенным NAND 8:1 mux из всех восьми слов по
-  защёлканому `mem_phys0..2`; прямая таблица истинности и X-распространение
-  проверены в `tests/test_gate_alu52.py`. Это диагностическая граница с внешним
-  засевом A/Y/R и физического адреса, а не полная ISA-команда и не `verified`.
+- [x] `executed`: 7 command-boundary в `tests/test_gate_one_command.py` —
+  `atx`, `aax`, `aex`, `aox`, `atx5`, `aax5`, `aox7`. Functional oracle
+  `besm6_core.execute_half` сверяет A/Y/R и память; тест засевает gate-владельцев
+  `arch_a/arch_y/arch_r`, `fd_w/hw/fd_op`, `fd_ea/arch_ea`, все восемь
+  `mem_word0b..7b` и `mem_phys0..2`. 5-step Python↔C# trace совпадает;
+  финальные hashes: `atx dfd877…`, `aax 60052b…`, `aex 5724f4…`,
+  `aox 22782a…`, `atx5 54b4ee…`, `aax5 c87ba4…`, `aox7 5755bb…`.
+- [x] `executed`: 10 команд в `tests/test_gate_extended_commands.py` —
+  `utm`, `ati`, `ita`, `uj`, `uza`, `u1a`, `vlm`, `stop`, `asn` (gate trap),
+  `ntr`; oracle/архитектурные поля и Python↔C# trace.
+- [x] `executed`: 80/80 опкодов распознаются NAND-матрицей; 17 исполняются на
+  command boundary, 14 частично, 3 дают gate halt, 46 дают explicit gate trap.
+  Это не `verified` полной ISA-программы.
 - [ ] Полный тактовый/конвейерный протокол между блоками согласован не только
   по link-фазам, но и по реальным стробам готовности/ожидания/фиксации
   результата.
 - [ ] Композитная машина исполняет полный набор из 80 опкодов с записью
   результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
-  Покрыты только `atx` и логические `aax/aex/aox`; C/M/ApplyC и BRZ-write
-  обновляются только в изолированных срезах. Встроенный NAND mux физического адреса
-  структурно готов и проверен отдельной таблицей истинности, но в композитном
-  контуре физический адрес засевается тестом; арифметика/floating остаются
-  unmodelled.
+  Сейчас 17 команд `executed`, 14 частично, 46 дают trap; C/M/ApplyC и
+  BRZ-write проверены не на всех командах. Встроенный NAND mux физического
+  адреса структурно готов и проверен отдельной таблицей истинности, но в
+  композитном контуре физический адрес засевается тестом.
 - [ ] Композитная машина исполняет связку команд, brush/переходы и
   самомодификацию без host-помощи.
 
@@ -151,8 +150,9 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 
 ## 5. Guest I/O и загрузка
 
-- [x] Guest-I/O slice фиксирует 4 data-only vector classes и не исполняет
-  гостевую математику/печать/обмен; hosted-сервисы дают `unsupported`.
+- [x] Guest-I/O slice остаётся отдельным data-only диагностическим срезом и
+  **не входит** в CPU NetList; устройства, media, handlers и обвязка к ним
+  программные, как сейчас.
 - [ ] Gate-машина загружает реальный загрузочный образ через гостевой handler,
   а не через экспорт C# boot state в Python-память.
 - [ ] Initial registers/память/носители/режим получения данных сверены с
@@ -161,7 +161,10 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   Python/C#-сервиса дляguest-работы.
 - [ ] Gate-level boot доходит до устойчивого состояния после задания:
   воспроизводимая загрузка, выполненное задание, проверенный вывод, состояние
-  носителей, работоспособность после задания.
+  носителей, работоспособность после задания. Сейчас C# gate CPU + 32K software
+  memory загружает fixture и проходит первые half-steps, но на long `*70`
+  расходится с `CSharpBridge`; 10 000-step прогон заканчивается `K=0`, не
+  boot/Dhrystone.
 - [ ] POLY/Functional S7 results не подменяются hardware boot; разница между
   `executed` и `verified` отражена в отчёте.
 
@@ -185,9 +188,11 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] hex/timestamp/BOM и pinout не выдаются за паспорт; `K155/K584/K565/K573`
   остаются кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
-  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 22/22 targeted,
-  полный `unittest discover` **174 OK** (`566.088s`), C# build `0/0`;
-  семь command-boundary остаются `executed`, а не `verified`.
+  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: полный
+  `unittest discover` **202 OK** (`1003.291s`), C# build `0/0`;
+  80/80 decode, 17 команд `executed`, 14 частично, 3 halt, 46 trap;
+  C# `--machine-verify` и software-memory fixture прошли. Это `executed`, а не
+  `verified` ОС/Dhrystone.
 - [ ] Полный hardware acceptance plan с BOM, timing_paths, fan-out и мощностью
   закрыт по [`hardware-implementation-plan.md`](hardware-implementation-plan.md).
 
@@ -196,7 +201,10 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = d95936…`) является
-лишь structural integration checkpoint, а семь command-boundary (`atx`, `aax`,
-`aex`, `aox`, `atx5`, `aax5`, `aox7`) — диагностические тесты с внешним засевом
-gate-owned регистров и физического адреса для встроенного operand mux.
+guest-работы. Настоящий композитный прогон (`stateSha256 = 361218…`) является
+лишь structural integration checkpoint; 19 command-boundary случаев — диагностические
+тесты с внешним засевом gate-owned регистров и физического адреса. Непрерывный
+Dhrystone прогон через gate CPU + software memory пока **не** является boot:
+после первого long `*70` последовательность K/H/fetch-decode расходится с
+`CSharpBridge` (gate уходит на правую половину, reference — на K+1). Это
+зафиксировано как blocker, а не как успех.

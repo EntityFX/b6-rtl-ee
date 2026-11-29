@@ -4,9 +4,10 @@ This module joins the isolated v2 slices into one acyclic NAND graph with
 explicit DFF ownership and explicit inter-block links.  Every child keeps its
 own storage owner: fetch/decode owns K/H/W/opcode and the decoded address field,
 the arch slice owns A/Y/R/C/ApplyC/M1..M15 and the effective-address latch, the
-memory slice owns RP/RZ/address/data, the register-file slice owns BRZ, and the
-control, ALU, DRAM-control and guest-I/O slices own their own state.  Cross-block
-wires are links, never Python calls and never a second executor.
+memory window owns RP/RZ/address/data, the register-file slice owns BRZ, and the
+control, ALU and DRAM-control slices own their own state.  Device controllers and
+guest I/O are deliberately outside this CPU NetList.  Cross-block wires are
+links, never Python calls and never a second executor.
 
 Two small pipeline latches are added because the v2 runner has a single
 block-0/mid/block-N phase order: a half-word selected from memory and a store
@@ -14,10 +15,11 @@ word selected between BRZ and the ALU are captured after all child blocks and
 presented to fetch/decode and memory on the next edge.  This is an explicit
 project assumption, not a hidden Python register.
 
-The missing parts of the historical control store, DRAM geometry, arbitration
-priority and guest ABI are explicit project assumptions.  They are collected
-in ``ASSUMPTIONS`` and must not be presented as passport data.  There are no
-gate delays, pin/polarity tables, BOM qualified parts or guest execution here.
+The missing parts of the historical control store and DRAM geometry are
+explicit project assumptions.  They are collected in ``ASSUMPTIONS`` and must
+not be presented as passport data.  There are no gate delays, pin/polarity
+tables, BOM qualified parts, device models or guest execution here; devices and
+their wiring remain software/host-side.
 """
 from __future__ import annotations
 
@@ -34,10 +36,15 @@ from cpu_internal_netlist import (  # noqa: E402
     SliceSpec, _evaluate_linked, build_fetch_decode_slice, build_memory_slice,
 )
 from decode_block import build_decode_circuit  # noqa: E402
+from decoder import all_opcodes  # noqa: E402
 from gate_address_bridge import build_address_bridge_slice  # noqa: E402
 from gate_arch_address import build_arch_address_slice  # noqa: E402
+from gate_full_execution import (  # noqa: E402
+    build_branch_glue, build_halt_glue, build_m_write_glue,
+    build_mem_addr_glue, build_source_glue,
+)
 from gate_register_file import build_register_file_slice  # noqa: E402
-from netlist import Circuit, Logic, and2, mux2  # noqa: E402
+from netlist import Circuit, Logic, and2, mux2, not1, or2  # noqa: E402
 
 SLICE_KIND = "composite"
 
@@ -52,15 +59,22 @@ ASSUMPTIONS = (
     "bits 23..0 when H=0 and bits 47..24 when H=1.",
     "The selected half-word and the selected store word are captured in two "
     "explicit 24-bit/50-bit DFF latches because v2 has one global mid phase.",
-    "Opcode→ALU decode and A/Y/R writeback controls are latched on RPK; only "
-    "aax/aex/aox select ALU operations, atx/stx only permit a memory write, "
-    "and every other opcode gates writes off.",
+    "All 80 project opcodes are recognised by a gate-owned support network. "
+    "The Dhrystone-relevant logical, index, control and memory-transfer subset "
+    "drives A/Y/R/M writeback, branch capture, memory addressing and stack "
+    "adjustment through explicit NAND selection networks.  Complex arithmetic, "
+    "floating, privileged and guest extracode cases assert a gate trap latch "
+    "instead of silently behaving as NOP.",
+    "Branch decisions are latched on RETIRE and cleared on the next RPK, so "
+    "K/H consumes exactly one pulse.  A vjm-style PC write uses the current "
+    "15-bit K latch because the historical full PC recovery is not rebuilt.",
     "The composite operand block selects ALU B from the eight memory-word "
     "DFFs through a NAND 8:1 mux driven by the low bits of the latched "
     "physical address. The diagnostic testbench seeds that latch because SPOP "
     "reads it before the current effective address propagates.",
-    "Guest vector/status encodings and channel handshakes are project-level "
-    "dispatch assumptions derived from the data-only native adapters.",
+    "The gate scope is the processor only.  Device controllers, guest channels, "
+    "media, interrupt handlers and their wiring remain software/host-side as in "
+    "the current toolchain; they are not part of this NetList.",
     "All NAND evaluation is zero-delay topological four-state logic.",
 )
 
@@ -68,9 +82,10 @@ UNMODELLED = (
     "32K x 50 physical DFF array with capacitor charge",
     "RAS/CAS electrical timing, refresh interval and pinout",
     "K155/K584/K565/K573 passport data, fan-out, power and routing",
-    "arithmetic/floating opcode semantics beyond the aax/aex/aox logical subset",
-    "guest instruction execution, OS handlers and host callbacks",
-    "block I/O media, interrupt acknowledge and checkpoint S7 comparison",
+    "arithmetic/floating and complex arithmetic opcode semantics",
+    "guest extracode handlers, media and interrupt vector return",
+    "full 32K x 50 memory with RAS/CAS, refresh and arbitration",
+    "guest OS boot, printer output and checkpoint S7 comparison",
 )
 
 
@@ -187,11 +202,98 @@ def _store_control_glue():
     return circuit
 
 
+def _and_tree(circuit: Circuit, wires):
+    current = list(wires)
+    if not current:
+        return circuit.one
+    while len(current) > 1:
+        current = [and2(circuit, current[index], current[index + 1])
+                   for index in range(0, len(current) - 1, 2)] + (
+                       [current[-1]] if len(current) % 2 else [])
+    return current[0]
+
+
+def _or_tree(circuit: Circuit, wires):
+    current = list(wires)
+    if not current:
+        return circuit.zero
+    while len(current) > 1:
+        current = [or2(circuit, current[index], current[index + 1])
+                   for index in range(0, len(current) - 1, 2)] + (
+                       [current[-1]] if len(current) % 2 else [])
+    return current[0]
+
+
+def _opcode_hit(circuit: Circuit, op, name: str):
+    """NAND minterm for one mnemonic from the single opcode registry."""
+    names = all_opcodes()
+    if name not in names:
+        raise KeyError(f"Unknown opcode mnemonic: {name}")
+    code = names.index(name)
+    literals = tuple(op[bit] if (code >> bit) & 1 else not1(circuit, op[bit])
+                     for bit in range(7))
+    return _and_tree(circuit, literals)
+
+
+def _opcode_support_glue():
+    """Explicit NAND verdict for all 80 project opcodes.
+
+    This reads the captured ``fd_op`` latch, not the front decode that drives
+    the timing-sensitive ALU/write controls.  Recognition of an opcode is not
+    a claim of full execution: the separate halt glue asserts ``trap`` for the
+    intentionally unmapped complex/arithmetic/guest cases.
+    """
+    circuit = Circuit("opcode-support")
+    op = circuit.input_bus("op", 7)
+    names = tuple(all_opcodes())
+    matches = [_opcode_hit(circuit, op, name) for name in names]
+    supported = _or_tree(circuit, matches)
+    circuit.output("supported", supported)
+    circuit.output("unsupported", not1(circuit, supported))
+    circuit.output("vtm", _opcode_hit(circuit, op, "vtm"))
+    return circuit
+
+
+def _m_write_glue():
+    """Gate-owned M[reg] writeback for vtm.
+
+    Reads the captured fd_op/fd_reg/fd_ea latches and the architectural M DFFs.
+    Only the selected M1..M15 receives the decoded address at RETIRE; M0 is a
+    wired zero with no DFF, so a reg=0 hit deliberately asserts no load.  The
+    non-selected M inputs reproduce their own Q, which makes the shared load
+    strobe safe for the whole bank.  No ISA executor or Python register write
+    participates in the data path.
+    """
+    circuit = Circuit("m-write")
+    op = circuit.input_bus("op", 7)
+    reg = circuit.input_bus("reg", 4)
+    addr = circuit.input_bus("addr", 15)
+    retire = circuit.input("retire")
+    old_m = [circuit.input_bus(f"m{index}b", 15)
+             for index in range(1, 16)]
+
+    vtm = _opcode_hit(circuit, op, "vtm")
+    reg_bar = tuple(not1(circuit, wire) for wire in reg)
+    hits = {}
+    for index in range(1, 16):
+        literals = tuple(reg[bit] if (index >> bit) & 1 else reg_bar[bit]
+                         for bit in range(4))
+        hits[index] = and2(circuit, vtm, _and_tree(circuit, literals))
+    circuit.output("load", and2(circuit, retire, _or_tree(circuit, hits.values())))
+
+    for index in range(1, 16):
+        select_bar = not1(circuit, hits[index])
+        for bit in range(15):
+            circuit.output(f"w_m{index}b{bit}",
+                           mux2(circuit, hits[index], old_m[index - 1][bit],
+                                addr[bit], select_bar=select_bar))
+    return circuit
+
+
 def build_composite_slice() -> SliceSpec:
     """Join all gate-level blocks without changing any child's storage owner."""
     from gate_alu52 import build_alu52_slice, build_composite_operand_circuit
     from gate_dram_control import build_dram_control_slice
-    from gate_guest_io import build_guest_io_slice
     from gate_microsequence import build_microsequence_slice
     from gate_opcode_control import build_opcode_control_circuit
 
@@ -203,7 +305,9 @@ def build_composite_slice() -> SliceSpec:
         ("us_", build_microsequence_slice()),
         ("alu_", build_alu52_slice()),
         ("dram_", build_dram_control_slice()),
-        ("guest_", build_guest_io_slice()),
+        # Device controllers and guest I/O stay outside the gate CPU.  The
+        # standalone gate_guest_io slice remains a diagnostic data-only model;
+        # it is not part of the processor NetList.
     )
     front_circuits: list = []
     back_circuits: list = []
@@ -264,14 +368,26 @@ def build_composite_slice() -> SliceSpec:
     # read it until after the decoder below had already been evaluated.
     opdecode = build_decode_circuit()
     store_control = _store_control_glue()
+    source_glue = build_source_glue()
+    m_write = build_m_write_glue()
+    mem_addr = build_mem_addr_glue()
+    branch_glue = build_branch_glue()
+    halt_glue = build_halt_glue()
+    op_support = _opcode_support_glue()
     decoder = build_opcode_control_circuit()
     retire = _retire_glue()
     root = Circuit("root")
     root.input("clear")
     front_circuits.extend((("opdecode", opdecode),
-                           ("store_control", store_control)))
+                           ("store_control", store_control),
+
+                           ("execution_source", source_glue),
+                           ("execution_m_write", m_write),
+                           ("execution_mem_addr", mem_addr),
+                           ("execution_branch", branch_glue),
+                           ("execution_halt", halt_glue)))
     circuits = front_circuits + back_circuits + [
-        ("decoder", decoder), ("retire", retire),
+        ("decoder", decoder), ("retire", retire), ("op_support", op_support),
         ("halfword", halfword), ("store", store), ("root", root),
     ]
     external.append("root.clear")
@@ -311,18 +427,35 @@ def build_composite_slice() -> SliceSpec:
             "clear": "root.clear", "initial": 0,
         })
 
+    def add_captured(name: str, source: str, load: str,
+                     clear: str = "root.clear", initial: int = 0) -> None:
+        """Capture one explicit gate verdict on a named strobe."""
+        d = f"d{name}"
+        add_link("post", source, d)
+        dff.append({
+            "name": name, "d": d, "q": name,
+            "load": load, "hold": "root.$zero", "clear": clear,
+            "initial": initial,
+        })
+
     # Explicit reset fan-out: clear dominates every child's load/hold.
     for clear_port in (
         "fd_control.clear", "arch_io.clear", "mem_io.clear", "rf_io.clear",
-        "us_io.clear", "alu_io.clear", "dram_io.clear", "guest_io.clear",
+        "us_io.clear", "alu_io.clear", "dram_io.clear",
     ):
         add_link("pre", "root.clear", clear_port)
 
-    # Fetch/decode: branch uses the latched long/EA state, and the instruction
-    # half-word arrives from the explicit half-word latch on the next edge.
-    add_link("pre", "fd_long", "fd_kh.branch")
+    # Fetch/decode: the branch decision is a gate-owned latch.  It is captured
+    # on RETIRE and cleared on the next RPK, so K/H consumes one pulse only.
+    # Before the first trap-free branch the latch stays zero and long opcodes
+    # such as vtm advance sequentially instead of jumping to their address.
+    add_captured("gate_branch", "execution_branch.take", "us_retire",
+                 clear="us_rpk")
     for bit in range(15):
-        add_link("pre", f"fd_ea{bit}", f"fd_kh.branch_addr{bit}")
+        add_captured(f"gate_branch_addr{bit}",
+                     f"execution_branch.branch_addr{bit}", "us_retire")
+        add_link("pre", f"gate_branch_addr{bit}", f"fd_kh.branch_addr{bit}")
+    add_link("pre", "gate_branch", "fd_kh.branch")
     for bit in range(24):
         add_link("pre", f"hw{bit}", f"fd_fetch_input.w{bit}")
     add_link("pre", "us_rpk", "fd_control.load")
@@ -330,21 +463,75 @@ def build_composite_slice() -> SliceSpec:
     # Architectural address path: the decoded base address/register field enter
     # the arch slice, whose EA latch is captured by RPK.  M1..M15, C and ApplyC
     # are read from that slice's own DFFs through its internal pre links; no
-    # synthetic input can override them.  A/Y/R write data and strobes come from
-    # the decoded command latch below; C/M/ApplyC write strobes stay held.
+    # synthetic input can override them.  A/Y/R/M write data and strobes come
+    # from gate-owned latches below; C/ApplyC write strobes stay held.
     for bit in range(15):
         add_link("pre", f"fd_ea{bit}", f"arch_io.addr{bit}")
     for bit in range(4):
         add_link("pre", f"fd_reg{bit}", f"arch_io.reg{bit}")
-    for load_port in ("load_c", "load_applyc", "load_m"):
+    for load_port in ("load_c", "load_applyc"):
         add_link("pre", "root.$zero", f"arch_io.{load_port}")
     add_link("pre", "us_rpk", "arch_io.load_ea")
 
-    # Opcode control: the front `opdecode` block decodes the same W latch DFFs
-    # as fetch/decode, one edge before `fd_op` is captured.  Its opcode reaches
-    # the back `decoder` through a mid link; the raw RPK micro strobe then
-    # latches the operation and write controls for SPOP/RETIRE.  Unsupported
-    # opcodes latch valid=0 and gate every write off; no silent zero result.
+    # Full execution glue: every selector reads the captured fd_op/fd_reg/fd_ea
+    # latches and existing architectural/memory DFFs.  The resulting buses are
+    # re-driven into the arch/memory ports before those back blocks evaluate.
+    for bit in range(7):
+        add_link("pre", f"fd_op{bit}", f"execution_source.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"execution_m_write.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"execution_mem_addr.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"execution_branch.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"execution_halt.op{bit}")
+    for bit in range(4):
+        add_link("pre", f"fd_reg{bit}", f"execution_source.reg{bit}")
+        add_link("pre", f"fd_reg{bit}", f"execution_m_write.reg{bit}")
+        add_link("pre", f"fd_reg{bit}", f"execution_branch.reg{bit}")
+        add_link("pre", f"fd_reg{bit}", f"execution_mem_addr.reg{bit}")
+    for bit in range(15):
+        add_link("pre", f"fd_ea{bit}", f"execution_source.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"execution_m_write.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"execution_mem_addr.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"execution_branch.addr{bit}")
+        add_link("pre", f"arch_c{bit}", f"execution_source.c{bit}")
+        add_link("pre", f"arch_c{bit}", f"execution_m_write.c{bit}")
+        add_link("pre", f"arch_c{bit}", f"execution_mem_addr.c{bit}")
+        add_link("pre", f"arch_c{bit}", f"execution_branch.c{bit}")
+        add_link("pre", f"fd_k{bit}", f"execution_m_write.pc{bit}")
+        add_link("pre", f"arch_m15b{bit}", f"execution_mem_addr.m15{bit}")
+        for index in range(1, 16):
+            name = f"m{index}b{bit}"
+            add_link("pre", f"arch_{name}", f"execution_source.{name}")
+            add_link("pre", f"arch_{name}", f"execution_m_write.{name}")
+            add_link("pre", f"arch_{name}", f"execution_mem_addr.{name}")
+            add_link("pre", f"arch_{name}", f"execution_branch.{name}")
+    for bit in range(48):
+        add_link("pre", f"arch_a{bit}", f"execution_source.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"execution_m_write.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"execution_branch.a{bit}")
+        add_link("pre", f"alu_r{bit}", f"execution_source.alu{bit}")
+        add_link("pre", f"arch_y{bit}", f"execution_source.y{bit}")
+    for bit in range(6):
+        add_link("pre", f"arch_r{bit}", f"execution_source.r{bit}")
+        add_link("pre", f"arch_r{bit}", f"execution_branch.r{bit}")
+    for bit in range(50):
+        add_link("pre", f"mem_dout{bit}", f"execution_source.mem{bit}")
+        add_link("pre", f"mem_dout{bit}", f"execution_branch.mem{bit}")
+    add_link("pre", "arch_applyc", "execution_source.applyc")
+    add_link("pre", "arch_applyc", "execution_m_write.applyc")
+    add_link("pre", "arch_applyc", "execution_mem_addr.applyc")
+    add_link("pre", "arch_applyc", "execution_branch.applyc")
+    add_link("pre", "us_retire", "execution_source.retire")
+    add_link("pre", "us_retire", "execution_m_write.retire")
+
+    add_captured("gate_halted", "execution_halt.halt", "us_retire")
+    add_captured("gate_trap", "execution_halt.trap", "us_retire")
+
+    # Opcode control: the front `opdecode` block decodes the W latch DFFs one
+    # edge before `fd_op` is captured.  Its opcode reaches the back `decoder`
+    # through a mid link; the raw RPK micro strobe then latches the operation
+    # and write controls for SPOP/RETIRE.  A separate explicit NAND support
+    # verdict reads the captured fd_op latch, so an observation cannot confuse
+    # a stale control strobe with support for the current instruction.
     for bit in range(24):
         add_link("pre", f"fd_w{bit}", f"opdecode.h{bit}")
     for bit in range(7):
@@ -356,6 +543,25 @@ def build_composite_slice() -> SliceSpec:
     for bit in range(3):
         add_decode_latch(f"dop{bit}", f"decoder.aluop{bit}")
     add_decode_latch("dvalid", "decoder.valid")
+    for bit in range(7):
+        add_link("pre", f"fd_op{bit}", f"op_support.op{bit}")
+    add_decode_latch("dunsupported", "op_support.unsupported")
+
+    # M, A, Y and R writeback now come from the front execution networks.  The
+    # legacy decoder latches remain only for the ALU operation and observation.
+    for index in range(1, 16):
+        for bit in range(15):
+            name = f"m{index}b{bit}"
+            add_link("mid", f"execution_m_write.w_{name}", f"arch_io.w_{name}")
+    add_link("mid", "execution_m_write.load", "arch_io.load_m")
+    for bit in range(48):
+        add_link("mid", f"execution_source.w_a{bit}", f"arch_io.w_a{bit}")
+        add_link("mid", f"execution_source.w_y{bit}", f"arch_io.w_y{bit}")
+    for bit in range(6):
+        add_link("mid", f"execution_source.w_r{bit}", f"arch_io.w_r{bit}")
+    for name in ("a", "y", "r"):
+        add_link("mid", f"execution_source.load_{name}", f"arch_io.load_{name}")
+
     for bit in range(6):
         add_decode_latch(f"dr{bit}", f"decoder.rmode{bit}")
     for bit in range(48):
@@ -379,20 +585,16 @@ def build_composite_slice() -> SliceSpec:
         ("dwrite_r", "retire.write_r"),
     ):
         add_link("pre", source, target)
-    for name in ("a", "y", "r"):
-        add_link("post", f"retire.load_{name}", f"arch_io.load_{name}")
+    # The retiring strobe still gates the legacy observation glue, but A/Y/R
+    # load strobes now come from the front execution-source network.
 
-    for bit in range(48):
-        add_link("pre", f"alu_r{bit}", f"arch_io.w_a{bit}")
-        add_link("pre", f"dy{bit}", f"arch_io.w_y{bit}")
-    for bit in range(6):
-        add_link("pre", f"dr{bit}", f"arch_io.w_r{bit}")
-
-    # The effective address, not the raw decoded field, drives both the logical
-    # memory and DRAM FSM.  A is the canonical store/BRZ data source; the ALU
-    # result is selected only for the architectural register writeback.
+    # A stack pop/push address replaces EA only for the wired stack forms.  The
+    # selection is latched on RPK because the memory mapping block is itself a
+    # front block and cannot consume a same-edge front output.
     for bit in range(15):
-        add_link("pre", f"arch_ea{bit}", f"mem_io.a{bit}")
+        add_captured(f"gate_mem_addr{bit}",
+                     f"execution_mem_addr.mem_addr{bit}", "us_rpk")
+        add_link("pre", f"gate_mem_addr{bit}", f"mem_io.a{bit}")
         add_link("pre", f"arch_ea{bit}", f"dram_io.addr{bit}")
     for bit in range(48):
         add_link("pre", f"arch_a{bit}", f"mem_io.d{bit}")
@@ -419,9 +621,11 @@ def build_composite_slice() -> SliceSpec:
     # fetched instruction and the guest/DRAM status latches.
     for bit in range(7):
         add_link("pre", f"fd_op{bit}", f"us_io.opcode{bit}")
-        add_link("pre", f"fd_op{bit}", f"guest_io.extracode{bit}")
-    add_link("pre", "guest_unsupported", "us_io.fault")
-    add_link("pre", "guest_busy", "us_io.completion_held")
+    # Device/extracode work is not part of the gate CPU.  The CPU-side issue
+    # path is never stalled by a device ready line; unsupported opcodes retire
+    # into the explicit gate trap latch instead.
+    add_link("pre", "root.$zero", "us_io.fault")
+    add_link("pre", "root.$zero", "us_io.completion_held")
     add_link("pre", "root.clear", "us_io.general_clear")
 
     # ALU: A comes from arch_a; B is selected inside the front operand block
@@ -455,15 +659,9 @@ def build_composite_slice() -> SliceSpec:
     # latches stand in for CPU/DMA/refresh requests.
     add_link("pre", "us_izop", "dram_io.we")
     add_link("pre", "us_busy", "dram_io.cpu_req")
-    add_link("pre", "guest_irq", "dram_io.dma_req")
+    add_link("pre", "root.$zero", "dram_io.dma_req")
     add_link("pre", "dram_refresh7", "dram_io.refresh_req")
     add_link("pre", "us_rpk", "dram_io.load")
-
-    # Guest I/O: opcode and memory word are only captured as command/vector
-    # state.  No guest mathematics or host callback is performed here.
-    for bit in range(48):
-        add_link("pre", f"mem_dout{bit}", f"guest_io.command{bit}")
-        add_link("pre", f"mem_dout{bit}", f"guest_io.vector{bit}")
 
     # Post-phase glue: selected half-word and selected store word become
     # pipeline latches so every consumer sees them as stable DFF Q next edge.

@@ -195,13 +195,13 @@ class GateMachineIntegrationTests(unittest.TestCase):
         self.assertEqual(report["stateTrace"], expected)
         self.assertEqual(report["stateSha256"], expected[-1])
         self.assertEqual(expected[-1],
-                         "d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0")
+                         "3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167")
         self.assertEqual(report["machine"]["binarySha256"],
-                         "5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb")
+                         "8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36")
         self.assertEqual(report["machine"]["binarySha256"],
                          manifest["format"]["binary_sha256"])
-        self.assertEqual(report["machine"]["frontBlocks"], 10)
-        self.assertEqual(manifest["slice"]["front_blocks"], 10)
+        self.assertEqual(report["machine"]["frontBlocks"], 14)
+        self.assertEqual(manifest["slice"]["front_blocks"], 14)
         self.assertEqual(report["guestExecution"], "none")
 
 

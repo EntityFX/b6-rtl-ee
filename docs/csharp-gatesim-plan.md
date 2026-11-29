@@ -19,6 +19,11 @@
 4. сравнивает результат с `tools/CSharpBridge/` по контрольным точкам, дампам
    памяти и финальным носителям.
 
+Актуальное решение от 29.11.2026: **C# — основной контур проверки**. Python
+остаётся toolchain для генерации/экспорта NetList, фикстур и векторов; C#
+владеет загрузкой `MachineNetlist`, структурной валидацией, исполнением NAND/DFF
+и отчётом. Проверка `--machine-verify` не вызывает Python во время прогона.
+
 Запреты, которые сохраняются:
 
 - `besm6.net` не модифицируется без отдельной явной задачи;
@@ -141,6 +146,9 @@ tools/GateSimCSharp/
   IGateMachine.cs            // контракт между Testbench и Evaluator
   CheckpointWriter.cs        // общий формат с CSharpBridge
   Host/                      // скопированная host-обвязка
+  MachineNetlistVerifier.cs  // C# structural + repeatable NetList check
+  Host/GateSoftwareMemory.cs // 32K x 48 device behind the gate window
+  Host/GateDeviceBridge.cs   // software *70/*57 device service + return
 ```
 
 Первая реализация уже создана: загрузчик формата, валидатор хэша/счётчиков,
@@ -181,6 +189,23 @@ Event-driven режим и паспортные задержки — второ�
 Статусы разделяются: `executed` не означает `verified`. Запись `verified`
 появляется только после полного совпадения чекпоинтов CPU, памяти, вывода и
 носителей.
+
+### 5.0 C#-owned NetList verification, 29.11.2026
+
+`MachineNetlistVerifier` перечитывает все массивы уже загруженного C#
+`MachineNetlist`, проверяет топологию, единственного драйвера каждого провода,
+порты, внешние входы, DFF load/hold/clear и повторяемость состояния. Опция:
+
+```powershell
+dotnet run --project tools/GateSimCSharp -c Release -- `
+  --machine-dir <каталог-экспортированного-composite> `
+  --machine-verify --machine-verify-steps 64
+```
+
+Отчёт содержит `netlistVerification.ok`, `binarySha256`,
+`repeatableStateSha256` и `reportSha256`. Это `executed`/структурная проверка,
+не `verified` гостевой ОС и не hardware boot. Python в этом вызове не
+исполняется.
 
 Выполнено 28.11.2026: шаги 1–3 пройдены. Детерминированный векторный хэш
 C#-вычислителя совпал с Python-контролем:
@@ -240,11 +265,14 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 Теперь `SliceSpec.links = root_links + child_links`. Текущий эталонный композит:
 
 ```text
-8 children + 2 front circuits (opdecode, store-control), 34 circuits
-2233 DFF, 5492 link, 17933 NAND, 922 ports, front_blocks=10
-binarySha256 = 5ff99e8d95a1a8d3e14f364b09995335036bc7211d175b83274ff6191c9fb5cb
-stateSha256  = d95936f3e9430dfa55d570a20738d52b93f864523a5157958c01be678f52a9c0
+CPU-only composite: 37 circuits, 2102 DFF, 40110 NAND, 6879 links
+7117 ports, front_blocks=14
+binarySha256 = 8d35f41d5204a4fe18fa3c57954e24a5064448f1410e585a5af1ed02995e4c36
+stateSha256  = 3612183b6b92213fb9a15958738ff60046edf6c8cc0bf9acde82c78c18343167
 ```
+
+Устройства и guest-I/O в этот NetList не входят; `gate_guest_io` остаётся
+отдельным data-only диагностическим срезом.
 
 Отдельный срез `arch_address` владеет 358 DFF: A/Y/R/C/ApplyC/M1..M15 и EA;
 M0 — проводной ноль, C/M16 — одна клетка. EA вычисляется из защёлки
@@ -262,28 +290,22 @@ M0 — проводной ноль, C/M16 — одна клетка. EA вычи
 `dop/dvalid/dwrite_*` в DFF. `store-control` разрешает `IZOP` сигналом
 `dwrite_memory` и повторно подаёт `mem_word_select.write` в mid-фазе.
 
-`tests/test_gate_one_command.py` теперь покрывает четыре команды и семь
-диагностических случаев (`atx/aax/aex/aox`, `atx5/aax5/aox7`). CLI получает
-`--machine-command <name> --machine-address <n>`. Тест засевает gate-owned
-`fd_w/hw`, `fd_ea/arch_ea`, `arch_a/arch_y/arch_r`, все восемь
-`mem_word0b..7b` и `mem_phys0..2`, подменяет
+`tests/test_gate_one_command.py` покрывает 4 команды и 7 диагностических
+случаев (`atx/aax/aex/aox`, `atx5/aax5/aox7`). `tests/test_gate_extended_commands.py`
+добавляет `utm/ati/ita/uj/uza/u1a/vlm/stop/asn/ntr`; `asn` проверяется как
+explicit gate trap. CLI получает `--machine-command <name> --machine-address <n>`.
+Тест засевает gate-owned `fd_w/hw/fd_op`, `fd_ea/arch_ea`,
+`arch_a/arch_y/arch_r`, все восемь `mem_word0b..7b` и `mem_phys0..2`, подменяет
 синтетические порты testbench и сверяет результат с
 `harness/besm6_core.execute_half`, который вызывается **только в тесте**, не из
-gate-контура. Python и C# дают одинаковые 5-step trace:
+gate-контура. Python и C# дают одинаковый state trace; финальные 5-step hashes
+хранятся в тесте, а не дублируются в отчёте.
 
-```text
-atx  f08c77afbaae181700ba190952f82a5d76897a152f22bec61d61502384019a4b
-     A=EA=mem[2]=BRZ0=0x123456789ABC
-aax  ad5a740d528d741ebea9f8fc3790ba195a85260961a0adbf474abf9dfa54dc5c
-     A=0x020406080A0C, Y=0, R=4
-aex  c6f4f50e38e4a2593360d977f02e811e5747b9b4b155044470ab37d036a607b3
-     A=0x1D3B597795B3, Y=0x123456789ABC, R=4
-aox  f68eb91d457a17cb9a83e725c0de6953efd21549fb7fdbff5cb46e307fb8dc87
-     A=0x1F3F5F7F9FBF, Y=0, R=4
-atx5 ee4e2892e1ad81d1b7a7d817e69f6f5932c19046958500bdf9a139d9a2fd3564
-aax5 2cbd21e949a18ccf0c2db3f4ffc02200e1e0c135f3de8dd6e7e90a4cece2ba53
-aox7 2f3cd8861732d9a83c34391cc8c83b15acc6e4ad580b1063f03f7320d8607e04
-```
+Комбинационный EA исправлен: `execution_mem_addr`, `execution_branch` и
+`execution_m_write` считают `addr + M[reg] + (ApplyC ? C : 0)` из DFF Q, а не
+читают защёлку `arch_ea`. Это даёт `utm M1=0x1113` при `addr=2, M1=0x1111`.
+`ita/its/sti` читают `M[eff & 0xF]` и выставляют R_LOG; `uza/u1a` копируют
+A→Y и удерживают A, а не меняют A/Y местами.
 
 Пятый полушаг добавлен, потому что строб `retire` фиксируется в DFF на
 следующем фронте. B-операнд выбирается встроенным в `alu_operand` NAND 8:1
@@ -292,9 +314,48 @@ mux из всех восьми `mem_word0b..7b` по защёлке `mem_phys0..
 blocker'ом. Отдельный NAND-тест проверяет все восемь слов и X. Отчёты сохраняют
 `guestExecution="none"`, `verified=false`, `hardwareOsBootProven=false`,
 `timingStatus="unknown"`. Это диагностическая граница, а не полная ISA-программа.
-Таргетированная серия после изменений — **22 OK**, полный Python
-`unittest discover` — **174 OK** (`566.088s`), сборка `GateSimCSharp` — `0/0`.
+C# `--machine-verify` проверяет структуру NetList и repeatable state.
 Готовность: **38.4% → 38.4%**, дата **29.11.2026**.
+
+### 5.4 Gate CPU + software memory: путь к загрузке ОС и Dhrystone
+
+Граница принята явно: gate-контур — процессор, а память/устройства/обвязка —
+программные. Для этого добавлен `Host/GateSoftwareMemory.cs`: он владеет
+32K×48 словами из CSharpBridge fixture, а gate NetList владеет 8-словным окном.
+Перед каждым half-step окно `mem_word0..7` и `mem_phys0..2` заполняется из
+текущего `gate_mem_addr`; запись по `us_izop` переносится обратно в 32K-массив.
+Это тестbench памяти, а не второй исполнитель: арифметика и регистры остаются в
+NAND/DFF.
+
+Текущий загрузочный путь:
+
+```powershell
+dotnet run --project tools/GateSimCSharp -c Release -- `
+  --machine-dir <composite-netlist> `
+  --machine-fixture <CSharpBridge-fixture> `
+  --machine-steps <n>
+```
+
+Ограничения, которые нужно снять до Dhrystone:
+
+1. Gate-команды, встречающиеся в реальном Dhrystone trace: `utc`, `xta`,
+   `stx`, `asn`; сейчас `utc/xta/stx` частичны, `asn` — trap.
+2. `*70` и другие extracode-обмены должны уходить в программный device-слой
+   по явному протоколу, без подмены гостевой математики/печати.
+3. Нужен C# checkpoint comparer, который сравнивает gate CPU + software memory
+   с `CSharpBridge` на одних и тех же шагах, включая память и output.
+4. Загрузка ОС считается достигнутой только после воспроизводимого MONSYS
+   bootstrap, выполнения задания, проверенного вывода и состояния носителей;
+   короткий fixture fetch и command-boundary этого не доказывают.
+
+Текущий результат 29.11.2026: gate CPU + software memory загружает
+`reports/csharp-dhrystone-gate-20261129` и проходит начальные half-steps, но
+непрерывный прогон на 10 000 шагов расходится с CSharpBridge после long `*70`:
+gate выполняет правую половину слова и уходит на `K=0`, reference переходит на
+K+1/H=0. Причина — не device service (он уже вызывается для `*70/*57`), а
+непрерывная fetch/decode/K-H последовательность композита. Это blocker, не
+`verified` boot. C# CPU trace (`--machine-cpu-trace`) и 32K `softwareMemory`
+сохранены в `reports/gate-dhrystone-*.json` для следующего шага.
 
 ## 6. Оценка и готовность
 
