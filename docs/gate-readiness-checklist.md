@@ -84,15 +84,19 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = 850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828`,
+  `stateSha256 = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`,
   binary SHA-256
-  `c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949`,
+  `ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`,
   `frontBlocks=14`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] C# `--machine-verify` — основной structural NetList verifier: topology,
   single-driver wires, ports, external inputs, DFF load/hold/clear и
   repeatable state в `MachineNetlistVerifier`; Python в этом вызове не
   исполняется. `tests/test_gate_csharp_netlist_verify.py` — 2 OK.
+- [x] C# `--machine-phase-check` — `GatePhaseContract` снимает
+  RPK/PVR/SPOP/IZOP/RETIRE, `fd_w/fd_op/fd_ea/fd_reg`, `fetch_data`,
+  `mem_dout/mem_phys` и возвращает машинно-читаемые ошибки фазового контракта.
+  Разделённая шина `root.fetch_data` зафиксирована в NetList.
 - [x] `Host/GateSoftwareMemory.cs` — программная 32K×48 память для gate CPU:
   заполняет 8-словное окно из текущего EA и переносит `us_izop`-запись обратно.
   Это device-слой, не второй ISA-исполнитель; полного 32K×50 с RAS/CAS/refresh
@@ -162,10 +166,10 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 - [ ] Gate-level boot доходит до устойчивого состояния после задания:
   воспроизводимая загрузка, выполненное задание, проверенный вывод, состояние
   носителей, работоспособность после задания. Сейчас C# gate CPU + 32K software
-  memory загружает fixture и проходит первые half-steps, но непрерывный
-  fetch/decode расходится с `CSharpBridge`; с диагностическим software-fetch
-  после 2 000 шагов `K=30705/retired=500`, reference на 500 инструкций —
-  `K=22357`. Это не boot/Dhrystone.
+  memory загружает fixture и проходит первые half-steps; интерфейс разделён
+  на `root.fetch_data` и operand-окно SPOP, но C# `--machine-phase-check`
+  фиксирует рассогласование `fd_w/fd_op` и `mem_dout/mem_phys`. Это не
+  boot/Dhrystone.
 - [ ] POLY/Functional S7 results не подменяются hardware boot; разница между
   `executed` и `verified` отражена в отчёте.
 
@@ -202,10 +206,10 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = 850e77…`) является
+guest-работы. Настоящий композитный прогон (`stateSha256 = be9ff8…`) является
 лишь structural integration checkpoint; 19 command-boundary случаев — диагностические
 тесты с внешним засевом gate-owned регистров и физического адреса. Непрерывный
 Dhrystone прогон через gate CPU + software memory пока **не** является boot:
-с диагностическим software-fetch после 2 000 шагов `K=30705/retired=500`,
-reference на 500 инструкций — `K=22357`; расходятся fetch/decode и operand-read.
+с разделённым fetch/operand-интерфейсом C# phase-check фиксирует рассогласование
+`fd_w/fd_op` и `mem_dout/mem_phys`; reference на 500 инструкций — `K=22357`.
 Это зафиксировано как blocker, а не как успех.

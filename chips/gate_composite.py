@@ -166,8 +166,8 @@ def _halfword_glue():
     left = circuit.input_bus("left", 24)
     right = circuit.input_bus("right", 24)
     for index in range(24):
-        # mux2(select, a, b) selects b when select=1, so H=1 takes bits 47..24.
-        circuit.output(f"w{index}", mux2(circuit, select, right[index], left[index]))
+        # H=0 selects bits 47..24, H=1 selects bits 23..0.
+        circuit.output(f"w{index}", mux2(circuit, select, left[index], right[index]))
     return circuit
 
 
@@ -378,6 +378,7 @@ def build_composite_slice() -> SliceSpec:
     retire = _retire_glue()
     root = Circuit("root")
     root.input("clear")
+    root.input_bus("fetch_data", 48)
     front_circuits.extend((("opdecode", opdecode),
                            ("store_control", store_control),
 
@@ -391,6 +392,7 @@ def build_composite_slice() -> SliceSpec:
         ("halfword", halfword), ("store", store), ("root", root),
     ]
     external.append("root.clear")
+    external.extend(f"root.fetch_data{bit}" for bit in range(48))
 
     def add_link(kind: str, source: str, target: str) -> None:
         # Cross-block links must be applied before a child's own links.  Many
@@ -607,7 +609,7 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"mem_dout{bit}", f"dram_io.data{bit}")
         add_link("pre", f"rf_dout{bit}", f"store.reg{bit}")
         add_link("pre", f"alu_r{bit}", f"store.alu{bit}")
-    add_link("pre", "us_rpk", "mem_io.load_addr")
+    add_link("pre", "us_spop", "mem_io.load_addr")
     add_link("pre", "us_izop", "store.sel")
 
     # Register file: decode selects the BRZ address; the gate-owned A register
@@ -668,8 +670,8 @@ def build_composite_slice() -> SliceSpec:
     # pipeline latches so every consumer sees them as stable DFF Q next edge.
     add_link("pre", "fd_h", "halfword.h")
     for bit in range(24):
-        add_link("pre", f"mem_dout{bit}", f"halfword.right{bit}")
-        add_link("pre", f"mem_dout{bit + 24}", f"halfword.left{bit}")
+        add_link("pre", f"root.fetch_data{bit}", f"halfword.right{bit}")
+        add_link("pre", f"root.fetch_data{bit + 24}", f"halfword.left{bit}")
     add_latch("hw", 24, lambda bit: f"halfword.w{bit}")
     add_latch("st", 50, lambda bit: f"store.d{bit}")
 

@@ -108,6 +108,8 @@ public sealed class GateMachine
     }
 
     /// <summary>Read a resolved input-port wire after Evaluate.</summary>
+    public bool HasInput(string name) => _inputWires.ContainsKey(name);
+
     public LogicLevel GetInput(string name)
     {
         if (!_inputWires.TryGetValue(name, out uint wire))

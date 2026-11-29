@@ -207,6 +207,13 @@ dotnet run --project tools/GateSimCSharp -c Release -- `
 не `verified` гостевой ОС и не hardware boot. Python в этом вызове не
 исполняется.
 
+Добавлен C# `GatePhaseContract` и флаг `--machine-phase-check`: он снимает
+RPK/PVR/SPOP/IZOP/RETIRE, `fd_w/fd_op/fd_ea/fd_reg`, `fetch_data`, `mem_dout`
+и `mem_phys`, проверяет фазовые переходы и соответствие `fd_op` текущему
+`fd_w`. Это делает ошибки конвейера машинно-читаемыми до любых заявлений о
+Dhrystone. `tests/test_gate_phase_contract.py` проверяет сам пробник и наличие
+разделённой шины `root.fetch_data`.
+
 Выполнено 28.11.2026: шаги 1–3 пройдены. Детерминированный векторный хэш
 C#-вычислителя совпал с Python-контролем:
 
@@ -267,8 +274,8 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 ```text
 CPU-only composite: 37 circuits, 2102 DFF, 40395 NAND, 6879 links
 7117 ports, front_blocks=14
-binarySha256 = c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949
-stateSha256  = 850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828
+binarySha256 = ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52
+stateSha256  = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835
 ```
 
 Устройства и guest-I/O в этот NetList не входят; `gate_guest_io` остаётся
@@ -348,14 +355,12 @@ dotnet run --project tools/GateSimCSharp -c Release -- `
    короткий fixture fetch и command-boundary этого не доказывают.
 
 Текущий результат 29.11.2026: gate CPU + software memory загружает
-`reports/csharp-dhrystone-gate-20261129`. Диагностический
-`--machine-software-fetch` обходит сломанную per-step fetch-фазу и позволяет
-пройти дальше, но это **не** gate-fetch. С ним после 2 000 half-steps
-`retired=500`, gate `K=30705`; CSharpBridge на 500 инструкций даёт `K=22357`,
-`A=29670709822392`, `R=7`. Расхождение остаётся в fetch/decode/K-H и
-operand-read фазе (`mem_dout`/`mem_phys`), а не в device service. Это blocker,
-не `verified` boot. CPU trace (`--machine-cpu-trace`) и 32K `softwareMemory`
-сохранены в `reports/gate-dhrystone-*.json` для следующего шага.
+`reports/csharp-dhrystone-gate-20261129`. Интерфейс памяти разделён:
+`root.fetch_data` питает `halfword`, а operand-окно грузится на SPOP из EA.
+Диагностический `--machine-software-fetch` удалён. C# `--machine-phase-check`
+показывает, что `fd_w/fd_op` и `mem_dout/mem_phys` ещё не выровнены по фазам:
+это blocker, не `verified` boot. CPU trace (`--machine-cpu-trace`) и 32K
+`softwareMemory` сохранены в `reports/gate-dhrystone-*.json` для следующего шага.
 
 ## 6. Оценка и готовность
 

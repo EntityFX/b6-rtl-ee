@@ -42,9 +42,9 @@ Gate-контур — **только процессор**: A/Y/R/C/ApplyC/M/K/H,
 
 Текущий композит: **37 circuits, 2102 DFF, 40 395 NAND, 6879 links, 7117 ports,
 8457 package slots, `front_blocks=14`, max logic depth 129**. Binary SHA-256
-`c18edeb54dd708b411347c887404aa93b01dac69ca5cac9ff7dd86bc9a3fd949`;
+`ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`;
 20-step base state SHA
-`850e772c81181187d13d5db93f8783e34f99e8b8af8532db61d4f1b174e49828`.
+`be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`.
 
 ## Матрица по opcode
 

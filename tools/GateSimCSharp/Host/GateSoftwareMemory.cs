@@ -61,10 +61,21 @@ public sealed class GateSoftwareMemory
         return (int)ReadWord(machine, bit => $"fd_k{bit}", 15);
     }
 
+    /// <summary>Drive the fetch data bus from the word at current K.</summary>
+    public void SeedFetchData(GateMachine machine)
+    {
+        ArgumentNullException.ThrowIfNull(machine);
+        int k = (int)ReadWord(machine, bit => $"fd_k{bit}", 15);
+        ulong word = _memory.Read((uint)(k & 0x7FFF)) & Mask48;
+        for (int bit = 0; bit < 48; bit++)
+            machine.SetInput($"root.fetch_data{bit}",
+                ((word >> bit) & 1) == 1 ? LogicLevel.One : LogicLevel.Zero);
+        _reads++;
+    }
+
     /// <summary>
-    /// Refill the gate-owned 8-word window from the page selected by the
-    /// current effective address.  The fixture uses an identity page map, so
-    /// the logical EA is also the physical window address.
+    /// Refill the gate-owned operand window from the page selected by the
+    /// current effective address.  The fixture uses an identity page map.
     /// </summary>
     public void SeedWindow(GateMachine machine, int effectiveAddress,
         bool updateDataLatch = true)

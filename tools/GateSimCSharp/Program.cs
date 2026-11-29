@@ -36,8 +36,8 @@ int machineCheckpointEvery = 0;
 bool machineVerify = false;
 int machineVerifySteps = 64;
 bool machineSeedFirst = false;
-bool machineSoftwareFetch = false;
 bool machineCpuTrace = false;
+bool machinePhaseCheck = false;
 
 for (int index = 0; index < args.Length; index++)
 {
@@ -118,11 +118,11 @@ for (int index = 0; index < args.Length; index++)
         case "--machine-seed-first":
             machineSeedFirst = true;
             break;
-        case "--machine-software-fetch":
-            machineSoftwareFetch = true;
-            break;
         case "--machine-cpu-trace":
             machineCpuTrace = true;
+            break;
+        case "--machine-phase-check":
+            machinePhaseCheck = true;
             break;
         case "--observed-checkpoints":
             observedCheckpoints = Value(args, ref index);
@@ -180,9 +180,9 @@ for (int index = 0; index < args.Length; index++)
                     --machine-verify-steps <n> half-steps for the repeatability check (default 64)
                     --machine-seed-first      seed fd_w/hw from fixture K for a guest run
                                                (the live-fetch probe leaves this off)
-                    --machine-software-fetch  diagnostic: seed fetch/decode latches
-                                               from K/H each half-step (not gate fetch)
                     --machine-cpu-trace       include K/H/A/Y/R/trap/halt per half-step
+                    --machine-phase-check     validate RPK/PVR/SPOP/IZOP/RETIRE
+                                               and fd_w/fd_op/fetch_data alignment
 
                   Gate fixture import (load-time state, no guest execution):
                    --machine-fixture <dir>   CSharpBridge fixture to seed gate DFFs
@@ -451,6 +451,7 @@ if (machineDirectory is not null)
     if (machineCommand is not null) SeedCommand(machine, seed);
     var trace = new List<string>();
     var cpuTrace = new List<object>();
+    var phaseSamples = new List<GatePhaseContract.Sample>();
     var commandStrobes = new List<object>();
     long retired = 0;
     using StreamWriter? gateCheckpoints = machineCheckpointsOut is null
@@ -463,20 +464,11 @@ if (machineDirectory is not null)
             machine.SetInput(name, level);
         if (softwareMemory is not null)
         {
-            bool dataStage = !machineSoftwareFetch
-                || machine.GetDff("us_spop") == LogicLevel.One;
-            softwareMemory.SeedWindow(machine,
-                GateSoftwareMemory.ReadAddress(machine), dataStage);
-            if (machineSoftwareFetch)
-                softwareMemory.SeedDecodeQ(machine);
-            else
-                GateSoftwareMemory.SyncOpcode(machine);
+            softwareMemory.SeedFetchData(machine);
+            if (machine.GetDff("us_spop") == LogicLevel.One)
+                softwareMemory.SeedWindow(machine,
+                    GateSoftwareMemory.ReadAddress(machine), false);
             machine.Evaluate();
-            if (machineSoftwareFetch)
-            {
-                GateSoftwareMemory.PinDecodeD(machine);
-                GateSoftwareMemory.PinMemoryD(machine);
-            }
             softwareMemory.ObserveWrite(machine);
             machine.Capture();
             deviceBridge?.TryHandleTrap(machine, softwareMemory);
@@ -498,6 +490,8 @@ if (machineDirectory is not null)
                 gateMemAddr = ReadWord(machine, bit => $"gate_mem_addr{bit}", 15),
                 archM1 = ReadWord(machine, bit => $"arch_m1b{bit}", 15),
             });
+        if (machinePhaseCheck)
+            phaseSamples.Add(GatePhaseContract.Capture(machine, index + 1));
         if (machineCpuTrace)
         {
             GateFixtureBridge.CpuSnapshot cpuSnapshot = GateFixtureBridge.ReadCpu(machine);
@@ -606,6 +600,9 @@ if (machineDirectory is not null)
         stateSha256 = machine.StateHash(),
         stateTrace = machineTrace ? trace.ToArray() : null,
         cpuTrace = machineCpuTrace ? cpuTrace.ToArray() : null,
+        phaseContract = machinePhaseCheck
+            ? GatePhaseContract.Validate(phaseSamples)
+            : null,
         command = commandReport,
         fixture = machineFixture is null ? null : new
         {
