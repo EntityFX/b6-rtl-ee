@@ -53,17 +53,23 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   1138 NAND, 234 link; data-only oracle `native_supervisor`; hosted `*64/*50/*70`
   дают `unsupported=1`; trace hash
   `61ea28f953fd7d7d73298a4e9ebe592d0e85366d4826c27befcefa1491a25f03`.
+- [x] `arch_address` — 358 DFF: A/Y 48+48, R 6, канонический C 15, ApplyC 1,
+   M1..M15 15×15 и EA 15; M0 — проводной ноль, C/M16 не дублируется;
+   979 NAND, 874 link; oracle `AddressUnit.effective` на граничных и
+   псевдослучайных векторах; Python↔C# trace
+   `762af90fb02c014bee012e5b74bbca8e916346483749df5802ff420cc3adc95a`.
 
 ## 2. Интеграция в одну gate-машину
 
 - [x] Единый v2 формат `BESMGATE`, `version=2`, явный `slice.kind` и
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
-- [x] Композитный срез `chips/gate_composite.py`: 7 children, 27 схем,
-  1813 DFF, 3984 link (2041 pre / 130 mid / 1813 post), 14 649 NAND,
-  20 587 проводов, 3 669 корпусов, depth 129.
-- [x] Явные cross-block link: EA→memory/DRAM, mem→RF/ALU/guest, BRZ→ALU/store,
-  ALU result→RF/store, microsequence strobes→load/write/start, reset→все clear.
+- [x] Композитный срез `chips/gate_composite.py`: 8 children, 30 схем,
+  2171 DFF, 4885 link, 15 628 NAND, 922 внешних порта, `front_blocks=8`.
+- [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
+  `arch_ea → mem_io.a/dram_io.addr`, `arch_a → mem_io.d/rf_io.data`,
+  `mem_dout → dram_io.data/alu_io.b`, `rf_dout → store.reg/alu_io.a`,
+  `alu_r → store.alu`, microsequence strobes→load/write/start, reset→все clear.
 - [x] Два дополнительных DFF-	registration latch: 24-bit half-word и 50-bit
   store word, чтобы обойти единственную глобальную mid-фазу v2. Это проектное
   допущение, не скрытый Python-регистр.
@@ -71,25 +77,29 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178`,
-  `frontBlocks=7`, `guestExecution="none"`, `verified=false`,
+  `stateSha256 = 601ad8c3b747affcd5e3ec7bf6d07fa0d1ea52f3a10954c55ed4738b8e9316d9`,
+  `frontBlocks=8`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] Name-based composite driver mirror Python↔C# проверен отдельным тестом
   `tests/test_gate_composite_driver.py`.
 - [x] `executed`: диагностический `--machine-command atx` в
   `tests/test_gate_one_command.py`. Functional oracle
   `besm6_core.execute_half` записывает `A=0x123456789ABC` в `memory[2]`;
-  Python- и C#-раннеры дают `memoryWord2 = brz0 = 0x123456789ABC`,
-  `retire=One`, `hold=Zero`, `stage=00`, 4-step trace
-  `794d2512cbb70ca25d5f369199af6a590fe39c0a3ee933386c0f4c8a8e5027c5`.
-  Это граница память/BRZ, а не полная ISA-команда и не `verified`.
+  тест засевает только gate-владельца `arch_a` и защёлку `fd_ea`, не BRZ/ALU.
+  Python- и C#-раннеры дают `archA = ea = memoryWord2 = brz0 =
+  0x123456789ABC`, `rpk=One`, `pvr=One`, `retire=Zero`, `hold=Zero`,
+  `stage=01`, 5-step trace
+  `2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416`.
+  Пятый полушаг нужен, потому что строб `retire` сам фиксируется на следующем
+  фронте. Это граница память/BRZ, а не полная ISA-команда и не `verified`.
 - [ ] Полный тактовый/конвейерный протокол между блоками согласован не только
   по link-фазам, но и по реальным стробам готовности/ожидания/фиксации
   результата.
 - [ ] Композитная машина исполняет хотя бы одну полную команду из 80 опкодов с
   записью результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
-  Подготовлен только диагностический `atx`-boundary с засевом A/BRZ извне;
-  gate-контур ещё не владеет A/Y/R/C/ApplyC/M0..M15.
+  Gate-владелец A/Y/R/C/ApplyC/M1..M15 и EA уже встроен, но write-стробы
+  регистров в composites held, opcode→ALU-operation не декодирован, а `atx`
+  остаётся диагностической границей с внешним засевом A.
 - [ ] Композитная машина исполняет связку команд, brush/переходы и
   самомодификацию без host-помощи.
 
@@ -153,8 +163,8 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 - [x] hex/timestamp/BOM и pinout не выдаются за паспорт; `K155/K584/K565/K573`
   остаются кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
-  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 64/64 targeted,
-  156 OK полный `discover` (`605.198s`), C# build `0/0`; новый `atx`-boundary
+  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: 15/15 targeted,
+  163 OK полный `discover` (`516.745s`), C# build `0/0`; новый `atx`-boundary
   остаётся `executed`, а не `verified`.
 - [ ] Полный hardware acceptance plan с BOM, timing_paths, fan-out и мощностью
   закрыт по [`hardware-implementation-plan.md`](hardware-implementation-plan.md).
@@ -164,6 +174,6 @@ Dhrystone. Отмеченный чекбокс [`x`] означает **толь
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = fdf0…`) является
-лишь structural integration checkpoint, а `atx` (`794d…`) — диагностический
-boundary test с внешним засевом архитектурного состояния.
+guest-работы. Настоящий композитный прогон (`stateSha256 = 601ad8…`) является
+лишь structural integration checkpoint, а `atx` (`2c9eb9…`) — диагностический
+boundary test с внешним засевом только `arch_a` и `fd_ea`.

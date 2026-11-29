@@ -23,10 +23,13 @@ public sealed class GateMachine
     private readonly uint _firstBlock;
     private readonly uint _frontBlocks;
 
+    private const ulong Mask48 = (1UL << 48) - 1;
     private const ulong Mask52 = (1UL << 52) - 1;
     private const ulong AluMix = 0x2545F4914F6CDD1DUL;
     private const ulong AluHash = 0x9E3779B97F4A7C15UL;
     private const ulong AluSecond = 0x5851F42D4C957F2DUL;
+    private const ulong ArchMix = 0x2545F4914F6CDD1DUL;
+    private const ulong ArchHash = 0x9E3779B97F4A7C15UL;
     private static readonly (ulong A, ulong B)[] AluEdgeOperands =
     [
         (0, 0),
@@ -359,6 +362,48 @@ public sealed class GateMachine
                 inputs["io.valid"] = LogicLevel.One;
                 inputs["io.ready"] = Level(step % 4 != 0);
                 inputs["io.install"] = Level(step % 8 == 0);
+                inputs["io.clear"] = LogicLevel.Zero;
+                return inputs;
+            case "arch_address":
+                if (netlist.Width != 358)
+                    throw new InvalidDataException(
+                        $"arch_address slices must expose 358 state bits, got {netlist.Width}.");
+                ulong archStep = (ulong)step;
+                int archAddress = (int)((archStep * 37) & 0x7FFFUL);
+                int archIndex = step % 16;
+                int archR = (int)((archStep * 11) & 0x3FUL);
+                ulong archC = unchecked((archStep * ArchMix)
+                    ^ ((archStep >> 2) * ArchHash)) & 0x7FFFUL;
+                bool archApply = (step / 3 & 1) == 1;
+                ulong archA = unchecked((archStep + 1) * ArchHash) & Mask48;
+                ulong archY = unchecked((archStep + 3) * ArchMix) & Mask48;
+                for (int bit = 0; bit < 15; bit++)
+                    inputs[$"io.addr{bit}"] = BitLevel((ulong)archAddress, bit);
+                for (int bit = 0; bit < 4; bit++)
+                    inputs[$"io.reg{bit}"] = BitLevel((ulong)archIndex, bit);
+                for (int bit = 0; bit < 48; bit++)
+                {
+                    inputs[$"io.w_a{bit}"] = BitLevel(archA, bit);
+                    inputs[$"io.w_y{bit}"] = BitLevel(archY, bit);
+                }
+                for (int bit = 0; bit < 6; bit++)
+                    inputs[$"io.w_r{bit}"] = BitLevel((ulong)archR, bit);
+                for (int bit = 0; bit < 15; bit++)
+                    inputs[$"io.w_c{bit}"] = BitLevel(archC, bit);
+                inputs["io.w_applyc"] = Level(archApply);
+                for (int mIndex = 1; mIndex <= 15; mIndex++)
+                {
+                    ulong mValue = unchecked((archStep * (ulong)(mIndex + 3) * ArchHash)
+                        ^ ((ulong)mIndex * ArchMix)) & 0x7FFFUL;
+                    for (int bit = 0; bit < 15; bit++)
+                        inputs[$"io.w_m{mIndex}b{bit}"] = BitLevel(mValue, bit);
+                }
+                foreach (string archLoad in new[]
+                {
+                    "load_a", "load_y", "load_r", "load_c", "load_applyc",
+                    "load_m", "load_ea",
+                })
+                    inputs[$"io.{archLoad}"] = LogicLevel.One;
                 inputs["io.clear"] = LogicLevel.Zero;
                 return inputs;
             case "composite":

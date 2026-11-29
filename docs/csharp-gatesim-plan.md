@@ -230,9 +230,10 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 ### 5.2 Gate-level composite и диагностический `atx`, 29.11.2026
 
 Добавлены изолированные срезы `microsequence`, `alu52`, `dram_control`,
-`guest_io` и композит `chips/gate_composite.py`. В `GateMachine.StepInputs()`
-реализованы драйверы всех новых `kind`; таргетированная серия Python↔C#
-составляет **64/64 OK** (10 kind, включая композит).
+`guest_io`, затем `arch_address` и композит `chips/gate_composite.py`. В
+`GateMachine.StepInputs()` реализованы драйверы всех новых `kind`, включая
+`arch_address`; таргетированная серия Python↔C# после добавления архитектурного
+владельца — **15/15 OK** (6 тестов среза, 8 кросс-языковых и `atx`).
 
 При интеграции найден и исправлен дефект порядка link-фаз: child-линки
 перекрывали межблочные источники `us_io.fault/completion_held`, поэтому
@@ -240,25 +241,32 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 Теперь `SliceSpec.links = root_links + child_links`. Новый эталонный композит:
 
 ```text
-1813 DFF, 3984 link, 14649 NAND, 27 circuits, front_blocks=7
-binarySha256 = 4dc76f412751671ed2441a03f8c33cfdb9c700f239ff9755e1584209b84346ec
-stateSha256  = fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178
+2171 DFF, 4885 link, 15628 NAND, 30 circuits, 922 ports, front_blocks=8
+binarySha256 = a56c7cbc1f0d7a4fc0e0ec477cc1ebd4f9311940b4099406058eea1b7d868268
+stateSha256  = 601ad8c3b747affcd5e3ec7bf6d07fa0d1ea52f3a10954c55ed4738b8e9316d9
 ```
 
+Отдельный срез `arch_address` владеет 358 DFF: A/Y/R/C/ApplyC/M1..M15 и EA;
+M0 — проводной ноль, C/M16 — одна клетка. EA вычисляется из защёлки
+`fd_ea/fd_reg` и сверяется с `AddressUnit.effective`; Python↔C# trace
+`762af90fb02c014bee012e5b74bbca8e916346483749df5802ff420cc3adc95a`.
+
 Добавлен явный диагностический режим `--machine-command atx`
-(`tests/test_gate_one_command.py`). Он засевает архитектурные A/BRZ в DFF,
-подменяет только синтетические порты testbench и за четыре half-step даёт:
+(`tests/test_gate_one_command.py`). Он засевает только gate-owned `arch_a` и
+`fd_ea`, подменяет синтетические порты testbench и за пять half-step даёт:
 
 ```text
-memoryWord2 = brz0 = 0x123456789ABC
-retire=One, hold=Zero, stage=00
-stateTrace[3] = 794d2512cbb70ca25d5f369199af6a590fe39c0a3ee933386c0f4c8a8e5027c5
+archA = ea = memoryWord2 = brz0 = 0x123456789ABC
+rpk=One, pvr=One, izop=Zero, retire=Zero, hold=Zero, stage=01
+stateTrace[4] = 2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416
 guestExecution="none", verified=false, hardwareOsBootProven=false
 ```
 
-Functional oracle — `harness/besm6_core.execute_half` (`atx 2`, reg 0), который
-вызывается **только в тесте**, не из gate-контура. Это проверка границы
-память/BRZ, а не владение A/Y/R/C/ApplyC/M0..M15 и не полная ISA-команда.
+Пятый полушаг добавлен, потому что строб `retire` фиксируется в DFF на
+следующем фронте. Functional oracle — `harness/besm6_core.execute_half`
+(`atx 2`, reg 0), который вызывается **только в тесте**, не из gate-контура.
+Это проверка границы память/BRZ, а не полная ISA-команда: write-стробы
+регистров в композите held, opcode→ALU-operation не декодирован.
 
 ## 6. Оценка и готовность
 

@@ -3,7 +3,8 @@
 Slices: ``adder`` (adder -> register -> DFF), ``kh`` (K/H fetch next-state),
 ``fetch_decode`` (K/H + half-word latch + decode), ``memory`` (logical page
 map/protection plus an eight-word 50-bit DFF array), ``address_bridge``
-(EA -> page map) and ``register_file`` (8x50 BRZ file with read-out).  The v2
+(EA -> page map), ``register_file`` (8x50 BRZ file with read-out) and
+``arch_address`` (A/Y/R/C/ApplyC/M1..M15 plus effective address).  The v2
 format adds explicit DFF
 capture records and explicit inter-block link records to the flat NAND graph
 of the v1 exporter.  It is intentionally a separate exporter: v1 hashes and

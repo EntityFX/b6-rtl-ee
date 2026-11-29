@@ -27,6 +27,7 @@ import gate_microsequence as MS  # noqa: E402
 import gate_alu52 as ALU  # noqa: E402
 import gate_dram_control as DRAM  # noqa: E402
 import gate_guest_io as GUEST  # noqa: E402
+import gate_arch_address as ARCH  # noqa: E402
 import gate_composite as COMP  # noqa: E402
 from netlist import Logic  # noqa: E402
 
@@ -171,6 +172,15 @@ class GateMachineIntegrationTests(unittest.TestCase):
             spec, expected, "guest-io-netlist",
             "61ea28f953fd7d7d73298a4e9ebe592d0e85366d4826c27befcefa1491a25f03")
 
+    def test_arch_address_python_matches_csharp(self):
+        spec = ARCH.build_arch_address_slice()
+        expected = self._trace(
+            spec, ARCH.arch_address_reference, ARCH.arch_address_inputs,
+            ARCH.arch_address_initial_state(spec))
+        self._assert_cross_language(
+            spec, expected, "arch-address-netlist",
+            "762af90fb02c014bee012e5b74bbca8e916346483749df5802ff420cc3adc95a")
+
     def test_full_composite_python_matches_csharp(self):
         spec = COMP.build_composite_slice()
         initial = tuple({0: Logic.ZERO, 1: Logic.ONE, 2: Logic.X, 3: Logic.Z}[record["initial"]]
@@ -185,11 +195,11 @@ class GateMachineIntegrationTests(unittest.TestCase):
         self.assertEqual(report["stateTrace"], expected)
         self.assertEqual(report["stateSha256"], expected[-1])
         self.assertEqual(expected[-1],
-                         "fdf0dedf6076ec108835de58364ae6778f636190b8e96dd276401889e0bef178")
+                         "601ad8c3b747affcd5e3ec7bf6d07fa0d1ea52f3a10954c55ed4738b8e9316d9")
         self.assertEqual(report["machine"]["binarySha256"],
                          manifest["format"]["binary_sha256"])
-        self.assertEqual(report["machine"]["frontBlocks"], 7)
-        self.assertEqual(manifest["slice"]["front_blocks"], 7)
+        self.assertEqual(report["machine"]["frontBlocks"], 8)
+        self.assertEqual(manifest["slice"]["front_blocks"], 8)
         self.assertEqual(report["guestExecution"], "none")
 
 

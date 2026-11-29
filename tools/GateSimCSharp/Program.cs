@@ -177,21 +177,19 @@ static void SeedAtxCommand(GateMachine machine)
         SetBit(machine, $"fd_w{bit}", half, bit);
         SetBit(machine, $"hw{bit}", half, bit);
     }
+    // The decoded address latch and the gate-owned A register are the only
+    // architectural inputs.  fetch_decode owns fd_ea/fd_reg; the arch slice
+    // computes EA from that latched address plus M[reg] and optional C.  atx
+    // uses register 0, so M0 is the wired zero and ApplyC stays clear.
     for (int bit = 0; bit < 15; bit++)
-    {
         SetBit(machine, $"fd_ea{bit}", 2, bit);
-        SetBit(machine, $"mem_addr{bit}", 2, bit);
-    }
     for (int bit = 0; bit < 50; bit++)
     {
         SetBit(machine, $"mem_dout{bit}", half, bit);
         SetBit(machine, $"mem_word2b{bit}", 0, bit);
-        SetBit(machine, $"rf_brz0b{bit}", accumulator, bit);
-        SetBit(machine, $"rf_dout{bit}", accumulator, bit);
-        SetBit(machine, $"st{bit}", accumulator, bit);
-        SetBit(machine, $"alu_a{bit}", accumulator, bit);
-        SetBit(machine, $"alu_r{bit}", accumulator, bit);
     }
+    for (int bit = 0; bit < 48; bit++)
+        SetBit(machine, $"arch_a{bit}", accumulator, bit);
 }
 
 static void ApplyAtxDriver(GateMachine machine, MachineNetlist netlist, int step)
@@ -208,6 +206,11 @@ static void ApplyAtxDriver(GateMachine machine, MachineNetlist netlist, int step
     machine.SetInput("mem_io.load_rz", LogicLevel.Zero);
     for (int page = 0; page < 32; page++)
         machine.SetInput($"mem_io.rz{page}", LogicLevel.Zero);
+    foreach (string archLoad in new[]
+    {
+        "load_a", "load_y", "load_r", "load_c", "load_applyc", "load_m",
+    })
+        machine.SetInput($"arch_io.{archLoad}", LogicLevel.Zero);
     machine.SetInput("root.clear", LogicLevel.Zero);
 }
 
@@ -237,6 +240,8 @@ if (machineDirectory is not null)
             name = machineCommand,
             half = 2,
             accumulator = "0x123456789ABC",
+            archA = ReadWord(machine, bit => $"arch_a{bit}", 48),
+            ea = ReadWord(machine, bit => $"arch_ea{bit}", 15),
             memoryWord2 = ReadWord(machine, bit => $"mem_word2b{bit}", 50),
             brz0 = ReadWord(machine, bit => $"rf_brz0b{bit}", 50),
             stage = new

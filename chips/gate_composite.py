@@ -2,10 +2,11 @@
 
 This module joins the isolated v2 slices into one acyclic NAND graph with
 explicit DFF ownership and explicit inter-block links.  Every child keeps its
-own storage owner: fetch/decode owns K/H/W/opcode/EA, the memory slice owns
-RP/RZ/address/data, the register-file slice owns BRZ, and the control, ALU,
-DRAM-control and guest-I/O slices own their own state.  Cross-block wires are
-links, never Python calls and never a second executor.
+own storage owner: fetch/decode owns K/H/W/opcode and the decoded address field,
+the arch slice owns A/Y/R/C/ApplyC/M1..M15 and the effective-address latch, the
+memory slice owns RP/RZ/address/data, the register-file slice owns BRZ, and the
+control, ALU, DRAM-control and guest-I/O slices own their own state.  Cross-block
+wires are links, never Python calls and never a second executor.
 
 Two small pipeline latches are added because the v2 runner has a single
 block-0/mid/block-N phase order: a half-word selected from memory and a store
@@ -32,6 +33,7 @@ from cpu_internal_netlist import (  # noqa: E402
     SliceSpec, _evaluate_linked, build_fetch_decode_slice, build_memory_slice,
 )
 from gate_address_bridge import build_address_bridge_slice  # noqa: E402
+from gate_arch_address import build_arch_address_slice  # noqa: E402
 from gate_register_file import build_register_file_slice  # noqa: E402
 from netlist import Circuit, Logic, mux2  # noqa: E402
 
@@ -57,6 +59,7 @@ UNMODELLED = (
     "32K x 50 physical DFF array with capacitor charge",
     "RAS/CAS electrical timing, refresh interval and pinout",
     "K155/K584/K565/K573 passport data, fan-out, power and routing",
+    "opcode-to-ALU-operation decode and ALU-result writeback selection",
     "guest instruction execution, OS handlers and host callbacks",
     "block I/O media, interrupt acknowledge and checkpoint S7 comparison",
 )
@@ -163,6 +166,7 @@ def build_composite_slice() -> SliceSpec:
 
     children = (
         ("fd_", build_fetch_decode_slice()),
+        ("arch_", build_arch_address_slice()),
         ("mem_", build_memory_slice()),
         ("rf_", build_register_file_slice()),
         ("us_", build_microsequence_slice()),
@@ -225,7 +229,7 @@ def build_composite_slice() -> SliceSpec:
 
     # Explicit reset fan-out: clear dominates every child's load/hold.
     for clear_port in (
-        "fd_control.clear", "mem_io.clear", "rf_io.clear",
+        "fd_control.clear", "arch_io.clear", "mem_io.clear", "rf_io.clear",
         "us_io.clear", "alu_io.clear", "dram_io.clear", "guest_io.clear",
     ):
         add_link("pre", "root.clear", clear_port)
@@ -239,26 +243,46 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"hw{bit}", f"fd_fetch_input.w{bit}")
     add_link("pre", "us_rpk", "fd_control.load")
 
-    # Address and memory: EA drives both the logical memory and the DRAM FSM;
-    # IZOP selects a store and RPK captures the address.
+    # Architectural address path: the decoded base address/register field enter
+    # the arch slice, whose EA latch is captured by RPK.  M1..M15, C and ApplyC
+    # are read from that slice's own DFFs through its internal pre links; no
+    # synthetic input can override them.  Register write strobes are held here;
+    # the standalone slice tests their capture contract.
     for bit in range(15):
-        add_link("pre", f"fd_ea{bit}", f"mem_io.a{bit}")
-        add_link("pre", f"fd_ea{bit}", f"dram_io.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"arch_io.addr{bit}")
+    for bit in range(4):
+        add_link("pre", f"fd_reg{bit}", f"arch_io.reg{bit}")
+    for load_port in ("load_a", "load_y", "load_r", "load_c", "load_applyc",
+                      "load_m"):
+        add_link("pre", "root.$zero", f"arch_io.{load_port}")
+    add_link("pre", "us_rpk", "arch_io.load_ea")
+
+    # The effective address, not the raw decoded field, drives both the logical
+    # memory and DRAM FSM.  A is the canonical store/BRZ data source for the
+    # diagnostic atx boundary; ALU-result selection remains unmodelled.
+    for bit in range(15):
+        add_link("pre", f"arch_ea{bit}", f"mem_io.a{bit}")
+        add_link("pre", f"arch_ea{bit}", f"dram_io.addr{bit}")
+    for bit in range(48):
+        add_link("pre", f"arch_a{bit}", f"mem_io.d{bit}")
+        add_link("pre", f"arch_a{bit}", f"rf_io.data{bit}")
+    for bit in (48, 49):
+        add_link("pre", "root.$zero", f"mem_io.d{bit}")
+        add_link("pre", "root.$zero", f"rf_io.data{bit}")
     for bit in range(50):
-        add_link("pre", f"st{bit}", f"mem_io.d{bit}")
         add_link("pre", f"mem_dout{bit}", f"dram_io.data{bit}")
+        add_link("pre", f"rf_dout{bit}", f"store.reg{bit}")
+        add_link("pre", f"alu_r{bit}", f"store.alu{bit}")
     add_link("pre", "us_izop", "mem_io.write")
     add_link("pre", "us_rpk", "mem_io.load_addr")
     add_link("pre", "us_izop", "store.sel")
 
-    # Register file: decode selects the BRZ word/address, ALU result is the
-    # write-back data and RETIRE is the write strobe.
+    # Register file: decode selects the BRZ address; the gate-owned A register
+    # is the diagnostic write data and RETIRE is the write strobe.  Selecting an
+    # ALU result here is still unmodelled.
     for bit in range(3):
         add_link("pre", f"fd_reg{bit}", f"rf_io.addr{bit}")
         add_link("pre", f"fd_reg{bit}", f"rf_write_decode.a{bit}")
-    for bit in range(50):
-        add_link("pre", f"alu_r{bit}", f"rf_io.data{bit}")
-        add_link("pre", f"rf_dout{bit}", f"store.reg{bit}")
     add_link("pre", "us_retire", "rf_io.write")
 
     # Microsequence: opcode and issue faults/held completion come from the
@@ -275,7 +299,6 @@ def build_composite_slice() -> SliceSpec:
     for bit in range(50):
         add_link("pre", f"rf_dout{bit}", f"alu_io.a{bit}")
         add_link("pre", f"mem_dout{bit}", f"alu_io.b{bit}")
-        add_link("pre", f"alu_r{bit}", f"store.alu{bit}")
     for bit in (50, 51):
         add_link("pre", "root.$zero", f"alu_io.a{bit}")
         add_link("pre", "root.$zero", f"alu_io.b{bit}")

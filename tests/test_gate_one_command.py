@@ -1,10 +1,11 @@
 """Diagnostic gate-level `atx` boundary test.
 
-This is deliberately not a full ISA instruction test.  The composite still has
-no gate-owned A/Y/R/C/ApplyC/M0..M15 registers, so the testbench seeds the
-architectural state into existing DFFs and checks only the memory/BRZ boundary:
-a functional oracle writes A to memory[2], and both Python and C# gate runners
-must produce the same word, strobe sequence and state trace.
+This is deliberately not a full ISA instruction test.  The composite now has a
+gate owner for A/Y/R/C/ApplyC/M1..M15 and computes EA from the decoded address,
+M0, C and ApplyC.  The testbench seeds only the gate-owned A register and the
+fetched half-word; no BRZ/ALU latch is externally seeded.  A functional oracle
+writes A to memory[2], and both Python and C# gate runners must produce the
+same A, EA, memory word, BRZ word, strobe sequence and state trace.
 
 No ISA executor is called from inside the gate path.  The C# report remains
 ``guestExecution="none"``, ``verified=false`` and ``hardwareOsBootProven=false``.
@@ -50,14 +51,17 @@ class GateOneCommandTests(unittest.TestCase):
     address = 2
     accumulator = 0x123456789ABC
     half = address  # `atx 2`, short opcode 0, address 2, register 0
-    steps = 4
+    # BRZ writeback needs five half-steps: the retiring strobe DFF itself is
+    # captured one edge after the memory write is visible.
+    steps = 5
 
     #: C# --machine-command atx trace, also asserted against the Python runner.
     expected_trace = (
-        "87b466da636122ca8d037c64b41cb72bf06cf1456e1702b1fb4780d99563854c",
-        "320f434ab1d961f3d7eeaf63bdd061ae18ff917d293db092c06b3fcdac0d9dd9",
-        "15b3afc086c5d7b7b460cb5e1e59414103839763681db5d6a0aa37fdf1ad79d7",
-        "794d2512cbb70ca25d5f369199af6a590fe39c0a3ee933386c0f4c8a8e5027c5",
+        "e5ae4be6ed3c05e4fe45198f5de6f8a8d9a583dda30b98fd693d625ef6d9cb5d",
+        "480ccc058257224210ab21c6122d4f90f811fbde204c7a71d6633034f72fc989",
+        "a0be17955e082ebcdac98037baa43a6a9f40a57ecbf35405104a1c8799799d4c",
+        "3b45eaad2f402fde2cf2c34dbdb92ab6f52746b2ad56d2996eb90ec2185ce2b3",
+        "2c9eb9667d003dfff4c871747e69c89f8199c925712d02e7bcfe248e08c07416",
     )
 
     @classmethod
@@ -92,14 +96,9 @@ class GateOneCommandTests(unittest.TestCase):
             state[indices[f"hw{bit}"]] = (
                 Logic.ONE if (self.half >> bit) & 1 else Logic.ZERO)
         set_word("fd_ea", self.address, 15)
-        set_word("mem_addr", self.address, 15)
         set_word("mem_dout", self.half, 50)
         set_word("mem_word2b", 0, 50)
-        set_word("rf_brz0b", self.accumulator, 50)
-        set_word("rf_dout", self.accumulator, 50)
-        set_word("st", self.accumulator, 50)
-        set_word("alu_a", self.accumulator, 50)
-        set_word("alu_r", self.accumulator, 50)
+        set_word("arch_a", self.accumulator, 48)
         return tuple(state)
 
     @staticmethod
@@ -113,6 +112,9 @@ class GateOneCommandTests(unittest.TestCase):
         inputs["mem_io.load_rz"] = Logic.ZERO
         for page in range(32):
             inputs[f"mem_io.rz{page}"] = Logic.ZERO
+        for load in ("load_a", "load_y", "load_r", "load_c", "load_applyc",
+                     "load_m"):
+            inputs[f"arch_io.{load}"] = Logic.ZERO
         inputs["root.clear"] = Logic.ZERO
         return inputs
 
@@ -162,14 +164,18 @@ class GateOneCommandTests(unittest.TestCase):
         self.assertEqual(tuple(trace), self.expected_trace)
         self.assertEqual(trace[-1], self.expected_trace[-1])
         self.assertEqual(
+            self._word(state, indices, "arch_a", 48), self.accumulator)
+        self.assertEqual(
+            self._word(state, indices, "arch_ea", 15), self.address)
+        self.assertEqual(
             self._word(state, indices, "mem_word2b", 50),
             expected_memory[self.address],
         )
         self.assertEqual(
             self._word(state, indices, "rf_brz0b", 50), self.accumulator)
-        self.assertEqual(state[indices["us_retire"]], Logic.ONE)
+        self.assertEqual(state[indices["us_retire"]], Logic.ZERO)
         self.assertEqual(state[indices["us_hold"]], Logic.ZERO)
-        self.assertEqual(state[indices["us_stage0"]], Logic.ZERO)
+        self.assertEqual(state[indices["us_stage0"]], Logic.ONE)
         self.assertEqual(state[indices["us_stage1"]], Logic.ZERO)
 
         with tempfile.TemporaryDirectory() as directory:
@@ -190,18 +196,20 @@ class GateOneCommandTests(unittest.TestCase):
         self.assertEqual(command["name"], "atx")
         self.assertEqual(command["half"], self.address)
         self.assertEqual(command["accumulator"], "0x123456789ABC")
+        self.assertEqual(command["archA"], self.accumulator)
+        self.assertEqual(command["ea"], self.address)
         self.assertEqual(command["memoryWord2"], expected_memory[self.address])
         self.assertEqual(command["brz0"], self.accumulator)
-        self.assertEqual(command["stage"], {"bit0": "Zero", "bit1": "Zero"})
+        self.assertEqual(command["stage"], {"bit0": "One", "bit1": "Zero"})
         self.assertEqual(command["strobes"], {
-            "rpk": "Zero", "pvr": "Zero", "spop": "Zero",
-            "izop": "Zero", "retire": "One", "hold": "Zero",
+            "rpk": "One", "pvr": "One", "spop": "Zero",
+            "izop": "Zero", "retire": "Zero", "hold": "Zero",
         })
         self.assertEqual(report["stateTrace"], list(self.expected_trace))
         self.assertEqual(report["stateSha256"], self.expected_trace[-1])
         self.assertEqual(report["steps"], self.steps)
         self.assertEqual(report["machine"]["kind"], "composite")
-        self.assertEqual(report["machine"]["frontBlocks"], 7)
+        self.assertEqual(report["machine"]["frontBlocks"], 8)
         self.assertEqual(
             report["machine"]["binarySha256"],
             manifest["format"]["binary_sha256"],
