@@ -48,6 +48,7 @@
 | Gate composite + diagnostic `atx` boundary, 29.11.2026 | **38.4% → 38.4%** |
 | Arch address/register owner in gate composite, 29.11.2026 | **38.4% → 38.4%** |
 | Opcode decode + four command boundaries, 29.11.2026 | **38.4% → 38.4%** |
+| Научная статья о миграции на советские ИС, 29.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -469,3 +470,14 @@ X-распространение. Таргетированная серия — 
 76 остальных опкодов, guest boot и электрическая квалификация отсутствуют.
 `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса
 S5/S7/S8 не повышаются.
+
+Итоговый пересчёт задачи научной статьи о миграции на советские ИС,
+29.11.2026: **38.4% → 38.4%**. Доказательства: подготовлен абстрактный обзор
+методологии симуляции, элементной базы, оценок корпусов, компоновки и примеров
+загрузки без новых исполнительных проверок. Использованы существующие факты:
+полный прогон **174 OK**, точный S7 `step=1365277`, `memory_diffs=0`,
+`PY 2502 CS 2502 equal=True`, архитектурная diagnostic проверка `13376911`
+полушагов и `1337/1337` точек, hosted Dhrystone до `4 447 253` шагов без
+verified-результата. Седьмые command-boundary и композит остаются `executed`;
+`hardwareOsBootProven=false`, `timingStatus="unknown"`, веса S5/S7/S8 не
+повышаются.
