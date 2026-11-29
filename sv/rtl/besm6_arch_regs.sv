@@ -1,0 +1,114 @@
+// Single storage owner for the architectural registers.  C/M16 is one cell,
+// M0 has no storage, and all result publications happen on the RETIRE strobe.
+//
+// Fetch and execution are separate: PVR captures W and advances K/H to the
+// next sequential half-word; RETIRE applies an optional branch by overriding
+// K/H with the branch target.  This matches the C# order (advance K/H before
+// execution, branch at the end of the instruction).
+`ifndef BESM6_ARCH_REGS_SV
+`define BESM6_ARCH_REGS_SV
+
+module besm6_arch_regs (
+  input  logic                     clk,
+  input  logic                     rst,
+  input  logic                     clear_i,
+  input  logic                     fetch_capture_i,  // PVR
+  input  logic                     retire_i,         // RETIRE
+
+  input  logic [23:0]              w_i,
+  input  logic [14:0]              ea_field_i,
+  input  logic [3:0]               reg_i,
+
+  input  logic [47:0]              a_next_i,
+  input  logic [47:0]              y_next_i,
+  input  logic [5:0]               r_next_i,
+  input  logic [14:0]              c_next_i,
+  input  logic [14:0]              m_next_i,
+  input  logic [3:0]               m_write_addr_i,
+  input  logic                     m_write_i,
+  input  logic                     write_a_i,
+  input  logic                     write_y_i,
+  input  logic                     write_r_i,
+  input  logic                     write_c_i,
+  input  logic                     branch_take_i,
+  input  logic [14:0]              branch_addr_i,
+
+  output logic [47:0]              a_o,
+  output logic [47:0]              y_o,
+  output logic [5:0]               r_o,
+  output logic [14:0]              k_o,
+  output logic                     h_o,
+  output logic [14:0]              c_o,
+  output logic                     apply_c_o,
+  output logic [14:0]              ea_o,
+  output logic [23:0]              w_o,
+  output logic [3:0]               reg_observed_o,
+  output logic [14:0]              m_o [1:15]
+);
+  import besm6_pkg::*;
+
+  logic [14:0] k_sequential;
+
+  // If the current instruction is in the right half (H=1), the next half-word
+  // is in the next word; otherwise it is the left half of the same word.
+  assign k_sequential = h_o ? (k_o + 15'd1) : k_o;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      a_o <= 48'd0;
+      y_o <= 48'd0;
+      r_o <= 6'd0;
+      k_o <= 15'd0;
+      h_o <= 1'b0;
+      c_o <= 15'd0;
+      apply_c_o <= 1'b0;
+      ea_o <= 15'd0;
+      w_o <= 24'd0;
+      reg_observed_o <= 4'd0;
+      for (int i = 1; i <= 15; i++) m_o[i] <= 15'd0;
+    end else if (clear_i) begin
+      // Clear dominates fetch, retire and hold, matching C# ResolveNext.
+      a_o <= 48'd0;
+      y_o <= 48'd0;
+      r_o <= 6'd0;
+      k_o <= 15'd0;
+      h_o <= 1'b0;
+      c_o <= 15'd0;
+      apply_c_o <= 1'b0;
+      ea_o <= 15'd0;
+      w_o <= 24'd0;
+      reg_observed_o <= 4'd0;
+      for (int i = 1; i <= 15; i++) m_o[i] <= 15'd0;
+    end else begin
+      if (fetch_capture_i) begin
+        w_o <= w_i;
+        k_o <= k_sequential;
+        h_o <= ~h_o;
+        ea_o <= ea_field_i;
+        reg_observed_o <= reg_i;
+      end
+
+      if (retire_i) begin
+        if (write_a_i) a_o <= a_next_i;
+        if (write_y_i) y_o <= y_next_i;
+        if (write_r_i) r_o <= r_next_i;
+        if (write_c_i) c_o <= c_next_i;
+        if (m_write_i && m_write_addr_i != 4'd0) begin
+          m_o[m_write_addr_i] <= m_next_i;
+        end
+
+        // ApplyC modifies exactly the next fetched instruction and is then
+        // consumed.  A new C installation re-arms it on this same edge.
+        apply_c_o <= write_c_i;
+
+        // A branch at RETIRE overrides the sequential K/H advance.
+        if (branch_take_i) begin
+          k_o <= branch_addr_i;
+          h_o <= 1'b0;
+        end
+      end
+    end
+  end
+endmodule
+
+`endif  // BESM6_ARCH_REGS_SV

@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **203 OK** (`995.142s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory); `dotnet build tools/GateSimCSharp -c Release` — **0 предупреждений / 0 ошибок**. Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. Вентильного OS boot и непрерывного gate-Dhrystone нет: `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
+- Ворота: по явному указанию пользователя 30.11.2026 все Python-тесты кроме RTL удалены; текущий `unittest discover -s tests` — **6 RTL OK**. Исторический результат до удаления — **203 OK** (`995.142s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory); он больше не воспроизводится в текущем дереве. `dotnet build tools/GateSimCSharp -c Release` — **0 предупреждений / 0 ошибок**. Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. Вентильного OS boot и непрерывного gate-Dhrystone нет: `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - CPU-only gate composite (не реестровый netlist): **43 схемы**, **2103 DFF**, **219 099 NAND**, **8336 link**, **54 788 корпуса**, `front_blocks=18`, `early_blocks=13`; binary SHA-256 `acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29`, 20-step `stateSha256 = 5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e`. Опкоды: **80/80 распознано**; **47 ordinary**, **26 extracode request**, **6 supervisor boundary**, **1 gate halt**; generic trap для валидных 80 — 0. C# `MachineNetlistVerifier` — основная structural-проверка; `GateSoftwareMemory` 32K×48 и `GateDeviceBridge` `*70/*57` остаются device-слоем, не вторым ISA-исполнителем.
 - Netlist реестра блоков (не gate composite): **47 651 NAND**, **11 928 пакетов КР1554ЛА3** (функциональный 4×2И-НЕ, замена K155LA3 в учёте корпусов), 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - Целевая элементная база переведена на серию КР1554 (КМОП, 2–6 В, нормирование 3.3 В ±0.3 В и 5 В ±10 %, −45..+85 °C, DIP 14/16/20, V+ на старшем выводе, GND на выводе с номером половины корпуса; КР1554ЛА3 = 4×2И-НЕ; также КР1554ТЛ2, КР1554КП2, КР1554ИР40/ИР41). КР1554ЛА3 используется как функциональный четырёх-NAND корпус в подсчётах пакетов; первичный datasheet не подтверждён, задержки распространения не изобретаются, `timingStatus="unknown"`.
@@ -55,6 +55,7 @@
 | Разнесение по блокам и завершение набора инструкций, 29.11.2026 | **38.4% → 38.4%** |
 | Приоритеты gate-готовности и инфраструктура доказательств, 29.11.2026 | **38.4% → 38.4%** |
 | P1 GatePhaseContract и SystemVerilog export, 30.11.2026 | **38.4% → 38.4%** |
+| Рукописный RTL вместо плоского gate dump, 30.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -632,4 +633,31 @@ Dhrystone. `verified=false`, `hardwareOsBootProven=false`,
 python -X utf8 -m unittest tests.test_gate_phase_contract tests.test_gate_machine_integration -v
 python -X utf8 -m unittest tests.test_export_gate_machine_sv -v
 dotnet build tools/GateSimCSharp -c Release --nologo
+```
+
+Пересчёт задачи «Рукописный RTL вместо плоского gate dump», 30.11.2026:
+**38.4% → 38.4%**. Плоский `sv/generated/composite/besm6_gate_machine.sv`,
+exporter `tools/export_gate_machine_sv.py` и их тесты удалены как superseded.
+Вместо них добавлен source-controlled RTL в `sv/rtl/`: декодер всех 80 opcode,
+52-битное АЛУ с восемью операциями и флагами, адресный узел с M0/C/M16/ApplyC,
+регистровый файл с единственным хранением и clear-приоритетом, memory handshake
+с 8×50 store buffer, четырёхфазный control и top-level с явными extracode/memory
+границами. W-защёлка отделяет выборку от исполнения, K/H последовательно
+продвигается на PVR, ветвление применяется на RETIRE, SPOP/IZOP ждут `mem_ready`.
+`uza/u1a` используют режим R, `utc/wtc` ставят C только ненулевым значением,
+`atx` инкрементирует M[reg] только для формы addr=0/reg=15, `vlm` — только при
+взятом переходе. Многоцикловые stack-формы (`stx/xts/ita/its/sti`), floating
+арифметика/экспонента/сдвиг и `rte/yta` явно трапают, а не выполняются частично.
+Остальные Python-тесты удалены по явному указанию пользователя; оставлен
+минимальный RTL-набор `tests/test_besm6_rtl` — **6 OK**: модульность, 80/80
+opcode-таблица, поля `decode_control_t`, порты инстансов, ALU/address/register/
+memory contracts, W-защёлка/ветвление/phase order и консервативный статус. RTL
+не компилировался и не симулировался: локально отсутствуют `verilator`,
+`iverilog`, `yosys`, `slang` и `svlint`; эквивалентность v3 gate composite и
+guest boot не доказаны.
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса
+S5/S7/S8 не повышаются. Воспроизведение:
+
+```powershell
+python -X utf8 -m unittest tests.test_besm6_rtl -v
 ```
