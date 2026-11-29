@@ -77,7 +77,7 @@ DRUM2_FREE = UVU.DRUM2_FREE
 
 SCHEMA = "besm6-mass-storage-netlist-v1"
 BLOCK = "mass storage facade (observe/reference NAND classifier)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 HOST_SERVICES = (
@@ -114,7 +114,7 @@ ASSUMPTIONS = (
     "Cross-checks build private canonical instances from plain integers and "
     "in-memory word lists; caller-owned storages, images and callbacks are "
     "never borrowed, written or executed.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, tpd/setup/hold, fan-out, ns, MHz or frequency is claimed.",
 )
 
@@ -485,7 +485,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Exact K155LA3 allocation from a fresh real ``Circuit`` by default."""
+    """Exact KR1554LA3 allocation from a fresh real ``Circuit`` by default."""
     circuit = build_circuit() if circuit is None else circuit
     raw = circuit.resources()
     return {

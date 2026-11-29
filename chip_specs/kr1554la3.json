@@ -1,0 +1,207 @@
+{
+  "schema": "besm6-chip-spec-v1",
+  "id": "kr1554la3",
+  "part": "КР1554ЛА3",
+  "designation": "КР1554ЛА3",
+  "package": {
+    "type": "DIP",
+    "pin_count": 14,
+    "package_code": "201.14-1",
+    "pitch_mm": 2.5,
+    "power_pin_rule": "V+ on the highest pin; GND on half that number",
+    "pinout_status": "secondary pin classes only; gate signal-name decoding was not reliable; per-gate names require a primary datasheet",
+    "pin_class_source": "Bitran hosted PDF (secondary; not text-verified against an original scan)",
+    "series_package_options_pins": [14, 16, 20],
+    "status": "provisional-secondary"
+  },
+  "tu": "АДБК.431200.005-01ТУ (catalog value from eandc; primary TU PDF not found)",
+  "functions": [
+    {
+      "name": "NAND2",
+      "inputs": 2,
+      "outputs": 1,
+      "sections": 4,
+      "analog_class": "74AC00 (secondary eandc mapping)"
+    }
+  ],
+  "sections": 4,
+  "pins": [
+    {"number": 1, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 2, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 3, "name": "OUTPUT_CLASS_ONLY", "direction": "output", "function": "output pin; gate signal-name decoding was not reliable"},
+    {"number": 4, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 5, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 6, "name": "OUTPUT_CLASS_ONLY", "direction": "output", "function": "output pin; gate signal-name decoding was not reliable"},
+    {"number": 7, "name": "GND", "direction": "power", "function": "ground; half of the highest pin number"},
+    {"number": 8, "name": "OUTPUT_CLASS_ONLY", "direction": "output", "function": "output pin; gate signal-name decoding was not reliable"},
+    {"number": 9, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 10, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 11, "name": "OUTPUT_CLASS_ONLY", "direction": "output", "function": "output pin; gate signal-name decoding was not reliable"},
+    {"number": 12, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 13, "name": "INPUT_CLASS_ONLY", "direction": "input", "function": "input pin; gate signal-name decoding was not reliable"},
+    {"number": 14, "name": "V+", "direction": "power", "function": "positive supply; highest pin number"}
+  ],
+  "inputs": null,
+  "outputs": null,
+  "delays": {
+    "tplh_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "tphl_ns": {
+      "min": null,
+      "typ": null,
+      "max": null
+    },
+    "load_conditions": null,
+    "status": "not attached to the netlist; secondary figures are recorded separately and are not timing closure"
+  },
+  "constraints": {
+    "setup_ns": null,
+    "hold_ns": null,
+    "min_pulse_ns": null
+  },
+  "electrical": {
+    "technology": "CMOS",
+    "vcc_min_v": 2.0,
+    "vcc_max_v": 6.0,
+    "vcc_nominal_conditions": [
+      {
+        "nominal_v": 3.3,
+        "tolerance_v": 0.3,
+        "classification": "secondary user-supplied"
+      },
+      {
+        "nominal_v": 5.0,
+        "tolerance_pct": 10.0,
+        "classification": "secondary user-supplied and Bitran PDF"
+      }
+    ],
+    "bitran_supply_secondary": {
+      "nominal_v": 5.0,
+      "tolerance_pct": 10.0,
+      "classification": "secondary"
+    },
+    "temperature_min_c": -45,
+    "temperature_max_c": 85,
+    "temperature_source": "eandc catalog (secondary)",
+    "static_current_simple_max_ua": 4,
+    "static_current_msi_max_ua": 8,
+    "ipot_max_ua": 4,
+    "ipot_condition": "5.5 V; Bitran PDF (secondary)",
+    "input_capacitance_pf": 4.5,
+    "max_load_capacitance_pf": 500,
+    "input_thresholds_secondary": {
+      "vil_max_v": 1.65,
+      "vih_min_v": 3.85,
+      "conditions": "Cn=50 pF, Up=5.5 V",
+      "classification": "secondary Bitran PDF"
+    },
+    "output_levels_secondary": {
+      "vol_max_v": 0.32,
+      "voh_min_v": 4.86,
+      "conditions": "Iout=-24 mA as printed; output-current polarity needs original-scan check",
+      "classification": "secondary Bitran PDF"
+    },
+    "output_sink_min_ma": [
+      {
+        "vout_v": 3.86,
+        "vcc_v": 4.5,
+        "min_ma": 24,
+        "classification": "secondary user-supplied series fact"
+      },
+      {
+        "vout_v": 2.56,
+        "vcc_v": 3.0,
+        "min_ma": 12,
+        "classification": "secondary user-supplied series fact"
+      }
+    ],
+    "vih_v": null,
+    "vil_v": null,
+    "voh_v": null,
+    "vol_v": null,
+    "ioh_ma": null,
+    "iol_ma": null,
+    "input_load": null,
+    "fanout": null,
+    "scope": "series and PDF values are secondary; no qualified LA3-specific passport values are attached"
+  },
+  "power": {
+    "per_gate_mw": null,
+    "per_package_mw": null,
+    "basis": "only static current limits were supplied; no LA3 package dissipation claim"
+  },
+  "secondary_reported_timing": {
+    "classification": "secondary, not attached to netlist, not timing closure",
+    "source": "Bitran hosted PDF",
+    "tpd_turn_on_max_ns": 6.5,
+    "tpd_turn_off_max_ns": 8.0,
+    "conditions": "Cn=50 pF, Up=4.5 V",
+    "conflicting_unconditioned_tpd_ns": 8.5,
+    "conflict_source": "texnic.ru secondary page; no conditions; not merged",
+    "applied_to_netlist": false,
+    "timing_status": "unknown"
+  },
+  "sources": [
+    "https://bitran.ru/documentation/mikroskhemy/kr1554la3/ (secondary catalog page)",
+    "https://bitran.ru/upload/iblock/881/oa3syrr8mdso4djbbjtml5gcwvc1p4c4.pdf (secondary hosted datasheet-style PDF; pin classes, levels and tpd)",
+    "https://eandc.ru/catalog/kr1554la3/ (secondary catalog: 4x2 NAND, 201.14-1, TU АДБК.431200.005-01ТУ, -45..+85 C, 74AC00 analog)",
+    "https://eandc.ru/pdf/mikroskhema/kr1554la3.pdf (secondary image-only PDF; not text-verified)",
+    "https://www.texnic.ru/data/ims1554/ (secondary; unconditioned 8.5 ns conflict; not merged)",
+    "https://lib.qrz.ru/book/export/html/5476 (secondary series reference; power rule and output drive)",
+    "https://riostat.ru/spravochnik/ttl_2-6.php (secondary series reference; power rule and output drive)",
+    "chips/specs/kr1554la3.md and chips/specs/kr1554-series.md (project notes derived from the same secondary sources)"
+  ],
+  "confidence": "provisional",
+  "status": "provisional-secondary",
+  "notes": "Four independent 2-input NAND sections. Default functional quad-NAND allocation in place of the historical K155LA3, with the same four-section capacity (ceil(NAND/4) unchanged). Status is provisional-secondary: no primary manufacturer passport or reachable TU PDF was found (searches for АДБК.431200.005-01ТУ and АЕЯР.431200.182-07ТУ found none). Secondary pin classes are recorded from the Bitran PDF (inputs 1,2,4,5,9,10,12,13; outputs 3,6,8,11; GND 7; V+ 14) but per-gate signal names were not reliable and are not asserted. Secondary conditional tpd (<=6.5/8 ns at Cn=50 pF, Up=4.5 V) and the unconditioned 8.5 ns figure from texnic.ru conflict; neither is merged or attached as a gate delay. timingStatus stays unknown and no electrical/timing closure is claimed. КР1554 is CMOS and K155LA3 is TTL: substitution of K155LA3 timing or fanout is not asserted.",
+  "user_accepted_intake": {
+    "date": "2026-11-29",
+    "status": "secondary_researched_no_primary",
+    "citation_status": "secondary_urls_recorded_primary_tu_missing",
+    "note": "User switched the target series to КР1554, supplied series facts and later supplied the secondary references above. Accepted for functional package counting only, never as passport verification."
+  },
+  "candidate_types_not_twins": [
+    {
+      "part": "КР1554ТЛ2",
+      "analog_class_secondary": "74AC14",
+      "function": "6 inverting Schmitt triggers",
+      "package_secondary": "2102.14-1",
+      "tu_secondary": "АДБК.431200.005ТУ",
+      "note": "secondary mapping only; no primary pinout found; not used for NAND counting"
+    },
+    {
+      "part": "КР1554КП2",
+      "analog_class_secondary": "74AC153",
+      "function": "dual 4:1 mux with 3-state outputs",
+      "package_secondary": ["402.16-32", "5119.16-А"],
+      "tu_secondary": "АЕЯР.431200.182-11ТУ",
+      "note": "secondary mapping only; no primary pinout found; not used for NAND counting"
+    },
+    {
+      "part": "КР1554ИР40",
+      "analog_class_secondary": "74AC533",
+      "pins_secondary": 20,
+      "tu_secondary": "АЕЯР.431200.182-14ТУ",
+      "fmax_mhz_secondary": 60,
+      "note": "secondary mapping only; no primary pinout found; not used for NAND counting"
+    },
+    {
+      "part": "КР1554ИР41",
+      "analog_class_secondary": "74AC534",
+      "pins_secondary": 20,
+      "tu_secondary": "АЕЯР.431200.182-14ТУ",
+      "fmax_mhz_secondary": 100,
+      "note": "secondary mapping only; no primary pinout found; not used for NAND counting"
+    }
+  ],
+  "open_questions": [
+    "Primary manufacturer passport / reachable TU PDF for КР1554ЛА3: none found",
+    "Per-gate signal-name decoding on the 14 secondary pin classes was unreliable; verify against a primary datasheet",
+    "Secondary conditional tpd <=6.5/8 ns versus unconditioned 8.5 ns: conflict kept, do not merge or claim timing closure",
+    "Output-current polarity in the printed Iout=-24 mA line needs original-scan check",
+    "LA3-specific VIH/VIL, VOH/VOL, IOH/IOL and fan-out: only secondary figures available; qualified values remain null"
+  ]
+}

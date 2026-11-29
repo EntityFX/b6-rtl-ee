@@ -20,10 +20,12 @@ public sealed class GateMachine
     private readonly Dictionary<string, uint> _dffInputs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LogicLevel> _dffInitial = new(StringComparer.Ordinal);
     private readonly (uint Source, uint Target)[] _preLinks;
+    private readonly (uint Source, uint Target)[] _earlyLinks;
     private readonly (uint Source, uint Target)[] _midLinks;
     private readonly (uint Source, uint Target)[] _postLinks;
     private readonly uint _firstBlock;
     private readonly uint _frontBlocks;
+    private readonly uint _earlyBlocks;
 
     private const ulong Mask48 = (1UL << 48) - 1;
     private const ulong Mask52 = (1UL << 52) - 1;
@@ -70,6 +72,8 @@ public sealed class GateMachine
         }
         _preLinks = netlist.Links.Where(link => link.Kind == LinkKind.Pre)
             .Select(link => (link.Source, link.Target)).ToArray();
+        _earlyLinks = netlist.Links.Where(link => link.Kind == LinkKind.Early)
+            .Select(link => (link.Source, link.Target)).ToArray();
         _midLinks = netlist.Links.Where(link => link.Kind == LinkKind.Mid)
             .Select(link => (link.Source, link.Target)).ToArray();
         _postLinks = netlist.Links.Where(link => link.Kind == LinkKind.Post)
@@ -77,6 +81,7 @@ public sealed class GateMachine
         _firstBlock = netlist.GateBlock.Length == 0 ? 0 : netlist.GateBlock[0];
         _frontBlocks = (uint)Math.Clamp(netlist.FrontBlocks, 1,
             Math.Max(1, (int)netlist.BlockCount));
+        _earlyBlocks = (uint)Math.Clamp(netlist.EarlyBlocks, 0, (int)_frontBlocks);
         foreach (MachineDffRecord dff in netlist.Dffs)
         {
             if (!_dffWires.TryAdd(dff.Name, dff.Q))
@@ -160,7 +165,12 @@ public sealed class GateMachine
     {
         foreach ((uint source, uint target) in _preLinks)
             _state[target] = _state[source];
-        for (uint block = _firstBlock; block < _firstBlock + _frontBlocks; block++)
+        for (uint block = _firstBlock; block < _firstBlock + _earlyBlocks; block++)
+            EvaluateGates(block);
+        foreach ((uint source, uint target) in _earlyLinks)
+            _state[target] = _state[source];
+        for (uint block = _firstBlock + _earlyBlocks;
+             block < _firstBlock + _frontBlocks; block++)
             EvaluateGates(block);
         foreach ((uint source, uint target) in _midLinks)
             _state[target] = _state[source];
@@ -475,6 +485,8 @@ public sealed class GateMachine
     private static LogicLevel CompositeInput(string name, int step)
     {
         if (name.EndsWith(".clear", StringComparison.Ordinal)) return LogicLevel.Zero;
+        if (name.EndsWith(".privileged", StringComparison.Ordinal)) return LogicLevel.Zero;
+        if (name == "root.phase_fetch") return LogicLevel.Zero;
         if (name.Contains(".load", StringComparison.Ordinal)
             || name.EndsWith(".valid", StringComparison.Ordinal)
             || name.EndsWith(".install", StringComparison.Ordinal)

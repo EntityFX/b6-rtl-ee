@@ -102,7 +102,7 @@ python -X utf8 tools/export_gatesim_netlist.py --output-dir reports/gatesim-netl
 - строит свежие копии всех явных блоков через `machine_netlist.collect()`;
 - не использует сохранённые totals;
 - присваивает глобальные индексы проводам всех блоков;
-- распределяет корпуса K155LA3 последовательно по всем схемам;
+- распределяет корпуса КР1554ЛА3 последовательно по всем схемам (функциональный 4×2И-НЕ, замена K155LA3 в учёте корпусов; первичный datasheet не подтверждён, задержки не изобретаются);
 - пишет `gatesim-netlist.bin` и `gatesim-netlist.manifest.json`;
 - никогда не перезаписывает существующий каталог;
 - фиксирует SHA-256 бинарника, хэши исходных Python-файлов и схему формата.
@@ -272,14 +272,17 @@ half-steps — `verified=true`. Полный прогон `13376911` half-steps 
 Теперь `SliceSpec.links = root_links + child_links`. Текущий эталонный композит:
 
 ```text
-CPU-only composite: 37 circuits, 2102 DFF, 40395 NAND, 6879 links
-7117 ports, front_blocks=14
-binarySha256 = ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52
-stateSha256  = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835
+CPU-only composite: 43 circuits, 2103 DFF, 219099 NAND, 8336 links
+54788 packages, front_blocks=18, early_blocks=13
+binarySha256 = acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29
+stateSha256  = 5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e
 ```
 
 Устройства и guest-I/O в этот NetList не входят; `gate_guest_io` остаётся
-отдельным data-only диагностическим срезом.
+отдельным data-only диагностическим срезом. ALU-сети вынесены в
+`alu_arith`/`alu_exp`/`alu_muldiv`, а `extracode_control` формирует M14 и
+вектор 0x140+opcode / 0x170/0x171. Формат v3 добавляет фазу `early` и
+`early_blocks`, чтобы эти блоки не лежали внутри `execution_source`.
 
 Отдельный срез `arch_address` владеет 358 DFF: A/Y/R/C/ApplyC/M1..M15 и EA;
 M0 — проводной ноль, C/M16 — одна клетка. EA вычисляется из защёлки
@@ -357,10 +360,17 @@ dotnet run --project tools/GateSimCSharp -c Release -- `
 Текущий результат 29.11.2026: gate CPU + software memory загружает
 `reports/csharp-dhrystone-gate-20261129`. Интерфейс памяти разделён:
 `root.fetch_data` питает `halfword`, а operand-окно грузится на SPOP из EA.
-Диагностический `--machine-software-fetch` удалён. C# `--machine-phase-check`
-показывает, что `fd_w/fd_op` и `mem_dout/mem_phys` ещё не выровнены по фазам:
-это blocker, не `verified` boot. CPU trace (`--machine-cpu-trace`) и 32K
-`softwareMemory` сохранены в `reports/gate-dhrystone-*.json` для следующего шага.
+Диагностический `--machine-software-fetch` удалён. На 29.11.2026
+`--machine-phase-check` ещё показывал расхождение `fd_w/fd_op` и
+`mem_dout/mem_phys`. На 30.11.2026 P1 устранён в gate-контуре: `root.phase_fetch`
+выбирает комбинационный RPK-вердикт вместо задержанного `us_rpk` Q для
+acceptance-фикстуры; decode/EA/capture остаются gate-owned. Живой прогон
+`--machine-phase-check`: `phaseContract.ok=true`, `samples=12`, `errors=[]`,
+`retired=3`, exit `0`. Явный диагностический режим `--machine-seed-first`
+по-прежнему даёт `ok=false` и exit `0`; он не считается acceptance. Это
+gate-level phase evidence, а не `verified` boot. CPU trace
+(`--machine-cpu-trace`) и 32K `softwareMemory` сохранены в
+`reports/gate-dhrystone-*.json` для следующего шага.
 
 ## 6. Оценка и готовность
 
@@ -373,7 +383,7 @@ dotnet run --project tools/GateSimCSharp -c Release -- `
 | Native ISA adapter + контрольные точки | реализован, opt-in; `1337/1337` чекпоинтов verified |
 | Короткие differential-окна | `210/10000/80000/200000/440000/2200000` verified |
 | Полный C# native differential | `13376911` half-steps, чекпоинты и финал verified |
-| Вентильный guest boot | не реализован; есть CPU-only композит, 80/80 decode, 17 команд `executed`, 19 command-boundary случаев и C# software memory/device bridge как `executed`; непрерывный fetch/decode расходится с CSharpBridge, поэтому boot/Dhrystone не `verified` |
+| Вентильный guest boot | не реализован; CPU-only composite 43/2103 DFF/219099 NAND/8336 links/54788 КР1554ЛА3, `front_blocks=18`, `early_blocks=13`, binary `acfbff82…150b29`; 80/80 опкодов распознаны: 47 ordinary, 26 extracode_request, 6 supervisor boundary, 1 gate halt, 0 generic traps для валидных 80. C# software memory/device bridge — diagnostic device layer. Непрерывный fetch/decode не verified, boot/Dhrystone не доказаны |
 
 По измеренным ~4 950 тактов/с 5 млн тактов занимают около **17 минут**;
 13.4 млн — около **45 минут**. Это экстраполяция levelized-контура, не
@@ -427,13 +437,13 @@ netlist через явный плоский вычислитель. Guest-ко�
 
 ## 8. Последовательный gate-level срез CPU internals (29.11.2026)
 
-Добавлен отдельный v2-формат и детерминированный прогон последовательной
+Добавлен отдельный v3-формат и детерминированный прогон последовательной
 схемы без guest-кода и без I/O:
 
 - `chips/cpu_internal_netlist.py` — `build_slice(width=4)`: adder → register →
   DFF. Всё хранение находится в DFF; NAND-граф остаётся ацикличным.
-- `tools/export_gate_machine.py` — экспорт `besm6-gate-machine-netlist-v2`
-  (magic `BESMGATE`, version `2`); в бинарнике явные gate/port/link/dff записи,
+- `tools/export_gate_machine.py` — экспорт `besm6-gate-machine-netlist-v3`
+  (magic `BESMGATE`, version `3`); в бинарнике явные gate/port/link/dff записи,
   в manifest — контроль SHA и счётчики. v1-экспорт и его self-test не изменены.
 - `tools/GateSimCSharp/MachineNetlistFormat.cs`, `MachineNetlistReader.cs`,
   `GateMachine.cs` — валидация формата и отдельный gate-level runner. Он не

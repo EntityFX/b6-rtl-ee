@@ -2,8 +2,9 @@
 
 The only package count in this module comes from
 ``machine_netlist.collect()``: the thirty-three explicit NAND blocks total
-47953 sections, packed four per K155LA3 package with per-block rounding (12003
-packages, 59 spare sections).  Register storage is taken from
+47953 sections, packed four per KR1554LA3 package with per-block rounding
+(12003 packages, 59 spare sections).  K155LA3 is kept only as the historical
+quad-NAND comparison; it is not the default part.  Register storage is taken from
 ``register_netlist.collect()`` and is reported as inventory only; storage bits
 are never silently turned into DFF/latch packages.
 
@@ -26,7 +27,7 @@ if str(HERE) not in sys.path:
 import machine_netlist  # noqa: E402
 import register_netlist  # noqa: E402
 from register_map import BLOCKS  # noqa: E402
-from twin_model import load_specs  # noqa: E402
+from twin_model import load_specs, spec_for_part  # noqa: E402
 
 SCHEMA = "besm6-bom-v1"
 DESIGN = "besm6-k155"
@@ -39,7 +40,8 @@ SOURCE_QUALITY = {"primary", "secondary", "analog", "estimate", "not_specified"}
 # mangled in the source files ("?155??3").  These are canonical names only;
 # they add no electrical, timing or pin data.
 _DESIGNATIONS = {
-    "k155la3": "К155ЛА3",
+    "k155la3": "К155ЛА3",  # historical quad-NAND comparison, not the default
+    "kr1554la3": "КР1554ЛА3",
     "k155tm2": "К155ТМ2",
     "k1533la3": "КР1533ЛА3",
     "k1533tm2": "КР1533ТМ2",
@@ -113,7 +115,8 @@ def _specs(spec_dir):
     directory = Path(spec_dir) if spec_dir is not None else HERE.parent / "chip_specs"
     found = {spec.id: spec for spec in load_specs(directory)}
     required = (
-        "k155la3",
+        "kr1554la3",
+        "k155la3",  # historical comparison; never used for the main count
         "k1533ip3",
         "k1533ip4",
         "k1531ip3",
@@ -321,9 +324,14 @@ def _known_unknowns(register_rows, explicit_blocks):
     no_netlist = ", ".join(
         item["id"] for item in _blocks_without_explicit_netlist())
     return [
-        "Primary passports/TUs for K155LA3, K1533IP3/IP4, K1531IP3, "
-        "K565RU5 and K573RF2 are not attached; package, pinout and power "
-        "remain secondary or absent.",
+        "Primary passport/TU for KR1554LA3 (the current functional quad-NAND "
+        "package) is not found: it is provisional-secondary, only pin classes "
+        "and conditional secondary tpd are published, those delays are not "
+        "attached and timingStatus stays unknown; no K155LA3 TTL timing is "
+        "reused. The historical K155LA3 and the "
+        "K1533IP3/IP4, K1531IP3, K565RU5 and K573RF2 primary passports/TUs "
+        "are not attached either; package, pinout and power remain secondary "
+        "or absent.",
         "K565RU5 full RAS/CAS AC (tRC, tRAS, tRP, tCAS, tRCD, address "
         "setup/hold) is missing.",
         "K1533IP3 function table and carry polarity are not extracted; "
@@ -344,8 +352,10 @@ def _known_unknowns(register_rows, explicit_blocks):
 
 
 _ASSUMPTIONS = (
-    "The 47953 explicit NAND sections are packed four per K155LA3 package "
+    "The 47953 explicit NAND sections are packed four per KR1554LA3 package "
     "with per-block ceil, giving 12003 packages and 59 spare sections. "
+    "This is the same functional allocation previously reported with the "
+    "historical K155LA3; no CMOS timing or pinout is implied. "
     "A global 11913-package lower bound is not claimed because spare "
     "sections are not moved across block boundaries.",
     "Only the thirty-three explicit netlist blocks are in the main count; the "
@@ -397,7 +407,9 @@ def build_bom(spec_dir=None, blocks=None, registers=None):
     if spare_sections < 0:
         raise ValueError("Package allocation is smaller than used sections")
 
-    main_spec = specs["k155la3"]
+    # The main item follows the registry's functional package (KR1554LA3);
+    # the K155LA3 spec stays available only as a historical comparison.
+    main_spec = spec_for_part(specs, machine_netlist.PACKAGE_PART)
     main_sources = _sources(main_spec) + list(_COUNT_SOURCES)
     reference_packages = sum(
         entry["packages"] for entry in blocks if not entry["owners"])

@@ -17,7 +17,7 @@ Debounce is an explicit one-hot count of abstract panel scans; RC networks,
 contact wetting, electrical lamp drive, real switch geometry, nanoseconds and
 pinout are unmodelled.  Undefined X/Z snapshot levels and unsupported operation
 descriptions are refused explicitly, never coerced to zero.  All resource
-counts are functional K155LA3 four-section NAND allocations only.
+counts are functional KR1554LA3 four-section NAND allocations only.
 ``timing_status`` is ``"unknown"`` and ``verified`` is always ``False``.
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ from panel_block import (  # noqa: E402
 
 SCHEMA = "besm6-panel-block-netlist-v1"
 BLOCK = "PANEL (logical controls, request queue, register address/data, lamps)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 MAX_DEBOUNCE = 4  # one-hot threshold/pending buses represent 0..4 panel scans
 VALUE_WIDTH = 48
@@ -96,7 +96,7 @@ ASSUMPTIONS = (
     "full lamp tuple, dark rows and visual ordering stay in the canonical panel.",
     "The circuit observes a private PanelBlock from read-only snapshots; it "
     "stores no contact, counter, queue, register value or lamp latch of its own.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, propagation delay, fan-out or electrical BOM is claimed.",
 )
 
@@ -487,7 +487,7 @@ def resources():
     result = dict(build_circuit().resources())
     result.setdefault("packages", result["quad_nand_packages"])
     result.setdefault("depth", result["max_logic_depth"])
-    result.setdefault("part", "K155LA3")
+    result.setdefault("part", "KR1554LA3")
     result.setdefault("sections_per_package", 4)
     return result
 

@@ -54,6 +54,30 @@ class GateMachineIntegrationTests(unittest.TestCase):
             manifest = json.loads(export.manifest.read_text(encoding="utf-8"))
             self.assertEqual(manifest["slice"]["kind"], spec.kind)
             self.assertEqual(manifest["slice"]["width"], spec.width)
+            # Every NAND is assigned to one named block.  This prevents a
+            # package/budget report from silently merging separate logical
+            # owners (registers/control/ALU/device boundary).
+            blocks = manifest["blocks"]
+            self.assertEqual([row["index"] for row in blocks],
+                             list(range(len(spec.circuits))))
+            self.assertEqual(sum(row["gates"] for row in blocks),
+                             manifest["format"]["nand_gates"])
+            self.assertEqual(sum(row["packages"] for row in blocks),
+                             manifest["format"]["packages"])
+            self.assertEqual(manifest["slice"]["front_blocks"],
+                             getattr(spec, "front_blocks", 1))
+            self.assertEqual(manifest["slice"]["early_blocks"],
+                             getattr(spec, "early_blocks", 0))
+            self.assertEqual(manifest["format"]["early_links"],
+                             sum(kind == "early" for kind, _, _ in spec.links))
+            if spec.kind == "composite":
+                names = {row["name"] for row in blocks}
+                self.assertIn("alu_arith", names)
+                self.assertIn("alu_exp", names)
+                self.assertGreater(next(row["gates"] for row in blocks
+                                        if row["name"] == "alu_arith"), 0)
+                self.assertGreater(next(row["gates"] for row in blocks
+                                        if row["name"] == "alu_exp"), 0)
             run = subprocess.run(
                 [self.dotnet, "run", "--project", str(SIM / "tools" / "GateSimCSharp"),
                  "-c", "Release", "--no-build", "--",
@@ -195,13 +219,15 @@ class GateMachineIntegrationTests(unittest.TestCase):
         self.assertEqual(report["stateTrace"], expected)
         self.assertEqual(report["stateSha256"], expected[-1])
         self.assertEqual(expected[-1],
-                         "be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835")
+                         "5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e")
         self.assertEqual(report["machine"]["binarySha256"],
-                         "ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52")
+                         "acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29")
         self.assertEqual(report["machine"]["binarySha256"],
                          manifest["format"]["binary_sha256"])
-        self.assertEqual(report["machine"]["frontBlocks"], 14)
-        self.assertEqual(manifest["slice"]["front_blocks"], 14)
+        self.assertEqual(report["machine"]["frontBlocks"], 18)
+        self.assertEqual(manifest["slice"]["front_blocks"], 18)
+        self.assertEqual(report["machine"]["earlyBlocks"], 13)
+        self.assertEqual(manifest["slice"]["early_blocks"], 13)
         self.assertEqual(report["guestExecution"], "none")
 
 

@@ -73,12 +73,20 @@ public sealed class GateSoftwareMemory
         _reads++;
     }
 
+    /// <summary>Address currently latched by the gate operand-address DFFs.</summary>
+    public static int ReadGateAddress(GateMachine machine)
+    {
+        ArgumentNullException.ThrowIfNull(machine);
+        return (int)ReadWord(machine, bit => $"gate_mem_addr{bit}", 15);
+    }
+
     /// <summary>
-    /// Refill the gate-owned operand window from the page selected by the
-    /// current effective address.  The fixture uses an identity page map.
+    /// Refill the gate-owned operand window from the gate-latched address.
+    /// Only the eight window word DFFs are device-owned: ``mem_phys`` and
+    /// ``mem_dout`` are resolved by the gate page mapper and readout mux, so
+    /// seeding them here would hide a broken operand path.
     /// </summary>
-    public void SeedWindow(GateMachine machine, int effectiveAddress,
-        bool updateDataLatch = true)
+    public void SeedWindow(GateMachine machine, int effectiveAddress)
     {
         ArgumentNullException.ThrowIfNull(machine);
         int address = effectiveAddress & 0x7FFF;
@@ -92,22 +100,6 @@ public sealed class GateSoftwareMemory
             // The functional 48-bit dump has no physical control bits.
             machine.SetDff($"mem_word{word}b48", LogicLevel.Zero);
             machine.SetDff($"mem_word{word}b49", LogicLevel.Zero);
-        }
-        for (int bit = 0; bit < 3; bit++)
-            machine.SetDff($"mem_phys{bit}",
-                ((address & WindowMask) >> bit & 1) == 1
-                    ? LogicLevel.One : LogicLevel.Zero);
-        // The device also drives the gate read-data latch.  The 8-word slice's
-        // own PVR latch is not a full memory controller; this is the software
-        // memory side of that boundary.
-        if (updateDataLatch)
-        {
-            ulong selected = _memory.Read((uint)address) & Mask48;
-            for (int bit = 0; bit < 48; bit++)
-                machine.SetDff($"mem_dout{bit}",
-                    ((selected >> bit) & 1) == 1 ? LogicLevel.One : LogicLevel.Zero);
-            machine.SetDff("mem_dout48", LogicLevel.Zero);
-            machine.SetDff("mem_dout49", LogicLevel.Zero);
         }
         _reads++;
     }

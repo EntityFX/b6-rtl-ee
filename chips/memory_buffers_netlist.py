@@ -37,7 +37,7 @@ from netlist import (  # noqa: E402
 
 SCHEMA = "besm6-memory-buffers-netlist-v1"
 BLOCK = "memory buffers (БРЧ/БРС/БАС) explicit NAND observe/reference network"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -112,7 +112,7 @@ ASSUMPTIONS = (
     "the netlist observes and compares, and never publishes a word itself.",
     "reset() commits zero words and the reserved empty tag through the canonical "
     "write API; audit counters and recorded mismatches are retained.",
-    "K155LA3 is a functional four-section package allocation from a real "
+    "KR1554LA3 is a functional four-section package allocation from a real "
     "Circuit; no package lead assignment, delay, setup/hold or load is claimed.",
 )
 

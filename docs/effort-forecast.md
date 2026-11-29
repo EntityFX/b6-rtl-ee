@@ -1,6 +1,6 @@
 # Прогноз трудозатрат и матрица готовности
 
-Дата: 27.11.2026, обновлено 29.11.2026. Оценка в человеко-днях для одного инженера; это прогноз, не обязательство. AI-оценка отдельно: [`ai-effort-forecast.md`](ai-effort-forecast.md).
+Дата: 27.11.2026, обновлено 30.11.2026. Оценка в человеко-днях для одного инженера; это прогноз, не обязательство. AI-оценка отдельно: [`ai-effort-forecast.md`](ai-effort-forecast.md).
 
 ## Текущий срез
 
@@ -10,8 +10,9 @@
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
 - Ворота: последний подтверждённый полный `discover` — **203 OK** (`995.142s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory); `dotnet build tools/GateSimCSharp -c Release` — **0 предупреждений / 0 ошибок**. Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. Вентильного OS boot и непрерывного gate-Dhrystone нет: `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
-- CPU-only gate composite (не реестровый netlist): **37 схем**, **2102 DFF**, **40 395 NAND**, **6879 link**, **7117 портов**, `front_blocks=14`; binary SHA-256 `ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`, 20-step `stateSha256 = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`. Опкоды: **80/80 распознано**, **17 executed**, **14 частично**, **3 gate halt**, **46 explicit trap**. C# `MachineNetlistVerifier` — основная structural-проверка; `GateSoftwareMemory` 32K×48 и `GateDeviceBridge` `*70/*57` остаются device-слоем, не вторым ISA-исполнителем.
-- Netlist реестра блоков (не gate composite): **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
+- CPU-only gate composite (не реестровый netlist): **43 схемы**, **2103 DFF**, **219 099 NAND**, **8336 link**, **54 788 корпуса**, `front_blocks=18`, `early_blocks=13`; binary SHA-256 `acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29`, 20-step `stateSha256 = 5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e`. Опкоды: **80/80 распознано**; **47 ordinary**, **26 extracode request**, **6 supervisor boundary**, **1 gate halt**; generic trap для валидных 80 — 0. C# `MachineNetlistVerifier` — основная structural-проверка; `GateSoftwareMemory` 32K×48 и `GateDeviceBridge` `*70/*57` остаются device-слоем, не вторым ISA-исполнителем.
+- Netlist реестра блоков (не gate composite): **47 651 NAND**, **11 928 пакетов КР1554ЛА3** (функциональный 4×2И-НЕ, замена K155LA3 в учёте корпусов), 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
+- Целевая элементная база переведена на серию КР1554 (КМОП, 2–6 В, нормирование 3.3 В ±0.3 В и 5 В ±10 %, −45..+85 °C, DIP 14/16/20, V+ на старшем выводе, GND на выводе с номером половины корпуса; КР1554ЛА3 = 4×2И-НЕ; также КР1554ТЛ2, КР1554КП2, КР1554ИР40/ИР41). КР1554ЛА3 используется как функциональный четырёх-NAND корпус в подсчётах пакетов; первичный datasheet не подтверждён, задержки распространения не изобретаются, `timingStatus="unknown"`.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
 - W0/W1: отчёты параллельных треков удалены при агрессивной чистке
   29.11.2026. Итоговые факты (opt-in native profile, `hardwareOsBootProven=false`,
@@ -51,6 +52,9 @@
 | Opcode decode + four command boundaries, 29.11.2026 | **38.4% → 38.4%** |
 | Научная статья о миграции на советские ИС, 29.11.2026 | **38.4% → 38.4%** |
 | Аудит gate composite + диагностический Dhrystone, 29.11.2026 | **38.4% → 38.4%** |
+| Разнесение по блокам и завершение набора инструкций, 29.11.2026 | **38.4% → 38.4%** |
+| Приоритеты gate-готовности и инфраструктура доказательств, 29.11.2026 | **38.4% → 38.4%** |
+| P1 GatePhaseContract и SystemVerilog export, 30.11.2026 | **38.4% → 38.4%** |
 
 Причина текущего прироста: B-verified v2 user-accepted + consolidated/update3 intake (S1/S3/S9) и D4.1/D4.2 ABI contract slices (S7). Физическая машина и hardware boot не подтверждены.
 
@@ -536,3 +540,96 @@ service. Явные blockers: несовпадение полярности по
 [`csharp-gatesim-plan.md`](csharp-gatesim-plan.md) §§5.4 и 6,
 [`gate-opcode-checklist.md`](gate-opcode-checklist.md),
 [`gate-boot-blockers.md`](gate-boot-blockers.md).
+
+Пересчёт задачи разнесения по блокам и завершения набора инструкций,
+29.11.2026: **38.4% → 38.4%**. Доказательства: CPU-only composite разнесён на
+43 схемы, 2103 DFF, 219099 NAND, 8336 links, 54788 корпуса КР1554ЛА3,
+`front_blocks=18`, `early_blocks=13`; binary SHA-256
+`acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29`, 20-step
+state SHA-256
+`5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e`. Формат v3:
+`LinkKind.Early=3`, фаза `early`, `early_blocks`; Python и C# применяют
+pre/early/mid/post в одном порядке. Опкоды: 80/80 распознаны; семантика
+47 ordinary, 26 extracode_request (`*20,*21,*50..*77`), 6 supervisor boundary
+(`mod, ext, *33, *46, *47, ij`), 1 gate halt (`stop`), 0 generic traps для
+валидных 80. `alu_arith`, `alu_exp`, `alu_muldiv` — отдельные front-схемы до
+`execution_source`; `extracode_control` формирует M14=EA, вектор 0x140+opcode
+для коротких экстракодов и 0x170/0x171 для `*20/*21`, а также
+`gate_extracode_request/halt/trap` outputs; CPU не исполняет гостевой handler и
+не вычисляет host-математику. `a*x`/`a/x` — correctness-first комбинаторный
+NAND reference, не финальный hardware/timing; последовательная оптимизация
+остаётся открытой. Наблюдаемые локально тесты: opcode control 6 OK; arith 11 OK;
+exp 14 OK; muldiv module 30 OK; extracode module 21 OK; extended commands
+additive+multiplicative 2 OK; extracode command cases 2 OK; integration+machine
+23/24 OK (единственный провал — устаревший hardcoded `frontBlocks=14`,
+исправляется отдельно). Полный `unittest discover` не заявляется. Новых
+verified-результатов OS boot/timing/hardware нет: `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus="unknown"`; веса S5/S7/S8 не
+повышаются. Воспроизведение:
+
+```powershell
+python -X utf8 -m unittest tests.test_gate_opcode_control -v
+python -X utf8 -m unittest tests.test_gate_alu_arith -v
+python -X utf8 -m unittest tests.test_gate_alu_exp -v
+python -X utf8 -m unittest tests.test_gate_alu_muldiv -v
+python -X utf8 -m unittest tests.test_gate_extracode_control -v
+python -X utf8 -m unittest tests.test_gate_extended_commands -v
+python -X utf8 -m unittest tests.test_gate_extracode_commands -v
+```
+
+Пересчёт задачи «Приоритеты gate-готовности и инфраструктура доказательств»,
+29.11.2026: **38.4% → 38.4%**. Доказательства зафиксированы в
+[`gate-readiness-priorities.md`](gate-readiness-priorities.md): P0 — сведение и
+проверки; P1 — `GatePhaseContract.ok=true` без seed-подстановок; P2 — retire-diff
+comparer; P3 — валидатор boot-пакета; P4 — квалификация КР1554; P5 — muldiv после
+P2/P3. Завершены P2, P3, P4 и КР1554-миграция. Functional four-NAND allocation
+теперь использует `KR1554LA3` с `status="provisional-secondary"`; все delay-поля
+`null`, вторичные 6.5/8 нс и 8.5 нс не перенесены в netlist,
+`timingStatus="unknown"`. Подтверждённые targeted-прогоны в текущей сессии: boot-evidence
+9 OK, retire-comparer 9 OK, КР1554-набор 65 OK, opcode-control 7 OK. Ранее
+зафиксированные arith/exp/muldiv/extracode module-тесты остаются в силе, но не
+являются OS-boot доказательством. P1 ещё не завершён: `GatePhaseContract.ok=true`
+не подтверждён, полный `unittest discover` не пройден (попытка ушла в timeout и
+не считается успехом), remote-прогон и коммит не выполнены. Comparer и валидатор
+проверены только на синтетических/неполных пакетах и не повышают `verified`.
+Новых верифицированных gate/OS-boot/timing/hardware результатов нет:
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`; веса
+S5/S7/S8 не повышаются. Воспроизведение:
+
+```powershell
+python -X utf8 -m unittest tests.test_gate_boot_evidence -v
+python -X utf8 -m unittest tests.test_gate_retire_comparer -v
+python -X utf8 -m unittest tests.test_twin_model tests.test_kr1554_transition tests.test_netlist -v
+python -X utf8 -m unittest tests.test_gate_opcode_control -v
+```
+
+Пересчёт задачи «P1 GatePhaseContract и SystemVerilog export», 30.11.2026:
+**38.4% → 38.4%**. P1 закрыт как gate-level phase evidence: живой
+`--machine-phase-check` на фикстуре даёт `phaseContract.ok=true`, `samples=12`,
+`errors=[]`, `retired=3`, exit `0`; `--machine-seed-first` остаётся отдельной
+диагностикой `ok=false`. Исправление сделано в gate-контуре: `root.phase_fetch`
+выбирает комбинационный RPK-вердикт для capture, decode/EA и стробовы остаются
+gate-owned. Текущий v3 composite: 43 схемы, 2103 DFF, 219099 NAND, 8336 links,
+9039 ports, 229726 wires, 54788 функциональных корпусов КР1554ЛА3,
+`frontBlocks=18`, `earlyBlocks=13`; binary SHA-256
+`acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29`, 20-step
+state SHA-256 `5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e`.
+SystemVerilog сгенерирован как производный артефакт из этого бинарного netlist
+и manifest: `tools/export_gate_machine_sv.py`, 219099 gate-строк, 8336 link,
+2103 DFF capture, 2618 output assign; сгенерированные файлы
+`sv/generated/composite/` включаются в локальный коммит по явной просьбе
+пользователя, push не выполняется. SV экспортер проверен 7 targeted-тестами
+(детерминизм, порты, фазы, DFF, SHA). C# `dotnet build tools/GateSimCSharp -c
+Release --nologo` после P1: 0 предупреждений / 0 ошибок. Полный `unittest
+discover` и remote-прогон ещё не зафиксированы; из девяти обновлённых stale
+golden command-boundary тестов повторно проверен `atx` (OK, 289.833 s), остальные
+ожидают прогона из-за высокой стоимости каждого запуска. SV —
+текстовое описание: нет симуляции, синтеза, тайминга, pinout, guest boot или
+Dhrystone. `verified=false`, `hardwareOsBootProven=false`,
+`timingStatus="unknown"`; веса S5/S7/S8 не повышаются. Воспроизведение:
+
+```powershell
+python -X utf8 -m unittest tests.test_gate_phase_contract tests.test_gate_machine_integration -v
+python -X utf8 -m unittest tests.test_export_gate_machine_sv -v
+dotnet build tools/GateSimCSharp -c Release --nologo
+```

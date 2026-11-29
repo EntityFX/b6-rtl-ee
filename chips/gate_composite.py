@@ -40,8 +40,9 @@ from decoder import all_opcodes  # noqa: E402
 from gate_address_bridge import build_address_bridge_slice  # noqa: E402
 from gate_arch_address import build_arch_address_slice  # noqa: E402
 from gate_full_execution import (  # noqa: E402
-    build_branch_glue, build_halt_glue, build_m_write_glue,
-    build_mem_addr_glue, build_source_glue,
+    build_arith_glue, build_branch_glue, build_exp_glue, build_extracode_glue,
+    build_halt_glue, build_m_write_glue, build_mem_addr_glue,
+    build_muldiv_glue, build_source_glue,
 )
 from gate_register_file import build_register_file_slice  # noqa: E402
 from netlist import Circuit, Logic, and2, mux2, not1, or2  # noqa: E402
@@ -58,20 +59,22 @@ ASSUMPTIONS = (
     "Control bits 48/49 of a 50-bit memory word are observed only; H selects "
     "bits 23..0 when H=0 and bits 47..24 when H=1.",
     "The selected half-word and the selected store word are captured in two "
-    "explicit 24-bit/50-bit DFF latches because v2 has one global mid phase.",
+    "explicit 24-bit/50-bit DFF latches; ALU results cross the v3 early phase "
+    "before the single global mid phase reaches arch_io.",
     "All 80 project opcodes are recognised by a gate-owned support network. "
-    "The Dhrystone-relevant logical, index, control and memory-transfer subset "
-    "drives A/Y/R/M writeback, branch capture, memory addressing and stack "
-    "adjustment through explicit NAND selection networks.  Complex arithmetic, "
-    "floating, privileged and guest extracode cases assert a gate trap latch "
-    "instead of silently behaving as NOP.",
+    "Logical, index, control and memory-transfer cases drive A/Y/R/M writeback, "
+    "branch capture, memory addressing and stack adjustment through explicit "
+    "NAND selection networks. Arithmetic/exponent and multiplicative cases use "
+    "separate alu_* NAND blocks; extracodes form M14 and a supervisor vector "
+    "request; only privileged cases assert a gate trap in mathematical mode.",
     "Branch decisions are latched on RETIRE and cleared on the next RPK, so "
     "K/H consumes exactly one pulse.  A vjm-style PC write uses the current "
     "15-bit K latch because the historical full PC recovery is not rebuilt.",
     "The composite operand block selects ALU B from the eight memory-word "
     "DFFs through a NAND 8:1 mux driven by the low bits of the latched "
-    "physical address. The diagnostic testbench seeds that latch because SPOP "
-    "reads it before the current effective address propagates.",
+    "physical address.  A gate-owned phase-select network captures the live "
+    "fetch word, its contract decode and the operand address on the raw RPK "
+    "strobe; ``root.phase_fetch=0`` keeps the seeded command testbench stable.",
     "The gate scope is the processor only.  Device controllers, guest channels, "
     "media, interrupt handlers and their wiring remain software/host-side as in "
     "the current toolchain; they are not part of this NetList.",
@@ -81,8 +84,8 @@ ASSUMPTIONS = (
 UNMODELLED = (
     "32K x 50 physical DFF array with capacitor charge",
     "RAS/CAS electrical timing, refresh interval and pinout",
-    "K155/K584/K565/K573 passport data, fan-out, power and routing",
-    "arithmetic/floating and complex arithmetic opcode semantics",
+    "KR1554/K584/K565/K573 passport data, fan-out, power and routing",
+    "sequential optimized multiply/divide and final chip-level timing",
     "guest extracode handlers, media and interrupt vector return",
     "full 32K x 50 memory with RAS/CAS, refresh and arbitration",
     "guest OS boot, printer output and checkpoint S7 comparison",
@@ -139,6 +142,14 @@ def composite_input_level(name: str, step: int) -> Logic:
     if type(step) is not int or step < 0:
         raise ValueError("step must be a non-negative integer")
     if name.endswith(".clear"):
+        return Logic.ZERO
+    if name.endswith(".privileged"):
+        # Mathematical mode is the default diagnostic testbench state.  A
+        # supervisor-mode owner is not part of this slice yet.
+        return Logic.ZERO
+    if name == "root.phase_fetch":
+        # Command testbenches seed their own half-word; only the fixture
+        # acceptance path enables the live fetch/decode phase explicitly.
         return Logic.ZERO
     if ".load" in name or name.endswith((".valid", ".install", ".start")):
         return Logic.ONE
@@ -199,6 +210,103 @@ def _store_control_glue():
     izop = circuit.input("izop")
     permit = circuit.input("write_mem")
     circuit.output("write", and2(circuit, izop, permit))
+    return circuit
+
+
+def _phase_select_glue():
+    """Gate-owned fetch/decode/address phase selection.
+
+    The command path keeps the original child semantics: W is captured from the
+    seeded half-word input, the decode latches follow the held W, and the
+    operand address follows the execution block's own effective address.  The
+    fixture path decodes the live ``fetch_data`` word in this phase and follows
+    GatePhaseContract's field extraction.  ``root.phase_fetch`` is the only
+    selector, so no host code computes decode or addresses for the gate CPU.
+    """
+    circuit = Circuit("phase-select")
+    enable = circuit.input("enable")
+    h = circuit.input("h")
+    branch = circuit.input("branch")
+    fetch = circuit.input_bus("fetch", 48)
+    held_w = circuit.input_bus("held_w", 24)
+    seed_w = circuit.input_bus("seed_w", 24)
+    seed_mem_addr = circuit.input_bus("seed_mem_addr", 15)
+
+    # The K/H child computes next_h as branch ? 0 : !h.  Reproducing that
+    # NAND verdict here lets the freshly fetched half-word be decoded in the
+    # same phase in which fd_h is captured, without a second executor.
+    branch_bar = not1(circuit, branch)
+    h_next = mux2(circuit, branch, not1(circuit, h), circuit.zero,
+                  select_bar=branch_bar)
+    # H=0 selects bits 47..24; H=1 selects bits 23..0.
+    fresh_w = tuple(mux2(circuit, h_next, fetch[bit + 24], fetch[bit])
+                    for bit in range(24))
+
+    def decoded_opcode(word):
+        is_long = word[19]
+        return tuple(
+            mux2(circuit, is_long, word[12 + bit], word[15 + bit])
+            for bit in range(4)
+        ) + tuple(
+            mux2(circuit, is_long, word[16 + bit], circuit.zero)
+            for bit in range(2)
+        ) + (mux2(circuit, is_long, circuit.zero, circuit.one),)
+
+    def decoded_long_ea(word):
+        is_long = word[19]
+        return word[:12] + tuple(
+            mux2(circuit, is_long, word[18], word[12 + bit])
+            for bit in range(3)
+        )
+
+    # The live operand window follows GatePhaseContract: bits 0..11 plus the
+    # bit-18 extension, for both short and long words.  The command path keeps
+    # decode_block's long form with bits 12..14.
+    contract_ea = tuple(fresh_w[:12]) + (fresh_w[18], fresh_w[18], fresh_w[18])
+    select = lambda held, fresh: mux2(circuit, enable, held, fresh)
+    circuit.output_bus("w", tuple(select(seeded, fresh)
+                                  for seeded, fresh in zip(seed_w, fresh_w)))
+    circuit.output_bus("op", tuple(select(held, fresh)
+                                   for held, fresh in zip(decoded_opcode(held_w),
+                                                          decoded_opcode(fresh_w))))
+    circuit.output_bus("ea", tuple(select(held, fresh)
+                                   for held, fresh in zip(decoded_long_ea(held_w),
+                                                          contract_ea)))
+    circuit.output_bus("reg", tuple(select(held, fresh)
+                                    for held, fresh in zip(held_w[20:24],
+                                                           fresh_w[20:24])))
+    circuit.output("long", select(held_w[19], fresh_w[19]))
+    circuit.output_bus("mem_addr", tuple(select(seeded, fresh)
+                                         for seeded, fresh in zip(seed_mem_addr,
+                                                                  contract_ea)))
+    return circuit
+
+
+def _strobe_select_glue():
+    """Select the RPK capture strobe for the live fetch/decode phase.
+
+    The standalone command testbenches seed their own half-word and expect the
+    latched ``us_rpk`` Q to drive capture.  The fixture-acceptance path needs the
+    raw combinational RPK verdict from the current stage Q, because the DFF Q
+    would otherwise arrive one edge after the fetch word and effective address
+    are valid.  Both strobes are gate-owned; only ``root.phase_fetch`` selects
+    between them, so no host code computes a strobe or a decode.
+    """
+    circuit = Circuit("strobe-select")
+    enable = circuit.input("enable")
+    latched = circuit.input("latched_rpk")
+    stage0 = circuit.input("stage0")
+    stage1 = circuit.input("stage1")
+    general_clear = circuit.input("general_clear")
+    fault = circuit.input("fault")
+    completion_held = circuit.input("completion_held")
+
+    idle = and2(circuit, not1(circuit, stage0), not1(circuit, stage1))
+    hold = or2(circuit, fault, completion_held)
+    raw = and2(circuit,
+               and2(circuit, not1(circuit, general_clear), idle),
+               not1(circuit, hold))
+    circuit.output("capture_rpk", mux2(circuit, enable, latched, raw))
     return circuit
 
 
@@ -318,6 +426,17 @@ def build_composite_slice() -> SliceSpec:
 
     for prefix, child in children:
         child_circuits, prefixed_links, child_dff, child_external = _prefix_child(child, prefix)
+        if prefix == "fd_":
+            # Phase-select owns these D wires.  Removing the child post links
+            # avoids a second driver; the replacement links are root post links
+            # driven by the phase-select NAND network below.
+            owned = ({f"fd_dw{bit}" for bit in range(24)}
+                     | {f"fd_dop{bit}" for bit in range(7)}
+                     | {f"fd_dea{bit}" for bit in range(15)}
+                     | {f"fd_dreg{bit}" for bit in range(4)}
+                     | {"fd_dlong"})
+            prefixed_links = tuple(link for link in prefixed_links
+                                   if link[2] not in owned)
         if prefix == "rf_":
             # The standalone slice re-asserts io.addr onto write_decode.a in a
             # mid link and also exposes write_decode.a as an external port.
@@ -367,7 +486,25 @@ def build_composite_slice() -> SliceSpec:
     # The fetch slice's own `fd_decode` is a back block; a mid link could not
     # read it until after the decoder below had already been evaluated.
     opdecode = build_decode_circuit()
+    phase_select = _phase_select_glue()
+    strobe_select = _strobe_select_glue()
+    back_circuits.extend((("phase_select", phase_select),
+                          ("strobe_select", strobe_select)))
     store_control = _store_control_glue()
+    arith_glue = build_arith_glue()
+    exp_glue = build_exp_glue()
+    muldiv_glue = build_muldiv_glue()
+    extracode_glue = build_extracode_glue()
+    # ALU-owned NAND datapaths are evaluated before the early link phase; the
+    # writeback glue is evaluated immediately after it.  This is a real block
+    # boundary, not just a rename of gates inside execution_source.
+    front_circuits.extend((("opdecode", opdecode),
+                           ("store_control", store_control),
+                           ("alu_arith", arith_glue),
+                           ("alu_exp", exp_glue),
+                           ("alu_muldiv", muldiv_glue),
+                           ("extracode_control", extracode_glue)))
+    early_blocks = len(front_circuits)
     source_glue = build_source_glue()
     m_write = build_m_write_glue()
     mem_addr = build_mem_addr_glue()
@@ -378,11 +515,10 @@ def build_composite_slice() -> SliceSpec:
     retire = _retire_glue()
     root = Circuit("root")
     root.input("clear")
+    root.input("privileged")
+    root.input("phase_fetch")
     root.input_bus("fetch_data", 48)
-    front_circuits.extend((("opdecode", opdecode),
-                           ("store_control", store_control),
-
-                           ("execution_source", source_glue),
+    front_circuits.extend((("execution_source", source_glue),
                            ("execution_m_write", m_write),
                            ("execution_mem_addr", mem_addr),
                            ("execution_branch", branch_glue),
@@ -392,6 +528,8 @@ def build_composite_slice() -> SliceSpec:
         ("halfword", halfword), ("store", store), ("root", root),
     ]
     external.append("root.clear")
+    external.append("root.privileged")
+    external.append("root.phase_fetch")
     external.extend(f"root.fetch_data{bit}" for bit in range(48))
 
     def add_link(kind: str, source: str, target: str) -> None:
@@ -460,7 +598,33 @@ def build_composite_slice() -> SliceSpec:
     add_link("pre", "gate_branch", "fd_kh.branch")
     for bit in range(24):
         add_link("pre", f"hw{bit}", f"fd_fetch_input.w{bit}")
-    add_link("pre", "us_rpk", "fd_control.load")
+    # Capture uses the phase-selected RPK verdict: latched Q for seeded command
+    # testbenches, raw stage-Q verdict for the live fixture phase.  The post link
+    # overrides the DFF load endpoint after the back blocks have evaluated.
+    add_link("post", "strobe_select.capture_rpk", "fd_control.load")
+
+    # Gate-owned phase selection: the live fetch word and its contract decode
+    # are captured in the same edge as K/H.  With the enable low the original
+    # child sources are restored: W from the seeded input, decode from held W,
+    # and the operand address from the execution block's effective address.
+    add_link("pre", "root.phase_fetch", "phase_select.enable")
+    add_link("pre", "fd_h", "phase_select.h")
+    add_link("pre", "fd_kh.branch", "phase_select.branch")
+    for bit in range(48):
+        add_link("pre", f"root.fetch_data{bit}", f"phase_select.fetch{bit}")
+    for bit in range(24):
+        add_link("pre", f"fd_w{bit}", f"phase_select.held_w{bit}")
+        add_link("pre", f"fd_fetch_input.w{bit}", f"phase_select.seed_w{bit}")
+        add_link("post", f"phase_select.w{bit}", f"fd_dw{bit}")
+    for bit in range(7):
+        add_link("post", f"phase_select.op{bit}", f"fd_dop{bit}")
+    for bit in range(15):
+        add_link("post", f"phase_select.ea{bit}", f"fd_dea{bit}")
+        add_link("mid", f"execution_mem_addr.mem_addr{bit}",
+                 f"phase_select.seed_mem_addr{bit}")
+    for bit in range(4):
+        add_link("post", f"phase_select.reg{bit}", f"fd_dreg{bit}")
+    add_link("post", "phase_select.long", "fd_dlong")
 
     # Architectural address path: the decoded base address/register field enter
     # the arch slice, whose EA latch is captured by RPK.  M1..M15, C and ApplyC
@@ -473,7 +637,7 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"fd_reg{bit}", f"arch_io.reg{bit}")
     for load_port in ("load_c", "load_applyc"):
         add_link("pre", "root.$zero", f"arch_io.{load_port}")
-    add_link("pre", "us_rpk", "arch_io.load_ea")
+    add_link("post", "strobe_select.capture_rpk", "arch_io.load_ea")
 
     # Full execution glue: every selector reads the captured fd_op/fd_reg/fd_ea
     # latches and existing architectural/memory DFFs.  The resulting buses are
@@ -484,20 +648,30 @@ def build_composite_slice() -> SliceSpec:
         add_link("pre", f"fd_op{bit}", f"execution_mem_addr.op{bit}")
         add_link("pre", f"fd_op{bit}", f"execution_branch.op{bit}")
         add_link("pre", f"fd_op{bit}", f"execution_halt.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"alu_arith.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"alu_exp.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"alu_muldiv.op{bit}")
+        add_link("pre", f"fd_op{bit}", f"extracode_control.op{bit}")
     for bit in range(4):
         add_link("pre", f"fd_reg{bit}", f"execution_source.reg{bit}")
         add_link("pre", f"fd_reg{bit}", f"execution_m_write.reg{bit}")
         add_link("pre", f"fd_reg{bit}", f"execution_branch.reg{bit}")
         add_link("pre", f"fd_reg{bit}", f"execution_mem_addr.reg{bit}")
+        add_link("pre", f"fd_reg{bit}", f"alu_exp.reg{bit}")
+        add_link("pre", f"fd_reg{bit}", f"extracode_control.reg{bit}")
     for bit in range(15):
         add_link("pre", f"fd_ea{bit}", f"execution_source.addr{bit}")
         add_link("pre", f"fd_ea{bit}", f"execution_m_write.addr{bit}")
         add_link("pre", f"fd_ea{bit}", f"execution_mem_addr.addr{bit}")
         add_link("pre", f"fd_ea{bit}", f"execution_branch.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"alu_exp.addr{bit}")
+        add_link("pre", f"fd_ea{bit}", f"extracode_control.addr{bit}")
         add_link("pre", f"arch_c{bit}", f"execution_source.c{bit}")
         add_link("pre", f"arch_c{bit}", f"execution_m_write.c{bit}")
         add_link("pre", f"arch_c{bit}", f"execution_mem_addr.c{bit}")
         add_link("pre", f"arch_c{bit}", f"execution_branch.c{bit}")
+        add_link("pre", f"arch_c{bit}", f"alu_exp.c{bit}")
+        add_link("pre", f"arch_c{bit}", f"extracode_control.c{bit}")
         add_link("pre", f"fd_k{bit}", f"execution_m_write.pc{bit}")
         add_link("pre", f"fd_k{bit}", f"execution_branch.pc{bit}")
         add_link("pre", f"arch_m15b{bit}", f"execution_mem_addr.m15{bit}")
@@ -507,27 +681,73 @@ def build_composite_slice() -> SliceSpec:
             add_link("pre", f"arch_{name}", f"execution_m_write.{name}")
             add_link("pre", f"arch_{name}", f"execution_mem_addr.{name}")
             add_link("pre", f"arch_{name}", f"execution_branch.{name}")
+            add_link("pre", f"arch_{name}", f"alu_exp.{name}")
+            add_link("pre", f"arch_{name}", f"extracode_control.{name}")
     for bit in range(48):
         add_link("pre", f"arch_a{bit}", f"execution_source.a{bit}")
         add_link("pre", f"arch_a{bit}", f"execution_m_write.a{bit}")
         add_link("pre", f"arch_a{bit}", f"execution_branch.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"alu_arith.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"alu_exp.a{bit}")
+        add_link("pre", f"arch_a{bit}", f"alu_muldiv.a{bit}")
         add_link("pre", f"alu_r{bit}", f"execution_source.alu{bit}")
         add_link("pre", f"arch_y{bit}", f"execution_source.y{bit}")
+        add_link("pre", f"arch_y{bit}", f"alu_arith.y{bit}")
+        add_link("pre", f"arch_y{bit}", f"alu_exp.y{bit}")
+        add_link("pre", f"arch_y{bit}", f"alu_muldiv.y{bit}")
     for bit in range(6):
         add_link("pre", f"arch_r{bit}", f"execution_source.r{bit}")
         add_link("pre", f"arch_r{bit}", f"execution_branch.r{bit}")
+        add_link("pre", f"arch_r{bit}", f"alu_arith.r{bit}")
+        add_link("pre", f"arch_r{bit}", f"alu_exp.r{bit}")
+        add_link("pre", f"arch_r{bit}", f"alu_muldiv.r{bit}")
     for bit in range(50):
         add_link("pre", f"mem_dout{bit}", f"execution_source.mem{bit}")
         add_link("pre", f"mem_dout{bit}", f"execution_branch.mem{bit}")
+        if bit < 48:
+            add_link("pre", f"mem_dout{bit}", f"alu_arith.mem{bit}")
+            add_link("pre", f"mem_dout{bit}", f"alu_exp.mem{bit}")
+            add_link("pre", f"mem_dout{bit}", f"alu_muldiv.mem{bit}")
     add_link("pre", "arch_applyc", "execution_source.applyc")
     add_link("pre", "arch_applyc", "execution_m_write.applyc")
     add_link("pre", "arch_applyc", "execution_mem_addr.applyc")
     add_link("pre", "arch_applyc", "execution_branch.applyc")
+    add_link("pre", "arch_applyc", "alu_exp.applyc")
+    add_link("pre", "arch_applyc", "extracode_control.applyc")
+    add_link("pre", "root.privileged", "extracode_control.privileged")
     add_link("pre", "us_retire", "execution_source.retire")
     add_link("pre", "us_retire", "execution_m_write.retire")
 
+    # ALU results cross the block boundary after the alu_arith/alu_exp gates and
+    # before execution_source writeback.  This is the early link phase.
+    for bit in range(48):
+        add_link("early", f"alu_arith.a_out{bit}",
+                 f"execution_source.arith_a{bit}")
+        add_link("early", f"alu_arith.y_out{bit}",
+                 f"execution_source.arith_y{bit}")
+        add_link("early", f"alu_exp.a_out{bit}",
+                 f"execution_source.exp_a{bit}")
+        add_link("early", f"alu_exp.y_out{bit}",
+                 f"execution_source.exp_y{bit}")
+        add_link("early", f"alu_muldiv.a_out{bit}",
+                 f"execution_source.muldiv_a{bit}")
+        add_link("early", f"alu_muldiv.y_out{bit}",
+                 f"execution_source.muldiv_y{bit}")
+    add_link("early", "extracode_control.m14_write",
+             "execution_m_write.extracode_m14_write")
+    add_link("early", "extracode_control.trap", "execution_halt.extracode_trap")
+    add_link("early", "extracode_control.extracode_request",
+             "execution_branch.extracode_request")
+    for bit in range(15):
+        add_link("early", f"extracode_control.m14{bit}",
+                 f"execution_m_write.extracode_m14{bit}")
+        add_link("early", f"extracode_control.vector{bit}",
+                 f"execution_branch.vector{bit}")
+
     add_captured("gate_halted", "execution_halt.halt", "us_retire")
     add_captured("gate_trap", "execution_halt.trap", "us_retire")
+    add_captured("gate_extracode_request",
+                 "extracode_control.extracode_request", "us_retire")
 
     # Opcode control: the front `opdecode` block decodes the W latch DFFs one
     # edge before `fd_op` is captured.  Its opcode reaches the back `decoder`
@@ -591,12 +811,18 @@ def build_composite_slice() -> SliceSpec:
     # The retiring strobe still gates the legacy observation glue, but A/Y/R
     # load strobes now come from the front execution-source network.
 
-    # A stack pop/push address replaces EA only for the wired stack forms.  The
-    # selection is latched on RPK because the memory mapping block is itself a
-    # front block and cannot consume a same-edge front output.
+    # The operand-address latch follows the phase-selected D source: the
+    # execution block's own effective address in command mode, or the live
+    # contract EA in fixture mode.  Both are captured on the same RPK Q.
     for bit in range(15):
-        add_captured(f"gate_mem_addr{bit}",
-                     f"execution_mem_addr.mem_addr{bit}", "us_rpk")
+        name = f"gate_mem_addr{bit}"
+        d = f"d{name}"
+        add_link("post", f"phase_select.mem_addr{bit}", d)
+        dff.append({
+            "name": name, "d": d, "q": name,
+            "load": "strobe_select.capture_rpk", "hold": "root.$zero",
+            "clear": "root.clear", "initial": 0,
+        })
         add_link("pre", f"gate_mem_addr{bit}", f"mem_io.a{bit}")
         add_link("pre", f"arch_ea{bit}", f"dram_io.addr{bit}")
     for bit in range(48):
@@ -630,6 +856,17 @@ def build_composite_slice() -> SliceSpec:
     add_link("pre", "root.$zero", "us_io.fault")
     add_link("pre", "root.$zero", "us_io.completion_held")
     add_link("pre", "root.clear", "us_io.general_clear")
+
+    # Inputs for the gate-owned strobe selector.  These links follow the real
+    # microsequence overrides above so the raw verdict sees the same cleared
+    # fault/clear lines as the microfront block.
+    add_link("pre", "root.phase_fetch", "strobe_select.enable")
+    add_link("pre", "us_rpk", "strobe_select.latched_rpk")
+    add_link("pre", "us_stage0", "strobe_select.stage0")
+    add_link("pre", "us_stage1", "strobe_select.stage1")
+    add_link("pre", "us_io.general_clear", "strobe_select.general_clear")
+    add_link("pre", "us_io.fault", "strobe_select.fault")
+    add_link("pre", "us_io.completion_held", "strobe_select.completion_held")
 
     # ALU: A comes from arch_a; B is selected inside the front operand block
     # from all eight memory-word DFFs by the low bits of the latched physical
@@ -690,6 +927,7 @@ def build_composite_slice() -> SliceSpec:
         external_inputs=tuple(external),
         kind=SLICE_KIND,
         front_blocks=len(front_circuits),
+        early_blocks=early_blocks,
     )
 
 

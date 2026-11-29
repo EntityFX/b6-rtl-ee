@@ -13,7 +13,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from netlist import (  # noqa: E402
-    Circuit, Logic, adder, bus_inputs, bus_value, mux2, not1,
+    FUNCTIONAL_PART, Circuit, Logic, adder, bus_inputs, bus_value, mux2, not1,
 )
 from sequential import ArithmeticCommandBuffer, ArithmeticPipeline  # noqa: E402
 
@@ -355,7 +355,7 @@ class PackageInstance:
 class PackageNetlist:
     """Assign explicit NAND gates to physical package sections."""
 
-    def __init__(self, circuit, part="K155LA3", sections_per_package=4):
+    def __init__(self, circuit, part=FUNCTIONAL_PART, sections_per_package=4):
         if not isinstance(circuit, Circuit):
             raise TypeError("PackageNetlist requires netlist.Circuit")
         if type(sections_per_package) is not int or sections_per_package < 1:

@@ -43,7 +43,7 @@ from console_io import (  # noqa: E402
 SCHEMA = "besm6-console-io-netlist-v1"
 BLOCK = ("console/printer/paper-tape/serial logical I/O: FIFO ports, buffer "
          "boundaries, order, busy/ready and reset")
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -93,7 +93,7 @@ ASSUMPTIONS = (
     "All cross-checks build private ConsoleIo instances.  "
     "probe_console_io only reads a caller-owned block; no canonical object is "
     "mutated by a comparison.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no electrical qualification is implied.",
 )
 
@@ -542,7 +542,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Resource view of a fresh circuit (or a supplied one), in K155LA3 units."""
+    """Resource view of a fresh circuit (or a supplied one), in KR1554LA3 units."""
     circuit = build_circuit() if circuit is None else circuit
     if not isinstance(circuit, Circuit):
         raise TypeError("circuit must be a netlist.Circuit")

@@ -14,6 +14,17 @@ SCHEMA = "besm6-chip-spec-v1"
 CONFIDENCE = {"provisional", "secondary", "verified"}
 UNKNOWN_MARKERS = {None, "unknown", "unverified", "not-selected", "hypothesis"}
 
+# Lookup aliases only: they resolve a part designation to an existing spec id.
+# They never create a second package or a second set of sections.  КР1554ЛА3 is
+# the current functional quad-NAND assumption; К155ЛА3 is the historical
+# comparison with the same four-section functional capacity.
+PART_ALIASES = {
+    "K155LA3": "k155la3",
+    "К155ЛА3": "k155la3",
+    "KR1554LA3": "kr1554la3",
+    "КР1554ЛА3": "kr1554la3",
+}
+
 
 @dataclass(frozen=True)
 class ChipSpec:
@@ -141,6 +152,24 @@ def load_specs(directory):
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate chip spec id")
     return specs
+
+
+def spec_for_part(specs, part):
+    """Resolve a loaded spec mapping by ASCII or Cyrillic part designation.
+
+    ``specs`` is the id-to-ChipSpec mapping returned by callers of
+    :func:`load_specs`.  An unknown part is an error, not a silent fallback to
+    a different package.
+    """
+    if not isinstance(part, str) or not part.strip():
+        raise ValueError("part must be a non-empty string")
+    key = PART_ALIASES.get(part.strip(), part.strip().lower())
+    try:
+        return specs[key]
+    except (KeyError, TypeError):
+        available = ", ".join(sorted(str(item) for item in specs)) if specs else "(none)"
+        raise ValueError(
+            f"Unknown chip part {part!r}; available specs: {available}") from None
 
 
 def main():

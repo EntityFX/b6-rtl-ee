@@ -5,6 +5,17 @@
 источник и статус. `analog`, `estimate` и `not_specified` нельзя выдавать за
 `verified`.
 
+Примеры ниже сохраняют исторические имена K155LA3/K565RU5 как иллюстрацию
+формы. Текущий функциональный корпус логики — **КР1554ЛА3** (4×2И-НЕ),
+статус ровно `provisional-secondary`: первичный ТУ/паспорт производителя не
+найден, `timingStatus="unknown"`, временного закрытия нет. Вторичные источники:
+[Bitran](https://bitran.ru/documentation/mikroskhemy/kr1554la3/),
+[eandc](https://eandc.ru/catalog/kr1554la3/); полный перечень conditional-
+значений и конфликт 6.5/8 нс против 8.5 нс — в
+[`b-verified-evidence-pack.md`](b-verified-evidence-pack.md). Готовность
+остаётся **38.4% → 38.4%** (29.11.2026), `verified=false`,
+`hardwareOsBootProven=false`.
+
 ## Общие статусы
 
 | Поле | Значения |
@@ -105,7 +116,8 @@
     "paths_unknown": 1
   },
   "unknowns": [
-    "K155LA3 tPLH/tPHL primary",
+    "KR1554LA3 primary TU/passport, pinout and tPLH/tPHL",
+    "K155LA3 tPLH/tPHL primary (historical example part)",
     "K155TM2 setup/hold",
     "K565RU5 full RAS/CAS AC"
   ],
@@ -185,8 +197,12 @@
 }
 ```
 
-Числа в примере иллюстративны и отражают базу волны 4. Текущие значения
-`reports/bom.json`: 7 164 корпуса, 28 609 секций, 47 запасных секций.
+Числа в примере иллюстративны и отражают базу волны 4. Более поздняя
+историческая точка волны 6 — 7 164 корпуса, 28 609 секций, 47 запасных секций.
+Текущий реестровый netlist (другой scope, не CPU composite): 47 651 NAND и
+11 928 функциональных корпусов КР1554ЛА3; CPU-only composite v3 — 219 099
+NAND и 54 788 функциональных корпуса. Все эти числа — функциональный учёт
+из netlist, не электрический/закупочный BOM.
 
 Обязательные правила:
 
@@ -282,11 +298,11 @@ NAND-netlist, логические/no-netlist блоки и покрытие м�
     "explicit_blocks": 33,
     "logical_blocks": 35,
     "max_logic_depth": 194,
-    "nand_gates": 47953,
-    "packages": 12003,
+    "nand_gates": 47651,
+    "packages": 11928,
     "unused_nand_sections": 61
   },
-  "package_part": "K155LA3",
+  "package_part": "KR1554LA3",
   "sections_per_package": 4,
   "unmodelled": ["..."]
 }
@@ -311,6 +327,10 @@ NAND-netlist, логические/no-netlist блоки и покрытие м�
   остаются `null`, `counted_in_totals=false`. Это не DFF/latch BOM.
 - `totals`/top-level package counts относятся к явным netlist; логические блоки
   не дают нулевых gate/package totals.
+- Числа в этом примере приведены к текущему реестровому учёту
+  (47 651 / 11 928, `package_part=KR1554LA3`). Ранняя пара 47 953 / 12 003
+  относится к отдельному регистровому netlist и не является итогом машины;
+  `confidence` для КР1554ЛА3 — `provisional-secondary`, не `verified`.
 
 > Удалено при чистке 29.11.2026: read-only инструмент `tools/b_logical_status.py`
 > и его JSON-контракт `besm6-b-logical-status-v1`. Актуальные статусы netlist
@@ -330,4 +350,6 @@ NAND-netlist, логические/no-netlist блоки и покрытие м�
 - считать `max_frequency` из нулевых/неизвестных задержек;
 - смешивать `analog` и `primary` в одном статусе;
 - писать `verified`, если нет pins/delays;
+- помечать КР1554ЛА3 как passport `verified` или `user_accepted` без первичного
+  ТУ: вторичные conditional-числа из hosted PDF остаются secondary;
 - генерировать BOM из GE без netlist.

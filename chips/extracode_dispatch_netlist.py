@@ -48,7 +48,7 @@ from supervisor_block import extracode_vector  # noqa: E402
 
 SCHEMA = "besm6-extracode-dispatch-netlist-v1"
 BLOCK = "extracode dispatch table (observe/reference NAND graph)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 HOST_SERVICES = (
@@ -110,7 +110,7 @@ ASSUMPTIONS = (
     "Cross-checks build private canonical dispatchers with inert callbacks "
     "from plain integers; caller-owned machines, callbacks and registers are "
     "never borrowed, written or executed.",
-    "All gates are zero-delay NAND2 sections; K155LA3 is a functional "
+    "All gates are zero-delay NAND2 sections; KR1554LA3 is a functional "
     "four-section package allocation only, not an electrical qualification.",
 )
 
@@ -360,7 +360,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Exact functional K155LA3 allocation from a real ``Circuit``."""
+    """Exact functional KR1554LA3 allocation from a real ``Circuit``."""
     circuit = build_circuit() if circuit is None else circuit
     raw = circuit.resources()
     return {

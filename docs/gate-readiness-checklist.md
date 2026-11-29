@@ -66,8 +66,9 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 - [x] Единый v2 формат `BESMGATE`, `version=2`, явный `slice.kind` и
   `front_blocks` в манифесте; старые v2-манифесты без `kind` читаются как
   `adder`.
-- [x] CPU-only композит `chips/gate_composite.py`: 37 схем, 2102 DFF, 40 395
-  NAND, 6879 links, 7117 портов, `front_blocks=14`; устройства и guest-I/O
+- [x] CPU-only композит `chips/gate_composite.py` формата v3: 43 схемы,
+  2103 DFF, 219 099 NAND, 8336 links, 54 788 функциональных корпуса
+  КР1554ЛА3, `front_blocks=18`, `early_blocks=13`; устройства и guest-I/O
   вынесены из NetList и остаются программными.
 - [x] Явные cross-block link: `fd_ea/fd_reg → arch_io`, gate-вычисленный
   `arch_ea → mem_io.a/dram_io.addr`, `arch_a → mem_io.d/rf_io.data`,
@@ -84,10 +85,10 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   внутренних `child_links`, иначе микропоследователь читал синтетические
   `fault/completion_held` до переопределения реальными сигналами.
 - [x] Python reference и C# runner дают одинаковый 20-step trace;
-  `stateSha256 = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`,
+  `stateSha256 = 5313595fa9e35a412fba56431b8bd00f83bd6b7a8bb8128139723f0c61222f8e`,
   binary SHA-256
-  `ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`,
-  `frontBlocks=14`, `guestExecution="none"`, `verified=false`,
+  `acfbff8240252f2d4d8bb0f7c391977299e9e394d4fbd5092b0093403a150b29`,
+  `frontBlocks=18`, `earlyBlocks=13`, `guestExecution="none"`, `verified=false`,
   `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - [x] C# `--machine-verify` — основной structural NetList verifier: topology,
   single-driver wires, ports, external inputs, DFF load/hold/clear и
@@ -96,7 +97,11 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 - [x] C# `--machine-phase-check` — `GatePhaseContract` снимает
   RPK/PVR/SPOP/IZOP/RETIRE, `fd_w/fd_op/fd_ea/fd_reg`, `fetch_data`,
   `mem_dout/mem_phys` и возвращает машинно-читаемые ошибки фазового контракта.
-  Разделённая шина `root.fetch_data` зафиксирована в NetList.
+  Разделённая шина `root.fetch_data` зафиксирована в NetList. С 30.11.2026
+  живой acceptance-прогон даёт `ok=true`, `samples=12`, `errors=[]`,
+  `retired=3`, exit `0`; gate-контур выбирает комбинационный RPK-вердикт вместо
+  задержанного `us_rpk` Q. `--machine-seed-first` остаётся диагностикой
+  `ok=false`. Это phase evidence, не `verified` boot.
 - [x] `Host/GateSoftwareMemory.cs` — программная 32K×48 память для gate CPU:
   заполняет 8-словное окно из текущего EA и переносит `us_izop`-запись обратно.
   Это device-слой, не второй ISA-исполнитель; полного 32K×50 с RAS/CAS/refresh
@@ -108,21 +113,27 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   `besm6_core.execute_half` сверяет A/Y/R и память; тест засевает gate-владельцев
   `arch_a/arch_y/arch_r`, `fd_w/hw/fd_op`, `fd_ea/arch_ea`, все восемь
   `mem_word0b..7b` и `mem_phys0..2`. 5-step Python↔C# trace совпадает;
-  финальные hashes: `atx dfd877…`, `aax 60052b…`, `aex 5724f4…`,
-  `aox 22782a…`, `atx5 54b4ee…`, `aax5 c87ba4…`, `aox7 5755bb…`.
-- [x] `executed`: 10 команд в `tests/test_gate_extended_commands.py` —
-  `utm`, `ati`, `ita`, `uj`, `uza`, `u1a`, `vlm`, `stop`, `asn` (gate trap),
+  финальные hashes (30.11.2026): `atx 5ea39bbe…`, `aax e68cdba2…`,
+  `aex 4ddb9dc7…`, `aox 5428977b…`, `atx5 9308bc85…`, `aax5 f2b4d899…`,
+  `aox7 c91f5280…`.
+- [x] `executed`: 12 команд в `tests/test_gate_extended_commands.py` —
+  `utm`, `ati`, `ita`, `xta`, `utc`, `uj`, `uza`, `u1a`, `vlm`, `stop`, `asn`,
   `ntr`; oracle/архитектурные поля и Python↔C# trace.
-- [x] `executed`: 80/80 опкодов распознаются NAND-матрицей; 17 исполняются на
-  command boundary, 14 частично, 3 дают gate halt, 46 дают explicit gate trap.
-  Это не `verified` полной ISA-программы.
+- [x] `executed`: 80/80 опкодов распознаются NAND-матрицей и разделены в
+  отдельной front-схеме `extracode_control`: 47 ordinary (включая `*36` как
+  CPU-ветвь), 26 extracode_request (`*20`, `*21`, `*50..*77`), 6 supervisor
+  boundary (`mod`, `ext`, `*33`, `*46`, `*47`, `ij`), 1 gate halt (`stop`),
+  0 generic traps для валидных кодов. Привилегированные команды дают trap
+  только в математическом режиме. Это не `verified` полной ISA-программы.
 - [ ] Полный тактовый/конвейерный протокол между блоками согласован не только
   по link-фазам, но и по реальным стробам готовности/ожидания/фиксации
   результата.
 - [ ] Композитная машина исполняет полный набор из 80 опкодов с записью
   результата в BRZ/память и сверкой с C# oracle на архитектурной границе.
-  Сейчас 17 команд `executed`, 14 частично, 46 дают trap; C/M/ApplyC и
-  BRZ-write проверены не на всех командах. Встроенный NAND mux физического
+  Классификация 47/26/6/1 готова, но полного исполнения нет: C/M/ApplyC и
+  BRZ-write проверены не на всех командах; `a*x`/`a/x` остаются
+  correctness-first комбинаторным reference в отдельном `alu_muldiv`, а
+  последовательная оптимизация не сделана. Встроенный NAND mux физического
   адреса структурно готов и проверен отдельной таблицей истинности, но в
   композитном контуре физический адрес засевается тестом.
 - [ ] Композитная машина исполняет связку команд, brush/переходы и
@@ -190,14 +201,24 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   `hardwareOsBootProven=false`, `verified=false`, `timingStatus="unknown"`.
 - [x] Явные допущения собраны в [`gate-block-assumptions.md`](gate-block-assumptions.md)
   и в `ASSUMPTIONS`/`UNMODELLED` каждого нового блока.
-- [x] hex/timestamp/BOM и pinout не выдаются за паспорт; `K155/K584/K565/K573`
-  остаются кандидатами без подтверждённого корпуса/таймингов.
+- [x] hex/timestamp/BOM и pinout не выдаются за паспорт. Целевая логика —
+  КР1554ЛА3 (4×2И-НЕ), **`provisional-secondary`**: первичный ТУ/паспорт не
+  найден, `timingStatus="unknown"`, задержки не изобретаются. Вторичные
+  источники: [Bitran](https://bitran.ru/documentation/mikroskhemy/kr1554la3/),
+  [eandc](https://eandc.ru/catalog/kr1554la3/); подробности и конфликт
+  6.5/8 нс против 8.5 нс — в
+  [`b-verified-evidence-pack.md`](b-verified-evidence-pack.md). K155/K584/K565/
+  K573 остаются историческими кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
-  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: полный
-  `unittest discover` **203 OK** (`995.142s`), C# build `0/0`;
-  80/80 decode, 17 команд `executed`, 14 частично, 3 halt, 46 trap;
-  C# `--machine-verify` и software-memory fixture прошли. Это `executed`, а не
-  `verified` ОС/Dhrystone.
+  **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: CPU-only композит v3
+  (43 схемы, 2103 DFF, 219 099 NAND, 8336 links, 54 788 функциональных
+  корпуса, `front_blocks=18`, `early_blocks=13`, binary `acfbff82…150b29`);
+  80/80 decode с разделением 47/26/6/1, 19 command-boundary случаев,
+  C# `--machine-verify` и software-memory fixture. Новых verified OS
+  boot/timing/hardware результатов нет: `verified=false`,
+  `hardwareOsBootProven=false`. Ранее зафиксированный полный
+  `unittest discover` **203 OK** (`995.142s`) — историческая контрольная точка;
+  в текущей задаче полный прогон не заявляется.
 - [ ] Полный hardware acceptance plan с BOM, timing_paths, fan-out и мощностью
   закрыт по [`hardware-implementation-plan.md`](hardware-implementation-plan.md).
 
@@ -206,7 +227,7 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
 Основная цель считается достигнутой только когда **все** пункты раздела 5 и 6
 имеют `[x] verified` или явно помеченный `[x] executed` с объяснением, почему
 независимый oracle недоступен, при этом gate-контур не вызывает host для
-guest-работы. Настоящий композитный прогон (`stateSha256 = be9ff8…`) является
+guest-работы. Настоящий композитный прогон (`stateSha256 = 531359…`) является
 лишь structural integration checkpoint; 19 command-boundary случаев — диагностические
 тесты с внешним засевом gate-owned регистров и физического адреса. Непрерывный
 Dhrystone прогон через gate CPU + software memory пока **не** является boot:

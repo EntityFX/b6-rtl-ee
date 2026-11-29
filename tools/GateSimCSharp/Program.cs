@@ -283,6 +283,51 @@ static CommandSeed CommandSeedFor(string name, int address) => name switch
                  0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 30),
     "ntr" => new(name, ShortHalf(31, address), 0x123456789ABCUL,
                  0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 31),
+    // Explicit NAND arithmetic/exponent datapaths.  All share one testbench
+    // operand so Python and C# observe the same command boundary; no ISA
+    // executor is involved in either runner.
+    "a+x" => new(name, ShortHalf(4, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 4),
+    "a-x" => new(name, ShortHalf(5, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 5),
+    "x-a" => new(name, ShortHalf(6, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 6),
+    "amx" => new(name, ShortHalf(7, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 7),
+    "arx" => new(name, ShortHalf(11, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 11),
+    "avx" => new(name, ShortHalf(12, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 12),
+    "apx" => new(name, ShortHalf(16, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 16),
+    "aux" => new(name, ShortHalf(17, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 17),
+    "acx" => new(name, ShortHalf(18, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 18),
+    "anx" => new(name, ShortHalf(19, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 19),
+    "e+x" => new(name, ShortHalf(20, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 20),
+    "e-x" => new(name, ShortHalf(21, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 21),
+    "asx" => new(name, ShortHalf(22, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 22),
+    "e+n" => new(name, ShortHalf(28, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 28),
+    "e-n" => new(name, ShortHalf(29, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 29),
+    "a*x" => new(name, ShortHalf(15, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 15),
+    "a/x" => new(name, ShortHalf(14, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0x0F0F0F0F0F0FUL, 0UL, address, 14),
+    // Guest extracodes enter a supervisor vector; the CPU only forms M14 and
+    // the request.  Privileged commands trap in mathematical mode.
+    "*50" => new(name, ShortHalf(40, address), 0x123456789ABCUL,
+                  0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 40),
+    "*20" => new(name, LongHalf(0, address), 0x123456789ABCUL,
+                  0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 64),
+    "mod" => new(name, ShortHalf(2, address), 0x123456789ABCUL,
+                 0xAAAAAAAAAAAAUL, 0UL, 0UL, 0UL, address, 2),
     _ => throw new ArgumentException($"Unsupported gate command: {name}"),
 };
 
@@ -358,10 +403,16 @@ static void SeedFirstInstruction(GateMachine machine, GateFixture fixture,
         ? LogicLevel.One : LogicLevel.Zero);
 }
 
-static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step)
+static void ApplyCommandDriver(GateMachine machine, MachineNetlist netlist, int step,
+    bool livePhaseFetch)
 {
     foreach ((string name, LogicLevel level) in GateMachine.StepInputs(step, netlist))
         machine.SetInput(name, level);
+    // Live fetch/decode is an explicit fixture-acceptance mode.  Command
+    // testbenches seed their own half-word and must not be overwritten by the
+    // synthetic fetch bus; --machine-seed-first is the diagnostic counterpart.
+    machine.SetInput("root.phase_fetch",
+        livePhaseFetch ? LogicLevel.One : LogicLevel.Zero);
     // The command testbench replaces only the synthetic ports that would
     // otherwise stall or fault an ordinary short instruction.  It never calls
     // an ISA executor from inside the gate path.
@@ -407,11 +458,8 @@ if (machineVerify && machineDirectory is null)
 if (machineDirectory is not null)
 {
     MachineNetlist machineNetlist = MachineNetlistReader.LoadDirectory(machineDirectory);
-    if (machineCommand is not null && machineCommand is not (
-        "atx" or "aax" or "aex" or "aox" or "xta" or "vtm" or "utm" or "ati"
-        or "ita" or "utc" or "uj" or "uza" or "u1a" or "vlm" or "stop" or "asn"
-        or "ntr"))
-        throw new ArgumentException($"Unsupported gate command: {machineCommand}");
+    // CommandSeedFor is the single authoritative command whitelist.  Keeping a
+    // second hand-written list here silently rejected newly integrated opcodes.
     if (machineCommand is not null && machineNetlist.Kind != "composite")
         throw new InvalidDataException("--machine-command requires a composite netlist.");
     if (machineFixtureDirectory is not null && machineCommand is not null)
@@ -459,7 +507,8 @@ if (machineDirectory is not null)
     for (int index = 0; index < machineSteps; index++)
     {
         if (machineCommand is not null || machineFixture is not null)
-            ApplyCommandDriver(machine, machineNetlist, index);
+            ApplyCommandDriver(machine, machineNetlist, index,
+                machineFixture is not null && !machineSeedFirst);
         else foreach ((string name, LogicLevel level) in GateMachine.StepInputs(index, machineNetlist))
             machine.SetInput(name, level);
         if (softwareMemory is not null)
@@ -467,7 +516,7 @@ if (machineDirectory is not null)
             softwareMemory.SeedFetchData(machine);
             if (machine.GetDff("us_spop") == LogicLevel.One)
                 softwareMemory.SeedWindow(machine,
-                    GateSoftwareMemory.ReadAddress(machine), false);
+                    GateSoftwareMemory.ReadGateAddress(machine));
             machine.Evaluate();
             softwareMemory.ObserveWrite(machine);
             machine.Capture();
@@ -491,7 +540,7 @@ if (machineDirectory is not null)
                 archM1 = ReadWord(machine, bit => $"arch_m1b{bit}", 15),
             });
         if (machinePhaseCheck)
-            phaseSamples.Add(GatePhaseContract.Capture(machine, index + 1));
+            phaseSamples.Add(GatePhaseContract.Capture(machine, index + 1, retired));
         if (machineCpuTrace)
         {
             GateFixtureBridge.CpuSnapshot cpuSnapshot = GateFixtureBridge.ReadCpu(machine);
@@ -541,6 +590,8 @@ if (machineDirectory is not null)
             archR = ReadWord(machine, bit => $"arch_r{bit}", 6),
             archM1 = ReadWord(machine, bit => $"arch_m1b{bit}", 15),
             archM2 = ReadWord(machine, bit => $"arch_m2b{bit}", 15),
+            archM14 = ReadWord(machine, bit => $"arch_m14b{bit}", 15),
+            extracodeRequest = machine.GetDff("gate_extracode_request").ToString(),
             register = seed.Name is "vtm" or "utm" or "vlm" ? 1 : 0,
             m1 = seed.M1,
             fdOp = ReadWord(machine, bit => $"fd_op{bit}", 7),
@@ -576,6 +627,16 @@ if (machineDirectory is not null)
             },
         };
     }
+    GatePhaseContract.Result? phaseContract = machinePhaseCheck
+        ? GatePhaseContract.Validate(phaseSamples)
+        : null;
+    // Fixture runs are acceptance runs unless the explicit diagnostic seed is
+    // requested.  A failed contract must not be reported as a successful run.
+    bool phaseAcceptance = machinePhaseCheck && machineFixture is not null
+        && !machineSeedFirst;
+    if (phaseAcceptance && phaseContract is { Ok: false })
+        throw new InvalidDataException(
+            "Gate phase contract failed: " + string.Join("; ", phaseContract.Errors));
     var machineReport = new
     {
         schema = "besm6-gate-machine-run-v1",
@@ -592,6 +653,7 @@ if (machineDirectory is not null)
             links = machineNetlist.Links.Length,
             dff = machineNetlist.Dffs.Length,
             frontBlocks = machineNetlist.FrontBlocks,
+            earlyBlocks = machineNetlist.EarlyBlocks,
         },
         steps = machine.Steps,
         retired,
@@ -600,9 +662,7 @@ if (machineDirectory is not null)
         stateSha256 = machine.StateHash(),
         stateTrace = machineTrace ? trace.ToArray() : null,
         cpuTrace = machineCpuTrace ? cpuTrace.ToArray() : null,
-        phaseContract = machinePhaseCheck
-            ? GatePhaseContract.Validate(phaseSamples)
-            : null,
+        phaseContract,
         command = commandReport,
         fixture = machineFixture is null ? null : new
         {

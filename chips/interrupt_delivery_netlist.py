@@ -35,7 +35,7 @@ from supervisor_block import (  # noqa: E402
 
 SCHEMA = "besm6-interrupt-delivery-netlist-v1"
 BLOCK = "interrupt delivery (vector check, cause latch, stop, entry enable)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -71,7 +71,7 @@ ASSUMPTIONS = (
     "hardware defaults.",
     "Cross-checks use private SupervisorBlock/InterruptController harnesses "
     "so an observe run never mutates a caller's register bank.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, tpd/setup/hold or fan-out is claimed.",
 )
 
@@ -258,7 +258,7 @@ class InterruptDeliveryNetlist:
             "part": PART,
             "sections_per_package": SECTIONS_PER_PACKAGE,
             "max_internal_input_loads": raw["max_internal_input_loads"],
-            "scope": "functional K155LA3 allocation; not an electrical BOM",
+            "scope": "functional KR1554LA3 allocation; not an electrical BOM",
         }
 
     # -------------------------------------------------------------- comparisons

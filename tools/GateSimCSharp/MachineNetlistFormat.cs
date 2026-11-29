@@ -6,6 +6,7 @@ public enum LinkKind : uint
     Pre = 0,   // applied before any gate evaluation (captured state -> block 0)
     Mid = 1,   // applied after block 0 gates, before block 1 gates
     Post = 2,  // applied after all gate evaluation (result -> DFF inputs)
+    Early = 3, // applied after the leading early_blocks front circuits
 }
 
 public sealed record MachinePortRecord(
@@ -45,4 +46,7 @@ public sealed class MachineNetlist
 
     /// <summary>Number of leading circuits evaluated before the mid link phase.</summary>
     public int FrontBlocks { get; init; } = 1;
+
+    /// <summary>Number of front circuits evaluated before the early link phase.</summary>
+    public int EarlyBlocks { get; init; } = 0;
 }

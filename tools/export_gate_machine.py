@@ -28,9 +28,9 @@ import cpu_internal_netlist  # noqa: E402
 from netlist import Wire  # noqa: E402
 
 
-SCHEMA = "besm6-gate-machine-netlist-v2"
+SCHEMA = "besm6-gate-machine-netlist-v3"
 MAGIC = b"BESMGATE"
-VERSION = 2
+VERSION = 3
 
 # magic, version, 11 uint32 counts
 HEADER = struct.Struct("<8sIIIIIIIIIII")
@@ -54,7 +54,9 @@ PORT_KINDS = {
 LINK_PRE = 0
 LINK_MID = 1
 LINK_POST = 2
-LINK_KINDS = {LINK_PRE: "pre", LINK_MID: "mid", LINK_POST: "post"}
+LINK_EARLY = 3
+LINK_KINDS = {LINK_PRE: "pre", LINK_EARLY: "early",
+              LINK_MID: "mid", LINK_POST: "post"}
 INITIAL_LEVELS = {0: "zero", 1: "one", 2: "X"}
 
 
@@ -91,6 +93,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
     wire_labels = []
     port_rows = []   # (kind, wire, block_id, circuit_id, name)
     gate_rows = []
+    block_rows = []
     for block_id, (circuit_id_name, circuit) in enumerate(spec.circuits):
         wires = [circuit.zero, circuit.one]
         wires.extend(circuit.inputs.values())
@@ -141,6 +144,15 @@ def export_slice(spec, destination: Path) -> ExportResult:
         for index, text in enumerate(labels):
             wire_labels.append(text if text is not None
                                else f"{circuit_id_name}/w{index}")
+        block_rows.append({
+            "index": block_id,
+            "name": circuit_id_name,
+            "wires": max(indices) + 1,
+            "gates": len(circuit.gates),
+            "packages": (len(circuit.gates) + 3) // 4,
+            "package_first": package_base,
+            "max_logic_depth": circuit.resources()["max_logic_depth"],
+        })
 
     circuits_by_id = {name: (index, circuit)
                       for index, (name, circuit) in enumerate(spec.circuits)}
@@ -182,7 +194,8 @@ def export_slice(spec, destination: Path) -> ExportResult:
     for kind_name, source, target in spec.links:
         if kind_name not in LINK_KINDS.values():
             raise ValueError(f"Unknown link kind: {kind_name}")
-        kind = {"pre": LINK_PRE, "mid": LINK_MID, "post": LINK_POST}[kind_name]
+        kind = {"pre": LINK_PRE, "early": LINK_EARLY,
+                "mid": LINK_MID, "post": LINK_POST}[kind_name]
         source_wire = resolve(source)
         target_wire = resolve(target)
         if target_wire in gate_drivers | constant_drivers | set(q_wires.values()) | link_targets:
@@ -260,6 +273,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
         "dff": len(dff_rows),
         "links": len(link_rows),
         "pre_links": sum(row[0] == LINK_PRE for row in link_rows),
+        "early_links": sum(row[0] == LINK_EARLY for row in link_rows),
         "mid_links": sum(row[0] == LINK_MID for row in link_rows),
         "post_links": sum(row[0] == LINK_POST for row in link_rows),
         "packages": package_count,
@@ -271,6 +285,10 @@ def export_slice(spec, destination: Path) -> ExportResult:
     manifest = {
         "schema": SCHEMA,
         "generator": "tools/export_gate_machine.py",
+        # One row per named NAND block/circuit.  block_id in every gate, port,
+        # link and DFF row refers to this table, so packages are never silently
+        # merged across logical owners.
+        "blocks": block_rows,
         "format": {
             "binary_file": binary_path.name,
             "magic": MAGIC.decode("ascii"),
@@ -306,6 +324,7 @@ def export_slice(spec, destination: Path) -> ExportResult:
             "kind": spec.kind,
             "width": spec.width,
             "front_blocks": getattr(spec, "front_blocks", 1),
+            "early_blocks": getattr(spec, "early_blocks", 0),
             "external_inputs": list(spec.external_inputs),
             "dff_names": [record["name"] for record in spec.dff],
         },

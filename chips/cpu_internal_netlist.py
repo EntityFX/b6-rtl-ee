@@ -54,6 +54,10 @@ class SliceSpec:
     external_inputs: tuple
     kind: str = "adder"
     front_blocks: int = 1
+    # Circuits [0, early_blocks) are evaluated before the early link phase.
+    # The remaining front circuits are evaluated after that phase and before
+    # the ordinary mid links.  Zero preserves the single-phase v2 behaviour.
+    early_blocks: int = 0
 
     def circuit_map(self):
         return dict(self.circuits)
@@ -471,7 +475,7 @@ def _evaluate_linked(spec, circuits, inputs, q):
     for name, level in inputs.items():
         levels[name] = logic(level)
 
-    phases = {kind: [] for kind in ("pre", "mid", "post")}
+    phases = {kind: [] for kind in ("pre", "early", "mid", "post")}
     for kind, source, target in spec.links:
         phases[kind].append((source, target))
 
@@ -488,7 +492,11 @@ def _evaluate_linked(spec, circuits, inputs, q):
                 levels[f"{name}.{port}"] = level
 
     front = max(1, min(getattr(spec, "front_blocks", 1), len(spec.circuits)))
-    evaluate_blocks(0, front)
+    early = max(0, min(getattr(spec, "early_blocks", 0), front))
+    evaluate_blocks(0, early)
+    for source, target in phases["early"]:
+        levels[target] = read(source)
+    evaluate_blocks(early, front)
     for source, target in phases["mid"]:
         levels[target] = read(source)
     evaluate_blocks(front, len(spec.circuits))

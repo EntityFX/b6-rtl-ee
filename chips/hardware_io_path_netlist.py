@@ -64,7 +64,7 @@ ADAPTER_CH4 = UVU.CHANNEL4_FREE
 
 SCHEMA = "besm6-hardware-io-path-netlist-v1"
 BLOCK = "hardware I/O path (observe/reference NAND classifier)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 HOST_SERVICES = (
@@ -100,7 +100,7 @@ ASSUMPTIONS = (
     "Cross-checks use private HardwareIoPath/HardwareIoProfile instances and "
     "private minimal machines built from plain integers; caller-owned "
     "machines, paths and media are never touched.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, tpd/setup/hold, fan-out, ns, MHz or frequency is claimed.",
 )
 
@@ -600,7 +600,7 @@ def _large_media():
 
 
 def resources(circuit=None):
-    """Exact K155LA3 package allocation from a real ``Circuit``."""
+    """Exact KR1554LA3 package allocation from a real ``Circuit``."""
     circuit = build_circuit() if circuit is None else circuit
     raw = circuit.resources()
     return {

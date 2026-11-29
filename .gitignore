@@ -10,6 +10,7 @@ artifacts/
 # Generated reports and binary dumps are intentionally not source-controlled.
 reports/
 scans/
+sv/generated/
 *.bin
 besm6_disk.bin
 besm6_drum.bin

@@ -16,7 +16,7 @@ the circuit is evaluated from read-only snapshots and every output is compared
 with the canonical post-operation state.  Mismatches are recorded, never
 patched away, and comparisons never touch a caller's clock instance.
 
-All resource counts are functional K155LA3 four-section NAND allocations only.
+All resource counts are functional KR1554LA3 four-section NAND allocations only.
 ``timing_status`` is ``unknown`` and ``verified`` is always ``False``.
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ from netlist import (  # noqa: E402
 
 SCHEMA = "besm6-clock-reset-netlist-v1"
 BLOCK = "CLK (logical phases, enable, general clear, reset sequencing)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 MAX_PHASES = 8
 MAX_HOLD = 8  # one-hot hold bus represents 0..8 whole logical cycles
@@ -79,7 +79,7 @@ ASSUMPTIONS = (
     "phase, counters or reset hold and do not create an edge.",
     "The circuit observes one private ClockReset instance from read-only "
     "snapshots; it stores no phase, hold, pending request or counter of its own.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, propagation delay, fan-out or electrical BOM is claimed.",
 )
 

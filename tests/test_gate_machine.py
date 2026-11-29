@@ -154,7 +154,7 @@ class GateMachineTests(unittest.TestCase):
             manifest_b = json.loads(b.manifest.read_text(encoding="utf-8"))
             self.assertEqual(manifest_a["format"]["binary_sha256"],
                              manifest_b["format"]["binary_sha256"])
-            self.assertEqual(manifest_a["schema"], "besm6-gate-machine-netlist-v2")
+            self.assertEqual(manifest_a["schema"], "besm6-gate-machine-netlist-v3")
             self.assertEqual(manifest_a["slice"]["kind"], "adder")
             self.assertFalse(manifest_a["verified"])
             self.assertEqual(manifest_a["timing_status"], "unknown")
@@ -183,7 +183,7 @@ class GateMachineTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             report = json.loads(run.stdout)
             self.assertEqual(report["schema"], "besm6-gate-machine-run-v1")
-            self.assertEqual(report["machine"]["version"], 2)
+            self.assertEqual(report["machine"]["version"], 3)
             self.assertEqual(report["machine"]["gates"], 58)
             self.assertEqual(report["machine"]["links"], 16)
             self.assertEqual(report["machine"]["dff"], self.width)

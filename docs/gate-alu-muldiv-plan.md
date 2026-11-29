@@ -1,27 +1,25 @@
 # Gate-level `a*x` / `a/x`: feasibility and sequential-block plan
 
 Date: 29.11.2026. Scope: BESM-6 multiplicative opcodes `a*x` and `a/x` in the
-explicit-NAND gate CPU. This is a design/blocker note, not an implementation of
-the opcode and not a `verified` claim. The only code delivered with it is the
-feasibility module `chips/gate_alu_muldiv.py` and its tests; no existing core
-module or tracked test was edited.
+explicit-NAND gate CPU. The correctness-first combinational network is now
+implemented in `chips/gate_alu_muldiv_full.py` and integrated into the
+composite as `alu_muldiv`; this is still not a timing or hardware-boot claim.
 
 ## 1. Decision in one paragraph
 
-A **combinational** `build_muldiv(c, op_hits, a, b, r, y) -> (a_out, y_out,
-overflow)` is not practical. Measured NAND archetypes put a 41x41 array
-multiplier at 33 620 sections (depth 410) and a 41-stage restoring divider at
-22 428 sections (depth 3 611). Adding the shared signed/exponent/normalization
-glue gives about **61 000 NAND sections, about 15 300 K155LA3 packages and a
-logic depth of about 3 800 gate levels** for one instruction — about **1.5x the
-NAND gate count of the whole current composite CPU** (40 395 sections, depth
-129). The practical design is a **sequential multi-cycle block** that reuses one
-42-bit adder, one shifter and a small FSM: about **2 450 NAND sections
-(~612 packages) plus ~190 state bits**, finishing in about **46 cycles typical,
-86 worst case** with a serial normalizer, or about **46 typical / 52 worst** with
-a 6-stage barrel normalizer. The sequential block cannot honour the
-combinational signature above, so `build_muldiv` in the new module deliberately
-raises `NotImplementedError`; it does not return a Python integer.
+A **combinational** reference block is now implemented and tested because it
+closes the opcode semantics without a Python executor: measured 31 527 NAND for
+`a*x`, 71 464 for `a/x`, and 104 001 NAND / 26 001 корпусов КР1554ЛА3 / depth
+4 615 for the shared opcode wrapper. Подсчёт пакетов использует КР1554ЛА3 как
+функциональный 4×2И-НЕ корпус (замена K155LA3 в учёте); первичный datasheet не
+подтверждён, задержки не изобретаются, `timingStatus="unknown"`. It is deliberately a correctness reference,
+not the final prototype: it dominates the composite gate count. The practical
+design remains a **sequential multi-cycle block** that reuses one 42-bit adder,
+one shifter and a small FSM: about **2 450 NAND sections (~612 packages) plus
+~190 state bits**, finishing in about **46 cycles typical, 86 worst case** with
+a serial normalizer, or about **46 typical / 52 worst** with a 6-stage barrel
+normalizer. Moving from the reference to the sequential block is an explicit
+optimization task, not a hidden replacement.
 
 ## 2. Semantics that the block must reproduce
 
@@ -286,17 +284,27 @@ md_busy, md_done           handshake
   is control-plane work outside this block and must stay in the existing
   opcode-control network.
 
-### 5.3 Why `build_muldiv` is refused
+### 5.3 Combinational reference is implemented
 
-The requested combinational signature has no clock, no `busy`, no iteration
-counter and no state. It cannot describe the practical design without hiding a
-multi-cycle machine inside one call. `chips/gate_alu_muldiv.py` therefore raises
-`NotImplementedError` with a pointer here. This is intentional and tested.
+The correctness-first combinational network is in
+`chips/gate_alu_muldiv_full.py`; `chips/gate_alu_muldiv.py::build_muldiv`
+delegates to it. It has no clock/busy handshake, so it is explicitly a reference
+block, not the practical single-cycle prototype. The composite owns it as the
+separate `alu_muldiv` block and selects it through the normal opcode-control
+network.
 
-## 6. What tests would prove the sequential block
+## 6. Tests for the implemented reference
 
-No test currently proves `a*x` or `a/x`; the opcode checklist still marks both
-as `t` (explicit trap). Acceptance for a future implementation:
+The reference block is tested by `tests/test_gate_alu_muldiv.py` (30 OK):
+differential edge/random vectors against `floating.alu_multiply` /
+`alu_divide`, zero and denormal operands, signed/exponent/normalization cases,
+all mode bits, previous-Y behaviour, X propagation, opcode selection and
+source-import audit. `tests/test_gate_extended_commands.py` additionally runs
+`a*x`/`a/x` through the exported composite NetList in both Python and C#, with
+A/Y/R and the state trace compared. These are command-boundary proofs, not a
+10 000-vector sequential-contract proof.
+
+The sequential block would additionally need:
 
 1. **Differential against the oracle** (`chips/floating.alu_multiply`,
    `alu_divide`, imported only by tests): for every vector, reset, assert
@@ -330,67 +338,63 @@ as `t` (explicit trap). Acceptance for a future implementation:
    NetList and compare DFF traces to Python, as required by the project's main
    harness.
 
-The current tests (`tests/test_gate_alu_muldiv.py`) prove only the cost
-archetypes, the oracle contract and the refusal; they do **not** satisfy items
-1–8.
+These tests prove command-boundary execution and oracle parity; they do **not**
+prove the multi-cycle contract or a 10 000-vector sweep.
 
 ## 7. Blockers and open questions
 
-1. **Combinational contract vs sequential design.** The required
-   `build_muldiv` signature cannot express the practical block; it is refused.
-2. **No sequential slice is built.** Implementing and integrating it requires
-   edits to `gate_composite.py`/`gate_microsequence.py`/opcode control, which
-   were explicitly out of scope for this task.
-3. **Historical cycle count unknown.** 41 iterations match the oracle's bit
+1. **Reference block is too large.** `alu_muldiv` is ~105 k NAND, roughly half
+   of the current composite. The sequential block is still the practical design.
+2. **No sequential slice is built.** It requires a busy/done interface,
+   opcode-control wait state and integration with the microsequence.
+3. **Historical cycle count unknown.** 41/40 iterations follow the oracle bit
    width, not a reconstructed BESM-6 microprogram.
 4. **Divisor-invalid semantics diverge.** Python returns zero; C# raises. The
-   target must trap. This must be settled before any `verified` claim.
+   command test currently treats Python's zero mapping as an adapter; a target
+   trap still needs a guest-visible fault policy.
 5. **Rounding quirk.** A uses the unrounded mantissa; the round flag affects
-   only the zero check and the exported flag. This is faithful to C# but easy
-   to "fix" accidentally.
+   only the zero check and the exported flag.
 6. **Overflow ownership.** Saturation lives in `machine_core._float`, not in
-   the oracle result. The block must export overflow and let the caller
-   saturate; otherwise A would be doubly modified.
+   the oracle result. The block exports overflow; the commit path owns
+   saturation.
 7. **Y preservation.** The zero path keeps Y bits 40..47 and clears 0..39; the
-   normal path sets `Y = y & BITS40`. Both must be wired explicitly.
+   normal path sets `Y = y & BITS40`.
 8. **No timing/pinout/power/BOM qualification.** All counts are functional
    four-NAND allocations from explicit circuits.
-9. **Toolchain.** This environment has no `python` on `PATH`; tests were run
-   with LibreOffice's Python 3.10.18. CI should pin a supported interpreter.
 
 ## 8. Files and reproduction
 
-New files:
+Files:
 
-* `chips/gate_alu_muldiv.py` — measured NAND archetypes, sequential budget,
-  and the deliberate `build_muldiv` refusal;
-* `tests/test_gate_alu_muldiv.py` — exhaustive small-width NAND vectors,
-  41-bit vectors, oracle split check, cost and refusal checks;
+* `chips/gate_alu_muldiv_full.py` — implemented explicit-NAND reference;
+* `chips/gate_alu_muldiv.py` — measured archetypes, sequential budget and the
+  delegating `build_muldiv` wrapper;
+* `tests/test_gate_alu_muldiv.py` — differential/oracle and structural tests;
 * `docs/gate-alu-muldiv-plan.md` — this note.
 
 Reproduce (from the repository root):
 
 ```powershell
-& "C:\Program Files\LibreOffice\program\python.exe" -X utf8 chips/gate_alu_muldiv.py
-& "C:\Program Files\LibreOffice\program\python.exe" -X utf8 -m unittest tests.test_gate_alu_muldiv -v
+python -X utf8 -m unittest tests.test_gate_alu_muldiv -v
+python -X utf8 -m unittest tests.test_gate_extended_commands.GateExtendedCommandTests.test_multiplicative_commands_match_gate_oracle -v
 ```
 
-Observed: 15 tests, all pass; feasibility report chooses
-`sequential-multi-cycle`, combinational estimate 61 140 NAND / 15 286 packages /
-depth 3 811, sequential serial-normalizer estimate 2 448 NAND / 612 packages,
-190 state bits.
+Observed: 30 module tests OK; the composite command test passes in Python and
+C# for `a*x` and `a/x`. Reference cost: multiply 31 527 NAND, divide 71 464,
+shared wrapper 104 001 NAND / 26 001 packages / depth 4 615. The sequential
+estimate remains 2 448 NAND / 612 packages / 190 state bits.
 
 ## 9. Status
 
 | item | status |
 |---|---|
 | feasibility measured with real NAND archetypes | done |
-| combinational `build_muldiv` | **refused by design**, not faked |
+| combinational reference `a*x` / `a/x` | **implemented and tested** |
 | sequential design (state, cycles, gates, interface) | specified here |
-| sequential slice implementation | not done (integration out of scope) |
-| `a*x` / `a/x` gate execution | still `t` (explicit trap) |
+| sequential slice implementation | not done |
+| `a*x` / `a/x` gate execution | command-boundary Python/C# parity done |
 | verified | **no** |
 
-This document must not be read as a working multiplier/divider or as evidence
-for OS boot. It records why the combinational contract was rejected and exactly
-what a future sequential block needs.
+This document is not evidence for OS boot or electrical qualification. It
+records a working reference block and the remaining optimization/verification
+work.

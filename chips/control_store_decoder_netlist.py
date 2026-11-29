@@ -40,7 +40,7 @@ from netlist import (  # noqa: E402
 SCHEMA = "besm6-control-store-decoder-netlist-v1"
 BLOCK = "cu.control_store_decoder_netlist"
 WORD_BITS = 48
-PACKAGE_PART = "K155LA3"
+PACKAGE_PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 
 # Independent restatement of the project stage contract: deliberately not
@@ -62,7 +62,7 @@ ASSUMPTIONS = (
     "address = opcode_index * 4 + stage is a linear 9-bit project convention; "
     "320 of 512 possible addresses are programmed, the rest are unsupported.",
     "The ROM plane is a functional NAND graph with zero-delay four-state "
-    "logic; packages are K155LA3 four-section allocations, not a BOM.",
+    "logic; packages are KR1554LA3 four-section allocations, not a BOM.",
     "The decoder/ROM is observe/reference only and does not replace the "
     "ControlStore table or execute guest instructions.",
 )

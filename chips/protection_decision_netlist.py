@@ -47,7 +47,7 @@ from protection_equivalence import (  # noqa: E402
 )
 
 SCHEMA = "besm6-protection-decision-netlist-v1"
-PACKAGE_PART = "K155LA3"
+PACKAGE_PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 PAGE_BITS = 5
@@ -101,7 +101,7 @@ ASSUMPTIONS = (
     "restored and verified after the run; mismatches are recorded, never "
     "patched in the blocks under test.",
     "The comparison is purely logical and untimed; packages are functional "
-    "K155LA3 quad-NAND allocations, not a qualified BOM.",
+    "KR1554LA3 quad-NAND allocations, not a qualified BOM.",
 )
 
 UNMODELLED = (
@@ -305,7 +305,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Measure a real ``Circuit``; K155LA3 sections are four per package."""
+    """Measure a real ``Circuit``; KR1554LA3 sections are four per package."""
     c = build_circuit() if circuit is None else circuit
     measured = c.resources()
     return {

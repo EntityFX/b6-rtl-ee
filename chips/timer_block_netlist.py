@@ -36,7 +36,7 @@ from timer_block import (  # noqa: E402
 
 SCHEMA = "besm6-timer-block-netlist-v1"
 BLOCK = "timer block (logical ticks, pulse phase and interrupt bits)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -115,7 +115,7 @@ ASSUMPTIONS = (
     "bits driven; it is not a second interrupt pending register.",
     "All cross-checks build private TimerBlock instances.  probe_timer only "
     "reads a caller-owned block; no canonical object is mutated by a compare.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no electrical qualification is implied.",
 )
 
@@ -269,7 +269,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Resource view of a fresh circuit (or a supplied one), in K155LA3 units."""
+    """Resource view of a fresh circuit (or a supplied one), in KR1554LA3 units."""
     circuit = build_circuit() if circuit is None else circuit
     if not isinstance(circuit, Circuit):
         raise TypeError("circuit must be a netlist.Circuit")

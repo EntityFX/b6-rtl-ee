@@ -529,8 +529,12 @@ def _summary(paths, target_hz, period_ns, penalty_complete):
 
 def _unknowns(paths):
     values = [
-        "K155LA3 tPLH/tPHL are max-only; no per-gate min/typ/max timing set "
-        "is attached to the NAND netlists",
+        "KR1554LA3 attached tPLH/tPHL remain null; no per-gate min/typ/max "
+        "timing set is attached to the NAND netlists. The historical "
+        "K155LA3 max-only TTL values are not reused for CMOS.",
+        "KR1554LA3 secondary tpd <=6.5/8 ns (Cn=50 pF, Up=4.5 V) and the "
+        "unconditioned 8.5 ns figure are not merged or attached as gate "
+        "delays; timingStatus stays unknown, not a timing closure.",
         "K155TM2 setup/hold and clock-to-Q are not attached to any path",
         "K565RU5 tRAC/tRAS/tRP/tCAS/tRCD and /RAS//CAS address setup/hold are "
         "missing from the available datasheet excerpt",

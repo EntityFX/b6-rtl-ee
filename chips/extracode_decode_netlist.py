@@ -59,7 +59,7 @@ MAPPED_DRUM_UNIT = UVU.MAPPED_DRUM_UNIT
 
 SCHEMA = "besm6-extracode-decode-netlist-v1"
 BLOCK = "extracode.decode.hardware"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 HOST_SERVICES = (
@@ -292,7 +292,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Exact K155LA3 package allocation from a real ``Circuit``."""
+    """Exact KR1554LA3 package allocation from a real ``Circuit``."""
     circuit = build_circuit() if circuit is None else circuit
     raw = circuit.resources()
     return {

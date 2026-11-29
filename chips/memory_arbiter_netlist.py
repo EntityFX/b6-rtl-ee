@@ -32,7 +32,7 @@ from netlist import (  # noqa: E402
 
 SCHEMA = "besm6-memory-arbiter-netlist-v1"
 BLOCK = "memory-arbiter"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 PHYSICAL_BITS = 15
 RAW_BITS = 50
@@ -50,7 +50,7 @@ OUTPUT_BITS = (
 
 UNMODELLED = (
     "gate delays, setup/hold, skew, fan-out limits and output loading",
-    "physical pinout, routing, power and an electrically qualified K155LA3 BOM",
+    "physical pinout, routing, power and an electrically qualified KR1554LA3 BOM",
     "RAS/CAS/WE, row/column multiplexing and real DRAM refresh circuitry",
     "nanosecond intervals, K565RU5 passport data and temperature limits",
     "bank overlap, row-buffer policy and multi-port concurrency",
@@ -150,7 +150,7 @@ def _resource_map(circuit):
 
 
 def resources():
-    """Resource report from a freshly built circuit (K155LA3, four sections)."""
+    """Resource report from a freshly built circuit (KR1554LA3, four sections)."""
     return _resource_map(build_circuit())
 
 

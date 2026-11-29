@@ -1,17 +1,13 @@
-"""Gate-level feasibility study for BESM-6 ``a*x`` and ``a/x``.
+"""Cost archetypes and the public ``build_muldiv`` entry for ``a*x`` / ``a/x``.
 
-Decision recorded by this module: a *combinational* ``build_muldiv`` is not a
-practical gate block for this project.  A full 41x41 mantissa multiplier plus a
-41-step divider plus the shared normalization network costs roughly 60 000 NAND
-sections (about 15 000 K155LA3 packages) with a logic depth in the thousands of
-gate levels, i.e. more than the whole current composite CPU (40 395 NAND,
-depth 129) for one operation.  The practical approach is a sequential
-multi-cycle block that reuses one 42-bit adder, one shifter and a small FSM.
+Status (29.11.2026): the multiplicative opcodes are now implemented as explicit
+acyclic NAND networks in :mod:`gate_alu_muldiv_full`.  ``build_muldiv`` here is
+a thin delegation to ``gate_alu_muldiv_full.build_muldiv_opcode``; it no longer
+refuses the contract and it never calls a Python integer implementation, the
+``floating`` oracle or the ISA executor.
 
-This module therefore does **not** pretend to implement the operation with a
-Python integer function.  ``build_muldiv`` refuses with ``NotImplementedError``
-and points at ``docs/gate-alu-muldiv-plan.md``.  What the module *does* provide
-are real, evaluated NAND archetypes used to measure the two candidate costs:
+This module keeps the original, *independent* cost archetypes so the measured
+price of the real block can be compared with generic building blocks:
 
 * ``build_unsigned_array_multiplier`` -- unsigned shift-add array multiplier;
 * ``build_restoring_divider``         -- unsigned restoring divider array;
@@ -19,15 +15,13 @@ are real, evaluated NAND archetypes used to measure the two candidate costs:
 * ``build_barrel_shifter``            -- right-shifting barrel shifter;
 * ``build_adder``                     -- a plain ripple adder of any width.
 
-The archetypes are cost proxies, not the BESM algorithm: they contain no
-exponent handling, no signed correction, no normalization and no rounding.
-They are built from the same explicit NAND primitives as the rest of the
-project, and the test file cross-checks their integer results so the reported
-gate counts describe working circuits rather than dead netlists.
+Those archetypes stay cost proxies, not the BESM algorithm.  The implemented
+networks themselves live in ``chips/gate_alu_muldiv_full.py`` together with the
+faithful ``normalize_evaluate`` port; ``chips/floating.py`` is used as the
+differential oracle by the test file only.
 
-No gate delays, fan-out, pinout, power or electrical qualification is claimed.
-``chips/floating.py`` is deliberately not imported here; it is an oracle for the
-test file only.
+No gate delay, clock period, fan-out, pinout, power or electrical qualification
+is claimed, and integration into ``gate_composite`` is not asserted here.
 """
 from __future__ import annotations
 
@@ -40,13 +34,14 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from netlist import Circuit, adder, and2, mux2, not1, or2  # noqa: E402
+import gate_alu_muldiv_full as full  # noqa: E402
 
 WORD_BITS = 48
 MANTISSA_BITS = 41
 MAGNITUDE_BITS = 40
 EXPONENT_BITS = 7
 R_BITS = 6
-SCHEMA = "besm6-gate-alu-muldiv-feasibility-v1"
+SCHEMA = "besm6-gate-alu-muldiv-v1"
 
 # Measured on 29.11.2026 with the builders below.  The numbers are a
 # structural count of a real Circuit, not a GE estimate.
@@ -243,7 +238,8 @@ def combinational_cost(width: int = MANTISSA_BITS) -> dict:
             total_packages + 625,
         "estimated_max_logic_depth": total_depth,
         "scope": ("working NAND archetypes plus a declared allowance for the "
-                  "signed/exponent/rounding glue; not a complete opcode netlist"),
+                  "signed/exponent/rounding glue; an independent over-estimate "
+                  "of the implemented block measured in gate_alu_muldiv_full"),
     }
 
 
@@ -284,41 +280,52 @@ def sequential_estimate() -> dict:
 
 
 def feasibility_report() -> dict:
-    """A JSON-ready decision record for the plan and for the test file."""
+    """A JSON-ready record: measured implementation plus the old estimates."""
     combinational = combinational_cost()
     sequential = sequential_estimate()
+    measured = full.measure_resources()
     return {
         "schema": SCHEMA,
-        "decision": "sequential-multi-cycle",
+        "decision": "combinational-explicit-nand",
+        "status": "implemented: build_muldiv -> build_muldiv_opcode",
         "word_bits": WORD_BITS,
         "mantissa_bits": MANTISSA_BITS,
         "magnitude_bits": MAGNITUDE_BITS,
         "exponent_bits": EXPONENT_BITS,
         "r_bits": R_BITS,
-        "combinational": combinational,
-        "sequential": sequential,
+        "measured": measured,
+        "archetype_estimate": combinational,
+        "sequential_alternative": sequential,
         "composite_reference": COMPOSITE_REFERENCE,
-        "ratio_combinational_to_composite_gates":
-            round(combinational["estimated_total_nand_gates"]
+        "ratio_measured_multiply_to_composite_gates":
+            round(measured["multiply"]["nand_gates"]
+                  / COMPOSITE_REFERENCE["nand_gates"], 3),
+        "ratio_measured_divide_to_composite_gates":
+            round(measured["divide"]["nand_gates"]
                   / COMPOSITE_REFERENCE["nand_gates"], 3),
         "ratio_sequential_to_composite_gates":
             round(sequential["serial_normalizer"]["nand_gates"]
                   / COMPOSITE_REFERENCE["nand_gates"], 3),
-        "build_muldiv_status": "refused: combinational contract not met",
+        "build_muldiv_status": "implemented",
         "plan": "docs/gate-alu-muldiv-plan.md",
         "assumptions": [
-            "The array multiplier and restoring divider are cost archetypes, "
-            "not the BESM signed/exponent algorithm.",
-            "The adder, leading-one detector and barrel shifter counts are "
-            "measured from explicit NAND circuits of the stated widths.",
-            "Sequential gate counts are an itemised estimate from those "
-            "measured sub-blocks; no sequential slice is built here.",
+            "The implemented networks are in chips/gate_alu_muldiv_full.py and "
+            "are reproduced bit for bit from chips/floating.py by the tests.",
+            "The divide remainder register saturates at +-2**41; only its sign "
+            "and its 'magnitude below 2**39' verdict are ever read, and a "
+            "remainder that large can never become small again.",
+            "The array multiplier and restoring divider in this module remain "
+            "independent cost archetypes with 82-bit row adders, so their "
+            "counts are above the optimised real block.",
+            "Sequential gate counts are an itemised estimate; no sequential "
+            "slice is built here.",
             "Cycle counts assume one iteration per clock and a serial 0..40 "
             "normalizer; the barrel variant trades packages for cycles.",
         ],
         "not_claimed": [
-            "verified a*x or a/x execution",
-            "gate timing, fan-out, pinout or electrical qualification",
+            "gate timing, clock period, fan-out, pinout or electrical "
+            "qualification",
+            "a single-cycle clocking claim for the combinational block",
             "integration into gate_composite or the microsequence",
             "reconstruction of the historical cycle count",
         ],
@@ -326,22 +333,14 @@ def feasibility_report() -> dict:
 
 
 def build_muldiv(c, op_hits, a, b, r, y):
-    """Refuse the combinational contract instead of faking a Python model.
+    """Delegate to the implemented NAND block for ``a*x`` / ``a/x``.
 
-    A gate implementation with this signature would have to place the whole
-    41x41 multiplier, the 41-step divider and the shared normalizer in one
-    zero-delay graph.  Measured cost is about 60 000 NAND sections and a logic
-    depth in the thousands, which is neither the practical design nor something
-    this project should hide behind an integer function.
+    Returns ``(a_out, y_out, flags)`` exactly like
+    :func:`gate_alu_muldiv_full.build_muldiv_opcode`.  Nothing on this path
+    evaluates a Python integer operation: the result is an acyclic NAND graph
+    that the caller evaluates.
     """
-    raise NotImplementedError(
-        "build_muldiv is deliberately not implemented: a combinational "
-        "48x48 multiplier/divider is impractical (about 60k NAND sections, "
-        "depth in the thousands, more than the whole composite CPU). "
-        "Use the sequential multi-cycle design in docs/gate-alu-muldiv-plan.md; "
-        "this module only provides measured NAND cost archetypes and refuses "
-        "to fake the opcode with Python arithmetic."
-    )
+    return full.build_muldiv_opcode(c, op_hits, a, b, r, y)
 
 
 def main() -> None:

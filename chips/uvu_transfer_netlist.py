@@ -66,7 +66,7 @@ DRUM_CONTROLLERS = (0, 1)
 KINDS = ("disk", "header", "drum")
 SCHEMA = "besm6-uvu-transfer-netlist-v1"
 BLOCK = "uvu_transfer"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 HOST_SERVICES = (
@@ -94,7 +94,7 @@ ASSUMPTIONS = (
     "Cross-checks use private engines, media and callback records built from "
     "plain integers; caller-owned engines, memory, media and plans are never "
     "touched.",
-    "K155LA3 is a functional four-section NAND package for the count only; "
+    "KR1554LA3 is a functional four-section NAND package for the count only; "
     "no pinout, tpd, setup/hold, ns, MHz, frequency or gate-equivalent claim "
     "is made.",
 )
@@ -400,7 +400,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Exact K155LA3 package allocation from a real fresh ``Circuit``."""
+    """Exact KR1554LA3 package allocation from a real fresh ``Circuit``."""
     circuit = build_circuit() if circuit is None else circuit
     raw = circuit.resources()
     return {

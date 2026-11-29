@@ -44,7 +44,7 @@ from netlist import (  # noqa: E402
 SCHEMA = "besm6-floating-arithmetic-netlist-v1"
 BLOCK = ("floating arithmetic (exponent/mantissa order, normalization, "
          "flags and comparisons)")
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -138,7 +138,7 @@ ASSUMPTIONS = (
     "and alignment regions, not electrical or microsequence claims.",
     "Every comparison builds its own private FloatingAlu and FloatingAligner; "
     "a caller-owned instance is never mutated by a comparison.",
-    "K155LA3 is a functional four-section NAND allocation from the real "
+    "KR1554LA3 is a functional four-section NAND allocation from the real "
     "Circuit; no propagation delay, fan-out or package wiring is asserted.",
 )
 

@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from bom import bom_for_circuit  # noqa: E402
 from frontend import PackageNetlist  # noqa: E402
-from netlist import build_adder, build_control_checker  # noqa: E402
+from netlist import FUNCTIONAL_PART, build_adder, build_control_checker  # noqa: E402
 
 CIRCUITS = {
     "adder15": lambda: build_adder(15),
@@ -29,9 +29,10 @@ def report(name):
     if name not in CIRCUITS:
         raise ValueError(f"Unknown circuit: {name}")
     circuit = CIRCUITS[name]()
-    packages = PackageNetlist(circuit, part="K155LA3", sections_per_package=4)
+    packages = PackageNetlist(circuit, part=FUNCTIONAL_PART,
+                              sections_per_package=4)
     resources = circuit.resources()
-    bom = bom_for_circuit(circuit, sections_per_package=4,
+    bom = bom_for_circuit(circuit, part=FUNCTIONAL_PART, sections_per_package=4,
                           confidence="provisional")
     timing = {
         "worst_path_ns": None,

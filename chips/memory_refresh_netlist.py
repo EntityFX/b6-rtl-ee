@@ -47,7 +47,7 @@ from netlist import (  # noqa: E402
 
 SCHEMA = "besm6-memory-refresh-netlist-v1"
 BLOCK = "memory refresh and request arbitration"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 
 CPU = "cpu"
@@ -105,7 +105,7 @@ ASSUMPTIONS = (
     "divergence raises instead of guessing a label.",
     "Reset clears the private arbiter and its source labels; audit counters "
     "and recorded mismatches are retained for inspection.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, gate delay, setup/hold or fan-out is claimed.",
 )
 
@@ -231,7 +231,7 @@ def _resource_map(circuit):
 
 
 def resources():
-    """Resource report from a freshly built circuit (K155LA3, four sections)."""
+    """Resource report from a freshly built circuit (KR1554LA3, four sections)."""
     return _resource_map(build_circuit())
 
 

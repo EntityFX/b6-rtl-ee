@@ -5,7 +5,9 @@ import unittest
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM / "chips"))
-from twin_model import ChipSpec, load_spec, load_specs, validate_spec  # noqa: E402
+from twin_model import (  # noqa: E402
+    ChipSpec, load_spec, load_specs, spec_for_part, validate_spec,
+)
 
 SPEC_DIR = SIM / "chip_specs"
 
@@ -20,9 +22,9 @@ class TwinModelTests(unittest.TestCase):
             "k155la3", "k155tm2", "k155ip3", "k584vm1", "k565ru5", "k573-rom",
             "k573rf2", "k1533ip3", "k1533ip4", "k1533tm2", "k1533la3",
             "k1533ir22", "k1531ip3", "k1531ip4", "k1531ip16", "k1531im6",
-            "k1531tm2", "k1531la3", "k1531ir22",
+            "k1531tm2", "k1531la3", "k1531ir22", "kr1554la3",
         })
-        self.assertEqual(len(self.specs), 19)
+        self.assertEqual(len(self.specs), 20)
         self.assertTrue(all(spec.confidence in {"provisional", "secondary"}
                             for spec in self.specs.values()))
         self.assertGreaterEqual(
@@ -37,6 +39,41 @@ class TwinModelTests(unittest.TestCase):
         self.assertEqual(self.specs["k1533ip4"].raw["functions"][0]["name"], "CLA4")
         self.assertEqual(self.specs["k1531ip16"].raw["functions"][0]["name"], "CLA32")
         self.assertEqual(self.specs["k1531im6"].raw["functions"][0]["analog_class"], "74F283")
+
+    def test_kr1554la3_is_provisional_four_nand_with_no_timing(self):
+        spec = self.specs["kr1554la3"]
+        self.assertEqual(spec.sections, 4)
+        self.assertEqual(spec.raw["functions"][0]["name"], "NAND2")
+        self.assertEqual(spec.raw["functions"][0]["sections"], 4)
+        self.assertEqual(spec.confidence, "provisional")
+        self.assertEqual(spec.status, "provisional-secondary")
+        self.assertFalse(spec.can_generate_netlist, spec.id)
+        by_direction = {}
+        for pin in spec.pins:
+            by_direction.setdefault(pin["direction"], set()).add(pin["number"])
+        self.assertEqual(by_direction["input"], {1, 2, 4, 5, 9, 10, 12, 13})
+        self.assertEqual(by_direction["output"], {3, 6, 8, 11})
+        self.assertEqual(by_direction["power"], {7, 14})
+        self.assertTrue(all("CLASS_ONLY" in pin["name"]
+                            for pin in spec.pins if pin["direction"] != "power"))
+        for name in ("tplh_ns", "tphl_ns"):
+            self.assertTrue(all(value is None for value in spec.delays[name].values()),
+                            name)
+        self.assertTrue(any(path.startswith("delays") for path in spec.unknowns()))
+        self.assertEqual(spec.raw["package"]["pin_count"], 14)
+        self.assertIn("primary datasheet", spec.raw["package"]["pinout_status"])
+
+    def test_part_resolution_kr1554_matches_historical_k155_allocation(self):
+        current = spec_for_part(self.specs, "KR1554LA3")
+        historical = spec_for_part(self.specs, "K155LA3")
+        self.assertEqual(current.id, "kr1554la3")
+        self.assertEqual(historical.id, "k155la3")
+        self.assertEqual(current.sections, historical.sections)
+        self.assertEqual(current.raw["functions"][0]["name"],
+                         historical.raw["functions"][0]["name"])
+        self.assertIs(spec_for_part(self.specs, "КР1554ЛА3"), current)
+        with self.assertRaisesRegex(ValueError, "Unknown chip part"):
+            spec_for_part(self.specs, "NO_SUCH_PART")
 
     def test_register_and_buffer_functions(self):
         for spec_id, analog_class in (

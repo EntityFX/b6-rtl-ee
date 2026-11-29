@@ -8,7 +8,7 @@ namespace EntityFX.Besm6.GateSim;
 /// <summary>Reads and validates the v2 binary produced by export_gate_machine.py.</summary>
 public static class MachineNetlistReader
 {
-    public const uint Version = 2;
+    public const uint Version = 3;
     private const string Magic = "BESMGATE";
     private const int HeaderSize = 52;
     private const int GateSize = 28;
@@ -110,7 +110,7 @@ public static class MachineNetlistReader
         {
             int o = linkOffset + checked((int)i * LinkSize);
             uint rawKind = U32(bytes, o);
-            if (rawKind > 2)
+            if (rawKind > 3)
                 throw new InvalidDataException($"Machine link {i} has unknown kind {rawKind}.");
             var kind = (LinkKind)rawKind;
             uint source = U32(bytes, o + 4);
@@ -175,7 +175,7 @@ public static class MachineNetlistReader
             throw new InvalidDataException("Manifest counts differ from the binary header.");
 
         string schema = root.GetProperty("schema").GetString() ?? "";
-        if (schema != "besm6-gate-machine-netlist-v2")
+        if (schema != "besm6-gate-machine-netlist-v3")
             throw new InvalidDataException($"Unsupported machine netlist schema: {schema}");
         string[] labels = root.GetProperty("wire_labels")
             .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
@@ -201,6 +201,12 @@ public static class MachineNetlistReader
             frontBlocks = frontElement.GetInt32();
         if (frontBlocks < 1 || frontBlocks > blockCount)
             throw new InvalidDataException($"Invalid front_blocks {frontBlocks} for {blockCount} circuits.");
+        int earlyBlocks = 0;
+        if (slice.TryGetProperty("early_blocks", out JsonElement earlyElement))
+            earlyBlocks = earlyElement.GetInt32();
+        if (earlyBlocks < 0 || earlyBlocks > frontBlocks)
+            throw new InvalidDataException(
+                $"Invalid early_blocks {earlyBlocks} for {frontBlocks} front circuits.");
         if (sliceKind == "kh" && width != 16)
             throw new InvalidDataException($"KH slices must be 16 bits wide, got {width}.");
         if (sliceKind == "fetch_decode" && width != 67)
@@ -251,6 +257,7 @@ public static class MachineNetlistReader
             ExternalInputs = external,
             Width = width,
             FrontBlocks = frontBlocks,
+            EarlyBlocks = earlyBlocks,
         };
     }
 

@@ -8,8 +8,10 @@ supplies expectations for a few architectural fields, but is not in the gate
 path.
 
 The commands covered are ``utm``, ``ati``, ``ita``, ``uj``, ``uza``, ``u1a``,
-``vlm``, ``stop``, ``asn`` and ``ntr``.  ``asn`` is expected to retire into an
-explicit gate trap because complex shift semantics are not modelled yet.
+``vlm``, ``stop``, ``asn``, ``ntr`` and the 15 arithmetic/exponent opcodes whose
+NAND datapaths are now inside the composite.  ``asn`` and every newly added
+opcode must retire without a gate trap; multiply/divide stay explicit traps and
+are therefore not listed here.
 """
 from __future__ import annotations
 
@@ -55,6 +57,8 @@ class _Case:
     expect_m1: int = 0
     expect_m2: int = M2_SENTINEL
     expect_k: int | None = None
+    expect_m14: int = 0
+    expect_request: bool = False
     expect_trap: bool = False
     expect_halt: bool = False
 
@@ -100,7 +104,55 @@ CASES = {
                  expect_y=0x159E26AF0000, expect_r=0x04),
     # ntr loads R from the address field.
     "ntr": _Case("ntr", _short(31, 2), 2, expect_r=0x02),
+    # Guest extracodes form M14 and enter their supervisor vector.  The gate
+    # CPU does not execute the handler, but it must not call it a generic trap.
+    "*50": _Case("*50", _short(40, 2), 2, expect_m14=2,
+                    expect_k=0x168, expect_request=True),
+    "*20": _Case("*20", _long(0, 2), 2, expect_m14=2,
+                    expect_k=0x170, expect_request=True),
+    # Privileged command in mathematical mode is an explicit gate trap.
+    "mod": _Case("mod", _short(2, 2), 2, expect_trap=True),
 }
+
+# All arithmetic/exponent command boundaries share one seeded operand word.
+# A/Y expectations are the independent floating-point oracle results for
+# A=0x123456789ABC, X=0x0F0F0F0F0F0F, Y=0xAAAAAAAAAAAA and R=0; R expectations
+# verify that write_r and the mode network are actually selected by the opcode.
+_ARITH_OPERAND = 0x0F0F0F0F0F0F
+_ARITH_EXPECTATIONS = {
+    "a+x": (0x0903478BCFF8, 0x000000000000, 0x10),
+    "a-x": (0x10E12569ADF0, 0x8000000000, 0x10),
+    "x-a": (0x111EDA96520F, 0x8000000000, 0x10),
+    "amx": (0x0903478BCFF8, 0x000000000000, 0x10),
+    "arx": (0x21436587A9CB, 0x000000000000, 0x08),
+    "avx": (0x0F2EA61D9510, 0x000000000000, 0x10),
+    "apx": (0x2468AC000000, 0x000000000000, 0x04),
+    "aux": (0x010203040506, 0x000000000000, 0x04),
+    "acx": (0x0F0F0F0F0F25, 0x000000000000, 0x04),
+    "anx": (0x0F0F0F0F0F13, 0x23456789ABC0, 0x04),
+    "e+x": (0x1CD159E26AF0, 0x000000000000, 0x00),
+    "e-x": (0x0D159E26AF0, 0x000000000000, 0x00),
+    "asx": (0x000000000000, 0x68ACF1357800, 0x04),
+    "e+n": (0x12D159E26AF0, 0x000000000000, 0x00),
+    "e-n": (0x0AD159E26AF0, 0x000000000000, 0x00),
+    "a*x": (0x000000000000, 0xAA0000000000, 0x08),
+    "a/x": (0x8121907F6E60, 0x000000000000, 0x08),
+}
+_ARITH_OPCODES = {name: all_opcodes().index(name)
+                  for name in _ARITH_EXPECTATIONS}
+CASES.update({
+    name: _Case(
+        name,
+        _short(_ARITH_OPCODES[name], 2),
+        2,
+        memory_word=_ARITH_OPERAND,
+        expect_a=expected_a,
+        expect_y=expected_y,
+        expect_r=expected_r,
+    )
+    for name, (expected_a, expected_y, expected_r)
+    in _ARITH_EXPECTATIONS.items()
+})
 
 
 def _seed(spec, indices, case: _Case):
@@ -201,6 +253,10 @@ class GateExtendedCommandTests(unittest.TestCase):
         self.assertEqual(_word(state, self.indices, "arch_r", 6), case.expect_r)
         self.assertEqual(_word(state, self.indices, "arch_m1b", 15), case.expect_m1)
         self.assertEqual(_word(state, self.indices, "arch_m2b", 15), case.expect_m2)
+        self.assertEqual(_word(state, self.indices, "arch_m14b", 15),
+                         case.expect_m14)
+        self.assertEqual(state[self.indices["gate_extracode_request"]],
+                         Logic.ONE if case.expect_request else Logic.ZERO)
         self.assertEqual(state[self.indices["gate_trap"]],
                          Logic.ONE if case.expect_trap else Logic.ZERO)
         self.assertEqual(state[self.indices["gate_halted"]],
@@ -224,6 +280,9 @@ class GateExtendedCommandTests(unittest.TestCase):
         self.assertEqual(command["archR"], case.expect_r)
         self.assertEqual(command["archM1"], case.expect_m1)
         self.assertEqual(command["archM2"], case.expect_m2)
+        self.assertEqual(command["archM14"], case.expect_m14)
+        self.assertEqual(command["extracodeRequest"],
+                         "One" if case.expect_request else "Zero")
         self.assertEqual(command["gateTrap"], "One" if case.expect_trap else "Zero")
         self.assertEqual(command["gateHalted"], "One" if case.expect_halt else "Zero")
         if case.expect_k is not None:
@@ -270,6 +329,34 @@ class GateExtendedCommandTests(unittest.TestCase):
 
     def test_ntr_loads_r_from_address(self):
         self._run_case(CASES["ntr"])
+
+    def test_additive_arithmetic_commands_match_gate_oracle(self):
+        for name in ("a+x", "a-x", "x-a", "amx", "avx"):
+            with self.subTest(name=name):
+                self._run_case(CASES[name])
+
+    def test_bitwise_arithmetic_commands_match_gate_oracle(self):
+        for name in ("arx", "apx", "aux", "acx", "anx"):
+            with self.subTest(name=name):
+                self._run_case(CASES[name])
+
+    def test_exponent_and_shift_commands_match_gate_oracle(self):
+        for name in ("e+x", "e-x", "asx", "e+n", "e-n"):
+            with self.subTest(name=name):
+                self._run_case(CASES[name])
+
+    def test_multiplicative_commands_match_gate_oracle(self):
+        for name in ("a*x", "a/x"):
+            with self.subTest(name=name):
+                self._run_case(CASES[name])
+
+    def test_extracode_forms_m14_and_vector(self):
+        for name in ("*50", "*20"):
+            with self.subTest(name=name):
+                self._run_case(CASES[name])
+
+    def test_privileged_command_traps_in_mathematical_mode(self):
+        self._run_case(CASES["mod"])
 
 
 if __name__ == "__main__":

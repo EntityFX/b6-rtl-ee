@@ -47,7 +47,7 @@ from vcore import (  # noqa: E402
 
 SCHEMA = "besm6-vcore-netlist-v1"
 BLOCK = "vcore: GateCore/VRegister primitives and 52-bit ALU operations"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -92,7 +92,7 @@ ASSUMPTIONS = (
     "X/Z levels propagate through NAND nodes as Logic.X where the value is "
     "not determined; a binary comparison meeting X/Z is refused, never read "
     "as zero.",
-    "K155LA3 is a functional four-section NAND package allocation measured "
+    "KR1554LA3 is a functional four-section NAND package allocation measured "
     "from a fresh Circuit; no pinout, propagation delay, setup/hold, fan-out "
     "or voltage is claimed.",
 )

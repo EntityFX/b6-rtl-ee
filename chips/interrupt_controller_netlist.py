@@ -44,7 +44,7 @@ from supervisor_block import (  # noqa: E402
 
 SCHEMA = "besm6-interrupt-controller-netlist-v1"
 BLOCK = "interrupt controller (observe/reference NAND arbiter)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -100,7 +100,7 @@ ASSUMPTIONS = (
     "Cross-checks use private InterruptController instances built from plain "
     "integers; caller-owned banks, supervisors and controllers are never "
     "borrowed or mutated.",
-    "K155LA3 is the functional four-section NAND package used for the count; "
+    "KR1554LA3 is the functional four-section NAND package used for the count; "
     "no pinout, tpd/setup/hold, fan-out or frequency is claimed.",
 )
 
@@ -524,7 +524,7 @@ class InterruptControllerNetlist:
             "part": PART,
             "sections_per_package": SECTIONS_PER_PACKAGE,
             "max_internal_input_loads": raw["max_internal_input_loads"],
-            "scope": "functional K155LA3 allocation; not an electrical BOM",
+            "scope": "functional KR1554LA3 allocation; not an electrical BOM",
         }
 
     def _record(self, case, outcome, kind, expected, observed, fields):

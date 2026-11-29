@@ -51,7 +51,7 @@ from netlist import (  # noqa: E402
 
 SCHEMA = "besm6-error-control-netlist-v1"
 BLOCK = "arithmetic error control (АУ) explicit NAND observe/reference network"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -128,7 +128,7 @@ ASSUMPTIONS = (
     "The receiving interruption register, last sample and all timing are "
     "external; supervisor_cause is a value strobe recorded by a private "
     "supervisor double, not a second GRP latch.",
-    "K155LA3 is a functional four-section NAND package allocation from the "
+    "KR1554LA3 is a functional four-section NAND package allocation from the "
     "real Circuit; no pinout, propagation delay, setup/hold or fan-out is "
     "claimed.",
 )
@@ -428,7 +428,7 @@ def build_circuit():
 
 
 def resources(circuit=None):
-    """Measure a real Circuit; K155LA3 sections are four per package."""
+    """Measure a real Circuit; KR1554LA3 sections are four per package."""
     c = build_circuit() if circuit is None else circuit
     if not isinstance(c, Circuit):
         raise TypeError("circuit must be a netlist.Circuit")

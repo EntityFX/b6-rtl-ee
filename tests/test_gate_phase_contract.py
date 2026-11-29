@@ -1,9 +1,9 @@
 """C#-owned phase-contract probe for the split gate memory interface.
 
 Python exports the NetList and fixture; C# samples RPK/PVR/SPOP/IZOP/RETIRE,
-fd_w/fd_op, fetch_data and operand latches.  The test checks that the contract
-probe is wired and deterministic.  Until the gate pipeline is repaired, the
-contract itself may legitimately report errors; they are evidence, not a pass.
+fd_w/fd_op, fetch_data and operand latches.  The fixture acceptance run must
+satisfy the contract; ``--machine-seed-first`` remains an explicit diagnostic
+mode that reports contract errors instead of treating them as a pass.
 """
 from __future__ import annotations
 
@@ -48,7 +48,25 @@ class GatePhaseContractTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def test_phase_probe_samples_all_strobes_and_returns_actionable_errors(self):
+    def test_fixture_acceptance_satisfies_gate_phase_contract(self):
+        result = subprocess.run(
+            [self.dotnet, str(self.dll),
+             "--machine-dir", str(self.netlist),
+             "--machine-fixture", str(self.fixture),
+             "--machine-phase-check",
+             "--machine-steps", "12"],
+            capture_output=True, text=True, encoding="utf-8", timeout=300)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        contract = report["phaseContract"]
+        self.assertEqual(contract["samples"], 12)
+        self.assertIs(contract["ok"], True, contract["errors"])
+        self.assertEqual(contract["errors"], [])
+        self.assertEqual(len(contract["firstSamples"]), 12)
+        manifest = json.loads(self.export.manifest.read_text(encoding="utf-8"))
+        self.assertIn("root.fetch_data0", manifest["slice"]["external_inputs"])
+
+    def test_seed_first_diagnostic_reports_contract_errors(self):
         result = subprocess.run(
             [self.dotnet, str(self.dll),
              "--machine-dir", str(self.netlist),
@@ -62,8 +80,8 @@ class GatePhaseContractTests(unittest.TestCase):
         contract = report["phaseContract"]
         self.assertEqual(contract["samples"], 12)
         self.assertIsInstance(contract["ok"], bool)
-        self.assertEqual(len(contract["firstSamples"]), 12)
         self.assertIsInstance(contract["errors"], list)
+        self.assertEqual(len(contract["firstSamples"]), 12)
         # The split interface must expose a real fetch-data bus, not the old
         # single mem_dout fetch path.
         manifest = json.loads(self.export.manifest.read_text(encoding="utf-8"))

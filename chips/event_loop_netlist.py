@@ -41,7 +41,7 @@ from timing import GateTiming  # noqa: E402
 
 SCHEMA = "besm6-event-loop-netlist-v1"
 BLOCK = "event loop (order, monotonic time, past refusal, delta steps)"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 TIMING_STATUS = "unknown"
 
@@ -89,7 +89,7 @@ ASSUMPTIONS = (
     "read-only through probe_loop() and is never stepped or mutated.",
     "Four-state values are preserved: X/Z are never turned into zero; probe() "
     "refuses to decode a non-binary output.",
-    "K155LA3 is the functional four-section NAND package used for counts "
+    "KR1554LA3 is the functional four-section NAND package used for counts "
     "only; no pinout, electrical qualification or BOM is claimed.",
 )
 

@@ -63,6 +63,21 @@ class GateOpcodeControlTests(unittest.TestCase):
             self.assertEqual(outputs["unsupported"], Logic.ONE)
             self.assertEqual(outputs["trap"], Logic.ZERO)
 
+    def test_every_valid_opcode_has_a_non_trap_verdict(self):
+        # "All instructions" here means every registry opcode has an explicit
+        # owner: ordinary gate datapath, extracode request, supervisor boundary
+        # or the single gate halt.  A generic trap is never the default verdict.
+        self.assertEqual(set(OC.GATE_IMPLEMENTED_NAMES), set(self.names))
+        self.assertEqual(OC.HALT_NAMES, ("stop",))
+        self.assertEqual(len(OC.EXTRACODE_NAMES), 30)
+        self.assertEqual(len(OC.SUPERVISOR_NAMES), 6)
+        self.assertEqual(len(OC.MULDIV_NAMES), 2)
+        for name in self.names:
+            outputs = self.evaluate(self.index[name], 0, 0)
+            self.assertEqual(outputs["trap"], Logic.ZERO, name)
+            self.assertEqual(outputs["halt"],
+                             Logic.ONE if name == "stop" else Logic.ZERO, name)
+
     def test_alu_mapping_is_exhaustive_over_seven_bit_opcode_space(self):
         for opcode in range(1 << OC.OPCODE_BITS):
             outputs = self.evaluate(opcode, 0, 0)

@@ -112,7 +112,7 @@ from uvu_transfer_netlist import (  # noqa: E402
 from vcore_netlist import build_circuit as build_vcore_circuit  # noqa: E402
 
 SCHEMA = "besm6-machine-netlist-registry-v1"
-PACKAGE_PART = "K155LA3"
+PACKAGE_PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 STATUSES = ("integrated", "observe-only", "separate")
 

@@ -44,7 +44,7 @@ from pipeline_control import (  # noqa: E402
 
 SCHEMA = "besm6-pipeline-control-netlist-v1"
 BLOCK = "pipeline_control"
-PART = "K155LA3"
+PART = "KR1554LA3"
 SECTIONS_PER_PACKAGE = 4
 
 ASSUMPTIONS = (

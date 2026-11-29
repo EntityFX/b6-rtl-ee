@@ -46,13 +46,13 @@ ACCUMULATOR = 0x123456789ABC
 Y_VALUE = 0xAAAAAAAAAAAA
 M2_SENTINEL = 0x2222
 TRACE = (
-    "9e93c3a346dafe4b843402b08850e1f5d0646396f964ba5b1c95bd6fe528e1b0",
-    "084c6d053c54cdaffd74262f22e2c1af674f6978d8c80eabad7bbd39f76293ef",
-    "f98b8529fdd44acef627fd347c7345bb564176a2d9878b07ec4e121bb566a3e6",
-    "5fb0f05a0e1cc959e45210e72c87d66d5f8f0d9c4256247aa145953f3aca741c",
-    "68e4d145741d976dc8a28e68ad39a2a5ea52ed1a3ee19be37f3030f5f0141252",
-    "1168ac6a9850b58b2d394e574461df6e134fd29ce7a8f141454fa7c8da2b886e",
-    "998d103805e162ca5385f2407cdf25f126ffc52bcbad78000b86c950ef340c2c",
+    "ae95a0ed2c9525c1bfd0f814860c0e17fc2662713ecfa1549fba0caabaa773cc",
+    "978898ecaf12982f70ba18291dfc86264d0599c7da488a0b91ca79930b56258f",
+    "b4a71559f392daeba0c38e05467c5bf1414379f54e695f7518ea25c483873e40",
+    "464c9058dd134812e5cd57f880582f730c50ed89f731375307f335bd27d8ddb3",
+    "a5a34b7b65ce9cf246bf436b42d102956b578750bede87b8cacd4fd33fb0a3df",
+    "ce437b707b205db9c6d11d656bf4f027369c521f8a54d46bd65b11b0bdea29ca",
+    "3701dcf94b073c0832c93b6ee26d0539293adc4a2b46b37e86acab63b449c090",
 )
 
 
@@ -191,7 +191,8 @@ class GateVtmTests(unittest.TestCase):
         self.assertEqual(state[indices["us_retire"]], Logic.ZERO)
         self.assertEqual(state[indices["us_hold"]], Logic.ZERO)
         self.assertEqual(self._word(state, indices, "mem_word5b", 50), 0)
-        self.assertEqual(spec.front_blocks, 14)
+        self.assertEqual(spec.front_blocks, 18)
+        self.assertEqual(spec.early_blocks, 13)
 
     def test_vtm_write_is_address_not_effective_address(self):
         # With a nonzero M1 the effective address would be 0x1116.  The gate
@@ -257,7 +258,8 @@ class GateVtmTests(unittest.TestCase):
         self.assertEqual(report["stateSha256"], TRACE[-1])
         self.assertEqual(report["steps"], STEPS)
         self.assertEqual(report["machine"]["kind"], "composite")
-        self.assertEqual(report["machine"]["frontBlocks"], 14)
+        self.assertEqual(report["machine"]["frontBlocks"], 18)
+        self.assertEqual(report["machine"]["earlyBlocks"], 13)
         self.assertEqual(
             report["machine"]["binarySha256"],
             manifest["format"]["binary_sha256"],

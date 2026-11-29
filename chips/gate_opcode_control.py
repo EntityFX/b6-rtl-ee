@@ -9,8 +9,9 @@ not the same claim as full execution:
 
 * the Dhrystone-relevant logical, index, control and memory-transfer subset is
   fully wired into the composite datapath;
-* privileged/interrupt and complex arithmetic/floating/extracode cases assert a
-  gate-owned ``trap`` verdict on RETIRE instead of silently doing nothing;
+* arithmetic, exponent/shift and multiplicative cases now drive explicit NAND
+  datapaths; privileged/interrupt and extracode cases reach an explicit
+  supervisor/device boundary instead of silently doing nothing;
 * opcodes 80..127 remain outside the 7-bit project table.
 
 No host callback, ISA executor or Python register write is part of this module.
@@ -32,7 +33,7 @@ OPCODE_BITS = 7
 R_BITS = 6
 A_BITS = 48
 ALU_OP_BITS = 3
-A_SOURCE_BITS = 3
+A_SOURCE_BITS = 4
 M_SOURCE_BITS = 3
 BRANCH_SOURCE_BITS = 2
 STACK_BITS = 2
@@ -49,10 +50,25 @@ OPCODE_ALU_MAP = {
 Y_FROM_A_NAMES = ("aex", "uza", "u1a")
 LOGICAL_NAMES = tuple(OPCODE_ALU_MAP)
 
+# Explicit NAND arithmetic/exponent networks integrated into the composite.
+ARITH_ADD_NAMES = ("a+x", "a-x", "x-a", "amx", "avx")
+ARITH_ARX_NAMES = ("arx",)
+ARITH_LOG_NAMES = ("apx", "aux", "acx", "anx")
+ARITH_GATE_NAMES = ARITH_ADD_NAMES + ARITH_ARX_NAMES + ARITH_LOG_NAMES
+EXP_GATE_NAMES = ("e+x", "e-x", "e+n", "e-n", "asx")
+# Multiplicative opcodes own a separate, much larger NAND block.
+MULDIV_NAMES = ("a*x", "a/x")
+
+# R mode ownership.  Exponent-only ops hold R; asx restores R_LOG.
+MODE_ADD_NAMES = ARITH_ADD_NAMES
+MODE_MULT_NAMES = ARITH_ARX_NAMES + MULDIV_NAMES
+
 # Fully wired Dhrystone-critical subset.
 STORE_NAMES = ("atx", "stx", "xts")
 LOAD_A_FROM_MEMORY_NAMES = ("xta", "stx", "its", "sti")
 LOAD_A_FROM_M_NAMES = ("ita", "its", "sti")
+MODE_LOG_NAMES = (LOGICAL_NAMES + LOAD_A_FROM_MEMORY_NAMES
+                  + LOAD_A_FROM_M_NAMES + ("asn", "asx") + ARITH_LOG_NAMES)
 A_FROM_Y_NAMES = ("yta",)
 A_FROM_A_NAMES = ("uza", "u1a")  # Y=old A; A is held, never loaded from Y.
 A_SOURCE = {name: 0 for name in LOGICAL_NAMES}
@@ -62,12 +78,19 @@ A_SOURCE.update({name: 3 for name in A_FROM_Y_NAMES})
 A_SOURCE["rte"] = 4
 A_SOURCE.update({name: 5 for name in A_FROM_A_NAMES})
 A_SOURCE["asn"] = 6
+A_SOURCE.update({name: 7 for name in ARITH_GATE_NAMES})
+A_SOURCE.update({name: 8 for name in EXP_GATE_NAMES})
+A_SOURCE.update({name: 9 for name in MULDIV_NAMES})
 WRITE_A_NAMES = (LOGICAL_NAMES + LOAD_A_FROM_MEMORY_NAMES
                  + LOAD_A_FROM_M_NAMES + A_FROM_Y_NAMES
-                  + A_FROM_A_NAMES + ("rte", "asn"))
-WRITE_Y_NAMES = LOGICAL_NAMES + A_FROM_A_NAMES + ("asn",)
+                  + A_FROM_A_NAMES + ("rte", "asn")
+                  + ARITH_GATE_NAMES + EXP_GATE_NAMES + MULDIV_NAMES)
+WRITE_Y_NAMES = (LOGICAL_NAMES + A_FROM_A_NAMES + ("asn",)
+                 + ARITH_GATE_NAMES + EXP_GATE_NAMES + MULDIV_NAMES)
 WRITE_R_NAMES = (LOAD_A_FROM_MEMORY_NAMES + LOAD_A_FROM_M_NAMES
-                 + ("xtr", "ntr", "rte", "asn"))
+                 + ("xtr", "ntr", "rte", "asn")
+                 + LOGICAL_NAMES + ARITH_GATE_NAMES + EXP_GATE_NAMES
+                 + MULDIV_NAMES)
 MEMORY_WRITE_NAMES = STORE_NAMES
 
 M_WRITE_NAMES = (
@@ -108,13 +131,16 @@ R_SOURCE.update({name: 1 for name in LOAD_A_FROM_M_NAMES})
 R_SOURCE["asn"] = 1
 STACK_SOURCE = {name: 1 for name in STACK_POP_NAMES}
 STACK_SOURCE.update({name: 2 for name in STACK_PUSH_NAMES})
-HALT_NAMES = ("stop", "mod", "ext", "ij")
+HALT_NAMES = ("stop",)
+SUPERVISOR_NAMES = ("mod", "ext", "*33", "*46", "*47", "ij")
 EXTRACODE_NAMES = tuple(name for name in all_opcodes() if name.startswith("*"))
 GATE_IMPLEMENTED_NAMES = tuple(dict.fromkeys(
     LOGICAL_NAMES + STORE_NAMES + LOAD_A_FROM_MEMORY_NAMES
     + LOAD_A_FROM_M_NAMES + A_FROM_Y_NAMES
     + ("xtr", "ntr", "rte", "asn", "utc", "wtc", "uj", "uza", "u1a",
-       "vjm", "vzm", "v1m", "*36", "vlm", "stop", "mod", "ext", "ij")
+       "vjm", "vzm", "v1m", "*36", "vlm") + HALT_NAMES
+    + ARITH_GATE_NAMES + EXP_GATE_NAMES + MULDIV_NAMES
+    + SUPERVISOR_NAMES + EXTRACODE_NAMES
     + M_WRITE_NAMES
 ))
 # Stable, explicit order: the exporter must not depend on string hash order.
@@ -127,8 +153,9 @@ ASSUMPTIONS = (
     "All 80 project opcodes are recognised.  The gate-implemented subset drives "
     "the composite datapath; every other recognised opcode asserts `trap` "
     "on RETIRE instead of being treated as a supported NOP.",
-    "Complex arithmetic/floating, privileged and extracode guest handlers are "
-    "explicit gate traps.  A trap is a diagnostic verdict, not guest execution.",
+    "Arithmetic, exponent/shift and multiplicative opcodes now have explicit "
+    "NAND datapaths; privileged and extracode guest handlers still stop at an "
+    "explicit supervisor/device boundary, not at a silent NOP.",
     "The R_LOG mode update is set_mode(R, R_LOG): bits 2/4/5 are rewritten, "
     "other R bits are held.",
     "For aex/uza/u1a, Y captures the A value that was present before the write "
@@ -137,7 +164,7 @@ ASSUMPTIONS = (
     "suppressed by the composite m-write glue.",
 )
 UNMODELLED = (
-    "Floating and complex arithmetic result semantics",
+    "Supervisor registers and complete extracode return/IRQ path",
     "Guest extracode handlers, media and interrupt vector return",
     "Historical control-store fields, pinout, timing and electrical BOM",
 )
@@ -173,6 +200,30 @@ def _encode(circuit: Circuit, hits: dict, mapping: dict, width: int):
                    if (value >> bit) & 1]
         result.append(_or_tree(circuit, sources))
     return tuple(result)
+
+
+def rmode_wires(circuit: Circuit, hits: dict, r) -> tuple:
+    """Next R bus for the mode groups owned by the composite.
+
+    R_LOG clears mode bits 2/3/4 and bit 5, preserving historical behaviour;
+    R_ADD/R_MULT clear bits 2/3/4 and hold bit 5.  Every other opcode holds R.
+    """
+    log = _or_tree(circuit, [hits[name] for name in MODE_LOG_NAMES])
+    add = _or_tree(circuit, [hits[name] for name in MODE_ADD_NAMES])
+    mult = _or_tree(circuit, [hits[name] for name in MODE_MULT_NAMES])
+    add_or_mult = or2(circuit, add, mult)
+    log_or_mult = or2(circuit, log, mult)
+    wires = [
+        r[0], r[1],
+        mux2(circuit, log,
+             mux2(circuit, add_or_mult, r[2], circuit.zero), circuit.one),
+        mux2(circuit, mult,
+             mux2(circuit, add, r[3], circuit.zero), circuit.one),
+        mux2(circuit, add,
+             mux2(circuit, log_or_mult, r[4], circuit.zero), circuit.one),
+        mux2(circuit, log, r[5], circuit.zero),
+    ]
+    return tuple(wires)
 
 
 def build_opcode_control_circuit() -> Circuit:
@@ -218,18 +269,7 @@ def build_opcode_control_circuit() -> Circuit:
     flag("halt", HALT_NAMES)
     flag("m15_stack", M15_FROM_STACK_NAMES)
 
-    logical = _or_tree(circuit, [hits[name] for name in LOGICAL_NAMES])
-
-    # set_mode(r, R_LOG): clear bits 2/4/5, set bit 2, hold the remaining bits.
-    r_mode = []
-    for bit in range(R_BITS):
-        if bit == 2:
-            r_mode.append(mux2(circuit, logical, r[bit], circuit.one))
-        elif bit in (4, 5):
-            r_mode.append(mux2(circuit, logical, r[bit], circuit.zero))
-        else:
-            r_mode.append(r[bit])
-    circuit.output_bus("rmode", tuple(r_mode))
+    circuit.output_bus("rmode", rmode_wires(circuit, hits, r))
 
     y_from_a = _or_tree(circuit, [hits[name] for name in Y_FROM_A_NAMES])
     circuit.output_bus("wy", tuple(

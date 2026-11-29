@@ -11,6 +11,12 @@ from enum import Enum
 import json
 from pathlib import Path
 
+# Functional quad-NAND package assumption for every count in this module.
+# The KR1554LA3 twin is provisional (chip_specs/kr1554la3.json): four sections
+# are used for counting only, with no pinout or delay claim.
+FUNCTIONAL_PART = "KR1554LA3"
+FUNCTIONAL_SECTIONS = 4
+
 
 class Logic(Enum):
     ZERO = 0
@@ -152,11 +158,11 @@ class Circuit:
             loads[gate.b.index] += 1
             depth[gate.y.index] = max(depth[gate.a.index], depth[gate.b.index]) + 1
         count = len(self.gates)
-        packages = (count + 3) // 4
+        packages = (count + FUNCTIONAL_SECTIONS - 1) // FUNCTIONAL_SECTIONS
         return {
             "nand_gates": count,
             "quad_nand_packages": packages,
-            "unused_nand_sections": packages * 4 - count,
+            "unused_nand_sections": packages * FUNCTIONAL_SECTIONS - count,
             "max_logic_depth": max((depth[w.index] for w in self.outputs.values()), default=0),
             "max_internal_input_loads": max(loads, default=0),
             "loads": {name: loads[i] for i, name in enumerate(self._names)},
@@ -173,8 +179,10 @@ class Circuit:
             "inputs": {port: name(wire) for port, wire in self.inputs.items()},
             "outputs": {port: name(wire) for port, wire in self.outputs.items()},
             "gates": [{"id": f"G{i}", "type": "NAND2", "a": name(g.a),
-                       "b": name(g.b), "y": name(g.y), "package": f"U{i // 4 + 1}",
-                       "section": i % 4 + 1} for i, g in enumerate(self.gates)],
+                       "b": name(g.b), "y": name(g.y),
+                       "package": f"U{i // FUNCTIONAL_SECTIONS + 1}",
+                       "section": i % FUNCTIONAL_SECTIONS + 1}
+                      for i, g in enumerate(self.gates)],
             "resources": self.resources(),
             "unmodelled": ["gate delays", "fan-out limits", "output loads", "power",
                            "routing", "unused section tie-offs", "electrical pinout"],
