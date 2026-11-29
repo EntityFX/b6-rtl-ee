@@ -9,7 +9,7 @@
 - **S7: 15%**; `hardwareOsBootProven=false`. D4.1/D4.2 — ABI harness (internal `0x140`/M27 + extracode M26/`ij 2`, `0x141` refuse, без remap). D4.3 — contract-test slices (interrupt/extracode dispatch, hardware I/O profile/path, groundwork boundaries); не boot proof, не guest handler wiring.
 - **B-logical 16/16 закрыт**; 19 блоков — документированные исключения. Графы `separate`, `verified=False`, `timing_status="unknown"`.
 - **B-verified принят по директиве пользователя** как `user_accepted_provisional`: 11/11 типов, evidence v2, consolidated intake + update3. Первичная provenance/page/figure/table не полностью валидирована; технические gaps сохранены.
-- Ворота: последний подтверждённый полный `discover` — **202 OK** (`1003.291s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory); `dotnet build tools/GateSimCSharp -c Release` — **0 предупреждений / 0 ошибок**. Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. Вентильного OS boot и непрерывного gate-Dhrystone нет: `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
+- Ворота: последний подтверждённый полный `discover` — **203 OK** (`995.142s`, 29.11.2026 после CPU-only composite, `asn` shifter, C# NetList verifier и software memory); `dotnet build tools/GateSimCSharp -c Release` — **0 предупреждений / 0 ошибок**. Исторический полный прогон до aggressive cleanup — **1640 OK** (`885.873s`). Точный S7 подтверждён повторно без изменений: `step=1365277 halted=True unhandled=()`, `memory_diffs=0`, `PY 2502 CS 2502 equal=True`. Вентильного OS boot и непрерывного gate-Dhrystone нет: `verified=false`, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 - CPU-only gate composite (не реестровый netlist): **37 схем**, **2102 DFF**, **40 395 NAND**, **6879 link**, **7117 портов**, `front_blocks=14`; binary SHA-256 `ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`, 20-step `stateSha256 = be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`. Опкоды: **80/80 распознано**, **17 executed**, **14 частично**, **3 gate halt**, **46 explicit trap**. C# `MachineNetlistVerifier` — основная structural-проверка; `GateSoftwareMemory` 32K×48 и `GateDeviceBridge` `*70/*57` остаются device-слоем, не вторым ISA-исполнителем.
 - Netlist реестра блоков (не gate composite): **47 651 NAND**, **11 928 пакетов K155LA3**, 61 spare, depth 194, 36 timing paths. Registry: 68 блоков / 33 explicit / 35 logical-no-netlist; coverage 21 пара, 14 uncovered.
 - D4/runtime: default path не изменён; host substitution и fake boot запрещены.
@@ -494,7 +494,7 @@ verified-результата. Седьмые command-boundary и компози
 портов, `front_blocks=14`; binary `ef057244b5ba7bc114b98a4ab9b61650a3bd059e2344d634ec65a994dfe7bd52`,
 20-step `be9ff8c0d1f8ff35c32579437a041dba164cc8d72e51e92056b02e7916b0e835`.
 80/80 decode, 17 executed, 14 частично, 3 halt, 46 trap. Полный `unittest
-discover` — **202 OK** (`1003.291s`), C# build `0/0`. Непрерывный Dhrystone
+discover` — **203 OK** (`995.142s`), C# build `0/0`. Непрерывный Dhrystone
 gate-прогон с разделённым fetch/operand-интерфейсом **не boot**: C# phase-check
 фиксирует рассогласование `fd_w/fd_op` и `mem_dout/mem_phys`, reference на 500
 инструкций — `K=22357`; `verified=false`,
@@ -503,7 +503,7 @@ gate-прогон с разделённым fetch/operand-интерфейсом
 Пересчёт задачи аудита gate composite и диагностического Dhrystone,
 29.11.2026: **38.4% → 38.4%**. Запись уточняет предыдущую (та же дата) и
 фиксирует границу без новых verified-результатов. Доказательства: полный Python
-`unittest discover` — **202 OK** (`1003.291s`); сборка
+`unittest discover` — **203 OK** (`995.142s`); сборка
 `dotnet build tools/GateSimCSharp -c Release` —
 **0 предупреждений / 0 ошибок**. CPU-only gate composite: **37 схем**,
 **2102 DFF**, **40 395 NAND**, **6879 link**, **7117 портов**,

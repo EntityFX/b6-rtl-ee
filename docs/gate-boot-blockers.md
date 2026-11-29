@@ -168,8 +168,8 @@ link-фаз: межблочные источники применяются до
 - Пересчёт готовности по [`effort-forecast.md`](effort-forecast.md):
   **38.4% → 38.4%**, дата **29.11.2026**. Доказательств для повышения нет: новый
   verified gate-level boot отсутствует, `timingStatus="unknown"`, паспорта и
-  electrical BOM не подтверждены. Полный `unittest discover` **202 OK**
-  (`1003.291s`), C# build `0/0`; 80/80 decode, 17 команд `executed`,
+  electrical BOM не подтверждены. Полный `unittest discover` **203 OK**
+  (`995.142s`), C# build `0/0`; 80/80 decode, 17 команд `executed`,
   14 частично, 3 halt, 46 trap. Непрерывный Dhrystone gate-прогон расходится
   с разделённым fetch/operand-интерфейсом C# phase-check фиксирует
   рассогласование фаз (reference `K=22357` на 500 инструкций), поэтому

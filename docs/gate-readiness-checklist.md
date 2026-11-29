@@ -194,7 +194,7 @@ Dhrystone. Поопкодная матрица «что gated, что нет» �
   остаются кандидатами без подтверждённого корпуса/таймингов.
 - [x] Готовность пересчитана по `docs/effort-forecast.md` **в конце этой задачи**:
   **38.4% → 38.4%**, дата **29.11.2026**. Доказательства: полный
-  `unittest discover` **202 OK** (`1003.291s`), C# build `0/0`;
+  `unittest discover` **203 OK** (`995.142s`), C# build `0/0`;
   80/80 decode, 17 команд `executed`, 14 частично, 3 halt, 46 trap;
   C# `--machine-verify` и software-memory fixture прошли. Это `executed`, а не
   `verified` ОС/Dhrystone.
