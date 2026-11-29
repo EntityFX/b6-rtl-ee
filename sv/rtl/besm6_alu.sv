@@ -7,7 +7,7 @@ module besm6_alu (
   input  logic [51:0]             a_i,
   input  logic [51:0]             b_i,
   input  logic                    carry_in_i,
-  input  besm6_pkg::alu_op_t      op_i,
+  input  logic [2:0]              op_i,
   output logic [51:0]             result_o,
   output logic                    carry_o,
   output logic                    zero_o,

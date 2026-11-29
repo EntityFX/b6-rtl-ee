@@ -12,6 +12,9 @@ module besm6_arch_regs (
   input  logic                     clk,
   input  logic                     rst,
   input  logic                     clear_i,
+  input  logic                     boot_load_i,      // K/H bootstrap
+  input  logic [14:0]              boot_k_i,
+  input  logic                     boot_h_i,
   input  logic                     fetch_capture_i,  // PVR
   input  logic                     retire_i,         // RETIRE
 
@@ -43,11 +46,19 @@ module besm6_arch_regs (
   output logic [14:0]              ea_o,
   output logic [23:0]              w_o,
   output logic [3:0]               reg_observed_o,
-  output logic [14:0]              m_o [1:15]
+  output logic [224:0]             m_flat_o
 );
   import besm6_pkg::*;
 
   logic [14:0] k_sequential;
+  logic [14:0] m_q [1:15];
+  genvar mi;
+
+  // Icarus Verilog 12 does not support unpacked-array module ports.  Export a
+  // flat packed image and keep the internal array as the state owner.
+  for (mi = 1; mi <= 15; mi++) begin : gen_m_flat
+    assign m_flat_o[(mi-1)*15 +: 15] = m_q[mi];
+  end
 
   // If the current instruction is in the right half (H=1), the next half-word
   // is in the next word; otherwise it is the left half of the same word.
@@ -65,7 +76,7 @@ module besm6_arch_regs (
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
-      for (int i = 1; i <= 15; i++) m_o[i] <= 15'd0;
+      for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
     end else if (clear_i) begin
       // Clear dominates fetch, retire and hold, matching C# ResolveNext.
       a_o <= 48'd0;
@@ -78,7 +89,14 @@ module besm6_arch_regs (
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
-      for (int i = 1; i <= 15; i++) m_o[i] <= 15'd0;
+      for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
+    end else if (boot_load_i) begin
+      // Bootstrap port: set the first K/H without a host write into the CPU.
+      k_o <= boot_k_i;
+      h_o <= boot_h_i;
+      w_o <= 24'd0;
+      ea_o <= 15'd0;
+      reg_observed_o <= 4'd0;
     end else begin
       if (fetch_capture_i) begin
         w_o <= w_i;
@@ -94,7 +112,7 @@ module besm6_arch_regs (
         if (write_r_i) r_o <= r_next_i;
         if (write_c_i) c_o <= c_next_i;
         if (m_write_i && m_write_addr_i != 4'd0) begin
-          m_o[m_write_addr_i] <= m_next_i;
+          m_q[m_write_addr_i] <= m_next_i;
         end
 
         // ApplyC modifies exactly the next fetched instruction and is then

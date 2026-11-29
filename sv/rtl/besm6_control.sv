@@ -22,7 +22,7 @@ module besm6_control (
   input  logic                     queued_i,
   input  logic                     halted_i,
 
-  output besm6_pkg::phase_t        stage_o,
+  output logic [1:0]               stage_o,  // besm6_pkg phase constants
   output logic                     rpk_o,
   output logic                     pvr_o,
   output logic                     spop_o,
@@ -33,7 +33,7 @@ module besm6_control (
 );
   import besm6_pkg::*;
 
-  phase_t stage_q;
+  logic [1:0] stage_q;
   logic hold_effect;
   logic queued;
 

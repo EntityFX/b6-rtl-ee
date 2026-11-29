@@ -19,25 +19,32 @@ module besm6_memory_if (
   output logic                     ready_o,
   output logic [47:0]              rdata_o,
   output logic [49:0]              store_word_o,
-  output logic [49:0]              store_buffer_o [0:7]
+  output logic [399:0]             store_buffer_flat_o
 );
   import besm6_pkg::*;
 
   logic [2:0] slot;
+  logic [49:0] store_q [0:7];
+  genvar si;
+
+  // Icarus Verilog 12 does not support unpacked-array module ports.
+  for (si = 0; si < STORE_COUNT; si++) begin : gen_store_flat
+    assign store_buffer_flat_o[si*50 +: 50] = store_q[si];
+  end
 
   assign slot = addr_i[2:0];
   assign ready_o = req_i && ext_ready_i;
   assign store_word_o = {2'b00, wdata_i};
-  assign rdata_o = write_i ? store_buffer_o[slot][47:0] : ext_rdata_i;
+  assign rdata_o = write_i ? store_q[slot][47:0] : ext_rdata_i;
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst || clear_i) begin
       for (int i = 0; i < STORE_COUNT; i++) begin
-        store_buffer_o[i] <= 50'd0;
+        store_q[i] <= 50'd0;
       end
     end else if (req_i && write_i && ext_ready_i) begin
       // Control bits 48/49 are hardwired zero in the frozen composite.
-      store_buffer_o[slot] <= {2'b00, wdata_i};
+      store_q[slot] <= {2'b00, wdata_i};
     end
   end
 endmodule

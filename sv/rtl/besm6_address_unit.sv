@@ -21,7 +21,8 @@ module besm6_address_unit (
   logic [14:0] deferred;
 
   always_comb begin
-    unique case (reg_i)
+    selected_m = 15'd0;
+    case (reg_i)
       4'd0:  selected_m = 15'd0;
       4'd1:  selected_m = m1_i;
       4'd2:  selected_m = m2_i;

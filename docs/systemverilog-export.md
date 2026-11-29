@@ -129,19 +129,34 @@ composite есть иное соглашение для длинных opcode-б
 
 ## Проверка и статус
 
-Локально доступен только текстовый контроль исходников:
+Текстовый контроль и минимальный симуляционный smoke:
 
 ```powershell
 $PY = "C:\Users\SolopiyA\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $PY -X utf8 -m unittest tests.test_besm6_rtl -v
+& $PY -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/smoke.mem
+& $PY -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/hello.mem
 ```
 
-Это единственный оставшийся Python-тест в `tests/`; остальные удалены по явному
-указанию пользователя. Он проверяет модульность, FULL opcode-таблицу (80/80),
-уникальность case-меток, соответствие полей `decode_control_t`, совпадение портов
-инстансов с объявлениями модулей, наличие АЛУ/флагов, владельцев регистров,
-clear-приоритет, W-защёлку, ветвление на RETIRE, интерфейс памяти и
-консервативные статусные поля. Он **не** компилирует и не симулирует RTL.
+`tools/rtl_sim.py` находит `iverilog`/`vvp` в `PATH`, `IVERILOG_BIN` или
+портативном каталоге; при отсутствии симулятора тест `skipped`, а скрипт даёт
+явную ошибку. Это единственный оставшийся Python-тест в `tests/`; остальные
+удалены по явному указанию пользователя.
+
+Проверено на Icarus Verilog 12:
+
+- RTL компилируется `-g2012`;
+- smoke-образ `xta 0 / atx 1 / stop`: `A=0x123456789abc`, память `M[1]`
+  получает то же слово, остановка через `retired=3`;
+- `hello.mem` (5 слов `dubs/hello.dub`) доходит до `stop`, `K=0o1001`, `H=1`,
+  без trap/unsupported;
+- Icarus 12 предупреждает о part-select/`unique` внутри `always_*`; результаты
+  smoke проверены отдельно. Это не синтез и не временная проверка.
+
+Ограничение smoke: `*64` и `ij` остаются границей extracode. Для `hello.dub`
+RTL не печатает `HI` и даёт `R=0`, тогда как C# hosted-путь даёт `R=4`;
+это ожидаемое различие, пока нет гостевого обработчика. Симулятор **не**
+доказывает загрузку `.dub` или ОС.
 
 Плоский SV-артефакт `sv/generated/composite/besm6_gate_machine.sv`, exporter
 `tools/export_gate_machine_sv.py` и их тесты удалены как superseded: они

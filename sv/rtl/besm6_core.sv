@@ -16,6 +16,11 @@ module besm6_core (
   input  logic                     clk,
   input  logic                     rst,
 
+  // Bootstrap K/H load (C# bootstrap starts at 0o2010, left half).
+  input  logic                     boot_load_i,
+  input  logic [14:0]              boot_k_i,
+  input  logic                     boot_h_i,
+
   // Architectural/environment inputs from the frozen gate CPU boundary.
   input  logic                     clear_i,
   input  logic                     privileged_i,
@@ -34,7 +39,7 @@ module besm6_core (
   output logic [14:0]              mem_addr_o,
   output logic [47:0]              mem_wdata_o,
   output logic [49:0]              store_word_o,
-  output logic [49:0]              store_buffer_o [0:7],
+  output logic [399:0]             store_buffer_flat_o,
 
   // Extracode stops at an explicit request/ack boundary.  No guest handler is
   // implemented by this RTL module; the external boundary must hold
@@ -46,7 +51,7 @@ module besm6_core (
   // Observable architectural and phase state.
   output logic [14:0]              fetch_addr_o,
   output logic [6:0]               opcode_o,
-  output besm6_pkg::phase_t        stage_o,
+  output logic [1:0]               stage_o,  // besm6_pkg::phase_t
   output logic                     rpk_o,
   output logic                     pvr_o,
   output logic                     spop_o,
@@ -67,7 +72,7 @@ module besm6_core (
   output logic                     apply_c_o,
   output logic [14:0]              ea_o,
   output logic [14:0]              effective_addr_o,
-  output logic [14:0]              m_o [1:15]
+  output logic [224:0]             m_flat_o
 );
   import besm6_pkg::*;
 
@@ -77,7 +82,28 @@ module besm6_core (
   logic [14:0] ea_field;
   logic [3:0]  reg_field;
   logic [OPCODE_W-1:0] opcode;
-  decode_control_t decode;
+
+  logic        d_valid;
+  logic        d_unsupported;
+  logic        d_trap;
+  logic        d_halted;
+  logic        d_privileged;
+  logic        d_extracode;
+  logic        d_write_memory;
+  logic        d_write_a;
+  logic        d_write_y;
+  logic        d_write_r;
+  logic        d_write_m;
+  logic        d_write_c;
+  logic        d_m_target_from_eff;
+  logic        d_m_target_from_field;
+  logic        d_branch;
+  logic [2:0]  d_alu_op;
+  logic [2:0]  d_rmode;
+  logic [2:0]  d_a_source;
+  logic [3:0]  d_m_source;
+  logic [1:0]  d_y_source;
+  logic [2:0]  d_branch_source;
 
   logic [14:0] selected_m;
   logic [14:0] branch_addr;
@@ -97,11 +123,12 @@ module besm6_core (
   logic [14:0] c_next;
   logic [14:0] c_value;
   logic [14:0] m_next;
-  logic [14:0] m_write_addr;
+  logic [3:0]  m_write_addr;
   logic [14:0] m_reg_val;
   logic [14:0] m_target_val;
   logic [14:0] m_regs [1:15];
   logic [14:0] m_read [0:15];
+  logic [224:0] m_flat;
 
   logic mem_write;
   logic mem_req;
@@ -129,12 +156,33 @@ module besm6_core (
   assign m_read[0] = 15'd0;
   for (genvar j = 1; j <= 15; j++) begin : gen_m_read
     assign m_read[j] = m_regs[j];
+    assign m_regs[j] = m_flat[(j-1)*15 +: 15];
   end
 
   besm6_decoder u_decoder (
     .opcode_i(opcode),
     .privileged_i(privileged_i),
-    .controls_o(decode)
+    .valid_o(d_valid),
+    .unsupported_o(d_unsupported),
+    .trap_o(d_trap),
+    .halted_o(d_halted),
+    .privileged_o(d_privileged),
+    .extracode_o(d_extracode),
+    .write_memory_o(d_write_memory),
+    .write_a_o(d_write_a),
+    .write_y_o(d_write_y),
+    .write_r_o(d_write_r),
+    .write_m_o(d_write_m),
+    .write_c_o(d_write_c),
+    .m_target_from_eff_o(d_m_target_from_eff),
+    .m_target_from_field_o(d_m_target_from_field),
+    .branch_o(d_branch),
+    .alu_op_o(d_alu_op),
+    .rmode_o(d_rmode),
+    .a_source_o(d_a_source),
+    .m_source_o(d_m_source),
+    .y_source_o(d_y_source),
+    .branch_source_o(d_branch_source)
   );
 
   besm6_address_unit u_address (
@@ -156,7 +204,7 @@ module besm6_core (
   // discarding the write.
   assign privileged_reg0_form = privileged_i &&
       (reg_field == 4'd0) && (opcode == OP_VTM || opcode == OP_UTM);
-  assign trap_any = decode.trap || privileged_reg0_form;
+  assign trap_any = d_trap || privileged_reg0_form;
 
   besm6_control u_control (
     .clk(clk),
@@ -168,8 +216,8 @@ module besm6_core (
     .mem_write_i(mem_write),
     .fault_i(fault_i || trap_any),
     .completion_held_i(completion_held_i),
-    .valid_i(decode.valid),
-    .queued_i(!decode.unsupported),
+    .valid_i(d_valid),
+    .queued_i(!d_unsupported),
     .halted_i(halted_q),
     .stage_o(stage_o),
     .rpk_o(rpk_o),
@@ -181,7 +229,7 @@ module besm6_core (
     .retired_o(retired_o)
   );
 
-  assign mem_write = izop_o && decode.write_memory;
+  assign mem_write = izop_o && d_write_memory;
   assign mem_req = spop_o || mem_write;
   assign mem_req_o = mem_req;
   assign mem_write_o = mem_write;
@@ -200,7 +248,7 @@ module besm6_core (
     .ready_o(mem_ready),
     .rdata_o(operand_from_mem),
     .store_word_o(store_word_o),
-    .store_buffer_o(store_buffer_o)
+    .store_buffer_flat_o(store_buffer_flat_o)
   );
   assign mem_wdata_o = a_o;
 
@@ -218,7 +266,7 @@ module besm6_core (
     .a_i({4'b0000, a_o}),
     .b_i({4'b0000, operand_q}),
     .carry_in_i(1'b0),
-    .op_i(decode.alu_op),
+    .op_i(d_alu_op),
     .result_o(alu_result),
     .carry_o(alu_carry),
     .zero_o(alu_zero),
@@ -230,7 +278,7 @@ module besm6_core (
   // their zero/one definition from the R mode bits, matching floating.py.
   always_comb begin
     branch_take = 1'b0;
-    if (decode.branch) begin
+    if (d_branch) begin
       unique case (opcode)
         OP_UJ, OP_VJM: branch_take = 1'b1;
         OP_UZA: begin
@@ -251,7 +299,7 @@ module besm6_core (
       endcase
     end
 
-    unique case (decode.branch_source)
+    unique case (d_branch_source)
       BS_EFFECTIVE: branch_addr = effective_addr_o;
       BS_FIELD:     branch_addr = ea_field;
       BS_MEMORY:    branch_addr = operand_q[14:0];
@@ -261,11 +309,11 @@ module besm6_core (
 
   always_comb begin
     m_reg_val = m_read[reg_field];
-    m_target_val = m_read[decode.m_target_from_field ? ea_field[3:0]
+    m_target_val = m_read[d_m_target_from_field ? ea_field[3:0]
                                                     : effective_addr_o[3:0]];
 
     a_next = alu_result[47:0];
-    unique case (decode.a_source)
+    unique case (d_a_source)
       AS_ALU:      a_next = alu_result[47:0];
       AS_MEMORY:   a_next = operand_q;
       AS_INDEX_M:  a_next = selected_m;
@@ -275,7 +323,7 @@ module besm6_core (
       default:     a_next = alu_result[47:0];
     endcase
 
-    unique case (decode.y_source)
+    unique case (d_y_source)
       YS_ALU:  y_next = alu_result[47:0];
       YS_A:    y_next = a_o;
       YS_ZERO: y_next = 48'd0;
@@ -290,7 +338,7 @@ module besm6_core (
     end else if (opcode == OP_NTR) begin
       r_next = ea_field[5:0];
     end else begin
-      unique case (decode.rmode)
+      unique case (d_rmode)
         RS_LOG:  r_next = (r_o & 6'b100011) | 6'b000100;
         RS_ADD:  r_next = (r_o & 6'b100011) | 6'b010000;
         RS_MULT: r_next = (r_o & 6'b100011) | 6'b001000;
@@ -301,15 +349,15 @@ module besm6_core (
     c_value = (opcode == OP_WTC) ? operand_q[14:0] : effective_addr_o;
     c_next = c_value;
 
-    if (decode.m_target_from_eff) begin
+    if (d_m_target_from_eff) begin
       m_write_addr = effective_addr_o[3:0];
-    end else if (decode.m_target_from_field) begin
+    end else if (d_m_target_from_field) begin
       m_write_addr = ea_field[3:0];
     end else begin
       m_write_addr = reg_field;
     end
 
-    unique case (decode.m_source)
+    unique case (d_m_source)
       MS_ZERO:     m_next = 15'd0;
       MS_FIELD:    m_next = ea_field;
       MS_EFF:      m_next = effective_addr_o;
@@ -328,13 +376,13 @@ module besm6_core (
   // VLM increments M[reg] only when its branch condition is true.
   assign atx_stack = (opcode == OP_ATX) &&
                      (ea_field == 15'd0) && (reg_field == 4'd15);
-  assign m_write_en = decode.write_m &&
+  assign m_write_en = d_write_m &&
                       ((opcode != OP_ATX) || atx_stack) &&
                       ((opcode != OP_VLM) || branch_take);
 
   // UTC/WTC leave C untouched when the new value is zero; ApplyC is consumed
   // by the next instruction in all cases.
-  assign c_write_en = decode.write_c &&
+  assign c_write_en = d_write_c &&
                       ((opcode != OP_UTC && opcode != OP_WTC) ||
                        (c_value != 15'd0));
 
@@ -342,6 +390,9 @@ module besm6_core (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
+    .boot_load_i(boot_load_i),
+    .boot_k_i(boot_k_i),
+    .boot_h_i(boot_h_i),
     .fetch_capture_i(pvr_o),
     .retire_i(retire_o),
     .w_i(fetch_half),
@@ -354,9 +405,9 @@ module besm6_core (
     .m_next_i(m_next),
     .m_write_addr_i(m_write_addr),
     .m_write_i(m_write_en),
-    .write_a_i(decode.write_a),
-    .write_y_i(decode.write_y),
-    .write_r_i(decode.write_r),
+    .write_a_i(d_write_a),
+    .write_y_i(d_write_y),
+    .write_r_i(d_write_r),
     .write_c_i(c_write_en),
     .branch_take_i(branch_take),
     .branch_addr_i(branch_addr),
@@ -370,25 +421,23 @@ module besm6_core (
     .ea_o(ea_o),
     .w_o(w_q),
     .reg_observed_o(),
-    .m_o(m_regs)
+    .m_flat_o(m_flat)
   );
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst || clear_i) begin
       halted_q <= 1'b0;
-    end else if (retire_o && decode.halted) begin
+    end else if (retire_o && d_halted) begin
       halted_q <= 1'b1;
     end
   end
 
   assign fetch_addr_o = k_o;
-  for (genvar i = 1; i <= 15; i++) begin : gen_m_observe
-    assign m_o[i] = m_regs[i];
-  end
+  assign m_flat_o = m_flat;
 
-  assign extracode_req_o = decode.extracode && izop_o && !extracode_done_i;
-  assign valid_o = decode.valid && !halted_q;
-  assign unsupported_o = decode.unsupported;
+  assign extracode_req_o = d_extracode && izop_o && !extracode_done_i;
+  assign valid_o = d_valid && !halted_q;
+  assign unsupported_o = d_unsupported;
   assign trap_o = trap_any || fault_i;
   assign halted_o = halted_q;
 

@@ -14,7 +14,9 @@
 - `besm6_arch_regs.sv` — единственный владелец архитектурных регистров;
 - `besm6_memory_if.sv` — `req/ready`, 8×50 store buffer;
 - `besm6_control.sv` — RPK/PVR/SPOP/IZOP/RETIRE и `retired`;
-- `besm6_core.sv` — инстанциация блоков и внешние интерфейсы.
+- `besm6_core.sv` — инстанциация блоков и внешние интерфейсы;
+- `tb/besm6_tb.sv` + `tb/besm6_ram.sv` — smoke-стенд CPU + 32K×48 RAM;
+- `../tools/rtl_sim.py` — компиляция/запуск через Icarus Verilog.
 
 ## Что здесь отсутствует
 

@@ -19,94 +19,59 @@ package besm6_pkg;
   localparam int STORE_W  = 50;
   localparam int STORE_COUNT = 8;
 
-  typedef enum logic [1:0] {
-    ST_IDLE     = 2'd0,  // RPK: fetch/decode half-word
-    ST_PREPARED = 2'd1,  // SPOP: operand address/read
-    ST_ACTIVE   = 2'd2,  // IZOP: execute
-    ST_COMPLETE = 2'd3   // RETIRE: publish results
-  } phase_t;
+  // Plain localparams, not SystemVerilog enums/structs: Icarus Verilog 12
+  // miscompiles struct member selects inside always blocks.  A flat,
+  // portable control interface is also easier to drive from a testbench.
+  localparam logic [1:0] ST_IDLE     = 2'd0;  // RPK: fetch/decode half-word
+  localparam logic [1:0] ST_PREPARED = 2'd1;  // SPOP: operand address/read
+  localparam logic [1:0] ST_ACTIVE   = 2'd2;  // IZOP: execute
+  localparam logic [1:0] ST_COMPLETE = 2'd3;  // RETIRE: publish results
 
-  typedef enum logic [2:0] {
-    ALU_PASS_A = 3'd0,
-    ALU_PASS_B = 3'd1,
-    ALU_ADD    = 3'd2,
-    ALU_SUB    = 3'd3,
-    ALU_REVSUB = 3'd4,
-    ALU_AND    = 3'd5,
-    ALU_OR     = 3'd6,
-    ALU_XOR    = 3'd7
-  } alu_op_t;
+  localparam logic [2:0] ALU_PASS_A = 3'd0;
+  localparam logic [2:0] ALU_PASS_B = 3'd1;
+  localparam logic [2:0] ALU_ADD    = 3'd2;
+  localparam logic [2:0] ALU_SUB    = 3'd3;
+  localparam logic [2:0] ALU_REVSUB = 3'd4;
+  localparam logic [2:0] ALU_AND    = 3'd5;
+  localparam logic [2:0] ALU_OR     = 3'd6;
+  localparam logic [2:0] ALU_XOR    = 3'd7;
 
-  typedef enum logic [2:0] {
-    RS_HOLD  = 3'd0,
-    RS_LOG   = 3'd1,
-    RS_ADD   = 3'd2,
-    RS_MULT  = 3'd3,
-    RS_XTR   = 3'd4,
-    RS_NTR   = 3'd5,
-    RS_RTE   = 3'd6,
-    RS_ASN   = 3'd7
-  } rmode_t;
+  localparam logic [2:0] RS_HOLD = 3'd0;
+  localparam logic [2:0] RS_LOG  = 3'd1;
+  localparam logic [2:0] RS_ADD  = 3'd2;
+  localparam logic [2:0] RS_MULT = 3'd3;
+  localparam logic [2:0] RS_XTR  = 3'd4;
+  localparam logic [2:0] RS_NTR  = 3'd5;
+  localparam logic [2:0] RS_RTE  = 3'd6;
+  localparam logic [2:0] RS_ASN  = 3'd7;
 
-  typedef enum logic [3:0] {
-    AS_ALU      = 4'd0,
-    AS_MEMORY   = 4'd1,
-    AS_INDEX_M  = 4'd2,
-    AS_Y        = 4'd3,
-    AS_A_HOLD   = 4'd4,
-    AS_R        = 4'd5
-  } a_source_t;
+  localparam logic [2:0] AS_ALU     = 3'd0;
+  localparam logic [2:0] AS_MEMORY  = 3'd1;
+  localparam logic [2:0] AS_INDEX_M = 3'd2;
+  localparam logic [2:0] AS_Y       = 3'd3;
+  localparam logic [2:0] AS_A_HOLD  = 3'd4;
+  localparam logic [2:0] AS_R       = 3'd5;
 
-  typedef enum logic [3:0] {
-    MS_ZERO     = 4'd0,
-    MS_FIELD    = 4'd1,  // raw 15-bit address field
-    MS_EFF      = 4'd2,  // effective address (addr + M + ApplyC*C)
-    MS_A_LOW    = 4'd3,
-    MS_INDEX_M  = 4'd4,  // selected M[reg]
-    MS_M_REG    = 4'd5,
-    MS_M_TARGET = 4'd6,
-    MS_M_PLUS_M = 4'd7,  // M[target] + M[reg]
-    MS_PC       = 4'd8,
-    MS_M_PLUS_1 = 4'd9
-  } m_source_t;
+  localparam logic [3:0] MS_ZERO     = 4'd0;
+  localparam logic [3:0] MS_FIELD    = 4'd1;  // raw 15-bit address field
+  localparam logic [3:0] MS_EFF      = 4'd2;  // addr + M + ApplyC*C
+  localparam logic [3:0] MS_A_LOW    = 4'd3;
+  localparam logic [3:0] MS_INDEX_M  = 4'd4;  // selected M[reg]
+  localparam logic [3:0] MS_M_REG    = 4'd5;
+  localparam logic [3:0] MS_M_TARGET = 4'd6;
+  localparam logic [3:0] MS_M_PLUS_M = 4'd7;  // M[target] + M[reg]
+  localparam logic [3:0] MS_PC       = 4'd8;
+  localparam logic [3:0] MS_M_PLUS_1 = 4'd9;
 
-  typedef enum logic [1:0] {
-    YS_HOLD = 2'd0,
-    YS_ALU  = 2'd1,
-    YS_A    = 2'd2,
-    YS_ZERO = 2'd3
-  } y_source_t;
+  localparam logic [1:0] YS_HOLD = 2'd0;
+  localparam logic [1:0] YS_ALU  = 2'd1;
+  localparam logic [1:0] YS_A    = 2'd2;
+  localparam logic [1:0] YS_ZERO = 2'd3;
 
-  typedef enum logic [2:0] {
-    BS_EFFECTIVE = 3'd0,
-    BS_FIELD     = 3'd1,
-    BS_MEMORY    = 3'd2,
-    BS_VECTOR    = 3'd3
-  } branch_source_t;
-
-  typedef struct packed {
-    logic                 valid;
-    logic                 unsupported;
-    logic                 trap;
-    logic                 halted;
-    logic                 privileged;
-    logic                 extracode;
-    logic                 write_memory;
-    logic                 write_a;
-    logic                 write_y;
-    logic                 write_r;
-    logic                 write_m;
-    logic                 write_c;
-    logic                 m_target_from_eff;
-    logic                 m_target_from_field;
-    logic                 branch;
-    alu_op_t              alu_op;
-    rmode_t               rmode;
-    a_source_t            a_source;
-    m_source_t            m_source;
-    y_source_t            y_source;
-    branch_source_t       branch_source;
-  } decode_control_t;
+  localparam logic [2:0] BS_EFFECTIVE = 3'd0;
+  localparam logic [2:0] BS_FIELD     = 3'd1;
+  localparam logic [2:0] BS_MEMORY    = 3'd2;
+  localparam logic [2:0] BS_VECTOR    = 3'd3;
 
   // Canonical opcode index from tools/besm6tape.py.  Short opcodes are
   // half[17:12] (0..63); long opcodes are 64 + half[18:15] (64..79).
