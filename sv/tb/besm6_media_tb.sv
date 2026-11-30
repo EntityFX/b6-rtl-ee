@@ -20,7 +20,8 @@
 //        physIo drum 17+ -> disk 24 (full and sector), disk zone 287 (288-zone
 //        dense geometry), disk read/write (unit 24), refusals for units,
 //        zones and seek
-//   *57  ASSIGN/FIND/VOLUME_OPEN/RELEASE and explicit refusals
+//   *57  ASSIGN (unit from M[13]=M15 octal)/FIND/VOLUME_OPEN/RELEASE and
+//        explicit refusals, including M[13]=23/40 unit refusals
 //   media port word poke/peek including the top of a 288-zone disk and a
 //        32768-word aux drum
 //
@@ -39,6 +40,7 @@ module besm6_media_tb;
   logic [47:0] a_i;
   logic [5:0]  r_i;
   logic [14:0] m14_i;
+  logic [224:0] m_flat;
 
   logic busy_o;
   logic done_o;
@@ -115,6 +117,7 @@ module besm6_media_tb;
     .a_i(a_i),
     .r_i(r_i),
     .m14_i(m14_i),
+    .m_flat_i(m_flat),
     .busy_o(busy_o),
     .done_o(done_o),
     .a_o(a_o),
@@ -171,6 +174,13 @@ module besm6_media_tb;
   task automatic fail_text(input [255:0] name);
     $display("MEDIA_TB FAIL %0s", name);
     errors = errors + 1;
+  endtask
+
+  // M[13] (decimal 13 = octal 15) drives the E57 ASSIGN disk unit, as in
+  // HostedStorageService.Files.cs (`cpu.GetM(13)`).
+  task automatic set_m13(input logic [14:0] value);
+    // m_flat_o stores M1 at bit 0, so M13 is (13-1)*15 = 180.
+    m_flat[180 +: 15] = value;
   endtask
 
   task automatic run_op(input logic [6:0] op, input logic [14:0] ea,
@@ -265,6 +275,8 @@ module besm6_media_tb;
     a_i = 48'd0;
     r_i = 6'd0;
     m14_i = 15'd0;
+    m_flat = 225'd0;
+    set_m13(15'd24);
     media_we_i = 1'b0;
     media_sel_i = 2'd0;
     media_drum_unit_i = 6'd16;
@@ -424,21 +436,48 @@ module besm6_media_tb;
       check48("e70_drum_raw_sector_media_last", 48'hBEEF000000FF, value);
     end
 
-    // -- *70 unsupported drum units ---------------------------------------
-    expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd2 << 12),
-                "e70_unit2_refused");
-    expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd18 << 12),
-                "e70_unit18_refused");
+    // -- *70 other C# drum units -------------------------------------------
+    // Units 2 and 18 are real controllers in this RTL (all C# drum units
+    // 0..23 are attached).  Use writes from a high page so the accepted
+    // transfer cannot clobber the low memory control words used below.
+    begin : e70_other_drum_units
+      logic [47:0] result;
+      expect_ok(OP_S70, 15'd0, (48'd2 << 12) | (48'd20 << 30),
+                "e70_unit2_write", result);
+      expect_ok(OP_S70, 15'd0, (48'd18 << 12) | (48'd21 << 30),
+                "e70_unit18_write", result);
+    end
 
     // -- *57 mount protocol -----------------------------------------------
     begin : e57_mount
       logic [47:0] result;
+      // E57 ASSIGN takes the disk unit from M[13], not from the device port.
+      set_m13(15'd24);
       expect_fail(OP_S57, 15'o2100, 48'h123456789ABC,
                   "e57_assign_wrong_id");
       expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign", result);
       check48("e57_assign_unit", 48'd24, result);
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find", result);
       check48("e57_find_unit", 48'd24, result);
+
+      // A second attached unit is selected by changing M[13] only.
+      set_m13(15'd25);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_25", result);
+      check48("e57_assign_m13_25_unit", 48'd25, result);
+      expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find_after_unit25", result);
+      check48("e57_find_after_unit25_a", 48'd25, result);
+
+      // Units outside the attached 24..39 disk bank are explicit refusals,
+      // never a mount on the previously configured unit.
+      set_m13(15'd23);
+      expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_23_refused");
+      set_m13(15'd40);
+      expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_40_refused");
+
+      // Restore unit 24 for the later E70 disk checks.
+      set_m13(15'd24);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_restore_24", result);
+      check48("e57_assign_restore_24_unit", 48'd24, result);
     end
 
     // -- *70 disk read via a memory control word (unit 24, zone 0) -------

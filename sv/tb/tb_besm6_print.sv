@@ -1,8 +1,16 @@
 // Standalone Icarus testbench for the besm6_print *64 service.
 //
 // The expected byte streams were generated with harness/dubna.py (E64 adapter)
-// and are additionally re-derived by tests/test_besm6_math.py.  char_o carries
-// the GOST code; 0xFE marks end-of-line, 0xFD marks a form feed.
+// and are additionally exercised by tests/test_besm6_print_tb.py.  char_o
+// carries the GOST code; 0xFE marks end-of-line, 0xFD marks a form feed.
+//
+// The line-buffer vectors at the end mirror HostedPrintService.Print.cs:
+// E64PutChar/E64EmitLine/E64FlushLine/E64Finish (the dirty-line emit before a
+// lower-position write, overprint backslash, CR/NEWLINE double flush,
+// EOLN/REPEAT non-overwrite, finish flush and the finish skip count).  They run
+// with finish_i = 0 across a sequence of *64 calls and pulse finish_i = 1 on
+// the last one, which is the C# machine lifecycle (E64Full per call, E64Finish
+// at machine stop).
 `ifndef TB_BESM6_PRINT_SV
 `define TB_BESM6_PRINT_SV
 
@@ -11,11 +19,12 @@ module tb_besm6_print;
   logic rst = 1'b1;
   always #5 clk = ~clk;
 
-  logic        start, clear;
+  logic        start, clear, fin_en;
   logic [6:0]  opcode;
   logic [14:0] ea, m14_i;
   logic [47:0] a_i;
   logic [5:0]  r_i;
+  logic [224:0] m_flat;
   logic        busy, done, a_we, y_we, r_we, m14_we, halt, trap, unsup;
   logic [47:0] a_o, y_o;
   logic [14:0] m14_o;
@@ -31,8 +40,9 @@ module tb_besm6_print;
   assign mem_rdata = mem[mem_addr[9:0]];
 
   besm6_print dut (
-    .clk(clk), .rst(rst), .clear_i(clear), .start_i(start),
+    .clk(clk), .rst(rst), .clear_i(clear), .start_i(start), .finish_i(fin_en),
     .opcode_i(opcode), .ea_i(ea), .a_i(a_i), .r_i(r_i), .m14_i(m14_i),
+    .m_flat_i(m_flat),
     .busy_o(busy), .done_o(done), .a_o(a_o), .a_we_o(a_we),
     .y_o(y_o), .y_we_o(y_we), .r_o(), .r_we_o(r_we),
     .m14_o(m14_o), .m14_we_o(m14_we), .halt_o(halt),
@@ -70,11 +80,39 @@ module tb_besm6_print;
       mem[i] = 48'd0;
   endtask
 
+  task automatic reset_out();
+    for (int k = 0; k < 512; k = k + 1)
+      out[k] = 8'h00;
+    out_len = 0;
+  endtask
+
   task automatic print_hex(input string label);
     $write("OUT %s %0d ", label, out_len);
     for (int i = 0; i < out_len; i = i + 1)
       $write("%02x", out[i]);
     $write("\n");
+  endtask
+
+  task automatic check_stream(input string label, input int n,
+                              input logic [511:0] hex);
+    integer d;
+    logic [7:0] exp;
+    checks = checks + 1;
+    if (out_len != n) begin
+      errors = errors + 1;
+      $display("FAIL %s len=%0d exp=%0d", label, out_len, n);
+    end
+    d = 0;
+    for (int i = 0; i < n; i = i + 1) begin
+      exp = (hex >> (8 * (n - 1 - i))) & 8'hFF;
+      if (i >= out_len || out[i] !== exp) d = d + 1;
+    end
+    checks = checks + 1;
+    if (d != 0) begin
+      errors = errors + 1;
+      $display("FAIL %s bytes differ=%0d", label, d);
+      print_hex(label);
+    end
   endtask
 
   task automatic check_byte(input int idx, input [7:0] exp, input string label);
@@ -86,18 +124,12 @@ module tb_besm6_print;
     end
   endtask
 
-  task automatic run64(input [14:0] base);
+  // One *64 call.  The ring buffer is not reset here: sequences accumulate.
+  task automatic do_call(input [14:0] base, input logic fin);
     integer guard;
     logic found;
-    for (int k = 0; k < 512; k = k + 1)
-      out[k] = 8'h00;
-    out_len = 0;
     opcode = 7'd52; ea = base; m14_i = base; a_i = 48'd0; r_i = 6'd0;
-    @(negedge clk);
-    clear = 1'b1;
-    @(posedge clk);
-    #1;
-    clear = 1'b0;
+    fin_en = fin;
     @(negedge clk);
     start = 1'b1;
     @(posedge clk);
@@ -105,13 +137,12 @@ module tb_besm6_print;
     start = 1'b0;
     found = 1'b0;
     cap_unsup = 1'b0; cap_done = 1'b0; cap_trap = 1'b0;
-    for (guard = 0; guard < 2000 && !found; guard = guard + 1) begin
+    for (guard = 0; guard < 4000 && !found; guard = guard + 1) begin
       @(posedge clk);
       #1;
       if (char_we) begin
-        if (out_len < 512) begin
+        if (out_len < 512)
           out[out_len] = char_o;
-        end
         out_len = out_len + 1;
       end
       if (done || unsup || trap) begin
@@ -127,6 +158,27 @@ module tb_besm6_print;
     end
   endtask
 
+  // Clear, reset the capture and run one self-contained (finished) call.
+  task automatic run64(input [14:0] base);
+    reset_out();
+    @(negedge clk);
+    clear = 1'b1;
+    @(posedge clk);
+    #1;
+    clear = 1'b0;
+    do_call(base, 1'b1);
+  endtask
+
+  // Start a C#-style sequence: fresh machine line state, no finish per call.
+  task automatic run_seq_begin();
+    reset_out();
+    @(negedge clk);
+    clear = 1'b1;
+    @(posedge clk);
+    #1;
+    clear = 1'b0;
+  endtask
+
   task automatic run_real(input string label, input [47:0] val);
     clear_mem();
     mem[10] = ptr_w(13, 13, 0, 0, 0);
@@ -139,7 +191,7 @@ module tb_besm6_print;
   initial begin
     clear_mem();
     start = 1'b0; clear = 1'b0; opcode = 7'd52; ea = 15'd0; m14_i = 15'd0;
-    a_i = 48'd0; r_i = 6'd0;
+    a_i = 48'd0; r_i = 6'd0; fin_en = 1'b1; m_flat = 225'd0;
     repeat (3) @(posedge clk);
     rst = 1'b0;
     @(posedge clk);
@@ -235,17 +287,42 @@ module tb_besm6_print;
     checks = checks + 1;
     if (out_len != 13) begin errors = errors + 1; $display("FAIL real_2p414 len"); end
 
-    // 10. Non-zero index register is explicitly unsupported.
+    // 10. Index register form: M[start_reg] is added to start_addr, and a
+    // resulting zero start address is refused (C#: "bad start_addr").
     clear_mem();
     mem[10] = ptr_w(13, 13, 0, 1, 0);
     mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
     mem[13] = 48'h2D427A000000;
-    run64(15'd10);
+    reset_out();
+    @(negedge clk);
+    clear = 1'b1;
+    @(posedge clk);
+    #1;
+    clear = 1'b0;
+    m_flat = 225'd0;                        // M1 = 0 -> address 13 is valid
+    do_call(15'd10, 1'b1);
+    print_hex("indexed_zero");
+    check_byte(0, 8'h2D, "indexed_zero[0]");
+    check_byte(1, 8'h42, "indexed_zero[1]");
+    check_byte(2, 8'hFE, "indexed_zero[2]");
+    checks = checks + 1;
+    if (out_len != 3) begin errors = errors + 1; $display("FAIL indexed_zero len"); end
+
+    reset_out();
+    @(negedge clk);
+    clear = 1'b1;
+    @(posedge clk);
+    #1;
+    clear = 1'b0;
+    m_flat = 225'd0;
+    m_flat[0 +: 15] = 15'h7FF3;             // 13 + 0x7FF3 wraps to 0
+    do_call(15'd10, 1'b1);
     checks = checks + 1;
     if (cap_unsup !== 1'b1) begin
       errors = errors + 1;
-      $display("FAIL indexed descriptor should be unsupported");
+      $display("FAIL zero start address should be unsupported");
     end
+    m_flat = 225'd0;
 
     // 11. Real hello.dub control list (base 0o1002 = 514).
     clear_mem();
@@ -259,6 +336,121 @@ module tb_besm6_print;
     check_byte(2, 8'hFE, "hello_dub[2]");
     checks = checks + 1;
     if (out_len != 3) begin errors = errors + 1; $display("FAIL hello_dub len"); end
+
+    // 12. Two independent finished calls do not leak a separator: each call
+    // starts with skip_lines = 0 and ends with one 0xFE.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20217A000000;             // A B END
+    run64(15'd10);
+    mem[13] = 48'h22237A000000;             // C D END
+    do_call(15'd10, 1'b1);
+    print_hex("finish_reset");
+    check_stream("finish_reset", 6, 64'h2021fe2223fe);
+
+    // 13. Dirty line emitted before a lower-position write; the last call
+    // (finish_i = 1) flushes the pending line.  C#: call 1 marks "AB" dirty,
+    // call 2 emits it at the saved position 0 and writes "CD", the finish
+    // emits "CD" + record marker.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20217A000000;             // A B END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    mem[13] = 48'h22237A000000;             // C D END
+    do_call(15'd10, 1'b0);
+    mem[13] = 48'h7A0000000000;             // END only
+    do_call(15'd10, 1'b1);
+    print_hex("dirty_emit");
+    check_stream("dirty_emit", 6, 64'h2021fe2223fe);
+
+    // 14. Overprint on an occupied cell: "ABC", SET_POS 0, OVERPRINT (space
+    // advances to cell 1), then 'C' over cell 'B' -> E64FlushLine + "\", and
+    // the finish flushes the resulting " C" line.
+    clear_mem();
+    mem[10] = ptr_w(13, 14, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h2021227B008A;             // A B C pos=0 OVERPR
+    mem[14] = 48'h227A00000000;             // C END
+    run64(15'd10);
+    print_hex("overprint");
+    check_stream("overprint", 8, 64'h2021225cfe0f22fe);
+
+    // 15. CR/NEWLINE with a pending dirty line emits twice: text, record
+    // marker, then the extra record of the second E64EmitLine.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20217A000000;             // A B END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    mem[13] = 48'h8C227A000000;             // NEWLINE C END
+    do_call(15'd10, 1'b0);
+    mem[13] = 48'h7A0000000000;
+    do_call(15'd10, 1'b1);
+    print_hex("cr_double");
+    check_stream("cr_double", 6, 64'h2021fefe22fe);
+
+    // 16. EOLN over occupied cells only advances the cursor: "ABC", pos=1,
+    // EOLN 3 with lastCh='C' -> "ABCC" (not "ACCC").
+    clear_mem();
+    mem[10] = ptr_w(13, 14, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h2021227B017C;             // A B C pos=1 EOLN
+    mem[14] = 48'h037A00000000;             // count 3, END
+    run64(15'd10);
+    print_hex("eoln_keep");
+    check_stream("eoln_keep", 5, 64'h20212222fe);
+
+    // 17. REPEAT has the same non-overwrite rule.
+    clear_mem();
+    mem[10] = ptr_w(13, 14, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h2021227B01B5;             // A B C pos=1 REPEAT
+    mem[14] = 48'h037A00000000;
+    run64(15'd10);
+    print_hex("repeat_keep");
+    check_stream("repeat_keep", 5, 64'h20212222fe);
+
+    // 18. Finish flush: a dirty line with no separator pending is emitted
+    // without a leading marker, then gets the trailing record marker.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h2D427A000000;             // H I END
+    run64(15'd10);
+    print_hex("finish_flush");
+    check_stream("finish_flush", 3, 64'h2d42fe);
+
+    // 19. The finish skip field is applied after the emit (C# sets
+    // _e64SkipLines = skip + 1 after E64EmitLine), so it separates the NEXT
+    // physical line by skip blank records.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 2);   // finish, skip = 2
+    mem[13] = 48'h20217A000000;             // A B END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h22237A000000;             // C D END
+    do_call(15'd10, 1'b0);
+    mem[13] = 48'h7A0000000000;
+    do_call(15'd10, 1'b1);
+    print_hex("finish_skip");
+    check_stream("finish_skip", 8, 64'h2021fefefe2223fe);
+
+    // 20. NEWPAGE puts its space before _e64SkipLines = -1, so the following
+    // NEWLINE flushes the pending text with the form feed in front of it:
+    // FD, "A", FE, "B", FE.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20818C227A00;             // A NEWPAGE NEWLINE B END
+    run64(15'd10);
+    print_hex("newpage_ff");
+    check_stream("newpage_ff", 5, 64'hfd20fe22fe);
 
     if (errors == 0)
       $display("TB_BESM6_PRINT PASS checks=%0d", checks);

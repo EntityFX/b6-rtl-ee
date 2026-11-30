@@ -24,12 +24,25 @@
 //     scientific, selected by the HostedMathService length rule) and writes
 //     the result through the memory write port.  It matches the Python/C#
 //     oracle on the committed vector set.
+//   * E50 014/017 honour the M[1..15] source/destination register fields
+//     through the m_flat_i bus (M0 is the constant zero).  An unconnected
+//     m_flat_i reads as zero, which preserves the register-0-only behaviour
+//     of older harnesses until the wrapper drives the bus.
 //
 // Limitations:
-//   * Index-register forms (M[1..15]) are refused because the common service
-//     bus does not carry M[]; only register 0 is supported.
-//   * R-register modes are not ported; the reachable E50 path follows
-//     HostedMathService, which rounds via double_to_besm6 and ignores R.
+//   * E50 017 with destAddr=0 and destReg=0 targets address 0 (a write that
+//     the machine ignores).  HostedMathService instead reuses the previous
+//     format destination in that case; that sticky policy is not modelled.
+//   * HostedMathService reads the 017 source word before testing width==0.
+//     This block returns immediately for width 0 and skips that read; no
+//     result differs because the word is not observable.
+//   * R-register modes are part of BESM-6 math semantics, but the reachable
+//     E50 path follows HostedMathService, which rounds via double_to_besm6 and
+//     ignores R.  r_o/r_we_o therefore stay 0; no historical R rounding mode
+//     is invented.
+//   * DATE/CTIME follow HostedClockService with the wall clock disabled: DATE
+//     is the fixed 2024-07-04 word and CTIME/STIME return guest time seconds,
+//     which the bridge holds at 0.  No host wall clock is read.
 `ifndef BESM6_MATH_SV
 `define BESM6_MATH_SV
 
@@ -445,6 +458,9 @@ module besm6_math (
   input  logic [47:0] a_i,
   input  logic [5:0]  r_i,
   input  logic [14:0] m14_i,
+  // M0..M15 (M0 is the constant zero) for E50 014/017 register fields.
+  // Standalone harnesses may leave it unconnected: the default is zero.
+  input  logic [224:0] m_flat_i = 225'd0,
 
   output logic        busy_o,
   output logic        done_o,
@@ -533,6 +549,9 @@ module besm6_math (
   logic [14:0] saved_word;
   logic [2:0]  saved_idx;
   logic [47:0] saved_index;
+
+  // E50 014/017 effective addresses (srcAddr + M[reg], mod 32K).
+  logic [14:0] e50_src_addr, e50_fmt_src, e50_fmt_dst;
 
   logic [47:0] fp_a, fp_b, fp_result;
   logic [2:0]  fp_op;
@@ -1271,6 +1290,20 @@ module besm6_math (
                (star && ((b == 8'h2A) || (b == 8'h2F)));
   endfunction
 
+  // M0 is the constant zero; M1..M15 live in m_flat_i (same layout as
+  // besm6_arch_regs/besm6_print: (idx-1)*15 +: 15).
+  function automatic logic [14:0] m_at(input logic [3:0] idx);
+    m_at = (idx == 4'd0) ? 15'd0 : m_flat_i[(idx - 4'd1) * 15 +: 15];
+  endfunction
+
+  // HostedMathService.E50: srcAddr/srcReg for 014, and srcAddr/srcReg plus
+  // destAddr/destReg for 017.  Both sums wrap modulo 32K.
+  always @* begin
+    e50_src_addr = (a_lat[14:0] + m_at(a_lat[23:20])) & 15'h7FFF;
+    e50_fmt_src  = (a_lat[38:24] + m_at(a_lat[47:44])) & 15'h7FFF;
+    e50_fmt_dst  = (a_lat[14:0] + m_at(a_lat[23:20])) & 15'h7FFF;
+  end
+
   // Advance the byte pointer by one byte (wrap to the next word).
   task automatic bp_advance();
     if (bp_idx == 3'd5) begin
@@ -1410,11 +1443,8 @@ module besm6_math (
                   p_neg        <= 1'b0;
                   p_ident      <= 128'h20202020202020202020202020202020;
                   p_ident_len  <= 5'd0;
-                  if (((a_lat >> 20) & 48'hF) != 48'h0) begin
-                    unsupported_o <= 1'b1;
-                    state <= M_IDLE;
-                  end else if (a_lat[14:0] != 15'd0) begin
-                    bp_word <= a_lat[14:0];
+                  if (e50_src_addr != 15'd0) begin
+                    bp_word <= e50_src_addr;
                     state   <= P_TOP;
                   end else begin
                     bp_word     <= saved_word;
@@ -1433,24 +1463,19 @@ module besm6_math (
                   end
                 end else if (m14_lat == 15'd15) begin
                   // E50 017: decimal format through the BESM formatter.
-                  if (((a_lat >> 44) & 48'hF) != 48'h0 ||
-                      ((a_lat >> 20) & 48'hF) != 48'h0) begin
-                    // M[src_reg]/M[dest_reg] are not on the service bus.
-                    unsupported_o <= 1'b1;
-                    state <= M_IDLE;
-                  end else if (a_lat[43:39] == 5'd0) begin
+                  fmt_prec  <= a_lat[18:15];
+                  fmt_right <= a_lat[19];
+                  fmt_width <= a_lat[43:39];
+                  fmt_dest  <= e50_fmt_dst;
+                  if (a_lat[43:39] == 5'd0) begin
                     m14_o  <= 15'd0;
                     do_m14 <= 1'b1;
                     a_o    <= 48'd0;
                     do_a   <= 1'b1;
                     state  <= M_DONE;
                   end else begin
-                    fmt_prec  <= a_lat[18:15];
-                    fmt_right <= a_lat[19];
-                    fmt_width <= a_lat[43:39];
-                    fmt_dest  <= a_lat[14:0];
-                    fmt_word  <= 48'd0;
-                    mem_addr_o  <= a_lat[38:24];
+                    fmt_word    <= 48'd0;
+                    mem_addr_o  <= e50_fmt_src;
                     mem_write_o <= 1'b0;
                     state <= F_REQ;
                   end

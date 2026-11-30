@@ -21,8 +21,11 @@
 //        included.  Units/geometries outside that map are explicit refusals.
 //   *57  simplified tape/file mount protocol from HostedStorageService.Files.cs:
 //        ASSIGN (0o2000), RELEASE (0o4000), FIND (ea >= 0o10) and the
-//        0o77777 VOLUME_OPEN operation.  The target disk unit is configured by
-//        the device-side media port because the service bus exposes no M13.
+//        0o77777 VOLUME_OPEN operation.  ASSIGN takes the target disk unit
+//        from M[13] (`m_flat_i`) exactly like the C# reference
+//        (`cpu.GetM(13) & 0x7F`); only units 24..39 are attached, so any
+//        other value is refused rather than mounted on a guessed unit.
+//        The device-side media port can still preconfigure an image/unit.
 //        Other file operations and Gusev tape control are explicit refusals.
 //   *71  simplified terminal output (flags == 4) from
 //        HostedTerminalService.Operations.cs: bytes are emitted on
@@ -54,6 +57,12 @@ module besm6_media (
   input  logic [47:0] a_i,
   input  logic [5:0]  r_i,
   input  logic [14:0] m14_i,
+
+  // Register file image from the CPU (M0..M14, 15 bits each).  The E57
+  // ASSIGN unit comes from M[13] in HostedStorageService.Files.cs.  The
+  // default keeps a standalone media testbench usable without the CPU; a
+  // machine wrapper must connect this to the core m_flat_o bus.
+  input  logic [224:0] m_flat_i = 225'd0,
 
   output logic        busy_o,
   output logic        done_o,
@@ -196,6 +205,17 @@ module besm6_media (
     else
       drum_bank = -1;
   endfunction
+
+  // M[k] from the flat register image (15 bits per register, M0..M14).
+  function automatic logic [47:0] m_at(input logic [224:0] flat,
+                                       input integer index);
+    // `m_flat_o` stores M1..M15 at bit 0; M0 is the constant zero.
+    m_at = (index == 0) ? 48'd0 : flat[(index - 1)*15 +: 15];
+  endfunction
+
+  // E57 ASSIGN unit: C# `cpu.GetM(13) & 0x7F`; the attached disk bank is
+  // 24..39, so bits [5:0] are the only meaningful part here.
+  wire [5:0] e57_m13_unit = m_at(m_flat_i, 13) & 6'h3F;
 
   // -- initial image load (plusargs; no host callbacks) ----------------------
   initial begin
@@ -687,15 +707,21 @@ module besm6_media (
         end
 
         ST_E57: begin
-          // ASSIGN: A = volume id; the attached image is mounted on the
-          // configured unit if it is present and the id matches (0 = any).
+          // ASSIGN: A = volume id, unit = M[13] (C# Files.cs).  The attached
+          // image is mounted on that unit if it is present, the unit is in
+          // the attached 24..39 bank and the id matches (0 = any).
           if (ea_q[10]) begin
-            if (present_q &&
-                disk_unit_q >= DISK_BASE && disk_unit_q <= DISK_LAST &&
-                (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
+            if (e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST) begin
+              // M[13] outside the attached disk bank: explicit refusal, the
+              // old configured unit is not silently reused.
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else if (present_q &&
+                         (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
+              disk_unit_q  <= e57_m13_unit;
               mounted_q    <= 1'b1;
               writable_q   <= ea_q[6];   // 0o100 write permit
-              a_q          <= {42'd0, disk_unit_q};
+              a_q          <= {42'd0, e57_m13_unit};
               result_we_q  <= 1'b1;
               state_q      <= ST_DONE;
             end else begin

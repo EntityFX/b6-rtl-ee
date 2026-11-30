@@ -16,7 +16,14 @@
 //     normalizer (dec_scale/pow10) and emits the same GOST sequence as
 //     HostedPrintService.E64Numeric.E64PrintReal, including the ⏨ exponent
 //     mark and the +/-, two-digit exponent.
-//   * 128-character line buffer, finish/skip/offset/width/rep_cnt handling.
+//   * 128-character line buffer with the C# E64PutChar/E64EmitLine/
+//     E64FlushLine/E64Finish semantics: a pending (dirty) line is emitted
+//     before a later lower-position write, overprint on an occupied cell
+//     flushes the line and emits a backslash, CR/NEWLINE emits twice when a
+//     line is pending, EOLN/REPEAT never overwrites an occupied cell, and the
+//     finish flush emits the pending line plus the trailing record separator.
+//     finish_i models the machine-stop E64Finish; it defaults to 1 so each
+//     call stays self-contained (the wrapper does not drive it).
 //
 // Output protocol on char_o/char_we_o: one GOST code byte per cycle.  Line
 // boundaries use 8'hFE, form feeds 8'hFD; both are outside the GOST text byte
@@ -29,6 +36,14 @@ module besm6_print (
   input  logic        rst,
   input  logic        clear_i,
   input  logic        start_i,
+  // Lifecycle control.  C# runs E64Finish (flush the pending 128-char line and
+  // the trailing newline) at machine stop, not after every *64 call.  The
+  // wrapper does not drive this port, so the default keeps one self-contained
+  // finish per call (the historical RTL behaviour and what hello/smoke expect).
+  // Driving finish_i = 0 across a sequence of *64 calls keeps the line buffer,
+  // position, dirty/overprint flags and skip/line counters alive across calls
+  // exactly like HostedPrintService, which is what tb_besm6_print checks.
+  input  logic        finish_i = 1'b1,
   input  logic [6:0]  opcode_i,
   input  logic [14:0] ea_i,
   input  logic [47:0] a_i,
@@ -90,6 +105,12 @@ module besm6_print (
   localparam logic [4:0] S_GREP      = 5'd22;
   localparam logic [4:0] S_GREPD     = 5'd23;
   localparam logic [4:0] S_NP2       = 5'd24;
+  localparam logic [4:0] S_NP3       = 5'd25;
+  localparam logic [4:0] S_PUT_REST  = 5'd26;
+  localparam logic [4:0] S_PUT_BS    = 5'd27;
+  localparam logic [4:0] S_CR2       = 5'd28;
+  localparam logic [4:0] S_FIN_SKIP  = 5'd29;
+  localparam logic [4:0] S_CALL_END  = 5'd30;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -146,6 +167,8 @@ module besm6_print (
   logic        line_dirty, overprint;
   logic [7:0]  fl_idx, fl_limit;
   logic [4:0]  flush_resume;
+  logic        flush_keep;    // 1 = E64FlushLine only (position/flags survive)
+  logic [7:0]  put_save;      // saved E64 position around the dirty-line emit
   logic [7:0]  pending_ch;
   logic [4:0]  put_cont;
   int          skip_lines;
@@ -160,6 +183,7 @@ module besm6_print (
   logic [7:0]  g_last;
   logic [1:0]  g_param;   // 0 none, 1 set position, 2 rep_cnt, 3 ITM rep_cnt
   logic [7:0]  g_rep;
+  logic        g_space_only; // GOST/Dubna repeat advances over non-space cells
   wire  [7:0]  ds_byte = ds_word >> (40 - 8 * ds_idx);
 
   // Numeric formatter.
@@ -377,12 +401,15 @@ module besm6_print (
       g_last      <= G_SPACE;
       g_param     <= 2'd0;
       g_rep       <= 8'd0;
+      g_space_only<= 1'b1;
       num_left    <= 7'd0;
       num_idx     <= 5'd0;
       w64         <= 64'd0;
       num_word    <= 48'd0;
       fl_idx      <= 8'd0;
       fl_limit    <= 8'd0;
+      flush_keep  <= 1'b0;
+      put_save    <= 8'd0;
       real_dcount <= 5'd0;
       real_exp    <= 0;
       real_neg    <= 1'b0;
@@ -399,6 +426,11 @@ module besm6_print (
         position   <= 8'd0;
         line_dirty <= 1'b0;
         overprint  <= 1'b0;
+        skip_lines <= 0;
+        line_count <= 0;
+        flush_keep <= 1'b0;
+        for (int i = 0; i < 128; i = i + 1)
+          lbuf[i] <= G_SPACE;
       end else begin
         case (state)
           S_IDLE: begin
@@ -410,8 +442,9 @@ module besm6_print (
                 ctl_base <= (m14_i != 15'd0) ? m14_i : ea_i;
                 mem_addr_r <= (m14_i != 15'd0) ? m14_i : ea_i;
                 mem_ret <= S_PTR_DEC;
-                skip_lines <= 0;
-                line_count <= 0;
+                // skip_lines / line_count belong to the print lifecycle, not
+                // to a single *64 call: they survive across calls and are
+                // reset by clear_i or by E64Finish (see S_FINAL2).
                 state   <= S_MREQ;
               end
             end
@@ -562,67 +595,91 @@ module besm6_print (
                 state <= S_GREP;
               end else begin
                 g_param <= 2'd0;
-                case (ds_byte)
-                  G_EOF, G_END_INFO, G_EOF99: begin
-                    data_ptr <= (ds_idx != 3'd0) ? (ds_word_addr + 15'd1)
-                                                 : ds_word_addr;
-                    ds_advance();
-                    state <= S_AFTER;
-                  end
-                  G_CR, G_NEWLINE: begin
-                    ds_advance();
-                    flush_resume <= S_DS_FETCH;
-                    state        <= S_FLUSH_SEP;
-                  end
-                  G_NEWPAGE: begin
-                    ds_advance();
-                    if (line_dirty) begin
-                      flush_resume <= S_NP2;
-                      state        <= S_FLUSH_SEP;
-                    end else begin
-                      state <= S_NP2;
+                if (ds_byte == G_EOF || ds_byte == G_END_INFO ||
+                    ds_byte == G_EOF99) begin
+                  data_ptr <= (ds_idx != 3'd0) ? (ds_word_addr + 15'd1)
+                                               : ds_word_addr;
+                  ds_advance();
+                  state <= S_AFTER;
+                end else if (position >= 8'd128) begin
+                  // HostedPrintService.E64Gost: at the 129th cell the line is
+                  // emitted before the next byte (including control bytes) is
+                  // interpreted.  Re-enter S_DS_PROC with the byte still here.
+                  flush_resume <= S_DS_PROC;
+                  flush_keep   <= 1'b0;
+                  state        <= S_FLUSH_SEP;
+                end else begin
+                  case (ds_byte)
+                    G_CR, G_NEWLINE: begin
+                      // dirty && !overprint -> E64EmitLine(); always
+                      // E64EmitLine() again, so a completed-but-unflushed
+                      // line is followed by a blank record.
+                      ds_advance();
+                      if (line_dirty && !overprint) begin
+                        flush_resume <= S_CR2;
+                      end else begin
+                        flush_resume <= S_DS_FETCH;
+                      end
+                      flush_keep <= 1'b0;
+                      state      <= S_FLUSH_SEP;
                     end
-                  end
-                  G_NULL, G_NULL2: begin
-                    ds_advance();
-                    state <= S_DS_FETCH;
-                  end
-                  G_SET_POS, G_SET_POS2: begin
-                    g_param <= 2'd1;
-                    ds_advance();
-                    state <= S_DS_FETCH;
-                  end
-                  G_EOLN, G_REPEAT: begin
-                    g_param <= 2'd2;
-                    ds_advance();
-                    state <= S_DS_FETCH;
-                  end
-                  G_OVERPR: begin
-                    overprint <= 1'b1;
-                    pending_ch <= G_SPACE;
-                    put_cont   <= S_DS_FETCH;
-                    ds_advance();
-                    state <= S_PUT;
-                  end
-                  G_SPACE, G_SPACE2, G_SPACE3: begin
-                    pending_ch <= G_SPACE;
-                    put_cont   <= S_DS_FETCH;
-                    ds_advance();
-                    state <= S_PUT;
-                  end
-                  default: begin
-                    g_last     <= ds_byte;
-                    pending_ch <= ds_byte;
-                    put_cont   <= S_DS_FETCH;
-                    ds_advance();
-                    state <= S_PUT;
-                  end
-                endcase
+                    G_NEWPAGE: begin
+                      ds_advance();
+                      if (line_dirty) begin
+                        flush_resume <= S_NP2;
+                        flush_keep   <= 1'b0;
+                        state        <= S_FLUSH_SEP;
+                      end else begin
+                        state <= S_NP2;
+                      end
+                    end
+                    G_NULL, G_NULL2: begin
+                      ds_advance();
+                      state <= S_DS_FETCH;
+                    end
+                    G_SET_POS, G_SET_POS2: begin
+                      g_param <= 2'd1;
+                      ds_advance();
+                      state <= S_DS_FETCH;
+                    end
+                    G_EOLN, G_REPEAT: begin
+                      g_param      <= 2'd2;
+                      g_space_only <= 1'b1;
+                      ds_advance();
+                      state <= S_DS_FETCH;
+                    end
+                    G_OVERPR: begin
+                      // C#: overprint = true; goto space case, which also
+                      // resets lastCh to G_SPACE before E64PutChar.
+                      overprint  <= 1'b1;
+                      g_last     <= G_SPACE;
+                      pending_ch <= G_SPACE;
+                      put_cont   <= S_DS_FETCH;
+                      ds_advance();
+                      state <= S_PUT;
+                    end
+                    G_SPACE, G_SPACE2, G_SPACE3: begin
+                      g_last     <= G_SPACE;
+                      pending_ch <= G_SPACE;
+                      put_cont   <= S_DS_FETCH;
+                      ds_advance();
+                      state <= S_PUT;
+                    end
+                    default: begin
+                      g_last     <= ds_byte;
+                      pending_ch <= ds_byte;
+                      put_cont   <= S_DS_FETCH;
+                      ds_advance();
+                      state <= S_PUT;
+                    end
+                  endcase
+                end
               end
             end else if (ds_mode == DSM_ITM) begin
               if (g_param == 2'd3) begin
-                g_rep   <= ds_byte & 8'h0F;
-                g_param <= 2'd0;
+                g_rep        <= ds_byte & 8'h0F;
+                g_space_only <= 1'b0;   // ITM repeat always writes lastCh
+                g_param      <= 2'd0;
                 ds_advance();
                 state <= S_GREP;
               end else begin
@@ -658,10 +715,12 @@ module besm6_print (
                 data_ptr <= ds_word_addr;
                 ds_advance();
                 flush_resume <= S_AFTER;
+                flush_keep   <= 1'b0;
                 state        <= S_FLUSH_SEP;
               end else if (ds_byte >= 8'h80) begin
-                g_rep   <= (ds_byte - 8'h7F);
-                g_last  <= G_SPACE;
+                g_rep        <= (ds_byte - 8'h7F);
+                g_last       <= G_SPACE;
+                g_space_only <= 1'b1;
                 ds_advance();
                 state <= S_GREP;
               end else if (ds_byte < 8'h60) begin
@@ -677,15 +736,31 @@ module besm6_print (
           end
 
           S_NP2: begin
-            skip_lines <= -1;
+            // C#: E64PutChar(G_SPACE) runs BEFORE _e64SkipLines = -1, so a
+            // full-line emit inside the put still uses the previous separator.
             pending_ch <= G_SPACE;
-            put_cont   <= S_DS_FETCH;
+            put_cont   <= S_NP3;
             state      <= S_PUT;
+          end
+
+          S_NP3: begin
+            skip_lines <= -1;
+            state      <= S_DS_FETCH;
           end
 
           S_GREP: begin
             if (g_rep == 8'd0) begin
               state <= S_DS_FETCH;
+            end else if (position >= 8'd128) begin
+              flush_resume <= S_GREP;
+              flush_keep   <= 1'b0;
+              state        <= S_FLUSH_SEP;
+            end else if (g_space_only &&
+                         (lbuf[position[6:0]] != G_SPACE)) begin
+              // EOLN/REPEAT: an occupied cell is not overwritten, the cursor
+              // only advances.
+              position <= position + 8'd1;
+              state    <= S_GREPD;
             end else begin
               pending_ch <= g_last;
               put_cont   <= S_GREPD;
@@ -832,8 +907,9 @@ module besm6_print (
                 state <= S_AFTER;
               end else if (end_addr != 15'd0 && data_ptr <= end_addr) begin
                 rep_cnt       <= 7'd1;
-                flush_resume <= S_NUM_FETCH;
-                state        <= S_FLUSH_SEP;
+                flush_resume  <= S_NUM_FETCH;
+                flush_keep    <= 1'b0;
+                state         <= S_FLUSH_SEP;
               end else begin
                 state <= S_AFTER;
               end
@@ -856,7 +932,7 @@ module besm6_print (
           S_AFTER: begin
             if (end_addr != 15'd0 && data_ptr != 15'd0 &&
                 data_ptr == prev_ptr) begin
-              state <= S_FINAL;
+              state <= S_CALL_END;
             end else if (finish_bit) begin
               if (end_addr != 15'd0 && data_ptr <= end_addr) begin
                 // re-apply the same info entry
@@ -864,23 +940,26 @@ module besm6_print (
                 mem_ret    <= S_INFO_DEC;
                 state      <= S_MREQ;
               end else begin
-                if (skip_field != 3'd0)
-                  skip_lines <= skip_field + 1;
+                // HostedPrintService.E64Full finish block.  The skip field is
+                // applied AFTER the line emit, because the emit itself resets
+                // _e64SkipLines to 1.
                 if (position != 8'd0) begin
                   if (!overprint && (line_dirty || (skip_field != 3'd0))) begin
-                    flush_resume <= S_FINAL;
+                    flush_resume <= S_FIN_SKIP;
+                    flush_keep   <= 1'b0;
                     state        <= S_FLUSH_SEP;
                   end else begin
                     line_dirty <= 1'b1;
                     overprint  <= 1'b0;
-                    state      <= S_FINAL;
+                    state      <= S_FIN_SKIP;
                   end
                 end else begin
-                  state <= S_FINAL;
+                  state <= S_FIN_SKIP;
                 end
               end
             end else if (end_addr != 15'd0 && data_ptr > end_addr) begin
-              flush_resume <= S_FINAL;
+              flush_resume <= S_CALL_END;
+              flush_keep   <= 1'b0;
               state        <= S_FLUSH_SEP;
             end else begin
               ctl_addr   <= ctl_addr + 15'd1;
@@ -890,17 +969,74 @@ module besm6_print (
             end
           end
 
+          S_FIN_SKIP: begin
+            if (skip_field != 3'd0)
+              skip_lines <= skip_field + 1;
+            state <= S_CALL_END;
+          end
+
+          // End of the *64 descriptor walk.  finish_i = 1 reproduces the old
+          // per-call E64Finish; finish_i = 0 ends the call like E64Full does
+          // and leaves the line buffer for the next call / final finish.
+          S_CALL_END: begin
+            if (finish_i)
+              state <= S_FINAL;
+            else
+              state <= S_DONE;
+          end
+
           // ── character output / line buffer ────────────────────────────
           S_PUT: begin
             if (position >= 8'd128) begin
+              // E64PutChar: position >= E64_LINE_WIDTH -> E64EmitLine() first,
+              // then retry the same character on the fresh line.
               flush_resume <= S_PUT;
+              flush_keep   <= 1'b0;
+              state        <= S_FLUSH_SEP;
+            end else if (pending_ch == G_SPACE) begin
+              position <= position + 8'd1;
+              state    <= put_cont;
+            end else if (line_dirty && !overprint) begin
+              // A completed line is pending: E64EmitLine(), then restore the
+              // saved position and write the new character there.
+              put_save     <= position;
+              flush_resume <= S_PUT_REST;
+              flush_keep   <= 1'b0;
+              state        <= S_FLUSH_SEP;
+            end else if (overprint && (lbuf[position[6:0]] != G_SPACE)) begin
+              // Overprint on an occupied cell: E64FlushLine(); output("\\");
+              // the cursor and the overprint flag survive the flush.
+              flush_resume <= S_PUT_BS;
+              flush_keep   <= 1'b1;
               state        <= S_FLUSH_SEP;
             end else begin
-              if (pending_ch != G_SPACE)
-                lbuf[position[6:0]] <= pending_ch;
+              lbuf[position[6:0]] <= pending_ch;
               position <= position + 8'd1;
               state    <= put_cont;
             end
+          end
+
+          S_PUT_REST: begin
+            lbuf[put_save[6:0]] <= pending_ch;
+            position <= put_save + 8'd1;
+            state    <= put_cont;
+          end
+
+          S_PUT_BS: begin
+            // _output("\\") bypasses the GOST codec in C#; the raw stream
+            // carries the ASCII backslash byte here.
+            char_o    <= 8'h5C;
+            char_we_o <= 1'b1;
+            lbuf[position[6:0]] <= pending_ch;
+            position  <= position + 8'd1;
+            state     <= put_cont;
+          end
+
+          S_CR2: begin
+            // Second E64EmitLine() of the CR/NEWLINE handler.
+            flush_resume <= S_DS_FETCH;
+            flush_keep   <= 1'b0;
+            state        <= S_FLUSH_SEP;
           end
 
           S_FLUSH_SEP: begin
@@ -935,15 +1071,18 @@ module besm6_print (
             skip_lines <= 1;
             if (fl_limit != 8'd0)
               line_count <= line_count + 1;
-            position   <= 8'd0;
-            overprint  <= 1'b0;
-            line_dirty <= 1'b0;
-            state      <= flush_resume;
+            if (!flush_keep) begin
+              position   <= 8'd0;
+              overprint  <= 1'b0;
+              line_dirty <= 1'b0;
+            end
+            state <= flush_resume;
           end
 
           S_FINAL: begin
             if (line_dirty) begin
               flush_resume <= S_FINAL2;
+              flush_keep   <= 1'b0;
               state        <= S_FLUSH_SEP;
             end else begin
               state <= S_FINAL2;
@@ -955,6 +1094,10 @@ module besm6_print (
               char_o    <= 8'hFE;
               char_we_o <= 1'b1;
               line_count <= 0;
+              // The trailing record marker already terminated the last line,
+              // so the next call starts a fresh physical line (C# leaves
+              // _e64SkipLines = 1, but nothing follows a machine stop).
+              skip_lines <= 0;
               state     <= S_FINAL_NL;
             end else begin
               state <= S_DONE;

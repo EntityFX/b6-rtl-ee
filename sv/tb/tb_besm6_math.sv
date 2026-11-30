@@ -29,10 +29,12 @@ module tb_besm6_math;
   logic [14:0] ea, m14_i;
   logic [47:0] a_i, a_o, y_o;
   logic [5:0]  r_i;
-  logic        busy, done, a_we, y_we, r_we, m14_we, halt, trap, unsup;
+  logic        busy, done, a_we, y_we, m14_we, halt, trap, unsup, r_we;
+  logic [5:0]  r_o;
   logic [7:0]  char_o;
   logic        char_we;
   logic [14:0] m14_o;
+  logic [224:0] m_flat;
   logic        mem_req, mem_write;
   logic [14:0] mem_addr;
   logic [47:0] mem_wdata, mem_rdata;
@@ -51,8 +53,9 @@ module tb_besm6_math;
   besm6_math dut (
     .clk(clk), .rst(rst), .clear_i(clear), .start_i(start),
     .opcode_i(opcode), .ea_i(ea), .a_i(a_i), .r_i(r_i), .m14_i(m14_i),
+    .m_flat_i(m_flat),
     .busy_o(busy), .done_o(done), .a_o(a_o), .a_we_o(a_we),
-    .y_o(y_o), .y_we_o(y_we), .r_o(), .r_we_o(r_we),
+    .y_o(y_o), .y_we_o(y_we), .r_o(r_o), .r_we_o(r_we),
     .m14_o(m14_o), .m14_we_o(m14_we), .halt_o(halt),
     .trap_o(trap), .unsupported_o(unsup),
     .char_o(char_o), .char_we_o(char_we),
@@ -67,7 +70,9 @@ module tb_besm6_math;
   // Captured service results (sampled on the cycle the terminal flag is high).
   logic [47:0] cap_a, cap_y;
   logic [14:0] cap_m14;
+  logic [5:0]  cap_r;
   logic        cap_a_we, cap_y_we, cap_m14_we, cap_done, cap_unsup, cap_trap;
+  logic        cap_r_we;
 
   function automatic logic [47:0] fmt_a(input int dest, input int prec,
                                         input int right, input int src,
@@ -75,6 +80,25 @@ module tb_besm6_math;
     fmt_a = ((dest & 32767) | ((prec & 15) << 15) |
              ((right & 1) << 19) | ((src & 32767) << 24) |
              ((width & 31) << 39));
+  endfunction
+
+  // E50 017 A word including destReg [23:20] and srcReg [47:44].
+  function automatic logic [47:0] fmt_reg(input int dest, input int prec,
+                                          input int right, input int src,
+                                          input int width, input int dest_reg,
+                                          input int src_reg);
+    fmt_reg = ((dest & 32767) | ((prec & 15) << 15) |
+               ((right & 1) << 19) | ((dest_reg & 15) << 20) |
+               ((src & 32767) << 24) | ((width & 31) << 39) |
+               ((src_reg & 15) << 44));
+  endfunction
+
+  // E50 014 A word: srcAddr [14:0], '*'/'/' flag [16], char mode [18],
+  // srcReg [23:20].
+  function automatic logic [47:0] parse_a(input int src_reg, input int src_addr,
+                                          input int star, input int char_mode);
+    parse_a = ((src_addr & 32767) | ((star & 1) << 16) |
+               ((char_mode & 1) << 18) | ((src_reg & 15) << 20));
   endfunction
 
   task automatic check48(input [47:0] got, input [47:0] exp,
@@ -105,6 +129,7 @@ module tb_besm6_math;
     found = 1'b0;
     cap_a = 48'd0; cap_y = 48'd0; cap_m14 = 15'd0;
     cap_a_we = 1'b0; cap_y_we = 1'b0; cap_m14_we = 1'b0;
+    cap_r = 6'd0; cap_r_we = 1'b0;
     cap_done = 1'b0; cap_unsup = 1'b0; cap_trap = 1'b0;
     for (guard = 0; guard < 400 && !found; guard = guard + 1) begin
       @(posedge clk);
@@ -113,6 +138,8 @@ module tb_besm6_math;
         cap_a      = a_o;
         cap_y      = y_o;
         cap_m14    = m14_o;
+        cap_r      = r_o;
+        cap_r_we   = r_we;
         cap_a_we   = a_we;
         cap_y_we   = y_we;
         cap_m14_we = m14_we;
@@ -149,6 +176,7 @@ module tb_besm6_math;
     fp_op = 3'd0; fp_a = 48'd0; fp_b = 48'd0;
     start = 1'b0; clear = 1'b0; opcode = 7'd0; ea = 15'd0;
     a_i = 48'd0; m14_i = 15'd0; r_i = 6'd0;
+    m_flat = 225'd0;
 
     repeat (3) @(posedge clk);
     rst = 1'b0;
@@ -196,6 +224,22 @@ module tb_besm6_math;
     // ── service: DATE (067) and no-op / constants ───────────────────────
     run_svc(7'd40, 15'd0, 48'd0, 15'd55);
     check48(cap_a, 48'h101c92345560, "svc DATE");
+
+    // ── clock policy: fixed DATE, guest CTIME/STIME = 0 ─────────────────
+    // HostedClockService.DateWord() with UseWallClock=false is a constant, and
+    // CTIME/STIME use GuestTimeSeconds (0 in the bridge).  A second DATE after
+    // more than a hundred cycles must not change, so no host wall clock is
+    // sampled.
+    repeat (128) @(posedge clk);
+    run_svc(7'd40, 15'd0, 48'd0, 15'd55);
+    check48(cap_a, 48'h101c92345560, "DATE fixed repeat");
+    run_svc(7'd40, 15'd0, 48'd0, 15'd28735);
+    check48(cap_a, 48'd0, "CTIME guest seconds 0");
+    check48(cap_a_we, 48'd1, "CTIME a_we");
+    run_svc(7'd40, 15'd0, 48'd0, 15'd28808);
+    check48(cap_a, 48'd0, "STIME guest seconds 0");
+    check48(cap_a_we, 48'd1, "STIME a_we");
+
     run_svc(7'd40, 15'd0, 48'd0, 15'd52);
     check48(cap_done, 48'd1, "svc noop done");
     check48(cap_a_we, 48'd0, "svc noop a_we");
@@ -233,8 +277,8 @@ module tb_besm6_math;
     check48(cap_unsup, 48'd1, "*52 bad sub unsupported");
 
     // ── service: explicit unsupported (no false done) ───────────────────
-    run_svc(7'd40, 15'd0, 48'h82c000000000, 15'd15);
-    check48(cap_unsup, 48'd1, "format unsupported");
+    run_svc(7'd40, 15'd0, 48'd0, 15'd13); // 015 octal is not implemented
+    check48(cap_unsup, 48'd1, "E50 015 unsupported");
     run_svc(7'd52, 15'd0, 48'd0, 15'd0);
     check48(cap_unsup, 48'd1, "*64 refused by math");
 
@@ -268,6 +312,26 @@ module tb_besm6_math;
     check48(cap_y, 48'h202020202020, "parse ident Y");
     check48(cap_m14, 48'h0004, "parse ident M14");
 
+    // ── E50 014: M[srcReg] indexing (M0 is the constant zero) ───────────
+    m_flat[4*15 +: 15] = 15'h0010; // M[5] = word 0x10
+    run_svc(7'd40, 15'd0, parse_a(5, 0, 0, 0), 15'd12);
+    check48(cap_a, 48'h00000000000a, "parse M[5] A");
+    check48(cap_y, 48'h000003000041, "parse M[5] Y");
+    check48(cap_m14, 48'h0001, "parse M[5] M14");
+    check48(cap_r_we, 48'd0, "parse M[5] r_we");
+
+    m_flat[2*15 +: 15] = 15'h0010; // M[3] = 0x10, srcAddr 2 -> 0x12
+    run_svc(7'd40, 15'd0, parse_a(3, 2, 0, 0), 15'd12);
+    check48(cap_a, 48'hffffffffffe4, "parse M[3]+2 A");
+    check48(cap_y, 48'h000004000020, "parse M[3]+2 Y");
+    check48(cap_m14, 48'h0001, "parse M[3]+2 M14");
+
+    m_flat[5*15 +: 15] = 15'h0010; // M[6] = 0x10, char mode
+    run_svc(7'd40, 15'd0, parse_a(6, 0, 0, 1), 15'd12);
+    check48(cap_a, 48'h312020202020, "parse M[6] char A");
+    check48(cap_y, 48'h000001000031, "parse M[6] char Y");
+    check48(cap_m14, 48'h0001, "parse M[6] char M14");
+
     // ── E50 017 decimal formatter (dest 0x30) ───────────────────────────
     run_fmt(48'h9cc0e6b645a2, fmt_a(16'h30, 4, 0, 16'h20, 12), 2);
     check48(cap_a, 48'h00000000000c, "fmt width A");
@@ -284,6 +348,27 @@ module tb_besm6_math;
     run_fmt(48'h000000000000, fmt_a(16'h30, 2, 0, 16'h20, 6), 1);
     run_fmt(48'h848000000000, fmt_a(16'h30, 2, 0, 16'h20, 8), 2);
     run_fmt(48'h82c000000000, fmt_a(16'h30, 0, 1, 16'h20, 6), 1);
+
+    // ── E50 017: M[srcReg]/M[destReg] indexing ──────────────────────────
+    mem[36] = 48'h9cc0e6b645a2;
+    m_flat[6*15 +: 15] = 15'd36; // M[7] = source base
+    m_flat[7*15 +: 15] = 15'd48; // M[8] = destination base
+    run_svc(7'd40, 15'd0, fmt_reg(0, 4, 0, 0, 12, 8, 7), 15'd15);
+    check48(cap_a, 48'h00000000000c, "fmt reg width A");
+    check48(cap_m14, 48'h0000, "fmt reg no overflow");
+    check48(mem[48], 48'h31323334352E, "fmt reg word0");
+    check48(mem[49], 48'h363738302020, "fmt reg word1");
+    check48(cap_r_we, 48'd0, "fmt reg r_we");
+
+    // destAddr 0x28 + M[9]=2 -> 0x2a; srcAddr 8 + M[7]=36 -> 0x2c.
+    mem[44] = 48'h84c90fdaa221;
+    m_flat[8*15 +: 15] = 15'd2;   // M[9]
+    mem[48] = 48'hDEADBEEF0000;   // sentinel: dest must not fall back to 0x30
+    run_svc(7'd40, 15'd0, fmt_reg(40, 6, 1, 8, 10, 9, 7), 15'd15);
+    check48(cap_a, 48'h00000000000a, "fmt reg dest width A");
+    check48(mem[42], 48'h2020332E3134, "fmt reg dest word0");
+    check48(mem[43], 48'h313539332020, "fmt reg dest word1");
+    check48(mem[48], 48'hDEADBEEF0000, "fmt reg dest not 0x30");
 
     if (errors == 0)
       $display("TB_BESM6_MATH PASS checks=%0d", checks);
