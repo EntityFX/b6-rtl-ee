@@ -43,11 +43,17 @@ module besm6_xc_wrapper (
   input  logic [5:0]  r_i,
   // M0..M15 for *64 pointer start/end register indexing.
   input  logic [224:0] m_flat_i,
-  // Diagnostic *67 continuation supplied by the harness.
-  input  logic [14:0] debug_cont_i = 15'd0,
-  input  logic        dbg_branch_ack_i = 1'b0,
-  output logic        dbg_branch_valid_o,
-  output logic [14:0] dbg_branch_addr_o,
+  // *67 E67 debug-watch fields latched from the debug word.  The CPU-side
+  // debug-watch owner (besm6_core) consumes these; the wrapper only decodes
+  // the word.  cont is the CPU K after the extracode half advance.
+  output logic        dbg_arm_valid_o,
+  output logic [14:0] dbg_arm_xfer_o,
+  output logic        dbg_arm_print_o,
+  output logic [1:0]  dbg_arm_mode_o,
+  output logic [14:0] dbg_arm_watch_o,
+  output logic [14:0] dbg_arm_cont_o,
+  input  logic [14:0] dbg_k_i = 15'd0,
+  input  logic        dbg_h_i = 1'b0,
 
   // Result/terminal handshake back to the CPU boundary controller.
   output logic        done_o,
@@ -171,10 +177,22 @@ module besm6_xc_wrapper (
   logic        d_halt_q;
   logic        d_trap_q;
   logic        d_unsup_q;
-  logic        dbg_valid_q;
-  logic [14:0] dbg_addr_q;
-  logic [14:0] dbg_xfer;
-  assign dbg_xfer = mem_rdata_i[38:24];
+
+  // Latched *67 E67 watch word.  xfer is the raw word field; the CPU-side
+  // debug-watch owner applies the PreviousDebugAbort/cont fallback.
+  logic        d_arm_valid_q;
+  logic [14:0] d_arm_xfer_q;
+  logic        d_arm_print_q;
+  logic [1:0]  d_arm_mode_q;
+  logic [14:0] d_arm_watch_q;
+  logic [14:0] d_arm_cont_q;
+
+  assign dbg_arm_valid_o = d_arm_valid_q;
+  assign dbg_arm_xfer_o  = d_arm_xfer_q;
+  assign dbg_arm_print_o = d_arm_print_q;
+  assign dbg_arm_mode_o  = d_arm_mode_q;
+  assign dbg_arm_watch_o = d_arm_watch_q;
+  assign dbg_arm_cont_o  = d_arm_cont_q;
 
   // -------------------------------------------------------------------------
   // *63 / *65 subcommand tables (chips/block_io.py _system_extracode).
@@ -394,10 +412,6 @@ module besm6_xc_wrapper (
   assign halt_o        = d_halt_q;
   assign trap_o        = d_trap_q;
   assign unsupported_o = d_unsup_q;
-  // Hold the *67 continuation until the CPU RETIRE boundary.  W_DONE drops
-  // one cycle before RETIRE because the CPU boundary releases req on done.
-  assign dbg_branch_valid_o = dbg_valid_q;
-  assign dbg_branch_addr_o  = dbg_addr_q;
 
   // Pure combinational table lookups for the latched system subcommand.
   logic [49:0] s63_val, s65_val;
@@ -420,8 +434,12 @@ module besm6_xc_wrapper (
       d_halt_q  <= 1'b0;
       d_trap_q  <= 1'b0;
       d_unsup_q <= 1'b0;
-      dbg_valid_q <= 1'b0;
-      dbg_addr_q  <= 15'd0;
+      d_arm_valid_q <= 1'b0;
+      d_arm_xfer_q  <= 15'd0;
+      d_arm_print_q <= 1'b0;
+      d_arm_mode_q  <= 2'd0;
+      d_arm_watch_q <= 15'd0;
+      d_arm_cont_q  <= 15'd0;
     end else if (clear_i) begin
       state_q   <= W_IDLE;
       sel_q     <= SEL_NONE;
@@ -430,11 +448,13 @@ module besm6_xc_wrapper (
       d_halt_q  <= 1'b0;
       d_trap_q  <= 1'b0;
       d_unsup_q <= 1'b0;
-      dbg_valid_q <= 1'b0;
-      dbg_addr_q  <= 15'd0;
+      d_arm_valid_q <= 1'b0;
+      d_arm_xfer_q  <= 15'd0;
+      d_arm_print_q <= 1'b0;
+      d_arm_mode_q  <= 2'd0;
+      d_arm_watch_q <= 15'd0;
+      d_arm_cont_q  <= 15'd0;
     end else begin
-      if (dbg_branch_ack_i)
-        dbg_valid_q <= 1'b0;
       case (state_q)
         W_IDLE: begin
           if (req_i) begin
@@ -451,8 +471,12 @@ module besm6_xc_wrapper (
             d_halt_q  <= 1'b0;
             d_trap_q  <= 1'b0;
             d_unsup_q <= 1'b0;
-            dbg_valid_q <= 1'b0;
-            dbg_addr_q  <= 15'd0;
+            d_arm_valid_q <= 1'b0;
+            d_arm_xfer_q  <= 15'd0;
+            d_arm_print_q <= 1'b0;
+            d_arm_mode_q  <= 2'd0;
+            d_arm_watch_q <= 15'd0;
+            d_arm_cont_q  <= 15'd0;
 
             if ((opcode_i >= C_S50 && opcode_i <= C_S56) ||
                 opcode_i == C_S57 || opcode_i == C_S64 ||
@@ -562,7 +586,10 @@ module besm6_xc_wrapper (
               end
             end
             C_S75: begin
-              // ea == 0: C# stores nothing when M14 is zero.
+              // ea == 0: C# stores nothing when M14 is zero.  The extracode
+              // still ends with SetLogical(R).
+              d_r_q    <= (r_q & 6'b100011) | 6'b000100;
+              d_r_we_q <= 1'b1;
             end
             C_S60, C_S62, C_S66: begin
               // Reserved extracodes: explicit trap, never a silent success.
@@ -591,33 +618,37 @@ module besm6_xc_wrapper (
             d_halt_q  <= 1'b0;
             d_trap_q  <= 1'b0;
             d_unsup_q <= 1'b0;
+            // *67/*75 both finish with C# SetLogical(R); A is not published
+            // (E67 leaves A unchanged and *75 only stores it).
+            d_a_q     <= 48'd0;
+            d_a_we_q  <= 1'b0;
+            d_r_q     <= (r_q & 6'b100011) | 6'b000100;
+            d_r_we_q  <= 1'b1;
+            d_arm_valid_q <= 1'b0;
             if (op_q == C_S67) begin
-              // C# E67: xfer = word[38:24]; if zero, use PreviousDebugAbort
-              // (supplied diagnostically by the harness).  The remaining
-              // fetch/memory watch arming is not modelled.
-              d_a_q    <= mem_rdata_i;
-              d_a_we_q <= 1'b1;
-              if (dbg_xfer != 15'd0) begin
-                dbg_addr_q  <= dbg_xfer;
-                dbg_valid_q <= 1'b1;
-              end else if (debug_cont_i != 15'd0) begin
-                dbg_addr_q  <= debug_cont_i;
-                dbg_valid_q <= 1'b1;
+              // C# HostedSystemService.E67 word:
+              //   [38:24]=xfer, [23]=printInfo, [21:20]=mode, [14:0]=watch.
+              // The raw xfer is exported; besm6_core applies the
+              // PreviousDebugAbort/cont fallback and arms the watchpoint.
+              d_arm_xfer_q  <= mem_rdata_i[38:24];
+              d_arm_print_q <= mem_rdata_i[23];
+              d_arm_mode_q  <= mem_rdata_i[21:20];
+              d_arm_watch_q <= mem_rdata_i[14:0];
+              d_arm_cont_q  <= dbg_h_i ? (dbg_k_i + 15'd1) : dbg_k_i;
+              if (mem_rdata_i[21:20] == 2'd3) begin
+                // C# ProcessorDebugWatch rejects mode 3.
+                d_trap_q <= 1'b1;
               end else begin
-                dbg_valid_q <= 1'b0;
+                d_arm_valid_q <= 1'b1;
               end
-            end else begin
-              // *75: the write strobe has been acknowledged by mem_ready_i.
-              d_a_q    <= 48'd0;
-              d_a_we_q <= 1'b0;
             end
-            d_r_q    <= 6'd0;
-            d_r_we_q <= 1'b0;
             state_q  <= W_DONE;
           end
         end
 
         W_DONE: begin
+          // The CPU-side owner latches the arm fields in this cycle.
+          d_arm_valid_q <= 1'b0;
           if (!req_i) begin
             state_q   <= W_IDLE;
             sel_q     <= SEL_NONE;
@@ -647,6 +678,7 @@ module besm6_xc_wrapper (
     .a_i(a_q),
     .r_i(r_q),
     .m14_i(m14_q),
+    .m_flat_i(m_flat_i),
     .busy_o(math_busy),
     .done_o(math_done),
     .a_o(math_a),
@@ -714,6 +746,7 @@ module besm6_xc_wrapper (
     .a_i(a_q),
     .r_i(r_q),
     .m14_i(m14_q),
+    .m_flat_i(m_flat_i),
     .busy_o(media_busy),
     .done_o(media_done),
     .a_o(media_a),

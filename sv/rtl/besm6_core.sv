@@ -66,11 +66,21 @@ module besm6_core (
   // 0: hold completion until the external req/done handshake; 1: transfer to
   // the guest supervisor vector instead of requesting an external service.
   input  logic                     ext_vector_i = 1'b0,
-  // Diagnostic *67 continuation (C# PreviousDebugAbort).  The functional
-  // fixture does not export this CPU debug cell, so the harness supplies it.
-  input  logic                     dbg_branch_i = 1'b0,
-  input  logic [14:0]              dbg_branch_addr_i = 15'd0,
-  output logic                     dbg_branch_ack_o,
+  // *67 E67 debug-watch fields from the external wrapper.  This CPU owns the
+  // watchpoint state (C# ProcessorDebugWatch): arming, fetch/memory hits,
+  // PreviousDebugAbort and the K=cont abort redirect.
+  input  logic                     dbg_arm_valid_i = 1'b0,
+  input  logic [14:0]              dbg_arm_xfer_i = 15'd0,
+  input  logic [1:0]               dbg_arm_mode_i = 2'd0,
+  input  logic [14:0]              dbg_arm_watch_i = 15'd0,
+  input  logic [14:0]              dbg_arm_cont_i = 15'd0,
+  output logic [14:0]              dbg_prev_abort_o,
+  output logic                     dbg_fetch_armed_o,
+  output logic                     dbg_mem_armed_o,
+  output logic [1:0]               dbg_mode_o,
+  output logic [14:0]              dbg_watch_addr_o,
+  output logic                     dbg_hit_o,
+  output logic [14:0]              dbg_hit_cont_o,
   output logic                     ext_busy_o,
   output logic                     ext_done_o,
   output logic                     ext_vector_valid_o,
@@ -245,6 +255,29 @@ module besm6_core (
   logic        trap_latched_q;
   logic        unsupported_latched_q;
 
+  // Debug-watch owner (C# ProcessorDebugWatch).  Arm fields arrive with the
+  // E67 completion; hits fire on a fetch or a CPU memory transaction and
+  // abort the watched instruction.
+  logic        dbg_fetch_armed_q;
+  logic        dbg_mem_armed_q;
+  logic [1:0]  dbg_mem_mode_q;
+  logic [14:0] dbg_fetch_addr_q;
+  logic [14:0] dbg_mem_addr_q;
+  logic [14:0] dbg_fetch_cont_q;
+  logic [14:0] dbg_mem_cont_q;
+  logic [14:0] dbg_prev_abort_q;
+  logic        dbg_pending_q;
+  logic [14:0] dbg_pending_addr_q;
+
+  logic        dbg_txn_valid;
+  logic        dbg_txn_write;
+  logic [14:0] dbg_txn_addr;
+  logic        dbg_fetch_hit;
+  logic        dbg_mem_hit;
+  logic        dbg_abort;
+  logic [14:0] dbg_abort_addr;
+  logic        dbg_hold_apply_c;
+
   // The fetch half is live while IDLE; once PVR captures W, all later phases
   // decode the latched instruction even though K/H already points at the next
   // half-word.
@@ -396,6 +429,7 @@ module besm6_core (
     .fault_i(fault_i || trap_any),
     .completion_held_i(completion_held_i),
     .ext_busy_i(ext_busy),
+    .dbg_abort_i(dbg_abort),
     .valid_i(d_valid),
     .queued_i(!d_unsupported),
     .halted_i(halted_q),
@@ -466,11 +500,115 @@ module besm6_core (
 
   assign mem_read_ack = izop_o && mem_step_valid && !mem_step_write &&
                         mem_ready;
+
+  // ------------------------------------------------------------------
+  // Debug-watch checks (C# ProcessorDebugWatch / E67).  A fetch hit is
+  // tested at the left half of the watched word; a memory hit is tested on
+  // the transaction intent, before the memory-interface address-0 rule and
+  // before the request reaches external memory.
+  // ------------------------------------------------------------------
+  assign dbg_fetch_hit = dbg_fetch_armed_q && rpk_o && phase_fetch_i &&
+                         fetch_valid_i && !h_o &&
+                         (dbg_fetch_addr_q == k_o);
+
+  always_comb begin
+    dbg_txn_valid = 1'b0;
+    dbg_txn_write = 1'b0;
+    dbg_txn_addr  = 15'd0;
+    if (spop_o && d_operand_read) begin
+      dbg_txn_valid = 1'b1;
+      dbg_txn_write = 1'b0;
+      dbg_txn_addr  = effective_addr_o;
+    end else if (izop_o && mem_step_valid) begin
+      dbg_txn_valid = 1'b1;
+      dbg_txn_write = mem_step_write;
+      dbg_txn_addr  = mem_step_addr;
+    end
+  end
+
+  assign dbg_mem_hit = dbg_mem_armed_q && dbg_txn_valid &&
+                       (dbg_mem_addr_q == dbg_txn_addr) &&
+                       (dbg_mem_mode_q == (dbg_txn_write ? 2'd1 : 2'd2));
+  assign dbg_abort = dbg_fetch_hit || dbg_mem_hit;
+  assign dbg_abort_addr = dbg_fetch_hit ? dbg_fetch_cont_q : dbg_mem_cont_q;
+
+  assign dbg_prev_abort_o  = dbg_prev_abort_q;
+  assign dbg_fetch_armed_o = dbg_fetch_armed_q;
+  assign dbg_mem_armed_o   = dbg_mem_armed_q;
+  assign dbg_mode_o        = dbg_mem_armed_q ? dbg_mem_mode_q : 2'd0;
+  assign dbg_watch_addr_o  = dbg_mem_armed_q ? dbg_mem_addr_q
+                                             : dbg_fetch_addr_q;
+  assign dbg_hit_o         = dbg_abort;
+  assign dbg_hit_cont_o    = dbg_abort_addr;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      dbg_fetch_armed_q <= 1'b0;
+      dbg_mem_armed_q   <= 1'b0;
+      dbg_mem_mode_q    <= 2'd0;
+      dbg_fetch_addr_q  <= 15'd0;
+      dbg_mem_addr_q    <= 15'd0;
+      dbg_fetch_cont_q  <= 15'd0;
+      dbg_mem_cont_q    <= 15'd0;
+      dbg_prev_abort_q  <= 15'd0;
+      dbg_pending_q     <= 1'b0;
+      dbg_pending_addr_q <= 15'd0;
+    end else if (clear_i) begin
+      dbg_fetch_armed_q <= 1'b0;
+      dbg_mem_armed_q   <= 1'b0;
+      dbg_mem_mode_q    <= 2'd0;
+      dbg_fetch_addr_q  <= 15'd0;
+      dbg_mem_addr_q    <= 15'd0;
+      dbg_fetch_cont_q  <= 15'd0;
+      dbg_mem_cont_q    <= 15'd0;
+      dbg_prev_abort_q  <= 15'd0;
+      dbg_pending_q     <= 1'b0;
+      dbg_pending_addr_q <= 15'd0;
+    end else begin
+      // E67 arm (C# ArmDebugWatch).  The wrapper has already decoded the
+      // word; apply the PreviousDebugAbort/cont xfer fallback here where
+      // the CPU owns PreviousDebugAbort.
+      if (dbg_arm_valid_i && !dbg_pending_q) begin
+        dbg_pending_q      <= 1'b1;
+        dbg_pending_addr_q <= (dbg_arm_xfer_i != 15'd0) ? dbg_arm_xfer_i :
+            (dbg_prev_abort_q != 15'd0) ? dbg_prev_abort_q : dbg_arm_cont_i;
+        if (dbg_arm_mode_i == 2'd0) begin
+          dbg_fetch_armed_q <= 1'b1;
+          dbg_fetch_addr_q  <= dbg_arm_watch_i;
+          dbg_fetch_cont_q  <= dbg_arm_cont_i;
+        end else begin
+          // Modes 1/2 (store/load); the wrapper traps mode 3.
+          dbg_mem_armed_q <= 1'b1;
+          dbg_mem_mode_q  <= dbg_arm_mode_i;
+          dbg_mem_addr_q  <= dbg_arm_watch_i;
+          dbg_mem_cont_q  <= dbg_arm_cont_i;
+        end
+      end
+
+      // One-shot hit: record the continuation as PreviousDebugAbort and
+      // disarm before the redirected fetch.
+      if (dbg_fetch_hit) begin
+        dbg_fetch_armed_q <= 1'b0;
+        dbg_prev_abort_q  <= dbg_fetch_cont_q;
+      end
+      if (dbg_mem_hit) begin
+        dbg_mem_armed_q <= 1'b0;
+        dbg_prev_abort_q <= dbg_mem_cont_q;
+      end
+
+      // The E67 branch to xfer is held until the owning instruction retires.
+      if (retire_o && dbg_pending_q)
+        dbg_pending_q <= 1'b0;
+    end
+  end
+
   // C# MemStore ignores address 0 even for an accepted store.  Suppress the
-  // external write while still completing the instruction.
-  assign mem_write = izop_o && mem_step_write && (mem_step_addr != 15'd0);
-  assign mem_req = (spop_o && d_operand_read) ||
-                   (izop_o && mem_step_valid);
+  // external write while still completing the instruction.  A watchpoint hit
+  // suppresses the whole transaction (including the address-0 case).
+  assign mem_write = izop_o && mem_step_write && (mem_step_addr != 15'd0) &&
+                     !dbg_mem_hit;
+  assign mem_req = ((spop_o && d_operand_read) ||
+                    (izop_o && mem_step_valid)) && !dbg_mem_hit;
   assign mem_req_o = mem_req;
   assign mem_write_o = mem_write;
   assign mem_addr_o = (spop_o && d_operand_read) ? effective_addr_o
@@ -716,17 +854,21 @@ module besm6_core (
 
   // Guest supervisor vector transfer wins over the decoder branch at RETIRE.
   // A left-half extracode (H already advanced to 1) consumes the whole word.
+  // The E67 debug branch (dbg_pending_q) targets xfer and also wins over the
+  // sequential half advance.
   assign ext_skip_half = d_extracode && h_o;
   assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
-  assign ext_branch = (d_extracode && ext_vector_valid) || dbg_branch_i;
-  assign dbg_branch_ack_o = retire_o && dbg_branch_i;
+  // E67 arming keeps C/ApplyC: hold ApplyC across the E67 RETIRE.
+  assign dbg_hold_apply_c = d_extracode && (opcode == OP_S67);
+  assign ext_branch = (d_extracode && ext_vector_valid) || dbg_pending_q;
   assign branch_take_final = branch_take || ext_branch;
   assign branch_addr_final = (d_extracode && ext_vector_valid)
                              ? {6'b000000, ext_vector_addr}
-                             : dbg_branch_i ? dbg_branch_addr_i : branch_addr;
+                             : dbg_pending_q ? dbg_pending_addr_q
+                                             : branch_addr;
 
   // UTC/WTC leave C untouched when the new value is zero; ApplyC is consumed
-  // by the next instruction in all cases.
+  // by the next instruction in all cases except an E67 arm, which preserves it.
   assign c_write_en = d_write_c &&
                       ((opcode != OP_UTC && opcode != OP_WTC) ||
                        (c_value != 15'd0));
@@ -760,6 +902,9 @@ module besm6_core (
     .branch_take_i(branch_take_final),
     .branch_addr_i(branch_addr_final),
     .ext_skip_half_i(ext_skip_half),
+    .dbg_abort_i(dbg_abort),
+    .dbg_abort_addr_i(dbg_abort_addr),
+    .dbg_hold_apply_c_i(dbg_hold_apply_c),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),

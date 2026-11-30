@@ -21,6 +21,7 @@ module besm6_control (
   input  logic                     fault_i,
   input  logic                     completion_held_i,
   input  logic                     ext_busy_i,
+  input  logic                     dbg_abort_i,
   input  logic                     valid_i,
   input  logic                     queued_i,
   input  logic                     halted_i,
@@ -56,8 +57,12 @@ module besm6_control (
       stage_q   <= ST_IDLE;
       retired_o <= 64'd0;
     end else begin
-      // Priority: clear > retire > pvr > spop > izop > stay.
-      if (retire_o) begin
+      // A debug-watch hit discards the watched instruction: return to RPK
+      // without a RETIRE count or register/memory publication.  Otherwise the
+      // priority is clear > retire > pvr > spop > izop > stay.
+      if (dbg_abort_i) begin
+        stage_q <= ST_IDLE;
+      end else if (retire_o) begin
         stage_q <= ST_IDLE;
         retired_o <= retired_o + 64'd1;
       end else if (pvr_o) begin

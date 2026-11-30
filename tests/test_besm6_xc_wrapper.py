@@ -9,7 +9,9 @@ Three layers are tested:
   bus and checks *50/*51/*61/*63/*64/*65/*67/*70/*71/*72/*73/*74/*75/*76;
 * the committed ``besm6_machine_tb`` on hello.mem and smoke.mem (CPU + wrapper
   + math/print/media + RAM), plus one honest Dhrystone attempt against the C#
-  fixture in ``reports/csharp-dhrystone-reference-200-20261129``.
+  fixture in ``reports/csharp-dhrystone-reference-200-20261129``;
+* a directed CPU+wrapper debug-watch harness for E67 fetch (mode 0) and store
+  (mode 1) watchpoints, including the K=cont/H=0 abort redirect.
 
 The Dhrystone attempt is deliberately not a pass/fail performance test: it
 records the first blocker (or timeout/halt) and never claims OS boot,
@@ -142,6 +144,23 @@ module besm6_wrapper_tb;
   logic [47:0] media_wdata, media_rdata, media_tape_id;
   logic [5:0]  media_unit;
 
+  // *67 debug-watch arm fields exported to the CPU-side owner.
+  logic        dut_arm_valid;
+  logic [14:0] dut_arm_xfer;
+  logic        dut_arm_print;
+  logic [1:0]  dut_arm_mode;
+  logic [14:0] dut_arm_watch;
+  logic [14:0] dut_arm_cont;
+  logic [14:0] dbg_k;
+  logic        dbg_h;
+
+  logic        arm_valid;
+  logic [14:0] arm_xfer;
+  logic        arm_print;
+  logic [1:0]  arm_mode;
+  logic [14:0] arm_watch;
+  logic [14:0] arm_cont;
+
   logic [47:0] mem [0:1023];
   logic [224:0] m_flat;
   logic [7:0]  chars [0:255];
@@ -174,6 +193,10 @@ module besm6_wrapper_tb;
     .clk(clk), .rst(rst), .clear_i(clear),
     .req_i(req), .opcode_i(opcode), .ea_i(ea_i), .m14_i(m14_i),
     .a_i(a_i), .r_i(r_i), .m_flat_i(m_flat),
+    .dbg_arm_valid_o(dut_arm_valid), .dbg_arm_xfer_o(dut_arm_xfer),
+    .dbg_arm_print_o(dut_arm_print), .dbg_arm_mode_o(dut_arm_mode),
+    .dbg_arm_watch_o(dut_arm_watch), .dbg_arm_cont_o(dut_arm_cont),
+    .dbg_k_i(dbg_k), .dbg_h_i(dbg_h),
     .done_o(done), .a_o(a_o), .a_we_o(a_we), .r_o(r_o), .r_we_o(r_we),
     .halt_o(halt), .trap_o(trap), .unsupported_o(unsup), .busy_o(busy),
     .char_o(char_o), .char_we_o(char_we),
@@ -195,6 +218,13 @@ module besm6_wrapper_tb;
 
   function automatic logic [47:0] info_w(input int fmt, input int fin);
     info_w = ((fmt & 15) << 44) | ((fin & 1) << 23);
+  endfunction
+
+  // E67 debug word: [38:24]=xfer, [23]=printInfo, [21:20]=mode, [14:0]=watch.
+  function automatic logic [47:0] dbg_w(input int xfer, input int pinfo,
+                                       input int mode, input int watch);
+    dbg_w = ((xfer & 32767) << 24) | ((pinfo & 1) << 23) |
+            ((mode & 3) << 20) | (watch & 32767);
   endfunction
 
   task automatic chk(input logic cond, input string msg);
@@ -219,12 +249,14 @@ module besm6_wrapper_tb;
   endtask
 
   task automatic do_xc(input logic [6:0] op, input logic [14:0] ea,
-                       input logic [47:0] av);
+                       input logic [47:0] av, input logic [5:0] rv = 6'd0);
     integer guard;
     cap_done = 1'b0; cap_trap = 1'b0; cap_unsup = 1'b0; cap_halt = 1'b0;
     cap_a = 48'd0; cap_a_we = 1'b0; cap_r = 6'd0; cap_r_we = 1'b0;
+    arm_valid = 1'b0; arm_xfer = 15'd0; arm_print = 1'b0;
+    arm_mode = 2'd0; arm_watch = 15'd0; arm_cont = 15'd0;
     @(negedge clk);
-    req = 1'b1; opcode = op; ea_i = ea; m14_i = ea; a_i = av; r_i = 6'd0;
+    req = 1'b1; opcode = op; ea_i = ea; m14_i = ea; a_i = av; r_i = rv;
     for (guard = 0; guard < 5000 && !cap_done; guard = guard + 1) begin
       @(posedge clk);
       #1;
@@ -237,6 +269,14 @@ module besm6_wrapper_tb;
         cap_a_we = a_we;
         cap_r = r_o;
         cap_r_we = r_we;
+        arm_valid = arm_valid | dut_arm_valid;
+        if (dut_arm_valid) begin
+          arm_xfer = dut_arm_xfer;
+          arm_print = dut_arm_print;
+          arm_mode = dut_arm_mode;
+          arm_watch = dut_arm_watch;
+          arm_cont = dut_arm_cont;
+        end
       end
     end
     if (!cap_done) begin
@@ -253,6 +293,7 @@ module besm6_wrapper_tb;
     rst = 1'b1;
     clear = 1'b0; req = 1'b0; opcode = 7'd0; ea_i = 15'd0; m14_i = 15'd0;
     a_i = 48'd0; r_i = 6'd0; m_flat = '0;
+    dbg_k = 15'o1000; dbg_h = 1'b0;
     media_we = 1'b0; media_sel = 2'd0; media_addr = 15'd0;
     media_wdata = 48'd0; media_config_we = 1'b0; media_unit = 6'd24;
     media_tape_id = 48'd0; media_present = 1'b0; media_writable = 1'b1;
@@ -265,7 +306,9 @@ module besm6_wrapper_tb;
     // Data used by the system/media/print scenarios.
     mem[0] = 48'h00000000AAAA;
     mem[5] = 48'h0;
-    mem[6] = 48'hDEADBEEF1234;
+    mem[6] = dbg_w(15'o1234, 0, 2'd1, 15'o42);  // E67: store watch arm
+    mem[7] = dbg_w(0, 1, 2'd2, 15'o55);         // E67: zero xfer, load watch
+    mem[8] = dbg_w(15'o10, 0, 2'd3, 15'o1);     // E67: bad watch mode
     mem[10] = ptr_w(13, 13, 0);          // *64 control block
     mem[11] = info_w(0, 1);              // GOST, finish
     mem[13] = 48'h2D427A000000;          // "HI" + END_INFO
@@ -330,21 +373,47 @@ module besm6_wrapper_tb;
     do_xc(7'd62, 15'd2, 48'd0);
     chk(cap_done && cap_trap && cap_unsup, "*76 unsupported sub 2");
 
-    // 6. *67 simplified debug word read.
+    // 6. *67 E67 decodes the debug word into watch-arm fields.  A is not
+    //    modified; R ends logical (C# SetLogical).
     cases = cases + 1;
     xc_clear();
-    do_xc(7'd55, 15'd6, 48'd0);
-    chk(cap_done && !cap_trap && cap_a_we && cap_a == 48'hDEADBEEF1234,
-        "*67 debug word read");
+    dbg_k = 15'o1000; dbg_h = 1'b1;   // left half: cont = K + 1
+    do_xc(7'd55, 15'd6, 48'hABCD, 6'o53);
+    chk(cap_done && !cap_trap && !cap_unsup, "*67 done");
+    chk(!cap_a_we, "*67 A unchanged");
+    chk(arm_valid && arm_xfer == 15'o1234, "*67 xfer");
+    chk(arm_mode == 2'd1 && arm_watch == 15'o42, "*67 mode/watch");
+    chk(arm_cont == 15'o1001, "*67 cont after half advance");
+    chk(cap_r_we && cap_r == 6'o47, "*67 R SetLogical");
 
-    // 7. *75 store A into M14/eff, and ea=0 no store.
+    // 6b. zero xfer is exported raw (the CPU applies PreviousDebugAbort/cont);
+    //     right half cont is the same post-advance K.
     cases = cases + 1;
     xc_clear();
-    do_xc(7'd61, 15'd5, 48'h1234);
-    chk(cap_done && !cap_trap && mem[5] == 48'h1234, "*75 store");
+    dbg_k = 15'o1005; dbg_h = 1'b0;
+    do_xc(7'd55, 15'd7, 48'd0);
+    chk(cap_done && !cap_trap && arm_valid, "*67 zero-xfer done");
+    chk(arm_xfer == 15'd0, "*67 zero xfer raw");
+    chk(arm_mode == 2'd2 && arm_watch == 15'o55, "*67 load watch");
+    chk(arm_cont == 15'o1005, "*67 right-half cont");
+    chk(arm_print, "*67 printInfo");
+
+    // 6c. mode 3 is rejected like C# ArmDebugWatch.
+    cases = cases + 1;
     xc_clear();
-    do_xc(7'd61, 15'd0, 48'h9999);
+    do_xc(7'd55, 15'd8, 48'd0);
+    chk(cap_done && cap_trap && !arm_valid, "*67 bad mode trap");
+
+    // 7. *75 store A into M14/eff, and ea=0 no store.  Both end SetLogical(R).
+    cases = cases + 1;
+    xc_clear();
+    do_xc(7'd61, 15'd5, 48'h1234, 6'o53);
+    chk(cap_done && !cap_trap && mem[5] == 48'h1234, "*75 store");
+    chk(cap_r_we && cap_r == 6'o47, "*75 R SetLogical");
+    xc_clear();
+    do_xc(7'd61, 15'd0, 48'h9999, 6'o53);
     chk(cap_done && !cap_trap && mem[0] == 48'hAAAA, "*75 ea=0 no store");
+    chk(cap_r_we && cap_r == 6'o47, "*75 ea=0 R SetLogical");
 
     // 8. *60 trap, *74 halt.
     cases = cases + 1;
@@ -419,6 +488,254 @@ module besm6_wrapper_tb;
       $display("XC_TB PASS cases=%0d chars=%0d", cases, nchars);
     else
       $display("XC_TB FAIL cases=%0d errors=%0d", cases, errors);
+    $finish;
+  end
+endmodule
+"""
+
+
+# ---------------------------------------------------------------------------
+# Directed E67 debug-watch test at machine level (CPU + wrapper + RAM).
+#
+# SCEN=0  mode-1 store watch: the watched ATX store is suppressed, the hit
+#         sets K=cont/H=0/C=0/ApplyC=0/PreviousDebugAbort=cont, leaves A and
+#         the old R flags alone, and E67 ends with R=(old&0o43)|0o04.
+# SCEN=1  mode-0 fetch watch: the watched instruction at xfer never executes.
+# ---------------------------------------------------------------------------
+DEBUG_TB = r"""
+module besm6_debug_tb;
+  logic clk = 1'b0;
+  logic rst = 1'b1;
+  always #5 clk = ~clk;
+
+  logic        boot_load;
+  logic [14:0] boot_k;
+  logic        boot_h;
+  logic        clear;
+  logic        privileged;
+  logic        phase_fetch;
+  logic        fetch_valid;
+  logic [47:0] fetch_data;
+  logic        fault;
+  logic        completion_held;
+  logic [14:0] debug_cont;
+
+  logic        mem_req;
+  logic        mem_write;
+  logic [14:0] mem_addr;
+  logic [47:0] mem_wdata;
+  logic        mem_ready;
+  logic [47:0] mem_rdata;
+  logic [14:0] fetch_addr;
+
+  logic [7:0]  char_o;
+  logic        char_we;
+
+  logic        media_we;
+  logic [1:0]  media_sel;
+  logic [14:0] media_addr;
+  logic [47:0] media_wdata;
+  logic [47:0] media_rdata;
+  logic        media_config_we;
+  logic [5:0]  media_unit;
+  logic [47:0] media_tape_id;
+  logic        media_present;
+  logic        media_writable;
+
+  logic        halted, trap, unsupported, xc_unsup, xc_busy, ext_req;
+  logic [63:0] retired;
+  logic [6:0]  opcode;
+  logic [1:0]  stage;
+  logic [47:0] a, y;
+  logic [5:0]  r;
+  logic [14:0] k, c, ea, effective_addr;
+  logic        h, apply_c;
+  logic [224:0] m_flat;
+
+  logic [14:0] dbg_prev_abort, dbg_watch_addr, dbg_hit_cont;
+  logic        dbg_fetch_armed, dbg_mem_armed, dbg_hit;
+  logic [1:0]  dbg_mode;
+
+  logic [47:0] mem [0:32767];
+  integer scen, cycles, errors, hit_count;
+  logic        hit_seen, post_valid;
+  logic [14:0] hit_k_q, hit_c_q, hit_cont_q, hit_prev_q;
+  logic        hit_h_q, hit_apply_q;
+  logic [47:0] hit_a_q, hit_r_q;
+  logic [14:0] post_k_q, post_c_q, post_prev_q;
+  logic        post_h_q, post_apply_q;
+  // E67 arm preservation (C/ApplyC are not cleared on arm).
+  logic        e67_seen, e67_post_valid;
+  logic [14:0] e67_pre_c, e67_post_c;
+  logic        e67_pre_ac, e67_post_ac;
+
+  assign fetch_data = mem[fetch_addr];
+  assign mem_rdata  = mem[mem_addr];
+  assign mem_ready  = mem_req;
+
+  always_ff @(posedge clk) begin
+    if (!rst && mem_req && mem_write)
+      mem[mem_addr] <= mem_wdata;
+  end
+
+  function automatic logic [23:0] short_i(input int op, input int rg,
+                                          input int addr);
+    short_i = ((rg & 15) << 20) | ((op & 63) << 12) | (addr & 4095);
+  endfunction
+
+  function automatic logic [23:0] long_i(input int idx, input int rg,
+                                         input int addr);
+    long_i = ((rg & 15) << 20) | (1 << 19) | ((idx & 15) << 15) |
+             (addr & 32767);
+  endfunction
+
+  function automatic logic [47:0] dbg_w(input int xfer, input int pinfo,
+                                        input int mode, input int watch);
+    dbg_w = ((xfer & 32767) << 24) | ((pinfo & 1) << 23) |
+            ((mode & 3) << 20) | (watch & 32767);
+  endfunction
+
+  // Pre-edge hit monitor: capture the watched instruction state, then the
+  // post-abort state one cycle later (K=cont, H=0, C=0, ApplyC=0).
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      hit_count <= 0; hit_seen <= 1'b0; post_valid <= 1'b0;
+      hit_k_q <= 0; hit_h_q <= 0; hit_c_q <= 0; hit_apply_q <= 0;
+      hit_a_q <= 0; hit_r_q <= 0; hit_cont_q <= 0; hit_prev_q <= 0;
+      post_k_q <= 0; post_h_q <= 0; post_c_q <= 0; post_apply_q <= 0;
+      post_prev_q <= 0;
+      e67_seen <= 1'b0; e67_post_valid <= 1'b0;
+      e67_pre_c <= 0; e67_post_c <= 0; e67_pre_ac <= 0; e67_post_ac <= 0;
+    end else begin
+      if (dbg_hit) begin
+        hit_count <= hit_count + 1;
+        hit_k_q <= k; hit_h_q <= h; hit_c_q <= c;
+        hit_apply_q <= apply_c; hit_a_q <= a; hit_r_q <= r;
+        hit_cont_q <= dbg_hit_cont; hit_prev_q <= dbg_prev_abort;
+        hit_seen <= 1'b1;
+      end
+      if (hit_seen) begin
+        post_valid <= 1'b1;
+        post_k_q <= k; post_h_q <= h; post_c_q <= c;
+        post_apply_q <= apply_c; post_prev_q <= dbg_prev_abort;
+        hit_seen <= 1'b0;
+      end
+      // Capture C/ApplyC at the E67 retire and one cycle later.  With the
+      // arm-preservation rule both samples keep the pre-arm values.
+      if (dut.u_core.retire_o && (opcode == 7'd55)) begin
+        e67_seen <= 1'b1;
+        e67_pre_c <= c;
+        e67_pre_ac <= apply_c;
+      end
+      if (e67_seen) begin
+        e67_post_valid <= 1'b1;
+        e67_post_c <= c;
+        e67_post_ac <= apply_c;
+        e67_seen <= 1'b0;
+      end
+    end
+  end
+
+  besm6_machine dut (
+    .clk(clk), .rst(rst),
+    .boot_load_i(boot_load), .boot_k_i(boot_k), .boot_h_i(boot_h),
+    .clear_i(clear), .privileged_i(privileged),
+    .phase_fetch_i(phase_fetch), .fetch_valid_i(fetch_valid),
+    .fetch_data_i(fetch_data), .fault_i(fault),
+    .completion_held_i(completion_held),
+    .debug_cont_i(debug_cont),
+    .mem_req_o(mem_req), .mem_write_o(mem_write), .mem_addr_o(mem_addr),
+    .mem_wdata_o(mem_wdata), .mem_ready_i(mem_ready),
+    .mem_rdata_i(mem_rdata), .fetch_addr_o(fetch_addr),
+    .char_o(char_o), .char_we_o(char_we),
+    .media_we_i(media_we), .media_sel_i(media_sel),
+    .media_addr_i(media_addr), .media_wdata_i(media_wdata),
+    .media_rdata_o(media_rdata), .media_config_we_i(media_config_we),
+    .media_unit_i(media_unit), .media_tape_id_i(media_tape_id),
+    .media_present_i(media_present), .media_writable_i(media_writable),
+    .halted_o(halted), .trap_o(trap), .unsupported_o(unsupported),
+    .xc_unsupported_o(xc_unsup), .xc_busy_o(xc_busy), .ext_req_o(ext_req),
+    .retired_o(retired), .opcode_o(opcode), .stage_o(stage),
+    .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(h), .c_o(c),
+    .apply_c_o(apply_c), .ea_o(ea), .effective_addr_o(effective_addr),
+    .dbg_prev_abort_o(dbg_prev_abort),
+    .dbg_fetch_armed_o(dbg_fetch_armed),
+    .dbg_mem_armed_o(dbg_mem_armed),
+    .dbg_mode_o(dbg_mode),
+    .dbg_watch_addr_o(dbg_watch_addr),
+    .dbg_hit_o(dbg_hit), .dbg_hit_cont_o(dbg_hit_cont),
+    .m_flat_o(m_flat)
+  );
+
+  initial begin
+    for (int i = 0; i < 32768; i = i + 1) mem[i] = 48'd0;
+    scen = 0;
+    $value$plusargs("SCEN=%d", scen);
+    cycles = 0; errors = 0;
+
+    boot_load = 1'b0; boot_k = 15'o1000; boot_h = 1'b0;
+    clear = 1'b0; privileged = 1'b0;
+    phase_fetch = 1'b1; fetch_valid = 1'b0;
+    fault = 1'b0; completion_held = 1'b0; debug_cont = 15'd0;
+    media_we = 1'b0; media_sel = 2'd0; media_addr = 15'd0;
+    media_wdata = 48'd0; media_config_we = 1'b0; media_unit = 6'd24;
+    media_tape_id = 48'd0; media_present = 1'b0; media_writable = 1'b1;
+
+    if (scen == 0) begin
+      // XTR (R=0o53) then E67 (xfer=0o1077, mode=1, watch=0o3734).
+      mem[15'o1000] = {short_i(23, 0, 15'o1300),
+                       short_i(55, 0, 15'o3000)};
+      mem[15'o1300] = 48'h560000000000;          // word[46:41] = 0o53
+      mem[15'o3000] = dbg_w(15'o1077, 0, 1, 15'o3734);
+      // A <- 0x1234, then UTC installs C=0o1234/ApplyC.
+      mem[15'o1077] = {short_i(8, 0, 15'o1200),
+                       long_i(2, 0, 15'o1234)};
+      mem[15'o1200] = 48'h000000001234;
+      // ATX stores A at eff = 0o2500 + C = 0o3734 -> store watch hit.
+      mem[15'o1100] = {short_i(0, 0, 15'o2500), 24'd0};
+      // Continuation (E67 cont = 0o1001) reaches STOP.
+      mem[15'o1001] = {long_i(11, 0, 0), 24'd0};
+    end else if (scen == 1) begin
+      // E67 (xfer=watch=0o1100, mode=0).  The instruction at 0o1100 must not
+      // execute; the continuation at 0o1001 reaches STOP.
+      mem[15'o1000] = {short_i(55, 0, 15'o3000), 24'd0};
+      mem[15'o3000] = dbg_w(15'o1100, 1, 0, 15'o1100);
+      mem[15'o1100] = {short_i(8, 0, 15'o1200), long_i(11, 0, 0)};
+      mem[15'o1200] = 48'h000000001234;
+      mem[15'o1001] = {long_i(11, 0, 0), 24'd0};
+    end else begin
+      // UTC installs C=0o1234/ApplyC, then E67 (xfer=0, no immediate hit).
+      // The right-half E67 address field is 0o1544 so C-applied EA = 0o3000.
+      mem[15'o1000] = {long_i(2, 0, 15'o1234),
+                       short_i(55, 0, 15'o1544)};
+      mem[15'o3000] = dbg_w(0, 0, 0, 15'o2000);
+      mem[15'o1001] = {long_i(11, 0, 0), 24'd0};
+    end
+
+    repeat (3) @(posedge clk);
+    rst = 1'b0;
+    boot_load = 1'b1;
+    @(posedge clk);
+    boot_load = 1'b0;
+    fetch_valid = 1'b1;
+
+    while (!halted && !trap && !unsupported && cycles < 4000) begin
+      @(posedge clk);
+      cycles = cycles + 1;
+    end
+    #1;
+
+    $display("DEBUG_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d RET=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o AC=%0d PREV=%0o FARM=%0d MARM=%0d MODE=%0d WADDR=%0o HITS=%0d MEMW=%h CYCLES=%0d",
+             scen, halted, trap, unsupported, retired, k, h, a, y, r, c,
+             apply_c, dbg_prev_abort, dbg_fetch_armed, dbg_mem_armed,
+             dbg_mode, dbg_watch_addr, hit_count, mem[15'o3734], cycles);
+    $display("DEBUG_POST valid=%0d K=%0o H=%0d C=%0o AC=%0d PREV=%0o HITK=%0o HITH=%0d HITC=%0o HITAC=%0d HITCONT=%0o HITA=%h HITR=%h",
+             post_valid, post_k_q, post_h_q, post_c_q, post_apply_q,
+             post_prev_q, hit_k_q, hit_h_q, hit_c_q, hit_apply_q,
+             hit_cont_q, hit_a_q, hit_r_q);
+    $display("DEBUG_E67 valid=%0d PREC=%0o PREAC=%0d POSTC=%0o POSTAC=%0d",
+             e67_post_valid, e67_pre_c, e67_pre_ac, e67_post_c,
+             e67_post_ac);
     $finish;
   end
 endmodule
@@ -570,6 +887,80 @@ class TestMachineIcarus(unittest.TestCase):
         self.assertIn("A=123456789abc", smoke.stdout)
         self.assertIn("MACHINE_CHARS n=0", smoke.stdout)
         self.assertNotIn("MACHINE_TB FAIL", smoke.stdout)
+
+
+class TestDebugWatchIcarus(unittest.TestCase):
+    """Directed E67 watchpoint checks at the CPU+wrapper boundary."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sim = find_iverilog()
+        cls.tmp = Path(tempfile.mkdtemp(prefix="besm6_dbg_"))
+        cls.vvp = None
+        if cls.sim is None:
+            return
+        iverilog, _ = cls.sim
+        tb_file = cls.tmp / "besm6_debug_tb.sv"
+        tb_file.write_text(DEBUG_TB, encoding="utf-8")
+        sources = cpu_sources() + [tb_file]
+        cls.vvp = cls.tmp / "besm6_debug_tb.vvp"
+        cmd = [str(iverilog), "-g2012", "-s", "besm6_debug_tb",
+               "-I", str(RTL), "-o", str(cls.vvp), *map(str, sources)]
+        compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                                  timeout=300)
+        if compiled.returncode != 0:
+            raise AssertionError(compiled.stdout + compiled.stderr)
+
+    def run_scen(self, scen):
+        if self.sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        _, vvp = self.sim
+        run = subprocess.run([str(vvp), str(self.vvp), f"+SCEN={scen}"],
+                             cwd=ROOT, capture_output=True, text=True,
+                             timeout=300)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout + run.stderr
+
+    def test_mode1_store_watch_aborts_and_redirects(self):
+        out = self.run_scen(0)
+        # E67 + XTR + XTA + UTC + STOP retire; the aborted ATX does not.
+        self.assertIn("DEBUG_SCEN=0 HALT=1", out)
+        self.assertIn("RET=5", out)
+        self.assertIn("K=1001 H=1", out)
+        self.assertIn("A=000000001234", out)
+        self.assertIn("R=27", out)
+        self.assertIn("C=0 AC=0", out)
+        self.assertIn("PREV=1001", out)
+        self.assertIn("FARM=0 MARM=0", out)
+        self.assertIn("HITS=1", out)
+        self.assertIn("MEMW=000000000000", out)
+        # Post-abort state: K=cont, H=0, C=0, ApplyC=0, PreviousDebugAbort=cont.
+        self.assertIn("DEBUG_POST valid=1 K=1001 H=0 C=0 AC=0 PREV=1001", out)
+        # The watched ATX stored a nonzero A at eff=0o3734, so MEMW=0 proves
+        # suppression.  R after E67 is (0o53 & 0o43) | 0o04 = 0o47 (hex 27).
+        self.assertIn("HITR=000000000027", out)
+
+    def test_e67_arm_keeps_c_and_apply_c(self):
+        out = self.run_scen(2)
+        # UTC sets C=0o1234/ApplyC, then E67 arms without clearing them.
+        self.assertIn("DEBUG_SCEN=2 HALT=1", out)
+        self.assertIn("DEBUG_E67 valid=1 PREC=1234 PREAC=1 POSTC=1234 POSTAC=1",
+                      out)
+        # The C value survives to the STOP, while the ordinary one-shot
+        # ApplyC consume clears only the flag at the next retire.
+        self.assertIn("C=1234 AC=0", out)
+
+    def test_mode0_fetch_watch_prevents_execution(self):
+        out = self.run_scen(1)
+        # Only E67 and STOP retire; the watched XTA at 0o1100 never runs.
+        self.assertIn("DEBUG_SCEN=1 HALT=1", out)
+        self.assertIn("RET=2", out)
+        self.assertIn("K=1001 H=1", out)
+        self.assertIn("A=000000000000", out)
+        self.assertIn("PREV=1001", out)
+        self.assertIn("FARM=0 MARM=0", out)
+        self.assertIn("HITS=1", out)
+        self.assertIn("DEBUG_POST valid=1 K=1001 H=0 C=0 AC=0 PREV=1001", out)
 
 
 class TestDhrystoneAttempt(unittest.TestCase):

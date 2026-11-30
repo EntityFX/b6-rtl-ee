@@ -42,6 +42,13 @@ module besm6_arch_regs (
   // C# ExtracodeInstructionExecutor consumes the whole word: a left-half
   // extracode skips the right half (K+1, H=0) after execution.
   input  logic                     ext_skip_half_i,
+  // Debug-watch abort: redirect to K=cont/H=0 and clear C/ApplyC without
+  // capturing or retiring the watched instruction (C# DebugFire).
+  input  logic                     dbg_abort_i,
+  input  logic [14:0]              dbg_abort_addr_i,
+  // E67 arming leaves C and ApplyC untouched (C# ArmDebugWatch does not clear
+  // them), and this holds ApplyC across the E67 RETIRE instead of consuming it.
+  input  logic                     dbg_hold_apply_c_i,
 
   output logic [47:0]              a_o,
   output logic [47:0]              y_o,
@@ -97,6 +104,14 @@ module besm6_arch_regs (
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
+    end else if (dbg_abort_i) begin
+      // A debug-watch hit aborts the watched instruction: C# DebugFire sets
+      // K=cont, IsRightHalf=false, ApplyC=false and C=0; no register or
+      // memory publication and no retire occur.
+      k_o <= dbg_abort_addr_i;
+      h_o <= 1'b0;
+      c_o <= 15'd0;
+      apply_c_o <= 1'b0;
     end else if (boot_load_i) begin
       // Bootstrap port: set the first K/H without a host write into the CPU.
       k_o <= boot_k_i;
@@ -126,8 +141,10 @@ module besm6_arch_regs (
         end
 
         // ApplyC modifies exactly the next fetched instruction and is then
-        // consumed.  A new C installation re-arms it on this same edge.
-        apply_c_o <= write_c_i;
+        // consumed.  A new C installation re-arms it on this same edge.  E67
+        // arming is the documented exception: it leaves ApplyC in place.
+        if (!dbg_hold_apply_c_i)
+          apply_c_o <= write_c_i;
 
         // A branch at RETIRE overrides the sequential K/H advance.  Without a
         // branch, a left-half extracode skips the right half of its word.
