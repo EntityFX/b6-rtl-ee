@@ -1,11 +1,11 @@
 # SoC-блоки: текущий инвентарь и статус
 
-Дата: 30.11.2026. HEAD: `65fc394` плюс финальный unified-SoC трек в работе.
+Дата: 30.11.2026. HEAD: `b3f2064`.
 Статус ниже — по исходникам, компиляции Icarus и directed/unit-тестам; это
 **не** синтез, **не** timing closure и **не** доказательство hardware boot.
 Слова «wired» означают «собран в проверенный SoC-топ».
 
-Текущий baseline: `python -X utf8 -m unittest discover -s tests` → **123 tests
+Текущий baseline: `python -X utf8 -m unittest discover -s tests` → **133 tests
 OK, 2 skipped**. Полный Dhrystone `NUMBER=1` без `+DEBUGCONT` — **PASS**:
 28 536 611 тактов, 7 001 021 retired, память 32768 слов, 0 отличий.
 
@@ -28,6 +28,7 @@ OK, 2 skipped**. Полный Dhrystone `NUMBER=1` без `+DEBUGCONT` — **PAS
 | Cold boot top | `besm6_soc_boot_top.sv` | boot ROM → `besm6_boot_copy` → service bus → RAM → CPU start `K=1032/H=0` | `tb_besm6_soc_boot`: 21 слово, первый fetch из RAM, 0 trap | доказывает cold-start plumbing, не полный MONSYS OS boot |
 | MMU path top | `besm6_soc_mmu_top.sv` | две MMU (fetch/data) между CPU и bus, registered fault response, page remap/read/write protection | `tb_besm6_soc_mmu`: bypass, translation, remap, FC_READ/FC_WRITE | MMU реально в address path; объединение с сервисами/периферией — финальный трек |
 | Peripheral SoC top | `besm6_soc_periph_top.sv` | `besm6_soc_top` + bridge + real UART/timer + timer IRQ → CPU | `tb_besm6_soc_periph`: 52 cases, ack=1 vector=0x141 | CSR-доступ через `sys_*`; guest MMIO ещё future |
+| **Unified complete SoC** | `besm6_soc_complete_top.sv` | CPU + MMU fetch/data + bus/MC + boot ROM/copy + hosted wrapper/media + IRQ/supervisor + bridge/UART/timer в одном топе | `tb_besm6_soc_complete`: boot 21 слово, hello `2D 42 FE`, MMU remap, timer IRQ `ack=1 vector=0x141`; 10 тестов | главный SoC-топ; guest MMIO и внешний DMA/service arbiter ещё future |
 | Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + deferred finish, `*57/*70/*71` disk/drum; media через внешний memory-port | media TB **50 cases**; print TB **58 checks**; wrapper/machine hello/smoke | media-массивы убраны; full-top с сервисами собран; это не hardware peripheral |
 
 Ключевой результат: полный Dhrystone `NUMBER=1` **без `+DEBUGCONT`** проходит
@@ -52,24 +53,23 @@ boot, не native MONSYS boot. См. [`systemverilog-export.md`](systemverilog-e
 
 | Область | Оценка | Обоснование |
 |---|---:|---|
-| Функциональный RTL | ~88% | ядро, native IRQ, watchpoints, media external memory, print finish, чистый Dhrystone и cold-start plumbing закрыты; остаются guest MMIO и полный MONSYS loader |
-| SoC-интеграция | ~65% | отдельно проверены full-top с сервисами, cold boot, MMU path, peripheral top и DRAM top; финальный unified top в работе |
+| Функциональный RTL | ~90% | ядро, native IRQ, watchpoints, media external memory, print finish, чистый Dhrystone, cold-start plumbing и unified SoC закрыты; остаются guest MMIO и полный MONSYS loader |
+| SoC-интеграция | ~80% | `besm6_soc_complete_top` объединяет boot, MMU path, services, IRQ и периферию; guest MMIO и внешний DMA/service arbiter ещё future |
 | Синтез / FPGA | ~15% | есть source lists/elaboration, но нет успешного synthesis/timing/FPGA results |
 | Кристалл / плата | ~7% | есть только спецификации и qualification tracker; нет pinout/BOM/измерений |
-| **Итог** | **~65%** | не выше из-за отсутствия единого complete top, guest MMIO, полного MONSYS boot и synthesis/STA |
+| **Итог** | **~72%** | не выше из-за guest MMIO, полного MONSYS loader/OS boot и отсутствия synthesis/STA |
 
-Блокеры, удерживающие оценку: unified complete top ещё не закоммичен; guest
-MMIO через service dispatcher не сделан; полный MONSYS loader/OS boot не
-прогнан; нет чистого `NUMBER=10`/всех `.dub`; нет synthesis/STA/FPGA results.
-Пока они не закрыты, native boot, timing и chip/board readiness не заявляются.
+Блокеры, удерживающие оценку: guest MMIO через service dispatcher не сделан;
+полный MONSYS loader/OS boot не прогнан; нет чистого `NUMBER=10`/всех `.dub`;
+нет synthesis/STA/FPGA results. Пока они не закрыты, native boot, timing и
+chip/board readiness не заявляются.
 
 Легаси-метрика `readiness 38.4% → 38.4%` в `systemverilog-export.md` — старый
 счётчик hosted-functional readiness; это не итоговая оценка выше.
 
 ## Следующие gate-и
 
-1. Замкнуть `besm6_soc_complete_top`: boot + MMU path + services + IRQ +
-   peripherals в одном топе.
-2. Провести guest MMIO через service dispatcher к `sys_*`/peripheral bridge.
+1. Провести guest MMIO через service dispatcher к `sys_*`/peripheral bridge.
+2. Добавить внешний DMA/service arbiter и ownership/completion protocol.
 3. Прогнать полный MONSYS loader/OS boot, а не только 21-словный cold-start.
 4. Чистый `NUMBER=10`, все `.dub`, затем первый реальный synthesis/lint run.

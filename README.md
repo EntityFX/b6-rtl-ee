@@ -94,19 +94,18 @@ native MONSYS boot, аппаратный cold boot, полный интегри�
 - Настоящие `*67`/E67 watchpoints **реализованы** в `besm6_core` и
   `besm6_xc_wrapper` и **покрыты unit-тестами**; чистый прогон подтверждает
   реальный redirect на `K=0o11530`, без тестового `+DEBUGCONT`.
-- Инженерная оценка готовности: функциональный RTL **~88%**, SoC-интеграция
-  **~65%**, синтез/FPGA **~15%**, кристалл/плата **~7%**, итог **~65%**.
-  Отдельно проверены full-top с сервисами, cold boot, MMU path, peripheral top
-  и DRAM top; единый complete top, guest MMIO и полный MONSYS loader ещё
-  в работе. Чистый `NUMBER=10`, все `.dub`, синтез/STA/FPGA не выполнялись,
+- Инженерная оценка готовности: функциональный RTL **~90%**, SoC-интеграция
+  **~80%**, синтез/FPGA **~15%**, кристалл/плата **~7%**, итог **~72%**.
+  `besm6_soc_complete_top` объединяет boot, MMU path, hosted-сервисы, IRQ и
+  периферию. Guest MMIO, внешний DMA/service arbiter и полный MONSYS loader
+  ещё future; чистый `NUMBER=10`, все `.dub`, синтез/STA/FPGA не выполнялись,
   поэтому native boot, timing и hardware readiness не заявлены.
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Следующие gate-и
 
-1. Замкнуть единый `besm6_soc_complete_top`: boot + MMU path + services +
-   IRQ + периферия в одном топе.
-2. Провести guest MMIO через service dispatcher к peripheral bridge.
+1. Провести guest MMIO через service dispatcher к peripheral bridge.
+2. Добавить внешний DMA/service arbiter и ownership/completion protocol.
 3. Прогнать полный MONSYS loader/OS boot, а не только 21-словный cold-start.
 4. Прогнать чистый `NUMBER=10`, все `.dub`-примеры и затем первый реальный
    synthesis/lint run.
