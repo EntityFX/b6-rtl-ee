@@ -67,6 +67,8 @@ module besm6_machine_tb;
   integer trace_arg;
   integer tracemem_arg;
   integer nchars;
+  integer char_fd;
+  string  char_path;
   logic [7:0] chars [0:255];
   integer errors;
   string  fail_reason;
@@ -84,7 +86,13 @@ module besm6_machine_tb;
       if (nchars < 256)
         chars[nchars] <= char_o;
       nchars <= nchars + 1;
+      if (char_fd != 0)
+        $fwrite(char_fd, "%c", char_o);
     end
+  end
+
+  final begin
+    if (char_fd != 0) $fclose(char_fd);
   end
 
   // Capture the half-word that PVR accepted, before K/H advances.  This is
@@ -249,6 +257,10 @@ module besm6_machine_tb;
     dumpmem = "";
     if (!$value$plusargs("DUMPMEM=%s", dumpmem))
       dumpmem = "";
+    char_fd = 0;
+    char_path = "";
+    if ($value$plusargs("CHAROUT=%s", char_path))
+      char_fd = $fopen(char_path, "w");
 
     repeat (3) @(posedge clk);
     rst = 1'b0;
