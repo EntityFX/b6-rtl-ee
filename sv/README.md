@@ -26,14 +26,13 @@
 - `../tools/rtl_sim.py` — компиляция/запуск через Icarus Verilog;
 - `../tools/export_rtl_fixture.py` — C# fixture → `memory.hex` + media meta.
 
-## Что здесь отсутствует
+## Границы
 
-Плоский дамп v3 gate-netlist (`sv/generated/composite/besm6_gate_machine.sv`)
-и exporter `tools/export_gate_machine_sv.py` удалены как устаревшее направление.
-Замороженный v3 netlist остаётся эталоном Python/C# модели, но не считается
-нормальным RTL. RTL прошёл Icarus-симуляцию CPU/сервисов, но не синтезирован,
-не имеет паспортного pinout/timing и не доказывает загрузку ОС. Dhrystone
-доходит до timeout без trap, но не до STOP; pass не заявляется.
+Плоские gate-netlist-дампы и Python-модели удалены; текущий проверяемый контур —
+рукописный RTL. RTL компилируется и симулируется в Icarus, не синтезирован,
+не имеет паспортного pinout/timing и не доказывает аппаратную загрузку ОС.
+Короткие срезы Dhrystone сверяются с C# по retire-трассе и памяти; полный STOP
+фиксируется отдельным прогоном.
 
 Статус: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`,
 готовность **38.4% → 38.4%**, 30.11.2026.

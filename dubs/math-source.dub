@@ -1,9 +1,0 @@
-*name math (по мотивам examples/tests/elem_func.dub)
-*ftn
-        program main
-        a = sqrt(2.0) + 1.0
-        print 100, a
-  100   format(F10.6)
-        end
-*execute
-*end file

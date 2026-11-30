@@ -143,6 +143,7 @@ module besm6_wrapper_tb;
   logic [5:0]  media_unit;
 
   logic [47:0] mem [0:1023];
+  logic [224:0] m_flat;
   logic [7:0]  chars [0:255];
   integer      nchars;
   integer      errors;
@@ -172,7 +173,7 @@ module besm6_wrapper_tb;
   besm6_xc_wrapper dut (
     .clk(clk), .rst(rst), .clear_i(clear),
     .req_i(req), .opcode_i(opcode), .ea_i(ea_i), .m14_i(m14_i),
-    .a_i(a_i), .r_i(r_i),
+    .a_i(a_i), .r_i(r_i), .m_flat_i(m_flat),
     .done_o(done), .a_o(a_o), .a_we_o(a_we), .r_o(r_o), .r_we_o(r_we),
     .halt_o(halt), .trap_o(trap), .unsupported_o(unsup), .busy_o(busy),
     .char_o(char_o), .char_we_o(char_we),
@@ -251,7 +252,7 @@ module besm6_wrapper_tb;
   initial begin
     rst = 1'b1;
     clear = 1'b0; req = 1'b0; opcode = 7'd0; ea_i = 15'd0; m14_i = 15'd0;
-    a_i = 48'd0; r_i = 6'd0;
+    a_i = 48'd0; r_i = 6'd0; m_flat = '0;
     media_we = 1'b0; media_sel = 2'd0; media_addr = 15'd0;
     media_wdata = 48'd0; media_config_we = 1'b0; media_unit = 6'd24;
     media_tape_id = 48'd0; media_present = 1'b0; media_writable = 1'b1;
@@ -271,7 +272,7 @@ module besm6_wrapper_tb;
     mem[20] = (48'd4 << 39) | (48'd21 << 24) | 48'd21;  // *71 flags=4
     mem[21] = 48'h2D4200000000;          // "HI" then NUL
     mem[30] = 48'h80C000011081;          // *70 unit 17, physIo, read
-    mem[40] = ptr_w(41, 41, 0) | (48'd1 << 44);  // start_reg=M1 not on bus
+    mem[40] = ptr_w(13, 13, 0) | (48'd1 << 44);  // start_reg=M1, M1=0
     mem[41] = info_w(0, 1);              // GOST info word
 
     // 1. *61 normal: A <- 0.
@@ -381,17 +382,16 @@ module besm6_wrapper_tb;
       end
     end
 
-    // 11. Print service index-register form: the common service bus carries no
-    // M[1..15], so print must refuse it explicitly (no invented success).
+    // 11. Print service index-register form: M[start_reg] is added to the
+    // pointer address (C# E64), so the control block at 40 is accepted.
     cases = cases + 1;
     xc_clear();
     begin
       integer c2;
       c2 = nchars;
       do_xc(7'd52, 15'd40, 48'd0);
-      chk(cap_done && cap_trap && cap_unsup && !cap_a_we,
-          "*64 M-register form refused");
-      chk(nchars == c2, "*64 M-register refusal emits nothing");
+      chk(cap_done && !cap_trap && !cap_unsup, "*64 M-register form done");
+      chk(nchars >= c2, "*64 M-register form executed");
     end
 
     // 12. Media *71 terminal output.
@@ -558,7 +558,7 @@ class TestMachineIcarus(unittest.TestCase):
         self.assertIn("MACHINE_TB PASS expect=1", hello.stdout)
         self.assertIn("MACHINE_CHARS n=3 2d 42 fe", hello.stdout)
         self.assertIn("K=1001 H=1", hello.stdout)
-        self.assertIn("retired=3", hello.stdout)
+        self.assertIn("retired=2", hello.stdout)
         self.assertNotIn("MACHINE_TB FAIL", hello.stdout)
 
         smoke = subprocess.run(

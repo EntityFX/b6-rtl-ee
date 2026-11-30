@@ -3,14 +3,11 @@ __pycache__/
 *.py[cod]
 .venv/
 artifacts/
-*.log
-.opencode/
-.vscode/
 
-# Generated reports and binary dumps are intentionally not source-controlled.
+# Generated reports, dumps and build output.
 reports/
 scans/
-sv/generated/
+*.log
 *.bin
 besm6_disk.bin
 besm6_drum.bin
@@ -18,12 +15,5 @@ ec_trace.log
 punch.out
 stdarray.out
 
-# C# bridge build output (references the neighbouring besm6.net repository).
 tools/CSharpBridge/bin/
 tools/CSharpBridge/obj/
-tools/NativeDeviceOracle/bin/
-tools/NativeDeviceOracle/obj/
-tools/GateSimCSharp/bin/
-tools/GateSimCSharp/obj/
-tools/GeneratedGateSim/bin/
-tools/GeneratedGateSim/obj/

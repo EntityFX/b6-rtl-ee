@@ -39,15 +39,15 @@ MACHINE_HALT cycles=42 retired=2 K=1001 H=1 A=000000000000
 MACHINE_TB PASS expect=1
 ```
 
-## Media fixtures
+## Fixtures
 
-- `fixtures/media/disk24_288z.hex` — полный disk 24 (294912 слов);
-- `fixtures/media/drum1.hex`, `drum16.hex`, `drum17.hex` — drum-образы;
-- `tools/export_rtl_media.py` — экспорт word48-be6 → hex + SHA-256;
-- `tools/export_rtl_fixture.py` — C# fixture → memory.hex + media meta.
+- `fixtures/hello.mem`, `fixtures/smoke.mem` — короткие программы;
+- `tools/export_rtl_fixture.py` — C# fixture → `memory.hex`, disk/drum hex;
+- media-образы генерируются из C#-фикстуры, а не хранятся в git.
 
-Dhrystone fixture запускается с `+BOOTK=1032`, `+DISK=...`, `+MAP_DRUM=17`.
-Текущий статус: `DHRYSTONE_TIMEOUT`/`blocked-no-pass-claim`, не pass.
+Dhrystone: `+BOOTK=1032`, `+DISK=<disk-24.hex>`, `+DRUM1=<drum-1.hex>`.
+Полный STOP проверяется отдельным прогоном; короткие срезы сверяются с C#
+через `tools/rtl_retire_compare.py`.
 
 ## Ограничения
 

@@ -72,8 +72,8 @@ input  logic        mem_ready_i;
 | Владелец | Файлы |
 |---|---|
 | CPU trap/vector | `sv/rtl/besm6_extracode.sv`, правки `besm6_core.sv`, `besm6_control.sv`, `besm6_pkg.sv`, `besm6_arch_regs.sv`, `tests/test_besm6_rtl.py` |
-| external math/print | `sv/rtl/besm6_math.sv`, `sv/rtl/besm6_print.sv`, `tests/test_besm6_math.py`, отдельный testbench |
-| external media | `sv/rtl/besm6_media.sv`, `tools/export_rtl_media.py`, `sv/tb/fixtures/*`, `tests/test_besm6_media.py` |
+| external math/print | `sv/rtl/besm6_math.sv`, `sv/rtl/besm6_print.sv`, `sv/tb/tb_besm6_math.sv`, `sv/tb/tb_besm6_print.sv` |
+| external media | `sv/rtl/besm6_media.sv`, `sv/tb/besm6_media_tb.sv`, `sv/tb/fixtures/*` |
 
 Не менять чужие файлы. Не делать git commit/push из параллельной задачи.
 `besm6_math/print/media` не инстанцируются внутри `besm6_core`; их подключает
