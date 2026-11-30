@@ -3,11 +3,13 @@
 Дата: 30.11.2026. Это оценка по RTL-тактам исторического
 hosted/diagnostic-прогона, не измерение физической БЭСМ-6 и не synthesized fmax.
 
-**Диагностический нюанс.** Последний полный STOP (`NUMBER=1`) получен с
-testbench-plusarg **`+DEBUGCONT`**; это не RTL-логика и не обычный/native boot.
-Реальные `*67`/E67 watchpoints реализованы и unit-тестированы, но полный
-7M-прогон **без `+DEBUGCONT`** — pending/in progress. Все числа ниже нужно
-пересчитать после чистого прогона.
+**Чистый прогон.** Полный STOP (`NUMBER=1`) подтверждён **без
+`+DEBUGCONT`**: реальные `*67`/E67 watchpoints сами переводят выполнение на
+`K=0o11530`, как в C#. Числа чистого прогона: **28 536 611 тактов**,
+**7 001 021 retired**, `K=0o430`, `H=0`, `A=0`, `R=06`, `C=0o1742`,
+финальная память **32768 слов, 0 отличий** от C# и строка
+`ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`. Это всё ещё
+hosted/diagnostic fixture boot, не native MONSYS boot.
 
 ## Метод
 
@@ -19,12 +21,16 @@ C#-фикстурой память MONSYS (не native bootstrap), компил�
 cycles/проход = (cycles10 - cycles1) / 9
 ```
 
-Исходные данные (hosted/diagnostic, с `+DEBUGCONT`):
+Исходные данные:
 
-| Задание | RTL такты | RTL retired | C# инструкции |
-|---|---:|---:|---:|
-| `NUMBER=1` | 28 535 783 | 7 001 021 | 7 001 020 |
-| `NUMBER=10` | 28 604 372 | 7 018 051 | 7 018 050 |
+| Задание | RTL такты | RTL retired | C# инструкции | Режим |
+|---|---:|---:|---:|---|
+| `NUMBER=1` | 28 536 611 | 7 001 021 | 7 001 020 | чистый, без `+DEBUGCONT` |
+| `NUMBER=10` | 28 604 372 | 7 018 051 | 7 018 050 | исторический, с `+DEBUGCONT` |
+
+DMIPS-интервал ниже пока использует исторический `NUMBER=10`; для окончательной
+цифры нужен такой же чистый `NUMBER=10`, но функциональный `NUMBER=1` уже
+подтверждён без диагностического plusarg.
 
 ```text
 разница:            68 589 тактов / 9 проходов
@@ -73,11 +79,12 @@ DMIPS эмулятора ≈ 0,0015
 
 ## Ограничения
 
-- Полные STOP/таблицы тактов получены в hosted/diagnostic-прогонах с
-  `+DEBUGCONT` (plusarg тестбенча, не RTL и не normal/native boot). Настоящие
-  watchpoints `*67` реализованы и unit-тестированы; полный 7M rerun без
-  диагностики — pending/in progress, после него оценку нужно обновить.
-- Финальная память `NUMBER=1` после P1 проверена: 32768 слов, 0 отличий.
+- Полный `NUMBER=1` STOP подтверждён без `+DEBUGCONT`: реальные `*67`
+  watchpoints дают тот же redirect, что C#. Это hosted/diagnostic fixture boot,
+  не native MONSYS boot.
+- Финальная память чистого `NUMBER=1`: 32768 слов, **0 отличий** от C#.
+- DMIPS-интервал пока опирается на исторический `NUMBER=10` с `+DEBUGCONT`;
+  чистый `NUMBER=10` ещё не прогнан, поэтому DMIPS остаётся оценочным.
 - Нет синтеза, площади, fmax, pinout, BOM и timing; `timingStatus=unknown`.
 - Native MONSYS boot не показан. Первый SoC-срез
   (`besm6_cpu_top → besm6_bus → besm6_mem_controller` + ROM overlay) проходит

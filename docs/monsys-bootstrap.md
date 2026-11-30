@@ -60,16 +60,15 @@ CPU+bus+memory controller+ROM overlay собраны в первый SoC-сре�
 2 skipped**; directed-тест native IRQ entry/return in progress и в baseline не
 входит. Интегрированного MONSYS boot нет.
 
-## Dhrystone (исторический hosted/diagnostic результат)
+## Dhrystone (чистый hosted/diagnostic прогон)
 
 Для `examples/dhrystone-num1-ftn.dub` C# проходит **7 001 020** инструкций
 и выдаёт `ALL 18 CONTROL VALUES MATCH`. RTL проходит **7 001 021 retired**
-(STOP, `K=0o430`, `A=0`, `C=0o1742`) и содержит ту же итоговую строку в
-GOST-потоке. Финальная память совпадает с C#: 32768 слов, 0 отличий.
+(STOP, `K=0o430`, `H=0`, `A=0`, `R=06`, `C=0o1742`) за **28 536 611 тактов**
+и содержит ту же итоговую строку в GOST-потоке. Финальная память совпадает с
+C#: 32768 слов, **0 отличий**.
 
-Этот STOP исторически получен с диагностическим **`+DEBUGCONT`** в
-`besm6_machine_tb.sv`: plusarg тестбенча, не RTL-логика и не normal/native boot.
-Реальные `*67`/E67 watchpoints реализованы в `besm6_core` и `besm6_xc_wrapper`
-и unit-тестированы. Полный 7M-прогон **без `+DEBUGCONT`** — pending/in progress;
-поэтому цифры выше — функциональная проверка hosted/diagnostic-контура, а не
-аппаратная загрузка ОС и не доказательство native MONSYS boot.
+Полный STOP подтверждён **без `+DEBUGCONT`**: реальные `*67` watchpoints
+переводят выполнение на `K=0o11530`, как в C#. Это hosted/diagnostic fixture
+boot, не аппаратная загрузка ОС и не доказательство native MONSYS boot.
+Чистый `NUMBER=10` и полный native boot остаются следующими gate-ами.

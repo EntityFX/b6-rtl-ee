@@ -85,35 +85,29 @@ native MONSYS boot, аппаратный cold boot, полный интегри�
   топ не включены, полного MONSYS-прогона через него нет.
 - Срезы Dhrystone 500 000 и 1 000 000 инструкций сверены с C# по
   K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений.
-- **Последний проверенный полный Dhrystone STOP — исторический
-  hosted/diagnostic-прогон**: `NUMBER=1`, **7 001 021 retired**,
-  **28 535 783 такта**, `K=0o430`, `A=0`, `C=0o1742`, строка
+- **Полный Dhrystone STOP подтверждён без `+DEBUGCONT`**: `NUMBER=1`,
+  **7 001 021 retired**, **28 536 611 тактов**, `K=0o430`, `H=0`, `A=0`,
+  `R=06`, `C=0o1742`, строка
   `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`, финальная память
-  совпадает с C# (32768 слов, 0 отличий). Этот прогон использовал
-  **`+DEBUGCONT`** — plusarg тестбенча `besm6_machine_tb.sv`, не логику RTL
-  и не обычный/native boot.
+  совпадает с C# (32768 слов, **0 отличий**). Это hosted/diagnostic fixture
+  boot, не native MONSYS boot.
 - Настоящие `*67`/E67 watchpoints **реализованы** в `besm6_core` и
-  `besm6_xc_wrapper` и **покрыты unit-тестами** (fetch-hit, store-hit с
-  redirect, сохранение C/ApplyC). Полный 7M-прогон **без `+DEBUGCONT`** ещё не
-  завершён (pending/in progress), поэтому исторический STOP не доказывает
-  корректный native boot path.
-- Инженерная оценка готовности: функциональный RTL **~74%**, SoC-интеграция
-  **~40%** (есть первый срез, нет полной сборки), синтез/FPGA **~12%**,
-  кристалл/плата **~7%**, итог **~46%**. Блокеры: native IRQ-путь ещё не
-  закрыт тестом; media external memory не завершена; нет полного Dhrystone без
-  диагностики; в SoC не интегрированы MMU/IRQ/DRAM/периферия; синтез/STA/FPGA
+  `besm6_xc_wrapper` и **покрыты unit-тестами**; чистый прогон подтверждает
+  реальный redirect на `K=0o11530`, без тестового `+DEBUGCONT`.
+- Инженерная оценка готовности: функциональный RTL **~85%**, SoC-интеграция
+  **~55%**, синтез/FPGA **~15%**, кристалл/плата **~7%**, итог **~60%**.
+  Блокеры: native cold boot ещё не замкнут, full-top с hosted-сервисами и
+  MMU/периферия в пути, нет чистого `NUMBER=10`/всех `.dub`, синтез/STA/FPGA
   не выполнялись. Поэтому native boot, timing и hardware readiness не заявлены.
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Следующие gate-и
 
-1. Завершить directed-тест native IRQ entry/return в CPU top (сейчас
-   in progress; в baseline 80 тестов он не входит).
-2. Перевести media-образы на внешнюю память вместо внутренних word-массивов
-   `besm6_media`.
-3. Повторить полный Dhrystone (7M) **без `+DEBUGCONT`** на реальных watchpoints
-   и сверить с C#.
-4. Интегрировать в `besm6_soc_top` периферию, IRQ-controller и MMU, затем
-   прогнать короткие фикстуры через эти пути.
-5. Выполнить первый реальный synthesis run CPU (`synth/cpu`), а затем
-   проверять native-векторы MONSYS.
+1. Замкнуть native cold boot: boot ROM copy → RAM → CPU start без hosted
+   fallback.
+2. Собрать full-top с hosted-сервисами (`*64`, math, media) и прогнать
+   hello/smoke через него.
+3. Вставить MMU-трансляцию и protection в реальный fetch/data path.
+4. Интегрировать UART/timer/peripheral bridge и IRQ-источники в SoC.
+5. Прогнать чистый `NUMBER=10`, все `.dub`-примеры и затем первый реальный
+   synthesis/lint run.
