@@ -94,20 +94,19 @@ native MONSYS boot, аппаратный cold boot, полный интегри�
 - Настоящие `*67`/E67 watchpoints **реализованы** в `besm6_core` и
   `besm6_xc_wrapper` и **покрыты unit-тестами**; чистый прогон подтверждает
   реальный redirect на `K=0o11530`, без тестового `+DEBUGCONT`.
-- Инженерная оценка готовности: функциональный RTL **~85%**, SoC-интеграция
-  **~55%**, синтез/FPGA **~15%**, кристалл/плата **~7%**, итог **~60%**.
-  Блокеры: native cold boot ещё не замкнут, full-top с hosted-сервисами и
-  MMU/периферия в пути, нет чистого `NUMBER=10`/всех `.dub`, синтез/STA/FPGA
-  не выполнялись. Поэтому native boot, timing и hardware readiness не заявлены.
+- Инженерная оценка готовности: функциональный RTL **~88%**, SoC-интеграция
+  **~65%**, синтез/FPGA **~15%**, кристалл/плата **~7%**, итог **~65%**.
+  Отдельно проверены full-top с сервисами, cold boot, MMU path, peripheral top
+  и DRAM top; единый complete top, guest MMIO и полный MONSYS loader ещё
+  в работе. Чистый `NUMBER=10`, все `.dub`, синтез/STA/FPGA не выполнялись,
+  поэтому native boot, timing и hardware readiness не заявлены.
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Следующие gate-и
 
-1. Замкнуть native cold boot: boot ROM copy → RAM → CPU start без hosted
-   fallback.
-2. Собрать full-top с hosted-сервисами (`*64`, math, media) и прогнать
-   hello/smoke через него.
-3. Вставить MMU-трансляцию и protection в реальный fetch/data path.
-4. Интегрировать UART/timer/peripheral bridge и IRQ-источники в SoC.
-5. Прогнать чистый `NUMBER=10`, все `.dub`-примеры и затем первый реальный
+1. Замкнуть единый `besm6_soc_complete_top`: boot + MMU path + services +
+   IRQ + периферия в одном топе.
+2. Провести guest MMIO через service dispatcher к peripheral bridge.
+3. Прогнать полный MONSYS loader/OS boot, а не только 21-словный cold-start.
+4. Прогнать чистый `NUMBER=10`, все `.dub`-примеры и затем первый реальный
    synthesis/lint run.
