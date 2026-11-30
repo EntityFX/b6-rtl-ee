@@ -56,7 +56,8 @@ python -X utf8 tools/rtl_retire_compare.py `
 ## Статус
 
 - RTL компилируется и проходит Icarus-симуляцию.
-- Короткие срезы Dhrystone сверены с C# по K/H/A/Y/R/C/ApplyC/M0..M15 и
-  памяти без расхождений; полный STOP фиксируется отдельным прогоном.
+- Срезы Dhrystone 500 000 и 1 000 000 инструкций сверены с C# по
+  K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений; полный STOP
+  фиксируется отдельным прогоном.
 - Нет синтеза, паспортных таймингов, pinout и электрической квалификации.
 - `hardwareOsBootProven=false`, `timingStatus=unknown`.

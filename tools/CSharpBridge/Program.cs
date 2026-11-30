@@ -112,6 +112,12 @@ if (steps > 0)
     StreamWriter? typedTrace = null;
     Dictionary<int, ulong> lastWatched = new();
     string? typedTracePath = Environment.GetEnvironmentVariable("BESM6_TYPED_TRACE");
+    long typedTraceFrom = long.TryParse(
+        Environment.GetEnvironmentVariable("BESM6_TYPED_TRACE_FROM"),
+        out long parsedFrom) ? parsedFrom : 0;
+    string? typedOpcodeFilter = Environment.GetEnvironmentVariable("BESM6_TYPED_OPCODE");
+    int typedOpcodeNumber = int.TryParse(typedOpcodeFilter, out int parsedOpcode)
+        ? parsedOpcode : -1;
     if (!string.IsNullOrWhiteSpace(typedTracePath))
     {
         typedTrace = new StreamWriter(typedTracePath, false, new UTF8Encoding(false));
@@ -122,8 +128,23 @@ if (steps > 0)
             effectiveAddress = s.EffectiveAddress,
             m = s.M.ToArray(),
         };
-        loader.TypedInstructionTrace = record => typedTrace.WriteLine(
-            JsonSerializer.Serialize(new
+        loader.TypedInstructionTrace = record =>
+        {
+            if (record.Sequence < (ulong)typedTraceFrom)
+                return;
+            string opcodeName = record.Instruction.Opcode.ToString();
+            if (typedOpcodeNumber >= 0)
+            {
+                if ((int)record.Instruction.Opcode != typedOpcodeNumber)
+                    return;
+            }
+            else if (!string.IsNullOrWhiteSpace(typedOpcodeFilter) &&
+                     !string.Equals(opcodeName, typedOpcodeFilter,
+                         StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            typedTrace.WriteLine(JsonSerializer.Serialize(new
             {
                 sequence = record.Sequence,
                 rawInstruction = record.RawInstruction,
@@ -133,6 +154,7 @@ if (steps > 0)
                 before = Snap(record.Before),
                 after = Snap(record.After),
             }, json));
+        };
     }
     if (tracePath is not null)
     {

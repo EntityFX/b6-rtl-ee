@@ -46,7 +46,9 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 
 RTL retire-трасса (`+TRACE=1`) и память (`+DUMPMEM=...`) сравниваются с
 C#-типизированной трассой через `tools/rtl_retire_compare.py`
-(`RETIRE_OK`/`MEMORY_OK`).
+(`RETIRE_OK`/`MEMORY_OK`). Текущий подтверждённый срез: **1 000 000**
+инструкций, **32768** слов памяти, 0 расхождений. Полный STOP Dhrystone —
+отдельный прогон.
 
 ## Границы
 

@@ -65,6 +65,7 @@ module besm6_machine_tb;
   integer boot_max;
   integer maxret_arg;
   integer trace_arg;
+  integer tracefrom_arg;
   integer tracemem_arg;
   integer nchars;
   integer char_fd;
@@ -122,7 +123,8 @@ module besm6_machine_tb;
   end
 
   always @(posedge clk) begin
-    if (!rst && trace_arg != 0 && dut.u_core.retire_o) begin
+    if (!rst && trace_arg != 0 && dut.u_core.retire_o &&
+        retired >= tracefrom_arg) begin
       // Wait for the register-file publish, then report the post-RETIRE state.
       #1;
       $display("TRACE ret=%0d cycles=%0d PC=%0o H=%0d W=%h nextK=%0o nextH=%0d K=%0o HH=%0d AC=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o M15=%0o MFLAT=%h EA=%0o op=%0o",
@@ -250,6 +252,9 @@ module besm6_machine_tb;
     trace_arg = 0;
     if (!$value$plusargs("TRACE=%d", trace_arg))
       trace_arg = 0;
+    tracefrom_arg = 0;
+    if (!$value$plusargs("TRACEFROM=%d", tracefrom_arg))
+      tracefrom_arg = 0;
     tracemem_arg = 0;
     if (!$value$plusargs("TRACEMEM=%d", tracemem_arg))
       tracemem_arg = 0;
