@@ -113,6 +113,14 @@ module besm6_xc_wrapper (
   output logic [7:0]  char_o,
   output logic        char_we_o,
 
+  // Deferred print lifecycle.  Default 0 keeps the historical per-call E64
+  // finish.  Set 1 for C# whole-run ordering: every *64 call is E64Full
+  // (finish_i=0), and a one-cycle print_finish_now_i at machine stop runs the
+  // E64Finish flush.  print_finished_o acknowledges that flush.
+  input  logic        print_deferred_i = 1'b0,
+  input  logic        print_finish_now_i = 1'b0,
+  output logic        print_finished_o,
+
   // Multiplexed service memory port.
   output logic        mem_req_o,
   output logic        mem_write_o,
@@ -191,6 +199,7 @@ module besm6_xc_wrapper (
   logic [47:0] math_mem_wdata;
 
   logic        print_start, print_busy, print_done, print_a_we, print_y_we;
+  logic        print_finish_i, print_finish_now, print_clear, print_stop_q;
   logic [47:0] print_a, print_y;
   logic [5:0]  print_r;
   logic        print_r_we, print_m14_we, print_halt, print_trap, print_unsup;
@@ -385,6 +394,21 @@ module besm6_xc_wrapper (
   // -------------------------------------------------------------------------
   assign math_start  = (state_q == W_START) && (sel_q == SEL_MATH);
   assign print_start = (state_q == W_START) && (sel_q == SEL_PRINT);
+  assign print_finish_i   = print_deferred_i ? 1'b0 : 1'b1;
+  assign print_finish_now = print_deferred_i && print_finish_now_i;
+  // In deferred mode clear_i must not wipe the line buffer before the stop
+  // flush completes.  Hold print's clear until finished_o acknowledges.
+  assign print_clear      = print_deferred_i ? (print_stop_q ? clear_i : 1'b0)
+                                             : clear_i;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      print_stop_q <= 1'b0;
+    else if (!clear_i)
+      print_stop_q <= 1'b0;
+    else if (print_finished_o)
+      print_stop_q <= 1'b1;
+  end
   assign media_start = (state_q == W_START) && (sel_q == SEL_MEDIA);
 
   logic        svc_term, svc_done_t, svc_trap_t, svc_unsup_t, svc_halt_t;
@@ -838,8 +862,10 @@ module besm6_xc_wrapper (
   besm6_print u_print (
     .clk(clk),
     .rst(rst),
-    .clear_i(clear_i),
+    .clear_i(print_clear),
     .start_i(print_start),
+    .finish_i(print_finish_i),
+    .finish_now_i(print_finish_now),
     .opcode_i(op_q),
     .ea_i(ea_q),
     .a_i(a_q),
@@ -848,6 +874,7 @@ module besm6_xc_wrapper (
     .m_flat_i(m_flat_i),
     .busy_o(print_busy),
     .done_o(print_done),
+    .finished_o(print_finished_o),
     .a_o(print_a),
     .a_we_o(print_a_we),
     .y_o(print_y),
