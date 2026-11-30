@@ -1,0 +1,1332 @@
+// besm6_soc_complete_top -- one SoC top combining the four proven slices.
+//
+// This top is deliberately built from the same leaf blocks as the four slice
+// tops rather than instantiating those slice tops (which own overlapping and
+// incompatible bus/service wiring):
+//
+//   CPU + bus + memory controller + two MMUs
+//       besm6_cpu_top, besm6_mmu x2, besm6_bus, besm6_mem_controller
+//       (same address path and registered fault response as
+//        besm6_soc_mmu_top);
+//   cold boot
+//       besm6_boot_rom (one instance, overlay + copy stream + reset vector)
+//       and besm6_boot_copy;
+//   hosted services
+//       besm6_xc_wrapper (print/math/media + supervisor/service dispatch seam);
+//   interrupts and supervisor
+//       besm6_irq_ctrl and besm6_supervisor;
+//   peripherals
+//       besm6_periph_bridge, besm6_uart, besm6_timer.
+//
+// ---------------------------------------------------------------------------
+// Address / data path
+// ---------------------------------------------------------------------------
+//   CPU fetch_addr (K)  -> u_mmu_fetch -> bus fetch_addr_i
+//   CPU mem_addr        -> u_mmu_data  -> bus data_addr_i
+//   bus -> memory controller -> single-port SRAM
+//
+// Both page tables receive the same CSR write, so software sees one map.
+// `mmu_bypass_i` defaults high (identity).  `mmu_supervisor_i` is ORed with
+// the SoC privileged input and the CPU interrupt supervisor state, so any of
+// the three can enter a supervisor-only page.
+//
+// A faulted fetch/operand request is answered locally with a *registered*
+// ready+error response and is not issued on the bus.  The `_now` qualifiers
+// are combinational request qualifiers; the `_seen_q` bits turn them into a
+// one-shot ready+error response.  Feeding the level directly into the CPU
+// fault input would create a combinational loop through the control unit
+// (fault -> mem_req -> fault).  This is the fixed pattern from
+// besm6_soc_mmu_top and is intentionally copied, not re-invented.
+//
+// The boot ROM overlay is applied to the CPU read data only while the boot
+// sequencer holds the CPU; it is disabled before the CPU is released so the
+// first instruction fetch is served from the copied SRAM words.
+//
+// ---------------------------------------------------------------------------
+// Service/DMA bus ownership
+// ---------------------------------------------------------------------------
+// There is exactly one service master on besm6_bus.  It is time-multiplexed:
+//
+//   CPU held / cold boot:  besm6_boot_copy owns the service bus;
+//   after boot_done:       besm6_xc_wrapper owns the service bus.
+//
+// `service_boot_mode_o` exposes which owner is selected.  No external
+// DMA/service port is exposed.  The wrapper's own service traffic already
+// needs the single bus service port, and adding a second external master
+// would require a real arbiter plus a completion/ownership protocol that the
+// current bus does not provide.  Therefore, post-boot the hosted wrapper owns
+// service memory and an external DMA engine is future work.  Service/DMA
+// traffic is physical (bus address) traffic and bypasses the CPU MMU, exactly
+// as in besm6_soc_full_top.  The timer/UART CSR path (sys_*) is separate and
+// does not use the service bus.
+//
+// ---------------------------------------------------------------------------
+// Interrupts
+// ---------------------------------------------------------------------------
+//   real timer irq -> bridge.irq_src_i[0] -> bridge aggregate
+//                  -> SoC irq_ctrl source 0 -> CPU
+//
+// The bridge owns per-source mask/pending/vector CSRs.  The SoC controller
+// owns synchronization, latching, priority and the CPU acknowledge.  The
+// exposed `irq_mask_i` is the SoC-level per-source mask; `irq_*` outputs are
+// the CPU-facing status.  The real timer and real UART are attached to the
+// bridge's 0xFF0B00/0xFF0C00 request windows, as in besm6_soc_periph_top.
+//
+// ---------------------------------------------------------------------------
+// Peripheral bridge / system-bus CSR master
+// ---------------------------------------------------------------------------
+// `sys_*` is a 24-bit system-bus CSR/MMIO master wired directly to the
+// bridge's single-outstanding slave.  It is currently driven by an external
+// CSR agent (the testbench).  The CPU only has 15-bit operand/fetch addresses;
+// guest MMIO through the extracode/service dispatcher is still future work.
+// The service dispatcher would have to translate a guest request into a
+// system-bus transaction and arbitrate it against this external CSR agent.
+//
+// Bridge CSR windows (24-bit word addresses): 0xFF0000 supervisor,
+// 0xFF0100 IRQ, 0xFF0200 MMU, 0xFF0300 timer CSR model, 0xFF0400 UART CSR
+// model, 0xFF0500 debug, 0xFF0800/0900/0A00 math/print/media (reserved and
+// not attached here), 0xFF0B00 real UART, 0xFF0C00 real timer.
+//
+// This module is structural RTL: no simulation task, no host call, no DPI and
+// no file I/O.
+`ifndef BESM6_SOC_COMPLETE_TOP_SV
+`define BESM6_SOC_COMPLETE_TOP_SV
+
+module besm6_soc_complete_top (
+  input  logic        clk,
+  input  logic        rst,
+
+  // Machine/CPU control.
+  input  logic        clear_i,
+  input  logic        privileged_i,
+
+  // Boot strap.  boot_enable_i = 1 runs the internal ROM cold-start sequencer
+  // and releases the CPU at K=1032/H=0.  boot_enable_i = 0 selects the
+  // external direct-entry ports (boot_load_i/boot_k_i/boot_h_i) and leaves the
+  // boot copy idle; this is the integration/test entry used when a preloaded
+  // SRAM image must run.
+  input  logic        boot_enable_i = 1'b1,
+  input  logic        boot_load_i = 1'b0,
+  input  logic [14:0] boot_k_i = 15'd0,
+  input  logic        boot_h_i = 1'b0,
+  output logic        boot_done_o,
+  output logic        boot_error_o,
+  output logic        boot_copy_busy_o,
+  output logic        boot_copy_done_o,
+  output logic [14:0] boot_reset_k_o,
+  output logic        boot_reset_h_o,
+  output logic        boot_overlay_en_o,
+  output logic        boot_ov_hit_o,
+  output logic [47:0] boot_ov_rdata_o,
+  output logic        service_boot_mode_o,
+
+  // Refresh hook into the shared bus.
+  input  logic        refresh_req_i,
+  output logic        refresh_ack_o,
+
+  // Single-port SRAM adapter.
+  output logic        sram_req_o,
+  output logic        sram_write_o,
+  output logic [14:0] sram_addr_o,
+  output logic [47:0] sram_wdata_o,
+  output logic [5:0]  sram_be_o,
+  input  logic        sram_ready_i,
+  input  logic [47:0] sram_rdata_i,
+  input  logic        sram_error_i,
+
+  // Memory-controller status hooks.
+  input  logic        dram_refresh_busy_i = 1'b0,
+  output logic [8:0]  page_index_o,
+  output logic        page_fault_o,
+  output logic        write_error_o,
+
+  // System-bus CSR/MMIO master (bridge slave).
+  input  logic        sys_req_i = 1'b0,
+  input  logic        sys_write_i = 1'b0,
+  input  logic [23:0] sys_addr_i = 24'd0,
+  input  logic [47:0] sys_wdata_i = 48'd0,
+  input  logic [5:0]  sys_be_i = 6'd0,
+  input  logic [1:0]  sys_size_i = 2'd0,
+  output logic        sys_ready_o,
+  output logic [47:0] sys_rdata_o,
+  output logic        sys_error_o,
+
+  // Real UART pins.
+  output logic        uart_tx_o,
+  input  logic        uart_rx_i,
+
+  // CPU-facing IRQ boundary and bridge observation.
+  input  logic [7:0]  irq_mask_i = 8'hFF,
+  output logic        irq_ack_o,
+  output logic [7:0]  irq_pending_o,
+  output logic [2:0]  irq_index_o,
+  output logic        irq_valid_o,
+  output logic [8:0]  irq_vector_o,
+  output logic        irq_supervisor_o,
+  output logic [14:0] irq_return_k_o,
+  output logic        irq_return_h_o,
+  output logic        periph_irq_o,
+  output logic [8:0]  periph_irq_vector_o,
+  output logic [3:0]  periph_sel_o,
+  output logic        periph_busy_o,
+
+  // Supervisor CSR boundary and status.
+  input  logic        sup_profile_hosted_i = 1'b1,
+  input  logic [79:0] sup_service_present_i = {80{1'b1}},
+  output logic        sup_profile_hosted_o,
+  output logic        sup_privileged_o,
+  output logic        sup_saved_privileged_o,
+  output logic        sup_xc_vector_valid_o,
+  output logic [8:0]  sup_xc_vector_o,
+  output logic        sup_service_select_o,
+  output logic        sup_xc_trap_o,
+  output logic [79:0] sup_service_present_o,
+  output logic [2:0]  sup_fault_count_o,
+  output logic        sup_fault_overflow_o,
+  output logic [3:0]  sup_fault_last_code_o,
+
+  // MMU CSR/control and observability.
+  input  logic        mmu_bypass_i = 1'b1,
+  input  logic        mmu_supervisor_i = 1'b0,
+  input  logic        mmu_csr_we_i = 1'b0,
+  input  logic [5:0]  mmu_csr_addr_i = 6'd0,
+  input  logic [12:0] mmu_csr_wdata_i = 13'd0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [5:0]  mmu_rom_base_i = 6'd0,
+  input  logic [5:0]  mmu_rom_end_i = 6'd0,
+  output logic [14:0] mmu_fetch_paddr_o,
+  output logic [23:0] mmu_fetch_sys_addr_o,
+  output logic        mmu_fetch_fault_o,
+  output logic [2:0]  mmu_fetch_fault_code_o,
+  output logic [14:0] mmu_data_paddr_o,
+  output logic [23:0] mmu_data_sys_addr_o,
+  output logic        mmu_data_fault_o,
+  output logic [2:0]  mmu_data_fault_code_o,
+  output logic        mmu_fault_o,
+  output logic [2:0]  mmu_fault_code_o,
+  output logic        mmu_last_fault_o,
+  output logic [2:0]  mmu_last_fault_code_o,
+  output logic        mmu_fetch_active_o,
+  output logic        mmu_data_active_o,
+  output logic        mmu_active_o,
+
+  // Hosted-service policy (preserves the wrapper's hosted/all-present set).
+  input  logic        profile_hosted_i = 1'b1,
+  input  logic [79:0] service_present_i = {80{1'b1}},
+
+  // Deferred print lifecycle.
+  input  logic        print_deferred_i = 1'b0,
+  input  logic        print_finish_now_i = 1'b0,
+  output logic        print_finished_o,
+
+  // GOST character stream from *64 and *71.
+  output logic [7:0]  char_o,
+  output logic        char_we_o,
+
+  // Media attachment configuration and external media image memory.
+  input  logic        media_config_we_i = 1'b0,
+  input  logic [5:0]  media_unit_i = 6'd0,
+  input  logic [47:0] media_tape_id_i = 48'd0,
+  input  logic        media_present_i = 1'b0,
+  input  logic        media_writable_i = 1'b1,
+  output logic        media_mem_rd_req_o,
+  output logic [20:0] media_mem_rd_addr_o,
+  input  logic        media_mem_rd_ready_i = 1'b1,
+  input  logic [47:0] media_mem_rd_rdata_i = 48'd0,
+  input  logic        media_mem_rd_error_i = 1'b0,
+  output logic        media_mem_wr_req_o,
+  output logic [20:0] media_mem_wr_addr_o,
+  output logic [47:0] media_mem_wr_wdata_o,
+  input  logic        media_mem_wr_ready_i = 1'b1,
+  input  logic        media_mem_wr_error_i = 1'b0,
+
+  // E67 debug-watch observability.
+  output logic        dbg_arm_valid_o,
+  output logic [14:0] dbg_arm_xfer_o,
+  output logic [1:0]  dbg_arm_mode_o,
+  output logic [14:0] dbg_arm_watch_o,
+  output logic [14:0] dbg_arm_cont_o,
+  output logic        dbg_arm_print_o,
+  output logic [14:0] dbg_prev_abort_o,
+  output logic        dbg_fetch_armed_o,
+  output logic        dbg_mem_armed_o,
+  output logic [1:0]  dbg_mode_o,
+  output logic [14:0] dbg_watch_addr_o,
+  output logic        dbg_hit_o,
+  output logic [14:0] dbg_hit_cont_o,
+
+  // CPU extracode bus / hosted-wrapper route observability.
+  output logic        xc_req_o,
+  output logic [6:0]  xc_opcode_o,
+  output logic [14:0] xc_ea_o,
+  output logic [14:0] xc_m14_o,
+  output logic [47:0] xc_a_o,
+  output logic [5:0]  xc_r_o,
+  output logic [14:0] xc_return_k_o,
+  output logic        xc_return_h_o,
+  output logic        xc_supervisor_o,
+  output logic        xc_privileged_o,
+  output logic        xc_service_o,
+  output logic        xc_vector_valid_o,
+  output logic [8:0]  xc_vector_o,
+
+  // Commit / terminal / architectural observability.
+  output logic        commit_o,
+  output logic        halt_o,
+  output logic        trap_o,
+  output logic        unsupported_o,
+  output logic        valid_o,
+  output logic        hold_o,
+  output logic [63:0] retired_o,
+  output logic [6:0]  opcode_o,
+  output logic [1:0]  stage_o,
+  output logic [47:0] a_o,
+  output logic [47:0] y_o,
+  output logic [5:0]  r_o,
+  output logic [14:0] k_o,
+  output logic        h_o,
+  output logic [14:0] c_o,
+  output logic        apply_c_o,
+  output logic [14:0] ea_o,
+  output logic [14:0] effective_addr_o,
+  output logic [224:0] m_flat_o
+);
+  localparam logic [1:0] AK_FETCH = 2'd0;
+  localparam logic [1:0] AK_READ  = 2'd1;
+  localparam logic [1:0] AK_WRITE = 2'd2;
+
+  localparam logic [1:0] MC_SRC_FETCH = 2'd1;
+
+  localparam logic [2:0] ST_IDLE  = 3'd0;
+  localparam logic [2:0] ST_START = 3'd1;
+  localparam logic [2:0] ST_WAIT  = 3'd2;
+  localparam logic [2:0] ST_DRAIN = 3'd3;
+  localparam logic [2:0] ST_PULSE = 3'd4;
+  localparam logic [2:0] ST_RUN   = 3'd5;
+  localparam logic [2:0] ST_ERROR = 3'd6;
+
+  // CPU fetch port.
+  logic [14:0] cpu_fetch_addr;
+  logic        cpu_fetch_req;
+  logic        cpu_fetch_ready;
+  logic [47:0] cpu_fetch_data;
+  logic        cpu_fetch_error;
+
+  // CPU operand port.
+  logic        cpu_mem_req;
+  logic        cpu_mem_write;
+  logic [14:0] cpu_mem_addr;
+  logic [47:0] cpu_mem_wdata;
+  logic [5:0]  cpu_mem_be;
+  logic [1:0]  cpu_mem_size;
+  logic        cpu_mem_ready;
+  logic [47:0] cpu_mem_rdata;
+  logic        cpu_mem_error;
+
+  // Per-domain MMU results.
+  logic [14:0] fetch_mmu_paddr;
+  logic [23:0] fetch_mmu_sys_addr;
+  logic        fetch_mmu_fault;
+  logic [2:0]  fetch_mmu_fault_code;
+  logic [14:0] data_mmu_paddr;
+  logic [23:0] data_mmu_sys_addr;
+  logic        data_mmu_fault;
+  logic [2:0]  data_mmu_fault_code;
+
+  // Request-qualified and registered fault response.
+  logic fetch_fault_now;
+  logic data_fault_now;
+  logic fetch_fault_seen_q;
+  logic data_fault_seen_q;
+  logic mmu_supervisor;
+
+  // Bus masters.
+  logic        bus_fetch_req;
+  logic        bus_fetch_ready;
+  logic [47:0] bus_fetch_rdata;
+  logic        bus_fetch_error;
+  logic        bus_data_req;
+  logic        bus_data_ready;
+  logic [47:0] bus_data_rdata;
+  logic        bus_data_error;
+
+  // Boot ROM overlay view.
+  logic [14:0] boot_ov_addr;
+  logic        boot_ov_hit;
+  logic [47:0] boot_ov_rdata;
+
+  // Boot sequencer state.
+  logic [2:0]  state_q;
+  logic        boot_done_q;
+  logic [1:0]  drain_q;
+  logic        boot_active;
+  logic [14:0] cpu_boot_k;
+  logic        cpu_boot_h;
+  logic        cpu_boot_load;
+
+  // Copy ROM stream and boot-copy master state.
+  logic        copy_start;
+  logic        rom_copy_busy;
+  logic        rom_copy_done;
+  logic        rom_copy_valid;
+  logic [14:0] rom_copy_addr;
+  logic [47:0] rom_copy_wdata;
+  logic        boot_busy;
+  logic        boot_copy_terminal_done;
+  logic        boot_copy_error;
+  logic        boot_copy_start;
+  logic        boot_copy_ready;
+
+  logic        copy_service_req;
+  logic        copy_service_write;
+  logic [23:0] copy_service_addr;
+  logic [47:0] copy_service_wdata;
+  logic [5:0]  copy_service_be;
+  logic [1:0]  copy_service_size;
+  logic        copy_service_ready;
+  logic        copy_service_error;
+
+  // Hosted wrapper / service-bus mux.
+  logic        xc_req;
+  logic [6:0]  xc_opcode;
+  logic [14:0] xc_ea;
+  logic [14:0] xc_m14;
+  logic [47:0] xc_a;
+  logic [5:0]  xc_r;
+  logic [14:0] xc_return_k;
+  logic        xc_return_h;
+  logic        xc_supervisor;
+  logic        xc_privileged;
+
+  logic        xc_done;
+  logic [47:0] xc_a_result;
+  logic        xc_a_we;
+  logic [5:0]  xc_r_result;
+  logic        xc_r_we;
+  logic        xc_halt;
+  logic        xc_trap;
+  logic        xc_unsupported;
+  logic        xc_vector;
+
+  logic        xc_mem_req;
+  logic        xc_mem_write;
+  logic [14:0] xc_mem_addr;
+  logic [47:0] xc_mem_wdata;
+  logic [47:0] xc_mem_rdata;
+  logic        xc_mem_ready;
+
+  logic        service_req;
+  logic        service_write;
+  logic [23:0] service_addr;
+  logic [47:0] service_wdata;
+  logic [5:0]  service_be;
+  logic [1:0]  service_size;
+  logic        service_ready;
+  logic [47:0] service_rdata;
+  logic        service_error;
+
+  // Wrapper E67 debug-watch fields.
+  logic        wr_dbg_arm_valid;
+  logic [14:0] wr_dbg_arm_xfer;
+  logic [1:0]  wr_dbg_arm_mode;
+  logic [14:0] wr_dbg_arm_watch;
+  logic [14:0] wr_dbg_arm_cont;
+
+  // Bus -> memory-controller port.
+  logic        mc_req;
+  logic        mc_write;
+  logic [23:0] mc_addr;
+  logic [47:0] mc_wdata;
+  logic [5:0]  mc_be;
+  logic [1:0]  mc_size;
+  logic [1:0]  mc_src;
+  logic        mc_ready;
+  logic [47:0] mc_rdata;
+  logic        mc_error;
+  logic        mc_fetch_req;
+  logic        mc_fetch_ready;
+  logic [47:0] mc_fetch_rdata;
+  logic        mc_fetch_error;
+  logic        mc_data_req;
+  logic        mc_data_ready;
+  logic [47:0] mc_data_rdata;
+  logic        mc_data_error;
+
+  // Interrupt / supervisor / bridge.
+  logic        cpu_irq;
+  logic [8:0]  cpu_irq_vector;
+  logic        current_privileged;
+  logic        bridge_irq;
+  logic [8:0]  bridge_irq_vector;
+
+  // Real UART/timer signals.
+  logic [7:0]  uart_rx_data;
+  logic        uart_rx_valid;
+  logic        timer_irq;
+  logic        uart_req;
+  logic        uart_wr;
+  logic [7:0]  uart_addr;
+  logic [47:0] uart_wdata;
+  logic        uart_done;
+  logic [47:0] uart_rdata;
+  logic        timer_req;
+  logic        timer_wr;
+  logic [7:0]  timer_addr;
+  logic [47:0] timer_wdata;
+  logic        timer_done;
+  logic [47:0] timer_rdata;
+
+  // ---------------------------------------------------------------------
+  // Two page tables, same CSR write, independent fetch/data lookups.
+  // ---------------------------------------------------------------------
+  assign mmu_supervisor = mmu_supervisor_i | privileged_i | irq_supervisor_o;
+
+  besm6_mmu u_mmu_fetch (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .csr_we_i(mmu_csr_we_i),
+    .csr_addr_i(mmu_csr_addr_i),
+    .csr_wdata_i(mmu_csr_wdata_i),
+    .bypass_i(mmu_bypass_i),
+    .vaddr_i(cpu_fetch_addr),
+    .access_i(AK_FETCH),
+    .supervisor_i(mmu_supervisor),
+    .rom_en_i(mmu_rom_en_i),
+    .rom_base_i(mmu_rom_base_i),
+    .rom_end_i(mmu_rom_end_i),
+    .paddr_o(fetch_mmu_paddr),
+    .sys_addr_o(fetch_mmu_sys_addr),
+    .fault_o(fetch_mmu_fault),
+    .fault_code_o(fetch_mmu_fault_code)
+  );
+
+  besm6_mmu u_mmu_data (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .csr_we_i(mmu_csr_we_i),
+    .csr_addr_i(mmu_csr_addr_i),
+    .csr_wdata_i(mmu_csr_wdata_i),
+    .bypass_i(mmu_bypass_i),
+    .vaddr_i(cpu_mem_addr),
+    .access_i(cpu_mem_write ? AK_WRITE : AK_READ),
+    .supervisor_i(mmu_supervisor),
+    .rom_en_i(mmu_rom_en_i),
+    .rom_base_i(mmu_rom_base_i),
+    .rom_end_i(mmu_rom_end_i),
+    .paddr_o(data_mmu_paddr),
+    .sys_addr_o(data_mmu_sys_addr),
+    .fault_o(data_mmu_fault),
+    .fault_code_o(data_mmu_fault_code)
+  );
+
+  assign fetch_fault_now = cpu_fetch_req & fetch_mmu_fault;
+  assign data_fault_now  = cpu_mem_req  & data_mmu_fault;
+
+  assign mmu_fetch_paddr_o      = fetch_mmu_paddr;
+  assign mmu_fetch_sys_addr_o   = fetch_mmu_sys_addr;
+  assign mmu_fetch_fault_o      = fetch_fault_now | fetch_fault_seen_q;
+  assign mmu_fetch_fault_code_o = fetch_fault_now ? fetch_mmu_fault_code :
+                                  fetch_fault_seen_q ? fetch_mmu_fault_code : 3'd0;
+  assign mmu_data_paddr_o       = data_mmu_paddr;
+  assign mmu_data_sys_addr_o    = data_mmu_sys_addr;
+  assign mmu_data_fault_o       = data_fault_now | data_fault_seen_q;
+  assign mmu_data_fault_code_o  = data_fault_now ? data_mmu_fault_code :
+                                  data_fault_seen_q ? data_mmu_fault_code : 3'd0;
+  assign mmu_fault_o            = fetch_fault_now | data_fault_now;
+  assign mmu_fault_code_o       = data_fault_now ? data_mmu_fault_code :
+                                  fetch_fault_now ? fetch_mmu_fault_code : 3'd0;
+  assign mmu_fetch_active_o     = cpu_fetch_req;
+  assign mmu_data_active_o      = cpu_mem_req;
+  assign mmu_active_o           = !mmu_bypass_i;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst || clear_i) begin
+      fetch_fault_seen_q    <= 1'b0;
+      data_fault_seen_q     <= 1'b0;
+      mmu_last_fault_o      <= 1'b0;
+      mmu_last_fault_code_o <= 3'd0;
+    end else begin
+      if (fetch_fault_now)
+        fetch_fault_seen_q <= 1'b1;
+      else if (!cpu_fetch_req)
+        fetch_fault_seen_q <= 1'b0;
+
+      if (data_fault_now)
+        data_fault_seen_q <= 1'b1;
+      else if (!cpu_mem_req)
+        data_fault_seen_q <= 1'b0;
+
+      if (mmu_fault_o) begin
+        mmu_last_fault_o      <= 1'b1;
+        mmu_last_fault_code_o <= mmu_fault_code_o;
+      end
+    end
+  end
+
+  // Faulted requests are answered locally and never reach the bus.
+  assign bus_fetch_req = cpu_fetch_req & ~fetch_fault_now &
+                         ~fetch_fault_seen_q;
+  assign bus_data_req  = cpu_mem_req   & ~data_fault_now &
+                         ~data_fault_seen_q;
+
+  // ---------------------------------------------------------------------
+  // Boot ROM: one instance supplies reset vector, overlay and copy stream.
+  // ---------------------------------------------------------------------
+  assign boot_ov_addr = cpu_mem_req ? cpu_mem_addr : cpu_fetch_addr;
+
+  besm6_boot_rom u_boot (
+    .clk(clk),
+    .rst(rst),
+    .rd_req_i(1'b0),
+    .rd_addr_i(15'd0),
+    .rd_ready_o(),
+    .rd_rdata_o(),
+    .rd_hit_o(),
+    .reset_k_o(boot_reset_k_o),
+    .reset_h_o(boot_reset_h_o),
+    .ov_addr_i(boot_ov_addr),
+    .ov_rdata_o(boot_ov_rdata),
+    .ov_hit_o(boot_ov_hit),
+    .copy_start_i(boot_copy_start),
+    .copy_busy_o(rom_copy_busy),
+    .copy_done_o(rom_copy_done),
+    .copy_valid_o(rom_copy_valid),
+    .copy_addr_o(rom_copy_addr),
+    .copy_wdata_o(rom_copy_wdata),
+    .copy_ready_i(boot_copy_ready)
+  );
+
+  assign boot_ov_hit_o   = boot_ov_hit;
+  assign boot_ov_rdata_o = boot_ov_rdata;
+
+  // ---------------------------------------------------------------------
+  // Boot sequencer.  In internal-boot mode the CPU is held until the copy and
+  // the posted SRAM write drain complete; the PULSE cycle loads K/H and the
+  // overlay is released at the same time.  In direct-entry mode the sequencer
+  // stays idle and the external boot ports drive the CPU.
+  // ---------------------------------------------------------------------
+  assign boot_active        = boot_enable_i && !boot_done_q;
+  assign service_boot_mode_o = boot_active;
+  assign boot_overlay_en_o  = boot_enable_i ? ~boot_done_q : 1'b0;
+  assign boot_done_o        = boot_enable_i ? boot_done_q : 1'b1;
+  assign boot_error_o       = boot_enable_i &&
+                              (boot_copy_error || (state_q == ST_ERROR));
+  assign boot_copy_busy_o   = boot_busy;
+  assign boot_copy_done_o   = boot_copy_terminal_done;
+
+  assign cpu_boot_load = boot_enable_i ? ~boot_done_q : boot_load_i;
+  assign cpu_boot_k    = boot_enable_i
+                         ? ((state_q == ST_PULSE) ? boot_reset_k_o : 15'd0)
+                         : boot_k_i;
+  assign cpu_boot_h    = boot_enable_i
+                         ? ((state_q == ST_PULSE) ? boot_reset_h_o : 1'b0)
+                         : boot_h_i;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      state_q     <= ST_IDLE;
+      boot_done_q <= 1'b0;
+      drain_q     <= 2'd0;
+    end else if (!boot_enable_i) begin
+      // Direct-entry strap: no ROM copy ownership.
+      state_q     <= ST_IDLE;
+      boot_done_q <= 1'b0;
+      drain_q     <= 2'd0;
+    end else begin
+      case (state_q)
+        ST_IDLE: state_q <= ST_START;
+
+        ST_START: state_q <= ST_WAIT;  // one-cycle copy start pulse
+
+        ST_WAIT: begin
+          if (boot_copy_error)
+            state_q <= ST_ERROR;
+          else if (boot_copy_terminal_done) begin
+            drain_q <= 2'd0;
+            state_q <= ST_DRAIN;
+          end
+        end
+
+        ST_DRAIN: begin
+          // Posted stores can leave at most one idle SRAM cycle between
+          // writes; four consecutive idle cycles mean the queue has drained.
+          // The CPU is still held, so no fetch can compete here.
+          if (sram_req_o)
+            drain_q <= 2'd0;
+          else if (drain_q == 2'd3)
+            state_q <= ST_PULSE;
+          else
+            drain_q <= drain_q + 2'd1;
+        end
+
+        ST_PULSE: begin
+          boot_done_q <= 1'b1;
+          state_q     <= ST_RUN;
+        end
+
+        ST_RUN: begin
+          boot_done_q <= 1'b1;
+          state_q     <= ST_RUN;
+        end
+
+        ST_ERROR: state_q <= ST_ERROR;
+
+        default: state_q <= ST_IDLE;
+      endcase
+    end
+  end
+
+  // ---------------------------------------------------------------------
+  // Boot copy master and the service-bus ownership mux.
+  // ---------------------------------------------------------------------
+  besm6_boot_copy u_copy (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(1'b0),
+    .start_i(copy_start),
+    .busy_o(boot_busy),
+    .done_o(boot_copy_terminal_done),
+    .error_o(boot_copy_error),
+    .copy_start_o(boot_copy_start),
+    .copy_busy_i(rom_copy_busy),
+    .copy_done_i(rom_copy_done),
+    .copy_valid_i(rom_copy_valid),
+    .copy_addr_i(rom_copy_addr),
+    .copy_wdata_i(rom_copy_wdata),
+    .copy_ready_o(boot_copy_ready),
+    .service_req_o(copy_service_req),
+    .service_write_o(copy_service_write),
+    .service_addr_o(copy_service_addr),
+    .service_wdata_o(copy_service_wdata),
+    .service_be_o(copy_service_be),
+    .service_size_o(copy_service_size),
+    .service_ready_i(copy_service_ready),
+    .service_rdata_i(service_rdata),
+    .service_error_i(copy_service_error)
+  );
+
+  assign copy_start = boot_enable_i && (state_q == ST_START);
+
+  assign copy_service_ready = boot_active & service_ready;
+  assign copy_service_error = service_error;
+  assign xc_mem_ready       = ~boot_active & service_ready;
+  assign xc_mem_rdata       = service_rdata;
+
+  assign service_req   = boot_active ? copy_service_req   : xc_mem_req;
+  assign service_write = boot_active ? copy_service_write : xc_mem_write;
+  assign service_addr  = boot_active ? copy_service_addr  : {9'd0, xc_mem_addr};
+  assign service_wdata = boot_active ? copy_service_wdata : xc_mem_wdata;
+  assign service_be    = boot_active ? copy_service_be    : 6'h3F;
+  assign service_size  = boot_active ? copy_service_size  : 2'b00;
+
+  // ---------------------------------------------------------------------
+  // CPU.  xc boundary -> hosted wrapper; IRQ boundary -> controller.
+  // ---------------------------------------------------------------------
+  besm6_cpu_top u_cpu (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .privileged_i(privileged_i),
+    .boot_load_i(cpu_boot_load),
+    .boot_k_i(cpu_boot_k),
+    .boot_h_i(cpu_boot_h),
+
+    .fetch_addr_o(cpu_fetch_addr),
+    .fetch_req_o(cpu_fetch_req),
+    .fetch_ready_i(cpu_fetch_ready),
+    .fetch_data_i(cpu_fetch_data),
+    .fetch_error_i(cpu_fetch_error),
+
+    .mem_req_o(cpu_mem_req),
+    .mem_write_o(cpu_mem_write),
+    .mem_addr_o(cpu_mem_addr),
+    .mem_wdata_o(cpu_mem_wdata),
+    .mem_be_o(cpu_mem_be),
+    .mem_size_o(cpu_mem_size),
+    .mem_ready_i(cpu_mem_ready),
+    .mem_rdata_i(cpu_mem_rdata),
+    .mem_error_i(cpu_mem_error),
+
+    .xc_req_o(xc_req),
+    .xc_opcode_o(xc_opcode),
+    .xc_ea_o(xc_ea),
+    .xc_m14_o(xc_m14),
+    .xc_a_o(xc_a),
+    .xc_r_o(xc_r),
+    .xc_return_k_o(xc_return_k),
+    .xc_return_h_o(xc_return_h),
+    .xc_supervisor_o(xc_supervisor),
+    .xc_privileged_o(xc_privileged),
+    .xc_done_i(xc_done),
+    .xc_a_i(xc_a_result),
+    .xc_a_we_i(xc_a_we),
+    .xc_r_i(xc_r_result),
+    .xc_r_we_i(xc_r_we),
+    .xc_halt_i(xc_halt),
+    .xc_trap_i(xc_trap),
+    .xc_unsupported_i(xc_unsupported),
+    .xc_vector_i(xc_vector),
+
+    .irq_i(cpu_irq),
+    .irq_vector_i(cpu_irq_vector),
+    .irq_ack_o(irq_ack_o),
+    .irq_return_k_o(irq_return_k_o),
+    .irq_return_h_o(irq_return_h_o),
+    .irq_supervisor_o(irq_supervisor_o),
+
+    .dbg_arm_valid_i(wr_dbg_arm_valid),
+    .dbg_arm_xfer_i(wr_dbg_arm_xfer),
+    .dbg_arm_mode_i(wr_dbg_arm_mode),
+    .dbg_arm_watch_i(wr_dbg_arm_watch),
+    .dbg_arm_cont_i(wr_dbg_arm_cont),
+    .dbg_prev_abort_o(dbg_prev_abort_o),
+    .dbg_fetch_armed_o(dbg_fetch_armed_o),
+    .dbg_mem_armed_o(dbg_mem_armed_o),
+    .dbg_mode_o(dbg_mode_o),
+    .dbg_watch_addr_o(dbg_watch_addr_o),
+    .dbg_hit_o(dbg_hit_o),
+    .dbg_hit_cont_o(dbg_hit_cont_o),
+
+    .commit_o(commit_o),
+    .halt_o(halt_o),
+    .trap_o(trap_o),
+    .unsupported_o(unsupported_o),
+    .valid_o(valid_o),
+    .hold_o(hold_o),
+    .retired_o(retired_o),
+    .opcode_o(opcode_o),
+    .stage_o(stage_o),
+    .a_o(a_o),
+    .y_o(y_o),
+    .r_o(r_o),
+    .k_o(k_o),
+    .h_o(h_o),
+    .c_o(c_o),
+    .apply_c_o(apply_c_o),
+    .ea_o(ea_o),
+    .effective_addr_o(effective_addr_o),
+    .m_flat_o(m_flat_o)
+  );
+
+  // Derived CPU memory handshake with the registered fault response and the
+  // boot overlay mux on the read-data path.
+  assign cpu_fetch_ready = fetch_fault_seen_q | bus_fetch_ready;
+  assign cpu_fetch_error = fetch_fault_seen_q | bus_fetch_error;
+  assign cpu_fetch_data  = fetch_fault_seen_q ? 48'd0 :
+                           (boot_overlay_en_o && boot_ov_hit && !cpu_mem_req)
+                           ? boot_ov_rdata : bus_fetch_rdata;
+
+  assign cpu_mem_ready   = data_fault_seen_q | bus_data_ready;
+  assign cpu_mem_error   = data_fault_seen_q | bus_data_error;
+  assign cpu_mem_rdata   = data_fault_seen_q ? 48'd0 :
+                           (boot_overlay_en_o && boot_ov_hit && cpu_mem_req)
+                           ? boot_ov_rdata : bus_data_rdata;
+
+  // ---------------------------------------------------------------------
+  // Shared bus.  Fetch/data addresses come from the translated MMU paddr.
+  // ---------------------------------------------------------------------
+  besm6_bus u_bus (
+    .clk(clk),
+    .rst(rst),
+    .refresh_req_i(refresh_req_i),
+    .refresh_ack_o(refresh_ack_o),
+
+    .fetch_req_i(bus_fetch_req),
+    .fetch_write_i(1'b0),
+    .fetch_addr_i({9'd0, fetch_mmu_paddr}),
+    .fetch_wdata_i(48'd0),
+    .fetch_be_i(6'h3F),
+    .fetch_size_i(2'b00),
+    .fetch_ready_o(bus_fetch_ready),
+    .fetch_rdata_o(bus_fetch_rdata),
+    .fetch_error_o(bus_fetch_error),
+
+    .data_req_i(bus_data_req),
+    .data_write_i(cpu_mem_write),
+    .data_addr_i({9'd0, data_mmu_paddr}),
+    .data_wdata_i(cpu_mem_wdata),
+    .data_be_i(cpu_mem_be),
+    .data_size_i(cpu_mem_size),
+    .data_ready_o(bus_data_ready),
+    .data_rdata_o(bus_data_rdata),
+    .data_error_o(bus_data_error),
+
+    .service_req_i(service_req),
+    .service_write_i(service_write),
+    .service_addr_i(service_addr),
+    .service_wdata_i(service_wdata),
+    .service_be_i(service_be),
+    .service_size_i(service_size),
+    .service_ready_o(service_ready),
+    .service_rdata_o(service_rdata),
+    .service_error_o(service_error),
+
+    .mc_req_o(mc_req),
+    .mc_write_o(mc_write),
+    .mc_addr_o(mc_addr),
+    .mc_wdata_o(mc_wdata),
+    .mc_be_o(mc_be),
+    .mc_size_o(mc_size),
+    .mc_src_o(mc_src),
+    .mc_ready_i(mc_ready),
+    .mc_rdata_i(mc_rdata),
+    .mc_error_i(mc_error)
+  );
+
+  assign mc_fetch_req = mc_req && (mc_src == MC_SRC_FETCH);
+  assign mc_data_req  = mc_req && (mc_src != MC_SRC_FETCH);
+
+  assign mc_ready = (mc_src == MC_SRC_FETCH) ? mc_fetch_ready : mc_data_ready;
+  assign mc_rdata = (mc_src == MC_SRC_FETCH) ? mc_fetch_rdata : mc_data_rdata;
+  assign mc_error = (mc_src == MC_SRC_FETCH) ? mc_fetch_error : mc_data_error;
+
+  besm6_mem_controller u_mc (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .data_req_i(mc_data_req),
+    .data_write_i(mc_write),
+    .data_addr_i(mc_addr),
+    .data_wdata_i(mc_wdata),
+    .data_be_i(mc_be),
+    .data_size_i(mc_size),
+    .data_ready_o(mc_data_ready),
+    .data_rdata_o(mc_data_rdata),
+    .data_error_o(mc_data_error),
+
+    .fetch_req_i(mc_fetch_req),
+    .fetch_addr_i(mc_addr),
+    .fetch_ready_o(mc_fetch_ready),
+    .fetch_rdata_o(mc_fetch_rdata),
+    .fetch_error_o(mc_fetch_error),
+
+    .mem_req_o(sram_req_o),
+    .mem_write_o(sram_write_o),
+    .mem_addr_o(sram_addr_o),
+    .mem_wdata_o(sram_wdata_o),
+    .mem_be_o(sram_be_o),
+    .mem_ready_i(sram_ready_i),
+    .mem_rdata_i(sram_rdata_i),
+    .mem_error_i(sram_error_i),
+
+    .page_write_protect_i(1'b0),
+    .refresh_busy_i(dram_refresh_busy_i),
+    .page_index_o(page_index_o),
+    .page_fault_o(page_fault_o),
+    .write_error_o(write_error_o)
+  );
+
+  // ---------------------------------------------------------------------
+  // Interrupt controller: bridge aggregate is source 0; bridge vector base.
+  // ---------------------------------------------------------------------
+  besm6_irq_ctrl u_irq (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .irq_src_i({7'd0, bridge_irq}),
+    .irq_mask_i(irq_mask_i),
+    .irq_ack_i(irq_ack_o),
+    .irq_vector_base_i(bridge_irq_vector),
+    .irq_o(cpu_irq),
+    .irq_vector_o(cpu_irq_vector),
+    .pending_o(irq_pending_o),
+    .irq_index_o(irq_index_o),
+    .irq_valid_o(irq_valid_o)
+  );
+
+  assign irq_vector_o = cpu_irq_vector;
+
+  // ---------------------------------------------------------------------
+  // Supervisor policy/status.  Decisions are observational, as in
+  // besm6_soc_top; the hosted wrapper owns the CPU xc result handshake.
+  // ---------------------------------------------------------------------
+  assign current_privileged = privileged_i | irq_supervisor_o;
+
+  besm6_supervisor u_sup (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .profile_hosted_i(sup_profile_hosted_i),
+    .profile_we_i(1'b1),
+    .profile_hosted_o(sup_profile_hosted_o),
+
+    .supervisor_ret_i(1'b0),
+    .privileged_o(sup_privileged_o),
+    .saved_privileged_o(sup_saved_privileged_o),
+
+    .xc_req_i(xc_req),
+    .xc_opcode_i(xc_opcode),
+    .xc_supervisor_i(xc_supervisor),
+    .xc_privileged_i(xc_privileged),
+
+    .xc_vector_valid_o(sup_xc_vector_valid_o),
+    .xc_vector_o(sup_xc_vector_o),
+    .service_select_o(sup_service_select_o),
+    .xc_trap_o(sup_xc_trap_o),
+
+    .service_present_i(sup_service_present_i),
+    .service_present_we_i(1'b1),
+    .service_present_o(sup_service_present_o),
+
+    .fault_we_i(1'b0),
+    .fault_code_i(4'd0),
+    .fault_opcode_i(7'd0),
+    .fault_vector_i(9'd0),
+    .fault_addr_i(15'd0),
+    .fault_privileged_i(1'b0),
+    .fault_index_i(2'd0),
+    .fault_log_o(),
+    .fault_log_valid_o(),
+    .fault_count_o(sup_fault_count_o),
+    .fault_overflow_o(sup_fault_overflow_o),
+    .fault_last_code_o(sup_fault_last_code_o)
+  );
+
+  // ---------------------------------------------------------------------
+  // Hosted services wrapper.  Service memory uses the service-bus master
+  // selected above; media memory, chars and print lifecycle are exposed.
+  // ---------------------------------------------------------------------
+  besm6_xc_wrapper u_xc (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .profile_hosted_i(profile_hosted_i),
+    .profile_we_i(1'b1),
+    .profile_hosted_o(),
+    .service_present_i(service_present_i),
+    .service_present_we_i(1'b1),
+    .service_present_o(),
+
+    // See besm6_soc_full_top: the CPU's xc_supervisor_o is high for every
+    // extracode, while the dispatcher's input is the narrower boundary class.
+    // The six boundary opcodes never reach the wrapper, so tying this low is
+    // the correct integration and keeps hosted *64 printing.
+    .xc_supervisor_i(1'b0),
+    .xc_privileged_i(xc_privileged),
+    .supervisor_ret_i(1'b0),
+    .xc_vector_valid_o(xc_vector),
+    .xc_vector_o(xc_vector_o),
+    .xc_service_o(xc_service_o),
+    .privileged_o(),
+    .saved_privileged_o(),
+
+    .req_i(xc_req),
+    .opcode_i(xc_opcode),
+    .ea_i(xc_ea),
+    .m14_i(xc_m14),
+    .a_i(xc_a),
+    .r_i(xc_r),
+    .m_flat_i(m_flat_o),
+
+    .dbg_arm_valid_o(wr_dbg_arm_valid),
+    .dbg_arm_xfer_o(wr_dbg_arm_xfer),
+    .dbg_arm_print_o(dbg_arm_print_o),
+    .dbg_arm_mode_o(wr_dbg_arm_mode),
+    .dbg_arm_watch_o(wr_dbg_arm_watch),
+    .dbg_arm_cont_o(wr_dbg_arm_cont),
+    .dbg_k_i(k_o),
+    .dbg_h_i(h_o),
+
+    .done_o(xc_done),
+    .a_o(xc_a_result),
+    .a_we_o(xc_a_we),
+    .r_o(xc_r_result),
+    .r_we_o(xc_r_we),
+    .halt_o(xc_halt),
+    .trap_o(xc_trap),
+    .unsupported_o(xc_unsupported),
+    .busy_o(),
+
+    .char_o(char_o),
+    .char_we_o(char_we_o),
+
+    .print_deferred_i(print_deferred_i),
+    .print_finish_now_i(print_finish_now_i),
+    .print_finished_o(print_finished_o),
+
+    .mem_req_o(xc_mem_req),
+    .mem_write_o(xc_mem_write),
+    .mem_addr_o(xc_mem_addr),
+    .mem_wdata_o(xc_mem_wdata),
+    .mem_rdata_i(xc_mem_rdata),
+    .mem_ready_i(xc_mem_ready),
+
+    .media_config_we_i(media_config_we_i),
+    .media_unit_i(media_unit_i),
+    .media_tape_id_i(media_tape_id_i),
+    .media_present_i(media_present_i),
+    .media_writable_i(media_writable_i),
+
+    .media_mem_rd_req_o(media_mem_rd_req_o),
+    .media_mem_rd_addr_o(media_mem_rd_addr_o),
+    .media_mem_rd_ready_i(media_mem_rd_ready_i),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata_i),
+    .media_mem_rd_error_i(media_mem_rd_error_i),
+    .media_mem_wr_req_o(media_mem_wr_req_o),
+    .media_mem_wr_addr_o(media_mem_wr_addr_o),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
+    .media_mem_wr_ready_i(media_mem_wr_ready_i),
+    .media_mem_wr_error_i(media_mem_wr_error_i)
+  );
+
+  assign dbg_arm_valid_o = wr_dbg_arm_valid;
+  assign dbg_arm_xfer_o  = wr_dbg_arm_xfer;
+  assign dbg_arm_mode_o  = wr_dbg_arm_mode;
+  assign dbg_arm_watch_o = wr_dbg_arm_watch;
+  assign dbg_arm_cont_o  = wr_dbg_arm_cont;
+
+  assign xc_req_o          = xc_req;
+  assign xc_opcode_o       = xc_opcode;
+  assign xc_ea_o           = xc_ea;
+  assign xc_m14_o          = xc_m14;
+  assign xc_a_o            = xc_a;
+  assign xc_r_o            = xc_r;
+  assign xc_return_k_o     = xc_return_k;
+  assign xc_return_h_o     = xc_return_h;
+  assign xc_supervisor_o   = xc_supervisor;
+  assign xc_privileged_o   = xc_privileged;
+  assign xc_vector_valid_o = xc_vector;
+
+  // ---------------------------------------------------------------------
+  // Peripheral bridge: sys_* CSR master, IRQ aggregate, real UART/timer.
+  // ---------------------------------------------------------------------
+  besm6_periph_bridge u_bridge (
+    .clk(clk),
+    .rst(rst),
+
+    .req_i(sys_req_i),
+    .write_i(sys_write_i),
+    .addr_i(sys_addr_i),
+    .wdata_i(sys_wdata_i),
+    .be_i(sys_be_i),
+    .size_i(sys_size_i),
+    .ready_o(sys_ready_o),
+    .rdata_o(sys_rdata_o),
+    .error_o(sys_error_o),
+
+    .irq_src_i({7'd0, timer_irq}),
+    .irq_o(bridge_irq),
+    .irq_vector_o(bridge_irq_vector),
+
+    .uart_rx_valid_i(uart_rx_valid),
+    .uart_rx_data_i(uart_rx_data),
+
+    // Math/print/media request windows are reserved for later guest MMIO.
+    .math_req_o(),
+    .math_write_o(),
+    .math_addr_o(),
+    .math_wdata_o(),
+    .math_done_i(1'b0),
+    .math_rdata_i(48'd0),
+
+    .print_req_o(),
+    .print_write_o(),
+    .print_addr_o(),
+    .print_wdata_o(),
+    .print_done_i(1'b0),
+    .print_rdata_i(48'd0),
+
+    .media_req_o(),
+    .media_write_o(),
+    .media_addr_o(),
+    .media_wdata_o(),
+    .media_done_i(1'b0),
+    .media_rdata_i(48'd0),
+
+    .uart_req_o(uart_req),
+    .uart_write_o(uart_wr),
+    .uart_addr_o(uart_addr),
+    .uart_wdata_o(uart_wdata),
+    .uart_done_i(uart_done),
+    .uart_rdata_i(uart_rdata),
+
+    .timer_req_o(timer_req),
+    .timer_write_o(timer_wr),
+    .timer_addr_o(timer_addr),
+    .timer_wdata_o(timer_wdata),
+    .timer_done_i(timer_done),
+    .timer_rdata_i(timer_rdata),
+
+    .periph_sel_o(periph_sel_o),
+    .periph_busy_o(periph_busy_o)
+  );
+
+  assign periph_irq_o        = bridge_irq;
+  assign periph_irq_vector_o = bridge_irq_vector;
+
+  // ---------------------------------------------------------------------
+  // Real UART and its 0xFF0B00 request-window adapter.
+  // ---------------------------------------------------------------------
+  logic [15:0] uart_baud_q;
+  logic [7:0]  uart_tx_data_q;
+  logic [7:0]  uart_rx_data_q;
+  logic        uart_rx_valid_q;
+
+  logic        uart_tx;
+  logic        uart_tx_ready;
+  logic        uart_tx_busy;
+  logic        uart_rx_busy;
+  logic        uart_frame_error;
+  logic [4:0]  uart_status;
+
+  logic        uart_tx_start;
+  logic        uart_clear;
+
+  logic        uart_req_d;
+  logic        uart_pulse;
+  logic        uart_wr_pulse;
+  logic        uart_rd_pulse;
+
+  logic [4:0]  uart_status_csr;
+  assign uart_status_csr = {uart_frame_error, uart_rx_busy, uart_rx_valid_q,
+                            uart_tx_busy, uart_tx_ready};
+
+  assign uart_pulse    = uart_req && !uart_req_d;
+  assign uart_wr_pulse = uart_pulse && uart_wr;
+  assign uart_rd_pulse = uart_pulse && !uart_wr;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      uart_req_d <= 1'b0;
+    else
+      uart_req_d <= uart_req;
+  end
+
+  besm6_uart u_uart (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(uart_clear),
+    .baud_div_i(uart_baud_q),
+    .tx_start_i(uart_tx_start),
+    .tx_data_i(uart_tx_data_q),
+    .tx_o(uart_tx),
+    .tx_ready_o(uart_tx_ready),
+    .tx_busy_o(uart_tx_busy),
+    .rx_i(uart_rx_i),
+    .rx_data_o(uart_rx_data),
+    .rx_valid_o(uart_rx_valid),
+    .rx_busy_o(uart_rx_busy),
+    .rx_frame_error_o(uart_frame_error),
+    .status_o(uart_status)
+  );
+
+  assign uart_tx_o = uart_tx;
+
+  // ---------------------------------------------------------------------
+  // Real timer and its 0xFF0C00 request-window adapter.
+  // ---------------------------------------------------------------------
+  logic [47:0] timer_count;
+  logic [47:0] timer_compare_o;
+  logic        timer_match;
+  logic        timer_enable_q;
+  logic        timer_clear_q;
+  logic        timer_ack_q;
+  logic        timer_cmp_we;
+  logic [47:0] timer_compare_wdata;
+
+  logic        timer_req_d;
+  logic        timer_pulse;
+  logic        timer_wr_pulse;
+
+  assign timer_pulse    = timer_req && !timer_req_d;
+  assign timer_wr_pulse = timer_pulse && timer_wr;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      timer_req_d <= 1'b0;
+    else
+      timer_req_d <= timer_req;
+  end
+
+  besm6_timer #(.COUNT_W(48)) u_timer (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(timer_clear_q),
+    .enable_i(timer_enable_q),
+    .compare_we_i(timer_cmp_we),
+    .compare_i(timer_compare_wdata),
+    .compare_o(timer_compare_o),
+    .count_o(timer_count),
+    .match_o(timer_match),
+    .irq_ack_i(timer_ack_q),
+    .irq_o(timer_irq)
+  );
+
+  always_comb begin
+    uart_done  = uart_req;
+    timer_done = timer_req;
+
+    uart_rdata  = 48'd0;
+    timer_rdata = 48'd0;
+
+    case (uart_addr)
+      8'h00: uart_rdata = {32'd0, uart_baud_q};
+      8'h04: uart_rdata = {40'd0, uart_tx_data_q};
+      8'h0C: uart_rdata = {43'd0, uart_status_csr};
+      8'h10: uart_rdata = {40'd0, uart_rx_data_q};
+      default: uart_rdata = 48'd0;
+    endcase
+
+    case (timer_addr)
+      8'h00: timer_rdata = timer_count;
+      8'h08: timer_rdata = timer_compare_o;
+      8'h18: timer_rdata = {45'd0, timer_irq, timer_match, timer_enable_q};
+      default: timer_rdata = 48'd0;
+    endcase
+
+    uart_tx_start       = uart_wr_pulse && (uart_addr == 8'h08) &&
+                          uart_wdata[0];
+    uart_clear          = uart_wr_pulse && (uart_addr == 8'h14) &&
+                          uart_wdata[0];
+
+    timer_cmp_we        = timer_wr_pulse && (timer_addr == 8'h08);
+    timer_compare_wdata = timer_wdata;
+  end
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      uart_baud_q     <= 16'd16;
+      uart_tx_data_q  <= 8'd0;
+      uart_rx_data_q  <= 8'd0;
+      uart_rx_valid_q <= 1'b0;
+      timer_enable_q  <= 1'b0;
+      timer_clear_q   <= 1'b0;
+      timer_ack_q     <= 1'b0;
+    end else begin
+      timer_clear_q <= 1'b0;
+      timer_ack_q   <= 1'b0;
+
+      if (uart_wr_pulse) begin
+        case (uart_addr)
+          8'h00: uart_baud_q    <= uart_wdata[15:0];
+          8'h04: uart_tx_data_q <= uart_wdata[7:0];
+          default: ;
+        endcase
+      end
+
+      if (uart_clear) begin
+        uart_rx_data_q  <= 8'd0;
+        uart_rx_valid_q <= 1'b0;
+      end else if (uart_rx_valid) begin
+        uart_rx_data_q  <= uart_rx_data;
+        uart_rx_valid_q <= 1'b1;
+      end else if (uart_rd_pulse && (uart_addr == 8'h10)) begin
+        uart_rx_valid_q <= 1'b0;
+      end
+
+      if (timer_wr_pulse && (timer_addr == 8'h10)) begin
+        timer_enable_q <= timer_wdata[0];
+        timer_clear_q  <= timer_wdata[1];
+        timer_ack_q    <= timer_wdata[2];
+      end
+    end
+  end
+
+endmodule
+
+`endif  // BESM6_SOC_COMPLETE_TOP_SV
