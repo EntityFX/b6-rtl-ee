@@ -26,6 +26,7 @@ module besm6_machine_tb;
   logic [47:0] fetch_data;
   logic        fault;
   logic        completion_held;
+  logic [14:0] debug_cont;
 
   logic        mem_req;
   logic        mem_write;
@@ -62,6 +63,7 @@ module besm6_machine_tb;
   integer cycles;
   integer expect_mode;
   integer bootk_arg;
+  integer debug_cont_arg;
   integer boot_max;
   integer maxret_arg;
   integer trace_arg;
@@ -148,6 +150,7 @@ module besm6_machine_tb;
     .fetch_data_i(fetch_data),
     .fault_i(fault),
     .completion_held_i(completion_held),
+    .debug_cont_i(debug_cont),
     .mem_req_o(mem_req),
     .mem_write_o(mem_write),
     .mem_addr_o(mem_addr),
@@ -242,6 +245,9 @@ module besm6_machine_tb;
     boot_h = 1'b0;
     if ($value$plusargs("BOOTH=%d", bootk_arg))
       boot_h = bootk_arg[0];
+    debug_cont = 15'd0;
+    if ($value$plusargs("DEBUGCONT=%d", debug_cont_arg))
+      debug_cont = debug_cont_arg[14:0];
 
     boot_max = 20000;
     if (!$value$plusargs("MAXC=%d", boot_max))

@@ -27,6 +27,8 @@ module besm6_machine (
   input  logic [47:0] fetch_data_i,
   input  logic        fault_i,
   input  logic        completion_held_i,
+  // Diagnostic *67 continuation (not part of the fixture CPU state).
+  input  logic [14:0] debug_cont_i = 15'd0,
 
   // External memory port (CPU operand/store and service memory multiplexed).
   output logic        mem_req_o,
@@ -104,6 +106,9 @@ module besm6_machine (
   logic        ext_trap;
   logic        ext_unsup;
   logic        cpu_ext_busy;
+  logic        dbg_branch_valid;
+  logic [14:0] dbg_branch_addr;
+  logic        dbg_branch_ack;
 
   // The wrapper has priority: the CPU is held in IZOP during a service and
   // does not issue operands/stores at the same time, but the explicit mux
@@ -148,6 +153,9 @@ module besm6_machine (
     .ext_halt_i(ext_halt),
     .ext_trap_i(ext_trap),
     .ext_vector_i(1'b0),
+    .dbg_branch_i(dbg_branch_valid),
+    .dbg_branch_addr_i(dbg_branch_addr),
+    .dbg_branch_ack_o(dbg_branch_ack),
     .ext_busy_o(cpu_ext_busy),
     .extracode_req_o(ext_req_o),
     .extracode_done_i(1'b0),
@@ -182,6 +190,10 @@ module besm6_machine (
     .a_i(ext_a_abi),
     .r_i(r_o),
     .m_flat_i(m_flat_o),
+    .debug_cont_i(debug_cont_i),
+    .dbg_branch_ack_i(dbg_branch_ack),
+    .dbg_branch_valid_o(dbg_branch_valid),
+    .dbg_branch_addr_o(dbg_branch_addr),
     .done_o(ext_done),
     .a_o(ext_a_result),
     .a_we_o(ext_a_we),

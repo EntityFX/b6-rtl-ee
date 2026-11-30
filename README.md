@@ -57,7 +57,14 @@ python -X utf8 tools/rtl_retire_compare.py `
 
 - RTL компилируется и проходит Icarus-симуляцию.
 - Срезы Dhrystone 500 000 и 1 000 000 инструкций сверены с C# по
-  K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений; полный STOP
-  фиксируется отдельным прогоном.
+  K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений.
+- `NUMBER=1` доходит до STOP: **7 001 021 retired**, **28 535 783 такта**,
+  `K=0o430`, `A=0`, `C=0o1742`; в GOST-потоке присутствует
+  `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`.
+- Финальная память отличается от C# только физическим словом 0, которое
+  пишет DMA/media; CPU-операнд по адресу 0 остаётся нулевым.
+- `*67` использует диагностический `+DEBUGCONT`; полноценные fetch/memory
+  watchpoints ещё не реализованы, поэтому это функциональный, а не
+  полностью независимый native boot.
 - Нет синтеза, паспортных таймингов, pinout и электрической квалификации.
-- `hardwareOsBootProven=false`, `timingStatus=unknown`.
+- `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.

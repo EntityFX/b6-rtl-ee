@@ -133,6 +133,9 @@ if (steps > 0)
             if (record.Sequence < (ulong)typedTraceFrom)
                 return;
             string opcodeName = record.Instruction.Opcode.ToString();
+            if (Environment.GetEnvironmentVariable("BESM6_DEBUG_TRACE") == "1" &&
+                opcodeName != "55" && opcodeName != "60")
+                return;
             if (typedOpcodeNumber >= 0)
             {
                 if ((int)record.Instruction.Opcode != typedOpcodeNumber)

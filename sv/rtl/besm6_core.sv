@@ -66,6 +66,11 @@ module besm6_core (
   // 0: hold completion until the external req/done handshake; 1: transfer to
   // the guest supervisor vector instead of requesting an external service.
   input  logic                     ext_vector_i = 1'b0,
+  // Diagnostic *67 continuation (C# PreviousDebugAbort).  The functional
+  // fixture does not export this CPU debug cell, so the harness supplies it.
+  input  logic                     dbg_branch_i = 1'b0,
+  input  logic [14:0]              dbg_branch_addr_i = 15'd0,
+  output logic                     dbg_branch_ack_o,
   output logic                     ext_busy_o,
   output logic                     ext_done_o,
   output logic                     ext_vector_valid_o,
@@ -711,10 +716,12 @@ module besm6_core (
   // A left-half extracode (H already advanced to 1) consumes the whole word.
   assign ext_skip_half = d_extracode && h_o;
   assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
-  assign ext_branch = d_extracode && ext_vector_valid;
+  assign ext_branch = (d_extracode && ext_vector_valid) || dbg_branch_i;
+  assign dbg_branch_ack_o = retire_o && dbg_branch_i;
   assign branch_take_final = branch_take || ext_branch;
-  assign branch_addr_final = ext_branch ? {6'b000000, ext_vector_addr}
-                                        : branch_addr;
+  assign branch_addr_final = (d_extracode && ext_vector_valid)
+                             ? {6'b000000, ext_vector_addr}
+                             : dbg_branch_i ? dbg_branch_addr_i : branch_addr;
 
   // UTC/WTC leave C untouched when the new value is zero; ApplyC is consumed
   // by the next instruction in all cases.
