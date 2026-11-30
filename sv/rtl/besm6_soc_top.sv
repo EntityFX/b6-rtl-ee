@@ -2,10 +2,22 @@
 //
 // Step 1 scope:
 //   besm6_cpu_top -> besm6_bus -> besm6_mem_controller -> external SRAM.
-// Step 2 adds the constant MONSYS bootstrap ROM as a read overlay only.  The
-// copy stream, MMU, IRQ controller, DRAM controller and hosted service tiles
-// remain top-level hooks so they can be wired one at a time without perturbing
-// the frozen CPU boundary.
+// Step 2 adds the constant MONSYS bootstrap ROM as a read overlay only.
+// Step 3 adds the first interrupt/supervisor/MMU integration slice:
+//
+//   * besm6_irq_ctrl owns cause latching, masking and vector selection.  The
+//     CPU IRQ ports are driven only through this controller; the external
+//     source/mask/base ports are the CSR boundary.
+//   * besm6_supervisor is instantiated for profile/privilege/fault
+//     observability.  Its transfer-decision outputs are exposed but are NOT
+//     connected to the CPU/xc service path, so the existing hosted service
+//     stand-ins keep working unchanged.  The configured default is hosted.
+//   * besm6_mmu runs in identity/bypass mode only.  Its status outputs are
+//     exposed for the next step, but the CPU bus address path does not pass
+//     through it yet.
+//
+// The DRAM controller and hosted service tiles remain top-level hooks so they
+// can be wired one at a time without perturbing the frozen CPU boundary.
 //
 // Bus routing:
 //   * CPU fetch is a read-only 24-bit bus master; the CPU's 15-bit word address
@@ -105,12 +117,54 @@ module besm6_soc_top (
   input  logic        xc_unsupported_i,
   input  logic        xc_vector_i,
 
-  // IRQ boundary; consumed by the CPU when the native IRQ step is enabled.
-  input  logic        irq_i,
-  input  logic [8:0]  irq_vector_i,
+  // IRQ controller CSR boundary.  `irq_src_i` are asynchronous level inputs;
+  // the controller synchronizes and edge-latches them.  `irq_ack_o` is the
+  // CPU's one-cycle acceptance pulse and is fed back into the controller.
+  input  logic [7:0]  irq_src_i = 8'd0,
+  input  logic [7:0]  irq_mask_i = 8'd0,
+  input  logic [8:0]  irq_vector_base_i = 9'd0,
   output logic        irq_ack_o,
+  output logic [7:0]  irq_pending_o,
+  output logic [2:0]  irq_index_o,
+  output logic        irq_valid_o,
+  output logic [8:0]  irq_vector_o,
+  // CPU interrupt/supervisor observations through the SoC boundary.
+  output logic        irq_supervisor_o,
   output logic [14:0] irq_return_k_o,
   output logic        irq_return_h_o,
+
+  // Supervisor CSR boundary and observability.  `sup_profile_hosted_i` is
+  // continuously programmed into the profile register (hosted is the intended
+  // default); the service-present bitmap is likewise a live CSR input.  The
+  // supervisor transfer decisions are exported for observation only.
+  input  logic        sup_profile_hosted_i = 1'b1,
+  input  logic [79:0] sup_service_present_i = 80'd0,
+  output logic        sup_profile_hosted_o,
+  output logic        sup_privileged_o,
+  output logic        sup_saved_privileged_o,
+  output logic        sup_xc_vector_valid_o,
+  output logic [8:0]  sup_xc_vector_o,
+  output logic        sup_service_select_o,
+  output logic        sup_xc_trap_o,
+  output logic [79:0] sup_service_present_o,
+  output logic [2:0]  sup_fault_count_o,
+  output logic        sup_fault_overflow_o,
+  output logic [3:0]  sup_fault_last_code_o,
+
+  // MMU CSR/status boundary.  The MMU is identity/bypass only in this step and
+  // its translated address is NOT inserted into the CPU bus path.
+  input  logic        mmu_bypass_i = 1'b1,
+  input  logic        mmu_csr_we_i = 1'b0,
+  input  logic [5:0]  mmu_csr_addr_i = 6'd0,
+  input  logic [12:0] mmu_csr_wdata_i = 13'd0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [5:0]  mmu_rom_base_i = 6'd0,
+  input  logic [5:0]  mmu_rom_end_i = 6'd0,
+  output logic [14:0] mmu_paddr_o,
+  output logic [23:0] mmu_sys_addr_o,
+  output logic        mmu_fault_o,
+  output logic [2:0]  mmu_fault_code_o,
+  output logic        mmu_active_o,
 
   // E67 debug-watch arm/observe pass-through.
   input  logic        dbg_arm_valid_i,
@@ -204,6 +258,12 @@ module besm6_soc_top (
   logic        boot_ov_hit;
   logic [47:0] boot_ov_rdata;
 
+  // Controller -> CPU interrupt boundary.
+  logic        cpu_irq;
+  logic [8:0]  cpu_irq_vector;
+  // Current privilege view used by the observability-only supervisor/MMU.
+  logic        current_privileged;
+
   // ---------------------------------------------------------------------
   // CPU -> bus adaptation.
   // ---------------------------------------------------------------------
@@ -270,11 +330,12 @@ module besm6_soc_top (
     .xc_unsupported_i(xc_unsupported_i),
     .xc_vector_i(xc_vector_i),
 
-    .irq_i(irq_i),
-    .irq_vector_i(irq_vector_i),
+    .irq_i(cpu_irq),
+    .irq_vector_i(cpu_irq_vector),
     .irq_ack_o(irq_ack_o),
     .irq_return_k_o(irq_return_k_o),
     .irq_return_h_o(irq_return_h_o),
+    .irq_supervisor_o(irq_supervisor_o),
 
     .dbg_arm_valid_i(dbg_arm_valid_i),
     .dbg_arm_xfer_i(dbg_arm_xfer_i),
@@ -309,6 +370,111 @@ module besm6_soc_top (
     .effective_addr_o(effective_addr_o),
     .m_flat_o(m_flat_o)
   );
+
+  // ---------------------------------------------------------------------
+  // Interrupt controller.  It is the only driver of the CPU IRQ inputs and is
+  // acknowledged by the CPU's acceptance pulse.
+  // ---------------------------------------------------------------------
+  besm6_irq_ctrl u_irq (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .irq_src_i(irq_src_i),
+    .irq_mask_i(irq_mask_i),
+    .irq_ack_i(irq_ack_o),
+    .irq_vector_base_i(irq_vector_base_i),
+
+    .irq_o(cpu_irq),
+    .irq_vector_o(cpu_irq_vector),
+    .pending_o(irq_pending_o),
+    .irq_index_o(irq_index_o),
+    .irq_valid_o(irq_valid_o)
+  );
+
+  assign irq_vector_o = cpu_irq_vector;
+
+  // ---------------------------------------------------------------------
+  // Supervisor policy/status.  Profile and service bitmap are live CSR
+  // inputs; the profile write enable is asserted so `sup_profile_hosted_i`
+  // is authoritative (its port default is 1 = hosted).  The
+  // xc/service decision outputs are exported for observation and deliberately
+  // do not drive the CPU or the testbench service path.
+  // ---------------------------------------------------------------------
+  assign current_privileged = privileged_i || irq_supervisor_o;
+
+  besm6_supervisor u_sup (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .profile_hosted_i(sup_profile_hosted_i),
+    .profile_we_i(1'b1),
+    .profile_hosted_o(sup_profile_hosted_o),
+
+    .supervisor_ret_i(1'b0),
+    .privileged_o(sup_privileged_o),
+    .saved_privileged_o(sup_saved_privileged_o),
+
+    .xc_req_i(xc_req_o),
+    .xc_opcode_i(xc_opcode_o),
+    .xc_supervisor_i(xc_supervisor_o),
+    .xc_privileged_i(xc_privileged_o),
+
+    .xc_vector_valid_o(sup_xc_vector_valid_o),
+    .xc_vector_o(sup_xc_vector_o),
+    .service_select_o(sup_service_select_o),
+    .xc_trap_o(sup_xc_trap_o),
+
+    .service_present_i(sup_service_present_i),
+    .service_present_we_i(1'b1),
+    .service_present_o(sup_service_present_o),
+
+    .fault_we_i(1'b0),
+    .fault_code_i(4'd0),
+    .fault_opcode_i(7'd0),
+    .fault_vector_i(9'd0),
+    .fault_addr_i(15'd0),
+    .fault_privileged_i(1'b0),
+    .fault_index_i(2'd0),
+    .fault_log_o(),
+    .fault_log_valid_o(),
+    .fault_count_o(sup_fault_count_o),
+    .fault_overflow_o(sup_fault_overflow_o),
+    .fault_last_code_o(sup_fault_last_code_o)
+  );
+
+  // ---------------------------------------------------------------------
+  // MMU in identity/bypass mode.  The translated address and fault status are
+  // exposed for the next integration step, but the CPU/bus/MC path below stays
+  // on the untranslated 15-bit address.
+  // ---------------------------------------------------------------------
+  besm6_mmu u_mmu (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+
+    .csr_we_i(mmu_csr_we_i),
+    .csr_addr_i(mmu_csr_addr_i),
+    .csr_wdata_i(mmu_csr_wdata_i),
+
+    .bypass_i(mmu_bypass_i),
+
+    .vaddr_i(cpu_mem_req ? cpu_mem_addr : cpu_fetch_addr),
+    .access_i(cpu_mem_req ? (cpu_mem_write ? 2'd2 : 2'd1) : 2'd0),
+    .supervisor_i(current_privileged),
+
+    .rom_en_i(mmu_rom_en_i),
+    .rom_base_i(mmu_rom_base_i),
+    .rom_end_i(mmu_rom_end_i),
+
+    .paddr_o(mmu_paddr_o),
+    .sys_addr_o(mmu_sys_addr_o),
+    .fault_o(mmu_fault_o),
+    .fault_code_o(mmu_fault_code_o)
+  );
+
+  assign mmu_active_o = !mmu_bypass_i;
 
   // Constant MONSYS bootstrap image.  The synchronous read port and copy
   // stream are not used by Step 2; only the combinational overlay is wired.

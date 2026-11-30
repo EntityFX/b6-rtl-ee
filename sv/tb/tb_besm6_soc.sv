@@ -74,11 +74,44 @@ module tb_besm6_soc;
   logic        xc_unsupported_i;
   logic        xc_vector_i;
 
-  logic        irq_i;
-  logic [8:0]  irq_vector_i;
+  logic [7:0]  irq_src_i;
+  logic [7:0]  irq_mask_i;
+  logic [8:0]  irq_vector_base_i;
   logic        irq_ack_o;
+  logic [7:0]  irq_pending_o;
+  logic [2:0]  irq_index_o;
+  logic        irq_valid_o;
+  logic [8:0]  irq_vector_o;
+  logic        irq_supervisor_o;
   logic [14:0] irq_return_k_o;
   logic        irq_return_h_o;
+
+  logic        sup_profile_hosted_i;
+  logic [79:0] sup_service_present_i;
+  logic        sup_profile_hosted_o;
+  logic        sup_privileged_o;
+  logic        sup_saved_privileged_o;
+  logic        sup_xc_vector_valid_o;
+  logic [8:0]  sup_xc_vector_o;
+  logic        sup_service_select_o;
+  logic        sup_xc_trap_o;
+  logic [79:0] sup_service_present_o;
+  logic [2:0]  sup_fault_count_o;
+  logic        sup_fault_overflow_o;
+  logic [3:0]  sup_fault_last_code_o;
+
+  logic        mmu_bypass_i;
+  logic        mmu_csr_we_i;
+  logic [5:0]  mmu_csr_addr_i;
+  logic [12:0] mmu_csr_wdata_i;
+  logic        mmu_rom_en_i;
+  logic [5:0]  mmu_rom_base_i;
+  logic [5:0]  mmu_rom_end_i;
+  logic [14:0] mmu_paddr_o;
+  logic [23:0] mmu_sys_addr_o;
+  logic        mmu_fault_o;
+  logic [2:0]  mmu_fault_code_o;
+  logic        mmu_active_o;
 
   logic        dbg_arm_valid_i;
   logic [14:0] dbg_arm_xfer_i;
@@ -236,11 +269,44 @@ module tb_besm6_soc;
     .xc_unsupported_i(xc_unsupported_i),
     .xc_vector_i(xc_vector_i),
 
-    .irq_i(irq_i),
-    .irq_vector_i(irq_vector_i),
+    .irq_src_i(irq_src_i),
+    .irq_mask_i(irq_mask_i),
+    .irq_vector_base_i(irq_vector_base_i),
     .irq_ack_o(irq_ack_o),
+    .irq_pending_o(irq_pending_o),
+    .irq_index_o(irq_index_o),
+    .irq_valid_o(irq_valid_o),
+    .irq_vector_o(irq_vector_o),
+    .irq_supervisor_o(irq_supervisor_o),
     .irq_return_k_o(irq_return_k_o),
     .irq_return_h_o(irq_return_h_o),
+
+    .sup_profile_hosted_i(sup_profile_hosted_i),
+    .sup_service_present_i(sup_service_present_i),
+    .sup_profile_hosted_o(sup_profile_hosted_o),
+    .sup_privileged_o(sup_privileged_o),
+    .sup_saved_privileged_o(sup_saved_privileged_o),
+    .sup_xc_vector_valid_o(sup_xc_vector_valid_o),
+    .sup_xc_vector_o(sup_xc_vector_o),
+    .sup_service_select_o(sup_service_select_o),
+    .sup_xc_trap_o(sup_xc_trap_o),
+    .sup_service_present_o(sup_service_present_o),
+    .sup_fault_count_o(sup_fault_count_o),
+    .sup_fault_overflow_o(sup_fault_overflow_o),
+    .sup_fault_last_code_o(sup_fault_last_code_o),
+
+    .mmu_bypass_i(mmu_bypass_i),
+    .mmu_csr_we_i(mmu_csr_we_i),
+    .mmu_csr_addr_i(mmu_csr_addr_i),
+    .mmu_csr_wdata_i(mmu_csr_wdata_i),
+    .mmu_rom_en_i(mmu_rom_en_i),
+    .mmu_rom_base_i(mmu_rom_base_i),
+    .mmu_rom_end_i(mmu_rom_end_i),
+    .mmu_paddr_o(mmu_paddr_o),
+    .mmu_sys_addr_o(mmu_sys_addr_o),
+    .mmu_fault_o(mmu_fault_o),
+    .mmu_fault_code_o(mmu_fault_code_o),
+    .mmu_active_o(mmu_active_o),
 
     .dbg_arm_valid_i(dbg_arm_valid_i),
     .dbg_arm_xfer_i(dbg_arm_xfer_i),
@@ -312,8 +378,18 @@ module tb_besm6_soc;
     xc_trap_i           = 1'b0;
     xc_unsupported_i    = 1'b0;
     xc_vector_i         = 1'b0;
-    irq_i               = 1'b0;
-    irq_vector_i        = 9'd0;
+    irq_src_i           = 8'd0;
+    irq_mask_i          = 8'hFF;
+    irq_vector_base_i   = 9'd0;
+    sup_profile_hosted_i = 1'b1;   // conservative SoC default: hosted
+    sup_service_present_i = 80'd0;
+    mmu_bypass_i        = 1'b1;    // identity/bypass only in this step
+    mmu_csr_we_i        = 1'b0;
+    mmu_csr_addr_i      = 6'd0;
+    mmu_csr_wdata_i     = 13'd0;
+    mmu_rom_en_i        = 1'b0;
+    mmu_rom_base_i      = 6'd0;
+    mmu_rom_end_i       = 6'd0;
     dbg_arm_valid_i     = 1'b0;
     dbg_arm_xfer_i      = 15'd0;
     dbg_arm_mode_i      = 2'd0;

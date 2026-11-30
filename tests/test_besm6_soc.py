@@ -36,6 +36,9 @@ SOURCES = [
     RTL / "besm6_boot_rom.sv",
     RTL / "besm6_bus.sv",
     RTL / "besm6_mem_controller.sv",
+    RTL / "besm6_irq_ctrl.sv",
+    RTL / "besm6_supervisor.sv",
+    RTL / "besm6_mmu.sv",
     SOC_TOP,
 ]
 
@@ -69,10 +72,12 @@ class SocSourceTests(unittest.TestCase):
     def test_module_and_blocks(self):
         self.assertRegex(self.source, r"module\s+besm6_soc_top\s*\(")
         for block in ("besm6_cpu_top u_cpu", "besm6_boot_rom u_boot",
-                      "besm6_bus u_bus", "besm6_mem_controller u_mc"):
+                      "besm6_bus u_bus", "besm6_mem_controller u_mc",
+                      "besm6_irq_ctrl u_irq", "besm6_supervisor u_sup",
+                      "besm6_mmu u_mmu"):
             self.assertIn(block, self.source)
         for unwanted in ("besm6_math", "besm6_print", "besm6_media",
-                         "besm6_irq_ctrl", "besm6_mmu", "besm6_dram_ctrl"):
+                         "besm6_dram_ctrl"):
             self.assertNotIn(unwanted, self.source)
 
     def test_bus_and_controller_wiring(self):
@@ -85,6 +90,29 @@ class SocSourceTests(unittest.TestCase):
         self.assertRegex(self.source, r"boot_overlay_en_i && boot_ov_hit")
         self.assertRegex(self.source, r"ov_addr_i\(boot_ov_addr\)")
         self.assertNotIn("bus_fetch_ready   = bus_fetch_ready", self.source)
+
+    def test_irq_supervisor_mmu_integration(self):
+        # The controller is the only driver of the CPU IRQ ports.
+        self.assertRegex(self.source, r"\.irq_i\(cpu_irq\)")
+        self.assertRegex(self.source, r"\.irq_vector_i\(cpu_irq_vector\)")
+        self.assertRegex(self.source, r"\.irq_ack_i\(irq_ack_o\)")
+        self.assertRegex(self.source, r"\.irq_o\(cpu_irq\)")
+        self.assertRegex(self.source, r"\.irq_vector_o\(cpu_irq_vector\)")
+        self.assertRegex(self.source, r"\.irq_supervisor_o\(irq_supervisor_o\)")
+
+        # Supervisor is status/observability only: hosted-by-default, live
+        # service bitmap, no connection into the xc service path.
+        self.assertRegex(self.source, r"\.profile_we_i\(1'b1\)")
+        self.assertRegex(self.source, r"\.service_present_we_i\(1'b1\)")
+        self.assertRegex(self.source, r"\.profile_hosted_i\(sup_profile_hosted_i\)")
+        self.assertRegex(self.source, r"\.service_present_i\(sup_service_present_i\)")
+        self.assertNotRegex(self.source, r"xc_done_i\s*=\s*sup_")
+
+        # MMU is present but bypass-only and outside the address path.
+        self.assertRegex(self.source, r"\.bypass_i\(mmu_bypass_i\)")
+        self.assertRegex(self.source, r"assign mmu_active_o = !mmu_bypass_i")
+        self.assertNotRegex(self.source, r"mc_addr\s*=\s*mmu_")
+        self.assertNotRegex(self.source, r"cpu_(fetch|mem)_addr\s*=\s*mmu_")
 
     def test_no_simulation_tasks_in_rtl(self):
         for token in ("$readmemh", "$value$plusargs", "$display", "$fopen"):
