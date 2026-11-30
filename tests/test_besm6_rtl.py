@@ -548,6 +548,8 @@ class TestBesm6Rtl(unittest.TestCase):
             # *64 is a left-half extracode and consumes the whole word in C#;
             # the STOP in the next word is therefore the second instruction.
             ("hello.mem", "A=000000000000", 2),
+            # CPU store to address 0 must be ignored by the external RAM.
+            ("zero.mem", "A=123456789abc", 3),
         ):
             run = subprocess.run(
                 [str(vvp), str(vvp_file),
@@ -560,6 +562,8 @@ class TestBesm6Rtl(unittest.TestCase):
             self.assertIn("K=1001 H=1", run.stdout)
             self.assertIn(expected, run.stdout)
         self.assertIn("MEM1=123456789abc", outputs["smoke.mem"])
+        self.assertIn("MEM0=000000000000", outputs["zero.mem"])
+        self.assertIn("MEM1=000000000000", outputs["zero.mem"])
 
     def test_optional_icarus_extracode_scenarios(self):
         sim = find_iverilog()

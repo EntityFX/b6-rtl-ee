@@ -466,7 +466,9 @@ module besm6_core (
 
   assign mem_read_ack = izop_o && mem_step_valid && !mem_step_write &&
                         mem_ready;
-  assign mem_write = izop_o && mem_step_write;
+  // C# MemStore ignores address 0 even for an accepted store.  Suppress the
+  // external write while still completing the instruction.
+  assign mem_write = izop_o && mem_step_write && (mem_step_addr != 15'd0);
   assign mem_req = (spop_o && d_operand_read) ||
                    (izop_o && mem_step_valid);
   assign mem_req_o = mem_req;
