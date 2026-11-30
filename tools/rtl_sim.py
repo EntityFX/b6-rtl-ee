@@ -121,7 +121,8 @@ def main() -> int:
 
     top_module = "besm6_machine_tb" if args.top == "besm6_machine" else args.top
     compile_cmd = [
-        str(iverilog), "-g2012", "-s", top_module, "-I", str(RTL),
+        str(iverilog), "-g2012", "-DBESM6_SIM_PRELOAD",
+        "-s", top_module, "-I", str(RTL),
         "-o", str(out), *map(str, source_files(args.top))
     ]
     print("+ " + " ".join(compile_cmd))

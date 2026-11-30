@@ -1,0 +1,2 @@
+# Keeps synth/cpu/logs/ present. Generated logs (*.log) and build dirs are
+# ignored by the repository .gitignore.

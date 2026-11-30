@@ -4,8 +4,10 @@ The source checks run everywhere.  Simulation tests are skipped when no Icarus
 Verilog executable is found; they never claim synthesis, timing or OS boot.
 
 The CPU-side extracode boundary is checked separately from external services:
-this file only expects a clean req/done bus, guest supervisor vectors, local
-*74 halt and *60/*62/*66 traps.  It instantiates no math/print/media block.
+the core/extracode scenarios expect only a clean req/done bus, guest supervisor
+vectors, local *74 halt and *60/*62/*66 traps; they instantiate no
+math/print/media block.  A separate optional Icarus test builds the standalone
+math service testbench (directed E50 014/017 and clock-policy vectors).
 """
 from __future__ import annotations
 
@@ -610,12 +612,66 @@ class TestBesm6Rtl(unittest.TestCase):
                               f"scenario {scen}: missing {fragment}\n"
                               f"{run.stdout}")
 
+    def test_media_e57_assign_takes_unit_from_m13(self):
+        """E57 ASSIGN must follow HostedStorageService.Files.cs M[13]."""
+        media = (RTL / "besm6_media.sv").read_text(encoding="utf-8")
+        self.assertIn("input  logic [224:0] m_flat_i = 225'd0", media)
+        self.assertIn("function automatic logic [47:0] m_at", media)
+        self.assertIn("m_at(m_flat_i, 13) & 6'h3F", media)
+        self.assertIn("e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST",
+                      media)
+        self.assertIn("disk_unit_q  <= e57_m13_unit", media)
+        self.assertIn("a_q          <= {42'd0, e57_m13_unit}", media)
+
+    def test_media_synthesizable_path_has_no_simulation_preload(self):
+        """Default besm6_media must be free of initial/$readmemh/plusargs."""
+        media = (RTL / "besm6_media.sv").read_text(encoding="utf-8")
+        head, guard, rest = media.partition("`ifdef BESM6_SIM_PRELOAD")
+        self.assertTrue(guard, "missing guarded BESM6_SIM_PRELOAD block")
+        body, guard_end, tail = rest.partition("`endif")
+        self.assertTrue(guard_end, "unterminated BESM6_SIM_PRELOAD block")
+        code = "\n".join(line.split("//", 1)[0]
+                         for line in (head + tail).splitlines())
+        for token in ("initial", "$readmemh", "$value$plusargs",
+                      "$fopen", "$fwrite", "$display"):
+            self.assertNotIn(token, code,
+                             f"simulation-only token outside the preload: {token}")
+        # The guarded block keeps the testbench preload available.
+        self.assertIn("$readmemh", body)
+        self.assertIn("$value$plusargs", body)
+        self.assertIn("BESM6_SIM_PRELOAD", (TB / "besm6_media_tb.sv").read_text(
+            encoding="utf-8"))
+
     def test_documentation_keeps_conservative_status(self):
         doc = (ROOT / "docs" / "systemverilog-export.md").read_text(encoding="utf-8")
         self.assertIn("verified=false", doc)
         self.assertIn("hardwareOsBootProven=false", doc)
         self.assertIn("timingStatus=unknown", doc)
         self.assertIn("38.4% → 38.4%", doc)
+
+
+class TestMathServiceIcarus(unittest.TestCase):
+    """Directed E50 014/017 register-index and clock-policy vectors."""
+
+    def test_math_testbench(self):
+        sim = find_iverilog()
+        if sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        iverilog, vvp = sim
+        tmp = Path(tempfile.mkdtemp(prefix="besm6_math_"))
+        vvp_file = tmp / "tb_besm6_math.vvp"
+        sources = [RTL / "besm6_math.sv", TB / "tb_besm6_math.sv"]
+        cmd = [str(iverilog), "-g2012", "-s", "tb_besm6_math",
+               "-o", str(vvp_file), *map(str, sources)]
+        compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True,
+                                  text=True)
+        self.assertEqual(compiled.returncode, 0,
+                         compiled.stdout + compiled.stderr)
+        run = subprocess.run([str(vvp), str(vvp_file)], cwd=ROOT,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("TB_BESM6_MATH PASS", run.stdout)
+        self.assertNotIn("FAIL", run.stdout)
 
 
 if __name__ == "__main__":

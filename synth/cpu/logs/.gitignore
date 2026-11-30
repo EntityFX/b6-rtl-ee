@@ -1,0 +1,4 @@
+# Local build artifacts: logs, .vvp, Verilator obj dirs.
+*
+!.gitkeep
+!.gitignore

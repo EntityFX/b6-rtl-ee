@@ -34,12 +34,15 @@
 //        startReg/endReg must be zero (M0 is the constant zero).  Puncher and
 //        terminal input (flags 1/6) are explicit refusals.
 //
-// Media storage is a word array, loaded from hex through
-// +DRUM0/+DRUM1/+DRUM16/+DRUM17/+DISK plusargs ($readmemh) or through the
-// device-side media port.  The disk is a dense 288-zone x 1024-word image
-// (TapeImage dense layout: word index = 1024*zone + 256*sector), not a
-// physical disk geometry.  There is no rotation, seek timing, DRAM/RAS/CAS,
-// ECC or E57 filesystem.
+// Media storage is explicit word-array storage, not DRAM.  The synthesizable
+// path contains no initial block and no file I/O: a wrapper fills the arrays
+// through the device-side media port (media_we_i/media_config_we_i).  The
+// optional `BESM6_SIM_PRELOAD` build keeps the historical
+// +DRUM0/+DRUM1/+DRUM16/+DRUM17/+DISK plusarg loader for the standalone and
+// machine testbenches; those constructs are compiled only when that macro is
+// defined.  The disk is a dense 288-zone x 1024-word image (TapeImage dense
+// layout: word index = 1024*zone + 256*sector), not a physical disk geometry.
+// There is no rotation, seek timing, DRAM/RAS/CAS, ECC or E57 filesystem.
 //
 // Unsupported opcode/unit/mode never raises done_o: it raises trap_o and,
 // for unimplemented features, unsupported_o.  The block is a functional RTL
@@ -147,11 +150,17 @@ module besm6_media (
   localparam logic [3:0] ST_FAIL     = 4'd10;
 
   // -- media arrays ----------------------------------------------------------
+  // Explicit storage arrays (register-file style).  This module only defines
+  // the word interface; it does not model DRAM cells, RAS/CAS, refresh or
+  // ECC.  A synthesizable build must map these arrays to block RAM or attach
+  // external memory; simulation preload is confined to the guarded block
+  // below and never part of the default build.
   logic [47:0] drum_mem [0:DRUM_BANKS*DRUM_WORDS-1];
   logic [47:0] disk_mem [0:DISK_WORDS-1];
 
-  // Persistent attachment state.  Media contents and this configuration are
-  // not cleared by rst: a controller reset does not unload a mounted volume.
+  // Persistent attachment state.  rst defines the power-on/default
+  // attachment (no disk, unit 24, writable scratch image, MapDrumToDisk(17,
+  // 24) enabled); clear_i does not unload a volume.
   logic [5:0]  disk_unit_q;
   logic [47:0] tape_id_q;
   logic        present_q;
@@ -190,11 +199,7 @@ module besm6_media (
   logic [12:0] e71_words_q;      // runaway guard
   logic [47:0] word_q;
 
-  integer init_i;
   integer e57_rel;
-  logic [8*256-1:0] media_file;
-  logic [47:0]      plus_word;
-  integer           plus_int;
 
   // Drum controller -> internal bank.  Only the controllers used by the
   // MONSYS/Dhrystone path are attached; other units are explicit refusals.
@@ -217,19 +222,34 @@ module besm6_media (
   // 24..39, so bits [5:0] are the only meaningful part here.
   wire [5:0] e57_m13_unit = m_at(m_flat_i, 13) & 6'h3F;
 
-  // -- initial image load (plusargs; no host callbacks) ----------------------
+  // -- simulation-only image preload (never in the default build) ------------
+  // Guarded `BESM6_SIM_PRELOAD` keeps the standalone/machine testbenches
+  // unchanged.  The default synthesizable build has no initial block, no
+  // $readmemh and no $value$plusargs; media contents must then come from the
+  // device-side port below.
+`ifdef BESM6_SIM_PRELOAD
+  integer init_i;
+  logic [8*256-1:0] media_file;
+  logic [47:0]      plus_word;
+  integer           plus_int;
+  logic [5:0]       preload_disk_unit;
+  logic [47:0]      preload_tape_id;
+  logic             preload_present;
+  logic             preload_writable;
+  logic [5:0]       preload_mapped_drum;
+  logic             preload_mapped_valid;
+
   initial begin
     for (init_i = 0; init_i < DRUM_BANKS*DRUM_WORDS; init_i = init_i + 1)
       drum_mem[init_i] = 48'd0;
     for (init_i = 0; init_i < DISK_WORDS; init_i = init_i + 1)
       disk_mem[init_i] = 48'd0;
-    disk_unit_q = DISK_BASE;
-    tape_id_q   = 48'd0;
-    present_q   = 1'b0;
-    mounted_q   = 1'b0;
-    writable_q  = 1'b1;   // bench images are scratch copies by default
-    mapped_drum_q  = MAPPED_DRUM_DEFAULT;
-    mapped_valid_q = 1'b1;
+    preload_disk_unit    = DISK_BASE;
+    preload_tape_id      = 48'd0;
+    preload_present      = 1'b0;
+    preload_writable     = 1'b1;   // bench images are scratch copies
+    preload_mapped_drum  = MAPPED_DRUM_DEFAULT;
+    preload_mapped_valid = 1'b1;
     if ($value$plusargs("DRUM0=%s", media_file))
       $readmemh(media_file, drum_mem, 0, DRUM_WORDS-1);
     if ($value$plusargs("DRUM1=%s", media_file))
@@ -242,27 +262,27 @@ module besm6_media (
       $readmemh(media_file, drum_mem, 17*DRUM_WORDS, 18*DRUM_WORDS-1);
     if ($value$plusargs("DISK=%s", media_file)) begin
       $readmemh(media_file, disk_mem);
-      present_q = 1'b1;
-      mounted_q = 1'b1;
+      preload_present = 1'b1;
     end
     if ($value$plusargs("DISK_UNIT=%d", plus_int))
       if (plus_int >= 24 && plus_int <= 39)
-        disk_unit_q = plus_int[5:0];
+        preload_disk_unit = plus_int[5:0];
     // +MAP_DRUM=<0..31> moves the physIo mapping threshold; 63 disables the
     // C# MapDrumToDisk policy explicitly.  Default is 17 (mapped to disk 24).
     if ($value$plusargs("MAP_DRUM=%d", plus_int)) begin
       if (plus_int >= 0 && plus_int <= 31) begin
-        mapped_drum_q  = plus_int[5:0];
-        mapped_valid_q = 1'b1;
+        preload_mapped_drum  = plus_int[5:0];
+        preload_mapped_valid = 1'b1;
       end else if (plus_int == 63) begin
-        mapped_valid_q = 1'b0;
+        preload_mapped_valid = 1'b0;
       end
     end
     if ($value$plusargs("TAPE_ID=%h", plus_word))
-      tape_id_q = plus_word;
+      preload_tape_id = plus_word;
     if ($value$plusargs("DISK_RW=%d", plus_int))
-      writable_q = (plus_int != 0);
+      preload_writable = (plus_int != 0);
   end
+`endif
 
   // -- device-side media port ------------------------------------------------
   logic [4:0] media_drum_bank;
@@ -283,8 +303,28 @@ module besm6_media (
   wire drum_port_in_range = (media_addr_i < DRUM_WORDS);
   wire disk_port_in_range = (media_addr_i < DISK_WORDS);
 
-  always_ff @(posedge clk) begin
-    if (media_config_we_i) begin
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      // Defined power-on attachment.  With BESM6_SIM_PRELOAD the plusarg
+      // values replace these defaults; the initial block above runs at time 0
+      // before the first clock edge.
+      disk_unit_q    <= DISK_BASE;
+      tape_id_q      <= 48'd0;
+      present_q      <= 1'b0;
+      mounted_q      <= 1'b0;
+      writable_q     <= 1'b1;
+      mapped_drum_q  <= MAPPED_DRUM_DEFAULT;
+      mapped_valid_q <= 1'b1;
+`ifdef BESM6_SIM_PRELOAD
+      disk_unit_q    <= preload_disk_unit;
+      tape_id_q      <= preload_tape_id;
+      present_q      <= preload_present;
+      mounted_q      <= preload_present;
+      writable_q     <= preload_writable;
+      mapped_drum_q  <= preload_mapped_drum;
+      mapped_valid_q <= preload_mapped_valid;
+`endif
+    end else if (media_config_we_i) begin
       if (media_unit_i >= DISK_BASE && media_unit_i <= DISK_LAST)
         disk_unit_q <= media_unit_i;
       tape_id_q  <= media_tape_id_i;

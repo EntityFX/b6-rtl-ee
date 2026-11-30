@@ -860,7 +860,7 @@ class TestMachineIcarus(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="besm6_machine_"))
         vvp_file = tmp / "besm6_machine_tb.vvp"
         cmd = [str(iverilog), "-g2012", "-s", "besm6_machine_tb",
-               "-I", str(RTL), "-o", str(vvp_file),
+               "-DBESM6_SIM_PRELOAD", "-I", str(RTL), "-o", str(vvp_file),
                *map(str, machine_sources())]
         compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                                   timeout=300)
@@ -1061,7 +1061,7 @@ class TestDhrystoneAttempt(unittest.TestCase):
 
         vvp_file = self.tmp / "besm6_machine_tb.vvp"
         cmd = [str(iverilog), "-g2012", "-s", "besm6_machine_tb",
-               "-I", str(RTL), "-o", str(vvp_file),
+               "-DBESM6_SIM_PRELOAD", "-I", str(RTL), "-o", str(vvp_file),
                *map(str, machine_sources())]
         compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                                   timeout=300)

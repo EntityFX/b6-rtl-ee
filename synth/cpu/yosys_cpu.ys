@@ -1,0 +1,32 @@
+# CPU-only Yosys baseline for besm6_core.
+#
+# Run from the repository root:
+#   New-Item -ItemType Directory -Force synth/cpu/logs | Out-Null
+#   yosys -l synth/cpu/logs/yosys_cpu.log -s synth/cpu/yosys_cpu.ys
+#
+# This is an elaboration / RTL-check / generic-stat flow.  It performs no
+# technology mapping and no timing analysis, so it must not be used to claim
+# gate counts or fmax.
+#
+# The source set mirrors synth/cpu/besm6_cpu.f.  run_yosys.ps1 cross-checks
+# both lists before invoking yosys, so edits must be applied to both files.
+#
+# besm6_pkg.sv `include`s besm6_fpu.sv, hence -I sv/rtl.
+# besm6_core.sv `include`s besm6_extracode.sv; the file is also listed here
+# (its include guard prevents a duplicate definition).
+
+read_verilog -sv -I sv/rtl sv/rtl/besm6_pkg.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_decoder.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_alu.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_address_unit.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_arch_regs.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_control.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_extracode.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_memory_if.sv
+read_verilog -sv -I sv/rtl sv/rtl/besm6_core.sv
+
+hierarchy -check -top besm6_core
+proc
+opt
+check
+stat

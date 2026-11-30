@@ -7,6 +7,11 @@
 //   +EXPECT=2  smoke.mem  -> no characters, A=0x123456789ABC, K=0o1001/H=1
 // Anything else only prints the observed state (diagnostic mode).
 //
+// The media service keeps its image/plusarg preload behind
+// `BESM6_SIM_PRELOAD`, so machine/Dhrystone runs that pass +DISK, +DRUM*,
+// +DISK_UNIT, +TAPE_ID or +DISK_RW must compile with -DBESM6_SIM_PRELOAD
+// (the Python test commands do).
+//
 // This is an RTL execution harness, not a guest-OS boot or synthesis proof.
 `ifndef BESM6_MACHINE_TB_SV
 `define BESM6_MACHINE_TB_SV
