@@ -22,15 +22,16 @@ module besm6_ram #(
   integer i;
 
   assign ready_o = req_i;
-  // Architectural zero operand (C# ProcessorMemoryAccess.MemLoad/MemStore).
-  assign rdata_o = (addr_i == 15'd0) ? 48'd0 : mem[addr_i];
+  // Physical memory: media/DMA accesses address 0.  The CPU-side zero-operand
+  // rule is enforced in besm6_memory_if, not here.
+  assign rdata_o = mem[addr_i];
   assign fetch_data_o = mem[fetch_addr_i];
 
   always_ff @(posedge clk) begin
     if (rst) begin
       // Reset contents are intentionally not cleared on every reset; the
       // testbench loads an explicit image before releasing reset.
-    end else if (req_i && write_i && addr_i != 15'd0) begin
+    end else if (req_i && write_i) begin
       mem[addr_i] <= wdata_i;
     end
   end

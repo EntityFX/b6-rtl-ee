@@ -168,7 +168,7 @@ module besm6_media (
   // E70 latched exchange
   logic [10:0] e70_count_q;
   logic [14:0] mem_base_q;
-  logic [18:0] media_off_q;
+  logic [19:0] media_off_q;
   logic [10:0] index_q;
   logic        e70_is_read_q;
   logic        e70_is_disk_q;
@@ -316,7 +316,7 @@ module besm6_media (
   logic        c_is_mapped;
   logic [10:0] c_count;
   logic [14:0] c_mem_base;
-  logic [18:0] c_media_base;
+  logic [19:0] c_media_base;
   logic [11:0] c_zone;
   logic        c_valid;
   logic        c_unsup;
@@ -357,7 +357,7 @@ module besm6_media (
     c_sector  = (c_sect && c_raw) ? ctrl_sector_raw : ctrl_sector;
     c_count   = 11'd1024;
     c_mem_base = {c_page, 10'b0};
-    c_media_base = 19'd0;
+    c_media_base = 20'd0;
     c_valid   = 1'b1;
     c_unsup   = 1'b0;
 
@@ -374,7 +374,7 @@ module besm6_media (
         c_zone      = {7'd0, c_tract} +
                       (({6'd0, ctrl_drum_unit} - {6'd0, mapped_drum_q}) << 5);
         c_media_base = ({7'd0, c_zone} << 10) +
-                       (c_sect ? ({7'd0, c_sector, 8'b0}) : 19'd0);
+                       (c_sect ? ({7'd0, c_sector, 8'b0}) : 20'd0);
         if (c_zone >= DISK_ZONES)
           c_valid = 1'b0;
         else if (!present_q || !mounted_q || disk_unit_q != MAPPED_DISK_UNIT) begin
@@ -421,9 +421,9 @@ module besm6_media (
   // Word currently selected in the media image (read side of the exchange).
   // A continuous assign keeps Icarus from expanding the large array in an
   // always_comb process.
-  logic [18:0] e70_cur_addr;
+  logic [19:0] e70_cur_addr;
   logic [47:0] e70_media_word;
-  assign e70_cur_addr = media_off_q + {8'd0, index_q};
+  assign e70_cur_addr = media_off_q + {9'd0, index_q};
   assign e70_media_word = e70_is_disk_q
       ? disk_mem[e70_cur_addr]
       : drum_mem[e70_cur_addr];
@@ -513,7 +513,7 @@ module besm6_media (
       result_we_q  <= 1'b0;
       e70_count_q  <= 11'd0;
       mem_base_q   <= 15'd0;
-      media_off_q  <= 19'd0;
+      media_off_q  <= 20'd0;
       index_q      <= 11'd0;
       e70_is_read_q <= 1'b0;
       e70_is_disk_q <= 1'b0;

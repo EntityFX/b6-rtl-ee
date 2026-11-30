@@ -285,48 +285,48 @@ module besm6_decoder (
 
       OP_E_PLUS_X: begin
         fp_active_o = 1'b1;
-        fp_op_o = FPU_EXP_MEM_ADD;
+        fp_op_o = FPU_EXP_MEM_ADD; // multiplicative completion below
         a_source_o = AS_FPU;
         y_source_o = YS_FPU;
         write_a_o = 1'b1;
         write_y_o = 1'b1;
         write_r_o = 1'b1;
-        rmode_o = RS_ADD;
+        rmode_o = RS_MULT;
       end
 
       OP_E_MINUS_X: begin
         fp_active_o = 1'b1;
-        fp_op_o = FPU_EXP_MEM_SUB;
+        fp_op_o = FPU_EXP_MEM_SUB; // multiplicative completion below
         a_source_o = AS_FPU;
         y_source_o = YS_FPU;
         write_a_o = 1'b1;
         write_y_o = 1'b1;
         write_r_o = 1'b1;
-        rmode_o = RS_ADD;
+        rmode_o = RS_MULT;
       end
 
       OP_E_PLUS_N: begin
         fp_active_o = 1'b1;
-        fp_op_o = FPU_EXP_IMM_ADD;
+        fp_op_o = FPU_EXP_IMM_ADD; // multiplicative completion below
         operand_read_o = 1'b0;
         a_source_o = AS_FPU;
         y_source_o = YS_FPU;
         write_a_o = 1'b1;
         write_y_o = 1'b1;
         write_r_o = 1'b1;
-        rmode_o = RS_ADD;
+        rmode_o = RS_MULT;
       end
 
       OP_E_MINUS_N: begin
         fp_active_o = 1'b1;
-        fp_op_o = FPU_EXP_IMM_SUB;
+        fp_op_o = FPU_EXP_IMM_SUB; // multiplicative completion below
         operand_read_o = 1'b0;
         a_source_o = AS_FPU;
         y_source_o = YS_FPU;
         write_a_o = 1'b1;
         write_y_o = 1'b1;
         write_r_o = 1'b1;
-        rmode_o = RS_ADD;
+        rmode_o = RS_MULT;
       end
 
       OP_AVX: begin
