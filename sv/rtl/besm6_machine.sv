@@ -180,7 +180,7 @@ module besm6_machine (
     .ea_i(ext_ea),
     .m14_i(ext_m14),
     .a_i(ext_a_abi),
-    .r_i(6'd0),
+    .r_i(r_o),
     .done_o(ext_done),
     .a_o(ext_a_result),
     .a_we_o(ext_a_we),

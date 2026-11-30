@@ -669,6 +669,8 @@ python -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/smoke.mem
 python -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/hello.mem
 ```
 
+Пересчёт задачи «RTL C/ApplyC, extracode word skip, zero operand и 2000-инструкционный differential», 30.11.2026: **38.4% → 38.4%**. Доказательства: `tools/rtl_retire_compare.py` на свежей C#-фикстуре `dhrystone-baseline-ftn` даёт `RETIRE_OK instructions=2000` и `MEMORY_OK words=32768` с нулём расхождений по K/H/A/Y/R/C/ApplyC/M0..M15 и памяти; `tests.test_besm6_rtl` — **9 OK**; hello/smoke — PASS. Исправлены: применение C/ApplyC к адресным полям ветвлений/индексных записей, `vjm` return PC, пропуск правого полуслова левым экстракодом, логический R экстракода с сохранением флагов, нулевой операнд адреса 0. Это проверенный префикс загрузки, но не STOP Dhrystone, не полный `unittest discover` и не аппаратная загрузка ОС; синтез/тайминги не выполнены, поэтому веса S5/S7/S8 не повышаются.
+
 Пересчёт этапа «ОС + Dhrystone на RTL», 30.11.2026: **38.4% → 38.4%**.
 Добавлены внешний `besm6_xc_wrapper`, `besm6_machine`, CPU FPU/stack/shift
 (`besm6_fpu.sv`), полные math/print/media, ISA/machine tests. `unittest

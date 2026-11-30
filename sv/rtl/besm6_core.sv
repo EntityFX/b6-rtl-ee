@@ -233,6 +233,8 @@ module besm6_core (
   logic        ext_vector_valid;
   logic [8:0]  ext_vector_addr;
   logic        ext_branch;
+  logic        ext_skip_half;
+  logic        ext_logical_r;
   logic        branch_take_final;
   logic [14:0] branch_addr_final;
   logic        trap_latched_q;
@@ -574,7 +576,9 @@ module besm6_core (
 
     unique case (d_branch_source)
       BS_EFFECTIVE: branch_addr = effective_addr_o;
-      BS_FIELD:     branch_addr = ea_field;
+      // C# applies ModifiedInstructionAddress (addr + C when ApplyC) before
+      // every control/index command, including address-field branches.
+      BS_FIELD:     branch_addr = c_applied_addr;
       BS_MEMORY:    branch_addr = operand_q[14:0];
       default:      branch_addr = effective_addr_o;
     endcase
@@ -582,7 +586,7 @@ module besm6_core (
 
   always_comb begin
     m_reg_val = m_read[reg_field];
-    m_target_val = m_read[d_m_target_from_field ? ea_field[3:0]
+    m_target_val = m_read[d_m_target_from_field ? c_applied_addr[3:0]
                                                     : effective_addr_o[3:0]];
 
     a_next = alu_result[47:0];
@@ -629,6 +633,11 @@ module besm6_core (
     end
     if (d_extracode && ext_r_we) begin
       r_next = ext_r_result;
+      // Ordinary extracodes finish with C# SetLogical(), preserving the
+      // non-mode R flags (NormDisable/RoundDisable/OvfDisable).
+      if (ext_logical_r) begin
+        r_next = (ext_r_result & 6'b100011) | 6'b000100;
+      end
     end
 
     c_value = (opcode == OP_WTC) ? operand_q[14:0] : effective_addr_o;
@@ -641,21 +650,22 @@ module besm6_core (
     end else if (d_m_target_from_eff) begin
       m_write_addr = effective_addr_o[3:0];
     end else if (d_m_target_from_field) begin
-      m_write_addr = ea_field[3:0];
+      m_write_addr = c_applied_addr[3:0];
     end else begin
       m_write_addr = reg_field;
     end
 
     unique case (d_m_source)
       MS_ZERO:     m_next = 15'd0;
-      MS_FIELD:    m_next = ea_field;
+      MS_FIELD:    m_next = c_applied_addr;
       MS_EFF:      m_next = effective_addr_o;
       MS_A_LOW:    m_next = a_o[14:0];
       MS_INDEX_M:  m_next = selected_m;
       MS_M_REG:    m_next = m_reg_val;
       MS_M_TARGET: m_next = m_target_val;
       MS_M_PLUS_M: m_next = m_target_val + m_reg_val;
-      MS_PC:       m_next = k_o;
+      // C# VJM saves K + (rightHalf ? 1 : 0) after advancing the half.
+      MS_PC:       m_next = k_o + {14'd0, h_o};
       MS_M_PLUS_1: m_next = selected_m + 15'd1;
       default:     m_next = 15'd0;
     endcase
@@ -680,7 +690,7 @@ module besm6_core (
   // ATX increments M[reg] only for the architectural stack form addr=0/reg=15.
   // VLM increments M[reg] only when its branch condition is true.
   assign atx_stack = (opcode == OP_ATX) &&
-                     (ea_field == 15'd0) && (reg_field == 4'd15);
+                     (c_applied_addr == 15'd0) && (reg_field == 4'd15);
   assign m_write_en = (d_write_m &&
                        ((opcode != OP_ATX) || atx_stack) &&
                        ((opcode != OP_VLM) || branch_take)) ||
@@ -695,6 +705,9 @@ module besm6_core (
   assign m_write_b_next = a_o[14:0];
 
   // Guest supervisor vector transfer wins over the decoder branch at RETIRE.
+  // A left-half extracode (H already advanced to 1) consumes the whole word.
+  assign ext_skip_half = d_extracode && h_o;
+  assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
   assign ext_branch = d_extracode && ext_vector_valid;
   assign branch_take_final = branch_take || ext_branch;
   assign branch_addr_final = ext_branch ? {6'b000000, ext_vector_addr}
@@ -734,6 +747,7 @@ module besm6_core (
     .write_c_i(c_write_en),
     .branch_take_i(branch_take_final),
     .branch_addr_i(branch_addr_final),
+    .ext_skip_half_i(ext_skip_half),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),

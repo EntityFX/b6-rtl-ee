@@ -461,11 +461,11 @@ module besm6_xc_wrapper (
               d_a_q     <= svc_a;
               d_a_we_q  <= svc_a_we;
               // Hosted *57/*64/*70/*71 are logical-mode services; C# leaves
-              // R_LOG in R after the service.  Keep math/system results as
-              // returned by their owner.
+              // R_LOG in R while preserving NormDisable/RoundDisable/OvfDisable.
+              // Keep math/system results as returned by their owner.
               if (op_q == C_S57 || op_q == C_S64 ||
                   op_q == C_S70 || op_q == C_S71) begin
-                d_r_q    <= 6'd4;
+                d_r_q    <= (r_q & 6'b100011) | 6'b000100;
                 d_r_we_q <= 1'b1;
               end else begin
                 d_r_q    <= svc_r;

@@ -35,14 +35,17 @@ module besm6_memory_if (
   assign slot = addr_i[2:0];
   assign ready_o = req_i && ext_ready_i;
   assign store_word_o = {2'b00, wdata_i};
-  assign rdata_o = write_i ? store_q[slot][47:0] : ext_rdata_i;
+  // C# ProcessorMemoryAccess treats address 0 as the zero operand: reads
+  // return zero and stores are ignored (the zero cell is never writable).
+  assign rdata_o = (addr_i == 15'd0) ? 48'd0
+                                      : (write_i ? store_q[slot][47:0] : ext_rdata_i);
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst || clear_i) begin
       for (int i = 0; i < STORE_COUNT; i++) begin
         store_q[i] <= 50'd0;
       end
-    end else if (req_i && write_i && ext_ready_i) begin
+    end else if (req_i && write_i && ext_ready_i && addr_i != 15'd0) begin
       // Control bits 48/49 are hardwired zero in the frozen composite.
       store_q[slot] <= {2'b00, wdata_i};
     end

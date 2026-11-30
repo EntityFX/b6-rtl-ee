@@ -184,12 +184,30 @@ machine wrapper); остальные старые Python-тесты удален
 - smoke-образ `xta 0 / atx 1 / stop`: `A=0x123456789abc`, память `M[1]`
   получает то же слово, остановка через `retired=3`;
 - `hello.mem` через CPU + внешний wrapper: GOST-поток `2d 42 fe` (`HI` + EOL),
-  `K=0o1001`, `H=1`, `retired=3`, `M14=0o1002`, без trap/unsupported;
+  `K=0o1001`, `H=1`, `retired=2`, `M14=0o1002`, без trap/unsupported.
 - `besm6_math` проверен bit-exact против Python/C# oracle на floating и
   трансцендентных векторах; `besm6_print` — на GOST/ITM/Dubna/octal/hex/real;
   `besm6_media` — на drum/disk/terminal транзакциях;
 - Icarus 12 предупреждает о part-select/`unique` внутри `always_*`; это не
   синтез и не временная проверка.
+
+## Дифференциальный срез RTL ↔ C#
+
+`tools/rtl_retire_compare.py` сравнивает retired-трассу RTL (`+TRACE=1`) с
+типизированной трассой C# (`BESM6_TYPED_TRACE`) и дамп памяти 32K×48.
+Текущий короткий срез: **2000 инструкций**, **32768 слов**, `RETIRE_OK`,
+`MEMORY_OK`, 0 расхождений. Это проверка префикса загрузки/задачи, не STOP
+Dhrystone и не загрузка ОС.
+
+Исправленные по трассе дефекты RTL:
+
+- `C/ApplyC` применяется к адресным полям ветвлений и индексных записей
+  (`vlm/vzm/v1m/vjm/vtm/…`), как C# `ModifiedInstructionAddress`;
+- `vjm` сохраняет `K + (H ? 1 : 0)`;
+- левый экстракод потребляет всё слово (`K+1, H=0`), как C#
+  `ExtracodeInstructionExecutor`;
+- экстракоды завершаются в логическом режиме, сохраняя флаги R;
+- адрес 0 — нулевой операнд: чтение 0, запись игнорируется.
 
 Dhrystone-fixture после реализации `MapDrumToDisk(17→24)` и полного
 disk 288×1024 на 500000 тактов даёт:

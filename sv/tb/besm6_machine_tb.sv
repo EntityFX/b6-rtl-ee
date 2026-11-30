@@ -3,7 +3,7 @@
 // It loads a hex word image with +MEM, boots at K=0o1000/H=0 and records the
 // GOST character stream produced by the external *64/*71 services.  Modes:
 //   +EXPECT=1  hello.mem  -> chars 2D 42 FE ("HI" + end-of-line), STOP at
-//                            K=0o1001/H=1, retired=3, A=0
+//                            K=0o1001/H=1, retired=2, A=0
 //   +EXPECT=2  smoke.mem  -> no characters, A=0x123456789ABC, K=0o1001/H=1
 // Anything else only prints the observed state (diagnostic mode).
 //
@@ -65,6 +65,7 @@ module besm6_machine_tb;
   integer boot_max;
   integer maxret_arg;
   integer trace_arg;
+  integer tracemem_arg;
   integer nchars;
   logic [7:0] chars [0:255];
   integer errors;
@@ -72,6 +73,11 @@ module besm6_machine_tb;
   string  dumpmem;
   logic [47:0] prev_word;
   logic [23:0] block_half;
+  logic [14:0] trace_pc_q;
+  logic        trace_h_q;
+  logic [23:0] trace_w_q;
+  logic [14:0] trace_next_k_q;
+  logic        trace_next_h_q;
 
   always_ff @(posedge clk) begin
     if (!rst && char_we) begin
@@ -81,12 +87,41 @@ module besm6_machine_tb;
     end
   end
 
+  // Capture the half-word that PVR accepted, before K/H advances.  This is
+  // the instruction that RETIRE will publish, not the next fetch address.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      trace_pc_q <= 15'd0;
+      trace_h_q <= 1'b0;
+      trace_w_q <= 24'd0;
+      trace_next_k_q <= 15'd0;
+      trace_next_h_q <= 1'b0;
+    end else if (dut.u_core.pvr_o) begin
+      trace_pc_q <= k;
+      trace_h_q <= h;
+      trace_w_q <= h ? fetch_data[23:0] : fetch_data[47:24];
+      trace_next_k_q <= h ? (k + 15'd1) : k;
+      trace_next_h_q <= ~h;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst && tracemem_arg != 0 && mem_req && mem_write &&
+        (mem_addr == 15'd0 || mem_addr == 15'h1614)) begin
+      $display("MEMWR addr=%0o W=%h A=%h K=%0o H=%0d EA=%0o stage=%0d",
+               mem_addr, dut.u_core.w_q, a, k, h, effective_addr, stage);
+    end
+  end
+
   always @(posedge clk) begin
     if (!rst && trace_arg != 0 && dut.u_core.retire_o) begin
+      // Wait for the register-file publish, then report the post-RETIRE state.
       #1;
-      $display("TRACE ret=%0d cycles=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o EA=%0o op=%0o",
-               retired, cycles, k, h, a, y, r, c,
-               m_flat[0 +: 15], m_flat[195 +: 15], effective_addr, opcode);
+      $display("TRACE ret=%0d cycles=%0d PC=%0o H=%0d W=%h nextK=%0o nextH=%0d K=%0o HH=%0d AC=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o M15=%0o MFLAT=%h EA=%0o op=%0o",
+               retired, cycles, trace_pc_q, trace_h_q, trace_w_q,
+               trace_next_k_q, trace_next_h_q, k, h, apply_c, a, y, r, c,
+               m_flat[0 +: 15], m_flat[195 +: 15], m_flat[210 +: 15],
+               m_flat, effective_addr, opcode);
     end
   end
 
@@ -207,6 +242,9 @@ module besm6_machine_tb;
     trace_arg = 0;
     if (!$value$plusargs("TRACE=%d", trace_arg))
       trace_arg = 0;
+    tracemem_arg = 0;
+    if (!$value$plusargs("TRACEMEM=%d", tracemem_arg))
+      tracemem_arg = 0;
 
     dumpmem = "";
     if (!$value$plusargs("DUMPMEM=%s", dumpmem))
@@ -284,7 +322,7 @@ module besm6_machine_tb;
       if (nchars > 1 && chars[1] !== 8'h42) fail("hello char1 != I");
       if (nchars > 2 && chars[2] !== 8'hFE) fail("hello char2 != EOL");
       if (k !== 15'o1001 || h !== 1'b1) fail("hello K/H");
-      if (retired !== 64'd3) fail("hello retired");
+      if (retired !== 64'd2) fail("hello retired");
       if (a !== 48'd0) fail("hello A");
     end else if (expect_mode == 2) begin
       // smoke.mem: XTA 0; ATX 1; STOP.

@@ -39,6 +39,9 @@ module besm6_arch_regs (
   input  logic                     write_c_i,
   input  logic                     branch_take_i,
   input  logic [14:0]              branch_addr_i,
+  // C# ExtracodeInstructionExecutor consumes the whole word: a left-half
+  // extracode skips the right half (K+1, H=0) after execution.
+  input  logic                     ext_skip_half_i,
 
   output logic [47:0]              a_o,
   output logic [47:0]              y_o,
@@ -126,9 +129,13 @@ module besm6_arch_regs (
         // consumed.  A new C installation re-arms it on this same edge.
         apply_c_o <= write_c_i;
 
-        // A branch at RETIRE overrides the sequential K/H advance.
+        // A branch at RETIRE overrides the sequential K/H advance.  Without a
+        // branch, a left-half extracode skips the right half of its word.
         if (branch_take_i) begin
           k_o <= branch_addr_i;
+          h_o <= 1'b0;
+        end else if (ext_skip_half_i) begin
+          k_o <= k_o + 15'd1;
           h_o <= 1'b0;
         end
       end

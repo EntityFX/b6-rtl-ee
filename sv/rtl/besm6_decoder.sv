@@ -558,6 +558,10 @@ module besm6_decoder (
       OP_S60, OP_S61, OP_S62, OP_S63, OP_S64, OP_S65, OP_S66, OP_S67,
       OP_S70, OP_S71, OP_S72, OP_S73, OP_S74, OP_S75, OP_S76, OP_S77: begin
         extracode_o = 1'b1;
+        // C# ExtracodeInstructionExecutor ends with SetLogical() for every
+        // ordinary extracode.  It preserves the non-mode R flags.
+        write_r_o = 1'b1;
+        rmode_o   = RS_LOG;
       end
 
       OP_STOP: begin

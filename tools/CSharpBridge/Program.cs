@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Besm6.Architecture.Machine;
 using Besm6.Runtime;
 using Besm6.Runtime.Loading;
 
@@ -108,7 +109,31 @@ if (steps > 0)
     loader.HangDetect = false;
     StreamWriter? trace = null;
     StreamWriter? memTrace = null;
+    StreamWriter? typedTrace = null;
     Dictionary<int, ulong> lastWatched = new();
+    string? typedTracePath = Environment.GetEnvironmentVariable("BESM6_TYPED_TRACE");
+    if (!string.IsNullOrWhiteSpace(typedTracePath))
+    {
+        typedTrace = new StreamWriter(typedTracePath, false, new UTF8Encoding(false));
+        object Snap(ProcessorSnapshot s) => new
+        {
+            k = s.K, rightHalf = s.IsRightHalf, a = s.A.Value, y = s.Y.Value,
+            r = s.R, c = s.C, applyC = s.ApplyC,
+            effectiveAddress = s.EffectiveAddress,
+            m = s.M.ToArray(),
+        };
+        loader.TypedInstructionTrace = record => typedTrace.WriteLine(
+            JsonSerializer.Serialize(new
+            {
+                sequence = record.Sequence,
+                rawInstruction = record.RawInstruction,
+                opcode = record.Instruction.Opcode.ToString(),
+                address = record.Instruction.Address,
+                register = record.Instruction.Register,
+                before = Snap(record.Before),
+                after = Snap(record.After),
+            }, json));
+    }
     if (tracePath is not null)
     {
         trace = new StreamWriter(tracePath, false, new UTF8Encoding(false));
@@ -156,6 +181,8 @@ if (steps > 0)
     trace?.Dispose();
     memTrace?.Flush();
     memTrace?.Dispose();
+    typedTrace?.Flush();
+    typedTrace?.Dispose();
     var finalMedia = new List<object>();
     foreach (var mount in loader.StorageMounts)
     {

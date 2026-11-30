@@ -294,13 +294,14 @@ module besm6_ext_tb;
         ext_vector_mode = 1'b1;
       end
       1: begin  // *64 -> external req/done and A/R publication
-        mem[15'h200] = {24'h034202, 24'h0D8000};
+        mem[15'h200] = {24'h034202, 24'h000000};
+        mem[15'h201] = {24'h0D8000, 24'h000000};
       end
       2: begin  // *60 explicit reserved trap
-        mem[15'h200] = {24'h030000, 24'h0D8000};
+        mem[15'h200] = {24'h030000, 24'h000000};
       end
       3: begin  // *74 ABI halt
-        mem[15'h200] = {24'h03C000, 24'h0D8000};
+        mem[15'h200] = {24'h03C000, 24'h000000};
       end
       4: begin  // *20 -> fixed 0x170 vector
         mem[15'h200] = {24'h080000, 24'h0D8000};
@@ -542,9 +543,11 @@ class TestBesm6Rtl(unittest.TestCase):
         self.assertEqual(compiled.returncode, 0,
                          compiled.stdout + compiled.stderr)
         outputs = {}
-        for fixture, expected in (
-            ("smoke.mem", "A=123456789abc"),
-            ("hello.mem", "A=000000000000"),
+        for fixture, expected, retired in (
+            ("smoke.mem", "A=123456789abc", 3),
+            # *64 is a left-half extracode and consumes the whole word in C#;
+            # the STOP in the next word is therefore the second instruction.
+            ("hello.mem", "A=000000000000", 2),
         ):
             run = subprocess.run(
                 [str(vvp), str(vvp_file),
@@ -553,7 +556,7 @@ class TestBesm6Rtl(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             outputs[fixture] = run.stdout
             self.assertIn("RTL_HALT", run.stdout)
-            self.assertIn("retired=3", run.stdout)
+            self.assertIn(f"retired={retired}", run.stdout)
             self.assertIn("K=1001 H=1", run.stdout)
             self.assertIn(expected, run.stdout)
         self.assertIn("MEM1=123456789abc", outputs["smoke.mem"])
@@ -579,14 +582,16 @@ class TestBesm6Rtl(unittest.TestCase):
 
         expected = {
             0: ("VEC_SEEN=1", "K=564 H=1", "TRAP=0", "REQ_SEEN=0"),
-            1: ("REQ_SEEN=1", "DONE_SEEN=1", "K=1001 H=0",
+            1: ("REQ_SEEN=1", "DONE_SEEN=1", "K=1001 H=1",
                 "A=000000001234", "R=05", "M14=1002", "TRAP=0"),
-            2: ("TRAP=1", "K=1000 H=1", "REQ_SEEN=0"),
-            3: ("HALT=1", "TRAP=0", "K=1000 H=1", "RET=1"),
+            # A left-half extracode consumes the whole word, so K already
+            # points at the next word even for trap/halt terminals.
+            2: ("TRAP=1", "K=1001 H=0", "REQ_SEEN=0"),
+            3: ("HALT=1", "TRAP=0", "K=1001 H=0", "RET=1"),
             4: ("VEC_SEEN=1", "K=560 H=1", "SUP_SEEN=1"),
             5: ("VEC_SEEN=1", "K=561 H=1", "SUP_SEEN=1"),
-            6: ("TRAP=1", "DONE_SEEN=0", "K=1000 H=1", "REQ_SEEN=1"),
-            7: ("HALT=1", "TRAP=0", "DONE_SEEN=0", "K=1000 H=1",
+            6: ("TRAP=1", "DONE_SEEN=0", "K=1001 H=0", "REQ_SEEN=1"),
+            7: ("HALT=1", "TRAP=0", "DONE_SEEN=0", "K=1001 H=0",
                 "REQ_SEEN=1"),
         }
         for scen, fragments in expected.items():
