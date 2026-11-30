@@ -7,7 +7,7 @@
 
 Текущий baseline: `python -X utf8 -m unittest discover -s tests` → **133 tests
 OK, 2 skipped**. Полный Dhrystone `NUMBER=1` без `+DEBUGCONT` — **PASS**:
-28 536 611 тактов, 7 001 021 retired, память 32768 слов, 0 отличий.
+28 631 843 такта, 7 001 021 retired, память 32768 слов, 0 отличий.
 
 ## Инвентарь
 
@@ -32,7 +32,7 @@ OK, 2 skipped**. Полный Dhrystone `NUMBER=1` без `+DEBUGCONT` — **PAS
 | Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + deferred finish, `*57/*70/*71` disk/drum; media через внешний memory-port | media TB **50 cases**; print TB **58 checks**; wrapper/machine hello/smoke | media-массивы убраны; full-top с сервисами собран; это не hardware peripheral |
 
 Ключевой результат: полный Dhrystone `NUMBER=1` **без `+DEBUGCONT`** проходит
-через реальные `*67`/E67 watchpoints: 28 536 611 тактов, 7 001 021 retired,
+через реальные `*67`/E67 watchpoints: 28 631 843 такта, 7 001 021 retired,
 память 32768 слов, 0 отличий, GOST pass line. Это hosted/diagnostic fixture
 boot, не native MONSYS boot. См. [`systemverilog-export.md`](systemverilog-export.md)
 и [`dmips.md`](dmips.md).

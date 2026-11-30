@@ -86,7 +86,7 @@ native MONSYS boot, аппаратный cold boot, полный интегри�
 - Срезы Dhrystone 500 000 и 1 000 000 инструкций сверены с C# по
   K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений.
 - **Полный Dhrystone STOP подтверждён без `+DEBUGCONT`**: `NUMBER=1`,
-  **7 001 021 retired**, **28 536 611 тактов**, `K=0o430`, `H=0`, `A=0`,
+  **7 001 021 retired**, **28 631 843 такта**, `K=0o430`, `H=0`, `A=0`,
   `R=06`, `C=0o1742`, строка
   `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`, финальная память
   совпадает с C# (32768 слов, **0 отличий**). Это hosted/diagnostic fixture
