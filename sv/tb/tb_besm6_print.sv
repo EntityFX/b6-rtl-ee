@@ -10,7 +10,9 @@
 // EOLN/REPEAT non-overwrite, finish flush and the finish skip count).  They run
 // with finish_i = 0 across a sequence of *64 calls and pulse finish_i = 1 on
 // the last one, which is the C# machine lifecycle (E64Full per call, E64Finish
-// at machine stop).
+// at machine stop).  The finish_now_i/finished_o cases model a machine stop
+// that arrives OUTSIDE a *64 call: the pending line is flushed by the pulse
+// alone, with no dummy call and no extra record marker between calls.
 `ifndef TB_BESM6_PRINT_SV
 `define TB_BESM6_PRINT_SV
 
@@ -19,13 +21,13 @@ module tb_besm6_print;
   logic rst = 1'b1;
   always #5 clk = ~clk;
 
-  logic        start, clear, fin_en;
+  logic        start, clear, fin_en, fin_now;
   logic [6:0]  opcode;
   logic [14:0] ea, m14_i;
   logic [47:0] a_i;
   logic [5:0]  r_i;
   logic [224:0] m_flat;
-  logic        busy, done, a_we, y_we, r_we, m14_we, halt, trap, unsup;
+  logic        busy, done, finished, a_we, y_we, r_we, m14_we, halt, trap, unsup;
   logic [47:0] a_o, y_o;
   logic [14:0] m14_o;
   logic [7:0]  char_o;
@@ -41,9 +43,10 @@ module tb_besm6_print;
 
   besm6_print dut (
     .clk(clk), .rst(rst), .clear_i(clear), .start_i(start), .finish_i(fin_en),
+    .finish_now_i(fin_now),
     .opcode_i(opcode), .ea_i(ea), .a_i(a_i), .r_i(r_i), .m14_i(m14_i),
     .m_flat_i(m_flat),
-    .busy_o(busy), .done_o(done), .a_o(a_o), .a_we_o(a_we),
+    .busy_o(busy), .done_o(done), .finished_o(finished), .a_o(a_o), .a_we_o(a_we),
     .y_o(y_o), .y_we_o(y_we), .r_o(), .r_we_o(r_we),
     .m14_o(m14_o), .m14_we_o(m14_we), .halt_o(halt),
     .trap_o(trap), .unsupported_o(unsup),
@@ -57,7 +60,7 @@ module tb_besm6_print;
   integer     out_len;
   integer     errors = 0;
   integer     checks = 0;
-  logic       cap_unsup, cap_done, cap_trap;
+  logic       cap_unsup, cap_done, cap_trap, cap_fin;
 
   function automatic logic [47:0] ptr_w(input int start_a, input int end_a,
                                         input int flags, input int sreg,
@@ -158,6 +161,44 @@ module tb_besm6_print;
     end
   endtask
 
+  // Machine-stop E64Finish without a *64 call: pulse finish_now_i while the
+  // service is idle, capture the flush bytes and require finished_o.  The
+  // ring buffer is not reset: the flush bytes append after the call bytes.
+  task automatic do_finish();
+    integer guard;
+    logic found;
+    fin_now = 1'b1;
+    @(posedge clk);
+    #1;
+    fin_now = 1'b0;
+    cap_fin = 1'b0;
+    cap_done = 1'b0;
+    found = 1'b0;
+    for (guard = 0; guard < 4000 && !found; guard = guard + 1) begin
+      @(posedge clk);
+      #1;
+      if (char_we) begin
+        if (out_len < 512)
+          out[out_len] = char_o;
+        out_len = out_len + 1;
+      end
+      if (finished) cap_fin = 1'b1;
+      if (done || finished) begin
+        cap_done = done;
+        found = 1'b1;
+      end
+    end
+    if (!found) begin
+      $display("FAIL print finish_now timeout");
+      errors = errors + 1;
+    end
+    checks = checks + 1;
+    if (cap_fin !== 1'b1) begin
+      errors = errors + 1;
+      $display("FAIL finish_now finished_o not pulsed");
+    end
+  endtask
+
   // Clear, reset the capture and run one self-contained (finished) call.
   task automatic run64(input [14:0] base);
     reset_out();
@@ -191,7 +232,7 @@ module tb_besm6_print;
   initial begin
     clear_mem();
     start = 1'b0; clear = 1'b0; opcode = 7'd52; ea = 15'd0; m14_i = 15'd0;
-    a_i = 48'd0; r_i = 6'd0; fin_en = 1'b1; m_flat = 225'd0;
+    a_i = 48'd0; r_i = 6'd0; fin_en = 1'b1; fin_now = 1'b0; m_flat = 225'd0;
     repeat (3) @(posedge clk);
     rst = 1'b0;
     @(posedge clk);
@@ -451,6 +492,71 @@ module tb_besm6_print;
     run64(15'd10);
     print_hex("newpage_ff");
     check_stream("newpage_ff", 5, 64'hfd20fe22fe);
+
+    // 21. finish_now_i flush of a partial mid-buffer line (single-call
+    // finish): a fin=1 *64 call with finish_i=0 only marks "HELLO" (5 of the
+    // 128 cells) dirty.  The machine-stop pulse must emit those 5 cells plus
+    // the trailing record marker, pulse finished_o, and clear position/
+    // skip/line counters.  A second pulse is a no-op (finished_o only), and
+    // the next call starts at column 0 with no leading record marker.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h24252627287A;             // 5 text cells + END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    checks = checks + 1;
+    if (out_len != 0) begin errors = errors + 1; $display("FAIL mid_buffer pending"); end
+    do_finish();
+    print_hex("finish_now_mid");
+    check_stream("finish_now_mid", 6, 64'h2425262728fe);
+    do_finish();
+    print_hex("finish_now_again");
+    checks = checks + 1;
+    if (out_len != 6) begin
+      errors = errors + 1;
+      $display("FAIL finish_now_again len=%0d exp=6", out_len);
+    end
+    mem[13] = 48'h2D427A000000;             // H I END
+    do_call(15'd10, 1'b1);
+    print_hex("finish_now_resume");
+    check_stream("finish_now_resume", 9, {64'h2425262728fe, 8'h2d, 8'h42, 8'hfe});
+
+    // 22. Two consecutive deferred calls, one machine-stop flush: call 1 marks
+    // "AB" dirty, call 2 emits it (saved position restored) and marks "CD"
+    // dirty, the finish_now pulse emits "CD" + the single trailing marker.
+    // Exactly one 0xFE between the calls, none doubled.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20217A000000;             // A B END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    checks = checks + 1;
+    if (out_len != 0) begin errors = errors + 1; $display("FAIL two_call call1 pending"); end
+    mem[13] = 48'h22237A000000;             // C D END
+    do_call(15'd10, 1'b0);
+    // Call 2 emitted the deferred "AB" cells; its record marker is still owed
+    // (skip_lines = 1) until the finish flush.
+    checks = checks + 1;
+    if (out_len != 2) begin errors = errors + 1; $display("FAIL two_call call2 pending"); end
+    do_finish();
+    print_hex("finish_now_two");
+    check_stream("finish_now_two", 6, 64'h2021fe2223fe);
+
+    // 23. Finish mid-buffer after a separator is already owed: "AB" then
+    // NEWLINE inside one deferred call emits "AB" and leaves skip_lines = 1;
+    // "CD" stays dirty.  The finish_now pulse must pay the owed record
+    // marker BEFORE "CD", then terminate "CD" with its own marker.
+    clear_mem();
+    mem[10] = ptr_w(13, 13, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h20218C22237A;             // A B NEWLINE C D END
+    run_seq_begin();
+    do_call(15'd10, 1'b0);
+    do_finish();
+    print_hex("finish_now_sep");
+    check_stream("finish_now_sep", 6, 64'h2021fe2223fe);
 
     if (errors == 0)
       $display("TB_BESM6_PRINT PASS checks=%0d", checks);

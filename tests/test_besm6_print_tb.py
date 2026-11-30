@@ -61,6 +61,23 @@ class PrintServiceIcarus(unittest.TestCase):
         self.assertIn("TB_BESM6_PRINT PASS", run.stdout)
         self.assertNotIn("TB_BESM6_PRINT FAIL", run.stdout)
         self.assertNotIn("FAIL ", run.stdout)
+        # Exact streams for the lifecycle cases: single-call finish, deferred
+        # finish across calls, and finish_now_i mid-buffer (byte stream and
+        # OUT length header).
+        for label, stream in {
+            "finish_flush": "2d42fe",
+            "finish_reset": "2021fe2223fe",
+            "dirty_emit": "2021fe2223fe",
+            "finish_now_mid": "2425262728fe",
+            "finish_now_again": "2425262728fe",   # idempotent second pulse
+            "finish_now_resume": "2425262728fe2d42fe",
+            "finish_now_two": "2021fe2223fe",
+            "finish_now_sep": "2021fe2223fe",
+        }.items():
+            self.assertIn(
+                f"OUT {label} {len(stream) // 2} {stream}", run.stdout,
+                f"unexpected stream for {label}",
+            )
 
 
 if __name__ == "__main__":

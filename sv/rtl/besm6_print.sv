@@ -22,8 +22,19 @@
 //     flushes the line and emits a backslash, CR/NEWLINE emits twice when a
 //     line is pending, EOLN/REPEAT never overwrites an occupied cell, and the
 //     finish flush emits the pending line plus the trailing record separator.
-//     finish_i models the machine-stop E64Finish; it defaults to 1 so each
-//     call stays self-contained (the wrapper does not drive it).
+//     finish_i models the machine-stop E64Finish at the end of a *64 call; it
+//     defaults to 1 so each call stays self-contained (the wrapper does not
+//     drive it yet).  finish_i = 0 ends the call like E64Full does and keeps
+//     the line buffer, position, dirty/overprint flags and skip/line counters
+//     alive for the next call.
+//   * finish_now_i/finished_o: the idle E64Finish handshake.  C# runs
+//     E64Finish once at machine stop, after the last *64 call, not inside a
+//     call.  Pulsing finish_now_i while busy_o = 0 runs the same S_FINAL
+//     sequence (pending dirty line + trailing 0xFE, counter reset);
+//     finished_o pulses for one cycle when that flush completes.  Both are
+//     ignored/quiet while a call is in flight, so the wrapper can drive
+//     finish_now_i straight from the machine-stop clear.  Re-pulsing
+//     finish_now_i when nothing is pending is harmless (only finished_o).
 //
 // Output protocol on char_o/char_we_o: one GOST code byte per cycle.  Line
 // boundaries use 8'hFE, form feeds 8'hFD; both are outside the GOST text byte
@@ -38,12 +49,15 @@ module besm6_print (
   input  logic        start_i,
   // Lifecycle control.  C# runs E64Finish (flush the pending 128-char line and
   // the trailing newline) at machine stop, not after every *64 call.  The
-  // wrapper does not drive this port, so the default keeps one self-contained
+  // wrapper does not drive finish_i, so the default keeps one self-contained
   // finish per call (the historical RTL behaviour and what hello/smoke expect).
   // Driving finish_i = 0 across a sequence of *64 calls keeps the line buffer,
   // position, dirty/overprint flags and skip/line counters alive across calls
   // exactly like HostedPrintService, which is what tb_besm6_print checks.
+  // finish_now_i is the out-of-band machine-stop flush: pulse it while idle
+  // (after the last *64 call) to run E64Finish without a dummy call.
   input  logic        finish_i = 1'b1,
+  input  logic        finish_now_i = 1'b0,
   input  logic [6:0]  opcode_i,
   input  logic [14:0] ea_i,
   input  logic [47:0] a_i,
@@ -54,6 +68,9 @@ module besm6_print (
 
   output logic        busy_o,
   output logic        done_o,
+  // One-cycle acknowledgement that a finish_now_i flush completed (the
+  // pending line and trailing record separator, if any, have been emitted).
+  output logic        finished_o,
   output logic [47:0] a_o,
   output logic        a_we_o,
   output logic [47:0] y_o,
@@ -137,6 +154,7 @@ module besm6_print (
 
   logic [4:0]  state;
   logic        do_done;
+  logic        fn_req;   // finish_now_i flush in flight -> pulse finished_o
 
   // Control list.
   logic [14:0] ctl_base, ctl_addr, data_ptr, end_addr, mem_addr_r;
@@ -381,6 +399,8 @@ module besm6_print (
     if (rst) begin
       state       <= S_IDLE;
       done_o      <= 1'b0;
+      finished_o  <= 1'b0;
+      fn_req      <= 1'b0;
       unsupported_o <= 1'b0;
       mem_req_o   <= 1'b0;
       mem_addr_o  <= 15'd0;
@@ -416,6 +436,7 @@ module besm6_print (
       real_idx    <= 6'd0;
     end else begin
       done_o        <= 1'b0;
+      finished_o    <= 1'b0;
       unsupported_o <= 1'b0;
       char_we_o     <= 1'b0;
       char_o        <= 8'd0;
@@ -429,12 +450,21 @@ module besm6_print (
         skip_lines <= 0;
         line_count <= 0;
         flush_keep <= 1'b0;
+        fn_req     <= 1'b0;
         for (int i = 0; i < 128; i = i + 1)
           lbuf[i] <= G_SPACE;
       end else begin
         case (state)
           S_IDLE: begin
-            if (start_i) begin
+            if (finish_now_i) begin
+              // Machine-stop E64Finish without a *64 call.  S_FINAL emits the
+              // pending dirty line (through the skip/separator path) and
+              // S_FINAL2 adds the trailing record marker, exactly like the
+              // finish_i = 1 tail of a call.  start_i wins if both coincide:
+              // a stop pulse must follow the last call, not pre-empt it.
+              fn_req <= 1'b1;
+              state  <= S_FINAL;
+            end else if (start_i) begin
               if (opcode_i != C_S64) begin
                 unsupported_o <= 1'b1;
                 state <= S_IDLE;
@@ -1109,6 +1139,10 @@ module besm6_print (
           end
 
           S_DONE: begin
+            if (fn_req) begin
+              finished_o <= 1'b1;
+              fn_req     <= 1'b0;
+            end
             done_o <= 1'b1;
             state  <= S_IDLE;
           end
