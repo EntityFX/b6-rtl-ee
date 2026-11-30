@@ -33,6 +33,7 @@ SOURCES = [
     RTL / "besm6_extracode.sv",
     RTL / "besm6_core.sv",
     RTL / "besm6_cpu_top.sv",
+    RTL / "besm6_boot_rom.sv",
     RTL / "besm6_bus.sv",
     RTL / "besm6_mem_controller.sv",
     SOC_TOP,
@@ -67,8 +68,8 @@ class SocSourceTests(unittest.TestCase):
 
     def test_module_and_blocks(self):
         self.assertRegex(self.source, r"module\s+besm6_soc_top\s*\(")
-        for block in ("besm6_cpu_top u_cpu", "besm6_bus u_bus",
-                      "besm6_mem_controller u_mc"):
+        for block in ("besm6_cpu_top u_cpu", "besm6_boot_rom u_boot",
+                      "besm6_bus u_bus", "besm6_mem_controller u_mc"):
             self.assertIn(block, self.source)
         for unwanted in ("besm6_math", "besm6_print", "besm6_media",
                          "besm6_irq_ctrl", "besm6_mmu", "besm6_dram_ctrl"):
@@ -81,6 +82,8 @@ class SocSourceTests(unittest.TestCase):
         self.assertRegex(self.source, r"mc_src ==\s*MC_SRC_FETCH")
         self.assertRegex(self.source, r"mem_req_o\(sram_req_o\)")
         self.assertRegex(self.source, r"page_write_protect_i\(1'b0\)")
+        self.assertRegex(self.source, r"boot_overlay_en_i && boot_ov_hit")
+        self.assertRegex(self.source, r"ov_addr_i\(boot_ov_addr\)")
         self.assertNotIn("bus_fetch_ready   = bus_fetch_ready", self.source)
 
     def test_no_simulation_tasks_in_rtl(self):
@@ -129,6 +132,8 @@ class SocIcarusTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True,
             )
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("SOC_TOP_BOOT_VECTOR K=2010 H=0 overlay=0",
+                          run.stdout, run.stdout)
             self.assertIn("SOC_TOP_HALT", run.stdout, run.stdout)
             self.assertIn(f"retired={retired}", run.stdout, run.stdout)
             self.assertIn(f"commits={retired}", run.stdout, run.stdout)

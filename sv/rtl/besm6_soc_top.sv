@@ -2,9 +2,10 @@
 //
 // Step 1 scope:
 //   besm6_cpu_top -> besm6_bus -> besm6_mem_controller -> external SRAM.
-// No MMU, IRQ controller, DRAM controller, boot ROM or hosted service tile is
-// instantiated yet.  Those blocks are intentionally left as top-level hooks so
-// they can be wired one at a time without perturbing the frozen CPU boundary.
+// Step 2 adds the constant MONSYS bootstrap ROM as a read overlay only.  The
+// copy stream, MMU, IRQ controller, DRAM controller and hosted service tiles
+// remain top-level hooks so they can be wired one at a time without perturbing
+// the frozen CPU boundary.
 //
 // Bus routing:
 //   * CPU fetch is a read-only 24-bit bus master; the CPU's 15-bit word address
@@ -38,6 +39,19 @@ module besm6_soc_top (
   input  logic        boot_load_i,
   input  logic [14:0] boot_k_i,
   input  logic        boot_h_i,
+
+  // Bootstrap ROM.  `boot_overlay_en_i` aliases the 21 constant words into the
+  // CPU read path without copying them into SRAM.  The copy port is exposed but
+  // not driven by Step 2; asserting boot_copy_start_i without a ready source
+  // holds the loader busy (documented integration hook).
+  input  logic        boot_overlay_en_i,
+  input  logic        boot_copy_start_i,
+  output logic        boot_copy_busy_o,
+  output logic        boot_copy_done_o,
+  output logic [14:0] boot_reset_k_o,
+  output logic        boot_reset_h_o,
+  output logic        boot_ov_hit_o,
+  output logic [47:0] boot_ov_rdata_o,
 
   // Refresh hook (future DRAM controller).
   input  logic        refresh_req_i,
@@ -184,18 +198,32 @@ module besm6_soc_top (
   logic [47:0] mc_data_rdata;
   logic        mc_data_error;
 
+  // Bootstrap ROM overlay signals.  A data request wins the address mux; a
+  // fetch uses the fetch address when no operand access is outstanding.
+  logic [14:0] boot_ov_addr;
+  logic        boot_ov_hit;
+  logic [47:0] boot_ov_rdata;
+
   // ---------------------------------------------------------------------
   // CPU -> bus adaptation.
   // ---------------------------------------------------------------------
   assign bus_fetch_req     = cpu_fetch_req;
   assign cpu_fetch_ready   = bus_fetch_ready;
-  assign cpu_fetch_data    = bus_fetch_rdata;
   assign cpu_fetch_error   = bus_fetch_error;
 
   assign bus_data_req      = cpu_mem_req;
   assign cpu_mem_ready     = bus_data_ready;
-  assign cpu_mem_rdata     = bus_data_rdata;
   assign cpu_mem_error     = bus_data_error;
+
+  // A ROM hit overrides the SRAM read data but not the bus handshake.  The bus
+  // still performs the physical cycle, so ready/error timing stays unchanged.
+  assign boot_ov_addr      = cpu_mem_req ? cpu_mem_addr : cpu_fetch_addr;
+  assign cpu_fetch_data    = (boot_overlay_en_i && boot_ov_hit && !cpu_mem_req)
+                             ? boot_ov_rdata : bus_fetch_rdata;
+  assign cpu_mem_rdata     = (boot_overlay_en_i && boot_ov_hit && cpu_mem_req)
+                             ? boot_ov_rdata : bus_data_rdata;
+  assign boot_ov_hit_o     = boot_ov_hit;
+  assign boot_ov_rdata_o   = boot_ov_rdata;
 
   besm6_cpu_top u_cpu (
     .clk(clk),
@@ -280,6 +308,30 @@ module besm6_soc_top (
     .ea_o(ea_o),
     .effective_addr_o(effective_addr_o),
     .m_flat_o(m_flat_o)
+  );
+
+  // Constant MONSYS bootstrap image.  The synchronous read port and copy
+  // stream are not used by Step 2; only the combinational overlay is wired.
+  besm6_boot_rom u_boot (
+    .clk(clk),
+    .rst(rst),
+    .rd_req_i(1'b0),
+    .rd_addr_i(15'd0),
+    .rd_ready_o(),
+    .rd_rdata_o(),
+    .rd_hit_o(),
+    .reset_k_o(boot_reset_k_o),
+    .reset_h_o(boot_reset_h_o),
+    .ov_addr_i(boot_ov_addr),
+    .ov_rdata_o(boot_ov_rdata),
+    .ov_hit_o(boot_ov_hit),
+    .copy_start_i(boot_copy_start_i),
+    .copy_busy_o(boot_copy_busy_o),
+    .copy_done_o(boot_copy_done_o),
+    .copy_valid_o(),
+    .copy_addr_o(),
+    .copy_wdata_o(),
+    .copy_ready_i(1'b0)
   );
 
   besm6_bus u_bus (

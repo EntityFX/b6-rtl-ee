@@ -18,6 +18,15 @@ module tb_besm6_soc;
   logic [14:0] boot_k_i;
   logic        boot_h_i;
 
+  logic        boot_overlay_en_i;
+  logic        boot_copy_start_i;
+  logic        boot_copy_busy_o;
+  logic        boot_copy_done_o;
+  logic [14:0] boot_reset_k_o;
+  logic        boot_reset_h_o;
+  logic        boot_ov_hit_o;
+  logic [47:0] boot_ov_rdata_o;
+
   logic        refresh_req_i;
   logic        refresh_ack_o;
 
@@ -113,6 +122,7 @@ module tb_besm6_soc;
   integer commits;
   integer sram_cycles;
   integer boot_k_arg;
+  integer boot_overlay_arg;
   integer max_cycles_arg;
   logic xc_req_seen;
 
@@ -170,6 +180,14 @@ module tb_besm6_soc;
     .boot_load_i(boot_load_i),
     .boot_k_i(boot_k_i),
     .boot_h_i(boot_h_i),
+    .boot_overlay_en_i(boot_overlay_en_i),
+    .boot_copy_start_i(boot_copy_start_i),
+    .boot_copy_busy_o(boot_copy_busy_o),
+    .boot_copy_done_o(boot_copy_done_o),
+    .boot_reset_k_o(boot_reset_k_o),
+    .boot_reset_h_o(boot_reset_h_o),
+    .boot_ov_hit_o(boot_ov_hit_o),
+    .boot_ov_rdata_o(boot_ov_rdata_o),
 
     .refresh_req_i(refresh_req_i),
     .refresh_ack_o(refresh_ack_o),
@@ -266,6 +284,8 @@ module tb_besm6_soc;
 
     if (!$value$plusargs("BOOT_K=%d", boot_k_arg))
       boot_k_arg = 512;
+    if (!$value$plusargs("BOOT_OVERLAY=%d", boot_overlay_arg))
+      boot_overlay_arg = 0;
     if (!$value$plusargs("MAX_CYCLES=%d", max_cycles_arg))
       max_cycles_arg = 20000;
 
@@ -274,6 +294,8 @@ module tb_besm6_soc;
     boot_load_i         = 1'b0;
     boot_k_i            = boot_k_arg[14:0];
     boot_h_i            = 1'b0;
+    boot_overlay_en_i   = boot_overlay_arg[0];
+    boot_copy_start_i   = 1'b0;
     refresh_req_i       = 1'b0;
     service_req_i       = 1'b0;
     service_write_i     = 1'b0;
@@ -306,6 +328,8 @@ module tb_besm6_soc;
     @(posedge clk);
     boot_load_i = 1'b0;
 
+    $display("SOC_TOP_BOOT_VECTOR K=%0o H=%0d overlay=%0d",
+             boot_reset_k_o, boot_reset_h_o, boot_overlay_en_i);
     $display("SOC_TOP_CONST sram_be=%h page_fault=%b write_error=%b",
              sram_be_o, page_fault_o, write_error_o);
 
