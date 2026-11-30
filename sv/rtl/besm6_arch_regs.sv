@@ -49,6 +49,15 @@ module besm6_arch_regs (
   // E67 arming leaves C and ApplyC untouched (C# ArmDebugWatch does not clear
   // them), and this holds ApplyC across the E67 RETIRE instead of consuming it.
   input  logic                     dbg_hold_apply_c_i,
+  // Native IRQ entry/return.  EnterExternal (C# SupervisorControl) sets
+  // K=vector, H=0 and clears ApplyC; ReturnFromInterrupt restores the saved
+  // K/H/ApplyC.  Both are applied at RETIRE and win over a normal branch.
+  input  logic                     irq_take_i,
+  input  logic [8:0]               irq_vector_i,
+  input  logic                     irq_ret_take_i,
+  input  logic [14:0]              irq_ret_k_i,
+  input  logic                     irq_ret_h_i,
+  input  logic                     irq_ret_apply_c_i,
 
   output logic [47:0]              a_o,
   output logic [47:0]              y_o,
@@ -142,13 +151,27 @@ module besm6_arch_regs (
 
         // ApplyC modifies exactly the next fetched instruction and is then
         // consumed.  A new C installation re-arms it on this same edge.  E67
-        // arming is the documented exception: it leaves ApplyC in place.
-        if (!dbg_hold_apply_c_i)
+        // arming is the documented exception: it leaves ApplyC in place.  IRQ
+        // entry clears it (EnterExternal), IRQ return restores the saved bit.
+        if (irq_take_i) begin
+          apply_c_o <= 1'b0;
+        end else if (irq_ret_take_i) begin
+          apply_c_o <= irq_ret_apply_c_i;
+        end else if (!dbg_hold_apply_c_i) begin
           apply_c_o <= write_c_i;
+        end
 
         // A branch at RETIRE overrides the sequential K/H advance.  Without a
-        // branch, a left-half extracode skips the right half of its word.
-        if (branch_take_i) begin
+        // branch, a left-half extracode skips the right half of its word.  IRQ
+        // entry/return are the two additional RETIRE owners of K/H and have
+        // priority over both the instruction branch and the half skip.
+        if (irq_take_i) begin
+          k_o <= {6'b000000, irq_vector_i};
+          h_o <= 1'b0;
+        end else if (irq_ret_take_i) begin
+          k_o <= irq_ret_k_i;
+          h_o <= irq_ret_h_i;
+        end else if (branch_take_i) begin
           k_o <= branch_addr_i;
           h_o <= 1'b0;
         end else if (ext_skip_half_i) begin

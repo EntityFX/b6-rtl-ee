@@ -8,7 +8,7 @@
 //   * fetch:     request/ready/error data port driven from K/H;
 //   * data:      48-bit word port with fixed full-word byte enables;
 //   * extracode: explicit xc_* request/done boundary;
-//   * IRQ:       reserved, tied off (see Step 1 note below);
+//   * IRQ:       native level input consumed by the CPU at RETIRE;
 //   * debug:     E67 arm/observe pass-through;
 //   * commit:    retire/halt/trap/retired and architectural observability.
 //
@@ -21,10 +21,12 @@
 //     existing harness behavior after boot.
 //   * `mem_be_o` is permanently 6'h3F (all six 8-bit lanes) and
 //     `mem_size_o` is 2'd0: the core only transfers whole 48-bit words.
-//   * Native interrupt entry/return is not implemented.  `irq_ack_o`,
-//     `irq_return_k_o` and `irq_return_h_o` are tied to zero and `irq_i` /
-//     `irq_vector_i` are reserved inputs.  Wiring them to a real controller
-//     requires CPU interrupt state, which is a later step.
+//   * Native interrupt entry/return is owned by the CPU.  A level on `irq_i`
+//     is captured and accepted only at RETIRE; `irq_vector_i` supplies the
+//     jump target, `irq_return_k_o`/`irq_return_h_o` publish the saved return
+//     position and `irq_ack_o` pulses for one cycle on acceptance.  The
+//     external controller (besm6_irq_ctrl or an equivalent) still owns cause
+//     masking/latching and is not instantiated here.
 //   * `xc_r_o` is the architectural R observable, matching the way
 //     `besm6_machine` feeds `.r_i(r_o)` into `besm6_xc_wrapper`.
 //   * Fetch/data errors are ORed into the core `fault_i` input, so Step 1
@@ -83,12 +85,15 @@ module besm6_cpu_top (
   input  logic                     xc_unsupported_i,
   input  logic                     xc_vector_i,
 
-  // Interrupt boundary.  Reserved for a later step; all outputs tied off.
+  // Interrupt boundary.  Native entry is owned by the CPU; cause arbitration
+  // and masking stay outside this module.  Added output irq_supervisor_o
+  // exposes C# SupervisorMode.Interrupt for an external supervisor block.
   input  logic                     irq_i,
   input  logic [8:0]               irq_vector_i,
   output logic                     irq_ack_o,
   output logic [14:0]              irq_return_k_o,
   output logic                     irq_return_h_o,
+  output logic                     irq_supervisor_o,
 
   // Debug-watch arm/observe (C# ProcessorDebugWatch / E67).
   input  logic                     dbg_arm_valid_i,
@@ -131,9 +136,6 @@ module besm6_cpu_top (
   logic rpk;
   // Core retire is the single-instruction commit indication.
   logic commit;
-  // Reserved Step 1 IRQ inputs are intentionally unread.  Keep them referenced
-  // so a lint pass sees an explicit, documented reservation.
-  logic irq_reserved;
 
   // Step 1 fetch adaptation: phase_fetch is always active and a fetch is
   // valid whenever the external fetch port is ready and did not report an
@@ -149,11 +151,8 @@ module besm6_cpu_top (
   assign mem_be_o         = 6'h3F;
   assign mem_size_o       = 2'd0;
 
-  // Step 1 IRQ reservation.
-  assign irq_ack_o        = 1'b0;
-  assign irq_return_k_o   = 15'd0;
-  assign irq_return_h_o   = 1'b0;
-  assign irq_reserved     = irq_i | (|irq_vector_i);
+  // Native IRQ is passed straight through to the core; no service or
+  // controller logic is embedded in the CPU boundary.
 
   besm6_core u_core (
     .clk(clk),
@@ -217,6 +216,13 @@ module besm6_cpu_top (
     .ext_privileged_o(xc_privileged_o),
     .ext_return_k_o(xc_return_k_o),
     .ext_return_h_o(xc_return_h_o),
+
+    .irq_i(irq_i),
+    .irq_vector_i(irq_vector_i),
+    .irq_ack_o(irq_ack_o),
+    .irq_return_k_o(irq_return_k_o),
+    .irq_return_h_o(irq_return_h_o),
+    .irq_supervisor_o(irq_supervisor_o),
     // No separate ABI R output exists at the core port list.  `xc_r_o` below
     // is the architectural R, matching besm6_machine's wrapper connection.
     .extracode_req_o(),

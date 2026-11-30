@@ -32,6 +32,10 @@
 // The service-present bitmap and the profile register are CSR state; clear_i
 // clears privilege and the fault log but leaves that configuration intact.
 //
+// profile_hosted_rst_i / service_present_rst_i select the power-on CSR values.
+// They default to native/empty (the original reset state); the extracode
+// wrapper drives hosted/all-present to preserve its legacy service behavior.
+//
 // Fault-log entry (48 bits):
 //   [47:44] 4'b0000, [43:40] code, [39:25] address, [24:18] opcode,
 //   [17:9] vector, [8] saved privilege, [7:0] sequence.
@@ -42,6 +46,13 @@ module besm6_supervisor (
   input  logic        clk,
   input  logic        rst,
   input  logic        clear_i,
+
+  // Power-on/reset values for the profile and bitmap CSRs.  They default to
+  // the original supervisor power-on state (native profile, no services) so
+  // existing users are unchanged; the extracode wrapper drives hosted/all-
+  // present here to keep its legacy external-service behavior.
+  input  logic        profile_hosted_rst_i = 1'b0,
+  input  logic [79:0] service_present_rst_i = 80'd0,
 
   // Native (0) / hosted (1) profile register.
   input  logic        profile_hosted_i,
@@ -235,10 +246,10 @@ module besm6_supervisor (
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
-      profile_hosted_q  <= 1'b0;
+      profile_hosted_q  <= profile_hosted_rst_i;
       priv_q            <= 1'b0;
       saved_priv_q      <= 1'b0;
-      service_present_q <= 80'd0;
+      service_present_q <= service_present_rst_i;
       xc_req_q          <= 1'b0;
       fault_wr_q        <= 2'd0;
       fault_count_q     <= 3'd0;

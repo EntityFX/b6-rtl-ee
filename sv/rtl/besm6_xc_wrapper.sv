@@ -3,7 +3,19 @@
 // This module is NOT part of the CPU and contains no fetch/decode/register
 // semantics.  besm6_core publishes a clean CPU-side extracode bus
 // (ext_req/opcode/ea/m14/a) and owns only local *74 halt, *60/*62/*66 traps and
-// the *20/*21 guest vectors.  Everything else is dispatched here:
+// the *20/*21 guest vectors.  Everything else is classified by the included
+// besm6_service_dispatch/supervisor seam before any service runs:
+//
+//   native profile (0)      -> guest vector 0x140+opcode (0x170/0x171 for
+//                              *20/*21); no external service is selected;
+//   hosted profile (1)      -> external service only when the opcode's
+//                              service-present bit is set; a clear bit traps;
+//   supervisor boundary     -> guest vector 0x140+opcode in both profiles;
+//   unknown opcode (> 79)   -> explicit trap.
+//
+// Defaults are the legacy hosted/all-present configuration, so unmodified
+// wrapper and machine instantiations keep the existing service behavior.  The
+// services dispatched in the hosted profile are:
 //
 //   *50..*56  -> besm6_math     (exact value ops / HostedMathService subset)
 //   *64       -> besm6_print    (E64 formatting and char stream)
@@ -26,10 +38,41 @@
 `ifndef BESM6_XC_WRAPPER_SV
 `define BESM6_XC_WRAPPER_SV
 
+// The supervisor/policy seam is included by guarded include because
+// besm6_supervisor.sv is intentionally not part of besm6_rtl.f.  This keeps
+// the existing machine compile list working without a new top-level module.
+`include "besm6_service_dispatch.sv"
+
 module besm6_xc_wrapper (
   input  logic        clk,
   input  logic        rst,
   input  logic        clear_i,
+
+  // Native (0) / hosted (1) profile and the 80-bit service-present bitmap.
+  // All defaults preserve the legacy wrapper behavior: hosted profile with
+  // every canonical service present.  Select native mode by writing
+  // profile_hosted_i=0 with profile_we_i, or by driving profile_hosted_rst_i=0.
+  input  logic        profile_hosted_i = 1'b1,
+  input  logic        profile_we_i = 1'b0,
+  input  logic        profile_hosted_rst_i = 1'b1,
+  output logic        profile_hosted_o,
+  input  logic [79:0] service_present_i = {80{1'b1}},
+  input  logic        service_present_we_i = 1'b0,
+  input  logic [79:0] service_present_rst_i = {80{1'b1}},
+  output logic [79:0] service_present_o,
+
+  // CPU supervisor classification for the current extracode request.
+  input  logic        xc_supervisor_i = 1'b0,
+  input  logic        xc_privileged_i = 1'b0,
+  input  logic        supervisor_ret_i = 1'b0,
+  // Supervisor decision observable at the wrapper boundary.  xc_vector_valid_o
+  // is asserted with done_o for a guest-vector route; xc_service_o marks a
+  // hosted external-service route.
+  output logic        xc_vector_valid_o,
+  output logic [8:0]  xc_vector_o,
+  output logic        xc_service_o,
+  output logic        privileged_o,
+  output logic        saved_privileged_o,
 
   // CPU-side extracode request bus (level until done_o is accepted).
   input  logic        req_i,
@@ -78,17 +121,26 @@ module besm6_xc_wrapper (
   input  logic [47:0] mem_rdata_i,
   input  logic        mem_ready_i,
 
-  // Device-side media image port (pass-through to besm6_media only).
-  input  logic        media_we_i,
-  input  logic [1:0]  media_sel_i,
-  input  logic [14:0] media_addr_i,
-  input  logic [47:0] media_wdata_i,
-  output logic [47:0] media_rdata_o,
+  // Media attachment configuration only; image storage is external.
   input  logic        media_config_we_i,
   input  logic [5:0]  media_unit_i,
   input  logic [47:0] media_tape_id_i,
   input  logic        media_present_i,
-  input  logic        media_writable_i
+  input  logic        media_writable_i,
+
+  // External media image memory (single outstanding request per direction).
+  // Defaults keep legacy compile-only harnesses harmless; a real SoC must
+  // attach besm6_media_mem_sim or a media DRAM controller here.
+  output logic        media_mem_rd_req_o,
+  output logic [20:0] media_mem_rd_addr_o,
+  input  logic        media_mem_rd_ready_i = 1'b1,
+  input  logic [47:0] media_mem_rd_rdata_i = 48'd0,
+  input  logic        media_mem_rd_error_i = 1'b0,
+  output logic        media_mem_wr_req_o,
+  output logic [20:0] media_mem_wr_addr_o,
+  output logic [47:0] media_mem_wr_wdata_o,
+  input  logic        media_mem_wr_ready_i = 1'b1,
+  input  logic        media_mem_wr_error_i = 1'b0
 );
 
   // Canonical compact opcode indices (short *50..*77 equal their octal code).
@@ -186,6 +238,57 @@ module besm6_xc_wrapper (
   logic [1:0]  d_arm_mode_q;
   logic [14:0] d_arm_watch_q;
   logic [14:0] d_arm_cont_q;
+
+  // Supervisor route decision for the request currently on the CPU bus.
+  logic        disp_vector_valid;
+  logic [8:0]  disp_vector;
+  logic        disp_service;
+  logic        disp_trap;
+  logic [2:0]  disp_fault_count;
+  logic        disp_fault_overflow;
+  logic [3:0]  disp_fault_code;
+
+  // Latched route result presented with done_o.  A guest-vector route never
+  // enters a service; a trap route never looks like a successful service.
+  logic        d_vec_valid_q;
+  logic [8:0]  d_vec_addr_q;
+  logic        d_service_q;
+
+  assign xc_vector_valid_o = d_vec_valid_q;
+  assign xc_vector_o       = d_vec_addr_q;
+  assign xc_service_o      = d_service_q;
+
+  // -------------------------------------------------------------------------
+  // Supervisor decision boundary.  It is combinational while req_i is high,
+  // so the FSM can classify a request in the same cycle it is accepted.
+  // -------------------------------------------------------------------------
+  besm6_service_dispatch u_dispatch (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .profile_hosted_i(profile_hosted_i),
+    .profile_we_i(profile_we_i),
+    .profile_hosted_rst_i(profile_hosted_rst_i),
+    .profile_hosted_o(profile_hosted_o),
+    .service_present_i(service_present_i),
+    .service_present_we_i(service_present_we_i),
+    .service_present_rst_i(service_present_rst_i),
+    .service_present_o(service_present_o),
+    .supervisor_ret_i(supervisor_ret_i),
+    .privileged_o(privileged_o),
+    .saved_privileged_o(saved_privileged_o),
+    .xc_req_i(req_i),
+    .xc_opcode_i(opcode_i),
+    .xc_supervisor_i(xc_supervisor_i),
+    .xc_privileged_i(xc_privileged_i),
+    .xc_vector_valid_o(disp_vector_valid),
+    .xc_vector_o(disp_vector),
+    .service_select_o(disp_service),
+    .xc_trap_o(disp_trap),
+    .fault_count_o(disp_fault_count),
+    .fault_overflow_o(disp_fault_overflow),
+    .fault_last_code_o(disp_fault_code)
+  );
 
   assign dbg_arm_valid_o = d_arm_valid_q;
   assign dbg_arm_xfer_o  = d_arm_xfer_q;
@@ -440,6 +543,9 @@ module besm6_xc_wrapper (
       d_arm_mode_q  <= 2'd0;
       d_arm_watch_q <= 15'd0;
       d_arm_cont_q  <= 15'd0;
+      d_vec_valid_q <= 1'b0;
+      d_vec_addr_q  <= 9'd0;
+      d_service_q   <= 1'b0;
     end else if (clear_i) begin
       state_q   <= W_IDLE;
       sel_q     <= SEL_NONE;
@@ -454,6 +560,9 @@ module besm6_xc_wrapper (
       d_arm_mode_q  <= 2'd0;
       d_arm_watch_q <= 15'd0;
       d_arm_cont_q  <= 15'd0;
+      d_vec_valid_q <= 1'b0;
+      d_vec_addr_q  <= 9'd0;
+      d_service_q   <= 1'b0;
     end else begin
       case (state_q)
         W_IDLE: begin
@@ -463,7 +572,6 @@ module besm6_xc_wrapper (
             m14_q <= m14_i;
             a_q   <= a_i;
             r_q   <= r_i;
-            sel_q <= select_for(opcode_i);
             d_a_q     <= 48'd0;
             d_a_we_q  <= 1'b0;
             d_r_q     <= 6'd0;
@@ -477,18 +585,40 @@ module besm6_xc_wrapper (
             d_arm_mode_q  <= 2'd0;
             d_arm_watch_q <= 15'd0;
             d_arm_cont_q  <= 15'd0;
+            d_vec_valid_q <= 1'b0;
+            d_vec_addr_q  <= 9'd0;
+            d_service_q   <= 1'b0;
+            sel_q         <= SEL_NONE;
 
-            if ((opcode_i >= C_S50 && opcode_i <= C_S56) ||
-                opcode_i == C_S57 || opcode_i == C_S64 ||
-                opcode_i == C_S70 || opcode_i == C_S71) begin
-              state_q <= W_START;
-            end else if (opcode_i == C_S67) begin
-              state_q <= W_MEMREQ;
-            end else if (opcode_i == C_S75 &&
-                         (ea_i & 15'h7FFF) != 15'd0) begin
-              state_q <= W_MEMREQ;
+            // The supervisor boundary decides the route before any service
+            // state is entered: guest vector, external service, or trap.
+            if (disp_service) begin
+              sel_q        <= select_for(opcode_i);
+              d_service_q  <= 1'b1;
+              if ((opcode_i >= C_S50 && opcode_i <= C_S56) ||
+                  opcode_i == C_S57 || opcode_i == C_S64 ||
+                  opcode_i == C_S70 || opcode_i == C_S71) begin
+                state_q <= W_START;
+              end else if (opcode_i == C_S67) begin
+                state_q <= W_MEMREQ;
+              end else if (opcode_i == C_S75 &&
+                           (ea_i & 15'h7FFF) != 15'd0) begin
+                state_q <= W_MEMREQ;
+              end else begin
+                state_q <= W_SYS;
+              end
+            end else if (disp_vector_valid) begin
+              // Native profile, *20/*21, or a supervisor-boundary opcode:
+              // enter the guest handler.  No hosted service is started.
+              d_vec_valid_q <= 1'b1;
+              d_vec_addr_q  <= disp_vector;
+              state_q       <= W_DONE;
             end else begin
-              state_q <= W_SYS;
+              // Hosted absent-service bit or an unknown opcode.  This is an
+              // explicit trap, never a silent successful done or fallback.
+              d_trap_q  <= 1'b1;
+              d_unsup_q <= (opcode_i > C_S77);
+              state_q   <= W_DONE;
             end
           end
         end
@@ -657,6 +787,9 @@ module besm6_xc_wrapper (
             d_halt_q  <= 1'b0;
             d_trap_q  <= 1'b0;
             d_unsup_q <= 1'b0;
+            d_vec_valid_q <= 1'b0;
+            d_vec_addr_q  <= 9'd0;
+            d_service_q   <= 1'b0;
           end
         end
 
@@ -768,16 +901,21 @@ module besm6_xc_wrapper (
     .mem_wdata_o(media_mem_wdata),
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i),
-    .media_we_i(media_we_i),
-    .media_sel_i(media_sel_i),
-    .media_addr_i(media_addr_i),
-    .media_wdata_i(media_wdata_i),
-    .media_rdata_o(media_rdata_o),
     .media_config_we_i(media_config_we_i),
     .media_unit_i(media_unit_i),
     .media_tape_id_i(media_tape_id_i),
     .media_present_i(media_present_i),
-    .media_writable_i(media_writable_i)
+    .media_writable_i(media_writable_i),
+    .mem_rd_req_o(media_mem_rd_req_o),
+    .mem_rd_addr_o(media_mem_rd_addr_o),
+    .mem_rd_ready_i(media_mem_rd_ready_i),
+    .mem_rd_rdata_i(media_mem_rd_rdata_i),
+    .mem_rd_error_i(media_mem_rd_error_i),
+    .mem_wr_req_o(media_mem_wr_req_o),
+    .mem_wr_addr_o(media_mem_wr_addr_o),
+    .mem_wr_wdata_o(media_mem_wr_wdata_o),
+    .mem_wr_ready_i(media_mem_wr_ready_i),
+    .mem_wr_error_i(media_mem_wr_error_i)
   );
 
 endmodule

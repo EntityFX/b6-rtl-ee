@@ -79,7 +79,7 @@ class CpuTopSourceTests(unittest.TestCase):
             "xc_req_o", "xc_return_h_o", "xc_supervisor_o", "xc_privileged_o",
             "xc_done_i", "xc_a_we_i", "xc_r_we_i", "xc_halt_i", "xc_trap_i",
             "xc_unsupported_i", "xc_vector_i",
-            "irq_i", "irq_ack_o", "irq_return_h_o",
+            "irq_i", "irq_ack_o", "irq_return_h_o", "irq_supervisor_o",
             "dbg_arm_valid_i", "dbg_prev_abort_o", "dbg_fetch_armed_o",
             "dbg_mem_armed_o", "dbg_hit_o",
             "commit_o", "halt_o", "trap_o", "unsupported_o",
@@ -126,18 +126,22 @@ class CpuTopSourceTests(unittest.TestCase):
                 f"{name} must be declared [{hi}:{lo}]",
             )
 
-    def test_step1_tieoffs_and_adapter(self):
+    def test_tieoffs_adapter_and_native_irq(self):
         self.assertIn("besm6_core u_core", self.source)
         self.assertRegex(self.source, r"assign\s+mem_be_o\s*=\s*6'h3F;")
         self.assertRegex(self.source, r"assign\s+mem_size_o\s*=\s*2'd0;")
-        self.assertRegex(self.source, r"assign\s+irq_ack_o\s*=\s*1'b0;")
-        self.assertRegex(self.source, r"assign\s+irq_return_k_o\s*=\s*15'd0;")
-        self.assertRegex(self.source, r"assign\s+irq_return_h_o\s*=\s*1'b0;")
+        # Native IRQ is owned by the core, not tied off at the boundary.
+        for port in ("irq_i", "irq_vector_i", "irq_ack_o",
+                     "irq_return_k_o", "irq_return_h_o",
+                     "irq_supervisor_o"):
+            self.assertRegex(self.source, rf"\.{port}\({port}\)")
+        self.assertNotRegex(self.source, r"assign\s+irq_ack_o\s*=\s*1'b0;")
+        self.assertNotRegex(self.source, r"assign\s+irq_return_k_o\s*=\s*15'd0;")
         # The old core fetch strobes must be generated locally.
         self.assertRegex(self.source, r"phase_fetch_i\s*\(\s*1'b1\s*\)")
         self.assertRegex(self.source, r"fetch_valid_i\s*\(\s*fetch_valid\s*\)")
         self.assertIn("fetch_ready_i & ~fetch_error_i", self.source)
-        # Step 1 must not smuggle service blocks into the CPU boundary.
+        # The CPU boundary must not smuggle service blocks into the CPU.
         self.assertIsNone(
             re.search(r"(?m)^\s*besm6_(math|print|media|xc_wrapper|irq_ctrl)\b",
                       self.source),

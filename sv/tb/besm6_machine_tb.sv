@@ -55,6 +55,17 @@ module besm6_machine_tb;
   logic        media_present;
   logic        media_writable;
 
+  logic        media_mem_rd_req;
+  logic [20:0] media_mem_rd_addr;
+  logic        media_mem_rd_ready;
+  logic [47:0] media_mem_rd_rdata;
+  logic        media_mem_rd_error;
+  logic        media_mem_wr_req;
+  logic [20:0] media_mem_wr_addr;
+  logic [47:0] media_mem_wr_wdata;
+  logic        media_mem_wr_ready;
+  logic        media_mem_wr_error;
+
   logic        halted, trap, unsupported, xc_unsup, xc_busy, ext_req;
   logic [63:0] retired;
   logic [6:0]  opcode;
@@ -165,16 +176,21 @@ module besm6_machine_tb;
     .fetch_addr_o(fetch_addr),
     .char_o(char_o),
     .char_we_o(char_we),
-    .media_we_i(media_we),
-    .media_sel_i(media_sel),
-    .media_addr_i(media_addr),
-    .media_wdata_i(media_wdata),
-    .media_rdata_o(media_rdata),
     .media_config_we_i(media_config_we),
     .media_unit_i(media_unit),
     .media_tape_id_i(media_tape_id),
     .media_present_i(media_present),
     .media_writable_i(media_writable),
+    .media_mem_rd_req_o(media_mem_rd_req),
+    .media_mem_rd_addr_o(media_mem_rd_addr),
+    .media_mem_rd_ready_i(media_mem_rd_ready),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata),
+    .media_mem_rd_error_i(media_mem_rd_error),
+    .media_mem_wr_req_o(media_mem_wr_req),
+    .media_mem_wr_addr_o(media_mem_wr_addr),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata),
+    .media_mem_wr_ready_i(media_mem_wr_ready),
+    .media_mem_wr_error_i(media_mem_wr_error),
     .halted_o(halted),
     .trap_o(trap),
     .unsupported_o(unsupported),
@@ -207,6 +223,27 @@ module besm6_machine_tb;
     .ready_o(mem_ready),
     .rdata_o(mem_rdata),
     .fetch_data_o(fetch_data)
+  );
+
+  besm6_media_mem_sim u_media_mem (
+    .clk(clk),
+    .rst(rst),
+    .rd_req_i(media_mem_rd_req),
+    .rd_addr_i(media_mem_rd_addr),
+    .rd_ready_o(media_mem_rd_ready),
+    .rd_rdata_o(media_mem_rd_rdata),
+    .rd_error_o(media_mem_rd_error),
+    .wr_req_i(media_mem_wr_req),
+    .wr_addr_i(media_mem_wr_addr),
+    .wr_wdata_i(media_mem_wr_wdata),
+    .wr_ready_o(media_mem_wr_ready),
+    .wr_error_o(media_mem_wr_error),
+    .media_we_i(media_we),
+    .media_sel_i(media_sel),
+    .media_drum_unit_i(media_unit),
+    .media_addr_i({4'd0, media_addr}),
+    .media_wdata_i(media_wdata),
+    .media_rdata_o(media_rdata)
   );
 
   task automatic fail(input string why);

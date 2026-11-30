@@ -1,13 +1,17 @@
 // Standalone testbench for the external besm6_media service block.
 //
-// It connects only the common service bus, a simple 32Kx48 RAM and the
-// device-side media image port.  No CPU/core/extracode dispatcher is
-// instantiated: this checks the external wrapper in isolation.
+// It connects only the common service bus, a simple 32Kx48 RAM, the external
+// media-memory port and the simulation backing store
+// (besm6_media_mem_sim.sv).  No CPU/core/extracode dispatcher is instantiated:
+// this checks the external wrapper in isolation.
 //
-// Loaded through plusargs by the simulation-only media preload
-// (`BESM6_SIM_PRELOAD`), so the compile command must define the macro:
+// The media attachment config is loaded through plusargs by the
+// simulation-only `BESM6_SIM_PRELOAD` block, and the image words are loaded
+// by the simulation memory model, so the compile command must define the
+// macro:
 //   iverilog -g2012 -DBESM6_SIM_PRELOAD -s besm6_media_tb \
-//     sv/rtl/besm6_media.sv sv/tb/besm6_ram.sv sv/tb/besm6_media_tb.sv
+//     sv/rtl/besm6_media.sv sv/tb/besm6_ram.sv \
+//     sv/tb/besm6_media_mem_sim.sv sv/tb/besm6_media_tb.sv
 // Media plusargs:
 //   +DRUM0=<hex> +DRUM1=<hex> +DRUM16=<hex> +DRUM17=<hex> +DISK=<hex>
 //   +DISK_UNIT=24 +MAP_DRUM=17 +TAPE_ID=<hex>
@@ -69,6 +73,17 @@ module besm6_media_tb;
   logic [47:0] mem_rdata_i;
   logic mem_ready_i;
 
+  logic        mem_rd_req;
+  logic [20:0] mem_rd_addr;
+  logic        mem_rd_ready;
+  logic [47:0] mem_rd_rdata;
+  logic        mem_rd_error;
+  logic        mem_wr_req;
+  logic [20:0] mem_wr_addr;
+  logic [47:0] mem_wr_wdata;
+  logic        mem_wr_ready;
+  logic        mem_wr_error;
+
   logic media_we_i;
   logic [1:0] media_sel_i;
   logic [5:0] media_drum_unit_i;
@@ -111,6 +126,29 @@ module besm6_media_tb;
     .fetch_data_o()
   );
 
+  // Simulation-only backing store: external media memory plus the historical
+  // +DRUM*/+DISK preload and the device-side poke/peek path.
+  besm6_media_mem_sim u_media_mem (
+    .clk(clk),
+    .rst(rst),
+    .rd_req_i(mem_rd_req),
+    .rd_addr_i(mem_rd_addr),
+    .rd_ready_o(mem_rd_ready),
+    .rd_rdata_o(mem_rd_rdata),
+    .rd_error_o(mem_rd_error),
+    .wr_req_i(mem_wr_req),
+    .wr_addr_i(mem_wr_addr),
+    .wr_wdata_i(mem_wr_wdata),
+    .wr_ready_o(mem_wr_ready),
+    .wr_error_o(mem_wr_error),
+    .media_we_i(media_we_i),
+    .media_sel_i(media_sel_i),
+    .media_drum_unit_i(media_drum_unit_i),
+    .media_addr_i(media_addr_i),
+    .media_wdata_i(media_wdata_i),
+    .media_rdata_o(media_rdata_o)
+  );
+
   besm6_media dut (
     .clk(clk),
     .rst(rst),
@@ -143,12 +181,16 @@ module besm6_media_tb;
     .mem_wdata_o(mem_wdata_o),
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i),
-    .media_we_i(media_we_i),
-    .media_sel_i(media_sel_i),
-    .media_drum_unit_i(media_drum_unit_i),
-    .media_addr_i(media_addr_i),
-    .media_wdata_i(media_wdata_i),
-    .media_rdata_o(media_rdata_o),
+    .mem_rd_req_o(mem_rd_req),
+    .mem_rd_addr_o(mem_rd_addr),
+    .mem_rd_ready_i(mem_rd_ready),
+    .mem_rd_rdata_i(mem_rd_rdata),
+    .mem_rd_error_i(mem_rd_error),
+    .mem_wr_req_o(mem_wr_req),
+    .mem_wr_addr_o(mem_wr_addr),
+    .mem_wr_wdata_o(mem_wr_wdata),
+    .mem_wr_ready_i(mem_wr_ready),
+    .mem_wr_error_i(mem_wr_error),
     .media_config_we_i(media_config_we_i),
     .media_unit_i(media_unit_i),
     .media_tape_id_i(media_tape_id_i),

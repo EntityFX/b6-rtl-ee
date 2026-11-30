@@ -45,17 +45,24 @@ module besm6_machine (
   output logic [7:0]  char_o,
   output logic        char_we_o,
 
-  // Device-side media image port (not guest-visible).
-  input  logic        media_we_i,
-  input  logic [1:0]  media_sel_i,
-  input  logic [14:0] media_addr_i,
-  input  logic [47:0] media_wdata_i,
-  output logic [47:0] media_rdata_o,
+  // Media attachment configuration (not guest-visible).
   input  logic        media_config_we_i,
   input  logic [5:0]  media_unit_i,
   input  logic [47:0] media_tape_id_i,
   input  logic        media_present_i,
   input  logic        media_writable_i,
+
+  // External media image memory (not guest-visible).
+  output logic        media_mem_rd_req_o,
+  output logic [20:0] media_mem_rd_addr_o,
+  input  logic        media_mem_rd_ready_i,
+  input  logic [47:0] media_mem_rd_rdata_i,
+  input  logic        media_mem_rd_error_i,
+  output logic        media_mem_wr_req_o,
+  output logic [20:0] media_mem_wr_addr_o,
+  output logic [47:0] media_mem_wr_wdata_o,
+  input  logic        media_mem_wr_ready_i,
+  input  logic        media_mem_wr_error_i,
 
   // Observable machine state.
   output logic        halted_o,
@@ -241,16 +248,21 @@ module besm6_machine (
     .mem_wdata_o(xc_mem_wdata),
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(xc_mem_ready),
-    .media_we_i(media_we_i),
-    .media_sel_i(media_sel_i),
-    .media_addr_i(media_addr_i),
-    .media_wdata_i(media_wdata_i),
-    .media_rdata_o(media_rdata_o),
     .media_config_we_i(media_config_we_i),
     .media_unit_i(media_unit_i),
     .media_tape_id_i(media_tape_id_i),
     .media_present_i(media_present_i),
-    .media_writable_i(media_writable_i)
+    .media_writable_i(media_writable_i),
+    .media_mem_rd_req_o(media_mem_rd_req_o),
+    .media_mem_rd_addr_o(media_mem_rd_addr_o),
+    .media_mem_rd_ready_i(media_mem_rd_ready_i),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata_i),
+    .media_mem_rd_error_i(media_mem_rd_error_i),
+    .media_mem_wr_req_o(media_mem_wr_req_o),
+    .media_mem_wr_addr_o(media_mem_wr_addr_o),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
+    .media_mem_wr_ready_i(media_mem_wr_ready_i),
+    .media_mem_wr_error_i(media_mem_wr_error_i)
   );
 
   // The wrapper's unsupported flag is observable at machine level because the

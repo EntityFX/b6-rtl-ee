@@ -624,8 +624,28 @@ class TestBesm6Rtl(unittest.TestCase):
         self.assertIn("a_q          <= {42'd0, e57_m13_unit}", media)
 
     def test_media_synthesizable_path_has_no_simulation_preload(self):
-        """Default besm6_media must be free of initial/$readmemh/plusargs."""
+        """Default besm6_media must have no arrays, initial/$readmemh/plusargs."""
         media = (RTL / "besm6_media.sv").read_text(encoding="utf-8")
+        sim_mem = (TB / "besm6_media_mem_sim.sv").read_text(encoding="utf-8")
+        tb = (TB / "besm6_media_tb.sv").read_text(encoding="utf-8")
+
+        # The large inferred drum/disk registers are gone from the RTL.
+        for token in ("drum_mem", "disk_mem", "$readmemh", "$fopen",
+                      "$fwrite"):
+            self.assertNotIn(token, media,
+                             f"media storage/preload token remained: {token}")
+        self.assertNotRegex(media, r"\b\w+\s*\[0:[^\]]+\]\s*;",
+                            "unexpected unpacked array in synthesizable media")
+        # The explicit external memory port is present with the required map.
+        for port in ("mem_rd_req_o", "mem_rd_addr_o", "mem_rd_ready_i",
+                     "mem_rd_rdata_i", "mem_rd_error_i",
+                     "mem_wr_req_o", "mem_wr_addr_o", "mem_wr_wdata_o",
+                     "mem_wr_ready_i", "mem_wr_error_i",
+                     "localparam logic [20:0] DISK_BASE_ADDR",
+                     "localparam logic [20:0] MEDIA_WORDS"):
+            self.assertIn(port, media)
+
+        # Only the small attachment-config plusargs stay behind the guard.
         head, guard, rest = media.partition("`ifdef BESM6_SIM_PRELOAD")
         self.assertTrue(guard, "missing guarded BESM6_SIM_PRELOAD block")
         body, guard_end, tail = rest.partition("`endif")
@@ -635,12 +655,19 @@ class TestBesm6Rtl(unittest.TestCase):
         for token in ("initial", "$readmemh", "$value$plusargs",
                       "$fopen", "$fwrite", "$display"):
             self.assertNotIn(token, code,
-                             f"simulation-only token outside the preload: {token}")
-        # The guarded block keeps the testbench preload available.
-        self.assertIn("$readmemh", body)
+                             f"simulation-only token outside the guard: {token}")
         self.assertIn("$value$plusargs", body)
-        self.assertIn("BESM6_SIM_PRELOAD", (TB / "besm6_media_tb.sv").read_text(
-            encoding="utf-8"))
+        self.assertIn("DISK_UNIT=%d", body)
+        self.assertIn("MAP_DRUM=%d", body)
+        self.assertNotIn("$readmemh", body)
+        self.assertNotIn("drum_mem", body)
+
+        # The simulation backing store/preload lives in the new TB model.
+        self.assertIn("$readmemh", sim_mem)
+        self.assertIn("$value$plusargs", sim_mem)
+        self.assertIn("initial", sim_mem)
+        self.assertIn("besm6_media_mem_sim u_media_mem", tb)
+        self.assertIn("BESM6_SIM_PRELOAD", tb)
 
     def test_documentation_keeps_conservative_status(self):
         doc = (ROOT / "docs" / "systemverilog-export.md").read_text(encoding="utf-8")

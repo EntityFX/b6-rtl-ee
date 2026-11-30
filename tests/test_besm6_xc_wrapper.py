@@ -72,6 +72,7 @@ def machine_sources():
     # besm6_rtl.f already lists services, wrapper and machine.
     return cpu_sources() + [
         TB / "besm6_ram.sv",
+        TB / "besm6_media_mem_sim.sv",
         TB / "besm6_machine_tb.sv",
     ]
 
@@ -144,6 +145,17 @@ module besm6_wrapper_tb;
   logic [47:0] media_wdata, media_rdata, media_tape_id;
   logic [5:0]  media_unit;
 
+  logic        media_mem_rd_req;
+  logic [20:0] media_mem_rd_addr;
+  logic        media_mem_rd_ready;
+  logic [47:0] media_mem_rd_rdata;
+  logic        media_mem_rd_error;
+  logic        media_mem_wr_req;
+  logic [20:0] media_mem_wr_addr;
+  logic [47:0] media_mem_wr_wdata;
+  logic        media_mem_wr_ready;
+  logic        media_mem_wr_error;
+
   // *67 debug-watch arm fields exported to the CPU-side owner.
   logic        dut_arm_valid;
   logic [14:0] dut_arm_xfer;
@@ -203,11 +215,32 @@ module besm6_wrapper_tb;
     .mem_req_o(mem_req), .mem_write_o(mem_write), .mem_addr_o(mem_addr),
     .mem_wdata_o(mem_wdata), .mem_rdata_i(mem_rdata),
     .mem_ready_i(mem_ready),
-    .media_we_i(media_we), .media_sel_i(media_sel),
-    .media_addr_i(media_addr), .media_wdata_i(media_wdata),
-    .media_rdata_o(media_rdata), .media_config_we_i(media_config_we),
+    .media_config_we_i(media_config_we),
     .media_unit_i(media_unit), .media_tape_id_i(media_tape_id),
-    .media_present_i(media_present), .media_writable_i(media_writable)
+    .media_present_i(media_present), .media_writable_i(media_writable),
+    .media_mem_rd_req_o(media_mem_rd_req),
+    .media_mem_rd_addr_o(media_mem_rd_addr),
+    .media_mem_rd_ready_i(media_mem_rd_ready),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata),
+    .media_mem_rd_error_i(media_mem_rd_error),
+    .media_mem_wr_req_o(media_mem_wr_req),
+    .media_mem_wr_addr_o(media_mem_wr_addr),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata),
+    .media_mem_wr_ready_i(media_mem_wr_ready),
+    .media_mem_wr_error_i(media_mem_wr_error)
+  );
+
+  besm6_media_mem_sim u_media_mem (
+    .clk(clk), .rst(rst),
+    .rd_req_i(media_mem_rd_req), .rd_addr_i(media_mem_rd_addr),
+    .rd_ready_o(media_mem_rd_ready), .rd_rdata_o(media_mem_rd_rdata),
+    .rd_error_o(media_mem_rd_error),
+    .wr_req_i(media_mem_wr_req), .wr_addr_i(media_mem_wr_addr),
+    .wr_wdata_i(media_mem_wr_wdata), .wr_ready_o(media_mem_wr_ready),
+    .wr_error_o(media_mem_wr_error),
+    .media_we_i(media_we), .media_sel_i(media_sel),
+    .media_drum_unit_i(media_unit), .media_addr_i({4'd0, media_addr}),
+    .media_wdata_i(media_wdata), .media_rdata_o(media_rdata)
   );
 
   function automatic logic [47:0] ptr_w(input int start_a, input int end_a,
@@ -542,6 +575,17 @@ module besm6_debug_tb;
   logic        media_present;
   logic        media_writable;
 
+  logic        media_mem_rd_req;
+  logic [20:0] media_mem_rd_addr;
+  logic        media_mem_rd_ready;
+  logic [47:0] media_mem_rd_rdata;
+  logic        media_mem_rd_error;
+  logic        media_mem_wr_req;
+  logic [20:0] media_mem_wr_addr;
+  logic [47:0] media_mem_wr_wdata;
+  logic        media_mem_wr_ready;
+  logic        media_mem_wr_error;
+
   logic        halted, trap, unsupported, xc_unsup, xc_busy, ext_req;
   logic [63:0] retired;
   logic [6:0]  opcode;
@@ -572,6 +616,14 @@ module besm6_debug_tb;
   assign fetch_data = mem[fetch_addr];
   assign mem_rdata  = mem[mem_addr];
   assign mem_ready  = mem_req;
+
+  // Media storage is not used by the debug-watch scenarios; tie the external
+  // media-memory handshake benignly so the machine elaborates.
+  assign media_mem_rd_ready = 1'b1;
+  assign media_mem_rd_rdata = 48'd0;
+  assign media_mem_rd_error = 1'b0;
+  assign media_mem_wr_ready = 1'b1;
+  assign media_mem_wr_error = 1'b0;
 
   always_ff @(posedge clk) begin
     if (!rst && mem_req && mem_write)
@@ -648,11 +700,19 @@ module besm6_debug_tb;
     .mem_wdata_o(mem_wdata), .mem_ready_i(mem_ready),
     .mem_rdata_i(mem_rdata), .fetch_addr_o(fetch_addr),
     .char_o(char_o), .char_we_o(char_we),
-    .media_we_i(media_we), .media_sel_i(media_sel),
-    .media_addr_i(media_addr), .media_wdata_i(media_wdata),
-    .media_rdata_o(media_rdata), .media_config_we_i(media_config_we),
+    .media_config_we_i(media_config_we),
     .media_unit_i(media_unit), .media_tape_id_i(media_tape_id),
     .media_present_i(media_present), .media_writable_i(media_writable),
+    .media_mem_rd_req_o(media_mem_rd_req),
+    .media_mem_rd_addr_o(media_mem_rd_addr),
+    .media_mem_rd_ready_i(media_mem_rd_ready),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata),
+    .media_mem_rd_error_i(media_mem_rd_error),
+    .media_mem_wr_req_o(media_mem_wr_req),
+    .media_mem_wr_addr_o(media_mem_wr_addr),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata),
+    .media_mem_wr_ready_i(media_mem_wr_ready),
+    .media_mem_wr_error_i(media_mem_wr_error),
     .halted_o(halted), .trap_o(trap), .unsupported_o(unsupported),
     .xc_unsupported_o(xc_unsup), .xc_busy_o(xc_busy), .ext_req_o(ext_req),
     .retired_o(retired), .opcode_o(opcode), .stage_o(stage),
@@ -843,6 +903,7 @@ class TestWrapperIcarus(unittest.TestCase):
         tb_file.write_text(XC_TB, encoding="utf-8")
         sources = [RTL / "besm6_pkg.sv", RTL / "besm6_math.sv",
                    RTL / "besm6_print.sv", RTL / "besm6_media.sv",
+                   TB / "besm6_media_mem_sim.sv",
                    RTL / "besm6_xc_wrapper.sv", tb_file]
         output = compile_run(iverilog, vvp, sources, "besm6_wrapper_tb",
                              tmp / "besm6_wrapper_tb.vvp")

@@ -90,6 +90,19 @@ module besm6_core (
   output logic [14:0]              ext_return_k_o,
   output logic                     ext_return_h_o,
 
+  // Native interrupt boundary.  These ports are additions only: every port of
+  // the original core boundary is preserved.  irq_vector_i is the 9-bit vector
+  // supplied by an external controller (zero-extended to 15-bit K on entry).
+  // irq_supervisor_o reports C# SupervisorMode.Interrupt while the CPU is in
+  // the handler, so an external supervisor/profile block can follow the same
+  // privilege state as the K/H/ApplyC values owned by besm6_arch_regs.
+  input  logic                     irq_i = 1'b0,
+  input  logic [8:0]               irq_vector_i = 9'd0,
+  output logic                     irq_ack_o,
+  output logic [14:0]              irq_return_k_o,
+  output logic                     irq_return_h_o,
+  output logic                     irq_supervisor_o,
+
   // Compatibility ports used by the existing smoke harness.  They are
   // aliases of req/done only; extracode_result_i is not published implicitly
   // because that would invent a CPU service result.
@@ -224,6 +237,22 @@ module besm6_core (
   logic        privileged_reg0_form;
   logic        trap_any;
 
+  // Native interrupt entry state.  The level is edge-detected into a sticky
+  // pending bit; acceptance happens only on a RETIRE strobe.  irq_active_q is
+  // the C# SupervisorMode.Interrupt state and is cleared by IJ(reg=3).
+  logic        irq_level_q;
+  logic        irq_pending_q;
+  logic        irq_ack_q;
+  logic        irq_active_q;
+  logic        irq_return_h_q;
+  logic        irq_return_apply_c_q;
+  logic [14:0] irq_return_k_q;
+  logic        irq_block;
+  logic        irq_take;
+  logic        irq_ret_take;
+  logic        irq_ret_instr;
+  logic        privileged_eff;
+
   // Stack / address helpers.
   logic [14:0] c_applied_addr;
   logic [14:0] m15_au;
@@ -302,7 +331,7 @@ module besm6_core (
 
   besm6_decoder u_decoder (
     .opcode_i(opcode),
-    .privileged_i(privileged_i),
+    .privileged_i(privileged_eff),
     .valid_o(d_valid),
     .unsupported_o(d_unsupported),
     .trap_o(d_trap),
@@ -377,7 +406,7 @@ module besm6_core (
     .r_i(r_o),
     .k_i(k_o),
     .h_i(h_o),
-    .privileged_i(privileged_i),
+    .privileged_i(privileged_eff),
     .vector_mode_i(ext_vector_i),
     .ext_done_i(ext_done_eff),
     .ext_a_i(ext_a_i),
@@ -410,12 +439,81 @@ module besm6_core (
     .m14_we_o(ext_m14_we)
   );
 
+  // The CPU runs supervisor-privileged while an interrupt handler is active
+  // (C# Mode=SupervisorMode.Interrupt).  privileged_i remains the incoming
+  // environment bit and is restored unchanged when IJ(reg=3) returns.
+  assign privileged_eff = privileged_i || irq_active_q;
+
   // Supervisor status-register forms (VTM/UTM with reg=0) are not modelled by
   // the plain M0=zero rule.  Raise an explicit trap instead of silently
   // discarding the write.
-  assign privileged_reg0_form = privileged_i &&
+  assign privileged_reg0_form = privileged_eff &&
       (reg_field == 4'd0) && (opcode == OP_VTM || opcode == OP_UTM);
   assign trap_any = d_trap || privileged_reg0_form;
+
+  // ------------------------------------------------------------------
+  // Native interrupt entry/return.
+  //
+  // Priority at RETIRE (highest first): debug abort, halt/trap/fault and
+  // extracode/debug supervisor transfers, IJ(reg=3) return from an active
+  // handler, then IRQ entry.  A blocked cause keeps irq_pending_q set, so the
+  // level is never silently dropped and is retried at the next RETIRE.  The
+  // edge detector also prevents a level held through the acknowledge from
+  // entering twice.
+  // ------------------------------------------------------------------
+  assign irq_ret_instr = (opcode == OP_IJ) && (reg_field == 4'd3);
+  assign irq_block = dbg_abort || dbg_pending_q || d_halted || fault_i ||
+                     trap_any || ext_halt || ext_trap || ext_unsupported ||
+                     (d_extracode && ext_vector_valid);
+
+  assign irq_ret_take = irq_active_q && retire_o && irq_ret_instr &&
+                        !dbg_abort && !fault_i && !trap_any &&
+                        !d_halted && !ext_halt && !ext_trap &&
+                        !ext_unsupported;
+  assign irq_take = irq_pending_q && retire_o && !irq_block &&
+                    !irq_ret_take;
+
+  assign irq_ack_o         = irq_ack_q;
+  assign irq_return_k_o    = irq_return_k_q;
+  assign irq_return_h_o    = irq_return_h_q;
+  assign irq_supervisor_o  = irq_active_q;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst || clear_i) begin
+      irq_level_q          <= 1'b0;
+      irq_pending_q        <= 1'b0;
+      irq_ack_q            <= 1'b0;
+      irq_active_q         <= 1'b0;
+      irq_return_k_q       <= 15'd0;
+      irq_return_h_q       <= 1'b0;
+      irq_return_apply_c_q <= 1'b0;
+    end else begin
+      // Sticky level capture: only a new 0->1 edge can re-arm a cause.  The
+      // external controller clears its own pending bit on irq_ack_o, so a
+      // held source must not create a second CPU entry here.
+      irq_level_q <= irq_i;
+      if (irq_take) begin
+        // C# EnterExternal saves the current K and flags, then jumps to the
+        // vector with H=0 and ApplyC cleared (applied by besm6_arch_regs).
+        irq_pending_q        <= 1'b0;
+        irq_ack_q            <= 1'b1;
+        irq_active_q         <= 1'b1;
+        irq_return_k_q       <= k_o;
+        irq_return_h_q       <= h_o;
+        irq_return_apply_c_q <= apply_c_o;
+      end
+
+      // A fresh edge on the same accepting cycle re-arms the pending bit for
+      // the next RETIRE; it wins over the acknowledgement of the old cause.
+      if (irq_i && !irq_level_q)
+        irq_pending_q <= 1'b1;
+      if (!irq_take) begin
+        irq_ack_q <= 1'b0;
+        if (irq_ret_take)
+          irq_active_q <= 1'b0;  // C# ReturnFromInterrupt
+      end
+    end
+  end
 
   besm6_control u_control (
     .clk(clk),
@@ -905,6 +1003,12 @@ module besm6_core (
     .dbg_abort_i(dbg_abort),
     .dbg_abort_addr_i(dbg_abort_addr),
     .dbg_hold_apply_c_i(dbg_hold_apply_c),
+    .irq_take_i(irq_take),
+    .irq_vector_i(irq_vector_i),
+    .irq_ret_take_i(irq_ret_take),
+    .irq_ret_k_i(irq_return_k_q),
+    .irq_ret_h_i(irq_return_h_q),
+    .irq_ret_apply_c_i(irq_return_apply_c_q),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),
