@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Compile and run the minimal BESM-6 RTL harness with Icarus Verilog.
+"""Compile and run the BESM-6 RTL harnesses with Icarus Verilog.
 
-This is a smoke simulator only: one CPU, one 32Kx48 RAM image, no disk/drum/
-printer and no guest OS.  A missing simulator is a hard diagnostic, not a
+Two top levels are available:
+
+  --top besm6_tb       minimal CPU + RAM smoke harness (no services)
+  --top besm6_machine  CPU + external extracode wrapper + math/print/media
+                       + 32Kx48 RAM; records the *64/*71 char stream
+
+This is a functional simulation only: no DRAM RAS/CAS, no guest OS, no
+synthesis/timing proof.  A missing simulator is a hard diagnostic, not a
 silent success.
 
 Examples:
   python -X utf8 tools/rtl_sim.py
   python -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/hello.mem
-  python -X utf8 tools/rtl_sim.py --iverilog-bin C:/iverilog/bin
+  python -X utf8 tools/rtl_sim.py --top besm6_machine \
+      --mem sv/tb/fixtures/hello.mem --expect 1
+  python -X utf8 tools/rtl_sim.py --top besm6_machine \
+      --mem sv/tb/fixtures/smoke.mem --expect 2
 """
 from __future__ import annotations
 
@@ -56,14 +65,23 @@ def locate_simulator(explicit: str | None = None) -> tuple[Path, Path] | None:
     return None
 
 
-def source_files() -> list[Path]:
+def cpu_sources() -> list[Path]:
     files = []
     for raw in (RTL / "besm6_rtl.f").read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("//"):
             continue
         files.append(RTL / line)
-    files += [TB / "besm6_ram.sv", TB / "besm6_tb.sv"]
+    return files
+
+
+def source_files(top: str) -> list[Path]:
+    # besm6_rtl.f already lists the CPU, external services, wrapper and machine.
+    files = cpu_sources()
+    if top == "besm6_machine":
+        files += [TB / "besm6_ram.sv", TB / "besm6_machine_tb.sv"]
+    else:
+        files += [TB / "besm6_ram.sv", TB / "besm6_tb.sv"]
     return files
 
 
@@ -71,6 +89,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mem", default="sv/tb/fixtures/smoke.mem",
                         help="hex memory image for +MEM")
+    parser.add_argument("--top", default="besm6_tb",
+                        choices=("besm6_tb", "besm6_machine"),
+                        help="testbench/top-module to elaborate")
+    parser.add_argument("--expect", type=int, default=0,
+                        help="+EXPECT mode for besm6_machine_tb "
+                             "(1=hello, 2=smoke, 3=dhrystone, 0=diagnostic)")
+    parser.add_argument("--plusarg", action="append", default=[],
+                        help="extra +plusarg passed to vvp (repeatable)")
     parser.add_argument("--iverilog-bin", default=None,
                         help="directory containing iverilog.exe and vvp.exe")
     parser.add_argument("--out", default=None,
@@ -91,11 +117,12 @@ def main() -> int:
         print(f"memory image not found: {mem}", file=sys.stderr)
         return 2
     out = Path(args.out) if args.out else (
-        Path(tempfile.gettempdir()) / "besm6_rtl_sim.vvp")
+        Path(tempfile.gettempdir()) / f"{args.top}.vvp")
 
+    top_module = "besm6_machine_tb" if args.top == "besm6_machine" else args.top
     compile_cmd = [
-        str(iverilog), "-g2012", "-s", "besm6_tb", "-I", str(RTL),
-        "-o", str(out), *map(str, source_files())
+        str(iverilog), "-g2012", "-s", top_module, "-I", str(RTL),
+        "-o", str(out), *map(str, source_files(args.top))
     ]
     print("+ " + " ".join(compile_cmd))
     compiled = subprocess.run(compile_cmd, cwd=ROOT)
@@ -103,6 +130,9 @@ def main() -> int:
         return compiled.returncode
 
     run_cmd = [str(vvp), str(out), f"+MEM={mem}"]
+    if args.top == "besm6_machine":
+        run_cmd.append(f"+EXPECT={args.expect}")
+    run_cmd.extend(args.plusarg)
     print("+ " + " ".join(run_cmd))
     return subprocess.run(run_cmd, cwd=ROOT).returncode
 

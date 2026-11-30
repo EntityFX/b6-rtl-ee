@@ -3,8 +3,9 @@
 // issue/completion, and only RETIRE increments the retired counter.
 //
 // SPOP waits for the operand read handshake and IZOP waits for the store
-// handshake.  A store therefore costs one operand read plus one write, which
-// keeps the memory port simple and explicit.
+// handshake and for the CPU-side extracode boundary/external service.  A store
+// therefore costs one operand read plus one write, which keeps the memory port
+// simple and explicit.
 `ifndef BESM6_CONTROL_SV
 `define BESM6_CONTROL_SV
 
@@ -16,8 +17,10 @@ module besm6_control (
   input  logic                     fetch_valid_i,
   input  logic                     mem_ready_i,
   input  logic                     mem_write_i,
+  input  logic                     op_done_i,
   input  logic                     fault_i,
   input  logic                     completion_held_i,
+  input  logic                     ext_busy_i,
   input  logic                     valid_i,
   input  logic                     queued_i,
   input  logic                     halted_i,
@@ -39,7 +42,7 @@ module besm6_control (
 
   assign stage_o = stage_q;
   assign hold_effect = fault_i || completion_held_i;
-  assign hold_o = hold_effect || clear_i;
+  assign hold_o = hold_effect || clear_i || ext_busy_i;
   assign queued = valid_i && queued_i && !hold_effect;
 
   assign rpk_o = !clear_i && !halted_i && (stage_q == ST_IDLE) && !hold_effect;
@@ -61,7 +64,8 @@ module besm6_control (
         stage_q <= ST_PREPARED;
       end else if (spop_o && mem_ready_i) begin
         stage_q <= ST_ACTIVE;
-      end else if (izop_o && (!mem_write_i || mem_ready_i)) begin
+      end else if (izop_o && (!mem_write_i || mem_ready_i) &&
+                   op_done_i && !ext_busy_i) begin
         stage_q <= ST_COMPLETE;
       end
     end

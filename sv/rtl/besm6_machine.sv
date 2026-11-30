@@ -1,0 +1,227 @@
+// besm6_machine -- top level: CPU + external extracode machine wrapper.
+//
+// The CPU (`besm6_core`) contains no math/print/media or system-service
+// semantics.  It publishes the clean ext_req/opcode/ea/m14/a bus; this top
+// level connects that bus to `besm6_xc_wrapper`, and multiplexes the CPU and
+// wrapper memory ports onto one external 32K x 48 memory port.
+//
+// External memory, character output and the device-side media image port are
+// board-level ports of this module.  The testbench supplies `besm6_ram`; no
+// DRAM RAS/CAS, refresh or arbitration is modelled here.  There are no host
+// calls and no guest-OS substitute.
+`ifndef BESM6_MACHINE_SV
+`define BESM6_MACHINE_SV
+
+module besm6_machine (
+  input  logic        clk,
+  input  logic        rst,
+
+  // Bootstrap K/H load and CPU environment.
+  input  logic        boot_load_i,
+  input  logic [14:0] boot_k_i,
+  input  logic        boot_h_i,
+  input  logic        clear_i,
+  input  logic        privileged_i,
+  input  logic        phase_fetch_i,
+  input  logic        fetch_valid_i,
+  input  logic [47:0] fetch_data_i,
+  input  logic        fault_i,
+  input  logic        completion_held_i,
+
+  // External memory port (CPU operand/store and service memory multiplexed).
+  output logic        mem_req_o,
+  output logic        mem_write_o,
+  output logic [14:0] mem_addr_o,
+  output logic [47:0] mem_wdata_o,
+  input  logic        mem_ready_i,
+  input  logic [47:0] mem_rdata_i,
+  output logic [14:0] fetch_addr_o,
+
+  // GOST character stream from *64 and *71.
+  output logic [7:0]  char_o,
+  output logic        char_we_o,
+
+  // Device-side media image port (not guest-visible).
+  input  logic        media_we_i,
+  input  logic [1:0]  media_sel_i,
+  input  logic [14:0] media_addr_i,
+  input  logic [47:0] media_wdata_i,
+  output logic [47:0] media_rdata_o,
+  input  logic        media_config_we_i,
+  input  logic [5:0]  media_unit_i,
+  input  logic [47:0] media_tape_id_i,
+  input  logic        media_present_i,
+  input  logic        media_writable_i,
+
+  // Observable machine state.
+  output logic        halted_o,
+  output logic        trap_o,
+  output logic        unsupported_o,
+  output logic        xc_unsupported_o,
+  output logic        xc_busy_o,
+  output logic        ext_req_o,
+  output logic [63:0] retired_o,
+  output logic [6:0]  opcode_o,
+  output logic [1:0]  stage_o,
+  output logic [47:0] a_o,
+  output logic [47:0] y_o,
+  output logic [5:0]  r_o,
+  output logic [14:0] k_o,
+  output logic        h_o,
+  output logic [14:0] c_o,
+  output logic        apply_c_o,
+  output logic [14:0] ea_o,
+  output logic [14:0] effective_addr_o,
+  output logic [224:0] m_flat_o
+);
+
+  // CPU <-> external memory.
+  logic        cpu_mem_req;
+  logic        cpu_mem_write;
+  logic [14:0] cpu_mem_addr;
+  logic [47:0] cpu_mem_wdata;
+  logic        cpu_mem_ready;
+
+  // Wrapper <-> external memory.
+  logic        xc_mem_req;
+  logic        xc_mem_write;
+  logic [14:0] xc_mem_addr;
+  logic [47:0] xc_mem_wdata;
+  logic        xc_mem_ready;
+
+  // CPU extracode bus.
+  logic        ext_req;
+  logic [6:0]  ext_opcode;
+  logic [14:0] ext_ea;
+  logic [14:0] ext_m14;
+  logic [47:0] ext_a_abi;
+  logic        ext_done;
+  logic [47:0] ext_a_result;
+  logic        ext_a_we;
+  logic [5:0]  ext_r_result;
+  logic        ext_r_we;
+  logic        ext_halt;
+  logic        ext_trap;
+  logic        ext_unsup;
+  logic        cpu_ext_busy;
+
+  // The wrapper has priority: the CPU is held in IZOP during a service and
+  // does not issue operands/stores at the same time, but the explicit mux
+  // avoids two functional drivers of one simple memory port.
+  assign mem_req_o   = xc_mem_req | cpu_mem_req;
+  assign mem_write_o = xc_mem_req ? xc_mem_write : cpu_mem_write;
+  assign mem_addr_o  = xc_mem_req ? xc_mem_addr  : cpu_mem_addr;
+  assign mem_wdata_o = xc_mem_req ? xc_mem_wdata : cpu_mem_wdata;
+
+  assign cpu_mem_ready = mem_ready_i && !xc_mem_req;
+  assign xc_mem_ready  = mem_ready_i &&  xc_mem_req;
+
+  besm6_core u_core (
+    .clk(clk),
+    .rst(rst),
+    .boot_load_i(boot_load_i),
+    .boot_k_i(boot_k_i),
+    .boot_h_i(boot_h_i),
+    .clear_i(clear_i),
+    .privileged_i(privileged_i),
+    .phase_fetch_i(phase_fetch_i),
+    .fetch_valid_i(fetch_valid_i),
+    .fetch_data_i(fetch_data_i),
+    .fault_i(fault_i),
+    .completion_held_i(completion_held_i),
+    .ext_mem_ready_i(cpu_mem_ready),
+    .ext_mem_rdata_i(mem_rdata_i),
+    .mem_req_o(cpu_mem_req),
+    .mem_write_o(cpu_mem_write),
+    .mem_addr_o(cpu_mem_addr),
+    .mem_wdata_o(cpu_mem_wdata),
+    .ext_req_o(ext_req),
+    .ext_opcode_o(ext_opcode),
+    .ext_ea_o(ext_ea),
+    .ext_m14_o(ext_m14),
+    .ext_a_o(ext_a_abi),
+    .ext_done_i(ext_done),
+    .ext_a_i(ext_a_result),
+    .ext_a_we_i(ext_a_we),
+    .ext_r_i(ext_r_result),
+    .ext_r_we_i(ext_r_we),
+    .ext_halt_i(ext_halt),
+    .ext_trap_i(ext_trap),
+    .ext_vector_i(1'b0),
+    .ext_busy_o(cpu_ext_busy),
+    .extracode_req_o(ext_req_o),
+    .extracode_done_i(1'b0),
+    .extracode_result_i(48'd0),
+    .fetch_addr_o(fetch_addr_o),
+    .opcode_o(opcode_o),
+    .stage_o(stage_o),
+    .unsupported_o(unsupported_o),
+    .trap_o(trap_o),
+    .halted_o(halted_o),
+    .retired_o(retired_o),
+    .a_o(a_o),
+    .y_o(y_o),
+    .r_o(r_o),
+    .k_o(k_o),
+    .h_o(h_o),
+    .c_o(c_o),
+    .apply_c_o(apply_c_o),
+    .ea_o(ea_o),
+    .effective_addr_o(effective_addr_o),
+    .m_flat_o(m_flat_o)
+  );
+
+  besm6_xc_wrapper u_wrapper (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .req_i(ext_req),
+    .opcode_i(ext_opcode),
+    .ea_i(ext_ea),
+    .m14_i(ext_m14),
+    .a_i(ext_a_abi),
+    .r_i(6'd0),
+    .done_o(ext_done),
+    .a_o(ext_a_result),
+    .a_we_o(ext_a_we),
+    .r_o(ext_r_result),
+    .r_we_o(ext_r_we),
+    .halt_o(ext_halt),
+    .trap_o(ext_trap),
+    .unsupported_o(ext_unsup),
+    .busy_o(xc_busy_o),
+    .char_o(char_o),
+    .char_we_o(char_we_o),
+    .mem_req_o(xc_mem_req),
+    .mem_write_o(xc_mem_write),
+    .mem_addr_o(xc_mem_addr),
+    .mem_wdata_o(xc_mem_wdata),
+    .mem_rdata_i(mem_rdata_i),
+    .mem_ready_i(xc_mem_ready),
+    .media_we_i(media_we_i),
+    .media_sel_i(media_sel_i),
+    .media_addr_i(media_addr_i),
+    .media_wdata_i(media_wdata_i),
+    .media_rdata_o(media_rdata_o),
+    .media_config_we_i(media_config_we_i),
+    .media_unit_i(media_unit_i),
+    .media_tape_id_i(media_tape_id_i),
+    .media_present_i(media_present_i),
+    .media_writable_i(media_writable_i)
+  );
+
+  // The wrapper's unsupported flag is observable at machine level because the
+  // CPU ext bus has no separate unsupported input (it is raised as ext_trap).
+  // Latch it so a trap remains diagnosable after the wrapper returns to IDLE.
+  logic xc_unsup_q;
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst || clear_i)
+      xc_unsup_q <= 1'b0;
+    else if (ext_unsup)
+      xc_unsup_q <= 1'b1;
+  end
+  assign xc_unsupported_o = xc_unsup_q;
+
+endmodule
+
+`endif  // BESM6_MACHINE_SV

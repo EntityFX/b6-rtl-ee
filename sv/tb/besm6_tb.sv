@@ -32,6 +32,10 @@ module besm6_tb;
   logic        extracode_req;
   logic        extracode_done;
   logic [47:0] extracode_result;
+  logic        ext_vector;
+  integer      boot_k_arg;
+  integer      max_cycles_arg;
+  integer      vector_arg;
 
   logic [14:0] fetch_addr;
   logic [6:0]  opcode;
@@ -77,6 +81,7 @@ module besm6_tb;
     .mem_wdata_o(mem_wdata),
     .store_word_o(store_word),
     .store_buffer_flat_o(store_buffer_flat),
+    .ext_vector_i(ext_vector),
     .extracode_req_o(extracode_req),
     .extracode_done_i(extracode_done),
     .extracode_result_i(extracode_result),
@@ -120,9 +125,13 @@ module besm6_tb;
   );
 
   initial begin
+    if (!$value$plusargs("BOOT_K=%d", boot_k_arg)) boot_k_arg = 512;
+    if (!$value$plusargs("MAX_CYCLES=%d", max_cycles_arg)) max_cycles_arg = 2000;
+    if (!$value$plusargs("VECTOR=%d", vector_arg)) vector_arg = 0;
     boot_load = 1'b0;
-    boot_k = 15'o1000;
+    boot_k = boot_k_arg[14:0];
     boot_h = 1'b0;
+    ext_vector = (vector_arg != 0);
     clear = 1'b0;
     privileged = 1'b0;
     phase_fetch = 1'b1;
@@ -147,10 +156,15 @@ module besm6_tb;
     forever begin
       @(posedge clk);
       cycles = cycles + 1;
-      if (extracode_req) begin
+      if (!ext_vector && extracode_req) begin
         extracode_done <= 1'b1;
       end else begin
         extracode_done <= 1'b0;
+      end
+      if (trap || unsupported) begin
+        $display("RTL_BLOCK cycles=%0d retired=%0d K=%0o H=%0d opcode=%0o trap=%0d unsupported=%0d M14=%0o",
+                 cycles, retired, k, h, opcode, trap, unsupported, m[14]);
+        $finish;
       end
       if (halted) begin
         $display("RTL_HALT cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o M15=%0o",
@@ -159,9 +173,9 @@ module besm6_tb;
                  ram.mem[0], ram.mem[1], ram.mem[512], ram.mem[513]);
         $finish;
       end
-      if (cycles > 2000) begin
-        $display("RTL_TIMEOUT cycles=%0d stage=%0d K=%0o H=%0d opcode=%0o trap=%0d unsupported=%0d",
-                 cycles, stage, k, h, opcode, trap, unsupported);
+      if (cycles > max_cycles_arg) begin
+        $display("RTL_TIMEOUT cycles=%0d retired=%0d stage=%0d K=%0o H=%0d opcode=%0o trap=%0d unsupported=%0d vector=%0d M14=%0o",
+                 cycles, retired, stage, k, h, opcode, trap, unsupported, ext_vector, m[14]);
         $finish;
       end
     end

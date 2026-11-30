@@ -33,7 +33,24 @@ flowchart LR
   CTL --> RF
   RF --> KH
   DEC --> RF
-  CTL --> EXT["extracode request<br/>explicit boundary"]
+  CTL --> EXT["extracode trap/vector<br/>CPU-side only"]
+```
+
+Внешняя часть машины (не CPU):
+
+```mermaid
+flowchart LR
+  CPU["besm6_core<br/>ext_req/opcode/ea/m14/a"] --> WRAP["besm6_xc_wrapper"]
+  WRAP --> MATH["besm6_math<br/>*50..*56"]
+  WRAP --> PRINT["besm6_print<br/>*64"]
+  WRAP --> MEDIA["besm6_media<br/>*57/*70/*71"]
+  WRAP --> SYS["system services<br/>*61/*63/*65/*67/*72/*73/*75/*76"]
+  MATH --> MEM["external 32Kx48 RAM"]
+  PRINT --> MEM
+  MEDIA --> MEM
+  PRINT --> CHAR["GOST char stream"]
+  MEDIA --> CHAR
+  MEDIA --> IMG["drum/disk hex images"]
 ```
 
 `C/M16` не имеет второго хранения: `besm6_address_unit.sv` получает один 15-битный
@@ -52,8 +69,14 @@ flowchart LR
 | `besm6_arch_regs.sv` | владелец A/Y/R/K/H/C/ApplyC/M1..M15; PVR фиксирует W, RETIRE публикует результаты и ветвление |
 | `besm6_memory_if.sv` | handshake `req/ready`, 8×50 store buffer BRZ, внешний порт памяти |
 | `besm6_control.sv` | фазы RPK → PVR → SPOP → IZOP → RETIRE, ожидание `ready`, hold/clear и счётчик retired |
-| `besm6_core.sv` | верхний уровень: выборка полуслова, W-защёлка, декодер, адресный узел, АЛУ, ветвление и публикация |
-| `besm6_rtl.f` | порядок компиляции файлов; сам инструмент в репозитории не поставляется |
+| `besm6_core.sv` | CPU: выборка полуслова, W-защёлка, декодер, адресный узел, АЛУ, ветвление и публикация |
+| `besm6_extracode.sv` | CPU-side boundary: M14, возврат, supervisor vector, halt/trap; без сервисов |
+| `besm6_math.sv` | внешний `*50..*56`: BESM-6 floating core и трансцендентные функции |
+| `besm6_print.sv` | внешний `*64`: GOST/ITM/Dubna, octal/hex/instruction/real formatters |
+| `besm6_media.sv` | внешний `*57/*70/*71`: drum 0/1/16/17, disk 288×1024, MapDrumToDisk(17→24), terminal |
+| `besm6_xc_wrapper.sv` | внешняя обёртка: выбор math/print/media, системные `*61/*63/*65/*67/*72/*73/*75/*76` |
+| `besm6_machine.sv` | top-level: CPU + wrapper + внешняя память/char/media порты |
+| `besm6_rtl.f` | полный порядок компиляции RTL; инструмент в репозитории не поставляется |
 
 ## Фазовый контракт
 
@@ -95,21 +118,30 @@ RTL не выдаёт весь набор команд за реализован
 - `utc`, `wtc` — установка C/ApplyC; нулевое значение не затирает C;
 - `xtr`, `ntr` — запись R из памяти или адресного поля;
 - `stop` — halt после RETIRE;
-- extracode/privileged — явный `extracode_req_o`, без гостевого обработчика.
+- extracode/privileged — CPU фиксирует `M14 = EA`, возврат K/H и supervisor,
+  затем уходит на вектор `0x140 + opcode` (`0x170/0x171` для `*20/*21`) или
+  выставляет `ext_req` внешней обёртке. В CPU нет math/print/media логики.
 
-**Явный trap вместо ложной поддержки:**
+**Внешний сервисный слой:**
 
-- `stx`, `xts`, `ita`, `its`, `sti` — требуют второго перехода памяти/стека;
+- `besm6_math` — `*50..*56` (BESM-6 floating, CORDIC/ряды, table dispatch);
+- `besm6_print` — `*64`;
+- `besm6_media` — `*57/*70/*71`, загрузка образов drum/disk;
+- `besm6_xc_wrapper` — `*61/*63/*65/*67/*72/*73/*75/*76` и маршрутизация.
+
+**CPU ISA, добавленный для ОС/Dhrystone:**
+
+- `stx`, `xts`, `ita`, `its`, `sti` — стековые формы с двумя переходами
+  памяти и predecrement M15;
 - `a+x`, `a-x`, `x-a`, `amx`, `a*x`, `a/x`, `avx`, `arx`, `apx`, `aux`,
-  `acx`, `anx` — нужен полный 48-битный формат БЭСМ-6 и floating-АЛУ;
+  `acx`, `anx` — FPU по формату БЭСМ-6;
 - `e+x`, `e-x`, `e+n`, `e-n`, `asx`, `asn` — экспонента/сдвиг;
-- `rte`, `yta` — mode-dependent публикация, не входит в текущий тракт.
+- `rte`, `yta` — mode-dependent публикация.
 
-АЛУ содержит операции ADD/SUB/REVSUB и флаги, но это **не** выдаётся за
-реализованное floating-сложение БЭСМ-6: соответствующие опкоды намеренно
-поднимают `trap`. Также `extracode_result_i` пока не публикуется в A
-автоматически — внешняя граница должна удерживать `completion_held_i` и
-использовать собственный явный интерфейс возврата.
+Неподдержанные/неизвестные коды — только `valid=0/unsupported=1`; ложного
+успеха нет. Внешняя обёртка возвращает результаты через `ext_a_i/we`,
+`ext_r_i/we`, `ext_halt_i`, `ext_trap_i`; CPU публикует их на RETIRE.
+`extracode_result_i` — только legacy-совместимость smoke-стенда.
 
 RTL использует канонический индекс opcode из `tools/besm6tape.py`: короткие
 `half[17:12]` → 0..63, длинные `64 + half[18:15]` → 64..79. В замороженном v3
@@ -118,10 +150,11 @@ composite есть иное соглашение для длинных opcode-б
 
 ## Границы, которые не реализованы в RTL
 
-- нет guest OS handler и guest arithmetic service;
-- нет device controller; extracode заканчивается явным `extracode_req_o`;
+- нет guest OS handler; внешние сервисы не являются гостевыми обработчиками;
+- media — упрощённая функциональная модель (288 зон, MapDrumToDisk), не
+  исторический контроллер; seek/rotation/физическая геометрия не моделируются;
 - нет реальной DRAM с RAS/CAS, refresh и arbitration — только `req/ready`;
-- нет подтверждённой загрузки ОС, Dhrystone или verified output;
+- нет подтверждённой загрузки ОС; Dhrystone доходит до timeout без trap, но не до STOP;
 - нет паспортной раскладки выводов, напряжения, таймингов и BOM;
 - нет temp-задержек: `timingStatus=unknown`;
 - часть мнемоник явно поднимает `trap`; это различие с v3 gate composite не
@@ -129,34 +162,50 @@ composite есть иное соглашение для длинных opcode-б
 
 ## Проверка и статус
 
-Текстовый контроль и минимальный симуляционный smoke:
+Текстовый контроль и симуляция на Icarus Verilog 12:
 
 ```powershell
 $PY = "C:\Users\SolopiyA\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-& $PY -X utf8 -m unittest tests.test_besm6_rtl -v
-& $PY -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/smoke.mem
-& $PY -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/hello.mem
+& $PY -X utf8 -m unittest discover -s tests -p "test_*.py" -v
+& $PY -X utf8 tools/rtl_sim.py --top besm6_machine --mem sv/tb/fixtures/hello.mem --expect 1
+& $PY -X utf8 tools/rtl_sim.py --top besm6_machine --mem sv/tb/fixtures/smoke.mem --expect 2
+& $PY -X utf8 tools/rtl_sim.py --top besm6_machine --mem <dhrystone-memory.hex> --expect 3 --plusarg +BOOTK=1032
 ```
 
 `tools/rtl_sim.py` находит `iverilog`/`vvp` в `PATH`, `IVERILOG_BIN` или
 портативном каталоге; при отсутствии симулятора тест `skipped`, а скрипт даёт
-явную ошибку. Это единственный оставшийся Python-тест в `tests/`; остальные
-удалены по явному указанию пользователя.
+явную ошибку. `tests/` содержит только RTL-наборы (CPU, math/print, media,
+machine wrapper); остальные старые Python-тесты удалены по указанию пользователя.
 
 Проверено на Icarus Verilog 12:
 
-- RTL компилируется `-g2012`;
+- `besm6_rtl.f` компилирует CPU, extracode, math, print, media, wrapper и
+  machine;
 - smoke-образ `xta 0 / atx 1 / stop`: `A=0x123456789abc`, память `M[1]`
   получает то же слово, остановка через `retired=3`;
-- `hello.mem` (5 слов `dubs/hello.dub`) доходит до `stop`, `K=0o1001`, `H=1`,
-  без trap/unsupported;
-- Icarus 12 предупреждает о part-select/`unique` внутри `always_*`; результаты
-  smoke проверены отдельно. Это не синтез и не временная проверка.
+- `hello.mem` через CPU + внешний wrapper: GOST-поток `2d 42 fe` (`HI` + EOL),
+  `K=0o1001`, `H=1`, `retired=3`, `M14=0o1002`, без trap/unsupported;
+- `besm6_math` проверен bit-exact против Python/C# oracle на floating и
+  трансцендентных векторах; `besm6_print` — на GOST/ITM/Dubna/octal/hex/real;
+  `besm6_media` — на drum/disk/terminal транзакциях;
+- Icarus 12 предупреждает о part-select/`unique` внутри `always_*`; это не
+  синтез и не временная проверка.
 
-Ограничение smoke: `*64` и `ij` остаются границей extracode. Для `hello.dub`
-RTL не печатает `HI` и даёт `R=0`, тогда как C# hosted-путь даёт `R=4`;
-это ожидаемое различие, пока нет гостевого обработчика. Симулятор **не**
-доказывает загрузку `.dub` или ОС.
+Dhrystone-fixture после реализации `MapDrumToDisk(17→24)` и полного
+disk 288×1024 на 500000 тактов даёт:
+
+```text
+DHRYSTONE_TIMEOUT cycles=500000 retired=122552 K=3 H=1
+trap=0 unsupported=0 xc_unsupported=0
+DHRYSTONE_RESULT timeout-no-pass-claim
+```
+
+Media-блокер `*70 unit17 physIo/sectIo` снят. На 2 000 000 тактов:
+`retired=497552`, `trap=0`, `unsupported=0`; на 500 000 — `retired=122552`.
+Машина проходит bootstrap и сотни тысяч инструкций без явного trap, но
+уходит в timeout, а не в STOP. Остаётся разобрать ветвление/память/поток
+MONSYS на длинном прогоне и получить STOP + сравнение с reference.
+Симулятор **не** доказывает загрузку `.dub` или ОС.
 
 Плоский SV-артефакт `sv/generated/composite/besm6_gate_machine.sv`, exporter
 `tools/export_gate_machine_sv.py` и их тесты удалены как superseded: они
@@ -172,5 +221,7 @@ readiness 38.4% → 38.4%
 date 30.11.2026
 ```
 
-Новый RTL не повышает готовность: нет симуляции, синтеза, таймингов,
-дифференциальной эквивалентности с v3 и аппаратной загрузки ОС.
+RTL теперь компилируется и симулируется, но готовность не повышается до
+`verified`: нет синтеза, таймингов, дифференциальной эквивалентности с v3,
+аппаратной загрузки ОС и прохождения Dhrystone. `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus=unknown`.

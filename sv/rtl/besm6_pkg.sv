@@ -7,6 +7,9 @@
 `ifndef BESM6_PKG_SV
 `define BESM6_PKG_SV
 
+// CPU floating-point helpers (pure functions, no module instance).
+`include "besm6_fpu.sv"
+
 package besm6_pkg;
 
   localparam int WORD_W   = 48;
@@ -51,6 +54,8 @@ package besm6_pkg;
   localparam logic [2:0] AS_Y       = 3'd3;
   localparam logic [2:0] AS_A_HOLD  = 3'd4;
   localparam logic [2:0] AS_R       = 3'd5;
+  localparam logic [2:0] AS_M_EA    = 3'd6;  // M[effective address low nibble]
+  localparam logic [2:0] AS_FPU     = 3'd7;  // combinational floating block
 
   localparam logic [3:0] MS_ZERO     = 4'd0;
   localparam logic [3:0] MS_FIELD    = 4'd1;  // raw 15-bit address field
@@ -63,15 +68,22 @@ package besm6_pkg;
   localparam logic [3:0] MS_PC       = 4'd8;
   localparam logic [3:0] MS_M_PLUS_1 = 4'd9;
 
-  localparam logic [1:0] YS_HOLD = 2'd0;
-  localparam logic [1:0] YS_ALU  = 2'd1;
-  localparam logic [1:0] YS_A    = 2'd2;
-  localparam logic [1:0] YS_ZERO = 2'd3;
+  localparam logic [2:0] YS_HOLD = 3'd0;
+  localparam logic [2:0] YS_ALU  = 3'd1;
+  localparam logic [2:0] YS_A    = 3'd2;
+  localparam logic [2:0] YS_ZERO = 3'd3;
+  localparam logic [2:0] YS_FPU  = 3'd4;
 
   localparam logic [2:0] BS_EFFECTIVE = 3'd0;
   localparam logic [2:0] BS_FIELD     = 3'd1;
   localparam logic [2:0] BS_MEMORY    = 3'd2;
   localparam logic [2:0] BS_VECTOR    = 3'd3;
+
+  // Supervisor entry vectors for the extracode boundary.  The CPU only
+  // transfers here; guest handlers and external services own the semantics.
+  localparam logic [8:0] EX_VECTOR_BASE = 9'h140;
+  localparam logic [8:0] EX_VECTOR_20   = 9'h170;
+  localparam logic [8:0] EX_VECTOR_21   = 9'h171;
 
   // Canonical opcode index from tools/besm6tape.py.  Short opcodes are
   // half[17:12] (0..63); long opcodes are 64 + half[18:15] (64..79).

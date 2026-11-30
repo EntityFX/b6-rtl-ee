@@ -29,6 +29,10 @@ module besm6_arch_regs (
   input  logic [14:0]              m_next_i,
   input  logic [3:0]               m_write_addr_i,
   input  logic                     m_write_i,
+  // Second M write port: STI publishes M15 (pop) and M[eff&15] in one RETIRE.
+  input  logic [14:0]              m_next_b_i,
+  input  logic [3:0]               m_write_addr_b_i,
+  input  logic                     m_write_b_i,
   input  logic                     write_a_i,
   input  logic                     write_y_i,
   input  logic                     write_r_i,
@@ -113,6 +117,9 @@ module besm6_arch_regs (
         if (write_c_i) c_o <= c_next_i;
         if (m_write_i && m_write_addr_i != 4'd0) begin
           m_q[m_write_addr_i] <= m_next_i;
+        end
+        if (m_write_b_i && m_write_addr_b_i != 4'd0) begin
+          m_q[m_write_addr_b_i] <= m_next_b_i;
         end
 
         // ApplyC modifies exactly the next fetched instruction and is then

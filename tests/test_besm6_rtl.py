@@ -1,8 +1,11 @@
-"""Minimal RTL checks, including an optional Icarus Verilog smoke run.
+"""Minimal RTL checks, including optional Icarus Verilog smoke/scenario runs.
 
-The source checks run everywhere.  The simulation test is skipped when no
-Icarus Verilog executable is found; it never claims synthesis, timing or OS
-boot.
+The source checks run everywhere.  Simulation tests are skipped when no Icarus
+Verilog executable is found; they never claim synthesis, timing or OS boot.
+
+The CPU-side extracode boundary is checked separately from external services:
+this file only expects a clean req/done bus, guest supervisor vectors, local
+*74 halt and *60/*62/*66 traps.  It instantiates no math/print/media block.
 """
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ MODULE_FILES = {
     "regs": "besm6_arch_regs.sv",
     "memory": "besm6_memory_if.sv",
     "control": "besm6_control.sv",
+    "extracode": "besm6_extracode.sv",
     "core": "besm6_core.sv",
 }
 
@@ -66,6 +70,284 @@ def find_iverilog() -> tuple[Path, Path] | None:
     return None
 
 
+# A compact core harness generated from the test so no surrogate service block
+# is added to sv/rtl.  It drives the clean extracode bus and checks CPU-side
+# vector/trap/halt/result publication only.
+EXTRACODE_TB = r"""
+module besm6_ext_tb;
+  logic clk = 1'b0;
+  logic rst = 1'b1;
+
+  logic        boot_load;
+  logic [14:0] boot_k;
+  logic        boot_h;
+  logic        clear;
+  logic        privileged;
+  logic        phase_fetch;
+  logic        fetch_valid;
+  logic [47:0] fetch_data;
+  logic        fault;
+  logic        completion_held;
+
+  logic        mem_req;
+  logic        mem_write;
+  logic [14:0] mem_addr;
+  logic [47:0] mem_wdata;
+  logic        mem_ready;
+  logic [47:0] mem_rdata;
+  logic [49:0] store_word;
+  logic [399:0] store_buffer_flat;
+
+  logic        ext_req;
+  logic [6:0]  ext_opcode;
+  logic [14:0] ext_ea;
+  logic [14:0] ext_m14;
+  logic [47:0] ext_a_abi;
+  logic        ext_done_i;
+  logic [47:0] ext_a_i;
+  logic        ext_a_we_i;
+  logic [5:0]  ext_r_i;
+  logic        ext_r_we_i;
+  logic        ext_halt_i;
+  logic        ext_trap_i;
+  logic        ext_vector_mode;
+  logic        ext_busy;
+  logic        ext_done;
+  logic        ext_vector_valid;
+  logic [8:0]  ext_vector_addr;
+  logic        ext_supervisor;
+  logic        ext_privileged;
+  logic [14:0] ext_return_k;
+  logic        ext_return_h;
+
+  logic        extracode_req;
+
+  logic [14:0] fetch_addr;
+  logic [6:0]  opcode;
+  logic [1:0]  stage;
+  logic        rpk, pvr, spop, izop, retire, hold;
+  logic        valid, unsupported, trap, halted;
+  logic [63:0] retired;
+  logic [47:0] a, y;
+  logic [5:0]  r;
+  logic [14:0] k, c, ea, effective_addr;
+  logic        h, apply_c;
+  logic [224:0] m_flat;
+  logic [14:0] m14_obs;
+
+  logic [47:0] mem [0:1023];
+  integer i;
+  integer scen;
+  integer cycles;
+  logic vec_seen, req_seen, done_seen, halt_seen, trap_seen, sup_seen;
+
+  assign fetch_data = mem[fetch_addr];
+  assign mem_rdata = mem[mem_addr];
+  assign mem_ready = 1'b1;
+  assign m14_obs = m_flat[195 +: 15];
+
+  always #5 clk = ~clk;
+
+  always_ff @(posedge clk) begin
+    if (!rst && mem_req && mem_write) mem[mem_addr] <= mem_wdata;
+  end
+
+  // External service wrapper stand-in: no service semantics, only the req/done
+  // protocol and explicit A/R results.  Halt/trap stay deasserted here.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      ext_done_i <= 1'b0;
+      ext_a_i <= 48'd0;
+      ext_a_we_i <= 1'b0;
+      ext_r_i <= 6'd0;
+      ext_r_we_i <= 1'b0;
+    end else if (ext_req && !ext_done_i) begin
+      ext_done_i <= 1'b1;
+      ext_a_i <= 48'h1234;
+      ext_a_we_i <= 1'b1;
+      ext_r_i <= 6'd5;
+      ext_r_we_i <= 1'b1;
+    end else if (ext_done_i) begin
+      ext_done_i <= 1'b0;
+      ext_a_we_i <= 1'b0;
+      ext_r_we_i <= 1'b0;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      vec_seen <= 1'b0;
+      req_seen <= 1'b0;
+      done_seen <= 1'b0;
+      halt_seen <= 1'b0;
+      trap_seen <= 1'b0;
+      sup_seen <= 1'b0;
+    end else begin
+      if (ext_vector_valid) vec_seen <= 1'b1;
+      if (ext_req) req_seen <= 1'b1;
+      if (ext_done) done_seen <= 1'b1;
+      if (halted) halt_seen <= 1'b1;
+      if (trap) trap_seen <= 1'b1;
+      if (ext_supervisor) sup_seen <= 1'b1;
+    end
+  end
+
+  besm6_core dut (
+    .clk(clk),
+    .rst(rst),
+    .boot_load_i(boot_load),
+    .boot_k_i(boot_k),
+    .boot_h_i(boot_h),
+    .clear_i(clear),
+    .privileged_i(privileged),
+    .phase_fetch_i(phase_fetch),
+    .fetch_valid_i(fetch_valid),
+    .fetch_data_i(fetch_data),
+    .fault_i(fault),
+    .completion_held_i(completion_held),
+    .ext_mem_ready_i(mem_ready),
+    .ext_mem_rdata_i(mem_rdata),
+    .mem_req_o(mem_req),
+    .mem_write_o(mem_write),
+    .mem_addr_o(mem_addr),
+    .mem_wdata_o(mem_wdata),
+    .store_word_o(store_word),
+    .store_buffer_flat_o(store_buffer_flat),
+    .ext_req_o(ext_req),
+    .ext_opcode_o(ext_opcode),
+    .ext_ea_o(ext_ea),
+    .ext_m14_o(ext_m14),
+    .ext_a_o(ext_a_abi),
+    .ext_done_i(ext_done_i),
+    .ext_a_i(ext_a_i),
+    .ext_a_we_i(ext_a_we_i),
+    .ext_r_i(ext_r_i),
+    .ext_r_we_i(ext_r_we_i),
+    .ext_halt_i(ext_halt_i),
+    .ext_trap_i(ext_trap_i),
+    .ext_vector_i(ext_vector_mode),
+    .ext_busy_o(ext_busy),
+    .ext_done_o(ext_done),
+    .ext_vector_valid_o(ext_vector_valid),
+    .ext_vector_addr_o(ext_vector_addr),
+    .ext_supervisor_o(ext_supervisor),
+    .ext_privileged_o(ext_privileged),
+    .ext_return_k_o(ext_return_k),
+    .ext_return_h_o(ext_return_h),
+    .extracode_req_o(extracode_req),
+    .extracode_done_i(1'b0),
+    .extracode_result_i(48'd0),
+    .fetch_addr_o(fetch_addr),
+    .opcode_o(opcode),
+    .stage_o(stage),
+    .rpk_o(rpk),
+    .pvr_o(pvr),
+    .spop_o(spop),
+    .izop_o(izop),
+    .retire_o(retire),
+    .hold_o(hold),
+    .valid_o(valid),
+    .unsupported_o(unsupported),
+    .trap_o(trap),
+    .halted_o(halted),
+    .retired_o(retired),
+    .a_o(a),
+    .y_o(y),
+    .r_o(r),
+    .k_o(k),
+    .h_o(h),
+    .c_o(c),
+    .apply_c_o(apply_c),
+    .ea_o(ea),
+    .effective_addr_o(effective_addr),
+    .m_flat_o(m_flat)
+  );
+
+  initial begin
+    for (i = 0; i < 1024; i = i + 1) mem[i] = 48'd0;
+    scen = 0;
+    $value$plusargs("SCEN=%d", scen);
+
+    boot_load = 1'b0;
+    boot_k = 15'o1000;
+    boot_h = 1'b0;
+    clear = 1'b0;
+    privileged = 1'b0;
+    phase_fetch = 1'b1;
+    fetch_valid = 1'b0;
+    fault = 1'b0;
+    completion_held = 1'b0;
+    ext_done_i = 1'b0;
+    ext_a_i = 48'd0;
+    ext_a_we_i = 1'b0;
+    ext_r_i = 6'd0;
+    ext_r_we_i = 1'b0;
+    ext_halt_i = 1'b0;
+    ext_trap_i = 1'b0;
+    ext_vector_mode = 1'b0;
+    cycles = 0;
+
+    case (scen)
+      0: begin  // *64 -> guest vector 0x174
+        mem[15'h200] = {24'h034202, 24'h0D8000};
+        mem[15'h174] = {24'h0D8000, 24'h000000};
+        ext_vector_mode = 1'b1;
+      end
+      1: begin  // *64 -> external req/done and A/R publication
+        mem[15'h200] = {24'h034202, 24'h0D8000};
+      end
+      2: begin  // *60 explicit reserved trap
+        mem[15'h200] = {24'h030000, 24'h0D8000};
+      end
+      3: begin  // *74 ABI halt
+        mem[15'h200] = {24'h03C000, 24'h0D8000};
+      end
+      4: begin  // *20 -> fixed 0x170 vector
+        mem[15'h200] = {24'h080000, 24'h0D8000};
+        mem[15'h170] = {24'h0D8000, 24'h000000};
+        ext_vector_mode = 1'b1;
+      end
+      5: begin  // *21 -> fixed 0x171 vector
+        mem[15'h200] = {24'h088000, 24'h0D8000};
+        mem[15'h171] = {24'h0D8000, 24'h000000};
+        ext_vector_mode = 1'b1;
+      end
+      6: begin  // external trap terminal
+        mem[15'h200] = {24'h034202, 24'h0D8000};
+        ext_trap_i = 1'b1;
+      end
+      7: begin  // external halt terminal
+        mem[15'h200] = {24'h034202, 24'h0D8000};
+        ext_halt_i = 1'b1;
+      end
+      default: begin
+        mem[15'h200] = {24'h03C000, 24'h0D8000};
+      end
+    endcase
+
+    repeat (3) @(posedge clk);
+    rst = 1'b0;
+
+    boot_load = 1'b1;
+    @(posedge clk);
+    boot_load = 1'b0;
+    fetch_valid = 1'b1;
+
+    while (!halted && cycles < 200) begin
+      @(posedge clk);
+      cycles = cycles + 1;
+    end
+
+    $display("EXT_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d VEC_SEEN=%0d REQ_SEEN=%0d DONE_SEEN=%0d HALT_SEEN=%0d TRAP_SEEN=%0d SUP_SEEN=%0d K=%0o H=%0d A=%h R=%h M14=%0o RET=%0d VEC=%0o",
+             scen, halted, trap, unsupported, vec_seen, req_seen, done_seen,
+             halt_seen, trap_seen, sup_seen, k, h, a, r, m14_obs, retired,
+             {6'b0, ext_vector_addr});
+    $finish;
+  end
+endmodule
+"""
+
+
 class TestBesm6Rtl(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -80,7 +362,8 @@ class TestBesm6Rtl(unittest.TestCase):
             self.assertIn("`ifndef", self.sources[key])
         for module in (
             "besm6_decoder", "besm6_alu", "besm6_address_unit",
-            "besm6_arch_regs", "besm6_memory_if", "besm6_control", "besm6_core",
+            "besm6_arch_regs", "besm6_memory_if", "besm6_control",
+            "besm6_extracode", "besm6_core",
         ):
             self.assertIn(f"module {module} (", self.all_source)
         self.assertNotIn("logic w[0:", self.all_source)
@@ -121,7 +404,7 @@ class TestBesm6Rtl(unittest.TestCase):
     def test_instance_port_names_match_module_declarations(self):
         modules = {}
         for key in ("decoder", "alu", "address", "regs", "memory", "control",
-                    "core"):
+                    "extracode", "core"):
             text = self.sources[key]
             match = re.search(r"module\s+(\w+)\s*\((.*?)\);", text, re.S)
             self.assertIsNotNone(match, key)
@@ -131,6 +414,8 @@ class TestBesm6Rtl(unittest.TestCase):
                 item = item.strip()
                 if not item:
                     continue
+                # Strip ANSI default values such as ``= 1'b0``.
+                item = item.split("=")[0].strip()
                 name = re.search(r"(\w+)\s*(?:\[[^\]]*\])?\s*$", item)
                 self.assertIsNotNone(name, f"cannot parse port: {item}")
                 ports.add(name.group(1))
@@ -138,7 +423,7 @@ class TestBesm6Rtl(unittest.TestCase):
 
         instances = re.findall(r"(besm6_\w+)\s+(\w+)\s*\((.*?)\);",
                                self.sources["core"], re.S)
-        self.assertEqual(len(instances), 6)
+        self.assertEqual(len(instances), 7)
         for module, instance, connections in instances:
             self.assertIn(module, modules, instance)
             names = re.findall(r"\.(\w+)\s*\(", connections)
@@ -182,13 +467,15 @@ class TestBesm6Rtl(unittest.TestCase):
         for phase in ("ST_IDLE", "ST_PREPARED", "ST_ACTIVE", "ST_COMPLETE"):
             self.assertIn(phase, control)
         self.assertIn("spop_o && mem_ready_i", control)
-        self.assertIn("izop_o && (!mem_write_i || mem_ready_i)", control)
+        self.assertIn("!ext_busy_i", control)
+        self.assertIn("ext_busy_i", control)
         self.assertIn("retired_o + 64'd1", control)
         self.assertIn("clear > retire > pvr > spop > izop > stay", control)
 
         core = self.sources["core"]
         for instance in ("besm6_decoder u_decoder",
                          "besm6_address_unit u_address",
+                         "besm6_extracode u_extracode",
                          "besm6_control u_control",
                          "besm6_memory_if u_memory",
                          "besm6_alu u_alu",
@@ -200,11 +487,43 @@ class TestBesm6Rtl(unittest.TestCase):
         self.assertIn(".w_o(w_q)", core)
         self.assertIn("atx_stack", core)
         self.assertIn("((opcode != OP_VLM) || branch_take)", core)
-        self.assertIn("extracode_req_o = d_extracode && izop_o", core)
+        self.assertIn("ext_start = izop_o && d_extracode", core)
+        self.assertIn("ext_req_o = ext_req", core)
+        self.assertIn("branch_take_final", core)
+        self.assertIn("ext_vector_addr", core)
+        self.assertIn("ext_privileged_o", core)
+        self.assertIn("ext_a_we", core)
+        self.assertIn("ext_r_we", core)
+        self.assertIn("ext_m14_o", core)
+        self.assertIn("ext_halt", core)
+        self.assertIn("ext_trap", core)
+        self.assertIn("ext_unsupported", core)
         self.assertIn("halted_q <= 1'b1;", core)
         self.assertIn("halted_o = halted_q;", core)
-        for forbidden in ("import besm6_core", "Functional S7", "ExecuteGuest"):
+        for forbidden in ("import besm6_core", "Functional S7", "ExecuteGuest",
+                          "besm6_math", "besm6_print", "besm6_media",
+                          "_system_extracode", "116888", "12273"):
             self.assertNotIn(forbidden, core)
+
+    def test_extracode_boundary_is_cpu_side_only(self):
+        ex = self.sources["extracode"]
+        for token in (
+            "OP_S74", "OP_S60", "OP_S62", "OP_S66", "OP_S20", "OP_S21",
+            "OP_IJ", "OP_MOD", "OP_EXT", "OP_S33", "OP_S46", "OP_S47",
+            "EX_VECTOR_BASE", "EX_VECTOR_20", "EX_VECTOR_21",
+            "EX_IDLE", "EX_REQ", "EX_DONE", "m14_we_o", "return_k_o",
+            "vector_valid_o", "supervisor_o", "privileged_o",
+            "halt_o", "trap_o", "unsupported_o",
+        ):
+            self.assertIn(token, ex)
+        self.assertIn(
+            "assign done_o = (state_q == EX_DONE) && !halt_q && !trap_q && !unsup_q;",
+            ex)
+        # No local service table, math/print/media block or memory service.
+        for forbidden in ("mem_req_o", "mem_write_o", "_system_extracode",
+                          "HostedMath", "block_io", "116888", "12273",
+                          "besm6_math", "besm6_print", "besm6_media"):
+            self.assertNotIn(forbidden, ex)
 
     def test_optional_icarus_smoke_run(self):
         sim = find_iverilog()
@@ -238,6 +557,49 @@ class TestBesm6Rtl(unittest.TestCase):
             self.assertIn("K=1001 H=1", run.stdout)
             self.assertIn(expected, run.stdout)
         self.assertIn("MEM1=123456789abc", outputs["smoke.mem"])
+
+    def test_optional_icarus_extracode_scenarios(self):
+        sim = find_iverilog()
+        if sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        iverilog, vvp = sim
+        tmp = Path(tempfile.mkdtemp(prefix="besm6_ext_"))
+        tb_file = tmp / "besm6_ext_tb.sv"
+        tb_file.write_text(EXTRACODE_TB, encoding="utf-8")
+        vvp_file = tmp / "besm6_ext_tb.vvp"
+        sources = [RTL / name for name in MODULE_FILES.values()] + [tb_file]
+        compile_run = [
+            str(iverilog), "-g2012", "-s", "besm6_ext_tb",
+            "-I", str(RTL), "-o", str(vvp_file), *map(str, sources)
+        ]
+        compiled = subprocess.run(compile_run, cwd=ROOT, capture_output=True,
+                                  text=True)
+        self.assertEqual(compiled.returncode, 0,
+                         compiled.stdout + compiled.stderr)
+
+        expected = {
+            0: ("VEC_SEEN=1", "K=564 H=1", "TRAP=0", "REQ_SEEN=0"),
+            1: ("REQ_SEEN=1", "DONE_SEEN=1", "K=1001 H=0",
+                "A=000000001234", "R=05", "M14=1002", "TRAP=0"),
+            2: ("TRAP=1", "K=1000 H=1", "REQ_SEEN=0"),
+            3: ("HALT=1", "TRAP=0", "K=1000 H=1", "RET=1"),
+            4: ("VEC_SEEN=1", "K=560 H=1", "SUP_SEEN=1"),
+            5: ("VEC_SEEN=1", "K=561 H=1", "SUP_SEEN=1"),
+            6: ("TRAP=1", "DONE_SEEN=0", "K=1000 H=1", "REQ_SEEN=1"),
+            7: ("HALT=1", "TRAP=0", "DONE_SEEN=0", "K=1000 H=1",
+                "REQ_SEEN=1"),
+        }
+        for scen, fragments in expected.items():
+            run = subprocess.run(
+                [str(vvp), str(vvp_file), f"+SCEN={scen}"],
+                cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn(f"EXT_SCEN={scen}", run.stdout)
+            self.assertIn("HALT=1", run.stdout)
+            for fragment in fragments:
+                self.assertIn(fragment, run.stdout,
+                              f"scenario {scen}: missing {fragment}\n"
+                              f"{run.stdout}")
 
     def test_documentation_keeps_conservative_status(self):
         doc = (ROOT / "docs" / "systemverilog-export.md").read_text(encoding="utf-8")

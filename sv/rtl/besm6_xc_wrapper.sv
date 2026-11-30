@@ -1,0 +1,719 @@
+// besm6_xc_wrapper -- external machine wrapper for BESM-6 extracodes.
+//
+// This module is NOT part of the CPU and contains no fetch/decode/register
+// semantics.  besm6_core publishes a clean CPU-side extracode bus
+// (ext_req/opcode/ea/m14/a) and owns only local *74 halt, *60/*62/*66 traps and
+// the *20/*21 guest vectors.  Everything else is dispatched here:
+//
+//   *50..*56  -> besm6_math     (exact value ops / HostedMathService subset)
+//   *64       -> besm6_print    (E64 formatting and char stream)
+//   *57,*70,*71 -> besm6_media  (simplified tape/drum/disk/terminal)
+//   *61,*63,*65,*67,*72,*73,*75,*76 -> tables/ops in this wrapper
+//   *60,*62,*66 -> explicit trap      (CPU normally owns these)
+//   *74         -> explicit halt      (CPU normally owns this)
+//   *20,*21     -> CPU-owned vector boundary; defensive refusal here
+//   *77/other   -> explicit trap + unsupported
+//
+// The service memory bus is multiplexed onto one req/ready port.  Character
+// output is forwarded from print/media unchanged.  There are no host calls,
+// no DPI, no plusargs and no guest-OS substitute.
+//
+// Important ABI limitation: the CPU ext bus has no separate "unsupported"
+// input and no ext_r_o.  Therefore a service unsupported_o is raised on the
+// CPU bus as trap_o (never as a successful done), and r_o is tied to zero on
+// the way into every service.  The wrapper still exposes unsupported_o for
+// machine-level observation.
+`ifndef BESM6_XC_WRAPPER_SV
+`define BESM6_XC_WRAPPER_SV
+
+module besm6_xc_wrapper (
+  input  logic        clk,
+  input  logic        rst,
+  input  logic        clear_i,
+
+  // CPU-side extracode request bus (level until done_o is accepted).
+  input  logic        req_i,
+  input  logic [6:0]  opcode_i,
+  input  logic [14:0] ea_i,
+  input  logic [14:0] m14_i,
+  input  logic [47:0] a_i,
+  // The CPU ext bus does not carry R; the services reachable here do not use
+  // it.  Keep the port so a future CPU revision can wire it without a wrapper
+  // change.
+  input  logic [5:0]  r_i,
+
+  // Result/terminal handshake back to the CPU boundary controller.
+  output logic        done_o,
+  output logic [47:0] a_o,
+  output logic        a_we_o,
+  output logic [5:0]  r_o,
+  output logic        r_we_o,
+  output logic        halt_o,
+  output logic        trap_o,
+  output logic        unsupported_o,
+  output logic        busy_o,
+
+  // GOST/terminal character stream (print *64 and media *71).
+  output logic [7:0]  char_o,
+  output logic        char_we_o,
+
+  // Multiplexed service memory port.
+  output logic        mem_req_o,
+  output logic        mem_write_o,
+  output logic [14:0] mem_addr_o,
+  output logic [47:0] mem_wdata_o,
+  input  logic [47:0] mem_rdata_i,
+  input  logic        mem_ready_i,
+
+  // Device-side media image port (pass-through to besm6_media only).
+  input  logic        media_we_i,
+  input  logic [1:0]  media_sel_i,
+  input  logic [14:0] media_addr_i,
+  input  logic [47:0] media_wdata_i,
+  output logic [47:0] media_rdata_o,
+  input  logic        media_config_we_i,
+  input  logic [5:0]  media_unit_i,
+  input  logic [47:0] media_tape_id_i,
+  input  logic        media_present_i,
+  input  logic        media_writable_i
+);
+
+  // Canonical compact opcode indices (short *50..*77 equal their octal code).
+  localparam logic [6:0] C_S50 = 7'd40;
+  localparam logic [6:0] C_S56 = 7'd46;
+  localparam logic [6:0] C_S57 = 7'd47;
+  localparam logic [6:0] C_S60 = 7'd48;
+  localparam logic [6:0] C_S61 = 7'd49;
+  localparam logic [6:0] C_S62 = 7'd50;
+  localparam logic [6:0] C_S63 = 7'd51;
+  localparam logic [6:0] C_S64 = 7'd52;
+  localparam logic [6:0] C_S65 = 7'd53;
+  localparam logic [6:0] C_S66 = 7'd54;
+  localparam logic [6:0] C_S67 = 7'd55;
+  localparam logic [6:0] C_S70 = 7'd56;
+  localparam logic [6:0] C_S71 = 7'd57;
+  localparam logic [6:0] C_S72 = 7'd58;
+  localparam logic [6:0] C_S73 = 7'd59;
+  localparam logic [6:0] C_S74 = 7'd60;
+  localparam logic [6:0] C_S75 = 7'd61;
+  localparam logic [6:0] C_S76 = 7'd62;
+  localparam logic [6:0] C_S77 = 7'd63;
+
+  localparam logic [2:0] W_IDLE   = 3'd0;
+  localparam logic [2:0] W_START  = 3'd1;  // one-cycle start pulse to a service
+  localparam logic [2:0] W_WAIT   = 3'd2;  // service owns the memory/char bus
+  localparam logic [2:0] W_SYS    = 3'd3;  // table/simple system service
+  localparam logic [2:0] W_MEMREQ = 3'd4;  // *67 read / *75 write until ready
+  localparam logic [2:0] W_DONE   = 3'd5;  // hold done until CPU drops req
+
+  localparam logic [2:0] SEL_NONE  = 3'd0;
+  localparam logic [2:0] SEL_MATH  = 3'd1;
+  localparam logic [2:0] SEL_PRINT = 3'd2;
+  localparam logic [2:0] SEL_MEDIA = 3'd3;
+  localparam logic [2:0] SEL_SYS   = 3'd4;
+
+  // -------------------------------------------------------------------------
+  // Service instances (external blocks; never part of the CPU).
+  // -------------------------------------------------------------------------
+  logic        math_start, math_busy, math_done, math_a_we, math_y_we;
+  logic [47:0] math_a, math_y;
+  logic [5:0]  math_r;
+  logic        math_r_we, math_m14_we, math_halt, math_trap, math_unsup;
+  logic [14:0] math_m14;
+  logic [7:0]  math_char;
+  logic        math_char_we, math_mem_req, math_mem_write;
+  logic [14:0] math_mem_addr;
+  logic [47:0] math_mem_wdata;
+
+  logic        print_start, print_busy, print_done, print_a_we, print_y_we;
+  logic [47:0] print_a, print_y;
+  logic [5:0]  print_r;
+  logic        print_r_we, print_m14_we, print_halt, print_trap, print_unsup;
+  logic [14:0] print_m14;
+  logic [7:0]  print_char;
+  logic        print_char_we, print_mem_req, print_mem_write;
+  logic [14:0] print_mem_addr;
+  logic [47:0] print_mem_wdata;
+
+  logic        media_start, media_busy, media_done, media_a_we, media_y_we;
+  logic [47:0] media_a, media_y;
+  logic [5:0]  media_r;
+  logic        media_r_we, media_m14_we, media_halt, media_trap, media_unsup;
+  logic [14:0] media_m14;
+  logic [7:0]  media_char;
+  logic        media_char_we, media_mem_req, media_mem_write;
+  logic [14:0] media_mem_addr;
+  logic [47:0] media_mem_wdata;
+
+  // -------------------------------------------------------------------------
+  // Wrapper state.
+  // -------------------------------------------------------------------------
+  logic [2:0]  state_q;
+  logic [2:0]  sel_q;
+  logic [6:0]  op_q;
+  logic [14:0] ea_q;
+  logic [14:0] m14_q;
+  logic [47:0] a_q;
+  logic [5:0]  r_q;
+
+  // Latched terminal result presented in W_DONE.
+  logic [47:0] d_a_q;
+  logic        d_a_we_q;
+  logic [5:0]  d_r_q;
+  logic        d_r_we_q;
+  logic        d_halt_q;
+  logic        d_trap_q;
+  logic        d_unsup_q;
+
+  // -------------------------------------------------------------------------
+  // *63 / *65 subcommand tables (chips/block_io.py _system_extracode).
+  // Encoding: [49:48] = 0 invalid, 1 changed (write value), 2 unchanged.
+  // -------------------------------------------------------------------------
+  function automatic logic [49:0] sys63(input logic [14:0] sub);
+    case (sub)
+      15'd1:    sys63 = {2'd1, 48'h0000000000CE};  // 206
+      15'd3:    sys63 = {2'd2, 48'd0};              // unchanged
+      15'd4:    sys63 = {2'd1, 48'h0000000000CE};  // 206
+      15'd7:    sys63 = {2'd1, 48'h000A00000000}; // 5 << 33
+      15'd322:  sys63 = {2'd1, 48'h000000000400};  // 1024
+      15'd324:  sys63 = {2'd1, 48'h000000000000};
+      15'd379:  sys63 = {2'd1, 48'h000000000800};  // 2048
+      15'd381:  sys63 = {2'd1, 48'h000000000A00};  // 2560
+      15'd450:  sys63 = {2'd1, 48'h000000000000};
+      15'd452:  sys63 = {2'd1, 48'h080000000000};  // 1 << 43
+      15'd496:  sys63 = {2'd1, 48'h000000000600};  // 1536
+      15'd497:  sys63 = {2'd1, 48'h000000000600};  // 1536
+      15'd501:  sys63 = {2'd1, 48'h6A4F4B43456C};
+      15'd502:  sys63 = {2'd1, 48'h4F4320645962};
+      15'd1024: sys63 = {2'd1, 48'h000000053977};  // 342391
+      15'd1536: sys63 = {2'd1, 48'h000000000000};
+      15'd1537: sys63 = {2'd1, 48'h000000000000};
+      15'd1544: sys63 = {2'd1, 48'h000000000000};
+      15'd1545: sys63 = {2'd1, 48'h000000000000};
+      15'd2048: sys63 = {2'd1, 48'h000000000000};
+      15'd12273:sys63 = {2'd2, 48'd0};              // unchanged
+      default:  sys63 = 50'd0;
+    endcase
+  endfunction
+
+  function automatic logic [49:0] sys65(input logic [14:0] sub);
+    if (sub >= 15'd448 && sub < 15'd496) begin
+      // 1 << (495 - sub), range 0..47 (fits the 48-bit A register).
+      sys65 = {2'd1, 48'd1 << (495 - sub)};
+    end else if (sub >= 15'd3072 && sub < 15'd3200) begin
+      // ALLTOISO table is not ported (block_io raises NotImplementedError).
+      sys65 = 50'd0;
+    end else begin
+      case (sub)
+        15'd1:    sys65 = {2'd1, 48'h000000000000};
+        15'd2:    sys65 = {2'd1, 48'h000000000000};
+        15'd3:    sys65 = {2'd1, 48'h000000000000};
+        15'd4:    sys65 = {2'd1, 48'h000000000000};
+        15'd5:    sys65 = {2'd1, 48'h000000000000};
+        15'd6:    sys65 = {2'd1, 48'h000000000000};
+        15'd7:    sys65 = {2'd1, 48'h000000000000};
+        15'd322:  sys65 = {2'd1, 48'h000000000400};  // 1024
+        15'd342:  sys65 = {2'd1, 48'h000000000C00};  // 3072
+        15'd368:  sys65 = {2'd1, 48'h000000000A00};  // 2560
+        15'd372:  sys65 = {2'd1, 48'h000000000200};  // 512
+        15'd381:  sys65 = {2'd1, 48'h000000001200};  // 4608
+        15'd382:  sys65 = {2'd1, 48'h000000000E00};  // 3584
+        15'd496:  sys65 = {2'd1, 48'h000800000600};
+        15'd497:  sys65 = {2'd1, 48'h000000000800};  // 2048
+        15'd498:  sys65 = {2'd1, 48'h000000001000};  // 4096
+        15'd500:  sys65 = {2'd1, 48'h82828F5C28F6};
+        15'd502:  sys65 = {2'd1, 48'h4F4320645962};
+        15'd514:  sys65 = {2'd1, 48'h000000039003};  // 233475
+        15'd1024: sys65 = {2'd1, 48'h000000000000};
+        15'd1536: sys65 = {2'd1, 48'h000000000000};
+        15'd1537: sys65 = {2'd1, 48'h000000000000};
+        15'd1541: sys65 = {2'd1, 48'h000000000000};
+        15'd2048: sys65 = {2'd1, 48'h000000000000};
+        15'd2561: sys65 = {2'd1, 48'h000000000000};
+        15'd4608, 15'd4609, 15'd4610, 15'd4611,
+        15'd4612, 15'd4613, 15'd4614, 15'd4615,
+        15'd4616, 15'd4617, 15'd4618, 15'd4619,
+        15'd4620, 15'd4621, 15'd4622, 15'd4623:
+          sys65 = {2'd1, 48'h000000000000};
+        default:  sys65 = 50'd0;
+      endcase
+    end
+  endfunction
+
+  function automatic logic [2:0] select_for(input logic [6:0] op);
+    if (op >= C_S50 && op <= C_S56)      select_for = SEL_MATH;
+    else if (op == C_S64)                select_for = SEL_PRINT;
+    else if (op == C_S57 || op == C_S70 ||
+             op == C_S71)                select_for = SEL_MEDIA;
+    else                                 select_for = SEL_SYS;
+  endfunction
+
+  // -------------------------------------------------------------------------
+  // Service start pulses and terminal multiplexer.
+  // -------------------------------------------------------------------------
+  assign math_start  = (state_q == W_START) && (sel_q == SEL_MATH);
+  assign print_start = (state_q == W_START) && (sel_q == SEL_PRINT);
+  assign media_start = (state_q == W_START) && (sel_q == SEL_MEDIA);
+
+  logic        svc_term, svc_done_t, svc_trap_t, svc_unsup_t, svc_halt_t;
+  logic [47:0] svc_a;
+  logic        svc_a_we;
+  logic [5:0]  svc_r;
+  logic        svc_r_we;
+
+  always_comb begin
+    svc_term   = 1'b0;
+    svc_done_t = 1'b0;
+    svc_trap_t = 1'b0;
+    svc_unsup_t= 1'b0;
+    svc_halt_t = 1'b0;
+    svc_a      = 48'd0;
+    svc_a_we   = 1'b0;
+    svc_r      = 6'd0;
+    svc_r_we   = 1'b0;
+    case (sel_q)
+      SEL_MATH: begin
+        svc_term    = math_done | math_trap | math_unsup;
+        svc_done_t  = math_done;
+        svc_trap_t  = math_trap;
+        svc_unsup_t = math_unsup;
+        svc_halt_t  = math_halt;
+        svc_a       = math_a;
+        svc_a_we    = math_a_we;
+        svc_r       = math_r;
+        svc_r_we    = math_r_we;
+      end
+      SEL_PRINT: begin
+        svc_term    = print_done | print_trap | print_unsup;
+        svc_done_t  = print_done;
+        svc_trap_t  = print_trap;
+        svc_unsup_t = print_unsup;
+        svc_halt_t  = print_halt;
+        svc_a       = print_a;
+        svc_a_we    = print_a_we;
+        svc_r       = print_r;
+        svc_r_we    = print_r_we;
+      end
+      SEL_MEDIA: begin
+        svc_term    = media_done | media_trap | media_unsup;
+        svc_done_t  = media_done;
+        svc_trap_t  = media_trap;
+        svc_unsup_t = media_unsup;
+        svc_halt_t  = media_halt;
+        svc_a       = media_a;
+        svc_a_we    = media_a_we;
+        svc_r       = media_r;
+        svc_r_we    = media_r_we;
+      end
+      default: begin
+        svc_term = 1'b0;
+      end
+    endcase
+  end
+
+  // -------------------------------------------------------------------------
+  // Service memory multiplexer and character forwarding.
+  // -------------------------------------------------------------------------
+  always_comb begin
+    mem_req_o   = 1'b0;
+    mem_write_o = 1'b0;
+    mem_addr_o  = 15'd0;
+    mem_wdata_o = 48'd0;
+    case (sel_q)
+      SEL_MATH: begin
+        if (state_q == W_WAIT) begin
+          mem_req_o   = math_mem_req;
+          mem_write_o = math_mem_write;
+          mem_addr_o  = math_mem_addr;
+          mem_wdata_o = math_mem_wdata;
+        end
+      end
+      SEL_PRINT: begin
+        if (state_q == W_WAIT) begin
+          mem_req_o   = print_mem_req;
+          mem_write_o = print_mem_write;
+          mem_addr_o  = print_mem_addr;
+          mem_wdata_o = print_mem_wdata;
+        end
+      end
+      SEL_MEDIA: begin
+        if (state_q == W_WAIT) begin
+          mem_req_o   = media_mem_req;
+          mem_write_o = media_mem_write;
+          mem_addr_o  = media_mem_addr;
+          mem_wdata_o = media_mem_wdata;
+        end
+      end
+      default: begin
+        // *67 read or *75 write in the wrapper's own system FSM.  The request
+        // is held, including the write strobe, until mem_ready_i.
+        if (state_q == W_MEMREQ) begin
+          mem_req_o   = 1'b1;
+          mem_write_o = (op_q == C_S75);
+          mem_addr_o  = ea_q & 15'h7FFF;
+          mem_wdata_o = a_q;
+        end
+      end
+    endcase
+  end
+
+  always_comb begin
+    char_o    = 8'd0;
+    char_we_o = 1'b0;
+    if (state_q == W_WAIT) begin
+      if (sel_q == SEL_PRINT) begin
+        char_o    = print_char;
+        char_we_o = print_char_we;
+      end else if (sel_q == SEL_MEDIA) begin
+        char_o    = media_char;
+        char_we_o = media_char_we;
+      end
+    end
+  end
+
+  // -------------------------------------------------------------------------
+  // Wrapper FSM.
+  // -------------------------------------------------------------------------
+  assign busy_o        = (state_q != W_IDLE);
+  assign done_o        = (state_q == W_DONE);
+  assign a_o           = d_a_q;
+  assign a_we_o        = d_a_we_q;
+  assign r_o           = d_r_q;
+  assign r_we_o        = d_r_we_q;
+  assign halt_o        = d_halt_q;
+  assign trap_o        = d_trap_q;
+  assign unsupported_o = d_unsup_q;
+
+  // Pure combinational table lookups for the latched system subcommand.
+  logic [49:0] s63_val, s65_val;
+  assign s63_val = sys63(ea_q & 15'h7FFF);
+  assign s65_val = sys65(ea_q & 15'h7FFF);
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      state_q   <= W_IDLE;
+      sel_q     <= SEL_NONE;
+      op_q      <= 7'd0;
+      ea_q      <= 15'd0;
+      m14_q     <= 15'd0;
+      a_q       <= 48'd0;
+      r_q       <= 6'd0;
+      d_a_q     <= 48'd0;
+      d_a_we_q  <= 1'b0;
+      d_r_q     <= 6'd0;
+      d_r_we_q  <= 1'b0;
+      d_halt_q  <= 1'b0;
+      d_trap_q  <= 1'b0;
+      d_unsup_q <= 1'b0;
+    end else if (clear_i) begin
+      state_q   <= W_IDLE;
+      sel_q     <= SEL_NONE;
+      d_a_we_q  <= 1'b0;
+      d_r_we_q  <= 1'b0;
+      d_halt_q  <= 1'b0;
+      d_trap_q  <= 1'b0;
+      d_unsup_q <= 1'b0;
+    end else begin
+      case (state_q)
+        W_IDLE: begin
+          if (req_i) begin
+            op_q  <= opcode_i;
+            ea_q  <= ea_i;
+            m14_q <= m14_i;
+            a_q   <= a_i;
+            r_q   <= r_i;
+            sel_q <= select_for(opcode_i);
+            d_a_q     <= 48'd0;
+            d_a_we_q  <= 1'b0;
+            d_r_q     <= 6'd0;
+            d_r_we_q  <= 1'b0;
+            d_halt_q  <= 1'b0;
+            d_trap_q  <= 1'b0;
+            d_unsup_q <= 1'b0;
+
+            if ((opcode_i >= C_S50 && opcode_i <= C_S56) ||
+                opcode_i == C_S57 || opcode_i == C_S64 ||
+                opcode_i == C_S70 || opcode_i == C_S71) begin
+              state_q <= W_START;
+            end else if (opcode_i == C_S67) begin
+              state_q <= W_MEMREQ;
+            end else if (opcode_i == C_S75 &&
+                         (ea_i & 15'h7FFF) != 15'd0) begin
+              state_q <= W_MEMREQ;
+            end else begin
+              state_q <= W_SYS;
+            end
+          end
+        end
+
+        W_START: begin
+          state_q <= W_WAIT;
+        end
+
+        W_WAIT: begin
+          if (svc_term) begin
+            if (svc_trap_t || svc_unsup_t) begin
+              d_a_q     <= 48'd0;
+              d_a_we_q  <= 1'b0;
+              d_r_q     <= 6'd0;
+              d_r_we_q  <= 1'b0;
+            end else begin
+              d_a_q     <= svc_a;
+              d_a_we_q  <= svc_a_we;
+              // Hosted *57/*64/*70/*71 are logical-mode services; C# leaves
+              // R_LOG in R after the service.  Keep math/system results as
+              // returned by their owner.
+              if (op_q == C_S57 || op_q == C_S64 ||
+                  op_q == C_S70 || op_q == C_S71) begin
+                d_r_q    <= 6'd4;
+                d_r_we_q <= 1'b1;
+              end else begin
+                d_r_q    <= svc_r;
+                d_r_we_q <= svc_r_we;
+              end
+            end
+            d_halt_q  <= svc_halt_t;
+            d_trap_q  <= svc_trap_t | svc_unsup_t;
+            d_unsup_q <= svc_unsup_t;
+            state_q   <= W_DONE;
+          end
+        end
+
+        W_SYS: begin
+          // Default: successful no-op service completion.
+          d_a_q     <= 48'd0;
+          d_a_we_q  <= 1'b0;
+          d_r_q     <= 6'd0;
+          d_r_we_q  <= 1'b0;
+          d_halt_q  <= 1'b0;
+          d_trap_q  <= 1'b0;
+          d_unsup_q <= 1'b0;
+
+          case (op_q)
+            C_S61: begin
+              // C# HostedTerminalService.E61: non-077777 forms reset A.
+              if ((ea_q & 15'h7FFF) == 15'h7FFF) begin
+                d_trap_q  <= 1'b1;
+                d_unsup_q <= 1'b1;  // plotter output is not ported
+              end else begin
+                d_a_q    <= 48'd0;
+                d_a_we_q <= 1'b1;
+              end
+            end
+            C_S63: begin
+              if (s63_val[49:48] == 2'd1) begin
+                d_a_q    <= s63_val[47:0];
+                d_a_we_q <= 1'b1;
+              end else if (s63_val[49:48] != 2'd2) begin
+                d_trap_q  <= 1'b1;
+                d_unsup_q <= 1'b1;
+              end
+            end
+            C_S65: begin
+              if (s65_val[49:48] == 2'd1) begin
+                d_a_q    <= s65_val[47:0];
+                d_a_we_q <= 1'b1;
+              end else if (s65_val[49:48] != 2'd2) begin
+                d_trap_q  <= 1'b1;
+                d_unsup_q <= 1'b1;
+              end
+            end
+            C_S72: begin
+              // C# HostedSystemService.E72: subcommand 4 and >= 8 are no-ops.
+              if (!((ea_q & 15'h7FFF) == 15'd4 ||
+                    (ea_q & 15'h7FFF) >= 15'd8)) begin
+                d_trap_q  <= 1'b1;
+                d_unsup_q <= 1'b1;
+              end
+            end
+            C_S73: begin
+              // C# ExtracodeHandler.E73: ITM/ASS no-op.
+            end
+            C_S76: begin
+              // C# HostedSystemService.E76: 0, 1 and >= 10 are no-ops.
+              if (!((ea_q & 15'h7FFF) == 15'd0 ||
+                    (ea_q & 15'h7FFF) == 15'd1 ||
+                    (ea_q & 15'h7FFF) >= 15'd10)) begin
+                d_trap_q  <= 1'b1;
+                d_unsup_q <= 1'b1;
+              end
+            end
+            C_S75: begin
+              // ea == 0: C# stores nothing when M14 is zero.
+            end
+            C_S60, C_S62, C_S66: begin
+              // Reserved extracodes: explicit trap, never a silent success.
+              d_trap_q <= 1'b1;
+            end
+            C_S74: begin
+              d_halt_q <= 1'b1;
+            end
+            C_S67: begin
+              // Unreachable (routes through W_MEMREQ); defensive trap.
+              d_trap_q  <= 1'b1;
+              d_unsup_q <= 1'b1;
+            end
+            default: begin
+              // Includes *20/*21, which are CPU-owned vector boundaries, and
+              // any unknown/reserved code.  Refuse explicitly.
+              d_trap_q  <= 1'b1;
+              d_unsup_q <= 1'b1;
+            end
+          endcase
+          state_q <= W_DONE;
+        end
+
+        W_MEMREQ: begin
+          if (mem_ready_i) begin
+            d_halt_q  <= 1'b0;
+            d_trap_q  <= 1'b0;
+            d_unsup_q <= 1'b0;
+            if (op_q == C_S67) begin
+              // Simplified debug word: latch the control word into A.  The
+              // C# ArmDebugWatch K-branch/watch state is not modelled and the
+              // CPU ext bus cannot carry a K override.
+              d_a_q    <= mem_rdata_i;
+              d_a_we_q <= 1'b1;
+            end else begin
+              // *75: the write strobe has been acknowledged by mem_ready_i.
+              d_a_q    <= 48'd0;
+              d_a_we_q <= 1'b0;
+            end
+            d_r_q    <= 6'd0;
+            d_r_we_q <= 1'b0;
+            state_q  <= W_DONE;
+          end
+        end
+
+        W_DONE: begin
+          if (!req_i) begin
+            state_q   <= W_IDLE;
+            sel_q     <= SEL_NONE;
+            d_a_we_q  <= 1'b0;
+            d_r_we_q  <= 1'b0;
+            d_halt_q  <= 1'b0;
+            d_trap_q  <= 1'b0;
+            d_unsup_q <= 1'b0;
+          end
+        end
+
+        default: state_q <= W_IDLE;
+      endcase
+    end
+  end
+
+  // -------------------------------------------------------------------------
+  // Service instances.
+  // -------------------------------------------------------------------------
+  besm6_math u_math (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .start_i(math_start),
+    .opcode_i(op_q),
+    .ea_i(ea_q),
+    .a_i(a_q),
+    .r_i(r_q),
+    .m14_i(m14_q),
+    .busy_o(math_busy),
+    .done_o(math_done),
+    .a_o(math_a),
+    .a_we_o(math_a_we),
+    .y_o(math_y),
+    .y_we_o(math_y_we),
+    .r_o(math_r),
+    .r_we_o(math_r_we),
+    .m14_o(math_m14),
+    .m14_we_o(math_m14_we),
+    .halt_o(math_halt),
+    .trap_o(math_trap),
+    .unsupported_o(math_unsup),
+    .char_o(math_char),
+    .char_we_o(math_char_we),
+    .mem_req_o(math_mem_req),
+    .mem_write_o(math_mem_write),
+    .mem_addr_o(math_mem_addr),
+    .mem_wdata_o(math_mem_wdata),
+    .mem_rdata_i(mem_rdata_i),
+    .mem_ready_i(mem_ready_i)
+  );
+
+  besm6_print u_print (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .start_i(print_start),
+    .opcode_i(op_q),
+    .ea_i(ea_q),
+    .a_i(a_q),
+    .r_i(r_q),
+    .m14_i(m14_q),
+    .busy_o(print_busy),
+    .done_o(print_done),
+    .a_o(print_a),
+    .a_we_o(print_a_we),
+    .y_o(print_y),
+    .y_we_o(print_y_we),
+    .r_o(print_r),
+    .r_we_o(print_r_we),
+    .m14_o(print_m14),
+    .m14_we_o(print_m14_we),
+    .halt_o(print_halt),
+    .trap_o(print_trap),
+    .unsupported_o(print_unsup),
+    .char_o(print_char),
+    .char_we_o(print_char_we),
+    .mem_req_o(print_mem_req),
+    .mem_write_o(print_mem_write),
+    .mem_addr_o(print_mem_addr),
+    .mem_wdata_o(print_mem_wdata),
+    .mem_rdata_i(mem_rdata_i),
+    .mem_ready_i(mem_ready_i)
+  );
+
+  besm6_media u_media (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .start_i(media_start),
+    .opcode_i(op_q),
+    .ea_i(ea_q),
+    .a_i(a_q),
+    .r_i(r_q),
+    .m14_i(m14_q),
+    .busy_o(media_busy),
+    .done_o(media_done),
+    .a_o(media_a),
+    .a_we_o(media_a_we),
+    .y_o(media_y),
+    .y_we_o(media_y_we),
+    .r_o(media_r),
+    .r_we_o(media_r_we),
+    .m14_o(media_m14),
+    .m14_we_o(media_m14_we),
+    .halt_o(media_halt),
+    .trap_o(media_trap),
+    .unsupported_o(media_unsup),
+    .char_o(media_char),
+    .char_we_o(media_char_we),
+    .mem_req_o(media_mem_req),
+    .mem_write_o(media_mem_write),
+    .mem_addr_o(media_mem_addr),
+    .mem_wdata_o(media_mem_wdata),
+    .mem_rdata_i(mem_rdata_i),
+    .mem_ready_i(mem_ready_i),
+    .media_we_i(media_we_i),
+    .media_sel_i(media_sel_i),
+    .media_addr_i(media_addr_i),
+    .media_wdata_i(media_wdata_i),
+    .media_rdata_o(media_rdata_o),
+    .media_config_we_i(media_config_we_i),
+    .media_unit_i(media_unit_i),
+    .media_tape_id_i(media_tape_id_i),
+    .media_present_i(media_present_i),
+    .media_writable_i(media_writable_i)
+  );
+
+endmodule
+
+`endif  // BESM6_XC_WRAPPER_SV

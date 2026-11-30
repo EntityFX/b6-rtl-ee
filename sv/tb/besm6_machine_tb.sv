@@ -1,0 +1,319 @@
+// Machine testbench: CPU + external extracode wrapper + 32K x 48 RAM.
+//
+// It loads a hex word image with +MEM, boots at K=0o1000/H=0 and records the
+// GOST character stream produced by the external *64/*71 services.  Modes:
+//   +EXPECT=1  hello.mem  -> chars 2D 42 FE ("HI" + end-of-line), STOP at
+//                            K=0o1001/H=1, retired=3, A=0
+//   +EXPECT=2  smoke.mem  -> no characters, A=0x123456789ABC, K=0o1001/H=1
+// Anything else only prints the observed state (diagnostic mode).
+//
+// This is an RTL execution harness, not a guest-OS boot or synthesis proof.
+`ifndef BESM6_MACHINE_TB_SV
+`define BESM6_MACHINE_TB_SV
+
+module besm6_machine_tb;
+  logic clk = 1'b0;
+  logic rst = 1'b1;
+  always #5 clk = ~clk;
+
+  logic        boot_load;
+  logic [14:0] boot_k;
+  logic        boot_h;
+  logic        clear;
+  logic        privileged;
+  logic        phase_fetch;
+  logic        fetch_valid;
+  logic [47:0] fetch_data;
+  logic        fault;
+  logic        completion_held;
+
+  logic        mem_req;
+  logic        mem_write;
+  logic [14:0] mem_addr;
+  logic [47:0] mem_wdata;
+  logic        mem_ready;
+  logic [47:0] mem_rdata;
+  logic [14:0] fetch_addr;
+
+  logic [7:0]  char_o;
+  logic        char_we;
+
+  logic        media_we;
+  logic [1:0]  media_sel;
+  logic [14:0] media_addr;
+  logic [47:0] media_wdata;
+  logic [47:0] media_rdata;
+  logic        media_config_we;
+  logic [5:0]  media_unit;
+  logic [47:0] media_tape_id;
+  logic        media_present;
+  logic        media_writable;
+
+  logic        halted, trap, unsupported, xc_unsup, xc_busy, ext_req;
+  logic [63:0] retired;
+  logic [6:0]  opcode;
+  logic [1:0]  stage;
+  logic [47:0] a, y;
+  logic [5:0]  r;
+  logic [14:0] k, c, ea, effective_addr;
+  logic        h, apply_c;
+  logic [224:0] m_flat;
+
+  integer cycles;
+  integer expect_mode;
+  integer bootk_arg;
+  integer boot_max;
+  integer maxret_arg;
+  integer trace_arg;
+  integer nchars;
+  logic [7:0] chars [0:255];
+  integer errors;
+  string  fail_reason;
+  string  dumpmem;
+  logic [47:0] prev_word;
+  logic [23:0] block_half;
+
+  always_ff @(posedge clk) begin
+    if (!rst && char_we) begin
+      if (nchars < 256)
+        chars[nchars] <= char_o;
+      nchars <= nchars + 1;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst && trace_arg != 0 && dut.u_core.retire_o) begin
+      #1;
+      $display("TRACE ret=%0d cycles=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o EA=%0o op=%0o",
+               retired, cycles, k, h, a, y, r, c,
+               m_flat[0 +: 15], m_flat[195 +: 15], effective_addr, opcode);
+    end
+  end
+
+  besm6_machine dut (
+    .clk(clk),
+    .rst(rst),
+    .boot_load_i(boot_load),
+    .boot_k_i(boot_k),
+    .boot_h_i(boot_h),
+    .clear_i(clear),
+    .privileged_i(privileged),
+    .phase_fetch_i(phase_fetch),
+    .fetch_valid_i(fetch_valid),
+    .fetch_data_i(fetch_data),
+    .fault_i(fault),
+    .completion_held_i(completion_held),
+    .mem_req_o(mem_req),
+    .mem_write_o(mem_write),
+    .mem_addr_o(mem_addr),
+    .mem_wdata_o(mem_wdata),
+    .mem_ready_i(mem_ready),
+    .mem_rdata_i(mem_rdata),
+    .fetch_addr_o(fetch_addr),
+    .char_o(char_o),
+    .char_we_o(char_we),
+    .media_we_i(media_we),
+    .media_sel_i(media_sel),
+    .media_addr_i(media_addr),
+    .media_wdata_i(media_wdata),
+    .media_rdata_o(media_rdata),
+    .media_config_we_i(media_config_we),
+    .media_unit_i(media_unit),
+    .media_tape_id_i(media_tape_id),
+    .media_present_i(media_present),
+    .media_writable_i(media_writable),
+    .halted_o(halted),
+    .trap_o(trap),
+    .unsupported_o(unsupported),
+    .xc_unsupported_o(xc_unsup),
+    .xc_busy_o(xc_busy),
+    .ext_req_o(ext_req),
+    .retired_o(retired),
+    .opcode_o(opcode),
+    .stage_o(stage),
+    .a_o(a),
+    .y_o(y),
+    .r_o(r),
+    .k_o(k),
+    .h_o(h),
+    .c_o(c),
+    .apply_c_o(apply_c),
+    .ea_o(ea),
+    .effective_addr_o(effective_addr),
+    .m_flat_o(m_flat)
+  );
+
+  besm6_ram ram (
+    .clk(clk),
+    .rst(rst),
+    .req_i(mem_req),
+    .write_i(mem_write),
+    .addr_i(mem_addr),
+    .wdata_i(mem_wdata),
+    .fetch_addr_i(fetch_addr),
+    .ready_o(mem_ready),
+    .rdata_o(mem_rdata),
+    .fetch_data_o(fetch_data)
+  );
+
+  task automatic fail(input string why);
+    errors = errors + 1;
+    if (fail_reason == "")
+      fail_reason = why;
+  endtask
+
+  initial begin
+    boot_load = 1'b0;
+    boot_k = 15'o1000;
+    boot_h = 1'b0;
+    clear = 1'b0;
+    privileged = 1'b0;
+    phase_fetch = 1'b1;
+    fetch_valid = 1'b0;
+    fault = 1'b0;
+    completion_held = 1'b0;
+    media_we = 1'b0;
+    media_sel = 2'd0;
+    media_addr = 15'd0;
+    media_wdata = 48'd0;
+    media_config_we = 1'b0;
+    media_unit = 6'd24;
+    media_tape_id = 48'd0;
+    media_present = 1'b0;
+    media_writable = 1'b1;
+    cycles = 0;
+    nchars = 0;
+    errors = 0;
+    fail_reason = "";
+    expect_mode = 0;
+    if (!$value$plusargs("EXPECT=%d", expect_mode))
+      expect_mode = 0;
+
+    bootk_arg = 15'o1000;
+    if ($value$plusargs("BOOTK=%d", bootk_arg))
+      boot_k = bootk_arg[14:0];
+    else
+      boot_k = 15'o1000;
+    boot_h = 1'b0;
+    if ($value$plusargs("BOOTH=%d", bootk_arg))
+      boot_h = bootk_arg[0];
+
+    boot_max = 20000;
+    if (!$value$plusargs("MAXC=%d", boot_max))
+      boot_max = (expect_mode == 3) ? 500000 : 20000;
+    maxret_arg = 0;
+    if (!$value$plusargs("MAXRET=%d", maxret_arg))
+      maxret_arg = 0;
+    trace_arg = 0;
+    if (!$value$plusargs("TRACE=%d", trace_arg))
+      trace_arg = 0;
+
+    dumpmem = "";
+    if (!$value$plusargs("DUMPMEM=%s", dumpmem))
+      dumpmem = "";
+
+    repeat (3) @(posedge clk);
+    rst = 1'b0;
+
+    boot_load = 1'b1;
+    @(posedge clk);
+    boot_load = 1'b0;
+    fetch_valid = 1'b1;
+
+    while (!halted && !trap && !unsupported && cycles < boot_max &&
+           (maxret_arg == 0 || retired < maxret_arg)) begin
+      @(posedge clk);
+      cycles = cycles + 1;
+    end
+
+    #1;
+    if (maxret_arg > 0) begin
+      $display("RETIRE_STOP cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
+               cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
+               trap, unsupported, xc_unsup);
+      if (dumpmem != "")
+        $writememh(dumpmem, ram.mem);
+      $finish;
+    end
+    // ----- Dhrystone attempt: report the first blocker, never a false pass ---
+    if (expect_mode == 3) begin
+      $write("DHRYSTONE_CHARS n=%0d", nchars);
+      for (int i = 0; i < nchars && i < 256; i = i + 1)
+        $write(" %02x", chars[i]);
+      $write("\n");
+      if (halted) begin
+        $display("DHRYSTONE_HALT cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
+                 cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
+                 trap, unsupported, xc_unsup);
+        if (dumpmem != "")
+          $writememh(dumpmem, ram.mem);
+      end else if (trap || unsupported || xc_unsup) begin
+        // K/H normally points at the next half while the owning instruction is
+        // still in COMPLETE, so report the previous half as the blocked one.
+        if (h) begin
+          prev_word  = ram.mem[k];
+          block_half = prev_word[47:24];
+        end else begin
+          prev_word  = ram.mem[(k - 15'd1) & 15'h7FFF];
+          block_half = prev_word[23:0];
+        end
+        $display("DHRYSTONE_BLOCKER cycles=%0d retired=%0d K=%0o H=%0d opcode=%0o EA=%0o block_half=%h prev_word=%h M1=%0o trap=%0d unsupported=%0d xc_unsupported=%0d stage=%0d xc_busy=%0d",
+                 cycles, retired, k, h, opcode, effective_addr,
+                 block_half, prev_word, m_flat[0 +: 15],
+                 trap, unsupported, xc_unsup, stage, xc_busy);
+        $display("DHRYSTONE_RESULT blocked-no-pass-claim");
+      end else begin
+        $display("DHRYSTONE_TIMEOUT cycles=%0d retired=%0d K=%0o H=%0d A=%h trap=%0d unsupported=%0d xc_unsupported=%0d",
+                 cycles, retired, k, h, a, trap, unsupported, xc_unsup);
+        $display("DHRYSTONE_RESULT timeout-no-pass-claim");
+      end
+      $finish;
+    end
+
+    // ----- fixed short fixtures -------------------------------------------
+    if (!halted) begin
+      $display("MACHINE_TB FAIL blocker cycles=%0d stage=%0d K=%0o H=%0d opcode=%0o EA=%0o trap=%0d unsupported=%0d",
+               cycles, stage, k, h, opcode, effective_addr, trap, unsupported);
+      $finish;
+    end
+
+    if (expect_mode == 1) begin
+      // hello.mem: GOST "HI" then the print service end-of-line marker.
+      if (nchars != 3) fail("hello char count");
+      if (nchars > 0 && chars[0] !== 8'h2D) fail("hello char0 != H");
+      if (nchars > 1 && chars[1] !== 8'h42) fail("hello char1 != I");
+      if (nchars > 2 && chars[2] !== 8'hFE) fail("hello char2 != EOL");
+      if (k !== 15'o1001 || h !== 1'b1) fail("hello K/H");
+      if (retired !== 64'd3) fail("hello retired");
+      if (a !== 48'd0) fail("hello A");
+    end else if (expect_mode == 2) begin
+      // smoke.mem: XTA 0; ATX 1; STOP.
+      if (nchars != 0) fail("smoke unexpected chars");
+      if (a !== 48'h123456789ABC) fail("smoke A");
+      if (ram.mem[1] !== 48'h123456789ABC) fail("smoke MEM1");
+      if (k !== 15'o1001 || h !== 1'b1) fail("smoke K/H");
+      if (retired !== 64'd3) fail("smoke retired");
+    end
+
+    if (trap) fail("machine trap");
+    if (unsupported) fail("cpu unsupported");
+    if (xc_unsup) fail("wrapper unsupported");
+
+    $write("MACHINE_CHARS n=%0d", nchars);
+    for (int i = 0; i < nchars && i < 256; i = i + 1)
+      $write(" %02x", chars[i]);
+    $write("\n");
+    $display("MACHINE_HALT cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
+             cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
+             trap, unsupported, xc_unsup);
+
+    if (errors == 0)
+      $display("MACHINE_TB PASS expect=%0d", expect_mode);
+    else
+      $display("MACHINE_TB FAIL expect=%0d errors=%0d first=%s",
+               expect_mode, errors, fail_reason);
+    $finish;
+  end
+endmodule
+
+`endif  // BESM6_MACHINE_TB_SV

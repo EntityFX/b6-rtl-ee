@@ -1,16 +1,23 @@
 // Hand-written RTL top level.  Four explicit phases drive a register file,
-// address unit, ALU, decoder and memory handshake.  This is a logical CPU
-// description: no guest executor, host arithmetic or device service is called.
+// address unit, ALU, floating block, decoder and memory handshake.  This is a
+// logical CPU description: no guest executor, host arithmetic or device
+// service is called.
 //
 // Data path:
-//   fetch half -> W/decoder -> address unit -> memory operand -> ALU
+//   fetch half -> W/decoder -> address unit -> memory operand -> ALU/FPU
 //   -> RETIRE register file -> K/H branch override
 //
 // C/M16 is a single register, M0 is constant zero, and the stack pointer is
-// M15.  Unsupported multi-transfer or floating operations raise trap in the
-// decoder instead of silently doing nothing.
+// M15.  The stack transfer forms (STX/XTS/ITS/STI) use a small two-step IZOP
+// memory sequence; floating arithmetic uses the combinational functions in
+// besm6_fpu_pkg (CPU arithmetic, not an extracode service).
 `ifndef BESM6_CORE_SV
 `define BESM6_CORE_SV
+
+// The extracode boundary controller lives in its own file.  The include keeps
+// the existing besm6_rtl.f/rtl_sim.py compile list working; the file has its
+// own include guard, so a machine wrapper may also list it explicitly.
+`include "besm6_extracode.sv"
 
 module besm6_core (
   input  logic                     clk,
@@ -41,12 +48,39 @@ module besm6_core (
   output logic [49:0]              store_word_o,
   output logic [399:0]             store_buffer_flat_o,
 
-  // Extracode stops at an explicit request/ack boundary.  No guest handler is
-  // implemented by this RTL module; the external boundary must hold
-  // completion_held_i until done.
+  // Clean CPU-side extracode bus.  The CPU only classifies and transfers; a
+  // machine wrapper, external service block or guest handler owns all service
+  // semantics (math, print, media, system tables).
+  output logic                     ext_req_o,
+  output logic [6:0]               ext_opcode_o,
+  output logic [14:0]              ext_ea_o,
+  output logic [14:0]              ext_m14_o,
+  output logic [47:0]              ext_a_o,
+  input  logic                     ext_done_i = 1'b0,
+  input  logic [47:0]              ext_a_i = 48'd0,
+  input  logic                     ext_a_we_i = 1'b0,
+  input  logic [5:0]               ext_r_i = 6'd0,
+  input  logic                     ext_r_we_i = 1'b0,
+  input  logic                     ext_halt_i = 1'b0,
+  input  logic                     ext_trap_i = 1'b0,
+  // 0: hold completion until the external req/done handshake; 1: transfer to
+  // the guest supervisor vector instead of requesting an external service.
+  input  logic                     ext_vector_i = 1'b0,
+  output logic                     ext_busy_o,
+  output logic                     ext_done_o,
+  output logic                     ext_vector_valid_o,
+  output logic [8:0]               ext_vector_addr_o,
+  output logic                     ext_supervisor_o,
+  output logic                     ext_privileged_o,
+  output logic [14:0]              ext_return_k_o,
+  output logic                     ext_return_h_o,
+
+  // Compatibility ports used by the existing smoke harness.  They are
+  // aliases of req/done only; extracode_result_i is not published implicitly
+  // because that would invent a CPU service result.
   output logic                     extracode_req_o,
-  input  logic                     extracode_done_i,
-  input  logic [47:0]              extracode_result_i,
+  input  logic                     extracode_done_i = 1'b0,
+  input  logic [47:0]              extracode_result_i = 48'd0,
 
   // Observable architectural and phase state.
   output logic [14:0]              fetch_addr_o,
@@ -75,6 +109,12 @@ module besm6_core (
   output logic [224:0]             m_flat_o
 );
   import besm6_pkg::*;
+  import besm6_fpu_pkg::*;
+
+  // Read address selectors shared with the decoder encoding.
+  localparam logic [1:0] RA_EFF       = 2'd0;
+  localparam logic [1:0] RA_M15_MINUS = 2'd1;
+  localparam logic [1:0] RA_STI_LOAD  = 2'd2;
 
   logic [23:0] fetch_half;
   logic [23:0] w_q;
@@ -98,11 +138,22 @@ module besm6_core (
   logic        d_m_target_from_eff;
   logic        d_m_target_from_field;
   logic        d_branch;
+  logic        d_operand_read;
+  logic        d_mem_first_write;
+  logic        d_mem_read;
+  logic [1:0]  d_read_addr_sel;
+  logic        d_first_addr_sel;
+  logic        d_m15_dec;
+  logic        d_m15_inc;
+  logic        d_stack_load;
+  logic        d_write_m_extra;
+  logic        d_fp_active;
+  logic [4:0]  d_fp_op;
   logic [2:0]  d_alu_op;
   logic [2:0]  d_rmode;
   logic [2:0]  d_a_source;
   logic [3:0]  d_m_source;
-  logic [1:0]  d_y_source;
+  logic [2:0]  d_y_source;
   logic [2:0]  d_branch_source;
 
   logic [14:0] selected_m;
@@ -116,6 +167,7 @@ module besm6_core (
   logic        alu_zero;
   logic        alu_negative;
   logic        alu_unsupported;
+  logic [96:0] fpu_res;
 
   logic [47:0] a_next;
   logic [47:0] y_next;
@@ -133,13 +185,58 @@ module besm6_core (
   logic mem_write;
   logic mem_req;
   logic mem_ready;
+  logic spop_ready;
+  logic op_done;
 
-  logic halted_q;
-  logic atx_stack;
-  logic m_write_en;
-  logic c_write_en;
-  logic privileged_reg0_form;
-  logic trap_any;
+  // Multi-step IZOP memory sequence.
+  logic [1:0]  mx_q;
+  logic [1:0]  mem_steps;
+  logic        mem_step_valid;
+  logic        mem_step_write;
+  logic [14:0] mem_step_addr;
+  logic [14:0] mem_w1_addr;
+  logic [14:0] mem_r1_addr;
+  logic [14:0] sti_load_addr;
+  logic        mem_read_ack;
+
+  logic        halted_q;
+  logic        atx_stack;
+  logic        m_write_en;
+  logic        m_write_b_en;
+  logic [14:0] m_write_b_next;
+  logic [3:0]  m_write_b_addr;
+  logic        c_write_en;
+  logic        privileged_reg0_form;
+  logic        trap_any;
+
+  // Stack / address helpers.
+  logic [14:0] c_applied_addr;
+  logic [14:0] m15_au;
+  logic        predec;
+  logic        sti_target15;
+
+  // CPU-side extracode boundary state.
+  logic        ext_start;
+  logic        ext_done_eff;
+  logic        ext_busy;
+  logic        ext_done;
+  logic        ext_req;
+  logic        ext_halt;
+  logic        ext_trap;
+  logic        ext_unsupported;
+  logic        ext_a_we;
+  logic [47:0] ext_a_result;
+  logic        ext_r_we;
+  logic [5:0]  ext_r_abi;
+  logic [5:0]  ext_r_result;
+  logic        ext_m14_we;
+  logic        ext_vector_valid;
+  logic [8:0]  ext_vector_addr;
+  logic        ext_branch;
+  logic        branch_take_final;
+  logic [14:0] branch_addr_final;
+  logic        trap_latched_q;
+  logic        unsupported_latched_q;
 
   // The fetch half is live while IDLE; once PVR captures W, all later phases
   // decode the latched instruction even though K/H already points at the next
@@ -159,6 +256,10 @@ module besm6_core (
     assign m_regs[j] = m_flat[(j-1)*15 +: 15];
   end
 
+  // C/ApplyC modifies the instruction address field before stack pop and
+  // effective-address formation, matching C# BeginFetchedInstruction.
+  assign c_applied_addr = ea_field + (apply_c_o ? c_o : 15'd0);
+
   besm6_decoder u_decoder (
     .opcode_i(opcode),
     .privileged_i(privileged_i),
@@ -177,6 +278,17 @@ module besm6_core (
     .m_target_from_eff_o(d_m_target_from_eff),
     .m_target_from_field_o(d_m_target_from_field),
     .branch_o(d_branch),
+    .operand_read_o(d_operand_read),
+    .mem_first_write_o(d_mem_first_write),
+    .mem_read_o(d_mem_read),
+    .read_addr_sel_o(d_read_addr_sel),
+    .first_addr_sel_o(d_first_addr_sel),
+    .m15_dec_o(d_m15_dec),
+    .m15_inc_o(d_m15_inc),
+    .stack_load_o(d_stack_load),
+    .write_m_extra_o(d_write_m_extra),
+    .fp_active_o(d_fp_active),
+    .fp_op_o(d_fp_op),
     .alu_op_o(d_alu_op),
     .rmode_o(d_rmode),
     .a_source_o(d_a_source),
@@ -185,6 +297,11 @@ module besm6_core (
     .branch_source_o(d_branch_source)
   );
 
+  // Stack pre-decrement for C# STACK_LOAD_OPS: address field 0 and reg 15.
+  assign predec = d_stack_load && (c_applied_addr == 15'd0) &&
+                  (reg_field == 4'd15);
+  assign m15_au = predec ? (m_read[15] - 15'd1) : m_read[15];
+
   besm6_address_unit u_address (
     .ea_field_i(ea_field),
     .reg_i(reg_field),
@@ -192,11 +309,62 @@ module besm6_core (
     .m4_i(m_regs[4]),  .m5_i(m_regs[5]),  .m6_i(m_regs[6]),
     .m7_i(m_regs[7]),  .m8_i(m_regs[8]),  .m9_i(m_regs[9]),
     .m10_i(m_regs[10]), .m11_i(m_regs[11]), .m12_i(m_regs[12]),
-    .m13_i(m_regs[13]), .m14_i(m_regs[14]), .m15_i(m_regs[15]),
+    .m13_i(m_regs[13]), .m14_i(m_regs[14]), .m15_i(m15_au),
     .c_i(c_o),
     .apply_c_i(apply_c_o),
     .effective_addr_o(effective_addr_o),
     .selected_m_o(selected_m)
+  );
+
+  // The CPU only starts the boundary controller.  All service behaviour is
+  // outside this module: either an external req/done wrapper or the guest
+  // supervisor vector.
+  assign ext_start = izop_o && d_extracode;
+  assign ext_done_eff = extracode_done_i | ext_done_i;
+
+  besm6_extracode u_extracode (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .start_i(ext_start),
+    .retire_i(retire_o),
+    .opcode_i(opcode),
+    .ea_i(effective_addr_o),
+    .a_i(a_o),
+    .r_i(r_o),
+    .k_i(k_o),
+    .h_i(h_o),
+    .privileged_i(privileged_i),
+    .vector_mode_i(ext_vector_i),
+    .ext_done_i(ext_done_eff),
+    .ext_a_i(ext_a_i),
+    .ext_a_we_i(ext_a_we_i),
+    .ext_r_i(ext_r_i),
+    .ext_r_we_i(ext_r_we_i),
+    .ext_halt_i(ext_halt_i),
+    .ext_trap_i(ext_trap_i),
+    .busy_o(ext_busy),
+    .done_o(ext_done),
+    .req_o(ext_req),
+    .opcode_o(ext_opcode_o),
+    .ea_o(ext_ea_o),
+    .m14_o(ext_m14_o),
+    .a_o(ext_a_o),
+    .r_o(ext_r_abi),
+    .return_k_o(ext_return_k_o),
+    .return_h_o(ext_return_h_o),
+    .supervisor_o(ext_supervisor_o),
+    .privileged_o(ext_privileged_o),
+    .vector_valid_o(ext_vector_valid),
+    .vector_addr_o(ext_vector_addr),
+    .halt_o(ext_halt),
+    .trap_o(ext_trap),
+    .unsupported_o(ext_unsupported),
+    .a_result_o(ext_a_result),
+    .a_we_o(ext_a_we),
+    .r_result_o(ext_r_result),
+    .r_we_o(ext_r_we),
+    .m14_we_o(ext_m14_we)
   );
 
   // Supervisor status-register forms (VTM/UTM with reg=0) are not modelled by
@@ -212,10 +380,12 @@ module besm6_core (
     .clear_i(clear_i),
     .phase_fetch_i(phase_fetch_i),
     .fetch_valid_i(fetch_valid_i),
-    .mem_ready_i(mem_ready),
+    .mem_ready_i(spop_ready),
     .mem_write_i(mem_write),
+    .op_done_i(op_done),
     .fault_i(fault_i || trap_any),
     .completion_held_i(completion_held_i),
+    .ext_busy_i(ext_busy),
     .valid_i(d_valid),
     .queued_i(!d_unsupported),
     .halted_i(halted_q),
@@ -229,11 +399,96 @@ module besm6_core (
     .retired_o(retired_o)
   );
 
-  assign mem_write = izop_o && d_write_memory;
-  assign mem_req = spop_o || mem_write;
+  // ------------------------------------------------------------------
+  // Memory transactions.  A normal instruction reads one operand in SPOP.
+  // Stack forms suppress that read and issue their own one- or two-step
+  // sequence in IZOP (write then read for STX/XTS; write/load for ITS/STI).
+  // ------------------------------------------------------------------
+  assign mem_w1_addr = d_first_addr_sel ? m_read[15] : effective_addr_o;
+  assign sti_target15 = (opcode == OP_STI) &&
+                        (effective_addr_o[3:0] == 4'd15);
+  assign sti_load_addr = sti_target15 ? a_o[14:0] : (m_read[15] - 15'd1);
+
+  always_comb begin
+    if (d_read_addr_sel == RA_M15_MINUS)
+      mem_r1_addr = m_read[15] - 15'd1;
+    else if (d_read_addr_sel == RA_STI_LOAD)
+      mem_r1_addr = sti_load_addr;
+    else
+      mem_r1_addr = effective_addr_o;
+  end
+
+  always_comb begin
+    if (d_mem_first_write && d_mem_read)
+      mem_steps = 2'd2;
+    else if (d_mem_first_write || d_mem_read || d_write_memory)
+      mem_steps = 2'd1;
+    else
+      mem_steps = 2'd0;
+
+    mem_step_valid = 1'b0;
+    mem_step_write = 1'b0;
+    mem_step_addr = 15'd0;
+    if (izop_o) begin
+      if (mx_q == 2'd0) begin
+        if (d_mem_first_write) begin
+          mem_step_valid = 1'b1;
+          mem_step_write = 1'b1;
+          mem_step_addr = mem_w1_addr;
+        end else if (d_mem_read) begin
+          mem_step_valid = 1'b1;
+          mem_step_write = 1'b0;
+          mem_step_addr = mem_r1_addr;
+        end else if (d_write_memory) begin
+          mem_step_valid = 1'b1;
+          mem_step_write = 1'b1;
+          mem_step_addr = effective_addr_o;
+        end
+      end else if (mx_q == 2'd1) begin
+        if (d_mem_first_write && d_mem_read) begin
+          mem_step_valid = 1'b1;
+          mem_step_write = 1'b0;
+          mem_step_addr = mem_r1_addr;
+        end
+      end
+    end
+  end
+
+  assign mem_read_ack = izop_o && mem_step_valid && !mem_step_write &&
+                        mem_ready;
+  assign mem_write = izop_o && mem_step_write;
+  assign mem_req = (spop_o && d_operand_read) ||
+                   (izop_o && mem_step_valid);
   assign mem_req_o = mem_req;
   assign mem_write_o = mem_write;
-  assign mem_addr_o = effective_addr_o;
+  assign mem_addr_o = (spop_o && d_operand_read) ? effective_addr_o
+                                                 : mem_step_addr;
+  assign mem_wdata_o = a_o;
+
+  // SPOP completes after the operand handshake, or immediately when the
+  // instruction has no memory operand.
+  assign spop_ready = mem_ready || !d_operand_read;
+
+  always_comb begin
+    if (mem_steps == 2'd0)
+      op_done = 1'b1;
+    else if (!mem_step_valid)
+      op_done = 1'b1;
+    else
+      op_done = mem_ready && (mx_q == (mem_steps - 2'd1));
+  end
+
+  // Micro-step index inside IZOP.  It resets outside ACTIVE so a new
+  // instruction always starts at transaction 0.
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst || clear_i) begin
+      mx_q <= 2'd0;
+    end else if (!izop_o) begin
+      mx_q <= 2'd0;
+    end else if (mem_step_valid && mem_ready) begin
+      mx_q <= mx_q + 2'd1;
+    end
+  end
 
   besm6_memory_if u_memory (
     .clk(clk),
@@ -241,7 +496,7 @@ module besm6_core (
     .clear_i(clear_i),
     .req_i(mem_req),
     .write_i(mem_write),
-    .addr_i(effective_addr_o),
+    .addr_i(mem_addr_o),
     .wdata_i(a_o),
     .ext_ready_i(ext_mem_ready_i),
     .ext_rdata_i(ext_mem_rdata_i),
@@ -250,14 +505,14 @@ module besm6_core (
     .store_word_o(store_word_o),
     .store_buffer_flat_o(store_buffer_flat_o)
   );
-  assign mem_wdata_o = a_o;
 
-  // Operand word is latched when the read handshake completes.  The ALU is
-  // combinational and its result is published only by RETIRE.
+  // Operand word is latched when the read handshake completes, both in SPOP
+  // and in the second IZOP transaction of the stack forms.  The ALU/FPU are
+  // combinational and publish only at RETIRE.
   always_ff @(posedge clk or posedge rst) begin
     if (rst || clear_i) begin
       operand_q <= 48'd0;
-    end else if (spop_o && mem_ready) begin
+    end else if ((spop_o && d_operand_read && mem_ready) || mem_read_ack) begin
       operand_q <= operand_from_mem;
     end
   end
@@ -274,21 +529,39 @@ module besm6_core (
     .unsupported_o(alu_unsupported)
   );
 
+  // Combinational CPU floating block (pure functions, no extra instance).
+  // C# updates R before executing a+x/a*x/e+x/...; RTE uses the incoming mode
+  // and only sets logical afterwards.  YTA never changes R.
+  logic [5:0] fpu_r;
+  always_comb begin
+    unique case (d_rmode)
+      RS_LOG:  fpu_r = (r_o & 6'b100011) | 6'b000100;
+      RS_ADD:  fpu_r = (r_o & 6'b100011) | 6'b010000;
+      RS_MULT: fpu_r = (r_o & 6'b100011) | 6'b001000;
+      default: fpu_r = r_o;
+    endcase
+    if (opcode == OP_RTE)
+      fpu_r = r_o;
+  end
+  assign fpu_res = fpu_exec(d_fp_op, a_o, operand_q, fpu_r, y_o,
+                            effective_addr_o);
+
   // Branch conditions use registered architectural state.  UZA/U1A select
-  // their zero/one definition from the R mode bits, matching floating.py.
+  // their zero/one definition from the R mode bits, matching floating.py
+  // (additive tests bit 40, multiplicative bit 47).
   always_comb begin
     branch_take = 1'b0;
     if (d_branch) begin
       unique case (opcode)
         OP_UJ, OP_VJM: branch_take = 1'b1;
         OP_UZA: begin
-          if (r_o[4])       branch_take = ~a_o[41];  // additive
+          if (r_o[4])       branch_take = ~a_o[40];  // additive
           else if (r_o[3])  branch_take = a_o[47];   // multiplicative
           else if (r_o[2])  branch_take = (a_o == 48'd0);
           else              branch_take = 1'b0;
         end
         OP_U1A: begin
-          if (r_o[4])       branch_take = a_o[41];
+          if (r_o[4])       branch_take = a_o[40];
           else if (r_o[3])  branch_take = ~a_o[47];
           else if (r_o[2])  branch_take = (a_o != 48'd0);
           else              branch_take = 1'b0;
@@ -320,23 +593,32 @@ module besm6_core (
       AS_Y:        a_next = y_o;
       AS_A_HOLD:   a_next = a_o;
       AS_R:        a_next = {42'b0, r_o};
+      AS_M_EA:     a_next = m_read[effective_addr_o[3:0]];
+      AS_FPU:      a_next = fpu_res[47:0];
       default:     a_next = alu_result[47:0];
     endcase
+
+    // Extracode results arrive only through the clean external bus and are
+    // published on RETIRE, never by the decoder or a hidden service.
+    if (d_extracode && ext_a_we) begin
+      a_next = ext_a_result;
+    end
 
     unique case (d_y_source)
       YS_ALU:  y_next = alu_result[47:0];
       YS_A:    y_next = a_o;
       YS_ZERO: y_next = 48'd0;
+      YS_FPU:  y_next = fpu_res[95:48];
       default: y_next = y_o;
     endcase
 
     // XTR and NTR are the two mode-register owners: XTR takes R from the
-    // memory word bits 46:41; NTR takes R from the instruction address field.
+    // memory word bits 46:41; NTR takes R from the C-applied address field.
     r_next = r_o;
     if (opcode == OP_XTR) begin
       r_next = operand_q[46:41];
     end else if (opcode == OP_NTR) begin
-      r_next = ea_field[5:0];
+      r_next = c_applied_addr[5:0];
     end else begin
       unique case (d_rmode)
         RS_LOG:  r_next = (r_o & 6'b100011) | 6'b000100;
@@ -345,11 +627,18 @@ module besm6_core (
         default: r_next = r_o;
       endcase
     end
+    if (d_extracode && ext_r_we) begin
+      r_next = ext_r_result;
+    end
 
     c_value = (opcode == OP_WTC) ? operand_q[14:0] : effective_addr_o;
     c_next = c_value;
 
-    if (d_m_target_from_eff) begin
+    if (d_extracode && ext_m14_we) begin
+      m_write_addr = 4'd14;
+    end else if (d_m15_dec || d_m15_inc || opcode == OP_STI || predec) begin
+      m_write_addr = 4'd15;
+    end else if (d_m_target_from_eff) begin
       m_write_addr = effective_addr_o[3:0];
     end else if (d_m_target_from_field) begin
       m_write_addr = ea_field[3:0];
@@ -370,15 +659,46 @@ module besm6_core (
       MS_M_PLUS_1: m_next = selected_m + 15'd1;
       default:     m_next = 15'd0;
     endcase
+
+    // Stack-form M publications.
+    if (d_m15_dec) begin
+      m_next = m_read[15] - 15'd1;
+    end else if (d_m15_inc) begin
+      m_next = m_read[15] + 15'd1;
+    end else if (opcode == OP_STI) begin
+      m_next = sti_target15 ? a_o[14:0] : (m_read[15] - 15'd1);
+    end else if (predec) begin
+      m_next = m_read[15] - 15'd1;
+    end
+
+    // M14 = effective address for every accepted extracode.
+    if (d_extracode && ext_m14_we) begin
+      m_next = ext_m14_o;
+    end
   end
 
   // ATX increments M[reg] only for the architectural stack form addr=0/reg=15.
   // VLM increments M[reg] only when its branch condition is true.
   assign atx_stack = (opcode == OP_ATX) &&
                      (ea_field == 15'd0) && (reg_field == 4'd15);
-  assign m_write_en = d_write_m &&
-                      ((opcode != OP_ATX) || atx_stack) &&
-                      ((opcode != OP_VLM) || branch_take);
+  assign m_write_en = (d_write_m &&
+                       ((opcode != OP_ATX) || atx_stack) &&
+                       ((opcode != OP_VLM) || branch_take)) ||
+                      predec ||
+                      (d_extracode && ext_m14_we);
+
+  // STI publishes M[eff&15] through the second M write port; target 15 is the
+  // same cell as the primary M15 write and is handled by the primary port.
+  assign m_write_b_en = (opcode == OP_STI) && d_write_m_extra &&
+                        !sti_target15;
+  assign m_write_b_addr = effective_addr_o[3:0];
+  assign m_write_b_next = a_o[14:0];
+
+  // Guest supervisor vector transfer wins over the decoder branch at RETIRE.
+  assign ext_branch = d_extracode && ext_vector_valid;
+  assign branch_take_final = branch_take || ext_branch;
+  assign branch_addr_final = ext_branch ? {6'b000000, ext_vector_addr}
+                                        : branch_addr;
 
   // UTC/WTC leave C untouched when the new value is zero; ApplyC is consumed
   // by the next instruction in all cases.
@@ -405,12 +725,15 @@ module besm6_core (
     .m_next_i(m_next),
     .m_write_addr_i(m_write_addr),
     .m_write_i(m_write_en),
-    .write_a_i(d_write_a),
+    .m_next_b_i(m_write_b_next),
+    .m_write_addr_b_i(m_write_b_addr),
+    .m_write_b_i(m_write_b_en),
+    .write_a_i(d_write_a || (d_extracode && ext_a_we)),
     .write_y_i(d_write_y),
-    .write_r_i(d_write_r),
+    .write_r_i(d_write_r || (d_extracode && ext_r_we)),
     .write_c_i(c_write_en),
-    .branch_take_i(branch_take),
-    .branch_addr_i(branch_addr),
+    .branch_take_i(branch_take_final),
+    .branch_addr_i(branch_addr_final),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),
@@ -424,21 +747,43 @@ module besm6_core (
     .m_flat_o(m_flat)
   );
 
+  // Halt the machine for STOP or for an extracode halt/trap/unsupported
+  // terminal boundary.  Latch trap/unsupported so the signal stays visible
+  // after the boundary controller releases EX_DONE.
   always_ff @(posedge clk or posedge rst) begin
     if (rst || clear_i) begin
       halted_q <= 1'b0;
-    end else if (retire_o && d_halted) begin
-      halted_q <= 1'b1;
+      trap_latched_q <= 1'b0;
+      unsupported_latched_q <= 1'b0;
+    end else begin
+      if (retire_o && (d_halted || ext_halt || ext_trap || ext_unsupported)) begin
+        halted_q <= 1'b1;
+      end
+      if (retire_o && (trap_any || fault_i || ext_trap)) begin
+        trap_latched_q <= 1'b1;
+      end
+      if (retire_o && (d_unsupported || ext_unsupported)) begin
+        unsupported_latched_q <= 1'b1;
+      end
     end
   end
 
   assign fetch_addr_o = k_o;
   assign m_flat_o = m_flat;
 
-  assign extracode_req_o = d_extracode && izop_o && !extracode_done_i;
+  // Clean CPU-side extracode bus.
+  assign ext_req_o = ext_req;
+  assign ext_busy_o = ext_busy;
+  assign ext_done_o = ext_done;
+  assign ext_vector_valid_o = ext_vector_valid;
+  assign ext_vector_addr_o = ext_vector_addr;
+
+  // Compatibility aliases for the existing smoke harness.
+  assign extracode_req_o = ext_req;
+
   assign valid_o = d_valid && !halted_q;
-  assign unsupported_o = d_unsupported;
-  assign trap_o = trap_any || fault_i;
+  assign unsupported_o = d_unsupported || ext_unsupported || unsupported_latched_q;
+  assign trap_o = trap_any || fault_i || ext_trap || trap_latched_q;
   assign halted_o = halted_q;
 
 endmodule

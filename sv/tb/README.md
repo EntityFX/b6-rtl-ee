@@ -1,8 +1,13 @@
-# sv/tb — RTL simulation smoke harness
+# sv/tb — RTL simulation harnesses
 
-Минимальный стенд для `besm6_core`: CPU + 32K×48 RAM + загрузка K/H.
-Он **не** моделирует drum/disk/принтер, DRAM RAS/CAS/refresh, гостевые
-экстракоды и ОС.
+Два стенда:
+
+- `besm6_tb` — CPU + 32K×48 RAM, без внешних сервисов;
+- `besm6_machine_tb` — CPU + `besm6_xc_wrapper` + math/print/media + RAM,
+  записывает GOST-поток `*64/*71`.
+
+Оба — функциональная RTL-симуляция; синтез, DRAM RAS/CAS/refresh, тайминги,
+гостевой OS handler и загрузка ОС не доказаны.
 
 ## Запуск
 
@@ -10,26 +15,46 @@
 
 ```powershell
 $env:IVERILOG_BIN = "C:\iverilog\bin"
+
+# CPU smoke
 python -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/smoke.mem
-python -X utf8 tools/rtl_sim.py --mem sv/tb/fixtures/hello.mem
+
+# Machine hello: *64 -> GOST 2D 42 FE
+python -X utf8 tools/rtl_sim.py --top besm6_machine `
+  --mem sv/tb/fixtures/hello.mem --expect 1
+
+# Machine load/store smoke
+python -X utf8 tools/rtl_sim.py --top besm6_machine `
+  --mem sv/tb/fixtures/smoke.mem --expect 2
 ```
 
-Ожидаемый smoke-результат:
+Ожидаемые результаты:
 
 ```text
-RTL_HALT cycles=13 retired=3 K=1001 H=1 A=123456789abc ...
+RTL_HALT cycles=13 retired=3 K=1001 H=1 A=123456789abc
 RTL_MEM1=123456789abc
+
+MACHINE_CHARS n=3 2d 42 fe
+MACHINE_HALT cycles=46 retired=3 K=1001 H=1 A=000000000000
+MACHINE_TB PASS expect=1
 ```
 
-`hello.mem` — 5 слов `dubs/hello.dub` по адресу `0o1000`; RTL доходит до
-`stop`, но `*64` остаётся границей extracode и не печатает `HI`. Это
-исполнение CPU-тракта, а не полная загрузка `.dub`/ОС.
+## Media fixtures
+
+- `fixtures/media/disk24_288z.hex` — полный disk 24 (294912 слов);
+- `fixtures/media/drum1.hex`, `drum16.hex`, `drum17.hex` — drum-образы;
+- `tools/export_rtl_media.py` — экспорт word48-be6 → hex + SHA-256;
+- `tools/export_rtl_fixture.py` — C# fixture → memory.hex + media meta.
+
+Dhrystone fixture запускается с `+BOOTK=1032`, `+DISK=...`, `+MAP_DRUM=17`.
+Текущий статус: `DHRYSTONE_TIMEOUT`/`blocked-no-pass-claim`, не pass.
 
 ## Ограничения
 
-- `besm6_memory_if` — один `req/ready`, без DRAM-таймингов.
-- `extracode_req_o` — только запрос; гостевой обработчик не реализован.
-- 25 опкодов явно трапают (stack-формы, floating, exponent/shift, rte/yta).
+- `besm6_media` — упрощённая dense-модель, не исторический контроллер.
+- media device-port внутри machine/wrapper пока 15-битный; полный диск
+  загружается через `+DISK`.
+- CPU ISA расширен stack/floating/shift/rte/yta; Dhrystone пока timeout, не STOP.
 - Нет сравнения RTL с C# на произвольной трассе и нет `verified`.
 
 Подробности: [`docs/systemverilog-export.md`](../../docs/systemverilog-export.md).
