@@ -79,7 +79,11 @@ def source_files(top: str) -> list[Path]:
     # besm6_rtl.f already lists the CPU, external services, wrapper and machine.
     files = cpu_sources()
     if top == "besm6_machine":
-        files += [TB / "besm6_ram.sv", TB / "besm6_machine_tb.sv"]
+        files += [
+            TB / "besm6_ram.sv",
+            TB / "besm6_media_mem_sim.sv",
+            TB / "besm6_machine_tb.sv",
+        ]
     else:
         files += [TB / "besm6_ram.sv", TB / "besm6_tb.sv"]
     return files
