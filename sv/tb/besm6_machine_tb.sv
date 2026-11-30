@@ -299,6 +299,8 @@ module besm6_machine_tb;
                  cycles, retired, k, h, opcode, effective_addr,
                  block_half, prev_word, m_flat[0 +: 15],
                  trap, unsupported, xc_unsup, stage, xc_busy);
+        if (dumpmem != "")
+          $writememh(dumpmem, ram.mem);
         $display("DHRYSTONE_RESULT blocked-no-pass-claim");
       end else begin
         $display("DHRYSTONE_TIMEOUT cycles=%0d retired=%0d K=%0o H=%0d A=%h trap=%0d unsupported=%0d xc_unsupported=%0d",

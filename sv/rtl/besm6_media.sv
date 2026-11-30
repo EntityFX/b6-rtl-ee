@@ -105,9 +105,8 @@ module besm6_media (
 
   // -- simplified media geometry ---------------------------------------------
   localparam int DRUM_WORDS  = 32768;  // 32 tracts * 1024 words per controller
-  // Banks 0..3 are controllers 0, 1, 16, 17; bank 4 is the MONSYS scratch
-  // controller 14 (C# keeps a separate zero-initialized drum for it).
-  localparam int DRUM_BANKS  = 5;
+  // C# keeps a separate drum image for every controller 0..23.
+  localparam int DRUM_BANKS  = 24;
   localparam int DISK_ZONES  = 288;    // TapeImage dense disk: 288 zones
   localparam int DISK_WORDS  = DISK_ZONES * 1024;  // 294912 words
   localparam logic [5:0] DISK_BASE = 6'd24;
@@ -191,14 +190,11 @@ module besm6_media (
   // Drum controller -> internal bank.  Only the controllers used by the
   // MONSYS/Dhrystone path are attached; other units are explicit refusals.
   function automatic integer drum_bank(input logic [5:0] unit);
-    case (unit & 6'h1F)
-      6'd0:    drum_bank = 0;
-      6'd1:    drum_bank = 1;
-      6'd16:   drum_bank = 2;
-      6'd17:   drum_bank = 3;
-      6'd14:   drum_bank = 4;
-      default: drum_bank = -1;
-    endcase
+    // C# uses unit & 31 for the drum controller.  The RTL models 0..23.
+    if ((unit & 6'h1F) < 6'd24)
+      drum_bank = unit & 6'h1F;
+    else
+      drum_bank = -1;
   endfunction
 
   // -- initial image load (plusargs; no host callbacks) ----------------------
@@ -218,12 +214,12 @@ module besm6_media (
       $readmemh(media_file, drum_mem, 0, DRUM_WORDS-1);
     if ($value$plusargs("DRUM1=%s", media_file))
       $readmemh(media_file, drum_mem, DRUM_WORDS, 2*DRUM_WORDS-1);
-    if ($value$plusargs("DRUM16=%s", media_file))
-      $readmemh(media_file, drum_mem, 2*DRUM_WORDS, 3*DRUM_WORDS-1);
-    if ($value$plusargs("DRUM17=%s", media_file))
-      $readmemh(media_file, drum_mem, 3*DRUM_WORDS, 4*DRUM_WORDS-1);
     if ($value$plusargs("DRUM14=%s", media_file))
-      $readmemh(media_file, drum_mem, 4*DRUM_WORDS, 5*DRUM_WORDS-1);
+      $readmemh(media_file, drum_mem, 14*DRUM_WORDS, 15*DRUM_WORDS-1);
+    if ($value$plusargs("DRUM16=%s", media_file))
+      $readmemh(media_file, drum_mem, 16*DRUM_WORDS, 17*DRUM_WORDS-1);
+    if ($value$plusargs("DRUM17=%s", media_file))
+      $readmemh(media_file, drum_mem, 17*DRUM_WORDS, 18*DRUM_WORDS-1);
     if ($value$plusargs("DISK=%s", media_file)) begin
       $readmemh(media_file, disk_mem);
       present_q = 1'b1;
@@ -249,17 +245,17 @@ module besm6_media (
   end
 
   // -- device-side media port ------------------------------------------------
-  logic [1:0] media_drum_bank;
+  logic [4:0] media_drum_bank;
   logic       media_drum_ok;
 
   always_comb begin
-    media_drum_bank = 2'd0;
+    media_drum_bank = 5'd0;
     media_drum_ok   = 1'b0;
     if (media_drum_unit_i == 6'd16) begin
-      media_drum_bank = 2'd2;
+      media_drum_bank = 5'd16;
       media_drum_ok   = 1'b1;
     end else if (media_drum_unit_i == 6'd17) begin
-      media_drum_bank = 2'd3;
+      media_drum_bank = 5'd17;
       media_drum_ok   = 1'b1;
     end
   end
