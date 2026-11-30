@@ -3,6 +3,9 @@
 Эталон: `C:\projects\besm6.net\src\Besm6.Runtime\Loading\MonsysBootstrapper.cs`,
 `TapeImage.cs`, `HostedStorageService.Transfers.cs`.
 
+Ниже описана **hosted/diagnostic**-подготовка состояния из C#-эталона, а не
+аппаратная загрузка и не доказанный native boot.
+
 ## Подготовка C#
 
 1. Диск MONSYS монтируется на unit 24.
@@ -11,8 +14,12 @@
 4. Таблица пишется по адресам 1536..1544 (`0o3000..0o3010`).
 5. `K = 1032`, левая половина.
 
-Это программная подготовка памяти и устройств, не аппаратный cold boot и не
-ROM.
+Это программная подготовка памяти и устройств в hosted-стенде, не аппаратный
+cold boot. Синтезируемый `besm6_boot_rom.sv` хранит те же 12 loader-слов и
+9 table-слов и выдаёт reset vector `K=1032, H=0`; на HEAD `0fbdab3` его
+read-overlay подключён в первый SoC-срез `besm6_soc_top`. Copy loader при этом
+не управляется и слова в SRAM не копирует, поэтому ROM-overlay не превращает
+описанный прогон в cold/native boot.
 
 ## Слова загрузчика
 
@@ -31,19 +38,38 @@ ROM.
 | 1042 | `0xE00000DA03BB` | `atx (16), vtm 1673(15)` |
 | 1043 | `0xFC0000090000` | `uj (17), utc` |
 
-## Требования к RTL
+## Требования к RTL и текущий статус
 
-- загрузить эти слова и таблицу;
-- смонтировать `monsys.9` на unit 24;
-- промаршрутизировать `*70` physIo unit 17 на disk 24;
-- поддержать drum unit 14 как scratch-контроллер C#;
-- стартовать с `K=1032`, `H=0`;
-- не подменять гостевые обработчики host-сервисами в native-профиле.
+- загрузить эти слова и таблицу — образ есть в `besm6_boot_rom.sv` и в
+  C#-фикстуре; read-overlay wired в `besm6_soc_top`, но copy/cold boot не
+  доказан;
+- смонтировать `monsys.9` на unit 24 — в hosted-стенде через media-модель;
+- промаршрутизировать `*70` physIo unit 17 на disk 24 — functional hosted path,
+  не исторический контроллер;
+- поддержать drum unit 14 как scratch-контроллер C# — функциональная dense-модель
+  `besm6_media`;
+- стартовать с `K=1032`, `H=0` — reset vector есть в ROM и в фикстуре;
+- не подменять гостевые обработчики host-сервисами в native-профиле —
+  требование остаётся; `besm6_supervisor` реализует native/hosted policy как
+  отдельный блок, но native-профиль не запущен и не проверен в SoC.
 
-## Dhrystone
+CPU+bus+memory controller+ROM overlay собраны в первый SoC-срез и проходят
+короткие фикстуры; MMU, IRQ-controller, DRAM, UART/timer, bridge и hosted-тайлы
+в него не включены. Остальные блоки проверены unit/directed-тестами; инвентарь
+— в [`soc-blocks.md`](soc-blocks.md). Baseline HEAD `0fbdab3`: **80 tests OK,
+2 skipped**; directed-тест native IRQ entry/return in progress и в baseline не
+входит. Интегрированного MONSYS boot нет.
+
+## Dhrystone (исторический hosted/diagnostic результат)
 
 Для `examples/dhrystone-num1-ftn.dub` C# проходит **7 001 020** инструкций
-и выдаёт `ALL 18 CONTROL VALUES MATCH`. RTL проходит **7 001 021** retired
+и выдаёт `ALL 18 CONTROL VALUES MATCH`. RTL проходит **7 001 021 retired**
 (STOP, `K=0o430`, `A=0`, `C=0o1742`) и содержит ту же итоговую строку в
 GOST-потоке. Финальная память совпадает с C#: 32768 слов, 0 отличий.
-Это функциональная проверка RTL, не аппаратная загрузка ОС.
+
+Этот STOP исторически получен с диагностическим **`+DEBUGCONT`** в
+`besm6_machine_tb.sv`: plusarg тестбенча, не RTL-логика и не normal/native boot.
+Реальные `*67`/E67 watchpoints реализованы в `besm6_core` и `besm6_xc_wrapper`
+и unit-тестированы. Полный 7M-прогон **без `+DEBUGCONT`** — pending/in progress;
+поэтому цифры выше — функциональная проверка hosted/diagnostic-контура, а не
+аппаратная загрузка ОС и не доказательство native MONSYS boot.
