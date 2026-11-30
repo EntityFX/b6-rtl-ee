@@ -41,6 +41,8 @@ module besm6_xc_wrapper (
   // it.  Keep the port so a future CPU revision can wire it without a wrapper
   // change.
   input  logic [5:0]  r_i,
+  // M0..M15 for *64 pointer start/end register indexing.
+  input  logic [224:0] m_flat_i,
 
   // Result/terminal handshake back to the CPU boundary controller.
   output logic        done_o,
@@ -648,6 +650,7 @@ module besm6_xc_wrapper (
     .a_i(a_q),
     .r_i(r_q),
     .m14_i(m14_q),
+    .m_flat_i(m_flat_i),
     .busy_o(print_busy),
     .done_o(print_done),
     .a_o(print_a),

@@ -34,6 +34,8 @@ module besm6_print (
   input  logic [47:0] a_i,
   input  logic [5:0]  r_i,
   input  logic [14:0] m14_i,
+  // M0..M15, indexed by the *64 pointer word's start/end register fields.
+  input  logic [224:0] m_flat_i,
 
   output logic        busy_o,
   output logic        done_o,
@@ -121,7 +123,18 @@ module besm6_print (
   logic [47:0] ptr_word, info_word, cur_word;
   logic [3:0]  start_reg, end_reg;
   logic [14:0] start_addr;
+  logic [14:0] ptr_start_addr, ptr_end_addr;
   logic [4:0]  flags;
+
+  function automatic logic [14:0] m_at(input logic [3:0] idx);
+    m_at = (idx == 4'd0) ? 15'd0 : m_flat_i[(idx - 4'd1) * 15 +: 15];
+  endfunction
+
+  // C# E64 adds M[startReg]/M[endReg] to the pointer word fields.
+  always_comb begin
+    ptr_start_addr = (cur_word[38:24] + m_at(cur_word[47:44])) & 15'h7FFF;
+    ptr_end_addr   = (cur_word[14:0]  + m_at(cur_word[23:20])) & 15'h7FFF;
+  end
   logic [6:0]  fmt, offset, digits, width, rep_cnt;
   logic        finish_bit;
   logic [2:0]  skip_field;
@@ -427,17 +440,13 @@ module besm6_print (
             end_reg   <= cur_word[23:20];
             end_addr  <= cur_word[14:0];
             flags     <= cur_word[43:39];
-            if (cur_word[47:44] != 4'd0 || cur_word[23:20] != 4'd0) begin
-              // M[1..15] is not on the service bus.
-              unsupported_o <= 1'b1;
-              state <= S_IDLE;
-            end else if (cur_word[38:24] == 15'd0) begin
+            if (ptr_start_addr == 15'd0) begin
               unsupported_o <= 1'b1;
               state <= S_IDLE;
             end else begin
-              data_ptr <= cur_word[38:24];
-              if (cur_word[14:0] <= cur_word[38:24])
-                end_addr <= 15'd0;
+              data_ptr <= ptr_start_addr;
+              end_addr <= (ptr_end_addr <= ptr_start_addr) ? 15'd0
+                                                           : ptr_end_addr;
               if (cur_word[42]) begin
                 // Dubna raw mode (flags & 010).
                 ds_mode      <= DSM_DUB;

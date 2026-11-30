@@ -105,7 +105,9 @@ module besm6_media (
 
   // -- simplified media geometry ---------------------------------------------
   localparam int DRUM_WORDS  = 32768;  // 32 tracts * 1024 words per controller
-  localparam int DRUM_BANKS  = 4;      // controllers 0, 1, 16, 17
+  // Banks 0..3 are controllers 0, 1, 16, 17; bank 4 is the MONSYS scratch
+  // controller 14 (C# keeps a separate zero-initialized drum for it).
+  localparam int DRUM_BANKS  = 5;
   localparam int DISK_ZONES  = 288;    // TapeImage dense disk: 288 zones
   localparam int DISK_WORDS  = DISK_ZONES * 1024;  // 294912 words
   localparam logic [5:0] DISK_BASE = 6'd24;
@@ -194,6 +196,7 @@ module besm6_media (
       6'd1:    drum_bank = 1;
       6'd16:   drum_bank = 2;
       6'd17:   drum_bank = 3;
+      6'd14:   drum_bank = 4;
       default: drum_bank = -1;
     endcase
   endfunction
@@ -219,6 +222,8 @@ module besm6_media (
       $readmemh(media_file, drum_mem, 2*DRUM_WORDS, 3*DRUM_WORDS-1);
     if ($value$plusargs("DRUM17=%s", media_file))
       $readmemh(media_file, drum_mem, 3*DRUM_WORDS, 4*DRUM_WORDS-1);
+    if ($value$plusargs("DRUM14=%s", media_file))
+      $readmemh(media_file, drum_mem, 4*DRUM_WORDS, 5*DRUM_WORDS-1);
     if ($value$plusargs("DISK=%s", media_file)) begin
       $readmemh(media_file, disk_mem);
       present_q = 1'b1;

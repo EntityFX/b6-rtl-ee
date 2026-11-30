@@ -302,7 +302,10 @@ module besm6_core (
   // Stack pre-decrement for C# STACK_LOAD_OPS: address field 0 and reg 15.
   assign predec = d_stack_load && (c_applied_addr == 15'd0) &&
                   (reg_field == 4'd15);
-  assign m15_au = predec ? (m_read[15] - 15'd1) : m_read[15];
+  // XTS forms its second operand address after M15 has been incremented
+  // (C# BeginSecondXts); the first store still uses the old M15.
+  assign m15_au = (opcode == OP_XTS) ? (m_read[15] + 15'd1)
+                 : predec ? (m_read[15] - 15'd1) : m_read[15];
 
   besm6_address_unit u_address (
     .ea_field_i(ea_field),

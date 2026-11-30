@@ -181,6 +181,7 @@ module besm6_machine (
     .m14_i(ext_m14),
     .a_i(ext_a_abi),
     .r_i(r_o),
+    .m_flat_i(m_flat_o),
     .done_o(ext_done),
     .a_o(ext_a_result),
     .a_we_o(ext_a_we),
