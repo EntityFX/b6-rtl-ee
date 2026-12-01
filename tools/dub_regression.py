@@ -15,6 +15,11 @@ For each discovered job it creates a *fresh* directory below ``--out-root`` and:
    disk unit 24 -> ``+DISK`` (+ ``+TAPE_ID``/``+DISK_RW``); other disk units
    (for example the B tape on unit 31) -> ``+VOLUME1/2`` (+ ``_ID``/``_RW``);
    drums 0/1/14/16/17 -> ``+DRUM*``;
+   known runtime tapes requested by the job but absent from the load-time
+   fixture (for example ``bemsh.739``) -> the next free ``+VOLUME<n>``
+   catalog slot (+ ``_ID``/``_RW``/``_PRESENT``) from the local ``tapes/``
+   directory.  A missing runtime image is a ``TOOL_ERROR``; when all catalog
+   slots are already used by fixture media the job is ``UNSUPPORTED``;
 4. compiles ``besm6_machine_tb`` once and runs every job with ``+EXPECT=3``,
    ``+BOOTK`` from the fixture, ``+MAXC``, ``+PRINT_DEFERRED=1``,
    ``+CHAROUT`` and ``+DUMPMEM``;
@@ -88,8 +93,114 @@ DRUM_PLUSARG = {0: "DRUM0", 1: "DRUM1", 14: "DRUM14",
                 16: "DRUM16", 17: "DRUM17"}
 DRUM_WORDS = 32768
 DISK_UNIT = 24
+DISK_WORDS = 288 * 1024       # one dense catalog volume in the RTL model
 MAX_VOLUME_SLOTS = 3          # slot 0 is reserved for +DISK
 MAX_EXTRA_DISK_VOLUMES = MAX_VOLUME_SLOTS - 1
+
+# Known runtime tape images.  They are not part of the load-time fixture, but
+# the guest mounts them through E57 ASSIGN by exact volume id, so the RTL needs
+# the same catalog entry the C# TapeMountService resolves from ``tapes/``.
+# All bundled runtime images are read-only compiler/library media.
+KNOWN_TAPES: dict[str, dict] = {
+    "monsys.9": {"volumeId": 0xB6FBB3E73009, "readOnly": True},
+    "librar.12": {"volumeId": 0xB298B2872012, "readOnly": True},
+    "librar.37": {"volumeId": 0xB298B2872037, "readOnly": True},
+    "bemsh.739": {"volumeId": 0x929CF08636D9, "readOnly": True},
+    "b.7": {"volumeId": 0x880000000007, "readOnly": True},
+}
+
+# Same channel -> tape mapping as Besm6.Runtime.Storage.TapeImage.
+# ``*tape:<octal channel>/<name>[,zone]`` in a .dub job card.
+RUNTIME_TAPE_BY_CHANNEL = {
+    7: "b.7",           # 007 oct
+    9: "monsys.9",      # 011 oct
+    10: "librar.12",    # 012 oct
+    31: "librar.37",    # 037 oct
+    217: "bemsh.739",   # 0331 oct
+}
+
+# Jobs whose compiler wrapper requests a known tape without declaring a
+# ``*tape`` card.  Patterns are matched against the project-relative path.
+JOB_RUNTIME_TAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("examples/bemsh.dub", ("bemsh.739",)),
+    ("examples/b/*.dub", ("b.7",)),
+)
+
+
+def _tape_name_from_mount(name: str, channel: int | None = None) -> str | None:
+    """Resolve a .dub tape name/channel to a bundled tape file name."""
+    if channel is not None and channel in RUNTIME_TAPE_BY_CHANNEL:
+        return RUNTIME_TAPE_BY_CHANNEL[channel]
+    lowered = (name or "").strip().lower()
+    if "monsys" in lowered or lowered == "9":
+        return "monsys.9"
+    if "librar" in lowered:
+        return "librar.12" if "12" in lowered else "librar.37"
+    if "bemsh" in lowered or "dispac" in lowered:
+        return "bemsh.739"
+    if lowered == "b" or lowered.startswith("b/"):
+        return "b.7"
+    return None
+
+
+def runtime_tape_requirements(job: Path) -> list[str]:
+    """Return known tapes a job mounts at runtime (not from its initial fixture).
+
+    Sources are the job's own ``*bemsh`` / ``*tape`` / ``*library`` cards plus
+    the small explicit job-name table above.  Unknown names are ignored here;
+    the media planner still refuses an unresolved known requirement rather than
+    inventing a mount.
+    """
+    names: list[str] = []
+
+    def add(name: str | None) -> None:
+        if name and name not in names:
+            names.append(name)
+
+    try:
+        lines = job.read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        raise JobError(f"cannot read job script {job}: {exc}") from exc
+
+    for raw in lines:
+        text = raw.strip()
+        if not text.startswith("*"):
+            continue
+        lowered = text.lower()
+        if lowered.startswith("*bemsh") or lowered.startswith("*dispac"):
+            add("bemsh.739")
+        elif lowered.startswith("*tape"):
+            argument = (text.split(":", 1)[1] if ":" in text
+                        else text[5:]).strip()
+            channel: int | None = None
+            mount = argument
+            if "/" in argument:
+                channel_text, mount = argument.split("/", 1)
+                try:
+                    channel = int(channel_text.strip(), 8)
+                except ValueError:
+                    channel = None
+            mount = mount.split(",", 1)[0].strip()
+            add(_tape_name_from_mount(mount, channel))
+        elif lowered.startswith("*librar") or lowered.startswith("*library"):
+            argument = (text.split(":", 1)[1] if ":" in text
+                        else text.split(None, 1)[-1]).strip()
+            if argument in ("12", "012"):
+                add("librar.12")
+            elif argument in ("37", "037"):
+                add("librar.37")
+
+    try:
+        relative = job.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        relative = job.as_posix()
+    for pattern, tapes in JOB_RUNTIME_TAPES:
+        if (fnmatch.fnmatch(relative, pattern)
+                or fnmatch.fnmatch(job.name, pattern)):
+            for tape in tapes:
+                add(tape)
+    return names
 
 
 class JobError(RuntimeError):
@@ -151,6 +262,19 @@ def write_absolute_drum_hex(source: Path, destination: Path, unit: int) -> int:
         raise JobError(
             f"{source}: {len(words)} words exceeds a {DRUM_WORDS}-word drum")
     lines = [f"@{unit * DRUM_WORDS:06X}"]
+    lines.extend(f"{word & ((1 << 48) - 1):012X}" for word in words)
+    destination.write_text("\n".join(lines) + "\n", encoding="ascii")
+    return len(words)
+
+
+def write_disk_hex(source: Path, destination: Path) -> int:
+    """Write a relative disk/volume image for ``+VOLUME<n>`` loading."""
+    words = words_from_bin(source)
+    if len(words) > DISK_WORDS:
+        raise UnsupportedError(
+            f"{source.name}: {len(words)} words exceeds the {DISK_WORDS}-word "
+            f"dense catalog volume in besm6_media_mem_sim")
+    lines = ["@000000"]
     lines.extend(f"{word & ((1 << 48) - 1):012X}" for word in words)
     destination.write_text("\n".join(lines) + "\n", encoding="ascii")
     return len(words)
@@ -378,10 +502,25 @@ def resolve_csharp_repo(explicit: Path | None) -> Path:
 
 
 def build_media_plan(rtl_dir: Path, fixture_rtl: dict,
-                     csharp_dir: Path, csharp_manifest: dict) -> tuple[list[str], list[dict]]:
-    """Translate fixture media mounts into machine-testbench plusargs."""
+                     csharp_dir: Path, csharp_manifest: dict, *,
+                     job: Path | None = None,
+                     runtime_tapes: list[str] | None = None,
+                     tape_dir: Path | None = None
+                     ) -> tuple[list[str], list[dict]]:
+    """Translate fixture media mounts into machine-testbench plusargs.
+
+    ``runtime_tapes`` names known images mounted by the guest through E57 but
+    not present in the load-time fixture (BEMSH requests ``bemsh.739``).  They
+    are loaded from ``tapes/`` into the next free catalog slot.  A tape id that
+    is already present in the fixture plan is reused instead of duplicated.
+    """
     plusargs: list[str] = []
     plan: list[dict] = []
+    if runtime_tapes is None:
+        runtime_tapes = runtime_tape_requirements(job) if job is not None else []
+    if tape_dir is None:
+        tape_dir = ROOT / "tapes"
+    tape_dir = Path(tape_dir)
 
     source_by_key: dict[tuple[str, int], Path] = {}
     for item in csharp_manifest.get("media", []):
@@ -484,9 +623,76 @@ def build_media_plan(rtl_dir: Path, fixture_rtl: dict,
             "slot": index,
         })
 
+    # Runtime tapes are not load-time fixture media.  Supply each one through a
+    # free +VOLUME slot with its real catalog id; when the same id is already
+    # mounted from the fixture (for example b.7 on the B examples' Disk 31),
+    # share that catalog entry rather than creating an ambiguous duplicate.
+    used_ids = {entry["volumeId"] for entry in plan
+                if entry["volumeId"] != 0 and entry.get("plusarg")}
+    next_slot = 1 + len(extras)
+    seen_runtime: set[str] = set()
+    for name in runtime_tapes:
+        if name in seen_runtime:
+            continue
+        seen_runtime.add(name)
+        if (not name or Path(name).name != name or "/" in name
+                or "\\" in name):
+            raise JobError(f"invalid runtime tape name: {name!r}")
+        info = KNOWN_TAPES.get(name)
+        if info is None:
+            raise JobError(
+                f"runtime tape {name!r} has no known volume id in "
+                f"KNOWN_TAPES; refusing to invent a mount")
+        volume_id = int(info["volumeId"])
+        read_only = bool(info["readOnly"])
+        if volume_id in used_ids:
+            plan.append({
+                "kind": "RuntimeTape",
+                "name": name,
+                "volumeId": volume_id,
+                "readOnly": read_only,
+                "plusarg": None,
+                "slot": None,
+                "skipped": "volume id already mounted by fixture media",
+            })
+            continue
+        source = tape_dir / name
+        if not source.is_file():
+            raise JobError(
+                f"required runtime tape image is missing: {source} "
+                f"(volume id {volume_id:012X})")
+        if next_slot >= MAX_VOLUME_SLOTS:
+            raise UnsupportedError(
+                f"runtime tape {name} needs a catalog slot, but fixture media "
+                f"already uses all {MAX_EXTRA_DISK_VOLUMES} extra +VOLUME "
+                f"slots beside +DISK")
+        hex_name = f"tape-{next_slot}-{name}.hex"
+        words = write_disk_hex(source, rtl_dir / hex_name)
+        writable = 0 if read_only else 1
+        path = rtl_dir / hex_name
+        plusargs += [
+            f"+VOLUME{next_slot}={path}",
+            f"+VOLUME{next_slot}_ID={volume_id:012X}",
+            f"+VOLUME{next_slot}_RW={writable}",
+            f"+VOLUME{next_slot}_PRESENT=1",
+        ]
+        plan.append({
+            "kind": "RuntimeTape",
+            "name": name,
+            "volumeId": volume_id,
+            "readOnly": read_only,
+            "plusarg": f"VOLUME{next_slot}",
+            "file": hex_name,
+            "slot": next_slot,
+            "words": words,
+        })
+        used_ids.add(volume_id)
+        next_slot += 1
+
     # Two different unit numbers must not claim the same catalog id; the E57
     # scan would select the first match and silently mount the wrong image.
-    ids = [entry["volumeId"] for entry in plan if entry["volumeId"] != 0]
+    ids = [entry["volumeId"] for entry in plan
+           if entry["volumeId"] != 0 and entry.get("plusarg")]
     if len(ids) != len(set(ids)):
         raise UnsupportedError(
             "fixture media has duplicate non-zero volume ids")
@@ -612,7 +818,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
 
         # 3. Media mounts -> simulator plusargs.
         media_plusargs, media_plan = build_media_plan(
-            rtl_dir, fixture_rtl, csharp_dir, csharp_manifest)
+            rtl_dir, fixture_rtl, csharp_dir, csharp_manifest,
+            job=job, tape_dir=ROOT / "tapes")
         record["media"] = media_plan
 
         cpu = fixture_rtl["cpu"]
