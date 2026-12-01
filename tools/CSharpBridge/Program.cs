@@ -2,30 +2,58 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Besm6.Architecture.Machine;
+using Besm6.Architecture.State;
 using Besm6.Runtime;
+using Besm6.Runtime.Configuration;
 using Besm6.Runtime.Loading;
+using Besm6.Runtime.Machine;
 
 // Export a LOAD-TIME fixture. Never claim this hosted bootstrap is a hardware OS boot.
-if (args.Length is < 3 or > 11)
+// --native-hardware selects the reference's native hardware supervisor owner:
+// MachineJobConfiguration/HardwareSupervisorDefaults.CreateMachine(Hardware)
+// followed by DubnaLoader.LoadScript and MachineCore.RunInstructions.  The
+// default remains the functional hosted reference.
+var positional = new List<string>();
+bool nativeHardware =
+    string.Equals(Environment.GetEnvironmentVariable("BESM6_EXECUTION_MODEL"),
+        "hardware", StringComparison.OrdinalIgnoreCase);
+for (int index = 0; index < args.Length; index++)
 {
-    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma] [trace-stride] [trace-hashes] [memory-dump-step] [memory-dump-file]");
+    switch (args[index])
+    {
+        case "--native-hardware":
+            nativeHardware = true;
+            break;
+        case "--machine-json":
+            throw new ArgumentException(
+                "--machine-json is not supported yet; native MONSYS mode loads the .dub job and repository tapes.");
+        default:
+            if (args[index].StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"Unknown CSharpBridge option: {args[index]}.");
+            positional.Add(args[index]);
+            break;
+    }
+}
+if (positional.Count is < 3 or > 11)
+{
+    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma] [trace-stride] [trace-hashes] [memory-dump-step] [memory-dump-file] [--native-hardware]");
     return 2;
 }
-string repo = Path.GetFullPath(args[0]);
-string jobPath = Path.GetFullPath(args[1]);
-string destination = Path.GetFullPath(args[2]);
-long steps = args.Length >= 4 ? long.Parse(args[3]) : 0;
-string? tracePath = args.Length >= 5 ? args[4] : null;
-long traceStart = args.Length >= 6 ? long.Parse(args[5]) : 1;
+string repo = Path.GetFullPath(positional[0]);
+string jobPath = Path.GetFullPath(positional[1]);
+string destination = Path.GetFullPath(positional[2]);
+long steps = positional.Count >= 4 ? long.Parse(positional[3]) : 0;
+string? tracePath = positional.Count >= 5 ? positional[4] : null;
+long traceStart = positional.Count >= 6 ? long.Parse(positional[5]) : 1;
 if (traceStart < 1) throw new ArgumentException("Trace start step must be positive.");
-int[] memWatch = args.Length >= 7
-    ? args[6].Split(',', StringSplitOptions.RemoveEmptyEntries)
+int[] memWatch = positional.Count >= 7
+    ? positional[6].Split(',', StringSplitOptions.RemoveEmptyEntries)
         .Select(s => Convert.ToInt32(s, 8)).Distinct().ToArray()
     : Array.Empty<int>();
-long traceStride = args.Length >= 8 ? long.Parse(args[7]) : 1;
-bool traceHashes = args.Length >= 9 && bool.Parse(args[8]);
-long memoryDumpStep = args.Length >= 10 ? long.Parse(args[9]) : 0;
-string? memoryDumpFile = args.Length >= 11 ? args[10] : null;
+long traceStride = positional.Count >= 8 ? long.Parse(positional[7]) : 1;
+bool traceHashes = positional.Count >= 9 && bool.Parse(positional[8]);
+long memoryDumpStep = positional.Count >= 10 ? long.Parse(positional[9]) : 0;
+string? memoryDumpFile = positional.Count >= 11 ? positional[10] : null;
 if ((memoryDumpStep > 0) != (memoryDumpFile is not null))
     throw new ArgumentException("Memory dump step and file must be supplied together.");
 if (steps < 0) throw new ArgumentException("Reference instruction limit cannot be negative.");
@@ -39,11 +67,27 @@ var job = JobParser.ParseFile(jobPath);
 bool monsysBootOnly = Environment.GetEnvironmentVariable("BESM6_MONBOOT_ONLY") == "1";
 string loadKind = monsysBootOnly ? "monsys-boot-only" : job.RawWords.Count > 0 ? "raw-program" :
     job.Execute == null && job.AssemProgram.Count > 0 ? "assembler-program" : "hosted-monsys-bootstrap";
-var machine = new MachineCore();
+var output = new StringBuilder();
+MachineCore machine;
+MachineJobConfiguration? nativeConfiguration = null;
+if (nativeHardware)
+{
+    // This is the same native owner selected by:
+    //   besm6 run <job.dub> --supervisor-hardware
+    // HardwareSupervisorDefaults is a MachineJobConfiguration with explicit
+    // timing; CreateMachine installs UseHardwareExecution before the loader
+    // bootstraps the native supervisor.  MONSYS media are still prepared by
+    // DubnaLoader's hosted storage service, so a MONSYS .dub currently reaches
+    // the guest *70 vector without native disk 24/drum 17 media and cannot
+    // complete; the reference itself has the same 2-instruction result.
+    nativeConfiguration = HardwareSupervisorDefaults.Create(ExecutionSpeed.Max, steps);
+    machine = nativeConfiguration.CreateMachine(MachineExecutionModel.Hardware);
+}
+else
+    machine = new MachineCore();
 foreach (int address in memWatch)
     if (address < 0 || address >= machine.Memory.Size)
         throw new ArgumentException($"Memory watch address {address} is outside memory.");
-var output = new StringBuilder();
 var loader = new DubnaLoader(machine, Path.Combine(repo, "tapes"))
 {
     UseWallClock = false,
@@ -54,7 +98,13 @@ if (monsysBootOnly)
 {
     // Match the zero-SRAM/zero-drum MONSYS RTL bench: no job is placed on
     // the drum. The job argument is retained only for the existing CLI shape.
+    // A hardware supervisor needs its configured control flags after reset,
+    // exactly as DubnaLoader.LoadScript restores them for the .dub path.
+    ControlUnitStatus? hardwareControls = machine.ExecutionModel == MachineExecutionModel.Hardware
+        ? machine.Cpu.Supervisor?.Status : null;
     machine.Reset();
+    if (hardwareControls is { } controls && machine.Cpu.Supervisor is { } supervisor)
+        supervisor.Status = controls;
     loader.BootMsDubna();
 }
 else
@@ -87,8 +137,24 @@ object SaveMemory(string file)
     File.WriteAllBytes(Path.Combine(destination, file), bytes);
     return new { file, sha256 = Hash(bytes), words = machine.Memory.Size, format = "word48-be6" };
 }
+object SavePhysicalMemory(string file)
+{
+    var physical = machine.MappedMemory?.PhysicalMemory
+        ?? throw new InvalidOperationException("Native physical memory is unavailable.");
+    byte[] bytes = new byte[checked((int)physical.CapacityWords * 8)];
+    for (uint address = 0; address < physical.CapacityWords; address++)
+    {
+        ulong raw = physical.ReadRaw(address).RawValue;
+        for (int b = 0; b < 8; b++)
+            bytes[checked((int)address * 8 + b)] = (byte)(raw >> (56 - 8 * b));
+    }
+    File.WriteAllBytes(Path.Combine(destination, file), bytes);
+    return new { file, sha256 = Hash(bytes), words = physical.CapacityWords,
+        format = "word50-be8", controlBits = "bits49-48-preserved" };
+}
 var initialState = CpuState();
 var initialMemory = SaveMemory("initial-memory.bin");
+object? initialPhysicalMemory = nativeHardware ? SavePhysicalMemory("initial-memory-raw50.bin") : null;
 var media = new List<object>();
 foreach (var mount in loader.StorageMounts)
 {
@@ -100,18 +166,243 @@ foreach (var mount in loader.StorageMounts)
         file, sha256 = Hash(image.Data), format = "word48-be6" });
 }
 File.Copy(jobPath, Path.Combine(destination, "input.dub"));
-var manifest = new {
-    schema = "besm6-csharp-fixture-v1", loadKind,
-    source = new { job = jobPath, jobSha256 = Hash(File.ReadAllBytes(jobPath)),
+var manifest = new Dictionary<string, object?>
+{
+    ["schema"] = "besm6-csharp-fixture-v1",
+    ["loadKind"] = loadKind,
+    ["source"] = new { job = jobPath, jobSha256 = Hash(File.ReadAllBytes(jobPath)),
         runtimeSha256 = Hash(File.ReadAllBytes(typeof(MachineCore).Assembly.Location)),
         processorSha256 = Hash(File.ReadAllBytes(machine.Cpu.GetType().Assembly.Location)) },
-    memory = initialMemory, cpu = initialState, media,
-    physicalControlBits = "absent-in-functional-memory-do-not-invent",
-    execution = "not-executed", hardwareOsBootProven = false,
+    ["memory"] = initialMemory,
+    ["cpu"] = initialState,
+    ["media"] = media,
+    ["physicalControlBits"] = nativeHardware
+        ? "bits49-48-preserved-in-initial-memory-raw50"
+        : "absent-in-functional-memory-do-not-invent",
+    ["execution"] = "not-executed",
+    ["hardwareOsBootProven"] = false,
 };
+if (nativeHardware)
+{
+    var physical = machine.MappedMemory!.PhysicalMemory;
+    // MachineCore initializes mapped physical storage with zero data,
+    // MemoryWord50.Form(Word48.Zero, invertLeft: true, invertRight: true),
+    // which is raw 0x2000000000000.  Omit only that exact constructor default;
+    // every word that differs is exported with its full 50-bit value.
+    const ulong defaultPhysicalWord = 1UL << 49;
+    var memoryWords = new List<MachineImageWord>();
+    for (uint address = 0; address < physical.CapacityWords; address++)
+    {
+        ulong raw = physical.ReadRaw(address).RawValue;
+        if (raw != defaultPhysicalWord)
+            memoryWords.Add(new MachineImageWord { Address = address, Raw50 = raw });
+    }
+    nativeConfiguration!.EntryAddress = machine.Cpu.K;
+    nativeConfiguration.ControlFlags = machine.Cpu.Supervisor is { } nativeSupervisor
+        ? (uint)nativeSupervisor.Status.Flags : 0u;
+    nativeConfiguration.InstructionLimit = steps;
+    nativeConfiguration.MemoryWords = memoryWords;
+    File.WriteAllText(Path.Combine(destination, "machine.json"),
+        JsonSerializer.Serialize(nativeConfiguration, json));
+    manifest["executionModel"] = "hardware";
+    manifest["nativeHardware"] = true;
+    manifest["machineJson"] = "machine.json";
+    manifest["machineJsonNonZeroWords"] = memoryWords.Count;
+    manifest["physicalMemory"] = initialPhysicalMemory;
+    manifest["nativeFixtureScope"] =
+        "load-time post-bootstrap machine image; the .dub job and repository tapes remain required, " +
+        "and this is not a standalone MONSYS disk/drum fixture";
+}
 File.WriteAllText(Path.Combine(destination, "fixture.json"), JsonSerializer.Serialize(manifest, json));
 if (steps > 0)
 {
+    if (nativeHardware)
+    {
+        var consoleEvents = new List<(int Unit, byte Value)>();
+        var serialEvents = new List<(int Unit, byte Value)>();
+        var printerEvents = new List<object>();
+        machine.SupervisorIo!.ConsoleOutput += (unit, value) => consoleEvents.Add((unit, value));
+        machine.SupervisorIo.SerialOutput += (unit, value) => serialEvents.Add((unit, value));
+        machine.SupervisorIo.PrinterOutput += (unit, rows) => printerEvents.Add(new
+        {
+            unit,
+            rows = rows.Select(row => row.Select(value => (int)value).ToArray()).ToArray(),
+        });
+
+        StreamWriter? nativeTrace = null;
+        StreamWriter? nativeMemTrace = null;
+        StreamWriter? nativeTypedTrace = null;
+        Dictionary<int, ulong> nativeLastWatched = new();
+        long nativeSeen = 0;
+        string? nativeTypedTracePath = Environment.GetEnvironmentVariable("BESM6_TYPED_TRACE");
+        long nativeTypedTraceFrom = long.TryParse(
+            Environment.GetEnvironmentVariable("BESM6_TYPED_TRACE_FROM"),
+            out long nativeParsedFrom) ? nativeParsedFrom : 0;
+        string? nativeTypedOpcodeFilter = Environment.GetEnvironmentVariable("BESM6_TYPED_OPCODE");
+        int nativeTypedOpcodeNumber = int.TryParse(nativeTypedOpcodeFilter, out int nativeParsedOpcode)
+            ? nativeParsedOpcode : -1;
+        object Snap(ProcessorSnapshot snapshot) => new
+        {
+            k = snapshot.K, rightHalf = snapshot.IsRightHalf,
+            a = snapshot.A.Value, y = snapshot.Y.Value,
+            r = snapshot.R, c = snapshot.C, applyC = snapshot.ApplyC,
+            effectiveAddress = snapshot.EffectiveAddress,
+            m = snapshot.M.ToArray(),
+        };
+        Action<InstructionTraceRecord>? typedSink = null;
+        if (!string.IsNullOrWhiteSpace(nativeTypedTracePath))
+        {
+            nativeTypedTrace = new StreamWriter(nativeTypedTracePath, false, new UTF8Encoding(false));
+            typedSink = record =>
+            {
+                if (record.Sequence < (ulong)nativeTypedTraceFrom)
+                    return;
+                string opcodeName = record.Instruction.Opcode.ToString();
+                if (Environment.GetEnvironmentVariable("BESM6_DEBUG_TRACE") == "1" &&
+                    opcodeName != "55" && opcodeName != "60")
+                    return;
+                if (nativeTypedOpcodeNumber >= 0)
+                {
+                    if ((int)record.Instruction.Opcode != nativeTypedOpcodeNumber)
+                        return;
+                }
+                else if (!string.IsNullOrWhiteSpace(nativeTypedOpcodeFilter) &&
+                         !string.Equals(opcodeName, nativeTypedOpcodeFilter,
+                             StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                nativeTypedTrace.WriteLine(JsonSerializer.Serialize(new
+                {
+                    sequence = record.Sequence,
+                    rawInstruction = record.RawInstruction,
+                    opcode = record.Instruction.Opcode.ToString(),
+                    address = record.Instruction.Address,
+                    register = record.Instruction.Register,
+                    outputLength = output.Length,
+                    consoleByteCount = consoleEvents.Count,
+                    before = Snap(record.Before),
+                    after = Snap(record.After),
+                }, json));
+            };
+        }
+        Action<InstructionTraceRecord>? stepSink = null;
+        if (tracePath is not null)
+        {
+            nativeTrace = new StreamWriter(tracePath, false, new UTF8Encoding(false));
+            if (memWatch.Length > 0)
+            {
+                nativeMemTrace = new StreamWriter(tracePath + ".mem", false, new UTF8Encoding(false));
+                foreach (int address in memWatch)
+                    nativeLastWatched[address] = machine.Memory.Read((uint)address).Value;
+            }
+            stepSink = record =>
+            {
+                long step = ++nativeSeen;
+                long k = record.After.K;
+                ulong word = machine.Memory.Read(record.After.K).Value;
+                if (step == memoryDumpStep && memoryDumpFile is not null)
+                    File.WriteAllBytes(Path.Combine(destination, memoryDumpFile), MemoryBytes());
+                if (nativeMemTrace is not null)
+                {
+                    foreach (int address in memWatch)
+                    {
+                        ulong value = machine.Memory.Read((uint)address).Value;
+                        if (nativeLastWatched[address] != value)
+                        {
+                            nativeLastWatched[address] = value;
+                            nativeMemTrace.WriteLine(JsonSerializer.Serialize(
+                                new { step, address, value }, json));
+                        }
+                    }
+                }
+                if (step >= traceStart && (step - traceStart) % traceStride == 0)
+                {
+                    object recordOut = traceHashes
+                        ? new {
+                            step, k, word, cpu = CpuState(),
+                            memorySha256 = Hash(MemoryBytes()),
+                            outputSha256 = Hash(Encoding.UTF8.GetBytes(output.ToString())),
+                            outputLength = output.Length,
+                        }
+                        : new { step, k, word, cpu = CpuState() };
+                    nativeTrace.WriteLine(JsonSerializer.Serialize(recordOut, json));
+                }
+            };
+        }
+        if (typedSink is not null || stepSink is not null)
+        {
+            machine.Cpu.InstructionTrace = record =>
+            {
+                typedSink?.Invoke(record);
+                stepSink?.Invoke(record);
+            };
+        }
+
+        var nativeRun = machine.RunInstructions(steps, ExecutionSpeed.Max, collectStatistics: true);
+        nativeTrace?.Flush();
+        nativeTrace?.Dispose();
+        nativeMemTrace?.Flush();
+        nativeMemTrace?.Dispose();
+        nativeTypedTrace?.Flush();
+        nativeTypedTrace?.Dispose();
+
+        byte[] consoleBytes = consoleEvents.Select(entry => entry.Value).ToArray();
+        byte[] serialBytes = serialEvents.Select(entry => entry.Value).ToArray();
+        File.WriteAllBytes(Path.Combine(destination, "console.bin"), consoleBytes);
+        File.WriteAllBytes(Path.Combine(destination, "serial.bin"), serialBytes);
+        var nativeFinalMedia = new List<object>();
+        foreach (var mount in loader.StorageMounts)
+        {
+            var image = loader.GetMountedImage(mount.Kind, mount.Unit)
+                ?? throw new InvalidOperationException("Final mounted image is not available.");
+            string file = $"final-media-{mount.Kind.ToLowerInvariant()}-{mount.Unit}.bin";
+            File.WriteAllBytes(Path.Combine(destination, file), image.Data);
+            nativeFinalMedia.Add(new { mount.Kind, mount.Unit, mount.VolumeId, file,
+                sha256 = Hash(image.Data), words = image.NumWords });
+        }
+        var nativeReference = new Dictionary<string, object?>
+        {
+            ["mode"] = "csharp-native-hardware-reference",
+            ["executionModel"] = machine.ExecutionModel.ToString().ToLowerInvariant(),
+            ["loadKind"] = loadKind,
+            ["speed"] = "max",
+            ["requestedInstructionLimit"] = steps,
+            ["result"] = nativeRun.Outcome,
+            ["statistics"] = nativeRun.Statistics,
+            ["cpu"] = CpuState(),
+            ["memory"] = SaveMemory("reference-memory.bin"),
+            ["physicalMemory"] = SavePhysicalMemory("reference-memory-raw50.bin"),
+            ["output"] = output.ToString(),
+            ["io"] = new
+            {
+                console = consoleEvents.Select(entry => new { entry.Unit, entry.Value }).ToArray(),
+                serial = serialEvents.Select(entry => new { entry.Unit, entry.Value }).ToArray(),
+                printer = printerEvents.ToArray(),
+                consoleFile = "console.bin", consoleSha256 = Hash(consoleBytes),
+                consoleByteCount = consoleBytes.Length,
+                serialFile = "serial.bin", serialSha256 = Hash(serialBytes),
+                serialByteCount = serialBytes.Length,
+            },
+            ["finalMedia"] = nativeFinalMedia,
+            ["hardwareOsBootProven"] = false,
+            ["nativeMonsysPathSelected"] = loadKind is "hosted-monsys-bootstrap" or "monsys-boot-only",
+            ["nativeMonsysCompleted"] = loadKind is "hosted-monsys-bootstrap" or "monsys-boot-only"
+                && nativeRun.Outcome.Success,
+            ["warnings"] = new[]
+            {
+                "Native hardware supervisor execution of the repository job; " +
+                "not proof of a complete MONSYS OS boot.",
+                "The exported machine.json is the load-time post-bootstrap image; " +
+                "it is not a standalone disk/drum fixture.",
+            },
+        };
+        File.WriteAllText(Path.Combine(destination, "reference.json"),
+            JsonSerializer.Serialize(nativeReference, json));
+        Console.WriteLine(JsonSerializer.Serialize(nativeReference, json));
+        if (nativeRun.Outcome.Success) return 0;
+        return nativeRun.Outcome.LimitExceeded ? 2 : 1;
+    }
     loader.InstructionLimit = steps;
     loader.WallClockLimitMs = 120000;
     loader.LoopDetect = false;
