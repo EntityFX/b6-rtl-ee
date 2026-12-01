@@ -179,7 +179,10 @@ class MonsysSourceTests(unittest.TestCase):
         self.assertIn(".sup_service_present_o(service_present_o)", self.top)
         self.assertIn(".profile_hosted_i(profile_hosted_i)", self.top)
         self.assertIn(".service_present_i(service_present_i)", self.top)
-        self.assertIn(".mmu_bypass_i(1'b1)", self.top)
+        # MMU controls default to the legacy bypass=1 slice, but are exposed so
+        # a directed native test can translate guest pages.
+        self.assertIn("input  logic        mmu_bypass_i = 1'b1", self.top)
+        self.assertIn(".mmu_bypass_i(mmu_bypass_i)", self.top)
 
     def test_top_has_no_simulation_constructs(self):
         for token in ("$display", "$write", "$readmemh", "$value$plusargs",

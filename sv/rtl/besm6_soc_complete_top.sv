@@ -210,6 +210,13 @@ module besm6_soc_complete_top (
   output logic        sup_profile_hosted_o,
   output logic        sup_privileged_o,
   output logic        sup_saved_privileged_o,
+  // Native supervisor return ABI observability (C# SupervisorControl).
+  output logic [1:0]  sup_mode_o,
+  output logic [14:0] sup_saved_flags_o,
+  output logic [14:0] sup_m26_o,
+  output logic [14:0] sup_m27_o,
+  output logic [14:0] sup_status_o,
+  output logic        sup_ret_o,
   output logic        sup_xc_vector_valid_o,
   output logic [8:0]  sup_xc_vector_o,
   output logic        sup_service_select_o,
@@ -546,6 +553,7 @@ module besm6_soc_complete_top (
   // Interrupt / supervisor / bridge.
   logic        cpu_irq;
   logic [8:0]  cpu_irq_vector;
+  logic        sup_ret_pulse;
   logic        current_privileged;
   logic        bridge_irq;
   logic [8:0]  bridge_irq_vector;
@@ -952,6 +960,13 @@ module besm6_soc_complete_top (
     .irq_return_h_o(irq_return_h_o),
     .irq_supervisor_o(irq_supervisor_o),
 
+    .sup_mode_o(sup_mode_o),
+    .sup_saved_flags_o(sup_saved_flags_o),
+    .sup_m26_o(sup_m26_o),
+    .sup_m27_o(sup_m27_o),
+    .sup_status_o(sup_status_o),
+    .sup_ret_o(sup_ret_pulse),
+
     .dbg_arm_valid_i(wr_dbg_arm_valid),
     .dbg_arm_xfer_i(wr_dbg_arm_xfer),
     .dbg_arm_mode_i(wr_dbg_arm_mode),
@@ -1130,7 +1145,7 @@ module besm6_soc_complete_top (
     .profile_we_i(1'b1),
     .profile_hosted_o(sup_profile_hosted_o),
 
-    .supervisor_ret_i(1'b0),
+    .supervisor_ret_i(sup_ret_pulse),
     .privileged_o(sup_privileged_o),
     .saved_privileged_o(sup_saved_privileged_o),
 
@@ -1184,7 +1199,7 @@ module besm6_soc_complete_top (
     // the correct integration and keeps hosted *64 printing.
     .xc_supervisor_i(1'b0),
     .xc_privileged_i(xc_privileged),
-    .supervisor_ret_i(1'b0),
+    .supervisor_ret_i(sup_ret_pulse),
     .xc_vector_valid_o(xc_vector),
     .xc_vector_o(xc_vector_o),
     .xc_service_o(xc_service_o),
@@ -1288,6 +1303,7 @@ module besm6_soc_complete_top (
   assign xc_supervisor_o   = xc_supervisor;
   assign xc_privileged_o   = xc_privileged;
   assign xc_vector_valid_o = xc_vector;
+  assign sup_ret_o         = sup_ret_pulse;
 
   // ---------------------------------------------------------------------
   // Peripheral bridge: sys_* CSR master, IRQ aggregate, real UART/timer.

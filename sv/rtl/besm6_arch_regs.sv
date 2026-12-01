@@ -55,15 +55,27 @@ module besm6_arch_regs (
   // E67 arming leaves C and ApplyC untouched (C# ArmDebugWatch does not clear
   // them), and this holds ApplyC across the E67 RETIRE instead of consuming it.
   input  logic                     dbg_hold_apply_c_i,
-  // Native IRQ entry/return.  EnterExternal (C# SupervisorControl) sets
-  // K=vector, H=0 and clears ApplyC; ReturnFromInterrupt restores the saved
-  // K/H/ApplyC.  Both are applied at RETIRE and win over a normal branch.
+  // Native supervisor entry/return (C# SupervisorControl).
+  //   * irq_take_i: EnterExternal/EnterInternal sets K=vector, H=0, clears
+  //     ApplyC, saves the next instruction in M27 and full flags in M23.
+  //   * sup_ext_entry_i: EnterExtracode saves the next word in M26 and the
+  //     masked flags in M23, then enters Mode=Extracode.
+  //   * sup_ret_take_i: IJ restores K from M26/M27 (selected by reg bits 2:0),
+  //     H/ApplyC from M23 bits 8/4, mode from M23 bits 3:2, and the M17
+  //     address controls from M23 bits 10/1/0.  C is not part of M23 in C#,
+  //     so the return deliberately leaves C unchanged.
+  // All are applied at RETIRE and win over a normal branch.
   input  logic                     irq_take_i,
   input  logic [8:0]               irq_vector_i,
-  input  logic                     irq_ret_take_i,
-  input  logic [14:0]              irq_ret_k_i,
-  input  logic                     irq_ret_h_i,
-  input  logic                     irq_ret_apply_c_i,
+  input  logic                     sup_ext_entry_i,
+  input  logic                     sup_ret_take_i,
+  input  logic [3:0]               sup_ret_reg_i,
+
+  output logic [1:0]               sup_mode_o,
+  output logic [14:0]              sup_saved_flags_o,
+  output logic [14:0]              sup_m26_o,
+  output logic [14:0]              sup_m27_o,
+  output logic [14:0]              sup_status_o,
 
   output logic [47:0]              a_o,
   output logic [47:0]              y_o,
@@ -93,6 +105,66 @@ module besm6_arch_regs (
   // is in the next word; otherwise it is the left half of the same word.
   assign k_sequential = h_o ? (k_o + 15'd1) : k_o;
 
+  // -------------------------------------------------------------------------
+  // Saved supervisor state (C# SupervisorControl.SpecialRegisters 23/26/27).
+  //
+  // The C# reference stores this in the supervisor block, but K/H/C/ApplyC are
+  // owned here and the return must update them on the same RETIRE edge, so
+  // this block keeps the coherent saved image:
+  //
+  //   sup_status_q  M17 address-control bits (0x403 subset)
+  //   sup_mode_q    SupervisorMode (0=Mathematical, 1=Extracode, 2=Interrupt)
+  //   sup_flags_q   M23 saved flags (SavedFlagsMask 0x73F)
+  //   sup_m26_q     M26 extracode return word
+  //   sup_m27_q     M27 interrupt return word
+  //
+  // Reset/clear leaves mode=Mathematical and no saved state, preserving the
+  // pre-ABI RTL behavior for every machine that never enters a guest handler.
+  // -------------------------------------------------------------------------
+  localparam logic [1:0]  SUP_MODE_MATHEMATICAL = 2'd0;
+  localparam logic [1:0]  SUP_MODE_EXTRACODE    = 2'd1;
+  localparam logic [1:0]  SUP_MODE_INTERRUPT    = 2'd2;
+  localparam logic [14:0] SUP_ADDRESS_CONTROLS  = 15'h0403;
+
+  logic [14:0] sup_status_q;
+  logic [1:0]  sup_mode_q;
+  logic [14:0] sup_flags_q;
+  logic [14:0] sup_m26_q;
+  logic [14:0] sup_m27_q;
+
+  logic [14:0] sup_capture_flags;
+  logic [14:0] sup_ext_flags;
+  logic [14:0] sup_ret_k;
+  logic        sup_irq_apply_c;
+
+  // C# EnterExternal runs at the boundary before the next instruction, so the
+  // saved ApplyC is the bit that this RETIRE installs for the next
+  // instruction (write_c_i), not the retiring instruction's stale ApplyC.
+  // E67 arming is the documented exception that preserves the old bit.
+  assign sup_irq_apply_c = dbg_hold_apply_c_i ? apply_c_o : write_c_i;
+
+  // C# SupervisorControl.CaptureFlags().  H is the pre-RETIRE next-half flag,
+  // matching the C# order (the half is advanced before dispatch).  EnterExtracode
+  // masks the ApplyC bit, so using the next-instruction ApplyC here is exact
+  // for the IRQ case and irrelevant for the extracode case.
+  always_comb begin
+    sup_capture_flags = (sup_status_q & SUP_ADDRESS_CONTROLS) |
+                        ({13'd0, sup_mode_q} << 2) |
+                        (sup_irq_apply_c ? 15'h0010 : 15'd0) |
+                        (h_o              ? 15'h0100 : 15'd0);
+    // EnterExtracode masks the right-half and ApplyC bits (0x100 | 0x30).
+    sup_ext_flags = sup_capture_flags & ~(15'h0100 | 15'h0030);
+    // ReturnFromInterrupt selects the return word with reg & 7.
+    sup_ret_k = (sup_ret_reg_i[2:0] == 3'd2) ? sup_m26_q :
+                (sup_ret_reg_i[2:0] == 3'd3) ? sup_m27_q : 15'd0;
+  end
+
+  assign sup_mode_o        = sup_mode_q;
+  assign sup_saved_flags_o = sup_flags_q;
+  assign sup_m26_o         = sup_m26_q;
+  assign sup_m27_o         = sup_m27_q;
+  assign sup_status_o      = sup_status_q;
+
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       a_o <= 48'd0;
@@ -105,6 +177,11 @@ module besm6_arch_regs (
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
+      sup_status_q <= 15'd0;
+      sup_mode_q   <= SUP_MODE_MATHEMATICAL;
+      sup_flags_q  <= 15'd0;
+      sup_m26_q    <= 15'd0;
+      sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
     end else if (clear_i) begin
       // Clear dominates fetch, retire and hold, matching C# ResolveNext.
@@ -118,6 +195,11 @@ module besm6_arch_regs (
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
+      sup_status_q <= 15'd0;
+      sup_mode_q   <= SUP_MODE_MATHEMATICAL;
+      sup_flags_q  <= 15'd0;
+      sup_m26_q    <= 15'd0;
+      sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
     end else if (dbg_abort_i) begin
       // A debug-watch hit aborts the watched instruction: C# DebugFire sets
@@ -158,15 +240,15 @@ module besm6_arch_regs (
         // ApplyC modifies exactly the next fetched instruction and is then
         // consumed.  A new C installation re-arms it on this same edge.  E67
         // arming is the documented exception: it leaves ApplyC in place.  IRQ
-        // entry clears it (EnterExternal), IRQ return restores the saved bit.
-        // A synchronous arithmetic intercept has priority over IRQ entry and
+        // entry clears it (EnterExternal); IJ restores M23 bit 4.  A
+        // synchronous arithmetic intercept has priority over IRQ entry and
         // clears ApplyC (C# Intercept sets ApplyC=false).
         if (intercept_take_i) begin
           apply_c_o <= 1'b0;
         end else if (irq_take_i) begin
           apply_c_o <= 1'b0;
-        end else if (irq_ret_take_i) begin
-          apply_c_o <= irq_ret_apply_c_i;
+        end else if (sup_ret_take_i) begin
+          apply_c_o <= sup_flags_q[4];
         end else if (!dbg_hold_apply_c_i) begin
           apply_c_o <= write_c_i;
         end
@@ -183,15 +265,43 @@ module besm6_arch_regs (
         end else if (irq_take_i) begin
           k_o <= {6'b000000, irq_vector_i};
           h_o <= 1'b0;
-        end else if (irq_ret_take_i) begin
-          k_o <= irq_ret_k_i;
-          h_o <= irq_ret_h_i;
+        end else if (sup_ret_take_i) begin
+          // C# ReturnFromInterrupt: K=M26 for selector 2, M27 for selector 3,
+          // zero otherwise; H=M23[8]; ApplyC=M23[4].  C is not restored.
+          k_o <= sup_ret_k;
+          h_o <= sup_flags_q[8];
         end else if (branch_take_i) begin
           k_o <= branch_addr_i;
           h_o <= 1'b0;
         end else if (ext_skip_half_i) begin
           k_o <= k_o + 15'd1;
           h_o <= 1'b0;
+        end
+
+        // Supervisor entry/return saved-state update.  C# order:
+        //   EnterExtracode: save M23/M26, then Status |= address controls and
+        //                   Mode = Extracode.
+        //   EnterExternal:  save M23/M27, then Status |= address controls and
+        //                   Mode = Interrupt.
+        //   ReturnFromInterrupt: restore address controls, Mode, K/H/ApplyC.
+        // irq_take_i and sup_ext_entry_i are mutually exclusive in besm6_core;
+        // a return is likewise exclusive with both.
+        if (irq_take_i) begin
+          sup_status_q <= sup_status_q | SUP_ADDRESS_CONTROLS;
+          sup_mode_q   <= SUP_MODE_INTERRUPT;
+          sup_flags_q  <= sup_capture_flags;
+          // EnterExternal saves the next instruction word (K), not K+1.
+          sup_m27_q    <= k_o;
+        end else if (sup_ext_entry_i) begin
+          sup_status_q <= sup_status_q | SUP_ADDRESS_CONTROLS;
+          sup_mode_q   <= SUP_MODE_EXTRACODE;
+          sup_flags_q  <= sup_ext_flags;
+          // EnterExtracode's return word is the next word: K + H.
+          sup_m26_q    <= k_o + {14'd0, h_o};
+        end else if (sup_ret_take_i) begin
+          sup_status_q <= (sup_status_q & ~SUP_ADDRESS_CONTROLS) |
+                          (sup_flags_q & SUP_ADDRESS_CONTROLS);
+          sup_mode_q   <= sup_flags_q[3:2];
         end
       end
     end

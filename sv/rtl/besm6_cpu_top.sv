@@ -98,6 +98,14 @@ module besm6_cpu_top (
   output logic                     irq_return_h_o,
   output logic                     irq_supervisor_o,
 
+  // Native supervisor return ABI observability (C# SupervisorControl).
+  output logic [1:0]               sup_mode_o,
+  output logic [14:0]              sup_saved_flags_o,
+  output logic [14:0]              sup_m26_o,
+  output logic [14:0]              sup_m27_o,
+  output logic [14:0]              sup_status_o,
+  output logic                     sup_ret_o,
+
   // Debug-watch arm/observe (C# ProcessorDebugWatch / E67).
   input  logic                     dbg_arm_valid_i,
   input  logic [14:0]              dbg_arm_xfer_i,
@@ -229,6 +237,13 @@ module besm6_cpu_top (
     .irq_return_k_o(irq_return_k_o),
     .irq_return_h_o(irq_return_h_o),
     .irq_supervisor_o(irq_supervisor_o),
+
+    .sup_mode_o(sup_mode_o),
+    .sup_saved_flags_o(sup_saved_flags_o),
+    .sup_m26_o(sup_m26_o),
+    .sup_m27_o(sup_m27_o),
+    .sup_status_o(sup_status_o),
+    .sup_ret_o(sup_ret_o),
     // No separate ABI R output exists at the core port list.  `xc_r_o` below
     // is the architectural R, matching besm6_machine's wrapper connection.
     .extracode_req_o(),

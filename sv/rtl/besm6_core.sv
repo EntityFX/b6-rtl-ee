@@ -110,6 +110,16 @@ module besm6_core (
   output logic                     irq_return_h_o,
   output logic                     irq_supervisor_o,
 
+  // Native supervisor return ABI observability (C# SupervisorControl).
+  // sup_ret_o is the one-cycle IJ return strobe; the other outputs expose the
+  // saved M17/M23/M26/M27/Mode image used to restore the guest context.
+  output logic [1:0]               sup_mode_o,
+  output logic [14:0]              sup_saved_flags_o,
+  output logic [14:0]              sup_m26_o,
+  output logic [14:0]              sup_m27_o,
+  output logic [14:0]              sup_status_o,
+  output logic                     sup_ret_o,
+
   // Compatibility ports used by the existing smoke harness.  They are
   // aliases of req/done only; extracode_result_i is not published implicitly
   // because that would invent a CPU service result.
@@ -258,8 +268,20 @@ module besm6_core (
   logic        irq_block;
   logic        irq_take;
   logic        irq_ret_take;
-  logic        irq_ret_instr;
   logic        privileged_eff;
+
+  // Native supervisor return ABI.  besm6_arch_regs owns the saved image; the
+  // core only classifies the transfer and forwards the selector.  The saved
+  // M26/M27/status/flag values are exposed for verification and SoC wiring.
+  logic [1:0]  sup_mode;
+  logic [14:0] sup_saved_flags;
+  logic [14:0] sup_m26;
+  logic [14:0] sup_m27;
+  logic [14:0] sup_status;
+  logic        sup_ret_instr;
+  logic        sup_ret_take;
+  logic        sup_ext_entry;
+  logic        d_operand_read_raw;
 
   // C# arithmetic intercept (Processor.Intercept).  E75(16) sets one pending
   // intercept; an overflow/div-zero on a floating instruction consumes it and
@@ -377,7 +399,7 @@ module besm6_core (
     .m_target_from_eff_o(d_m_target_from_eff),
     .m_target_from_field_o(d_m_target_from_field),
     .branch_o(d_branch),
-    .operand_read_o(d_operand_read),
+    .operand_read_o(d_operand_read_raw),
     .mem_first_write_o(d_mem_first_write),
     .mem_read_o(d_mem_read),
     .read_addr_sel_o(d_read_addr_sel),
@@ -432,7 +454,22 @@ module besm6_core (
       ext_vector_for = EX_VECTOR_BASE + {2'b00, op};
   endfunction
 
-  assign ext_start = izop_o && d_extracode;
+  // A guest IJ executed while the CPU is in a supervisor context is the C#
+  // ReturnFromInterrupt operation, not a new extracode vector.  Outside
+  // supervisor mode the historical RTL vector behavior is preserved so no
+  // existing machine changes behavior.
+  assign sup_ret_instr = (opcode == OP_IJ) && (sup_mode != 2'd0);
+  assign sup_ret_take = retire_o && sup_ret_instr && !dbg_abort && !fault_i &&
+                        !trap_any && !d_halted && !ext_halt && !ext_trap &&
+                        !ext_unsupported && !ext_vector_valid_eff;
+  assign sup_ret_o = sup_ret_take;
+  assign sup_ext_entry = retire_o && d_extracode && ext_vector_valid_eff &&
+                         !sup_ret_instr;
+  // ReturnFromInterrupt does not form an effective address or read an operand.
+  assign d_operand_read = d_operand_read_raw && !sup_ret_instr;
+
+  assign ext_start = izop_o && d_extracode &&
+                     !sup_ret_instr;
   assign ext_done_eff = extracode_done_i | ext_done_i;
   assign ext_vector_late = d_extracode && ext_done_i && ext_vector_i;
   assign ext_vector_valid_eff = ext_vector_valid | ext_vector_late |
@@ -504,10 +541,12 @@ module besm6_core (
     .m14_we_o(ext_m14_we)
   );
 
-  // The CPU runs supervisor-privileged while an interrupt handler is active
-  // (C# Mode=SupervisorMode.Interrupt).  privileged_i remains the incoming
-  // environment bit and is restored unchanged when IJ(reg=3) returns.
-  assign privileged_eff = privileged_i || irq_active_q;
+  // The CPU runs supervisor-privileged while a guest handler is active:
+  // C# Mode is Extracode after EnterExtracode and Interrupt after
+  // EnterExternal/EnterInternal.  privileged_i remains the incoming
+  // environment bit and is restored unchanged when IJ returns.
+  assign privileged_eff = privileged_i || irq_active_q ||
+                          (sup_mode != 2'd0);
 
   // Supervisor status-register forms (VTM/UTM with reg=0) are not modelled by
   // the plain M0=zero rule.  Raise an explicit trap instead of silently
@@ -520,21 +559,19 @@ module besm6_core (
   // Native interrupt entry/return.
   //
   // Priority at RETIRE (highest first): debug abort, halt/trap/fault and
-  // extracode/debug supervisor transfers, IJ(reg=3) return from an active
-  // handler, then IRQ entry.  A blocked cause keeps irq_pending_q set, so the
-  // level is never silently dropped and is retried at the next RETIRE.  The
-  // edge detector also prevents a level held through the acknowledge from
-  // entering twice.
+  // extracode/debug supervisor transfers, IJ return from an active
+  // supervisor context, then IRQ entry.  A blocked cause keeps irq_pending_q
+  // set, so the level is never silently dropped and is retried at the next
+  // RETIRE.  The edge detector also prevents a level held through the
+  // acknowledge from entering twice.
   // ------------------------------------------------------------------
-  assign irq_ret_instr = (opcode == OP_IJ) && (reg_field == 4'd3);
   assign irq_block = dbg_abort || dbg_pending_q || d_halted || fault_i ||
                      trap_any || ext_halt || ext_trap || ext_unsupported ||
-                     (d_extracode && ext_vector_valid_eff);
+                     (d_extracode && ext_vector_valid_eff) || sup_ret_take;
 
-  assign irq_ret_take = irq_active_q && retire_o && irq_ret_instr &&
-                        !dbg_abort && !fault_i && !trap_any &&
-                        !d_halted && !ext_halt && !ext_trap &&
-                        !ext_unsupported;
+  // C# ReturnFromInterrupt handles IJ in any supervisor mode.  The saved K/H/
+  // ApplyC/mode/flags update lives in besm6_arch_regs.
+  assign irq_ret_take = sup_ret_take;
   assign irq_take = irq_pending_q && retire_o && !irq_block &&
                     !irq_ret_take;
 
@@ -1125,10 +1162,14 @@ module besm6_core (
     .dbg_hold_apply_c_i(dbg_hold_apply_c),
     .irq_take_i(irq_take),
     .irq_vector_i(irq_vector_i),
-    .irq_ret_take_i(irq_ret_take),
-    .irq_ret_k_i(irq_return_k_q),
-    .irq_ret_h_i(irq_return_h_q),
-    .irq_ret_apply_c_i(irq_return_apply_c_q),
+    .sup_ext_entry_i(sup_ext_entry),
+    .sup_ret_take_i(sup_ret_take),
+    .sup_ret_reg_i(reg_field),
+    .sup_mode_o(sup_mode),
+    .sup_saved_flags_o(sup_saved_flags),
+    .sup_m26_o(sup_m26),
+    .sup_m27_o(sup_m27),
+    .sup_status_o(sup_status),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),
@@ -1176,6 +1217,14 @@ module besm6_core (
   assign ext_done_o = ext_done;
   assign ext_vector_valid_o = ext_vector_valid_eff;
   assign ext_vector_addr_o = ext_vector_addr_eff;
+
+  // Native supervisor-return observability.  sup_ret_o is asserted for the
+  // same RETIRE cycle that restores K/H/ApplyC/mode/flags.
+  assign sup_mode_o        = sup_mode;
+  assign sup_saved_flags_o = sup_saved_flags;
+  assign sup_m26_o         = sup_m26;
+  assign sup_m27_o         = sup_m27;
+  assign sup_status_o      = sup_status;
 
   // Compatibility aliases for the existing smoke harness.
   assign extracode_req_o = ext_req;

@@ -51,9 +51,44 @@ module besm6_soc_monsys_top #(
   output logic        profile_hosted_o,
   output logic [79:0] service_present_o,
 
+  // Native supervisor return ABI observability (C# SupervisorControl).  These
+  // are observations only; the profile defaults and hosted data path are
+  // unchanged.
+  output logic        sup_privileged_o,
+  output logic        sup_saved_privileged_o,
+  output logic [1:0]  sup_mode_o,
+  output logic [14:0] sup_saved_flags_o,
+  output logic [14:0] sup_m26_o,
+  output logic [14:0] sup_m27_o,
+  output logic [14:0] sup_status_o,
+  output logic        sup_ret_o,
+
+  // External direct-entry boot (used only when boot_enable_i=0).  The default
+  // leaves the CPU at the reset K=0/H=0 position, preserving every existing
+  // instantiation.  A directed native test holds boot_load_i high while it
+  // programs the MMU, then releases the CPU at boot_k_i/boot_h_i.
+  input  logic        boot_load_i = 1'b0,
+  input  logic [14:0] boot_k_i = 15'd0,
+  input  logic        boot_h_i = 1'b0,
+
+  // MMU controls.  Defaults preserve the legacy bypass=1/hosted slice; a
+  // directed test can select identity-mapped pages for a native guest handler.
+  input  logic        mmu_bypass_i = 1'b1,
+  input  logic        mmu_supervisor_i = 1'b0,
+  input  logic        mmu_csr_we_i = 1'b0,
+  input  logic [5:0]  mmu_csr_addr_i = 6'd0,
+  input  logic [12:0] mmu_csr_wdata_i = 13'd0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [5:0]  mmu_rom_base_i = 6'd0,
+  input  logic [5:0]  mmu_rom_end_i = 6'd0,
+  output logic [14:0] mmu_fetch_paddr_o,
+  output logic [14:0] mmu_data_paddr_o,
+  output logic        mmu_fetch_fault_o,
+  output logic        mmu_data_fault_o,
+  output logic        mmu_fault_o,
+
   // Internal cold boot (ROM copy + reset vector).  boot_enable_i=1 is the
-  // normal MONSYS path.  The direct-entry ports are intentionally not exposed:
-  // this wrapper's purpose is the cold-start proof.
+  // normal MONSYS path.
   input  logic        boot_enable_i = 1'b1,
   output logic        boot_done_o,
   output logic        boot_error_o,
@@ -188,8 +223,6 @@ module besm6_soc_monsys_top #(
   logic [8:0]  periph_irq_vector_unused;
   logic [3:0]  periph_sel_unused;
   logic        periph_busy_unused;
-  logic        sup_privileged_unused;
-  logic        sup_saved_privileged_unused;
   logic        sup_xc_vector_valid_unused;
   logic [8:0]  sup_xc_vector_unused;
   logic        sup_service_select_unused;
@@ -197,15 +230,10 @@ module besm6_soc_monsys_top #(
   logic [2:0]  sup_fault_count_unused;
   logic        sup_fault_overflow_unused;
   logic [3:0]  sup_fault_last_code_unused;
-  logic [14:0] mmu_fetch_paddr_unused;
   logic [23:0] mmu_fetch_sys_addr_unused;
-  logic        mmu_fetch_fault_unused;
   logic [2:0]  mmu_fetch_fault_code_unused;
-  logic [14:0] mmu_data_paddr_unused;
   logic [23:0] mmu_data_sys_addr_unused;
-  logic        mmu_data_fault_unused;
   logic [2:0]  mmu_data_fault_code_unused;
-  logic        mmu_fault_unused;
   logic [2:0]  mmu_fault_code_unused;
   logic        mmu_last_fault_unused;
   logic [2:0]  mmu_last_fault_code_unused;
@@ -247,9 +275,9 @@ module besm6_soc_monsys_top #(
     .privileged_i(privileged_i),
 
     .boot_enable_i(boot_enable_i),
-    .boot_load_i(1'b0),
-    .boot_k_i(15'd0),
-    .boot_h_i(1'b0),
+    .boot_load_i(boot_load_i),
+    .boot_k_i(boot_k_i),
+    .boot_h_i(boot_h_i),
     .boot_done_o(boot_done_o),
     .boot_error_o(boot_error_o),
     .boot_copy_busy_o(boot_copy_busy_o),
@@ -308,8 +336,14 @@ module besm6_soc_monsys_top #(
     .sup_profile_hosted_i(profile_hosted_i),
     .sup_service_present_i(service_present_i),
     .sup_profile_hosted_o(profile_hosted_o),
-    .sup_privileged_o(sup_privileged_unused),
-    .sup_saved_privileged_o(sup_saved_privileged_unused),
+    .sup_privileged_o(sup_privileged_o),
+    .sup_saved_privileged_o(sup_saved_privileged_o),
+    .sup_mode_o(sup_mode_o),
+    .sup_saved_flags_o(sup_saved_flags_o),
+    .sup_m26_o(sup_m26_o),
+    .sup_m27_o(sup_m27_o),
+    .sup_status_o(sup_status_o),
+    .sup_ret_o(sup_ret_o),
     .sup_xc_vector_valid_o(sup_xc_vector_valid_unused),
     .sup_xc_vector_o(sup_xc_vector_unused),
     .sup_service_select_o(sup_service_select_unused),
@@ -319,23 +353,23 @@ module besm6_soc_monsys_top #(
     .sup_fault_overflow_o(sup_fault_overflow_unused),
     .sup_fault_last_code_o(sup_fault_last_code_unused),
 
-    .mmu_bypass_i(1'b1),
-    .mmu_supervisor_i(1'b0),
-    .mmu_csr_we_i(1'b0),
-    .mmu_csr_addr_i(6'd0),
-    .mmu_csr_wdata_i(13'd0),
-    .mmu_rom_en_i(1'b0),
-    .mmu_rom_base_i(6'd0),
-    .mmu_rom_end_i(6'd0),
-    .mmu_fetch_paddr_o(mmu_fetch_paddr_unused),
+    .mmu_bypass_i(mmu_bypass_i),
+    .mmu_supervisor_i(mmu_supervisor_i),
+    .mmu_csr_we_i(mmu_csr_we_i),
+    .mmu_csr_addr_i(mmu_csr_addr_i),
+    .mmu_csr_wdata_i(mmu_csr_wdata_i),
+    .mmu_rom_en_i(mmu_rom_en_i),
+    .mmu_rom_base_i(mmu_rom_base_i),
+    .mmu_rom_end_i(mmu_rom_end_i),
+    .mmu_fetch_paddr_o(mmu_fetch_paddr_o),
     .mmu_fetch_sys_addr_o(mmu_fetch_sys_addr_unused),
-    .mmu_fetch_fault_o(mmu_fetch_fault_unused),
+    .mmu_fetch_fault_o(mmu_fetch_fault_o),
     .mmu_fetch_fault_code_o(mmu_fetch_fault_code_unused),
-    .mmu_data_paddr_o(mmu_data_paddr_unused),
+    .mmu_data_paddr_o(mmu_data_paddr_o),
     .mmu_data_sys_addr_o(mmu_data_sys_addr_unused),
-    .mmu_data_fault_o(mmu_data_fault_unused),
+    .mmu_data_fault_o(mmu_data_fault_o),
     .mmu_data_fault_code_o(mmu_data_fault_code_unused),
-    .mmu_fault_o(mmu_fault_unused),
+    .mmu_fault_o(mmu_fault_o),
     .mmu_fault_code_o(mmu_fault_code_unused),
     .mmu_last_fault_o(mmu_last_fault_unused),
     .mmu_last_fault_code_o(mmu_last_fault_code_unused),

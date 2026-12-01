@@ -19,10 +19,12 @@ The following layers are covered:
   unknown-opcode traps.
 * a second generated directed testbench (``NATIVE_HANDLER_TB`` below) that
   runs a native *63 through ``besm6_soc_monsys_top``, branches to the guest
-  vector 0x173, executes a minimal guest handler, returns to a continuation,
-  and checks that no hosted service ran.  The same compile also proves the
-  hosted all-present default and the hosted absent-service trap.  This is a
-  dispatch gate proof, not an OS boot and not a full supervisor return ABI.
+  vector 0x173, executes ``IJ reg=2`` as the C# ReturnFromInterrupt operation,
+  returns to the saved M26 continuation, and checks that no hosted service ran.
+  The same compile also proves the hosted all-present default and the hosted
+  absent-service trap.  The directed interrupt/MMU ABI cases live in
+  ``test_besm6_native_supervisor_return.py``.  This remains a dispatch/return
+  gate proof, not an OS boot.
 
 The dispatch test uses a local stub for ``besm6_media`` because it exercises
 only system service *63 (the media subsystem is independently covered by the
@@ -186,7 +188,18 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
   output logic [47:0] a_o,
   output logic [5:0] r_o,
   output logic prof_o,
-  output logic [79:0] svc_bits_o
+  output logic [79:0] svc_bits_o,
+  // Native supervisor return ABI observations (case 0 only).
+  output logic [1:0] sup_mode_o,
+  output logic [14:0] sup_saved_flags_o,
+  output logic [14:0] sup_m26_o,
+  output logic [14:0] sup_m27_o,
+  output logic [14:0] sup_status_o,
+  output logic sup_privileged_o,
+  output logic sup_saved_privileged_o,
+  output logic sup_ret_o,
+  output logic [14:0] c_o,
+  output logic apply_c_o
 );
   logic        sram_req_o, sram_write_o;
   logic [14:0] sram_addr_o;
@@ -247,7 +260,16 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
     .sram_rdata_i(sram_rdata_i), .sram_error_i(sram_error_i),
     .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
     .a_o(a_s), .r_o(r_s), .k_o(k_s), .h_o(h_s),
+    .c_o(c_o), .apply_c_o(apply_c_o),
     .profile_hosted_o(profile_mon), .service_present_o(service_bits_mon),
+    .sup_mode_o(sup_mode_o),
+    .sup_saved_flags_o(sup_saved_flags_o),
+    .sup_m26_o(sup_m26_o),
+    .sup_m27_o(sup_m27_o),
+    .sup_status_o(sup_status_o),
+    .sup_privileged_o(sup_privileged_o),
+    .sup_saved_privileged_o(sup_saved_privileged_o),
+    .sup_ret_o(sup_ret_o),
     .xc_vector_valid_o(xc_vector_valid_s), .xc_vector_o(xc_vector_s),
     .xc_service_o(xc_service_s)
   );
@@ -271,10 +293,14 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
       mem[i] = 48'd0;
     #1;
     if (CASE_ID == 0) begin
-      mem[15'h000] = {24'h033100, 24'h000000};
-      mem[15'h173] = {24'h008301, 24'h000302};
-      mem[15'h174] = {24'h0C0201, 24'h000000};
-      mem[15'h201] = {24'h0D8000, 24'h000000};
+      // Word 0: left UTC 0x200 installs C/ApplyC, right *63 transfers to the
+      // guest vector.  The *63 return word (M26) is 0x001.
+      mem[15'h000] = {24'h090200, 24'h033000};
+      // Continuation at the saved M26 word: XTA 0x301 / ATX 0x302.
+      mem[15'h001] = {24'h008301, 24'h000302};
+      mem[15'h002] = {24'h0D8000, 24'h000000};  // STOP
+      // Guest handler: IJ reg=2, the C# ReturnFromInterrupt operation.
+      mem[15'h173] = {24'h2D0000, 24'h000000};
       mem[15'h301] = 48'h0123456789AB;
       mem[15'h302] = 48'd0;
     end else begin
@@ -297,14 +323,28 @@ module tb_besm6_native_handler;
   logic [5:0] r0,r1,r2;
   logic p0,p1,p2;
   logic [79:0] sb0,sb1,sb2;
+  logic [1:0] mode0;
+  logic [14:0] sf0, m260, m270, st0, cc0;
+  logic hp0, hsp0, ret0, ap0, seen_ret0;
   integer errors, guard;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      seen_ret0 <= 1'b0;
+    else if (ret0)
+      seen_ret0 <= 1'b1;
+  end
 
   besm6_monsys_native_case #(.CASE_ID(0), .PROFILE_HOSTED(1'b0),
                        .SERVICES({80{1'b1}})) c0 (
     .clk(clk), .rst(rst), .halted_o(h0), .trap_o(t0),
     .unsupported_o(u0), .seen_vector_o(v0), .seen_service_o(s0),
     .seen_vector_addr_o(va0), .k_o(k0), .h_o(ho0), .a_o(a0), .r_o(r0),
-    .prof_o(p0), .svc_bits_o(sb0));
+    .prof_o(p0), .svc_bits_o(sb0),
+    .sup_mode_o(mode0), .sup_saved_flags_o(sf0),
+    .sup_m26_o(m260), .sup_m27_o(m270), .sup_status_o(st0),
+    .sup_privileged_o(hp0), .sup_saved_privileged_o(hsp0),
+    .sup_ret_o(ret0), .c_o(cc0), .apply_c_o(ap0));
 
   besm6_monsys_native_case #(.CASE_ID(1), .PROFILE_HOSTED(1'b1),
                        .SERVICES({80{1'b1}})) c1 (
@@ -338,8 +378,9 @@ module tb_besm6_native_handler;
       guard = guard + 1;
     end
     #1;
-    $display("NATIVE_CASE native halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h mem302=%h cycles=%0d",
-             h0,t0,v0,va0,s0,k0,ho0,a0,r0,p0,sb0,c0.mem[15'h302],guard);
+    $display("NATIVE_CASE native halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h mem302=%h mode=%0d flags=%h m26=%h m27=%h status=%h priv=%0d saved_priv=%0d ret=%0d C=%h ApplyC=%0d cycles=%0d",
+             h0,t0,v0,va0,s0,k0,ho0,a0,r0,p0,sb0,c0.mem[15'h302],
+             mode0,sf0,m260,m270,st0,hp0,hsp0,seen_ret0,cc0,ap0,guard);
     $display("NATIVE_CASE hosted halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h cycles=%0d",
              h1,t1,v1,va1,s1,k1,ho1,a1,r1,p1,sb1,guard);
     $display("NATIVE_CASE absent halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h cycles=%0d",
@@ -350,10 +391,20 @@ module tb_besm6_native_handler;
     chk(!s0, "native route selected no hosted service");
     chk(!t0 && !u0, "native no trap/unsupported");
     chk(h0, "native handler returned to STOP");
-    chk(k0 == 15'h201 && ho0 == 1'b1, "native return K/H");
+    chk(seen_ret0, "native IJ reg=2 return strobe");
+    chk(k0 == 15'h002 && ho0 == 1'b1, "native continuation K/H");
     chk(a0 == 48'h0123456789AB, "native handler A");
     chk(r0 == 6'b000100, "native handler R logical");
-    chk(c0.mem[15'h302] == 48'h0123456789AB, "native handler store");
+    chk(c0.mem[15'h302] == 48'h0123456789AB,
+        "native continuation after IJ reg=2 stored the sentinel");
+    chk(mode0 == 2'd0, "native return restores Mathematical mode");
+    chk(sf0 == 15'd0, "native M23 saved the extracode entry flags");
+    chk(m260 == 15'h001, "native M26 is the next word after *63");
+    chk(m270 == 15'd0, "native M27 stays zero without an interrupt");
+    chk(st0 == 15'd0, "native return restores M17 address controls");
+    chk(hp0 == 1'b0 && hsp0 == 1'b0, "native return restores privilege 0");
+    chk(ap0 == 1'b0, "native IJ reg=2 restores ApplyC=0");
+    chk(cc0 == 15'h200, "native IJ leaves C unchanged");
 
     chk(p1 == 1'b1 && sb1 == {80{1'b1}}, "hosted default profile controls");
     chk(s1, "hosted default selected service");
@@ -468,7 +519,8 @@ class TestDispatchSource(unittest.TestCase):
             ".service_present_i(service_present_i)",
             ".xc_vector_valid_o(xc_vector_valid_o)",
             ".xc_service_o(xc_service_o)",
-            ".mmu_bypass_i(1'b1)",
+            "input  logic        mmu_bypass_i = 1'b1",
+            ".mmu_bypass_i(mmu_bypass_i)",
         ):
             self.assertIn(text, self.monsys, f"MONSYS top missing {text}")
 
