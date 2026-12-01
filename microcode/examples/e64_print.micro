@@ -1,0 +1,29 @@
+# Illustrative E64 print control, Phase 0 only.
+# NOT wired into the SoC and NOT a replacement for besm6_print.
+#
+# Sketch: if a line is pending, ask *64 to flush it and wait for DONE;
+# otherwise advance to the next record.  A service ERROR goes to TRAP.
+# The absolute addresses are intentionally abstract; r3 is the record base.
+
+        .entry  start
+
+start:
+        BRANCH  nzero, flush          # pending line?
+        BRANCH  always, next_record
+
+flush:
+        SERVICE 64, r0, r1, r2        # E64 print/flush
+        WAIT    done                  # bounded by the sequencer
+        BRANCH  error, bad
+
+next_record:
+        ALU     r1, r1, #1            # next record index
+        MEM_RD  r2, r3, #0            # load record control word
+        BRANCH  zero, finish          # no records left
+        BRANCH  always, start
+
+bad:
+        TRAP
+
+finish:
+        HALT
