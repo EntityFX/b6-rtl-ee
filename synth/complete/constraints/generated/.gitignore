@@ -1,0 +1,4 @@
+# Generated target SDCs are build output, not source.
+# Keep this file so the directory exists for the audit.
+*
+!.gitignore

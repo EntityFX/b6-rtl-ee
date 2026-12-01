@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "_readme": "Copy this file, fill every null/empty required field from the selected board or technology data, then use New-TargetSdc.ps1 and run_sta.ps1. Do not put guessed values in a manifest used for a timing claim. Paths are relative to the repository root; use forward slashes or escaped backslashes.",
+  "targetName": null,
+  "kind": null,
+  "top": "besm6_soc_complete_top",
+  "technology": {
+    "vendor": null,
+    "node": null,
+    "libraryId": null,
+    "libertyFiles": [],
+    "corner": null,
+    "voltageV": null,
+    "temperatureC": null,
+    "device": null,
+    "package": null,
+    "speedGrade": null
+  },
+  "netlist": {
+    "path": null,
+    "producer": null,
+    "producerVersion": null,
+    "mapped": false,
+    "topModule": "besm6_soc_complete_top"
+  },
+  "constraints": {
+    "sdc": null,
+    "clockName": "clk",
+    "clockPeriodNs": null,
+    "clockUncertaintyNs": null,
+    "clockTransitionNs": null,
+    "clockSource": null,
+    "resetPort": "rst",
+    "resetStyle": null,
+    "resetSynchronizer": null,
+    "resetFalsePath": null,
+    "inputDelayNs": null,
+    "outputDelayNs": null,
+    "inputTransitionNs": null,
+    "outputLoadPf": null,
+    "ioStandard": null
+  },
+  "blackBoxPolicy": {
+    "mode": null,
+    "modules": [],
+    "justification": null
+  },
+  "memoryPolicy": {
+    "sram": null,
+    "bootRom": null,
+    "mediaImage": null,
+    "scratchArrays": null
+  },
+  "tool": {
+    "opensta": null
+  }
+}

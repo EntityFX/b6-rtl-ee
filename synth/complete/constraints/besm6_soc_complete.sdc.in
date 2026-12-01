@@ -1,0 +1,39 @@
+# Target-independent SDC template for besm6_soc_complete_top.
+#
+# This file is NOT a timing specification.  It contains token substitutions
+# that are filled from a target manifest by New-TargetSdc.ps1.  A generated
+# file must contain no unresolved token and no unfinished marker text;
+# run_sta.ps1 enforces that before it will invoke OpenSTA.
+#
+# Generate with:
+#   pwsh -NoProfile -File synth/complete/New-TargetSdc.ps1 `
+#     -TargetSpec synth/complete/targets/<target>.json
+#
+# The values in the manifest must come from the selected board/technology.
+# The first-gate template applies one uniform I/O budget.  A signoff-quality
+# SDC must split I/O delays by interface (SRAM, UART, DMA, media, debug, ...).
+
+# Target: @TARGET_NAME@
+# Clock:  @CLOCK_NAME@, period @CLOCK_PERIOD_NS@ ns
+# Source: @CLOCK_SOURCE@
+# Reset:  @RESET_PORT@, @RESET_STYLE@
+
+create_clock -name @CLOCK_NAME@ -period @CLOCK_PERIOD_NS@ [get_ports @CLOCK_NAME@]
+
+set_clock_uncertainty @CLOCK_UNCERTAINTY_NS@ [get_clocks @CLOCK_NAME@]
+set_clock_transition  @CLOCK_TRANSITION_NS@ [get_clocks @CLOCK_NAME@]
+
+# The clock port is not an external data input.  The reset port is included
+# here and handled separately by the reset directive below.
+set non_clock_inputs [remove_from_collection [all_inputs] [get_ports @CLOCK_NAME@]]
+set_input_delay  @INPUT_DELAY_NS@ -clock @CLOCK_NAME@ $non_clock_inputs
+set_input_transition @INPUT_TRANSITION_NS@ $non_clock_inputs
+
+set_output_delay @OUTPUT_DELAY_NS@ -clock @CLOCK_NAME@ [all_outputs]
+set_load @OUTPUT_LOAD_PF@ [all_outputs]
+
+# ---------------------------------------------------------------------------
+# Reset
+# ---------------------------------------------------------------------------
+# @RESET_COMMENT@
+@RESET_DIRECTIVE@
