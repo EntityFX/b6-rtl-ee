@@ -1,0 +1,75 @@
+# E64 *_finishPrint() tail: pending line flush -> final newline ->
+# skip_lines/separator debt -> done.
+#
+# Phase 1 pilot.  This program is NOT wired into the SoC; it is executed by
+# microcode/rtl/besm6_e64_finish_uc.sv, a small adapter around the Phase 0
+# besm6_microsequencer.  The datapath (line buffer, counters) stays hardwired.
+#
+# Micro-op convention used by the adapter (see besm6_e64_finish_uc.sv):
+#   * SERVICE n, r0, r0, r0 with n in 1..16 selects a control/datapath action.
+#   * An emit is two micro-ops: SERVICE EMIT_x loads the one-entry output
+#     register, WAIT done blocks until char_ready_i accepts it.  If the sink
+#     never becomes ready the sequencer raises WAIT_TIMEOUT (fault code 1).
+#   * Cond ZERO/NZERO read a selected test flag (line_dirty, skip sign,
+#     fl_idx vs fl_limit, line_count, finish_resume).
+#
+# Program flow extracted from sv/rtl/besm6_print.sv:
+#   S_FINAL -> (line_dirty?) S_FLUSH_SEP -> S_FLUSH_CH -> S_FLUSH_END
+#           -> S_FINAL2 -> (line_count>0?) emit FE + clear, else only
+#              skip_lines<=1 on finish_resume
+#           -> S_FINAL_NL -> S_DONE
+# skip_field is the S_FIN_SKIP side effect: nonzero means the pre-finish
+# control already charged skip_field+1 separator lines.
+
+        .entry  start
+
+start:
+        SERVICE 1, r0, r0, r0           # TEST_DIRTY: zero <=> !line_dirty
+        BRANCH  zero, no_flush
+        SERVICE 2, r0, r0, r0           # CLEAR_FL: fl_idx = 0
+
+# ---- flush the pending line; separator debt is consumed first -----------
+flush_sep:
+        SERVICE 3, r0, r0, r0           # TEST_SKIP: zero <=> skip_lines == 0
+        BRANCH  zero, flush_chars
+        SERVICE 4, r0, r0, r0           # TEST_SKIP_NEG: zero <=> skip >= 0
+        BRANCH  nzero, emit_fd
+        SERVICE 5, r0, r0, r0           # EMIT_FE for each positive debt line
+        WAIT    done
+        SERVICE 8, r0, r0, r0           # SKIP_DEC
+        BRANCH  always, flush_sep
+
+emit_fd:
+        SERVICE 6, r0, r0, r0           # EMIT_FD for negative debt
+        WAIT    done
+        SERVICE 9, r0, r0, r0           # SKIP_ZERO
+        BRANCH  always, flush_sep
+
+flush_chars:
+        SERVICE 10, r0, r0, r0          # TEST_FLDONE: zero <=> idx >= limit
+        BRANCH  zero, flush_end
+        SERVICE 7, r0, r0, r0           # EMIT_LBUF[fl_idx]
+        WAIT    done
+        BRANCH  always, flush_chars
+
+flush_end:
+        SERVICE 11, r0, r0, r0          # FLUSH_END: skip=1, lc++, clear
+
+# ---- final newline / separator ------------------------------------------
+no_flush:
+        SERVICE 12, r0, r0, r0          # TEST_LC: zero <=> line_count == 0
+        BRANCH  zero, debt
+        SERVICE 5, r0, r0, r0           # EMIT_FE final newline
+        WAIT    done
+        SERVICE 13, r0, r0, r0          # LC_CLR: lc=0, skip=resume?1:0
+        BRANCH  always, final
+
+debt:
+        SERVICE 14, r0, r0, r0          # TEST_RESUME
+        BRANCH  zero, final             # no assignment: debt is preserved
+        SERVICE 15, r0, r0, r0          # SKIP_SET1 (E71 resume debt)
+        BRANCH  always, final
+
+final:
+        SERVICE 16, r0, r0, r0          # FINISH: finished_o on HALT
+        HALT

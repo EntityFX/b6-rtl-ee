@@ -1,0 +1,16 @@
+{
+  "entry": "start",
+  "entry_pc": 0,
+  "source": "microcode/programs/e64_finish.micro",
+  "symbols": {
+    "debt": 27,
+    "emit_fd": 11,
+    "final": 31,
+    "flush_chars": 15,
+    "flush_end": 20,
+    "flush_sep": 3,
+    "no_flush": 21,
+    "start": 0
+  },
+  "words": 33
+}
