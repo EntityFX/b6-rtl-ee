@@ -2,27 +2,31 @@
 //
 // This module is NOT part of the synthesizable media path.  It provides the
 // external 48-bit word memory that besm6_media addresses through its clean
-// single-outstanding read/write port, the external 3-slot volume catalog used
-// by E57 ASSIGN, the historical simulation preload
+// single-outstanding read/write port, the external VOLUME_SLOTS-slot volume
+// catalog used by E57 ASSIGN, the historical simulation preload
 // (+DRUM0/+DRUM1/+DRUM14/+DRUM16/+DRUM17/+DISK) and the device-side poke/peek
 // port used by the standalone media testbench.
 //
 // Address map (matches besm6_media, all addresses are word addresses):
-//   addr[20:0] = 32768 * drum_unit + word             drums 0..23
+//   addr = 32768 * drum_unit + word                   drums 0..23
 //                                                     0..786431
-//   addr[20:0] = 21'hC0000 + 294912 * slot
-//              + 1024 * zone + word                   disk volume slots 0..2
-//                                                     786432..1671167
-//   addr[20:0] = 21'h198000 + 1024 * zone + word      independent physIo clone
-//                                                     1671168..1966079
-// Total capacity: 24*32768 + 4*288*1024 = 1,966,080 words of 48 bits.
-// The physIo clone is an independent writable copy of the bootstrap disk
-// (slot 0); the environment initialises it from that image at time zero.
+//   addr = 0xC0000 + 294912 * slot + 1024*zone + word disk volume slots
+//                                                     0..VOLUME_SLOTS-1
+//   addr = 0xC0000 + 294912*VOLUME_SLOTS + 1024*zone + word
+//                                                     independent physIo clone
+// Default VOLUME_SLOTS=3 gives 24*32768 + 4*288*1024 = 1,966,080 words and the
+// historical 21-bit map.  Increasing VOLUME_SLOTS also requires MEDIA_ADDR_W >=
+// $clog2(24*32768 + (VOLUME_SLOTS+1)*288*1024).  The physIo clone base moves
+// with VOLUME_SLOTS.  The physIo clone is an independent writable copy of the
+// bootstrap disk (slot 0); the environment initialises it from that image at
+// time zero.
 //
 // Volume catalog (combinational, same-cycle as the service read port):
-//   volume_query_index_i 0..2 selects a catalog slot; index 3 is absent.
-//   volume_query_ack_o   follows volume_query_req_i.
-//   catalog id / present / writable are set by the simulation preload below.
+//   volume_query_index_i selects a catalog slot; out-of-range indexes report
+//   absent.  volume_query_ack_o follows volume_query_req_i.  Catalog id /
+//   present / writable are set by the simulation preload below.  Slots beyond
+//   2 must be configured hierarchically (as the extra-slot testbench does) or
+//   by extending the preload plusargs.
 //
 // Simulation plusargs:
 //   +DRUM0/+DRUM1/+DRUM14/+DRUM16/+DRUM17=<hex>  drum image preloads
@@ -48,20 +52,22 @@ module besm6_media_mem_sim #(
   parameter int DRUM_BANKS = 24,
   parameter int DRUM_WORDS = 32768,
   parameter int DISK_ZONES = 288,
-  parameter int DISK_WORDS = DISK_ZONES * 1024
+  parameter int DISK_WORDS = DISK_ZONES * 1024,
+  parameter int VOLUME_SLOTS = 3,
+  parameter int MEDIA_ADDR_W = 21
 ) (
   input  logic         clk,
   input  logic         rst,
 
   // Service-side media memory port (single outstanding request per direction).
   input  logic         rd_req_i,
-  input  logic [20:0]  rd_addr_i,
+  input  logic [MEDIA_ADDR_W-1:0] rd_addr_i,
   output logic         rd_ready_o,
   output logic [47:0]  rd_rdata_o,
   output logic         rd_error_o,
 
   input  logic         wr_req_i,
-  input  logic [20:0]  wr_addr_i,
+  input  logic [MEDIA_ADDR_W-1:0] wr_addr_i,
   input  logic [47:0]  wr_wdata_i,
   output logic         wr_ready_o,
   output logic         wr_error_o,
@@ -69,7 +75,7 @@ module besm6_media_mem_sim #(
   // External volume catalog queried by besm6_media's E57 ASSIGN.  The query
   // is purely combinational (ack mirrors req), matching the service read port.
   input  logic         volume_query_req_i,
-  input  logic [1:0]   volume_query_index_i,
+  input  logic [$clog2(VOLUME_SLOTS)-1:0] volume_query_index_i,
   output logic         volume_query_ack_o,
   output logic [47:0]  volume_query_id_o,
   output logic         volume_query_present_o,
@@ -87,15 +93,15 @@ module besm6_media_mem_sim #(
   output logic [47:0]  media_rdata_o
 );
 
-  localparam int DISK_SLOTS  = 3;
+  localparam int DISK_SLOTS  = VOLUME_SLOTS;
   localparam int DRUM_TOTAL  = DRUM_BANKS * DRUM_WORDS;
   localparam int DISK_TOTAL  = DISK_SLOTS * DISK_WORDS;
   localparam int MEDIA_TOTAL = DRUM_TOTAL + DISK_TOTAL + DISK_WORDS;
-  localparam logic [20:0] DISK_BASE_ADDR = DRUM_TOTAL;              // 21'hC0000
-  localparam logic [20:0] PHYSIO_BASE_ADDR = DRUM_TOTAL + DISK_TOTAL; // 21'h198000
+  localparam logic [MEDIA_ADDR_W-1:0] DISK_BASE_ADDR = DRUM_TOTAL;
+  localparam logic [MEDIA_ADDR_W-1:0] PHYSIO_BASE_ADDR = DRUM_TOTAL + DISK_TOTAL;
 
   logic [47:0] drum_mem [0:DRUM_TOTAL-1];
-  // Flat 3-slot disk array: slot 0 word 1536 is still disk_mem[1536].
+  // Flat VOLUME_SLOTS disk array: slot 0 word 1536 is still disk_mem[1536].
   logic [47:0] disk_mem [0:DISK_TOTAL-1];
   logic [47:0] physio_mem [0:DISK_WORDS-1];
 
@@ -104,9 +110,9 @@ module besm6_media_mem_sim #(
   logic        catalog_present  [0:DISK_SLOTS-1];
   logic        catalog_writable [0:DISK_SLOTS-1];
 
-  logic [20:0] rd_disk_addr;
-  logic [20:0] wr_disk_addr;
-  logic [20:0] rd_physio_addr, wr_physio_addr;
+  logic [MEDIA_ADDR_W-1:0] rd_disk_addr;
+  logic [MEDIA_ADDR_W-1:0] wr_disk_addr;
+  logic [MEDIA_ADDR_W-1:0] rd_physio_addr, wr_physio_addr;
 
   assign rd_disk_addr = rd_addr_i - DISK_BASE_ADDR;
   assign wr_disk_addr = wr_addr_i - DISK_BASE_ADDR;
@@ -114,35 +120,38 @@ module besm6_media_mem_sim #(
   assign wr_physio_addr = wr_addr_i - PHYSIO_BASE_ADDR;
 
   // -- external volume catalog ------------------------------------------------
-  // Explicit per-slot muxes avoid a dynamic index into an unpacked array.
+  // A small combinational loop over the configured slot count keeps the
+  // catalog parameterized without a wide hand-written mux.
+  integer cat_i;
+  always_comb begin
+    volume_query_id_o      = 48'd0;
+    volume_query_present_o = 1'b0;
+    volume_query_writable_o = 1'b0;
+    for (cat_i = 0; cat_i < VOLUME_SLOTS; cat_i = cat_i + 1) begin
+      if (volume_query_index_i == cat_i) begin
+        volume_query_id_o       = catalog_ids[cat_i];
+        volume_query_present_o  = catalog_present[cat_i];
+        volume_query_writable_o = catalog_writable[cat_i];
+      end
+    end
+  end
   assign volume_query_ack_o = volume_query_req_i;
 
-  assign volume_query_id_o =
-      (volume_query_index_i == 2'd0) ? catalog_ids[0] :
-      (volume_query_index_i == 2'd1) ? catalog_ids[1] :
-      (volume_query_index_i == 2'd2) ? catalog_ids[2] : 48'd0;
-
-  assign volume_query_present_o =
-      (volume_query_index_i == 2'd0) ? catalog_present[0] :
-      (volume_query_index_i == 2'd1) ? catalog_present[1] :
-      (volume_query_index_i == 2'd2) ? catalog_present[2] : 1'b0;
-
-  assign volume_query_writable_o =
-      (volume_query_index_i == 2'd0) ? catalog_writable[0] :
-      (volume_query_index_i == 2'd1) ? catalog_writable[1] :
-      (volume_query_index_i == 2'd2) ? catalog_writable[2] : 1'b0;
-
   // -- service-side read port -------------------------------------------------
+  localparam int DRUM_IDX_W = $clog2(DRUM_TOTAL);
+  localparam int DISK_IDX_W = $clog2(DISK_TOTAL);
+  localparam int PHYS_IDX_W = $clog2(DISK_WORDS);
+
   assign rd_ready_o = rd_req_i;
   assign rd_error_o = rd_req_i && (rd_addr_i >= MEDIA_TOTAL);
   // Continuous assigns keep Icarus from expanding the large unpacked arrays in
   // an always_comb process.
   assign rd_rdata_o = (rd_addr_i >= MEDIA_TOTAL) ? 48'd0 :
                       (rd_addr_i < DISK_BASE_ADDR)
-                          ? drum_mem[rd_addr_i[19:0]]
+                          ? drum_mem[rd_addr_i[DRUM_IDX_W-1:0]]
                            : (rd_addr_i < PHYSIO_BASE_ADDR)
-                               ? disk_mem[rd_disk_addr[19:0]]
-                               : physio_mem[rd_physio_addr[18:0]];
+                               ? disk_mem[rd_disk_addr[DISK_IDX_W-1:0]]
+                               : physio_mem[rd_physio_addr[PHYS_IDX_W-1:0]];
 
   // -- service-side write port ------------------------------------------------
   assign wr_ready_o = wr_req_i;
@@ -151,11 +160,11 @@ module besm6_media_mem_sim #(
   always_ff @(posedge clk) begin
     if (wr_req_i && wr_ready_o && !wr_error_o) begin
       if (wr_addr_i < DISK_BASE_ADDR)
-        drum_mem[wr_addr_i[19:0]] <= wr_wdata_i;
+        drum_mem[wr_addr_i[DRUM_IDX_W-1:0]] <= wr_wdata_i;
       else if (wr_addr_i < PHYSIO_BASE_ADDR)
-        disk_mem[wr_disk_addr[19:0]] <= wr_wdata_i;
+        disk_mem[wr_disk_addr[DISK_IDX_W-1:0]] <= wr_wdata_i;
       else
-        physio_mem[wr_physio_addr[18:0]] <= wr_wdata_i;
+        physio_mem[wr_physio_addr[PHYS_IDX_W-1:0]] <= wr_wdata_i;
     end
   end
 

@@ -48,7 +48,14 @@
 // historical controller qualification.
 `timescale 1ns/1ps
 
-module besm6_media_tb;
+module besm6_media_tb #(
+  // Defaults preserve the historical 3-slot / 21-bit map.  The extra-slot
+  // wrapper (sv/tb/besm6_media_slots_tb.sv) overrides these to prove that the
+  // catalog and address width are parameterized.
+  parameter int VOLUME_SLOTS = 3,
+  parameter int MEDIA_ADDR_W = 21
+);
+  localparam int SLOT_W = (VOLUME_SLOTS <= 2) ? 1 : $clog2(VOLUME_SLOTS);
 
   logic clk;
   logic rst;
@@ -85,12 +92,12 @@ module besm6_media_tb;
   logic mem_ready_i;
 
   logic        mem_rd_req;
-  logic [20:0] mem_rd_addr;
+  logic [MEDIA_ADDR_W-1:0] mem_rd_addr;
   logic        mem_rd_ready;
   logic [47:0] mem_rd_rdata;
   logic        mem_rd_error;
   logic        mem_wr_req;
-  logic [20:0] mem_wr_addr;
+  logic [MEDIA_ADDR_W-1:0] mem_wr_addr;
   logic [47:0] mem_wr_wdata;
   logic        mem_wr_ready;
   logic        mem_wr_error;
@@ -109,12 +116,12 @@ module besm6_media_tb;
 
   // External volume catalog (one-step combinational query handshake).
   logic        volume_query_req;
-  logic [1:0]  volume_query_index;
+  logic [SLOT_W-1:0] volume_query_index;
   logic        volume_query_ack;
   logic [47:0] volume_query_id;
   logic        volume_query_present;
   logic        volume_query_writable;
-  logic [1:0]  volume_attach_index;
+  logic [SLOT_W-1:0] volume_attach_index;
   logic [5:0]  volume_attach_unit;
   logic        volume_attach_writable;
 
@@ -130,6 +137,13 @@ module besm6_media_tb;
   logic        file_ack;
   logic [28:0] file_offset;
   logic [5:0]  file_error;
+  // FILE_OPEN/SCRATCH_OPEN binding result supplied by the environment.
+  logic [SLOT_W-1:0] file_slot;
+  logic        file_slot_valid;
+  logic [8:0]  file_slot_zones;
+  // Device-side E57 RELEASE notification back to the catalogs.
+  logic        release_pulse;
+  logic [47:0] release_mask;
 
   // Fixture/control state for the simulation-only file catalog.
   logic        file_catalog_enable;
@@ -140,6 +154,13 @@ module besm6_media_tb;
   logic [15:0] file_busy_mask;
   logic [47:0] file_plus_word;
   integer      file_plus_int;
+  // Invalid-binding injection: force the catalog to return success with an
+  // absent or out-of-range slot so the RTL trap path is exercised.
+  logic        file_force_bad_slot;
+  logic        file_bad_slot_valid;
+  logic [SLOT_W-1:0] file_bad_slot;
+  logic        file_force_bad_zones;
+  logic [8:0]  file_bad_zones;
 
   localparam logic [6:0] OP_S57 = 7'd47;
   localparam logic [6:0] OP_S70 = 7'd56;
@@ -157,6 +178,11 @@ module besm6_media_tb;
   // stores their low 48 bits: 0x111122223333444 -> 0x122223333444.
   localparam logic [47:0] RO_WORD0 = 48'h122223333444;
   localparam logic [47:0] MAPPED_CTRL = 48'h80C000011081; // mem[0o3002]
+  // File-binding fixtures.  Slots 0/1 hold readable file images; slot 2 is
+  // zeroed for the scratch mount.
+  localparam logic [47:0] FILE_SLOT0_WORD = 48'hA0A000000000;
+  localparam logic [47:0] FILE_SLOT1_WORD = 48'hB0B000000000;
+  localparam logic [47:0] SCRATCH_WRITE_WORD = 48'hC0C000000000;
 
   integer errors;
   integer cases;
@@ -190,6 +216,9 @@ module besm6_media_tb;
 
   // Simulation-only backing store: external media memory plus the historical
   // +DRUM*/+DISK preload and the device-side poke/peek path.
+  // The child parameter settings live in defparam statements below so the
+  // historical `besm6_media_mem_sim u_media_mem` instantiation form is kept
+  // (the RTL source check expects it) while the wrapper can still override it.
   besm6_media_mem_sim u_media_mem (
     .clk(clk),
     .rst(rst),
@@ -216,6 +245,8 @@ module besm6_media_tb;
     .volume_query_present_o(volume_query_present),
     .volume_query_writable_o(volume_query_writable)
   );
+  defparam u_media_mem.VOLUME_SLOTS = VOLUME_SLOTS;
+  defparam u_media_mem.MEDIA_ADDR_W = MEDIA_ADDR_W;
 
   besm6_media dut (
     .clk(clk),
@@ -281,10 +312,17 @@ module besm6_media_tb;
     .file_ack_i(file_ack),
     .file_offset_i(file_offset),
     .file_error_i(file_error),
+    .file_slot_i(file_slot),
+    .file_slot_valid_i(file_slot_valid),
+    .file_slot_zones_i(file_slot_zones),
     .volume_attach_index_o(volume_attach_index),
     .volume_attach_unit_o(volume_attach_unit),
-    .volume_attach_writable_o(volume_attach_writable)
+    .volume_attach_writable_o(volume_attach_writable),
+    .release_pulse_o(release_pulse),
+    .release_mask_o(release_mask)
   );
+  defparam dut.VOLUME_SLOTS = VOLUME_SLOTS;
+  defparam dut.MEDIA_ADDR_W = MEDIA_ADDR_W;
 
   always_ff @(posedge clk) begin
     if (char_we_o && chars_n < 16) begin
@@ -305,17 +343,48 @@ module besm6_media_tb;
   // This block stands in for the host-backed TapeMountService.FileSearch /
   // FileMount / ScratchMount path.  It performs no file I/O: a fixture
   // (disc, ISO name) maps to a synthetic 1-based index, and OPEN/SCRATCH
-  // report 0 (success), 8 (no access) or 16 (disk busy).  A missing ack is
-  // selected by file_catalog_enable=0 to exercise the RTL watchdog.
+  // report 0 (success), 8 (no access) or 16 (disk busy).  A successful
+  // OPEN/SCRATCH also nominates the dense volume slot that the environment
+  // has populated with the file/scratch bytes (file_slot_valid/file_slot).
+  // The directed tests preload those slots through u_media_mem.disk_mem; a
+  // real integration would copy the host file/scratch image at this handshake.
+  // A missing ack is selected by file_catalog_enable=0 to exercise the RTL
+  // watchdog.
   localparam logic [47:0] FILE_LOCAL = 48'hB2F8E1B00000;
 
   wire file_unit_in_bank = (file_unit >= 6'd24) && (file_unit <= 6'd39);
   wire [3:0] file_unit_idx = file_unit - 6'd24;
 
+  // Fixed directed-test slot allocation.  Distinct units used concurrently in
+  // the binding tests intentionally map to distinct dense slots.
+  function automatic [SLOT_W-1:0] file_slot_for_unit(input [5:0] unit);
+    case (unit)
+      6'd27: file_slot_for_unit = 1;
+      6'd28: file_slot_for_unit = 0;
+      6'd29: file_slot_for_unit = 2;
+      6'd31: file_slot_for_unit = 1;
+      6'd32: file_slot_for_unit = 0;
+      6'd33: file_slot_for_unit = 1;
+      default: file_slot_for_unit = 0;
+    endcase
+  endfunction
+
+  function automatic [8:0] file_zones_for_unit(input [5:0] unit);
+    case (unit)
+      6'd27: file_zones_for_unit = 9'd2;
+      6'd32: file_zones_for_unit = 9'd2;
+      6'd33: file_zones_for_unit = 9'd1;
+      default: file_zones_for_unit = 9'd288;
+    endcase
+  endfunction
+
   always_comb begin
-    file_ack    = 1'b0;
-    file_offset = 29'd0;
-    file_error  = 6'd0;
+    file_ack         = 1'b0;
+    file_offset      = 29'd0;
+    file_error       = 6'd0;
+    file_slot        = '0;
+    file_slot_valid  = 1'b0;
+    file_slot_zones  = 9'd288;
     if (file_req && file_catalog_enable) begin
       file_ack = 1'b1;
       case (file_op)
@@ -331,32 +400,56 @@ module besm6_media_tb;
             file_error = 6'd8;
           else if (file_busy_q[file_unit_idx])
             file_error = 6'd16;
+          else begin
+            file_slot       = file_force_bad_slot ? file_bad_slot
+                                                  : file_slot_for_unit(file_unit);
+            file_slot_valid = file_force_bad_slot ? file_bad_slot_valid : 1'b1;
+            file_slot_zones = file_force_bad_zones ? file_bad_zones
+                                                   : file_zones_for_unit(file_unit);
+          end
         end
         2'd2: begin // SCRATCH_OPEN
           if (!file_unit_in_bank)
             file_error = 6'd8;
           else if (file_busy_q[file_unit_idx])
             file_error = 6'd16;
+          else begin
+            file_slot       = file_force_bad_slot ? file_bad_slot
+                                                  : file_slot_for_unit(file_unit);
+            file_slot_valid = file_force_bad_slot ? file_bad_slot_valid : 1'b1;
+          end
         end
         default: file_error = 6'd8;
       endcase
     end
   end
 
+  integer rel_i;
   always_ff @(posedge clk) begin
     if (rst)
       file_busy_q <= file_busy_mask;
-    else if (file_req && file_ack && (file_op != 2'd0) &&
-             (file_error == 6'd0) && file_unit_in_bank)
-      file_busy_q[file_unit_idx] <= 1'b1;
+    else begin
+      // E57 RELEASE clears the catalog mount table for the same units.
+      if (release_pulse) begin
+        for (rel_i = 0; rel_i < 16; rel_i = rel_i + 1)
+          if (release_mask[47 - rel_i])
+            file_busy_q[rel_i] <= 1'b0;
+      end
+      if (file_req && file_ack && (file_op != 2'd0) &&
+          (file_error == 6'd0) && file_slot_valid && file_unit_in_bank &&
+          !file_force_bad_slot && !file_force_bad_zones &&
+          (file_slot < VOLUME_SLOTS))
+        file_busy_q[file_unit_idx] <= 1'b1;
+    end
   end
 
   // File catalog results are also visible in the trace.
   always @(posedge clk) begin
     if (!rst && file_req && file_ack)
-      $display("MEDIA_FILECAT op=%0d disc=%012h name=%012h unit=%0d index=%0d zones=%0d -> off=%0d err=%0d wr=%0d",
+      $display("MEDIA_FILECAT op=%0d disc=%012h name=%012h unit=%0d index=%0d zones=%0d -> off=%0d err=%0d wr=%0d slot=%0d slotv=%0d",
                file_op, file_disc, file_name, file_unit, file_index,
-               file_zones, file_offset, file_error, file_write);
+               file_zones, file_offset, file_error, file_write,
+               file_slot, file_slot_valid);
   end
 
   task automatic check48(input [8*80-1:0] name,
@@ -502,6 +595,11 @@ module besm6_media_tb;
     file_match_name     = 48'h48454C4C4F20; // "HELLO "
     file_match_index    = 29'd1;
     file_busy_mask      = 16'h0010;         // unit 28 starts disk-busy
+    file_force_bad_slot = 1'b0;
+    file_bad_slot_valid = 1'b0;
+    file_bad_slot       = '0;
+    file_force_bad_zones = 1'b0;
+    file_bad_zones       = 9'd288;
     if ($value$plusargs("FILE_DISC=%h", file_plus_word))
       file_match_disc = file_plus_word;
     if ($value$plusargs("FILE_NAME=%h", file_plus_word))
@@ -1175,7 +1273,7 @@ module besm6_media_tb;
       expect_ok(OP_S57, 15'o2100, BEMSH_ID,
                 "e57_dynamic_assign_bemsh", result);
       check48("e57_dynamic_assign_bemsh_unit", 48'd24, result);
-      check48("e57_dynamic_attach_slot", 48'd1, {46'd0, volume_attach_index});
+      check48("e57_dynamic_attach_slot", 48'd1, {{(48-SLOT_W){1'b0}}, volume_attach_index});
       check48("e57_dynamic_attach_unit", 48'd24, {42'd0, volume_attach_unit});
 
       // The flat store keeps slot1 at 1 * 294912 words.
@@ -1222,7 +1320,7 @@ module besm6_media_tb;
                 "e57_multi_unit_bemsh", result);
       check48("e57_multi_unit_bemsh_unit", 48'd24, result);
       check48("e57_multi_attach_slot_bemsh", 48'd1,
-              {46'd0, volume_attach_index});
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
 
       // unit25 reads MONSYS slot0 zone0 (page4), unit24 reads BEMSH slot1
       // zone0 (page3).
@@ -1272,7 +1370,7 @@ module besm6_media_tb;
                 "e57_readonly_assign_read", result);
       check48("e57_readonly_assign_read_unit", 48'd26, result);
       check48("e57_readonly_attach_slot", 48'd2,
-              {46'd0, volume_attach_index});
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
 
       // A write to the read-only unit26 must trap.
       expect_fail(OP_S70, 15'd0,
@@ -1309,6 +1407,336 @@ module besm6_media_tb;
       // BEMSH still lives in disk slot1, not in the physIo clone.
       check48("e70_physio_does_not_read_bemsh_slot", BEMSH_WORD0,
               u_media_mem.disk_mem[294912]);
+    end
+
+    // =====================================================================
+    // File-to-volume binding: release every legacy mount, populate three
+    // distinct dense slots, then FILE_OPEN/SCRATCH_OPEN and access the bytes
+    // through E70.  This is the post-legacy block; it intentionally overwrites
+    // the old slot fixtures.
+    // =====================================================================
+    begin : e57_file_binding
+      logic [47:0] result;
+      logic [47:0] reply;
+      logic [47:0] release_all_mask;
+      integer k;
+      integer base;
+
+      // Release units 24, 26, 27 and 29 (24/BEMSH slot1, 26/RO slot2,
+      // 27/file slot1, 29/scratch slot2 from the earlier directed tests).
+      release_all_mask = (48'd1 << 47) | (48'd1 << 45) |
+                         (48'd1 << 44) | (48'd1 << 42);
+      expect_ok(OP_S57, 15'o4000, release_all_mask,
+                "e57_binding_release_legacy", result);
+      check48("e57_binding_release_a", 48'd0, result);
+
+      // FILE_OPEN/SCRATCH_OPEN units are not findable by volume id 0.
+      expect_ok(OP_S57, 15'o10, 48'd0,
+                "e57_find_zero_ignores_file_mounts", result);
+      check48("e57_find_zero_ignores_file_mounts_a", 48'd0, result);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd27 << 12),
+                  "e70_file_released_legacy_trap");
+
+      // Clean dense backing store; then two file images and one zero scratch.
+      for (k = 0; k < 288 * 1024; k = k + 1) begin
+        u_media_mem.disk_mem[k]             = 48'd0;
+        u_media_mem.disk_mem[k + 294912]    = 48'd0;
+        u_media_mem.disk_mem[k + 2*294912]  = 48'd0;
+      end
+      for (k = 0; k < 1024; k = k + 1) begin
+        u_media_mem.disk_mem[k]          = FILE_SLOT0_WORD + k;
+        u_media_mem.disk_mem[294912 + k] = FILE_SLOT1_WORD + k;
+      end
+
+      // 1) FILE_OPEN unit 32, index 1, write mode -> slot 0, 2 zones.
+      base = 15'h6100;
+      u_ram.mem[base + 1] = (48'd32 << 36) | (48'd1 << 29) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_bind_open_writable", result);
+      check48("e57_file_bind_open_writable_a", 48'd0, result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_bind_open_writable_error", 48'd0,
+              {42'd0, reply[47:42]});
+      check48("e57_file_bind_open_writable_unit", 48'd32,
+              {42'd0, reply[41:36]});
+      check48("e57_file_bind_open_writable_index", 48'd1,
+              {19'd0, reply[28:0]});
+      check48("e57_file_bind_open_writable_write", 48'd1,
+              {47'd0, reply[29]});
+      check48("e57_file_bind_open_writable_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      check48("e57_file_bind_open_writable_attach_unit", 48'd32,
+              {42'd0, volume_attach_unit});
+      check48("e57_file_bind_open_writable_attach_rw", 48'd1,
+              {47'd0, volume_attach_writable});
+
+      // E70 read of the file bytes through unit 32 / slot 0.
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd32 << 12) | (48'd9 << 30),
+                "e70_file_bind_read", result);
+      check48("e70_file_bind_read_word0", FILE_SLOT0_WORD,
+              u_ram.mem[15'h2400]);
+      check48("e70_file_bind_read_word1", FILE_SLOT0_WORD + 1,
+              u_ram.mem[15'h2400 + 1]);
+      check48("e70_file_bind_read_last", FILE_SLOT0_WORD + 1023,
+              u_ram.mem[15'h2400 + 1023]);
+
+      // E70 write into the writable file mount (zone 1) and read back.
+      for (k = 0; k < 1024; k = k + 1)
+        u_ram.mem[15'h2800 + k] = SCRATCH_WRITE_WORD + k;
+      expect_ok(OP_S70, 15'd0,
+                (48'd32 << 12) | (48'd10 << 30) | 48'd1,
+                "e70_file_bind_write", result);
+      check48("e70_file_bind_write_media0", SCRATCH_WRITE_WORD,
+              u_media_mem.disk_mem[1024]);
+      check48("e70_file_bind_write_media_last", SCRATCH_WRITE_WORD + 1023,
+              u_media_mem.disk_mem[1024 + 1023]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd32 << 12) | (48'd15 << 30) | 48'd1,
+                "e70_file_bind_write_readback", result);
+      check48("e70_file_bind_write_readback0", SCRATCH_WRITE_WORD,
+              u_ram.mem[15'h3C00]);
+      check48("e70_file_bind_write_readback_last", SCRATCH_WRITE_WORD + 1023,
+              u_ram.mem[15'h3C00 + 1023]);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd32 << 12) | (48'd9 << 30) | 48'd2,
+                  "e70_file_bind_zone_bound");
+
+      // 2) FILE_OPEN unit 33 read-only -> slot 1, 1 zone.
+      base = 15'h6110;
+      u_ram.mem[base + 1] = (48'd33 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_bind_open_readonly", result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_bind_open_readonly_error", 48'd0,
+              {42'd0, reply[47:42]});
+      check48("e57_file_bind_open_readonly_slot", 48'd1,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      check48("e57_file_bind_open_readonly_rw", 48'd0,
+              {47'd0, volume_attach_writable});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd33 << 12) | (48'd11 << 30),
+                "e70_file_bind_readonly_read", result);
+      check48("e70_file_bind_readonly_word0", FILE_SLOT1_WORD,
+              u_ram.mem[15'h2C00]);
+      check48("e70_file_bind_readonly_last", FILE_SLOT1_WORD + 1023,
+              u_ram.mem[15'h2C00 + 1023]);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd33 << 12) | (48'd12 << 30),
+                  "e70_file_bind_readonly_write_refused");
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd33 << 12) | (48'd11 << 30) | 48'd1,
+                  "e70_file_bind_readonly_zone_bound");
+      // Duplicate open on a read-only mounted unit is disk-busy 16.
+      base = 15'h6120;
+      u_ram.mem[base + 1] = (48'd33 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_bind_busy", result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_bind_busy_error", 48'd16, {42'd0, reply[47:42]});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd33 << 12) | (48'd11 << 30),
+                "e70_file_bind_busy_keeps_mount", result);
+      check48("e70_file_bind_busy_keeps_mount_word0", FILE_SLOT1_WORD,
+              u_ram.mem[15'h2C00]);
+
+      // 3) SCRATCH_OPEN unit 29, size 2 (64 zones) -> slot 2.
+      base = 15'h6130;
+      u_ram.mem[base]     = (48'd29 << 36) | 48'd2;
+      u_ram.mem[base + 1] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd4 << 15) | base,
+                "e57_scratch_bind_ok", result);
+      check48("e57_scratch_bind_slot", 48'd2,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      check48("e57_scratch_bind_unit", 48'd29,
+              {42'd0, volume_attach_unit});
+      check48("e57_scratch_bind_rw", 48'd1,
+              {47'd0, volume_attach_writable});
+      for (k = 0; k < 1024; k = k + 1)
+        u_ram.mem[15'h3000 + k] = SCRATCH_WRITE_WORD + k;
+      expect_ok(OP_S70, 15'd0,
+                (48'd29 << 12) | (48'd12 << 30) | 48'd3,
+                "e70_scratch_bind_write", result);
+      check48("e70_scratch_bind_write_media0", SCRATCH_WRITE_WORD,
+              u_media_mem.disk_mem[2*294912 + 3*1024]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd29 << 12) | (48'd13 << 30) | 48'd3,
+                "e70_scratch_bind_readback", result);
+      check48("e70_scratch_bind_readback0", SCRATCH_WRITE_WORD,
+              u_ram.mem[15'h3400]);
+      check48("e70_scratch_bind_readback_last", SCRATCH_WRITE_WORD + 1023,
+              u_ram.mem[15'h3400 + 1023]);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd29 << 12) | (48'd13 << 30) | 48'd64,
+                  "e70_scratch_zone_bound");
+
+      // 4) Invalid binding: catalog success without a usable slot must trap
+      // and must not mount the unit.
+      file_force_bad_slot = 1'b1;
+      file_bad_slot_valid = 1'b0;
+      base = 15'h6140;
+      u_ram.mem[base + 1] = (48'd34 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_bind_bad_slot_absent");
+      file_bad_slot_valid = 1'b1;
+      file_bad_slot       = VOLUME_SLOTS;
+      base = 15'h6148;
+      u_ram.mem[base + 1] = (48'd34 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_bind_bad_slot_range");
+      file_force_bad_slot = 1'b0;
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd34 << 12),
+                  "e70_file_bind_bad_slot_no_mount");
+
+      // A catalog success with an impossible zone bound also traps: the
+      // mounted image would otherwise be unbounded or empty.
+      file_force_bad_zones = 1'b1;
+      file_bad_zones       = 9'd0;
+      base = 15'h6190;
+      u_ram.mem[base + 1] = (48'd34 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_bind_bad_zones_zero");
+      file_bad_zones = 9'd300;
+      base = 15'h6198;
+      u_ram.mem[base + 1] = (48'd34 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_bind_bad_zones_high");
+      file_force_bad_zones = 1'b0;
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd34 << 12),
+                  "e70_file_bind_bad_zones_no_mount");
+
+      // 5) Bad units and oversized scratch are explicit refusals.
+      base = 15'h6150;
+      u_ram.mem[base + 1] = (48'd23 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_open_bad_unit_23");
+      u_ram.mem[base + 1] = (48'd40 << 36) | 48'd1;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_open_bad_unit_40");
+      base = 15'h6160;
+      u_ram.mem[base]     = (48'd23 << 36) | 48'd1;
+      u_ram.mem[base + 1] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd4 << 15) | base,
+                  "e57_scratch_bad_unit_23");
+      u_ram.mem[base] = (48'd40 << 36) | 48'd1;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd4 << 15) | base,
+                  "e57_scratch_bad_unit_40");
+      base = 15'h6170;
+      u_ram.mem[base]     = (48'd34 << 36) | 48'd10; // 320 zones > 288
+      u_ram.mem[base + 1] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd4 << 15) | base,
+                  "e57_scratch_oversize_refused");
+
+      // 6) Bounded 63-entry list walks: a missing terminator traps.
+      base = 15'h7000;
+      u_ram.mem[base] = FILE_LOCAL;
+      for (k = 0; k < 65; k = k + 1) begin
+        u_ram.mem[base + 1 + 4*k] = 48'h1; // not the 1<<47 terminator
+        u_ram.mem[base + 2 + 4*k] = file_match_name;
+        u_ram.mem[base + 3 + 4*k] = 48'd0;
+      end
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd2 << 15) | base,
+                  "e57_file_search_missing_terminator");
+      base = 15'h7200;
+      for (k = 0; k < 65; k = k + 1)
+        u_ram.mem[base + 1 + k] = (48'd30 << 36) | 48'd99; // no-access each
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_open_missing_terminator");
+
+      // 7) File/volume release and change-status remain C# throwers.
+      base = 15'h6000;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd1 << 15) | base,
+                  "e57_release_volume_op_refused");
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd5 << 15) | base,
+                  "e57_release_file_refused");
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd6 << 15) | base,
+                  "e57_release_all_refused");
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd31 << 15) | base,
+                  "e57_change_status_op_refused");
+
+      // 8) RELEASE clears the RTL binding and the catalog busy bit.
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 39,
+                "e57_file_release_unit32", result);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd32 << 12),
+                  "e70_file_after_release");
+      // Unit 33 is still mounted; release it too so the extra-slot test sees
+      // a clean unit bank.
+      expect_ok(OP_S57, 15'o4000, (48'd1 << 38) | (48'd1 << 42),
+                "e57_file_release_unit33_and_scratch", result);
+      expect_fail(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd29 << 12),
+                  "e70_scratch_after_release");
+    end
+
+    // Optional parameterization proof: only the 5-slot wrapper reaches here.
+    if (VOLUME_SLOTS > 4) begin : e57_extra_slot
+      logic [47:0] result;
+      localparam logic [47:0] EXTRA_ID = 48'h5A5A12345678;
+      integer k;
+      integer extra_slot;
+      // Configure and populate the last catalog slot after the legacy
+      // fixtures are no longer needed.  In a real integration the environment
+      // would load this image through the media memory port.  A variable index
+      // keeps this block compilable for the default 3-slot instance, which
+      // never executes it.
+      extra_slot = VOLUME_SLOTS - 1;
+      u_media_mem.catalog_ids[extra_slot]      = EXTRA_ID;
+      u_media_mem.catalog_present[extra_slot]  = 1'b1;
+      u_media_mem.catalog_writable[extra_slot] = 1'b1;
+      for (k = 0; k < 1024; k = k + 1)
+        u_media_mem.disk_mem[extra_slot*294912 + k] = 48'h4A4A00000000 + k;
+      set_m13(15'd37);
+      expect_ok(OP_S57, 15'o2100, EXTRA_ID,
+                "e57_extra_slot4_assign", result);
+      check48("e57_extra_slot4_assign_a", 48'd37, result);
+      check48("e57_extra_slot4_attach_index", 48'd4,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd37 << 12) | (48'd14 << 30),
+                "e70_extra_slot4_read", result);
+      check48("e70_extra_slot4_word0", 48'h4A4A00000000,
+              u_ram.mem[15'h3800]);
+      check48("e70_extra_slot4_word1", 48'h4A4A00000001,
+              u_ram.mem[15'h3800 + 1]);
+      expect_ok(OP_S57, 15'o10, EXTRA_ID,
+                "e57_extra_slot4_find", result);
+      check48("e57_extra_slot4_find_a", 48'd37, result);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 34,
+                "e57_extra_slot4_release", result);
+    end else begin : e57_no_extra_slot
+      $display("MEDIA_INFO extra_slot_test_skipped VOLUME_SLOTS=%0d",
+               VOLUME_SLOTS);
     end
 
     if (errors == 0)
