@@ -98,6 +98,7 @@ BYTE_TO_CHAR = {
     0x5B: "!", 0x5C: '"',
     0x5E: "\u00B0",  # ° (C# EncodingTables GOST table)
     0x5F: "\u2032",  # ′
+    0xC8: " ",       # print-buffer pad byte; C# reference renders it as space
     0xFD: "\f",
 }
 

@@ -63,6 +63,9 @@ class GostDecoderTest(unittest.TestCase):
     def test_algol_and_degree_symbols(self) -> None:
         self.assertEqual(decode_bytes(bytes([0x3A, 0x5E])), "Ы°")
 
+    def test_print_buffer_pad_is_space(self) -> None:
+        self.assertEqual(decode_bytes(bytes([0xC8])), " ")
+
 
 class DhrystoneGostOutputTest(unittest.TestCase):
     @classmethod
