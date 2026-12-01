@@ -301,6 +301,7 @@ module besm6_xc_wrapper (
 
   logic        print_start, print_busy, print_done, print_a_we, print_y_we;
   logic        print_finish_i, print_finish_now, print_clear, print_stop_q;
+  logic        print_finish_resume;
   logic [47:0] print_a, print_y;
   logic [5:0]  print_r;
   logic        print_r_we, print_m14_we, print_halt, print_trap, print_unsup;
@@ -319,6 +320,14 @@ module besm6_xc_wrapper (
   logic        media_char_we, media_mem_req, media_mem_write;
   logic [14:0] media_mem_addr;
   logic [47:0] media_mem_wdata;
+  // Media E71 terminal output asks the print service to flush its pending
+  // deferred *64 line before the first terminal byte (C# _finishPrint).
+  logic        media_print_flush_req;
+`ifndef BESM6_MEDIA_PRINT_FLUSH
+  // Legacy/minimal media stub without the optional E71 flush ports: no
+  // request can be produced, so the print flush path stays inactive.
+  assign media_print_flush_req = 1'b0;
+`endif
 
   // -------------------------------------------------------------------------
   // Wrapper state.
@@ -637,7 +646,21 @@ module besm6_xc_wrapper (
   assign math_start  = (state_q == W_START) && (sel_q == SEL_MATH);
   assign print_start = (state_q == W_START) && (sel_q == SEL_PRINT);
   assign print_finish_i   = print_deferred_i ? 1'b0 : 1'b1;
-  assign print_finish_now = print_deferred_i && print_finish_now_i;
+  // A machine-stop flush is requested by the machine boundary.  E71 terminal
+  // output also requests the same idle E64Finish before its first byte, so a
+  // pending deferred *64 line is emitted first, exactly like C#
+  // HostedTerminalService's _finishPrint() call.  The media request is only
+  // honoured while that service owns the wrapper.  The finished_o gate stops a
+  // second empty E64Finish from starting in the ack cycle, while the media
+  // still holds its level request for one more edge.
+  assign print_finish_now = (print_deferred_i && print_finish_now_i) ||
+                            ((state_q == W_WAIT) && (sel_q == SEL_MEDIA) &&
+                             media_print_flush_req && !print_finished_o);
+  // E71's mid-run flush is followed by more *64 output, so the print service
+  // must keep the C# separator debt.  A machine-stop flush has nothing after
+  // it and keeps the historical no-debt behaviour.
+  assign print_finish_resume = (state_q == W_WAIT) && (sel_q == SEL_MEDIA) &&
+                               media_print_flush_req && !print_finished_o;
   // In deferred mode clear_i must not wipe the line buffer before the stop
   // flush completes.  Hold print's clear until finished_o acknowledges.
   assign print_clear      = print_deferred_i ? (print_stop_q ? clear_i : 1'b0)
@@ -760,8 +783,11 @@ module besm6_xc_wrapper (
     char_we_o = 1'b0;
     // A deferred E64Finish runs while the wrapper is idle after machine stop,
     // not in W_WAIT. Forward its character stream as well as normal calls.
+    // During a media E71 print-flush, print owns the character stream until it
+    // acknowledges; media emits nothing while it holds the flush request.
     if (print_char_we && ((state_q == W_WAIT && sel_q == SEL_PRINT) ||
-                          (print_deferred_i && state_q == W_IDLE))) begin
+                          (print_deferred_i && state_q == W_IDLE) ||
+                          (state_q == W_WAIT && sel_q == SEL_MEDIA))) begin
       char_o    = print_char;
       char_we_o = 1'b1;
     end else if (state_q == W_WAIT && sel_q == SEL_MEDIA) begin
@@ -1189,6 +1215,7 @@ module besm6_xc_wrapper (
     .start_i(print_start),
     .finish_i(print_finish_i),
     .finish_now_i(print_finish_now),
+    .finish_resume_i(print_finish_resume),
     .opcode_i(op_q),
     .ea_i(ea_q),
     .a_i(a_q),
@@ -1245,6 +1272,10 @@ module besm6_xc_wrapper (
     .unsupported_o(media_unsup),
     .char_o(media_char),
     .char_we_o(media_char_we),
+`ifdef BESM6_MEDIA_PRINT_FLUSH
+    .print_flush_req_o(media_print_flush_req),
+    .print_flush_ack_i(print_finished_o),
+`endif
     .mem_req_o(media_mem_req),
     .mem_write_o(media_mem_write),
     .mem_addr_o(media_mem_addr),

@@ -35,6 +35,10 @@
 //     ignored/quiet while a call is in flight, so the wrapper can drive
 //     finish_now_i straight from the machine-stop clear.  Re-pulsing
 //     finish_now_i when nothing is pending is harmless (only finished_o).
+//     finish_resume_i qualifies an in-flight finish_now_i: when set, the
+//     separator debt C# leaves for the next record is preserved (one blank line
+//     before the next *64 line).  The E71 mid-run _finishPrint() uses this;
+//     machine stop leaves it clear because no record follows.
 //
 // Output protocol on char_o/char_we_o: one GOST code byte per cycle.  Line
 // boundaries use 8'hFE, form feeds 8'hFD; both are outside the GOST text byte
@@ -58,6 +62,12 @@ module besm6_print (
   // (after the last *64 call) to run E64Finish without a dummy call.
   input  logic        finish_i = 1'b1,
   input  logic        finish_now_i = 1'b0,
+  // Resume qualifier for an out-of-band finish.  C# E64Finish leaves one
+  // record separator owed for the next *64 line.  At machine stop nothing
+  // follows, so the historical finish_now_i path clears that debt.  E71's
+  // mid-run _finishPrint() does have a following record and must keep it:
+  // assert this together with finish_now_i to preserve the pending separator.
+  input  logic        finish_resume_i = 1'b0,
   input  logic [6:0]  opcode_i,
   input  logic [14:0] ea_i,
   input  logic [47:0] a_i,
@@ -155,6 +165,7 @@ module besm6_print (
   logic [4:0]  state;
   logic        do_done;
   logic        fn_req;   // finish_now_i flush in flight -> pulse finished_o
+  logic        fn_resume_q; // finish_now_i was an E71 mid-run resume finish
 
   // Control list.
   logic [14:0] ctl_base, ctl_addr, data_ptr, end_addr, mem_addr_r;
@@ -482,6 +493,7 @@ module besm6_print (
       done_o      <= 1'b0;
       finished_o  <= 1'b0;
       fn_req      <= 1'b0;
+      fn_resume_q <= 1'b0;
       unsupported_o <= 1'b0;
       mem_req_o   <= 1'b0;
       mem_addr_o  <= 15'd0;
@@ -532,6 +544,7 @@ module besm6_print (
         line_count <= 0;
         flush_keep <= 1'b0;
         fn_req     <= 1'b0;
+        fn_resume_q <= 1'b0;
         for (int i = 0; i < 128; i = i + 1)
           lbuf[i] <= G_SPACE;
       end else begin
@@ -544,6 +557,7 @@ module besm6_print (
               // finish_i = 1 tail of a call.  start_i wins if both coincide:
               // a stop pulse must follow the last call, not pre-empt it.
               fn_req <= 1'b1;
+              fn_resume_q <= finish_resume_i;
               state  <= S_FINAL;
             end else if (start_i) begin
               if (opcode_i != C_S64) begin
@@ -1172,12 +1186,14 @@ module besm6_print (
               char_o    <= 8'hFE;
               char_we_o <= 1'b1;
               line_count <= 0;
-              // The trailing record marker already terminated the last line,
-              // so the next call starts a fresh physical line (C# leaves
-              // _e64SkipLines = 1, but nothing follows a machine stop).
-              skip_lines <= 0;
+              // A machine-stop flush ends the record stream.  A mid-run E71
+              // _finishPrint() resume keeps the separator debt C# leaves for
+              // the next *64 record, producing the same blank line.
+              skip_lines <= (fn_req && fn_resume_q) ? 1'b1 : 1'b0;
               state     <= S_FINAL_NL;
             end else begin
+              if (fn_req && fn_resume_q)
+                skip_lines <= 1'b1;
               state <= S_DONE;
             end
           end

@@ -151,6 +151,21 @@
 //        (offset + M[startReg/endReg]) & 0x7FFF; BEMSH uses startReg=12.
 //        Puncher and terminal input (flags 1/6) are explicit refusals.
 //
+//        C# HostedTerminalService.E71 calls `_finishPrint()` before it writes
+//        any terminal byte.  With deferred *64 printing the pending E64 line
+//        would otherwise be emitted at machine stop, i.e. after the terminal
+//        text, and the resulting mixed stream would be out of order.  The
+//        flags == 4 path therefore raises print_flush_req_o and waits in
+//        ST_E71_FLUSH for print_flush_ack_i before reading the first text word.
+//        The request is a level held until the ack, so a registered or
+//        combinational ack both work.  A missing ack is an explicit trap after
+//        a bounded watchdog, never a silent continue and never a hang.
+//        print_flush_ack_i defaults to 1 (already flushed): a standalone media
+//        instance without a print service keeps its old behaviour, while a
+//        wrapper that owns the print service wires the real E64Finish ack.
+//        flags 0 (no-op), 1 (puncher) and 6 (terminal input) do not flush,
+//        matching the C# call sites.
+//
 // Media storage is EXTERNAL.  This module infers no drum/disk array: every
 // image word is read and written through the dedicated mem_rd_*/mem_wr_* port
 // below, independent of the CPU service memory port (mem_*).  With the default
@@ -198,6 +213,13 @@
 `ifndef BESM6_MEDIA_SV
 `define BESM6_MEDIA_SV
 
+// Port-version advertisement.  besm6_xc_wrapper binds the E71 print-flush
+// handshake only when this macro is visible, i.e. when this real module was
+// compiled before the wrapper (the order in besm6_rtl.f).  Small test stubs
+// that replace this module do not define it, so the wrapper keeps compiling
+// against the legacy stub port set without a duplicated instantiation.
+`define BESM6_MEDIA_PRINT_FLUSH
+
 module besm6_media #(
   // Number of external dense volume catalog/backing slots.  Default 3 matches
   // the historical address map.  VOLUME_SLOTS must be >= 2; to use more than
@@ -240,6 +262,14 @@ module besm6_media #(
 
   output logic [7:0]  char_o,
   output logic        char_we_o,
+
+  // E71 terminal-output print flush handshake.  Raised while the *71 flags == 4
+  // path waits for the pending E64 line to be emitted, matching the C#
+  // HostedTerminalService.E71 `_finishPrint()` call.  The port pair is inert for
+  // every other *71 mode.  ack defaults high so an instance with no print
+  // service attached keeps the historical behaviour instead of stalling.
+  output logic        print_flush_req_o,
+  input  logic        print_flush_ack_i = 1'b1,
 
   output logic        mem_req_o,
   output logic        mem_write_o,
@@ -447,6 +477,7 @@ module besm6_media #(
   localparam logic [4:0] ST_E70_AMT     = 5'd27; // commit an E70 lazy mount
   localparam logic [4:0] ST_E57_COPY    = 5'd28; // private writable image copy
   localparam logic [4:0] ST_E57_SLOT    = 5'd29; // find a vacant private slot
+  localparam logic [4:0] ST_E71_FLUSH   = 5'd30; // flush pending *64 line first
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -578,6 +609,7 @@ module besm6_media #(
   logic [14:0] e71_end_q;
   logic [2:0]  byte_q;
   logic [12:0] e71_words_q;      // runaway guard
+  logic [15:0] e71_flush_timeout_q; // bounded wait for print_flush_ack_i
   logic [47:0] word_q;
 
   // Drum controller -> internal bank.  Only the controllers used by the
@@ -1517,6 +1549,7 @@ module besm6_media #(
     mem_wr_wdata_o = 48'd0;
     char_o         = 8'd0;
     char_we_o      = 1'b0;
+    print_flush_req_o = 1'b0;
     volume_query_req_o   = 1'b0;
     volume_query_index_o = '0;
     release_pulse_o      = 1'b0;
@@ -1585,6 +1618,11 @@ module besm6_media #(
       ST_E71_WORD: begin
         mem_req_o  = 1'b1;
         mem_addr_o = e71_word_q;
+      end
+      ST_E71_FLUSH: begin
+        // Hold the request until the print service acknowledges that the
+        // pending E64 line (and its record separator) has been emitted.
+        print_flush_req_o = 1'b1;
       end
       ST_E71_BYTE: begin
         if (e71_char != 8'd0) begin
@@ -1775,6 +1813,7 @@ module besm6_media #(
       e71_end_q    <= 15'd0;
       byte_q       <= 3'd0;
       e71_words_q  <= 13'd0;
+      e71_flush_timeout_q <= 16'd0;
       word_q       <= 48'd0;
       look_index_q   <= '0;
       look_timeout_q <= 8'd0;
@@ -1815,6 +1854,7 @@ module besm6_media #(
       copy_phase_q   <= 1'b0;
       file_count_q   <= 7'd0;
       file_timeout_q <= 8'd0;
+      e71_flush_timeout_q <= 16'd0;
     end else begin
       done_q  <= 1'b0;
       trap_q  <= 1'b0;
@@ -2020,7 +2060,11 @@ module besm6_media #(
             e71_word_q  <= e71_start_abs;
             e71_end_q   <= e71_end_abs;
             e71_words_q <= 13'd0;
-            state_q     <= ST_E71_WORD;
+            // C# HostedTerminalService.E71 calls _finishPrint() before the
+            // terminal write.  Flush the pending deferred *64 line first so
+            // the mixed stream keeps C# order.
+            e71_flush_timeout_q <= 16'd0;
+            state_q     <= ST_E71_FLUSH;
           end else if (e71_flags == 5'd0) begin
             state_q <= ST_DONE;   // source-backed default: no terminal action
           end else begin
@@ -2028,6 +2072,20 @@ module besm6_media #(
             // modelled and are refused instead of silently succeeding.
             fail_unsup_q <= 1'b1;
             state_q      <= ST_FAIL;
+          end
+        end
+
+        ST_E71_FLUSH: begin
+          // Wait for the print-service E64Finish acknowledgement.  A standalone
+          // media instance has ack defaulted high; a missing ack in a wired
+          // system is an explicit bounded failure, never a hang.
+          if (print_flush_ack_i) begin
+            state_q <= ST_E71_WORD;
+          end else if (e71_flush_timeout_q == 16'hFFFF) begin
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            e71_flush_timeout_q <= e71_flush_timeout_q + 16'd1;
           end
         end
 
