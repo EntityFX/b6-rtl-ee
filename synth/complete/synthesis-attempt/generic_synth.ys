@@ -1,0 +1,42 @@
+# Generic gate-level synthesis for a Slang-elaborated design.
+#
+# Run this from the root of a frozen snapshot, through run_generic_synth.ps1.
+#
+# WHAT THIS IS
+#   SystemVerilog is parsed by the Yosys "slang" plugin, then lowered with
+#   proc/opt/memory_map/techmap.  `techmap` maps the design to Yosys's
+#   internal generic gate cells ($_AND_, $_OR_, $_XOR_, $_MUX_, $_DFF_P_, ...).
+#
+# WHAT THIS IS NOT
+#   - No .lib/.liberty is read, so this is NOT technology mapping.
+#   - No cell area (um^2), no fmax, no slack and no power number exists.
+#   - The resulting netlist cannot be linked by OpenSTA (no target library)
+#     and run_sta.ps1 deliberately rejects it (generic $_* cells).
+#   - Memories are mapped to generic registers; this is not a memory-macro
+#     mapping decision for a real technology.
+#
+# KNOWN LIMIT ON THE FULL SOC (HEAD 3c3fb19, Yosys 0.71+140):
+#   `read_slang` flattens besm6_soc_complete_top into a single module.  The
+#   full flat design contains the 192-bit pow10/multiply/divide logic from
+#   besm6_math.  On this Yosys build the full-top techmap aborts (exit 3)
+#   while lowering that arithmetic; a 64 MiB-stack binary reproduces it.
+#   `synth -noabc` instead aborts earlier inside the SAT `share` pass.
+#   Use this script for the CPU-only block or for a deliberately bounded
+#   frontend that preserves hierarchy (see run_bounded_sv2v_synth.ps1).
+#
+# The top-level read_slang command is supplied by run_generic_synth.ps1 so the
+# source list, unroll limit and snapshot path stay explicit.
+
+hierarchy -check -top besm6_soc_complete_top
+proc
+opt -full
+memory_map
+opt
+techmap
+opt
+check
+stat
+# Transistor count is Yosys's built-in CMOS estimate, a wire-load-free proxy.
+# It is not a library area (um^2) and must never be reported as one.
+stat -tech cmos
+write_verilog -noexpr -noattr besm6_soc_complete_generic_gates.v
