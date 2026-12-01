@@ -1,0 +1,147 @@
+"""M2 lockstep test for the four-stage pipeline core.
+
+Compiles sv/tb/besm6_core_pipe_lockstep_tb.sv together with the golden
+besm6_core and the pipeline RTL, then runs the three directed programs.  The
+simulator is located through tools/rtl_sim.py; when no Icarus Verilog is
+available the test skips cleanly.
+
+A pure-Python negative control corrupts one snapshot field and proves that
+tools/pipeline_lockstep_compare.py rejects it.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+RTL = ROOT / "sv" / "rtl"
+TB = ROOT / "sv" / "tb"
+
+sys.path.insert(0, str(TOOLS))
+
+import pipeline_lockstep_compare as plc  # noqa: E402
+
+
+SOURCES = [
+    RTL / "besm6_pkg.sv",
+    RTL / "besm6_control.sv",
+    RTL / "besm6_decoder.sv",
+    RTL / "besm6_address_unit.sv",
+    RTL / "besm6_alu.sv",
+    RTL / "besm6_arch_regs.sv",
+    RTL / "besm6_memory_if.sv",
+    RTL / "besm6_fetch_fifo.sv",
+    RTL / "besm6_pipe_if.sv",
+    RTL / "besm6_pipe_hazard.sv",
+    RTL / "besm6_core.sv",
+    RTL / "besm6_core_pipe.sv",
+    TB / "besm6_core_pipe_lockstep_tb.sv",
+]
+
+RETIRES = 160
+PROGRAMS = (1, 2, 3)
+
+
+def locate_icarus() -> tuple[Path, Path] | None:
+    try:
+        import rtl_sim  # type: ignore
+    except ImportError:  # pragma: no cover - only when the repo layout is broken
+        return None
+    return rtl_sim.locate_simulator()
+
+
+def snapshot(retired: int = 17) -> dict:
+    """Plausible architectural image, independent of any simulation."""
+    m_flat = 0
+    for index in range(1, 16):
+        m_flat |= (0x200 + index) << ((index - 1) * 15)
+    return {
+        "retired": retired,
+        "k": 0o2010,
+        "h": 1,
+        "a": 0x0123456789AB,
+        "y": 0x0FEDCBA98765,
+        "r": 0b100100,
+        "c": 0x1234,
+        "apply_c": 0,
+        "m": [0] + [0x200 + index for index in range(1, 16)],
+        "trap": 0,
+        "unsupported": 0,
+        "halted": 0,
+    }
+
+
+class LockstepTbTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.sim = locate_icarus()
+
+    def test_three_directed_programs_pass(self) -> None:
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        iverilog, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_lockstep_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-s", "besm6_core_pipe_lockstep_tb",
+                "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+            ]
+            compiled = subprocess.run(
+                compile_cmd, cwd=ROOT, capture_output=True, text=True,
+                timeout=60,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stdout + compiled.stderr
+            )
+            for program in PROGRAMS:
+                run = subprocess.run(
+                    [str(vvp), str(out), f"+PROG={program}",
+                     f"+RETIRES={RETIRES}"],
+                    cwd=ROOT, capture_output=True, text=True, timeout=60,
+                )
+                output = run.stdout + run.stderr
+                self.assertEqual(run.returncode, 0, output)
+                self.assertIn(
+                    f"PIPE_LOCKSTEP PASS prog={program} retired={RETIRES}",
+                    run.stdout, output,
+                )
+                self.assertNotIn("FIRST_DIVERGENCE", output)
+                self.assertNotIn(": FAIL", output)
+
+
+class NegativeControlTests(unittest.TestCase):
+    def test_clean_snapshot_passes(self) -> None:
+        self.assertEqual(plc.diff_snapshots(snapshot(), snapshot()), [])
+
+    def test_corrupted_field_is_rejected(self) -> None:
+        golden = snapshot()
+        candidate = dict(golden)
+        candidate["m"] = list(golden["m"])
+        candidate["m"][5] ^= 0x0040
+        diffs = plc.diff_snapshots(golden, candidate)
+        self.assertTrue(any(diff.startswith("M5:") for diff in diffs), diffs)
+
+        with self.assertRaises(plc.LockstepMismatch):
+            plc.LockstepComparator().observe(golden, candidate)
+
+    def test_single_field_corruption_each_kind(self) -> None:
+        golden = snapshot()
+        for field in ("k", "h", "a", "y", "r", "c", "apply_c"):
+            candidate = dict(golden)
+            candidate[field] = golden[field] ^ 1
+            diffs = plc.diff_snapshots(golden, candidate)
+            self.assertTrue(
+                any(diff.startswith(field + ":") for diff in diffs),
+                (field, diffs),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
