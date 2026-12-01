@@ -590,7 +590,7 @@ module besm6_media_tb #(
     @(negedge clk);
     start_i = 1'b0;
     guard = 0;
-    while (!done_o && !trap_o && !unsupported_o && guard < 200000) begin
+    while (!done_o && !trap_o && !unsupported_o && guard < 2000000) begin
       @(negedge clk);
       guard = guard + 1;
     end
@@ -1172,8 +1172,11 @@ module besm6_media_tb #(
     begin : e70_read_only
       logic [47:0] result;
       // A same-id ASSIGN on a mounted unit keeps its previous write mode, so
-      // release unit24 first to request a genuine read-only catalog mount.
-      expect_ok(OP_S57, 15'o4000, 48'd1 << 47,
+      // release units 24 and 25 first: both still reference slot 0 after the
+      // configuration/ASSIGN checks above, and a read-only mount must not
+      // join a writable owner's image.  The mount below is then a genuine
+      // read-only catalog bind.
+      expect_ok(OP_S57, 15'o4000, 48'hC00000000000,
                 "e57_release_before_read_only", result);
       expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_assign_read_only", result);
       check48("e57_assign_read_only_unit", 48'd24, result);
@@ -1363,6 +1366,13 @@ module besm6_media_tb #(
                   E57_KEY | (48'd4 << 15) | base,
                   "e57_scratch_catalog_missing");
       file_catalog_enable = 1'b1;
+
+      // The file catalog nominated slots 1 and 2, which also hold catalog
+      // volume images.  Under the explicit ownership policy a file mount must
+      // not stay live on a slot another volume wants; release the test's
+      // file/scratch units before the later dynamic volume tests reuse them.
+      expect_ok(OP_S57, 15'o4000, (48'd1 << 44) | (48'd1 << 42),
+                "e57_file_ops_release_mounts", result);
     end
 
     // -- *71 register-relative terminal output ----------------------------
@@ -2329,6 +2339,335 @@ module besm6_media_tb #(
               u_ram.mem[15'h6800]);
       expect_ok(OP_S57, 15'o4000, 48'd1 << 28,
                 "e57_residual_release_config43", result);
+    end
+
+    // =====================================================================
+    // Final E57 slot-ownership / FIND-index / private-writable policy tests.
+    // =====================================================================
+    begin : e57_final_policy
+      logic [47:0] result;
+      localparam logic [47:0] RELEASE_ALL = 48'hFFFFFFFFFFFF;
+
+      // -- ASSIGN write on a read-only catalog volume stays an explicit trap
+      // and leaves both the unit bank and the dense-slot bitmap unchanged.
+      begin : e57_ro_volume_write_trap
+        integer attaches_before;
+        integer k;
+        localparam logic [47:0] RO_FINAL = 48'h0F0F00000000;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_final_release_all", result);
+        for (k = 0; k < 1024; k = k + 1)
+          u_media_mem.disk_mem[2*294912 + k] = RO_FINAL + k;
+        attaches_before = attach_count;
+        set_m13(15'd26);
+        expect_fail(OP_S57, 15'o2100, RO_ID,
+                    "e57_ro_volume_write_trap_state");
+        check48("e57_ro_volume_write_no_attach", attaches_before,
+                attach_count);
+        probe_unit = 6'd26;
+        #1;
+        check48("e57_ro_volume_write_unchanged", 48'd0, {47'd0, probe_valid});
+        check48("e57_ro_volume_write_slot_free", 48'd0,
+                {47'd0, media_slot_owned_mask[2]});
+        expect_ok(OP_S57, 15'o2000, RO_ID,
+                  "e57_ro_volume_read_after_trap", result);
+        check48("e57_ro_volume_read_unit", 48'd26, result);
+        probe_unit = 6'd26;
+        #1;
+        check48("e57_ro_volume_read_slot", 48'd2,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd26 << 12) | (48'd6 << 30),
+                  "e57_ro_volume_read_data", result);
+        check48("e57_ro_volume_read_word0", RO_FINAL, u_ram.mem[15'h1800]);
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 45,
+                  "e57_ro_volume_release", result);
+      end
+
+      // -- _disksByTapeId: most recent on mount, oldest insertion-order
+      // fallback when the indexed unit is released, and no change when a
+      // non-indexed duplicate is released.  Mount order intentionally differs
+      // from unit-number order (30 then 24 then 27).
+      begin : e57_find_index_order
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_find_release_all", result);
+        set_m13(15'd30);
+        expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_find_insert_a", result);
+        set_m13(15'd24);
+        expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_find_insert_b", result);
+        set_m13(15'd27);
+        expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_find_insert_c", result);
+        // Three read-only mounts of one id safely share the catalog slot.
+        probe_unit = 6'd30;
+        #1;
+        check48("e57_find_share_slot0", 48'd0,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        probe_unit = 6'd24;
+        #1;
+        check48("e57_find_share_slot1", 48'd0,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        probe_unit = 6'd27;
+        #1;
+        check48("e57_find_share_slot2", 48'd0,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        check48("e57_find_share_owned", 48'd1,
+                {47'd0, media_slot_owned_mask[0]});
+        expect_ok(OP_S57, 15'o10, TAPE_ID,
+                  "e57_find_three_recent", result);
+        check48("e57_find_three_recent_a", 48'd27, result);
+        // Release the indexed (most recent) unit.  C# rebuilds the id index by
+        // walking insertion order, so the oldest mount (unit30), not unit24,
+        // becomes the entry.
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 44,
+                  "e57_find_release_indexed", result);
+        expect_ok(OP_S57, 15'o10, TAPE_ID,
+                  "e57_find_fallback_oldest", result);
+        check48("e57_find_fallback_oldest_a", 48'd30, result);
+        // Releasing a non-indexed duplicate leaves the index unchanged.
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 47,
+                  "e57_find_release_nonindexed_unit", result);
+        expect_ok(OP_S57, 15'o10, TAPE_ID,
+                  "e57_find_release_nonindexed", result);
+        check48("e57_find_release_nonindexed_a", 48'd30, result);
+        // Releasing the final indexed match clears the id.
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 41,
+                  "e57_find_release_last", result);
+        expect_ok(OP_S57, 15'o10, TAPE_ID,
+                  "e57_find_three_cleared", result);
+        check48("e57_find_three_cleared_a", 48'd0, result);
+      end
+
+      // -- No free dense slot: a second writable mount is refused explicitly
+      // instead of aliasing the first unit's image.  This runs for the default
+      // 3-slot and the 5-slot wrapper (extra slots are filled with lazy
+      // images so the allocator sees a full bank).
+      begin : e57_writable_no_free
+        logic [5:0] fill_unit;
+        integer fill_n;
+        integer k;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_no_free_release_all", result);
+        set_m13(15'd40);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_no_free_first_writable", result);
+        fill_n = VOLUME_SLOTS - 1;
+        for (k = 0; k < fill_n; k = k + 1) begin
+          fill_unit = 6'd50 + k;
+          probe_unit = fill_unit;
+          expect_ok(OP_S70, 15'd0,
+                    (48'd1 << 39) | ({42'd0, fill_unit} << 12) |
+                    (48'd20 << 30),
+                    "e57_no_free_fill_lazy", result);
+        end
+        set_m13(15'd41);
+        expect_fail(OP_S57, 15'o2100, TAPE_ID,
+                    "e57_writable_no_free_refused");
+        probe_unit = 6'd41;
+        #1;
+        check48("e57_writable_no_free_not_mounted", 48'd0,
+                {47'd0, probe_valid});
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_no_free_release_lazy", result);
+      end
+
+      // -- A writable image that has been written cannot serve as a pristine
+      // source for a new independent mount.  Refuse explicitly rather than
+      // fabricate a snapshot.
+      begin : e57_dirty_source
+        integer k;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_dirty_release_all", result);
+        set_m13(15'd40);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_dirty_first_writable", result);
+        for (k = 0; k < 1024; k = k + 1)
+          u_ram.mem[15'h7000 + k] = 48'hD1D100000000 + k;
+        expect_ok(OP_S70, 15'd0,
+                  (48'd40 << 12) | (48'd28 << 30) | 48'd1,
+                  "e57_dirty_make_dirty", result);
+        set_m13(15'd41);
+        expect_fail(OP_S57, 15'o2100, TAPE_ID,
+                    "e57_dirty_source_refused");
+        set_m13(15'd42);
+        expect_fail(OP_S57, 15'o2000, TAPE_ID,
+                    "e57_ro_dirty_source_refused");
+        probe_unit = 6'd41;
+        #1;
+        check48("e57_dirty_not_mounted", 48'd0, {47'd0, probe_valid});
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_dirty_release", result);
+      end
+
+      // -- FILE_OPEN / SCRATCH_OPEN must not join a writable owner's slot;
+      // a read-only file mount may share a read-only volume image.
+      begin : e57_file_slot_policy
+        integer base;
+        logic [47:0] reply;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_file_policy_release_all", result);
+        set_m13(15'd40);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_file_policy_writable_owner", result);
+        file_force_bad_slot = 1'b1;
+        file_bad_slot_valid = 1'b1;
+        file_bad_slot       = '0;
+        // Read-only FILE_OPEN on a writable-owned slot.
+        base = 15'h3000;
+        u_ram.mem[base + 1] = (48'd41 << 36) | 48'd1;
+        u_ram.mem[base + 2] = 48'd0;
+        expect_fail(OP_S57, 15'o77777,
+                    E57_KEY | (48'd3 << 15) | base,
+                    "e57_file_read_writable_slot_refused");
+        // Writable FILE_OPEN on an owned slot.
+        base = 15'h3010;
+        u_ram.mem[base + 1] = (48'd41 << 36) | (48'd1 << 29) | 48'd1;
+        u_ram.mem[base + 2] = 48'd0;
+        expect_fail(OP_S57, 15'o77777,
+                    E57_KEY | (48'd3 << 15) | base,
+                    "e57_file_write_shared_slot_refused");
+        // SCRATCH_OPEN needs an exclusive slot.
+        base = 15'h3020;
+        u_ram.mem[base]     = (48'd41 << 36) | 48'd1;
+        u_ram.mem[base + 1] = 48'd0;
+        expect_fail(OP_S57, 15'o77777,
+                    E57_KEY | (48'd4 << 15) | base,
+                    "e57_scratch_shared_slot_refused");
+        probe_unit = 6'd41;
+        #1;
+        check48("e57_file_policy_not_mounted", 48'd0,
+                {47'd0, probe_valid});
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 31,
+                  "e57_file_policy_release_owner", result);
+        // Occupying the slot read-only makes read-only sharing safe.
+        set_m13(15'd24);
+        expect_ok(OP_S57, 15'o2000, TAPE_ID,
+                  "e57_file_policy_ro_owner", result);
+        base = 15'h3030;
+        u_ram.mem[base + 1] = (48'd41 << 36) | 48'd1;
+        u_ram.mem[base + 2] = 48'd0;
+        expect_ok(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_read_ro_shared_ok", result);
+        reply = u_ram.mem[base + 1];
+        check48("e57_file_read_ro_shared_error", 48'd0,
+                {42'd0, reply[47:42]});
+        probe_unit = 6'd41;
+        #1;
+        check48("e57_file_read_ro_shared_slot", 48'd0,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        file_force_bad_slot = 1'b0;
+        expect_ok(OP_S57, 15'o4000,
+                  (48'd1 << 47) | (48'd1 << 30),
+                  "e57_file_policy_release_all", result);
+      end
+
+      // -- 5-slot proof: a second writable mount gets a private absent slot
+      // copied from the catalog image; writes to either unit stay independent.
+      // A subsequent read-only mount while the source is still clean also gets
+      // its own private copy and remains unaffected by later writes.
+      if (VOLUME_SLOTS > 4) begin : e57_writable_private_copy
+        localparam logic [47:0] PRIV0 = 48'hA11A00000000;
+        localparam logic [47:0] PRIVW = 48'hB22B00000000;
+        localparam logic [47:0] PRIVX = 48'hC33C00000000;
+        integer k;
+        logic [47:0] value;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_priv_release_all", result);
+        // Make slots 3 and 4 vacant so the allocator has two safe private
+        // images; present volume images stay intact.
+        u_media_mem.catalog_present[3] = 1'b0;
+        u_media_mem.catalog_present[4] = 1'b0;
+        for (k = 0; k < 1024; k = k + 1)
+          u_media_mem.disk_mem[k] = PRIV0 + k;
+        set_m13(15'd40);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_priv_first_writable", result);
+        probe_unit = 6'd40;
+        #1;
+        check48("e57_priv_first_slot", 48'd0,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        set_m13(15'd41);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_writable_private_copy", result);
+        check48("e57_writable_private_slot", 48'd3,
+                {{(48-SLOT_W){1'b0}}, volume_attach_index});
+        probe_unit = 6'd41;
+        #1;
+        check48("e57_writable_private_probe_slot", 48'd3,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        check48("e57_writable_private_probe_rw", 48'd1,
+                {47'd0, probe_writable});
+        check48("e57_writable_private_store0", PRIV0,
+                u_media_mem.disk_mem[3*294912]);
+        check48("e57_writable_private_store1", PRIV0 + 1,
+                u_media_mem.disk_mem[3*294912 + 1]);
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd41 << 12) | (48'd11 << 30),
+                  "e57_writable_private_read", result);
+        check48("e57_writable_private_read0", PRIV0, u_ram.mem[15'h2C00]);
+        // Read-only mount while the source is still clean: private slot 4.
+        set_m13(15'd42);
+        expect_ok(OP_S57, 15'o2000, TAPE_ID,
+                  "e57_ro_on_writable_copy", result);
+        check48("e57_ro_on_writable_slot", 48'd4,
+                {{(48-SLOT_W){1'b0}}, volume_attach_index});
+        probe_unit = 6'd42;
+        #1;
+        check48("e57_ro_on_writable_probe_slot", 48'd4,
+                {{(48-SLOT_W){1'b0}}, probe_slot});
+        check48("e57_ro_on_writable_probe_rw", 48'd0,
+                {47'd0, probe_writable});
+        check48("e57_ro_on_writable_store0", PRIV0,
+                u_media_mem.disk_mem[4*294912]);
+        // Write different data through the two writable units (zone 0).
+        for (k = 0; k < 1024; k = k + 1)
+          u_ram.mem[15'h7000 + k] = PRIVW + k;
+        expect_ok(OP_S70, 15'd0,
+                  (48'd40 << 12) | (48'd28 << 30),
+                  "e57_writable_private_write_a", result);
+        for (k = 0; k < 1024; k = k + 1)
+          u_ram.mem[15'h7400 + k] = PRIVX + k;
+        expect_ok(OP_S70, 15'd0,
+                  (48'd41 << 12) | (48'd29 << 30),
+                  "e57_writable_private_write_b", result);
+        check48("e57_writable_private_store_a", PRIVW,
+                u_media_mem.disk_mem[0]);
+        check48("e57_writable_private_store_b", PRIVX,
+                u_media_mem.disk_mem[3*294912]);
+        check48("e57_writable_private_store_b_untouched", PRIVW,
+                u_media_mem.disk_mem[0]);
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd40 << 12) | (48'd30 << 30),
+                  "e57_writable_private_readback_a", result);
+        check48("e57_writable_private_readback_a0", PRIVW,
+                u_ram.mem[15'h7800]);
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd41 << 12) | (48'd30 << 30),
+                  "e57_writable_private_readback_b", result);
+        check48("e57_writable_private_readback_b0", PRIVX,
+                u_ram.mem[15'h7800]);
+        // The read-only private image still has the original catalog bytes.
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | (48'd42 << 12) | (48'd30 << 30),
+                  "e57_ro_copy_unaffected", result);
+        check48("e57_ro_copy_unaffected0", PRIV0, u_ram.mem[15'h7800]);
+        // Free slot 4, then a third writable mount still fails because the
+        // source unit40 is dirty and cannot supply pristine catalog bytes.
+        expect_ok(OP_S57, 15'o4000, 48'd1 << 29,
+                  "e57_priv_release_ro", result);
+        set_m13(15'd43);
+        expect_fail(OP_S57, 15'o2100, TAPE_ID,
+                    "e57_writable_dirty_source_refused");
+        probe_unit = 6'd43;
+        #1;
+        check48("e57_writable_dirty_not_mounted", 48'd0,
+                {47'd0, probe_valid});
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_priv_release_all", result);
+      end else begin : e57_writable_private_skipped
+        $display("MEDIA_INFO e57_writable_copy_skipped VOLUME_SLOTS=%0d",
+                 VOLUME_SLOTS);
+      end
     end
 
     if (errors == 0)

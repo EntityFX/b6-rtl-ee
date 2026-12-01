@@ -40,6 +40,13 @@
 //        write request on a read-only volume is also an explicit trap (never
 //        a fake success or guessed mount). The device-side media port can
 //        still preconfigure an image/unit 24..55.
+//        ASSIGN uses the dense-slot ownership bitmap below: read-only mounts
+//        may share a read-only image, while a writable mount that would join an
+//        owned image allocates a distinct *absent* catalog slot and copies the
+//        intact source image there (C# independent TapeImage).  If no absent
+//        slot is available, or the source writable image was already written
+//        (so pristine catalog bytes cannot be recovered), the mount is an
+//        explicit trap instead of a silent alias or fabricated snapshot.
 //        E57 3 is a hosted delay no-op; E57 5 returns zero (Forex). Other
 //        file operations and Gusev tape control are explicit refusals.
 //
@@ -76,12 +83,14 @@
 //        already-bound unit) is an explicit trap, never a fake mount.  The
 //        environment is the slot allocator and must place the file bytes (or
 //        a zeroed scratch image) in that slot; the ownership bitmap reports
-//        which dense slots a live unit currently references.  Catalog ASSIGN
-//        may still share a volume image between units, matching the C#
-//        independent TapeImage mounts.  file_slot_zones_i bounds the mounted
-//        image (1..288 zones); out-of-zone accesses follow C# TapeImage: reads
-//        zero-fill and writes are dropped.  Mounts made through
-//        FILE_OPEN/SCRATCH_OPEN have volume id 0 and are not visible
+//        which dense slots a live unit currently references.  The catalog
+//        contract is explicit: a writable FILE_OPEN or any SCRATCH_OPEN slot
+//        must have no live owner, and a read-only FILE_OPEN slot may be shared
+//        only with read-only owners.  Unsafe sharing is an explicit trap; the
+//        RTL does not silently alias a writable image.  file_slot_zones_i
+//        bounds the mounted image (1..288 zones); out-of-zone accesses follow
+//        C# TapeImage: reads zero-fill and writes are dropped.  Mounts made
+//        through FILE_OPEN/SCRATCH_OPEN have volume id 0 and are not visible
 //        to FIND, matching the C# mount tables.
 //        Operations 1, 5, 6, 31 and all other operation numbers remain
 //        explicit unsupported traps, matching the C# release/change-status
@@ -106,14 +115,35 @@
 //        its nominal slot, so overlaying a catalog image is byte-safe; the
 //        catalog bytes stay intact and a later ASSIGN can still share or use
 //        them exactly as C# does.  Releasing the lazy unit clears its bitmap
-//        bit.  Catalog ASSIGN/FILE_OPEN use the C# mount tables and are not
-//        forced to be exclusive.  FIND reports the most recently mounted
-//        findable unit for an id, matching TapeMountService._disksByTapeId.
-//        After that unit is released the RTL falls back to the next most
-//        recent match; C# instead walks its insertion-ordered unit table, so
-//        the two can differ only after releasing the indexed unit while three
-//        or more units share one id.  The RTL fallback is deterministic and
-//        never invents a unit.
+//        bit.
+//
+//        Catalog ASSIGN policy (documented allocation order):
+//          1. read-only mount, source slot unowned or owned only by read-only
+//             units -> bind/share the catalog slot (safe: no writer);
+//          2. writable mount, source slot unowned -> bind the catalog slot;
+//          3. otherwise -> scan catalogs slots 0..VOLUME_SLOTS-1 and take the
+//             lowest slot that is reported absent (present=0) and has no live
+//             unit owner; copy the intact source image into it and bind there;
+//          4. if no such slot exists, or any writable owner of the source slot
+//             has already made it dirty, trap.  A dirty source no longer holds
+//             pristine catalog bytes, so an independent C# image cannot be
+//             reconstructed honestly.
+//        Only a present volume image is never overwritten by step 3; a
+//        configuration/ASSIGN image that was itself written by its first
+//        writable mount remains mutated after release (the dense slot is the
+//        writable image in this model), and later present-slot mounts see that
+//        environment-owned image.  The lazy allocator uses the separate
+//        "lowest unowned" rule because it never touches the slot.
+//
+//        FIND mirrors TapeMountService._disksByTapeId: a mount indexes its
+//        unit as the id's entry (most recent mount wins).  Releasing the
+//        indexed unit rebuilds the entry by walking the remaining findable
+//        units in insertion (mount) order and taking the oldest match; C#
+//        removal/reinsertion of a non-indexed duplicate does not change the
+//        entry.  Releasing the last match clears the id.  The RTL stores this
+//        as one index bit per unit, so the 3+ duplicate fallback now matches
+//        the C# insertion-order walk rather than falling back to the next most
+//        recent mount.  FIND never invents a unit.
 //   *71  simplified terminal output (flags == 4) from
 //        HostedTerminalService.Operations.cs: KOI-7 bytes are emitted on
 //        char_o/char_we_o, stopping at NUL or the end address, then one ASCII
@@ -139,7 +169,11 @@
 // MEDIA_ADDR_W must be widened together: MEDIA_ADDR_W >= $clog2(MEDIA_TOTAL).
 // The environment must initialise the clone from the bootstrap disk (slot 0)
 // and expose the other real volume images through the catalog query port.  This
-// block does not perform a hardware image copy on media_config_we_i.
+// block does not perform a hardware image copy on media_config_we_i; it does
+// copy a complete 288-zone image through mem_rd_*/mem_wr_* only for an E57
+// ASSIGN that needs a private writable/read-only dense slot (see the ASSIGN
+// allocation policy above).  A present catalog image is never used as that
+// destination.
 // The disk is a dense 288-zone image (TapeImage layout: word index =
 // 1024*zone + 256*sector), not a physical disk geometry.  Disk units 24..55
 // receive an E57 ASSIGN-selected slot or an E70 lazy empty slot; E70/E57 unit
@@ -296,7 +330,9 @@ module besm6_media #(
   output logic [47:0] release_mask_o,
 
   // New-mount notification.  attach_pulse_o is high for one cycle after an
-  // ASSIGN, device configuration or E70 lazy mount becomes owned.  The mask
+  // ASSIGN, device configuration or E70 lazy mount becomes owned.  For an
+  // ASSIGN private-image copy it is raised only after the full copy completes
+  // and attach_slot_o reports the destination slot.  The mask
   // uses the same C# bit position as release (bit 47 = unit 24, bit 16 =
   // unit 55), so an external catalog can mirror busy/ownership state.  kind:
   // 0 = E57 ASSIGN, 1 = device configuration, 2 = FILE_OPEN/SCRATCH_OPEN,
@@ -409,6 +445,8 @@ module besm6_media #(
   localparam logic [4:0] ST_E57_SO_READ  = 5'd25;
   localparam logic [4:0] ST_E57_SO_CAT   = 5'd26;
   localparam logic [4:0] ST_E70_AMT     = 5'd27; // commit an E70 lazy mount
+  localparam logic [4:0] ST_E57_COPY    = 5'd28; // private writable image copy
+  localparam logic [4:0] ST_E57_SLOT    = 5'd29; // find a vacant private slot
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -444,6 +482,15 @@ module besm6_media #(
   // Mount order per unit for the C# _disksByTapeId "most recent" lookup.
   logic [32*SEQ_W-1:0] unit_seq_q;
   logic [SEQ_W-1:0]    mount_seq_q;
+  // Private-image tracking.  A writable mount may own a dense image that is
+  // also visible to read-only units; dirty means that image has been written
+  // since the mount and can no longer serve as a pristine catalog snapshot.
+  logic [31:0]  unit_dirty_q;
+  // One bit per unit: the unit is the C# _disksByTapeId entry for its id.
+  // A mount makes its unit the indexed entry; releasing that unit rebuilds the
+  // entry by walking the remaining findable units in mount (insertion) order,
+  // matching the C# fallback documented in TapeMountService.
+  logic [31:0]  unit_indexed_q;
 
   // Last-attached summary retained for existing diagnostics.  present_q and
   // mounted_q are derived (any attached unit); disk_unit_q/tape_id_q/
@@ -507,6 +554,14 @@ module besm6_media #(
   logic [SLOT_W-1:0] att_slot_q; // matched catalog slot
   logic        att_writable_q;  // ea[6] && catalog writable
   logic [47:0] att_tape_id_q;   // matched volume id
+  // Private writable-image copy (ST_E57_COPY).  A second mount of a catalog
+  // volume whose sparse image is already owned needs a distinct dense slot;
+  // the source bytes are copied word by word through mem_rd_*/mem_wr_*.
+  logic [SLOT_W-1:0] copy_src_q;
+  logic [SLOT_W-1:0] copy_dst_q;
+  logic [18:0]       copy_index_q;
+  logic              copy_phase_q;
+  logic [47:0]       copy_word_q;
 
   // E70 latched exchange
   logic [10:0] e70_count_q;
@@ -669,18 +724,15 @@ module besm6_media #(
     end
   endfunction
 
-  // E57 FIND: findable unit whose stored volume id equals `id` exactly and
-  // which has the highest mount sequence.  This mirrors the C#
-  // TapeMountService._disksByTapeId index (the most recent mount for an id);
-  // after that unit is released it selects the next most recent match, while
-  // C# walks insertion order (equal for 1-2 duplicate units, an explicitly
-  // bounded divergence for 3+).  A zero id only matches a stored zero; it is
-  // not a wildcard.  FILE_OPEN/SCRATCH_OPEN mounts are not findable (C# keeps
-  // them only in _disksByUnit, not _disksByTapeId).
+  // E57 FIND: prefer the per-id _disksByTapeId entry (unit_indexed_q).  The
+  // fallback scan by highest mount sequence keeps the pre-index behaviour for
+  // defensive/initial states.  A zero id only matches a stored zero; it is
+  // not a wildcard.  FILE_OPEN/SCRATCH_OPEN mounts are not findable.
   function automatic logic [5:0] find_unit(input logic [31:0] valid,
                                           input logic [31:0] findable,
                                           input logic [1535:0] ids,
                                           input logic [32*SEQ_W-1:0] seqs,
+                                          input logic [31:0] indexed,
                                           input logic [47:0] id);
     integer i;
     logic   found;
@@ -690,14 +742,133 @@ module besm6_media #(
       found     = 1'b0;
       best      = '0;
       for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id) &&
+        if (valid[i] && findable[i] && indexed[i] &&
+            (id_of(ids, i[4:0]) == id) &&
             (!found || (seq_of(seqs, i[4:0]) > best))) begin
           find_unit = 6'd24 + i[5:0];
           best      = seq_of(seqs, i[4:0]);
           found     = 1'b1;
         end
       end
+      if (!found) begin
+        // Defensive fallback: every live findable mount should carry the
+        // index bit, but never invent a unit or return a stale one.
+        for (i = 0; i < DISK_UNITS; i = i + 1) begin
+          if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id) &&
+              (!found || (seq_of(seqs, i[4:0]) > best))) begin
+            find_unit = 6'd24 + i[5:0];
+            best      = seq_of(seqs, i[4:0]);
+            found     = 1'b1;
+          end
+        end
+      end
     end
+  endfunction
+
+  // One bit per unit whose stored volume id equals `id`.
+  function automatic logic [31:0] id_match_mask(input logic [1535:0] ids,
+                                                input logic [47:0] id);
+    integer i;
+    begin
+      id_match_mask = 32'd0;
+      for (i = 0; i < DISK_UNITS; i = i + 1)
+        if (id_of(ids, i[4:0]) == id) id_match_mask[i] = 1'b1;
+    end
+  endfunction
+
+  // C# fallback after releasing the indexed unit: walk the remaining findable
+  // units in insertion (mount) order and take the first match.  Returns
+  // 0..31 or -1 when no unit with `id` remains.
+  function automatic integer oldest_match_index(
+      input logic [31:0] valid,
+      input logic [31:0] findable,
+      input logic [1535:0] ids,
+      input logic [32*SEQ_W-1:0] seqs,
+      input logic [31:0] exclude,
+      input logic [47:0] id);
+    integer j;
+    integer best;
+    logic   found;
+    logic [SEQ_W-1:0] best_seq;
+    begin
+      best     = -1;
+      best_seq = '1;
+      found    = 1'b0;
+      for (j = 0; j < DISK_UNITS; j = j + 1) begin
+        if (!exclude[j] && valid[j] && findable[j] &&
+            (id_of(ids, j[4:0]) == id) &&
+            (!found || (seq_of(seqs, j[4:0]) < best_seq))) begin
+          best     = j;
+          best_seq = seq_of(seqs, j[4:0]);
+          found    = 1'b1;
+        end
+      end
+      oldest_match_index = best;
+    end
+  endfunction
+
+  // Rebuild _disksByTapeId bits for released units.  A released indexed unit's
+  // id falls back to the oldest remaining findable match; other ids keep their
+  // current index.  Releasing a non-indexed duplicate leaves the index intact.
+  function automatic logic [31:0] release_indexed_mask(
+      input logic [31:0] valid,
+      input logic [31:0] findable,
+      input logic [1535:0] ids,
+      input logic [32*SEQ_W-1:0] seqs,
+      input logic [31:0] indexed,
+      input logic [31:0] released);
+    integer i;
+    integer best;
+    begin
+      release_indexed_mask = indexed & ~released;
+      for (i = 0; i < DISK_UNITS; i = i + 1) begin
+        if (released[i] && indexed[i]) begin
+          best = oldest_match_index(valid, findable, ids, seqs, released,
+                                    id_of(ids, i[4:0]));
+          if (best >= 0) release_indexed_mask[best] = 1'b1;
+        end
+      end
+    end
+  endfunction
+
+  // Index-bit update for a new mount on `new_unit`.  The old same-id entry is
+  // replaced, and if the overwritten unit was indexed for a different id the
+  // old id falls back to its oldest remaining findable match.
+  function automatic logic [31:0] mount_indexed_mask(
+      input logic [31:0] valid,
+      input logic [31:0] findable,
+      input logic [1535:0] ids,
+      input logic [32*SEQ_W-1:0] seqs,
+      input logic [31:0] indexed,
+      input logic [47:0] new_id,
+      input logic [4:0] new_unit);
+    logic [31:0] mask;
+    logic [47:0] old_id;
+    integer best;
+    begin
+      mask      = indexed & ~id_match_mask(ids, new_id);
+      mask[new_unit] = 1'b1;
+      old_id    = id_of(ids, new_unit);
+      if (indexed[new_unit] && (old_id != new_id)) begin
+        best = oldest_match_index(valid, findable, ids, seqs,
+                                  (32'd1 << new_unit), old_id);
+        if (best >= 0) mask[best] = 1'b1;
+      end
+      mount_indexed_mask = mask;
+    end
+  endfunction
+
+  // Bounded read of a small one-bit-per-slot mask.
+  function automatic logic mask_bit(input logic [VOLUME_SLOTS-1:0] mask,
+                                    input logic [SLOT_W-1:0] idx);
+    mask_bit = (idx < VOLUME_SLOTS) ? mask[idx] : 1'b0;
+  endfunction
+
+  // External dense-image word address (slot base + word).
+  function automatic logic [MEDIA_ADDR_W-1:0] disk_word_addr(
+      input logic [SLOT_W-1:0] slot,
+      input logic [18:0] word);
+    disk_word_addr = DISK_BASE_W + slot * DISK_WORDS + word;
   endfunction
 
   // E57 RELEASE mask: C# bit `47 - diskIndex` for units 24..55.
@@ -765,8 +936,43 @@ module besm6_media #(
   end
 `endif
 
+  // Dense-slot allocation bitmap.  A slot is owned while any live unit,
+  // including a logically-zero lazy image, is bound to it.  Writable ownership
+  // and dirty state distinguish a private writable image from a read-only
+  // catalog view.  Catalog ASSIGN/FILE_OPEN policy below uses these masks.
+  logic [VOLUME_SLOTS-1:0] slot_owned_comb;
+  logic [VOLUME_SLOTS-1:0] slot_writable_owned_comb;
+  logic [VOLUME_SLOTS-1:0] slot_dirty_comb;
+  always_comb begin
+    integer s;
+    integer u;
+    logic [SLOT_W-1:0] us;
+    slot_owned_comb = '0;
+    slot_writable_owned_comb = '0;
+    slot_dirty_comb = '0;
+    for (s = 0; s < VOLUME_SLOTS; s = s + 1)
+      slot_owned_comb[s] = slot_owned_elsewhere(unit_valid_q, unit_slots_q,
+                                                s, 6'd63);
+    for (u = 0; u < DISK_UNITS; u = u + 1) begin
+      if (unit_valid_q[u]) begin
+        us = slot_of(unit_slots_q, u[4:0]);
+        if (us < VOLUME_SLOTS) begin
+          slot_owned_comb[us] = 1'b1;
+          if (unit_writable_q[u]) begin
+            slot_writable_owned_comb[us] = 1'b1;
+            if (unit_dirty_q[u]) slot_dirty_comb[us] = 1'b1;
+          end
+        end
+      end
+    end
+  end
+
   // FILE_OPEN/SCRATCH_OPEN binding conditions.  The FSM traps on an invalid
-  // binding; these wires feed the single-owner attachment block below.
+  // binding; these wires also feed the single-owner attachment block below.
+  // The external file catalog is the allocator: a writable file/scratch mount
+  // must nominate a slot with no live owner, and a read-only file mount may
+  // share only with read-only owners.  This makes unsafe sharing explicit
+  // instead of silently aliasing a writable image.
   wire [4:0] file_unit_idx = file_unit_q[4:0] - DISK_BASE[4:0];
   wire file_unit_in_bank =
       (file_unit_q >= DISK_BASE) && (file_unit_q <= DISK_LAST);
@@ -774,27 +980,19 @@ module besm6_media #(
       file_slot_valid_i && (file_slot_i < VOLUME_SLOTS);
   wire file_bind_ok = file_unit_in_bank && file_slot_in_range &&
                       !unit_valid_q[file_unit_idx];
+  wire file_slot_owned =
+      file_slot_in_range && mask_bit(slot_owned_comb, file_slot_i);
+  wire file_slot_writable_owned =
+      file_slot_in_range && mask_bit(slot_writable_owned_comb, file_slot_i);
+  wire file_slot_policy_ok =
+      file_write_q ? !file_slot_owned : !file_slot_writable_owned;
   wire file_open_bind =
       (state_q == ST_E57_FO_CAT) && file_ack_i &&
-      (file_error_i == 6'd0) && file_bind_ok &&
+      (file_error_i == 6'd0) && file_bind_ok && file_slot_policy_ok &&
       (file_slot_zones_i != 9'd0) && (file_slot_zones_i <= DISK_ZONES);
   wire file_scratch_bind =
       (state_q == ST_E57_SO_CAT) && file_ack_i &&
-      (file_error_i == 6'd0) && file_bind_ok;
-
-  // Dense-slot allocation bitmap.  A slot is owned while any live unit,
-  // including a logically-zero lazy image, is bound to it.  This is the
-  // authoritative "scratch-slot reservation" view used by lazy allocation;
-  // catalog ASSIGN and FILE_OPEN keep the C# mount-table semantics and may
-  // reference the same catalog image from more than one unit.
-  logic [VOLUME_SLOTS-1:0] slot_owned_comb;
-  always_comb begin
-    integer s;
-    slot_owned_comb = '0;
-    for (s = 0; s < VOLUME_SLOTS; s = s + 1)
-      slot_owned_comb[s] = slot_owned_elsewhere(unit_valid_q, unit_slots_q,
-                                                s, 6'd63);
-  end
+      (file_error_i == 6'd0) && file_bind_ok && !file_slot_owned;
 
   // E70 lazy-mount slot allocator (combinational over the allocation bitmap).
   // Lowest catalog slot not referenced by a live unit.  The external volume
@@ -803,6 +1001,9 @@ module besm6_media #(
   // by the zero image and a later catalog mount may still share it safely.
   logic [SLOT_W-1:0] free_slot_comb;
   logic              free_slot_found;
+  // A committed E70 word write to a writable disk unit makes its dense image
+  // dirty.  Declared before p_attach; assigned from the combinational decode.
+  logic              e70_unit_write_commit;
   always_comb begin
     integer s;
     free_slot_comb  = '0;
@@ -829,6 +1030,8 @@ module besm6_media #(
       unit_findable_q  <= 32'd0;
       unit_tape_ids_q  <= 1536'd0;
       unit_seq_q       <= '0;
+      unit_dirty_q     <= 32'd0;
+      unit_indexed_q   <= 32'd0;
       mount_seq_q      <= '0;
       disk_unit_q      <= DISK_BASE;
       tape_id_q        <= 48'd0;
@@ -856,6 +1059,8 @@ module besm6_media #(
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= preload_tape_id;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= '0;
+            unit_dirty_q[i]             <= 1'b0;
+            unit_indexed_q[i]           <= 1'b1;
           end
         end
       end
@@ -871,6 +1076,8 @@ module besm6_media #(
       // Every non-reset cycle defaults the notification to idle; an actual
       // mount below raises it for exactly one cycle.
       attach_pulse_q <= 1'b0;
+      if (e70_unit_write_commit)
+        unit_dirty_q[c_unit[4:0] - DISK_BASE[4:0]] <= 1'b1;
       if (media_config_we_i) begin
         // Single owner for attachment state: a host configuration write wins
         // the cycle and the E57 FSM waits while it is asserted.  The supplied
@@ -885,8 +1092,17 @@ module besm6_media #(
               unit_zero_q[i]              <= 1'b0;
               unit_findable_q[i]          <= media_present_i;
               unit_tape_ids_q[i*48 +: 48] <= media_tape_id_i;
-              if (media_present_i)
+              unit_dirty_q[i]             <= 1'b0;
+              if (media_present_i) begin
                 unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
+                unit_indexed_q <= mount_indexed_mask(
+                    unit_valid_q, unit_findable_q, unit_tape_ids_q,
+                    unit_seq_q, unit_indexed_q, media_tape_id_i, i[4:0]);
+              end else begin
+                unit_indexed_q <= release_indexed_mask(
+                    unit_valid_q, unit_findable_q, unit_tape_ids_q,
+                    unit_seq_q, unit_indexed_q, (32'd1 << i));
+              end
             end
           end
           disk_unit_q   <= media_unit_i;
@@ -919,6 +1135,10 @@ module besm6_media #(
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= att_tape_id_q;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
+            unit_dirty_q[i]             <= 1'b0;
+            unit_indexed_q <= mount_indexed_mask(
+                unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
+                unit_indexed_q, att_tape_id_q, i[4:0]);
           end
         end
         disk_unit_q  <= e57_m13_unit;
@@ -948,6 +1168,10 @@ module besm6_media #(
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
+            unit_dirty_q[i]             <= 1'b0;
+            unit_indexed_q <= mount_indexed_mask(
+                unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
+                unit_indexed_q, 48'd0, i[4:0]);
           end
         end
         disk_unit_q   <= e70_auto_unit_q;
@@ -976,6 +1200,8 @@ module besm6_media #(
             unit_findable_q[i]          <= 1'b0;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
+            unit_dirty_q[i]             <= 1'b0;
+            unit_indexed_q[i]           <= 1'b0;
           end
         end
         disk_unit_q   <= file_unit_q;
@@ -1003,6 +1229,8 @@ module besm6_media #(
             unit_findable_q[i]          <= 1'b0;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
+            unit_dirty_q[i]             <= 1'b0;
+            unit_indexed_q[i]           <= 1'b0;
           end
         end
         disk_unit_q   <= file_unit_q;
@@ -1023,6 +1251,10 @@ module besm6_media #(
         unit_valid_q    <= unit_valid_q & ~release_mask(a_in_q);
         unit_findable_q <= unit_findable_q & ~release_mask(a_in_q);
         unit_zero_q     <= unit_zero_q & ~release_mask(a_in_q);
+        unit_dirty_q    <= unit_dirty_q & ~release_mask(a_in_q);
+        unit_indexed_q  <= release_indexed_mask(
+            unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
+            unit_indexed_q, release_mask(a_in_q));
       end
     end
   end
@@ -1191,6 +1423,15 @@ module besm6_media #(
     end
   end
 
+  // Only a word that actually reaches the backing store makes the writable
+  // image dirty; dropped/read-only/lazy-zero and physIo-clone writes do not.
+  assign e70_unit_write_commit =
+      (state_q == ST_E70) && !e70_is_read_q && e70_phase_q &&
+      mem_wr_ready_i && !mem_wr_error_i && c_disk && !c_is_mapped &&
+      (c_unit >= DISK_BASE) && (c_unit <= DISK_LAST) &&
+      c_disk_unit_valid && c_disk_unit_writable && !c_disk_unit_zero &&
+      (ctrl_zone < c_disk_zones) && (ctrl_zone < DISK_ZONES);
+
   // Byte selected in the *71 text word.
   logic [7:0] e71_char;
   always_comb e71_char = (word_q >> (40 - byte_q * 8)) & 48'hFF;
@@ -1291,6 +1532,21 @@ module besm6_media #(
           end
         end
       end
+      ST_E57_COPY: begin
+        // One word at a time: read the catalog/source image, then commit it
+        // to the private destination slot.  Both ports use their normal
+        // single-outstanding handshake; configuration writes pause the copy.
+        if (!media_config_we_i) begin
+          if (!copy_phase_q) begin
+            mem_rd_req_o  = 1'b1;
+            mem_rd_addr_o = disk_word_addr(copy_src_q, copy_index_q);
+          end else begin
+            mem_wr_req_o   = 1'b1;
+            mem_wr_addr_o  = disk_word_addr(copy_dst_q, copy_index_q);
+            mem_wr_wdata_o = copy_word_q;
+          end
+        end
+      end
       ST_E71_WORD: begin
         mem_req_o  = 1'b1;
         mem_addr_o = e71_word_q;
@@ -1312,7 +1568,7 @@ module besm6_media #(
         mem_req_o  = 1'b1;
         mem_addr_o = ((a_in_q & 15'h7FFF) + 15'd1) & 15'h7FFF;
       end
-      ST_E57_LOOK: begin
+      ST_E57_LOOK, ST_E57_SLOT: begin
         // One-cycle catalog query handshake: hold req/index until ack.
         volume_query_req_o   = 1'b1;
         volume_query_index_o = look_index_q;
@@ -1490,6 +1746,11 @@ module besm6_media #(
       att_slot_q     <= '0;
       att_writable_q <= 1'b0;
       att_tape_id_q  <= 48'd0;
+      copy_src_q     <= '0;
+      copy_dst_q     <= '0;
+      copy_index_q   <= 19'd0;
+      copy_phase_q   <= 1'b0;
+      copy_word_q    <= 48'd0;
       info_addr_q    <= 15'd0;
       file_addr_q    <= 15'd0;
       file_disc_q    <= 48'd0;
@@ -1516,6 +1777,7 @@ module besm6_media #(
       att_slot_q     <= '0;
       att_writable_q <= 1'b0;
       att_tape_id_q  <= 48'd0;
+      copy_phase_q   <= 1'b0;
       file_count_q   <= 7'd0;
       file_timeout_q <= 8'd0;
     end else begin
@@ -1870,6 +2132,7 @@ module besm6_media #(
               // is not already mounted.  Otherwise this is an explicit trap,
               // not a fake success.
               if (!file_slot_in_range || !file_unit_in_bank ||
+                  !file_slot_policy_ok ||
                   (file_slot_zones_i == 9'd0) ||
                   (file_slot_zones_i > DISK_ZONES) ||
                   unit_valid_q[file_unit_idx]) begin
@@ -1945,9 +2208,10 @@ module besm6_media #(
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
             end else if (!file_slot_in_range || !file_unit_in_bank ||
+                         file_slot_owned ||
                          unit_valid_q[file_unit_idx]) begin
-              // A scratch success without a usable slot (or on an already
-              // mounted unit) cannot be represented honestly.
+              // A scratch success without an exclusive, usable slot (or on an
+              // already mounted unit) cannot be represented honestly.
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
             end else begin
@@ -2003,10 +2267,11 @@ module besm6_media #(
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end else begin
-            // FIND: most recent exact match against findable per-unit ids.
+            // FIND: the _disksByTapeId entry for this id.  A released indexed
+            // unit falls back to the oldest remaining insertion-order match.
             a_q         <= {42'd0, find_unit(unit_valid_q, unit_findable_q,
                                              unit_tape_ids_q, unit_seq_q,
-                                             a_in_q)};
+                                             unit_indexed_q, a_in_q)};
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end
@@ -2018,18 +2283,47 @@ module besm6_media #(
           if (volume_query_ack_i) begin
             if (volume_query_present_i && (volume_query_id_i == a_in_q)) begin
               if (ea_q[6] && !volume_query_writable_i) begin
-                // A write mount was requested on a read-only volume.
+                // C# ASSIGN with the write bit on a read-only catalog volume
+                // remains a deliberate explicit trap; there is no C# evidence
+                // that it should silently mount read-only or fabricate a
+                // writable image.  The trap leaves the unit and slot unchanged.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
               end else if (look_index_q >= DISK_SLOTS) begin
                 // Defensive: a matching slot outside the modelled catalog.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
-              end else begin
+              end else if ((!ea_q[6] &&
+                            (!mask_bit(slot_owned_comb, look_index_q) ||
+                             !mask_bit(slot_writable_owned_comb,
+                                       look_index_q))) ||
+                           (ea_q[6] &&
+                            !mask_bit(slot_owned_comb, look_index_q))) begin
+                // Safe direct bind: the image is unowned, or a read-only mount
+                // joins read-only owners only.
                 att_slot_q     <= look_index_q;
                 att_writable_q <= ea_q[6] && volume_query_writable_i;
                 att_tape_id_q  <= volume_query_id_i;
                 state_q        <= ST_E57_ATT;
+              end else if (mask_bit(slot_dirty_comb, look_index_q) ||
+                           !free_slot_found) begin
+                // A writable owner has mutated the catalog image, so an
+                // independent C#-style mount cannot start from pristine bytes;
+                // without a free dense slot it is also unrepresentable.  Both
+                // are explicit failures, never a fabricated snapshot.
+                fail_unsup_q <= 1'b0;
+                state_q      <= ST_FAIL;
+              end else begin
+                // A distinct private slot is required.  The catalog match is
+                // latched first; ST_E57_SLOT then looks for a vacant catalog
+                // slot (present=0) that no live unit references.  Present
+                // volume images are never overwritten by a private copy.
+                att_writable_q <= ea_q[6] && volume_query_writable_i;
+                att_tape_id_q  <= volume_query_id_i;
+                att_slot_q     <= look_index_q;
+                look_index_q   <= '0;
+                look_timeout_q <= 8'd0;
+                state_q        <= ST_E57_SLOT;
               end
             end else if (look_index_q + 1'b1 >= DISK_SLOTS) begin
               // No present catalog entry matched: explicit trap, never a fake
@@ -2046,6 +2340,72 @@ module besm6_media #(
             state_q      <= ST_FAIL;
           end else begin
             look_timeout_q <= look_timeout_q + 8'd1;
+          end
+        end
+
+        ST_E57_SLOT: if (!media_config_we_i) begin
+          // Allocator for a private writable/read-only image.  Only a catalog
+          // slot that the external catalog reports absent and that no live
+          // unit references is safe; a present volume image must stay intact.
+          if (volume_query_ack_i) begin
+            if (!volume_query_present_i &&
+                !mask_bit(slot_owned_comb, look_index_q)) begin
+              att_slot_q   <= look_index_q;
+              copy_src_q   <= att_slot_q;
+              copy_dst_q   <= look_index_q;
+              copy_index_q <= 19'd0;
+              copy_phase_q <= 1'b0;
+              state_q      <= ST_E57_COPY;
+            end else if (look_index_q + 1'b1 >= DISK_SLOTS) begin
+              // No vacant dense slot: explicit failure, never overwrite a
+              // catalog volume or alias the source image.
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              look_index_q   <= look_index_q + 1'b1;
+              look_timeout_q <= 8'd0;
+            end
+          end else if (look_timeout_q == 8'hFF) begin
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            look_timeout_q <= look_timeout_q + 8'd1;
+          end
+        end
+
+        ST_E57_COPY: if (!media_config_we_i) begin
+          // Configuration has priority; if it claimed the destination slot or
+          // the target unit while the copy was paused, the private image is no
+          // longer placeable.  Refuse instead of overwriting a live image.
+          if (mask_bit(slot_owned_comb, copy_dst_q) ||
+              unit_valid_q[e57_m13_unit[4:0] - DISK_BASE[4:0]]) begin
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            // Copy exactly one dense image (288 zones).  The read and write
+            // ports are independent, but this simple two-phase sequence keeps
+            // the implementation small and still matches one-outstanding use.
+            if (!copy_phase_q) begin
+              if (mem_rd_ready_i) begin
+                if (mem_rd_error_i) begin
+                  fail_unsup_q <= 1'b0;
+                  state_q      <= ST_FAIL;
+                end else begin
+                  copy_word_q  <= mem_rd_rdata_i;
+                  copy_phase_q <= 1'b1;
+                end
+              end
+            end else if (mem_wr_ready_i) begin
+              if (mem_wr_error_i) begin
+                fail_unsup_q <= 1'b0;
+                state_q      <= ST_FAIL;
+              end else if (copy_index_q + 19'd1 >= DISK_WORDS) begin
+                state_q <= ST_E57_ATT;
+              end else begin
+                copy_index_q <= copy_index_q + 19'd1;
+                copy_phase_q <= 1'b0;
+              end
+            end
           end
         end
 

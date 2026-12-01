@@ -123,6 +123,22 @@ MEDIA_MARKERS = (
     "e70_residual_lazy38", "e70_residual_lazy39",
     "e57_residual_assign_after_lazy_release",
     "e70_residual_config_readonly_write_dropped",
+    # Final slot-ownership, FIND insertion-order and private-image policy.
+    "e57_file_ops_release_mounts",
+    "e57_ro_volume_write_trap_state",
+    "e57_ro_volume_write_unchanged",
+    "e57_ro_volume_read_after_trap",
+    "e57_find_three_recent",
+    "e57_find_fallback_oldest",
+    "e57_find_release_nonindexed",
+    "e57_find_three_cleared",
+    "e57_writable_no_free_refused",
+    "e57_dirty_source_refused",
+    "e57_ro_dirty_source_refused",
+    "e57_file_read_writable_slot_refused",
+    "e57_file_write_shared_slot_refused",
+    "e57_scratch_shared_slot_refused",
+    "e57_file_read_ro_shared_ok",
 )
 
 
@@ -195,7 +211,14 @@ class MediaIcarusTests(unittest.TestCase):
             self.assertIn(marker, output)
         for marker in ("e57_extra_slot4_assign", "e70_extra_slot4_read",
                        "e57_extra_slot4_find", "e57_extra_slot4_release",
-                       "e70_fill_lazy_slot", "e57_release_fill_lazy_slots"):
+                       "e70_fill_lazy_slot", "e57_release_fill_lazy_slots",
+                       "e57_writable_private_copy",
+                       "e57_writable_private_slot",
+                       "e57_writable_private_write_a",
+                       "e57_writable_private_write_b",
+                       "e57_ro_on_writable_copy",
+                       "e57_ro_copy_unaffected",
+                       "e57_writable_dirty_source_refused"):
             self.assertIn(marker, output)
 
 

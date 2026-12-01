@@ -27,6 +27,10 @@
 //   present / writable are set by the simulation preload below.  Slots beyond
 //   2 must be configured hierarchically (as the extra-slot testbench does) or
 //   by extending the preload plusargs.
+//   An absent slot (present=0) is also the pool from which besm6_media copies
+//   a private writable/read-only ASSIGN image.  It never overwrites a present
+//   catalog image.  A writable FILE_OPEN or SCRATCH_OPEN nomination must name
+//   an otherwise unowned slot; the RTL enforces that ownership contract.
 //
 // Simulation plusargs:
 //   +DRUM0/+DRUM1/+DRUM14/+DRUM16/+DRUM17=<hex>  drum image preloads
