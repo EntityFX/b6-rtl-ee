@@ -7,7 +7,7 @@
 
 ## Текущая подтверждённая база
 
-- Полная регрессия: **194 tests OK, 2 skipped**; пропуски не считаются PASS.
+- Полная регрессия: **225 tests OK, 2 skipped**; пропуски не считаются PASS.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
   `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
   память и 1302 символа вывода совпали. Это hosted job path; native OS boot
@@ -24,7 +24,7 @@
   полный STOP и all-`.dub` таблица ещё не закрыты.
 - `NUMBER=10` на текущем RTL подтверждён: STOP, 7 018 051 retired, 0/32768
   отличий памяти и 40 636/40 636 символов вывода совпали с C#.
-- Verilator lint: 194 warnings; Slang full-top structural check проходит, но это
+- Verilator lint: 204 warnings; Slang full-top structural check проходит, но это
   не mapped synthesis и не STA.
 
 ## Definition of Done (все пункты обязательны для «100% RTL»)
@@ -114,6 +114,9 @@ dispatch/ABI покрыт directed tests. Full native MONSYS OS boot не тре
 - Добавить functional coverage bins и differential fuzzing против C#.
 - Добавить CI: быстрый smoke, полный differential, nightly long jobs; не
   считать skipped/TIMEOUT прохождением.
+- Добавлены randomized flow scoreboard, SVA-файл и formal SBY harness:
+  bus/arbiter BMC/PDR/cover PASS, negative controls FAIL; SMT induction
+  остаётся UNKNOWN.
 - Прогнать регрессию в чистом checkout без локальных reports.
 
 **Gate Q:** lint/assertions/coverage gates; воспроизводимая регрессия.

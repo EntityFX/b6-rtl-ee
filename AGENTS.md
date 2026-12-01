@@ -73,14 +73,14 @@ python -X utf8 tools/monsys_retire_compare.py `
   --count 100000 --max-cycles 1500000 --allow-stop
 ```
 
-Локально с сохранёнными `reports/`: 194 теста OK, 2 skipped. Чистая копия
+Локально с сохранёнными `reports/`: 225 тестов OK, 2 skipped. Чистая копия
 после последних изменений не перепроверялась; пропущенные проверки не считать
 пройденными.
 
 ## Ограничения
 
 - Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`;
-  это не mapped synthesis. Verilator показывает 194 предупреждения разрядности;
+  это не mapped synthesis. Verilator показывает 204 предупреждения разрядности;
   backlog — `docs/rtl-quality-backlog.md`.
 - Нет mapped netlist, OpenSTA/библиотеки, STA/timing closure и FPGA signoff.
 - Pinout, BOM и PCB вне текущей задачи; без отдельной просьбы их не трогать.

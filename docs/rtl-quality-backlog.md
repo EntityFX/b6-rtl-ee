@@ -16,7 +16,7 @@ The two P0 findings below were subsequently fixed in `besm6_media.sv`:
 - E71 now appends the C#-equivalent LF after terminal output.
 
 A fresh complete-top lint after these fixes and the E57 integration reports
-**194 warnings**, not 206. The remaining P0/P1 backlog entries below are still
+**204 warnings**, not 206. The remaining P0/P1 backlog entries below are still
 open unless marked otherwise; the count tables are the pre-fix snapshot.
 
 ## 1. Exact commands run

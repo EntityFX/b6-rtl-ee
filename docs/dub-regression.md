@@ -56,7 +56,14 @@ The tool reads the C# fixture's initial mounts and refuses to invent a mount:
 - `Disk` unit 24 -> `+DISK` with `+TAPE_ID` and `+DISK_RW`;
 - other `Disk` units (for example the B tape on unit 31) ->
   `+VOLUME1`/`+VOLUME2` with `_ID`, `_RW` and `_PRESENT`;
+- known runtime tapes requested by the job but absent from the load-time
+  fixture (`bemsh.739`, `b.7`, `librar.12/37`) -> next free `+VOLUME<n>` with
+  the real `TapeImage` volume id; missing image or exhausted slots are explicit
+  errors, never a fake mount;
 - `Drum` units 0/1/14/16/17 -> `+DRUM0/1/14/16/17`.
+
+BEMSH is now a verified PASS through this runner: `1 043 000` retired, STOP,
+state/memory/output exact.
 
 Drum hex images are rewritten at absolute bank addresses (`unit * 32768`)
 because `$readmemh` treats `@address` as an absolute array index; `+DRUM1`

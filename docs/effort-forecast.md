@@ -38,7 +38,7 @@ math/print/media не считаются историческими аппара
   `example-regression.md`.
 - Yosys/Slang: CPU-only и full-top word-level `check -assert` прошли; full-top
   frontend — 0 ошибок и 0 предупреждений на проверенном наборе. Verilator —
-  194 предупреждения разрядности. Это не mapped synthesis и не timing closure;
+  204 предупреждения разрядности. Это не mapped synthesis и не timing closure;
   приоритеты — `rtl-quality-backlog.md`.
 - Есть placeholder SDC; OpenSTA, timing liberty и mapped netlist отсутствуют.
   `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.

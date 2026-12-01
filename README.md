@@ -52,7 +52,7 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 
 Полный набор на закоммиченном baseline — `python -X utf8 -m unittest discover
 -s tests -v` (**133 tests OK, 2 skipped** на `75864fb`). Для состояния,
-описываемого ниже: **194 tests OK, 2 skipped**.
+описываемого ниже: **225 tests OK, 2 skipped**.
 
 ## Сверка с C#
 
@@ -106,7 +106,7 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
 готовность кристалла или платы.
 
 - RTL компилируется и проходит Icarus-симуляцию. Проверенный набор
-  полный `unittest discover`: **194 tests OK, 2 skipped** (пропуски —
+  полный `unittest discover`: **225 tests OK, 2 skipped** (пропуски —
   отсутствующие C#-фикстуры/reference trace).
 - Directed-проверки блоков: bus **119 checks**, DRAM **60**, boot ROM **271**,
   peripherals **24**, peripheral bridge **78**, MMU **40**,
@@ -138,7 +138,7 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
   тома или write на read-only — явный trap.
 - Checkers bus/MMU/IRQ/boot проходят directed-сценарии и отрицательные
   контроли (`tests/test_besm6_assertions.py`); это не полное coverage.
-- Verilator lint для текущего рабочего дерева завершается с 194 предупреждениями;
+- Verilator lint для текущего рабочего дерева завершается с 204 предупреждениями;
   приоритетный backlog —
   [`docs/rtl-quality-backlog.md`](docs/rtl-quality-backlog.md);
   Yosys останавливается на `import` в `besm6_decoder.sv:59`. STA заблокирован:
