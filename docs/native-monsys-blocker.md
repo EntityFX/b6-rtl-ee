@@ -72,6 +72,13 @@ disk 24/drum 17 и job-drum.
 Без этого native MONSYS 100% недоказуем; bridge и RTL не должны изобретать
 media mapping или фальшивый native trace.
 
+## Scope decision (01.12.2026)
+
+Full native MONSYS OS boot **не требуется** для текущей приёмки. C# reference
+не изменяется. Acceptance native-направления ограничен RTL dispatch/ABI и
+directed tests; functional acceptance идёт через hosted MONSYS/примеры:
+загрузка, печать и правильный счёт.
+
 ## Текущий статус
 
 - Native RTL ABI: **done, directed tests**.

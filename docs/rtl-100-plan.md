@@ -29,9 +29,11 @@
 
 ## Definition of Done (все пункты обязательны для «100% RTL»)
 
-1. Все заявленные `.dub` и MONSYS-сценарий дают точное совпадение с C# по
-   K/H/A/Y/R/C/ApplyC/M0..M15, 32768 словам памяти и выводу, без trap и
-   unsupported; либо для сценария официально принят точный blocker.
+1. Все заявленные `.dub` и **hosted MONSYS job** дают точное совпадение с C#
+   по K/H/A/Y/R/C/ApplyC/M0..M15, 32768 словам памяти и выводу, без trap и
+   unsupported; либо для сценария официально принят точный blocker. Full native
+   MONSYS OS boot **вне scope** по решению 01.12.2026: C# reference не меняется,
+   acceptance — hosted boot/job, печать и правильный счёт.
 2. Media/E57 обеспечивает заявленный набор томов, unit'ов, файловых операций и
    режимов записи; неподдержанное явно трапает, без ложного успеха.
 3. RTL проходит lint без ошибок; width/CDC/initialization waivers оформлены.
@@ -86,9 +88,9 @@ RTL и проверки развиваются вместе; нельзя отк
 - Проверить timer/IRQ/UART/MMIO/DMA и media в OS-сценарии.
 - Сравнить финальные регистры, память и вывод.
 
-**Gate N:** OS job доходит до ожидаемого результата; либо принят точный native
-blocker (это не полный native boot). Сейчас native RTL dispatch/ABI done, а
-full native MONSYS blocked в C# reference media/bootstrap path — см.
+**Gate N:** hosted MONSYS job доходит до ожидаемого результата; native RTL
+dispatch/ABI покрыт directed tests. Full native MONSYS OS boot не требуется и
+заблокирован в C# reference media/bootstrap path; reference не меняется — см.
 [`native-monsys-blocker.md`](native-monsys-blocker.md).
 
 ### M — Media/E57 scope
@@ -157,7 +159,7 @@ functional-приёмки. H зависит от S и платы.
 | Блок | Оценка |
 |---|---:|
 | Functional hosted closure (F) | 20–60+ чел.-дней |
-| Native MONSYS job (N) | +20–60+ чел.-дней |
+| Native MONSYS full OS (N) | вне scope; RTL dispatch/ABI уже покрыт |
 | RTL hardening/coverage (Q) | 15–40 чел.-дней |
 | Synthesis + STA (S) | 15–45 чел.-дней |
 | FPGA/board (H) | отдельно, зависит от платы |
@@ -168,7 +170,8 @@ functional-приёмки. H зависит от S и платы.
 
 1. Завершить all-`.dub` differential и полный STOP для B-примеров.
 2. Закрыть E57 filesystem/media-state в объёме acceptance.
-3. Завершить native MONSYS dispatch/guest/IRQ/MMU proof.
+3. Native MONSYS: оставить dispatch/ABI directed proof; full OS boot вне scope,
+   C# reference не менять.
 4. Добавить randomized valid/ready/backpressure scoreboard, SVA и coverage.
 5. Закрыть оставшийся lint/width backlog.
 6. Выбрать synthesis target и библиотеку, запустить mapped synthesis и

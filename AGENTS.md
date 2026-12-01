@@ -99,8 +99,10 @@ python -X utf8 tools/monsys_retire_compare.py `
   1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали, 0 отличий в 32768 словах
   памяти, 2138/2138 символов вывода совпали с C#. Это hosted fixture, не
   native MONSYS OS boot. E57 `EA=0` (floor) и E71 register-relative output
-  теперь реализованы. Native RTL dispatch/ABI done; full native MONSYS blocked
-  в C# reference media/bootstrap path — см. `docs/native-monsys-blocker.md`.
+  теперь реализованы. Native RTL dispatch/ABI done; full native MONSYS OS boot
+  вне текущего scope и blocked в C# reference media/bootstrap path — см.
+  `docs/native-monsys-blocker.md`. Acceptance native-направления — dispatch/ABI
+  tests; functional acceptance — hosted MONSYS/примеры (boot/печать/счёт).
 - B-примеры больше не падают на E57 ASSIGN, но bounded `+MAXC=15000000`
   даёт TIMEOUT без trap; C# доходит до STOP на 5.7M/7.9M инструкций. Нужен
   больший лимит и полная сверка. `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
