@@ -81,6 +81,26 @@ module besm6_media_mem_sim #(
   output logic         volume_query_present_o,
   output logic         volume_query_writable_o,
 
+  // External E57 file catalog.  This is a simulation model of the host-backed
+  // TapeMountService file table; it never performs host file I/O.  File bytes
+  // must already be present in the nominated dense volume slot.
+  input  logic         file_req_i,
+  input  logic [1:0]   file_op_i,
+  input  logic [47:0]  file_disc_i,
+  input  logic [47:0]  file_name_i,
+  input  logic [5:0]   file_unit_i,
+  input  logic [28:0]  file_index_i,
+  input  logic [13:0]  file_zones_i,
+  input  logic         file_write_i,
+  output logic         file_ack_o,
+  output logic [28:0]  file_offset_o,
+  output logic [5:0]   file_error_o,
+  output logic [$clog2(VOLUME_SLOTS)-1:0] file_slot_o,
+  output logic         file_slot_valid_o,
+  output logic [8:0]   file_slot_zones_o,
+  input  logic         release_pulse_i,
+  input  logic [47:0]  release_mask_i,
+
   // Simulation/device-side maintenance port.  Local per-image addressing:
   // sel 0=drum0, 1=drum1, 2=disk slot 0, 3=aux drum selected by
   // media_drum_unit_i.  sel 2 keeps the legacy slot-0 addressing used by older
@@ -136,6 +156,80 @@ module besm6_media_mem_sim #(
     end
   end
   assign volume_query_ack_o = volume_query_req_i;
+
+  // -- external E57 file catalog ---------------------------------------------
+  // Directed simulation fixture.  A real board adapter must provide the same
+  // handshake and materialize file/scratch bytes in the nominated dense slot.
+  logic        file_catalog_enable;
+  logic [47:0] file_match_disc;
+  logic [47:0] file_match_name;
+  logic [28:0] file_match_index;
+  logic [1:0]  file_slot;
+  logic [8:0]  file_zones;
+  logic [15:0] file_busy_mask;
+  logic [15:0] file_busy_q;
+  logic        file_unit_in_bank;
+  logic [3:0]  file_unit_idx;
+
+  assign file_unit_in_bank = (file_unit_i >= 6'd24) && (file_unit_i <= 6'd39);
+  assign file_unit_idx = file_unit_i - 6'd24;
+
+  always_comb begin
+    file_ack_o        = 1'b0;
+    file_offset_o     = 29'd0;
+    file_error_o      = 6'd0;
+    file_slot_o       = '0;
+    file_slot_valid_o = 1'b0;
+    file_slot_zones_o = 9'd288;
+    if (file_req_i && file_catalog_enable) begin
+      file_ack_o = 1'b1;
+      case (file_op_i)
+        2'd0: begin // SEARCH
+          if ((file_disc_i == file_match_disc) &&
+              (file_write_i || (file_name_i == file_match_name)))
+            file_offset_o = file_match_index;
+        end
+        2'd1: begin // OPEN
+          if (!file_unit_in_bank || file_index_i != file_match_index)
+            file_error_o = 6'd8;
+          else if (file_busy_q[file_unit_idx])
+            file_error_o = 6'd16;
+          else begin
+            file_slot_o       = file_slot;
+            file_slot_valid_o = (file_slot < VOLUME_SLOTS);
+            file_slot_zones_o = file_zones;
+          end
+        end
+        2'd2: begin // SCRATCH
+          if (!file_unit_in_bank)
+            file_error_o = 6'd8;
+          else if (file_busy_q[file_unit_idx])
+            file_error_o = 6'd16;
+          else begin
+            file_slot_o       = file_slot;
+            file_slot_valid_o = (file_slot < VOLUME_SLOTS);
+            file_slot_zones_o = (file_zones_i == 0) ? 9'd1 : file_zones_i;
+          end
+        end
+        default: file_error_o = 6'd8;
+      endcase
+    end
+  end
+
+  integer file_rel_i;
+  always_ff @(posedge clk) begin
+    if (rst)
+      file_busy_q <= file_busy_mask;
+    else begin
+      if (release_pulse_i)
+        for (file_rel_i = 0; file_rel_i < 16; file_rel_i = file_rel_i + 1)
+          if (release_mask_i[47 - file_rel_i])
+            file_busy_q[file_rel_i] <= 1'b0;
+      if (file_req_i && file_ack_o && (file_op_i != 2'd0) &&
+          (file_error_o == 6'd0) && file_slot_valid_o)
+        file_busy_q[file_unit_idx] <= 1'b1;
+    end
+  end
 
   // -- service-side read port -------------------------------------------------
   localparam int DRUM_IDX_W = $clog2(DRUM_TOTAL);
@@ -222,6 +316,8 @@ module besm6_media_mem_sim #(
   logic [8*256-1:0] media_file;
   logic [47:0] plus_word;
   integer plus_int;
+  integer file_slot_arg;
+  integer file_zones_arg;
 
   // $readmemh treats @address values as absolute array indices even when a
   // start/finish range is supplied.  Volume images are normally written with
@@ -307,6 +403,25 @@ module besm6_media_mem_sim #(
       catalog_present[init_slot]  = 1'b0;
       catalog_writable[init_slot] = 1'b0;
     end
+    file_catalog_enable = $test$plusargs("FILE_CATALOG");
+    file_match_disc     = 48'hB2F8E1B00000;
+    file_match_name     = 48'd0;
+    file_match_index    = 29'd1;
+    file_slot           = 2'd1;
+    file_zones          = 9'd2;
+    file_busy_mask      = 16'd0;
+    if ($value$plusargs("FILE_DISC=%h", plus_word))
+      file_match_disc = plus_word;
+    if ($value$plusargs("FILE_NAME=%h", plus_word))
+      file_match_name = plus_word;
+    if ($value$plusargs("FILE_INDEX=%d", plus_int))
+      file_match_index = plus_int[28:0];
+    if ($value$plusargs("FILE_BUSY_MASK=%h", plus_word))
+      file_busy_mask = plus_word[15:0];
+    if ($value$plusargs("FILE_SLOT=%d", file_slot_arg))
+      file_slot = file_slot_arg[1:0];
+    if ($value$plusargs("FILE_ZONES=%d", file_zones_arg))
+      file_zones = file_zones_arg[8:0];
 
     // Historical drum images.
     if ($value$plusargs("DRUM0=%s", media_file))

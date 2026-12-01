@@ -190,6 +190,26 @@ module besm6_xc_wrapper (
   output logic [5:0]  volume_attach_unit_o,
   output logic        volume_attach_writable_o,
 
+  // External E57 file catalog for 0o77777 SEARCH/OPEN/SCRATCH.  The catalog
+  // owns file metadata and nominates the dense slot for mounted bytes; the RTL
+  // never performs host file I/O.  A missing ack is an explicit trap.
+  output logic        file_req_o,
+  output logic [1:0]  file_op_o,
+  output logic [47:0] file_disc_o,
+  output logic [47:0] file_name_o,
+  output logic [5:0]  file_unit_o,
+  output logic [28:0] file_index_o,
+  output logic [13:0] file_zones_o,
+  output logic        file_write_o,
+  input  logic        file_ack_i = 1'b0,
+  input  logic [28:0] file_offset_i = 29'd0,
+  input  logic [5:0]  file_error_i = 6'd0,
+  input  logic [1:0]  file_slot_i = 2'd0,
+  input  logic        file_slot_valid_i = 1'b0,
+  input  logic [8:0]  file_slot_zones_i = 9'd288,
+  output logic        release_pulse_o,
+  output logic [47:0] release_mask_o,
+
   // External media image memory (single outstanding request per direction).
   // Defaults keep legacy compile-only harnesses harmless; a real SoC must
   // attach besm6_media_mem_sim or a media DRAM controller here.
@@ -1238,6 +1258,22 @@ module besm6_xc_wrapper (
     .volume_attach_index_o(volume_attach_index_o),
     .volume_attach_unit_o(volume_attach_unit_o),
     .volume_attach_writable_o(volume_attach_writable_o),
+    .file_req_o(file_req_o),
+    .file_op_o(file_op_o),
+    .file_disc_o(file_disc_o),
+    .file_name_o(file_name_o),
+    .file_unit_o(file_unit_o),
+    .file_index_o(file_index_o),
+    .file_zones_o(file_zones_o),
+    .file_write_o(file_write_o),
+    .file_ack_i(file_ack_i),
+    .file_offset_i(file_offset_i),
+    .file_error_i(file_error_i),
+    .file_slot_i(file_slot_i),
+    .file_slot_valid_i(file_slot_valid_i),
+    .file_slot_zones_i(file_slot_zones_i),
+    .release_pulse_o(release_pulse_o),
+    .release_mask_o(release_mask_o),
     .mem_rd_req_o(media_mem_rd_req_o),
     .mem_rd_addr_o(media_mem_rd_addr_o),
     .mem_rd_ready_i(media_mem_rd_ready_i),

@@ -84,6 +84,23 @@ module tb_besm6_soc_monsys;
   logic [5:0]  volume_attach_unit;
   logic        volume_attach_writable;
 
+  logic        file_req;
+  logic [1:0]  file_op;
+  logic [47:0] file_disc;
+  logic [47:0] file_name;
+  logic [5:0]  file_unit;
+  logic [28:0] file_index;
+  logic [13:0] file_zones;
+  logic        file_write;
+  logic        file_ack;
+  logic [28:0] file_offset;
+  logic [5:0]  file_error;
+  logic [1:0]  file_slot;
+  logic        file_slot_valid;
+  logic [8:0]  file_slot_zones;
+  logic        release_pulse;
+  logic [47:0] release_mask;
+
   logic [7:0]  char_o;
   logic        char_we_o;
 
@@ -156,7 +173,23 @@ module tb_besm6_soc_monsys;
     .volume_query_ack_o(volume_query_ack),
     .volume_query_id_o(volume_query_id),
     .volume_query_present_o(volume_query_present),
-    .volume_query_writable_o(volume_query_writable)
+    .volume_query_writable_o(volume_query_writable),
+    .file_req_i(file_req),
+    .file_op_i(file_op),
+    .file_disc_i(file_disc),
+    .file_name_i(file_name),
+    .file_unit_i(file_unit),
+    .file_index_i(file_index),
+    .file_zones_i(file_zones),
+    .file_write_i(file_write),
+    .file_ack_o(file_ack),
+    .file_offset_o(file_offset),
+    .file_error_o(file_error),
+    .file_slot_o(file_slot),
+    .file_slot_valid_o(file_slot_valid),
+    .file_slot_zones_o(file_slot_zones),
+    .release_pulse_i(release_pulse),
+    .release_mask_i(release_mask)
   );
 
   besm6_soc_monsys_top dut (
@@ -200,6 +233,22 @@ module tb_besm6_soc_monsys;
     .volume_attach_index_o(volume_attach_index),
     .volume_attach_unit_o(volume_attach_unit),
     .volume_attach_writable_o(volume_attach_writable),
+    .file_req_o(file_req),
+    .file_op_o(file_op),
+    .file_disc_o(file_disc),
+    .file_name_o(file_name),
+    .file_unit_o(file_unit),
+    .file_index_o(file_index),
+    .file_zones_o(file_zones),
+    .file_write_o(file_write),
+    .file_ack_i(file_ack),
+    .file_offset_i(file_offset),
+    .file_error_i(file_error),
+    .file_slot_i(file_slot),
+    .file_slot_valid_i(file_slot_valid),
+    .file_slot_zones_i(file_slot_zones),
+    .release_pulse_o(release_pulse),
+    .release_mask_o(release_mask),
     .char_o(char_o),
     .char_we_o(char_we_o),
     .commit_o(commit_o),
