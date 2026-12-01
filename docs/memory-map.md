@@ -53,13 +53,23 @@
   **внешняя среда должна подготовить обе области**; RTL сам не копирует
   изображение при конфигурации.
 - Hosted-отображение по умолчанию: drum unit 17 → physIo-копия bootstrap
-  disk 24 (`MapDrumToDisk(17, 24)`); disk units 24..39. `E57 ASSIGN` берёт
-  unit из `M[13]`, затем сканирует внешний каталог через
+  disk 24 (`MapDrumToDisk(17, 24)`); disk units **24..55**. `E57 ASSIGN`
+  берёт unit из `M[13]`, затем сканирует внешний каталог через
   `volume_query_req/index/ack`, `volume_query_id/present/writable`.
   Успешный mount возможен только для present-слота с точным `tape_id`;
   отсутствие тома — явный trap, а не успешный ответ. Выбранный слот входит
   в E70 media-адрес; несколько unit’ов могут одновременно ссылаться на
   разные слоты.
+- E57 file mounts (`FILE_OPEN`/`SCRATCH_OPEN`) привязываются к dense slot;
+  `FILE_SEARCH`/`FILE_OPEN` reply-поля и ошибки `0/8/16` соответствуют C#.
+  E70 для file/scratch-изображений использует C#-семантику: чтение за
+  границей зоны zero-fill, запись за границей/в read-only drop. Структурные
+  ошибки (unit/slot/catalog) остаются trap. E57 ASSIGN с write-битом на
+  read-only catalog volume по-прежнему explicit trap.
+- E70 на незамонтированный disk unit выполняет C# lazy `MountTape(0, unit)`:
+  пустой read-only 288-zone образ в свободном catalog slot; если свободного
+  слота нет — trap. Внешний слот-allocator может использовать
+  `media_slot_owned_mask_o` и attach/release notifications.
 - В симуляторе `besm6_media_mem_sim` слоты задаются
   `+VOLUME0..2=<hex>`, `+VOLUME<n>_ID=<hex>`, `+VOLUME<n>_RW=0|1`,
   `+VOLUME<n>_PRESENT=0|1`; legacy `+DISK` загружает slot 0 и physIo.
