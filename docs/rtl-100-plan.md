@@ -7,7 +7,7 @@
 
 ## Текущая подтверждённая база
 
-- Полная регрессия: **225 tests OK, 2 skipped**; пропуски не считаются PASS.
+- Полная регрессия: **226 tests OK, 2 skipped**; пропуски не считаются PASS.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
   `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
   память и 1302 символа вывода совпали. Это hosted job path; native OS boot

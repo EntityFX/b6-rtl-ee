@@ -52,7 +52,7 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 
 Полный набор на закоммиченном baseline — `python -X utf8 -m unittest discover
 -s tests -v` (**133 tests OK, 2 skipped** на `75864fb`). Для состояния,
-описываемого ниже: **225 tests OK, 2 skipped**.
+описываемого ниже: **226 tests OK, 2 skipped**.
 
 ## Сверка с C#
 
@@ -106,7 +106,7 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
 готовность кристалла или платы.
 
 - RTL компилируется и проходит Icarus-симуляцию. Проверенный набор
-  полный `unittest discover`: **225 tests OK, 2 skipped** (пропуски —
+  полный `unittest discover`: **226 tests OK, 2 skipped** (пропуски —
   отсутствующие C#-фикстуры/reference trace).
 - Directed-проверки блоков: bus **119 checks**, DRAM **60**, boot ROM **271**,
   peripherals **24**, peripheral bridge **78**, MMU **40**,
