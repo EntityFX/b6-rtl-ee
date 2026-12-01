@@ -1,0 +1,12 @@
+[options]
+mode bmc
+depth 40
+[engines]
+smtbmc yices
+[script]
+read_verilog -formal -sv besm6_bus_double_complete_bug.sv besm6_bus_flow_fv.sv besm6_bus_fv_top.sv
+prep -top besm6_bus_fv_top
+[files]
+negative/besm6_bus_double_complete_bug.sv
+besm6_bus_flow_fv.sv
+besm6_bus_fv_top.sv

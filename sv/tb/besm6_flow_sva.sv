@@ -111,17 +111,17 @@ module besm6_bus_flow_sva (
 
   property p_error_with_ready;
     @(posedge clk) disable iff (rst)
-      (fetch_error_i |-> fetch_ready_i) &&
-      (data_error_i  |-> data_ready_i)  &&
+      (fetch_error_i |-> fetch_ready_i) and
+      (data_error_i  |-> data_ready_i)  and
       (service_error_i |-> service_ready_i);
   endproperty
 
   // No second completion for a held request (blocked until req drops).
   property p_no_double_completion;
     @(posedge clk) disable iff (rst)
-      (fetch_ready_i   |-> !done_q[1]) &&
-      (data_ready_i    |-> !done_q[2]) &&
-      (service_ready_i |-> !done_q[3]) &&
+      (fetch_ready_i   |-> !done_q[1]) and
+      (data_ready_i    |-> !done_q[2]) and
+      (service_ready_i |-> !done_q[3]) and
       (refresh_ack_i   |-> !done_q[0]);
   endproperty
 
@@ -252,8 +252,8 @@ module besm6_service_arbiter_flow_sva (
 
   property p_owner_follows_grant;
     @(posedge clk) disable iff (rst)
-      (grant_o == 3'b001 |=> owner_o == 2'd1) &&
-      (grant_o == 3'b010 |=> owner_o == 2'd2) &&
+      (grant_o == 3'b001 |=> owner_o == 2'd1) and
+      (grant_o == 3'b010 |=> owner_o == 2'd2) and
       (grant_o == 3'b100 |=> owner_o == 2'd3);
   endproperty
 
@@ -280,16 +280,16 @@ module besm6_service_arbiter_flow_sva (
 
   property p_no_double_completion;
     @(posedge clk) disable iff (rst)
-      (m_boot_ready_i |-> !done_q[0]) &&
-      (m_wrap_ready_i |-> !done_q[1]) &&
+      (m_boot_ready_i |-> !done_q[0]) and
+      (m_wrap_ready_i |-> !done_q[1]) and
       (m_ext_ready_i  |-> !done_q[2]);
   endproperty
 
   // A held completed request must show the matching blocked bit.
   property p_blocked_after_ready;
     @(posedge clk) disable iff (rst)
-      (m_boot_ready_i |=> (!m_boot_req_i || blocked_o[0])) &&
-      (m_wrap_ready_i |=> (!m_wrap_req_i || blocked_o[1])) &&
+      (m_boot_ready_i |=> (!m_boot_req_i || blocked_o[0])) and
+      (m_wrap_ready_i |=> (!m_wrap_req_i || blocked_o[1])) and
       (m_ext_ready_i  |=> (!m_ext_req_i  || blocked_o[2]));
   endproperty
 
