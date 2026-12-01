@@ -105,6 +105,22 @@ register-relative E71 terminal output (`start/end = offset + M[reg]`),
 которые понадобились BEMSH/B-компилятору; directed media-тест покрывает оба
 случая.
 
+### MONSYS cold boot с реальным job
+
+Добавлен режим `tools/monsys_retire_compare.py --job <file>`. Для
+`examples/assem.dub` C# загружает job-скрипт на drum 1, RTL получает тот же
+абсолютный drum-образ (`@008000`) и тот же MONSYS disk. Полный прогон:
+
+- `Matching STOP before limit: 880206 retire boundaries`;
+- `RETIRE_OK instructions=880206`;
+- `MEMORY_OK words=32768`;
+- `OUTPUT_OK chars=1302` (включая `HELLO, WORLD!`).
+
+Это подтверждает **hosted** cold-boot MONSYS job path: загрузка job-card,
+`*ASSEM`/`*EXECUTE`, исполнение и STOP. Это не native MONSYS OS boot: top
+по-прежнему использует hosted profile и все service-present bits, MMU bypass,
+а native dispatch/IRQ/guest handlers не проверены.
+
 ### B-примеры после динамических томов
 
 `b-hello` и `b-fibonacci` больше не падают на E57 ASSIGN. Bounded-прогоны с

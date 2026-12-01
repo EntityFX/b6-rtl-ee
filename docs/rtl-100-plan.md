@@ -9,7 +9,9 @@
 
 - Полная регрессия: **156 tests OK, 2 skipped**; пропуски не считаются PASS.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
-  `OUTPUT_OK=202`; полный OS boot с заданием не доказан.
+  `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
+  память и 1302 символа вывода совпали. Это hosted job path; native OS boot
+  и native dispatch/IRQ/guest handlers не доказаны.
 - BEMSH с реальным `tapes/bemsh.739`: STOP, 1 043 000 retired, состояние,
   `M0..M15`, все 32768 слов памяти и 2138/2138 символов вывода совпали с C#.
 - Dynamic E57 catalog: 3 слота, точный `tape_id`, read-only/writable,

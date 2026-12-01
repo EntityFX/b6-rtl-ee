@@ -88,6 +88,11 @@ python -X utf8 tools/monsys_retire_compare.py `
 python -X utf8 tools/monsys_retire_compare.py `
   --output "$env:TEMP\opencode\monsys-stop" `
   --count 100000 --max-cycles 1500000 --allow-stop
+
+# Cold boot с реальным job на drum 1 (*assem):
+python -X utf8 tools/monsys_retire_compare.py `
+  --output "$env:TEMP\opencode\monsys-assem" `
+  --job examples/assem.dub --count 900000 --max-cycles 8000000 --allow-stop
 ```
 
 Это сравнение границ исполнения и памяти с hosted C#-эталоном, не доказательство
@@ -122,6 +127,10 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
   E64 декодированный вывод тоже совпадает с C# посимвольно (202 символа, включая
   сообщение об отсутствующем `*NAME`). Это ограниченный hosted-сценарий, не доказательство
   полной загрузки ОС или исполнения задания на official SoC.
+- MONSYS cold boot с реальным job `examples/assem.dub` (drum 1 + MONSYS disk)
+  прошёл полностью: **880 206 retire-границ**, `MEMORY_OK words=32768`,
+  `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`. Это hosted job path; native
+  dispatch/IRQ/guest handlers ещё не проверены.
 - BEMSH с реальным динамическим E57-томом `tapes/bemsh.739` дошёл до STOP:
   1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали с C#, **0 отличий** в
   32768 словах памяти и **2138/2138** символов вывода совпали. Это hosted

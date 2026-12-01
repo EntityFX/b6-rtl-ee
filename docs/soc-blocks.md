@@ -48,6 +48,11 @@ BEMSH на hosted machine-стенде с динамическим томом `t
 32768 словах памяти, 2138/2138 символов вывода совпали с C#. Это проверка
 функциональной hosted-модели, а не native MONSYS OS boot.
 
+MONSYS cold boot с реальным job `examples/assem.dub` (drum 1 job-card + MONSYS
+disk) прошёл полностью: **880 206 retire-границ**, `MEMORY_OK words=32768`,
+`OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`. Это hosted job path, не native
+OS boot; native dispatch/IRQ/guest handlers ещё не доказаны.
+
 ## Что не доказано
 
 - native MONSYS boot и полный аппаратный cold boot;

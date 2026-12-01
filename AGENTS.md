@@ -103,6 +103,9 @@ python -X utf8 tools/monsys_retire_compare.py `
 - B-примеры больше не падают на E57 ASSIGN, но bounded `+MAXC=15000000`
   даёт TIMEOUT без trap; C# доходит до STOP на 5.7M/7.9M инструкций. Нужен
   больший лимит и полная сверка. `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
+- MONSYS cold boot с реальным `examples/assem.dub` job (drum 1 + MONSYS disk)
+  прошёл полностью: 880 206 retire-границ, память и 1302 символа вывода
+  совпали. Это hosted job path, не native OS boot.
 - Нет реальной DRAM с RAS/CAS/refresh/арбитражем.
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 

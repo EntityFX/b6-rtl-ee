@@ -16,10 +16,9 @@
 
 Это программная подготовка памяти и устройств в hosted-стенде, не аппаратный
 cold boot. Синтезируемый `besm6_boot_rom.sv` хранит те же 12 loader-слов и
-9 table-слов и выдаёт reset vector `K=1032, H=0`; на HEAD `0fbdab3` его
-read-overlay подключён в первый SoC-срез `besm6_soc_top`. Copy loader при этом
-не управляется и слова в SRAM не копирует, поэтому ROM-overlay не превращает
-описанный прогон в cold/native boot.
+9 table-слов и выдаёт reset vector `K=1032, H=0`; `besm6_boot_copy` копирует
+21 слово через service bus в официальном `besm6_soc_complete_top`. Это
+проверено directed-тестом, но не превращает hosted job-прогон в native boot.
 
 ## Слова загрузчика
 
@@ -41,8 +40,7 @@ read-overlay подключён в первый SoC-срез `besm6_soc_top`. Co
 ## Требования к RTL и текущий статус
 
 - загрузить эти слова и таблицу — образ есть в `besm6_boot_rom.sv` и в
-  C#-фикстуре; read-overlay wired в `besm6_soc_top`, но copy/cold boot не
-  доказан;
+  C#-фикстуре; ROM copy wired в `besm6_soc_complete_top`;
 - смонтировать `monsys.9` на unit 24 — в hosted-стенде через media-модель;
 - промаршрутизировать `*70` physIo unit 17 на disk 24 — functional hosted path,
   не исторический контроллер;
@@ -53,12 +51,27 @@ read-overlay подключён в первый SoC-срез `besm6_soc_top`. Co
   требование остаётся; `besm6_supervisor` реализует native/hosted policy как
   отдельный блок, но native-профиль не запущен и не проверен в SoC.
 
-CPU+bus+memory controller+ROM overlay собраны в первый SoC-срез и проходят
-короткие фикстуры; MMU, IRQ-controller, DRAM, UART/timer, bridge и hosted-тайлы
-в него не включены. Остальные блоки проверены unit/directed-тестами; инвентарь
-— в [`soc-blocks.md`](soc-blocks.md). Baseline HEAD `0fbdab3`: **80 tests OK,
-2 skipped**; directed-тест native IRQ entry/return in progress и в baseline не
-входит. Интегрированного MONSYS boot нет.
+Текущий официальный top — `besm6_soc_complete_top`; inventory и статус —
+[`soc-blocks.md`](soc-blocks.md). Полная регрессия: **156 tests OK, 2 skipped**.
+Hosted MONSYS cold start с пустым барабаном: 76 174 retire-границы, память и
+202 символа вывода совпали. Hosted MONSYS с реальным `examples/assem.dub`
+job (drum 1 + MONSYS disk): **880 206 retire-границ**, память и 1302 символа
+вывода совпали, включая `HELLO, WORLD!`. Это hosted job path, не native OS boot.
+
+## Job на drum 1
+
+`tools/monsys_retire_compare.py` умеет загрузить реальный job и передать RTL
+тот же абсолютный drum-образ:
+
+```powershell
+python -u -X utf8 tools/monsys_retire_compare.py `
+  --output "$env:TEMP\opencode\monsys-assem" `
+  --job examples/assem.dub --count 900000 --max-cycles 8000000 --allow-stop
+```
+
+Режим поддерживает только начальные `Disk 24 + Drum 1`; другие media-mounts
+дают явную ошибку, а не подменяются. `+DRUM1` пишется с базой `@008000`, потому
+что `$readmemh` трактует `@address` как абсолютный индекс массива.
 
 ## Dhrystone (чистый hosted/diagnostic прогон)
 
@@ -71,4 +84,6 @@ C#: 32768 слов, **0 отличий**.
 Полный STOP подтверждён **без `+DEBUGCONT`**: реальные `*67` watchpoints
 переводят выполнение на `K=0o11530`, как в C#. Это hosted/diagnostic fixture
 boot, не аппаратная загрузка ОС и не доказательство native MONSYS boot.
-Чистый `NUMBER=10` и полный native boot остаются следующими gate-ами.
+`NUMBER=10` на текущем RTL также подтверждён: 7 018 051 retired, 0/32768
+отличий памяти и 40 636/40 636 символов вывода. Полный native boot остаётся
+следующим gate-ом.
