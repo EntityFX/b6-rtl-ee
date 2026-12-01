@@ -772,8 +772,6 @@ module besm6_media #(
       attach_writable_q <= 1'b0;
       attach_kind_q    <= 2'd0;
       attach_zero_q    <= 1'b0;
-      e70_auto_unit_q  <= 6'd0;
-      e70_auto_slot_q  <= '0;
 `ifdef BESM6_SIM_PRELOAD
       if (preload_present) begin
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
@@ -1397,6 +1395,8 @@ module besm6_media #(
       e70_is_read_q <= 1'b0;
       e70_phase_q  <= 1'b0;
       e70_zero_q   <= 1'b0;
+      e70_auto_unit_q <= 6'd0;
+      e70_auto_slot_q <= '0;
       media_rd_word_q <= 48'd0;
       e71_word_q   <= 15'd0;
       e71_end_q    <= 15'd0;

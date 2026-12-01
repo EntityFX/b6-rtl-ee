@@ -86,6 +86,8 @@ module besm6_machine_tb;
   logic [8:0]  file_slot_zones;
   logic        release_pulse;
   logic [47:0] release_mask;
+  logic        attach_pulse;
+  logic [47:0] attach_mask;
 
   logic        media_mem_rd_req;
   logic [20:0] media_mem_rd_addr;
@@ -271,6 +273,8 @@ module besm6_machine_tb;
     .file_slot_zones_i(file_slot_zones),
     .release_pulse_o(release_pulse),
     .release_mask_o(release_mask),
+    .attach_pulse_o(attach_pulse),
+    .attach_mask_o(attach_mask),
     .media_mem_rd_req_o(media_mem_rd_req),
     .media_mem_rd_addr_o(media_mem_rd_addr),
     .media_mem_rd_ready_i(media_mem_rd_ready),
@@ -355,7 +359,9 @@ module besm6_machine_tb;
     .file_slot_valid_o(file_slot_valid),
     .file_slot_zones_o(file_slot_zones),
     .release_pulse_i(release_pulse),
-    .release_mask_i(release_mask)
+    .release_mask_i(release_mask),
+    .attach_pulse_i(attach_pulse),
+    .attach_mask_i(attach_mask)
   );
 
   task automatic fail(input string why);

@@ -152,6 +152,13 @@ module besm6_soc_monsys_top #(
   input  logic [8:0]  file_slot_zones_i = 9'd288,
   output logic        release_pulse_o,
   output logic [47:0] release_mask_o,
+  output logic        attach_pulse_o,
+  output logic [47:0] attach_mask_o,
+  output logic [5:0]  attach_unit_o,
+  output logic [1:0]  attach_slot_o,
+  output logic        attach_writable_o,
+  output logic [1:0]  attach_kind_o,
+  output logic        attach_zero_o,
 
   // GOST/terminal character stream from *64/*71.
   output logic [7:0]  char_o,
@@ -445,6 +452,13 @@ module besm6_soc_monsys_top #(
     .file_slot_zones_i(file_slot_zones_i),
     .release_pulse_o(release_pulse_o),
     .release_mask_o(release_mask_o),
+    .attach_pulse_o(attach_pulse_o),
+    .attach_mask_o(attach_mask_o),
+    .attach_unit_o(attach_unit_o),
+    .attach_slot_o(attach_slot_o),
+    .attach_writable_o(attach_writable_o),
+    .attach_kind_o(attach_kind_o),
+    .attach_zero_o(attach_zero_o),
 
     .dbg_arm_valid_o(dbg_arm_valid_unused),
     .dbg_arm_xfer_o(dbg_arm_xfer_unused),

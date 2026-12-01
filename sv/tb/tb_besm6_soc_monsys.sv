@@ -100,6 +100,8 @@ module tb_besm6_soc_monsys;
   logic [8:0]  file_slot_zones;
   logic        release_pulse;
   logic [47:0] release_mask;
+  logic        attach_pulse;
+  logic [47:0] attach_mask;
 
   logic [7:0]  char_o;
   logic        char_we_o;
@@ -189,7 +191,9 @@ module tb_besm6_soc_monsys;
     .file_slot_valid_o(file_slot_valid),
     .file_slot_zones_o(file_slot_zones),
     .release_pulse_i(release_pulse),
-    .release_mask_i(release_mask)
+    .release_mask_i(release_mask),
+    .attach_pulse_i(attach_pulse),
+    .attach_mask_i(attach_mask)
   );
 
   besm6_soc_monsys_top dut (
@@ -249,6 +253,8 @@ module tb_besm6_soc_monsys;
     .file_slot_zones_i(file_slot_zones),
     .release_pulse_o(release_pulse),
     .release_mask_o(release_mask),
+    .attach_pulse_o(attach_pulse),
+    .attach_mask_o(attach_mask),
     .char_o(char_o),
     .char_we_o(char_we_o),
     .commit_o(commit_o),
