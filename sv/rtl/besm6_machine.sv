@@ -57,6 +57,17 @@ module besm6_machine (
   input  logic        media_present_i,
   input  logic        media_writable_i,
 
+  // External volume catalog for E57 ASSIGN (one-cycle query handshake).
+  output logic        volume_query_req_o,
+  output logic [1:0]  volume_query_index_o,
+  input  logic        volume_query_ack_i = 1'b0,
+  input  logic [47:0] volume_query_id_i = 48'd0,
+  input  logic        volume_query_present_i = 1'b0,
+  input  logic        volume_query_writable_i = 1'b0,
+  output logic [1:0]  volume_attach_index_o,
+  output logic [5:0]  volume_attach_unit_o,
+  output logic        volume_attach_writable_o,
+
   // External media image memory (not guest-visible).
   output logic        media_mem_rd_req_o,
   output logic [20:0] media_mem_rd_addr_o,
@@ -261,6 +272,15 @@ module besm6_machine (
     .media_tape_id_i(media_tape_id_i),
     .media_present_i(media_present_i),
     .media_writable_i(media_writable_i),
+    .volume_query_req_o(volume_query_req_o),
+    .volume_query_index_o(volume_query_index_o),
+    .volume_query_ack_i(volume_query_ack_i),
+    .volume_query_id_i(volume_query_id_i),
+    .volume_query_present_i(volume_query_present_i),
+    .volume_query_writable_i(volume_query_writable_i),
+    .volume_attach_index_o(volume_attach_index_o),
+    .volume_attach_unit_o(volume_attach_unit_o),
+    .volume_attach_writable_o(volume_attach_writable_o),
     .media_mem_rd_req_o(media_mem_rd_req_o),
     .media_mem_rd_addr_o(media_mem_rd_addr_o),
     .media_mem_rd_ready_i(media_mem_rd_ready_i),

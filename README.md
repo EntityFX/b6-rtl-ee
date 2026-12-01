@@ -33,7 +33,8 @@ validation/legacy slices; их назначение и границы переч
 Карта памяти/IRQ/DMA — [`docs/memory-map.md`](docs/memory-map.md); разделение
 synthesizable RTL, hosted-моделей и simulation-only —
 [`docs/model-vs-hardware.md`](docs/model-vs-hardware.md); инвентарь блоков —
-[`docs/soc-blocks.md`](docs/soc-blocks.md).
+[`docs/soc-blocks.md`](docs/soc-blocks.md); план до 100% RTL и критерии
+приёмки — [`docs/rtl-100-plan.md`](docs/rtl-100-plan.md).
 
 ## Быстрый запуск
 
@@ -51,7 +52,7 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 
 Полный набор на закоммиченном baseline — `python -X utf8 -m unittest discover
 -s tests -v` (**133 tests OK, 2 skipped** на `75864fb`). Для состояния,
-описываемого ниже: **155 tests OK, 2 skipped**.
+описываемого ниже: **156 tests OK, 2 skipped**.
 
 ## Сверка с C#
 
@@ -92,7 +93,7 @@ python -X utf8 tools/monsys_retire_compare.py `
 Это сравнение границ исполнения и памяти с hosted C#-эталоном, не доказательство
 загрузки всей ОС.
 
-## Статус (база 5c398e0, проверка 01.12.2026)
+## Статус (база aa04645, проверка 01.12.2026)
 
 Это функциональная RTL-симуляция и hosted/diagnostic-проверки. Не показаны:
 native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot через
@@ -100,7 +101,7 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
 готовность кристалла или платы.
 
 - RTL компилируется и проходит Icarus-симуляцию. Проверенный набор
-  полный `unittest discover`: **155 tests OK, 2 skipped** (пропуски —
+  полный `unittest discover`: **156 tests OK, 2 skipped** (пропуски —
   отсутствующие C#-фикстуры/reference trace).
 - Directed-проверки блоков: bus **119 checks**, DRAM **60**, boot ROM **271**,
   peripherals **24**, peripheral bridge **78**, MMU **40**,
@@ -121,9 +122,16 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
   E64 декодированный вывод тоже совпадает с C# посимвольно (202 символа, включая
   сообщение об отсутствующем `*NAME`). Это ограниченный hosted-сценарий, не доказательство
   полной загрузки ОС или исполнения задания на official SoC.
+- BEMSH с реальным динамическим E57-томом `tapes/bemsh.739` дошёл до STOP:
+  1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали с C#, **0 отличий** в
+  32768 словах памяти и **2138/2138** символов вывода совпали. Это hosted
+  fixture, не native MONSYS OS boot. Каталог E57 содержит три тома; отсутствие
+  тома или write на read-only — явный trap.
 - Checkers bus/MMU/IRQ/boot проходят directed-сценарии и отрицательные
   контроли (`tests/test_besm6_assertions.py`); это не полное coverage.
-- Verilator lint для текущего рабочего дерева завершается с 184 предупреждениями;
+- Verilator lint для текущего рабочего дерева завершается с 204 предупреждениями
+  (144 WIDTHEXPAND + 60 WIDTHTRUNC); приоритетный backlog —
+  [`docs/rtl-quality-backlog.md`](docs/rtl-quality-backlog.md);
   Yosys останавливается на `import` в `besm6_decoder.sv:59`. STA заблокирован:
   отсутствуют OpenSTA, библиотека ячеек и отображённый netlist. Подробности —
   [`synth/complete/README.md`](synth/complete/README.md).
@@ -139,18 +147,12 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
   совпадает с C# (32768 слов, **0 отличий**). Это hosted/diagnostic fixture
   boot, не native MONSYS boot. После изменения ядра в текущем рабочем дереве
   этот длительный прогон и полная сверка памяти повторно не выполнялись.
-- В оставленных артефактах `NUMBER=10` присутствует GOST pass line, но
-  сохранённый RTL-дамп отличается от C# в слове 0 (`0x163` против `0`), при
-  совпадении остальных 32767 слов. В обнаруженных артефактах нет команды и
-  итогового статуса этого старого прогона; считать его чистым PASS нельзя.
-- В отдельном worktree на `75864fb` позже подтверждён `NUMBER=10`: STOP,
-  7 018 051 retired, 0/32768 отличий памяти от C#, pass line. Состояние всех
-  13 `.dub` и известные blockers — в [`docs/example-regression.md`](docs/example-regression.md).
-  Повтор после исправлений E64 и physIo с `+PRINT_DEFERRED=1`: STOP за
-  28 843 429 тактов до завершения CPU, регистры и память совпали; весь
-  декодированный вывод совпал посимвольно (40 636 символов), pass line есть.
-  Такты финального flush после STOP в это число не включены. Результат повторён
-  после ограничения циклов и изменений defaults/reset в math/print.
+- `NUMBER=10` в `+PRINT_DEFERRED=1` подтверждён на текущем RTL: STOP,
+  7 018 051 retired, 28 843 429 тактов, K/H/A/Y/R/C/ApplyC и M0..M15 совпали,
+  0/32768 отличий памяти, весь декодированный вывод совпал посимвольно
+  (40 636/40 636 символов). Это hosted/diagnostic fixture, не hardware boot.
+  Состояние всех `.dub` и известные blockers — в
+  [`docs/example-regression.md`](docs/example-regression.md).
 - Настоящие `*67`/E67 watchpoints **реализованы** в `besm6_core` и
   `besm6_xc_wrapper` и **покрыты unit-тестами**; чистый прогон подтверждает
   реальный redirect на `K=0o11530`, без тестового `+DEBUGCONT`.

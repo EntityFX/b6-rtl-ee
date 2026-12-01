@@ -34,5 +34,7 @@
 Короткие срезы Dhrystone сверяются с C# по retire-трассе и памяти; полный STOP
 фиксируется отдельным прогоном.
 
-Статус: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`,
-готовность **38.4% → 38.4%**, 30.11.2026.
+Статус: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
+Единой процентной готовности нет; текущая оценка — в
+[`docs/effort-forecast.md`](../docs/effort-forecast.md), фактические прогоны —
+в [`docs/example-regression.md`](../docs/example-regression.md).

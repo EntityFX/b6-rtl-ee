@@ -504,10 +504,11 @@ module besm6_wrapper_tb;
       c1 = nchars;
       do_xc(7'd57, 15'd20, 48'd0);
       chk(cap_done && !cap_trap && !cap_unsup, "*71 done");
-      chk(nchars - c1 == 2, "*71 char count");
-      if (nchars - c1 >= 2) begin
+      chk(nchars - c1 == 3, "*71 char count");
+      if (nchars - c1 >= 3) begin
         chk(chars[c1 + 0] == 8'h2D, "*71 char0 H");
         chk(chars[c1 + 1] == 8'h42, "*71 char1 I");
+        chk(chars[c1 + 2] == 8'h0A, "*71 char2 newline");
       end
     end
 

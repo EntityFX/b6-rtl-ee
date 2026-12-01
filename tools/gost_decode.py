@@ -27,6 +27,7 @@ Observed encoding
 * ``0x16``        ``;``
 * ``0x17 0x18``   ``[ ]``
 * ``0x19``        ``*``
+* ``0x1b``        ``’`` (U+2019, FORTRAN closing quote in the BEMSH listing)
 * ``0x1c``        ``≠``
 * ``0x1d 0x1e``   ``< >``
 * ``0x1f``        ``:``
@@ -35,6 +36,7 @@ Observed encoding
   and the remaining Cyrillic letters that occur in the stream are kept.
 * ``0x40..0x4c``  the Latin letters absent from the mixed alphabet, in
   alphabetical order: ``F G I J L N Q R S U V W Z``.
+* ``0x57``        ``◇`` (U+25C7, BEMSH listing marker)
 * ``0x5b``        ``!``
 * ``0x5c``        ``"``
 * ``0x5f``        ``′`` (U+2032, used as the FORTRAN quote character)
@@ -74,22 +76,25 @@ BYTE_TO_CHAR = {
     0x16: ";",
     0x17: "[", 0x18: "]",
     0x19: "*",
+    0x1B: "\u2019",  # ’
     0x1C: "\u2260",  # ≠
     0x1D: "<", 0x1E: ">",
     0x1F: ":",
     # mixed BESM-6/GOST uppercase alphabet
     0x20: "A", 0x21: "\u0411", 0x22: "B", 0x23: "\u0413",
-    0x24: "\u0414", 0x25: "E", 0x26: "\u0416", 0x28: "\u0418",
-    0x29: "\u0419",  # Й
+    0x24: "\u0414", 0x25: "E", 0x26: "\u0416", 0x27: "\u0417",
+    0x28: "\u0418", 0x29: "\u0419",  # З, И, Й
     0x2A: "K", 0x2B: "\u041B", 0x2C: "M", 0x2D: "H",
     0x2E: "O", 0x2F: "\u041F", 0x30: "P", 0x31: "C",
     0x32: "T", 0x33: "Y", 0x34: "\u0424", 0x35: "X",
-    0x38: "\u0428", 0x3C: "\u042D",  # Ш, Э
-    0x3D: "\u042E", 0x3E: "\u042F", 0x3F: "D",
+    0x36: "\u0426", 0x37: "\u0427",  # Ц, Ч
+    0x38: "\u0428", 0x3B: "\u042C",  # Ш, Ь
+    0x3C: "\u042D", 0x3D: "\u042E", 0x3E: "\u042F", 0x3F: "D",
     # remaining Latin letters, alphabetical
     0x40: "F", 0x41: "G", 0x42: "I", 0x43: "J", 0x44: "L",
     0x45: "N", 0x46: "Q", 0x47: "R", 0x48: "S", 0x49: "U",
     0x4A: "V", 0x4B: "W", 0x4C: "Z",
+    0x57: "\u25C7",  # ◇ (BEMSH listing marker)
     0x5B: "!", 0x5C: '"',
     0x5F: "\u2032",  # ′
     0xFD: "\f",

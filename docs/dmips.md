@@ -12,6 +12,10 @@
 `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`. Это всё ещё
 hosted/diagnostic fixture boot, не native MONSYS boot.
 
+Повтор `NUMBER=10` 01.12.2026 на текущем RTL с dynamic E57/E71: STOP,
+7 018 051 retired, 28 843 429 тактов, K/H/A/Y/R/C/ApplyC и M0..M15 совпали,
+0/32768 отличий памяти, 40 636/40 636 символов вывода совпали с C#.
+
 ## Метод
 
 Полные прогоны `NUMBER=1` и `NUMBER=10` включают подготовленную C#-фикстурой

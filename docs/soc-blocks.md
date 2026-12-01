@@ -1,19 +1,19 @@
 # SoC-блоки: текущий инвентарь и статус
 
-Дата: 30.11.2026. Закоммиченный baseline: HEAD `5c398e0` (набор 133 тестов
-зафиксирован на `75864fb`).
+Дата: 01.12.2026. Закоммиченный baseline: HEAD `aa04645` (набор 156 тестов
+зафиксирован в рабочем дереве; 2 skipped).
 Статус ниже — по исходникам, компиляции Icarus и directed/unit-тестам; это
 **не** синтез, **не** timing closure и **не** доказательство hardware boot.
 Слова «wired» означают «собран в проверенный top»; официальный SoC top —
 `besm6_soc_complete_top`, остальные SoC top-ы — validation/legacy slices
 ([`official-top.md`](official-top.md)).
 
-Закоммиченный baseline: `python -X utf8 -m unittest discover -s tests` → **133 tests
-OK, 2 skipped**; текущее рабочее дерево — **155 tests OK, 2 skipped**.
-Ранее полный Dhrystone `NUMBER=1` без `+DEBUGCONT` — **PASS**:
-28 631 843 такта, 7 001 021 retired, память 32768 слов, 0 отличий. В рабочем
-дереве service-fabric тесты проходят; длительный Dhrystone после изменения
-ядра повторно не выполнялся.
+Текущее рабочее дерево: `python -X utf8 -m unittest discover -s tests` →
+**156 tests OK, 2 skipped**. Ранее полный Dhrystone `NUMBER=1` без
+`+DEBUGCONT` — **PASS**: 28 631 843 такта, 7 001 021 retired, память
+32768 слов, 0 отличий. В рабочем дереве service-fabric тесты и media
+directed-тест с динамическими томами проходят; длительный Dhrystone после
+последних изменений media/E71 отдельно не перепроверялся.
 
 ## Инвентарь
 
@@ -35,13 +35,18 @@ OK, 2 skipped**; текущее рабочее дерево — **155 tests OK, 
 | MMU path top | `besm6_soc_mmu_top.sv` | две MMU (fetch/data) между CPU и bus, registered fault response, page remap/read/write protection | `tb_besm6_soc_mmu`: bypass, translation, remap, FC_READ/FC_WRITE | validation/legacy slice; MMU реально в address path; объединение с сервисами/периферией — в complete top |
 | Peripheral SoC top | `besm6_soc_periph_top.sv` | `besm6_soc_top` + bridge + real UART/timer + timer IRQ → CPU | `tb_besm6_soc_periph`: 52 cases, ack=1 vector=0x141 | validation/legacy slice; CSR-доступ через `sys_*`; guest MMIO — provisional |
 | **Unified complete SoC** | `besm6_soc_complete_top.sv` | CPU + MMU fetch/data + bus/MC + boot ROM/copy + hosted wrapper/media + IRQ/supervisor + bridge/UART/timer в одном топе | `tb_besm6_soc_complete`: boot 21 слово, hello `2D 42 FE`, MMU remap, timer IRQ `ack=1 vector=0x141`; 10 тестов | **официальный top / official integration target**; guest MMIO и внешний DMA ABI — provisional, source of truth `besm6_soc_complete_top.sv` |
-| Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + deferred finish, `*57/*70/*71` disk/drum; media через внешний memory-port | media TB **50 cases**; print TB **58 checks**; wrapper/machine hello/smoke | media-массивы убраны; full/complete top с сервисами собран; это functional/hosted модель, не hardware peripheral |
+| Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + deferred finish, `*57/*70/*71` disk/drum; media через внешний memory-port, 3-slot E57 catalog, E57 floor, register-relative E71 | media TB PASS (dynamic catalog, BEMSH volume, read-only, physIo, E57 floor/E71 regs); print TB **58 checks**; wrapper/machine hello/smoke | media-массивы убраны; full/complete top с сервисами собран; это functional/hosted модель, не hardware peripheral |
 
 Ключевой результат: полный Dhrystone `NUMBER=1` **без `+DEBUGCONT`** проходит
 через реальные `*67`/E67 watchpoints: 28 631 843 такта, 7 001 021 retired,
 память 32768 слов, 0 отличий, GOST pass line. Это hosted/diagnostic fixture
 boot, не native MONSYS boot. См. [`systemverilog-export.md`](systemverilog-export.md)
 и [`dmips.md`](dmips.md).
+
+BEMSH на hosted machine-стенде с динамическим томом `tapes/bemsh.739` также
+дошёл до STOP: 1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали, 0 отличий в
+32768 словах памяти, 2138/2138 символов вывода совпали с C#. Это проверка
+функциональной hosted-модели, а не native MONSYS OS boot.
 
 ## Что не доказано
 
@@ -63,8 +68,11 @@ boot, не native MONSYS boot. См. [`systemverilog-export.md`](systemverilog-e
 тесты, но ABI остаётся provisional; loader MONSYS при пустом барабане достиг
 STOP и 76 174 границы сверены с C# по регистрам, памяти и 202 символам вывода;
 полный OS boot не доказан; `NUMBER=10` в deferred-print режиме совпадает по
-регистрам, памяти и полному тексту; не все `.dub` проходят и нет synthesis/STA/FPGA results. Native boot,
-timing и chip/board readiness не заявляются.
+регистрам, памяти и полному тексту; BEMSH с реальным динамическим томом
+совпадает по регистрам/M/памяти/выводу; B-примеры больше не трапают на E57,
+но bounded 15M-прогоны дали TIMEOUT (C# STOP на 5.7M/7.9M инструкций); не все
+`.dub` проходят и нет synthesis/STA/FPGA results. Native boot, timing и
+chip/board readiness не заявляются.
 
 Легаси-метрика `readiness 38.4% → 38.4%` в `systemverilog-export.md` — старый
 счётчик другого scope, не текущая оценка.

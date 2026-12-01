@@ -2,15 +2,41 @@
 //
 // This module is NOT part of the synthesizable media path.  It provides the
 // external 48-bit word memory that besm6_media addresses through its clean
-// single-outstanding read/write port, plus the historical simulation preload
+// single-outstanding read/write port, the external 3-slot volume catalog used
+// by E57 ASSIGN, the historical simulation preload
 // (+DRUM0/+DRUM1/+DRUM14/+DRUM16/+DRUM17/+DISK) and the device-side poke/peek
 // port used by the standalone media testbench.
 //
-// Address map (matches besm6_media):
-//   addr[20:0] = 32768 * drum_unit + word          drums 0..23
-//   addr[20:0] = 21'hC0000 + 1024 * zone + word    dense disk 288 x 1024
-//   addr[20:0] = 21'h108000 + 1024 * zone + word   independent physIo clone
-// Total capacity: 24*32768 + 2*288*1024 = 1,376,256 words of 48 bits.
+// Address map (matches besm6_media, all addresses are word addresses):
+//   addr[20:0] = 32768 * drum_unit + word             drums 0..23
+//                                                     0..786431
+//   addr[20:0] = 21'hC0000 + 294912 * slot
+//              + 1024 * zone + word                   disk volume slots 0..2
+//                                                     786432..1671167
+//   addr[20:0] = 21'h198000 + 1024 * zone + word      independent physIo clone
+//                                                     1671168..1966079
+// Total capacity: 24*32768 + 4*288*1024 = 1,966,080 words of 48 bits.
+// The physIo clone is an independent writable copy of the bootstrap disk
+// (slot 0); the environment initialises it from that image at time zero.
+//
+// Volume catalog (combinational, same-cycle as the service read port):
+//   volume_query_index_i 0..2 selects a catalog slot; index 3 is absent.
+//   volume_query_ack_o   follows volume_query_req_i.
+//   catalog id / present / writable are set by the simulation preload below.
+//
+// Simulation plusargs:
+//   +DRUM0/+DRUM1/+DRUM14/+DRUM16/+DRUM17=<hex>  drum image preloads
+//   +DISK=<hex>          load disk slot 0 and copy the same image to physio_mem
+//   +DISK_RW=%d          slot-0 write permission (default 1)
+//   +TAPE_ID=%h          slot-0 catalog id when +DISK is used (default 0)
+//   +VOLUME0/+VOLUME1/+VOLUME2=<hex>
+//                        load catalog slot N (present=1, writable=1, id=0)
+//   +VOLUMEN_ID=%h       override slot-N catalog id
+//   +VOLUMEN_RW=%d       override slot-N write permission
+//   +VOLUMEN_PRESENT=%d  force slot-N present 0/1
+// A slot is present by default only when an image was supplied for it; ID may
+// be set without an image, and PRESENT may then force it present.  +VOLUME0
+// does not touch physio_mem; only legacy +DISK initialises the physIo clone.
 //
 // The read path is combinational (ready = req, rdata valid in the same cycle);
 // writes commit on the rising edge when req and ready are both high.  This is
@@ -40,8 +66,19 @@ module besm6_media_mem_sim #(
   output logic         wr_ready_o,
   output logic         wr_error_o,
 
+  // External volume catalog queried by besm6_media's E57 ASSIGN.  The query
+  // is purely combinational (ack mirrors req), matching the service read port.
+  input  logic         volume_query_req_i,
+  input  logic [1:0]   volume_query_index_i,
+  output logic         volume_query_ack_o,
+  output logic [47:0]  volume_query_id_o,
+  output logic         volume_query_present_o,
+  output logic         volume_query_writable_o,
+
   // Simulation/device-side maintenance port.  Local per-image addressing:
-  // sel 0=drum0, 1=drum1, 2=disk, 3=aux drum selected by media_drum_unit_i.
+  // sel 0=drum0, 1=drum1, 2=disk slot 0, 3=aux drum selected by
+  // media_drum_unit_i.  sel 2 keeps the legacy slot-0 addressing used by older
+  // testbenches (disk_mem[1536] is slot 0, word 1536).
   input  logic         media_we_i,
   input  logic [1:0]   media_sel_i,
   input  logic [5:0]   media_drum_unit_i,
@@ -50,14 +87,22 @@ module besm6_media_mem_sim #(
   output logic [47:0]  media_rdata_o
 );
 
+  localparam int DISK_SLOTS  = 3;
   localparam int DRUM_TOTAL  = DRUM_BANKS * DRUM_WORDS;
-  localparam int MEDIA_TOTAL = DRUM_TOTAL + 2 * DISK_WORDS;
-  localparam logic [20:0] DISK_BASE_ADDR = DRUM_TOTAL;
-  localparam logic [20:0] PHYSIO_BASE_ADDR = DRUM_TOTAL + DISK_WORDS;
+  localparam int DISK_TOTAL  = DISK_SLOTS * DISK_WORDS;
+  localparam int MEDIA_TOTAL = DRUM_TOTAL + DISK_TOTAL + DISK_WORDS;
+  localparam logic [20:0] DISK_BASE_ADDR = DRUM_TOTAL;              // 21'hC0000
+  localparam logic [20:0] PHYSIO_BASE_ADDR = DRUM_TOTAL + DISK_TOTAL; // 21'h198000
 
   logic [47:0] drum_mem [0:DRUM_TOTAL-1];
-  logic [47:0] disk_mem [0:DISK_WORDS-1];
+  // Flat 3-slot disk array: slot 0 word 1536 is still disk_mem[1536].
+  logic [47:0] disk_mem [0:DISK_TOTAL-1];
   logic [47:0] physio_mem [0:DISK_WORDS-1];
+
+  // Volume catalog state.  Initialised to zero by the preload block below.
+  logic [47:0] catalog_ids      [0:DISK_SLOTS-1];
+  logic        catalog_present  [0:DISK_SLOTS-1];
+  logic        catalog_writable [0:DISK_SLOTS-1];
 
   logic [20:0] rd_disk_addr;
   logic [20:0] wr_disk_addr;
@@ -68,6 +113,25 @@ module besm6_media_mem_sim #(
   assign rd_physio_addr = rd_addr_i - PHYSIO_BASE_ADDR;
   assign wr_physio_addr = wr_addr_i - PHYSIO_BASE_ADDR;
 
+  // -- external volume catalog ------------------------------------------------
+  // Explicit per-slot muxes avoid a dynamic index into an unpacked array.
+  assign volume_query_ack_o = volume_query_req_i;
+
+  assign volume_query_id_o =
+      (volume_query_index_i == 2'd0) ? catalog_ids[0] :
+      (volume_query_index_i == 2'd1) ? catalog_ids[1] :
+      (volume_query_index_i == 2'd2) ? catalog_ids[2] : 48'd0;
+
+  assign volume_query_present_o =
+      (volume_query_index_i == 2'd0) ? catalog_present[0] :
+      (volume_query_index_i == 2'd1) ? catalog_present[1] :
+      (volume_query_index_i == 2'd2) ? catalog_present[2] : 1'b0;
+
+  assign volume_query_writable_o =
+      (volume_query_index_i == 2'd0) ? catalog_writable[0] :
+      (volume_query_index_i == 2'd1) ? catalog_writable[1] :
+      (volume_query_index_i == 2'd2) ? catalog_writable[2] : 1'b0;
+
   // -- service-side read port -------------------------------------------------
   assign rd_ready_o = rd_req_i;
   assign rd_error_o = rd_req_i && (rd_addr_i >= MEDIA_TOTAL);
@@ -77,7 +141,7 @@ module besm6_media_mem_sim #(
                       (rd_addr_i < DISK_BASE_ADDR)
                           ? drum_mem[rd_addr_i[19:0]]
                            : (rd_addr_i < PHYSIO_BASE_ADDR)
-                               ? disk_mem[rd_disk_addr[18:0]]
+                               ? disk_mem[rd_disk_addr[19:0]]
                                : physio_mem[rd_physio_addr[18:0]];
 
   // -- service-side write port ------------------------------------------------
@@ -89,7 +153,7 @@ module besm6_media_mem_sim #(
       if (wr_addr_i < DISK_BASE_ADDR)
         drum_mem[wr_addr_i[19:0]] <= wr_wdata_i;
       else if (wr_addr_i < PHYSIO_BASE_ADDR)
-        disk_mem[wr_disk_addr[18:0]] <= wr_wdata_i;
+        disk_mem[wr_disk_addr[19:0]] <= wr_wdata_i;
       else
         physio_mem[wr_physio_addr[18:0]] <= wr_wdata_i;
     end
@@ -145,15 +209,97 @@ module besm6_media_mem_sim #(
 
   // -- simulation-only image preload -----------------------------------------
   integer init_i;
+  logic [7:0] init_slot;
   logic [8*256-1:0] media_file;
+  logic [47:0] plus_word;
+  integer plus_int;
+
+  // $readmemh treats @address values as absolute array indices even when a
+  // start/finish range is supplied.  Volume images are normally written with
+  // addresses starting at zero for their own slot, so detect the first @value:
+  // relative images are staged and copied to the slot base; images already
+  // encoded at the absolute slot base are read straight into disk_mem.
+  logic [47:0] load_mem [0:DISK_WORDS-1];
+
+  function automatic bit image_is_slot_absolute(
+      input logic [8*256-1:0] path);
+    integer fd;
+    integer c;
+    integer addr;
+    integer any_addr;
+    bit     done;
+    image_is_slot_absolute = 1'b0;
+    fd = $fopen(path, "r");
+    if (fd == 0) return 1'b0;
+    done = 1'b0;
+    c = $fgetc(fd);
+    while (c >= 0 && !done) begin
+      if (c == 8'h40) begin // '@'
+        addr = 0;
+        any_addr = 0;
+        c = $fgetc(fd);
+        while (c >= 0) begin
+          if (c >= 8'h30 && c <= 8'h39) begin
+            addr = addr*16 + (c - 8'h30);
+            any_addr = 1;
+            c = $fgetc(fd);
+          end else if (c >= 8'h41 && c <= 8'h46) begin
+            addr = addr*16 + (c - 8'h41 + 10);
+            any_addr = 1;
+            c = $fgetc(fd);
+          end else if (c >= 8'h61 && c <= 8'h66) begin
+            addr = addr*16 + (c - 8'h61 + 10);
+            any_addr = 1;
+            c = $fgetc(fd);
+          end else begin
+            c = -2; // leave the digit loop
+          end
+        end
+        if (any_addr) begin
+          image_is_slot_absolute = (addr >= DISK_WORDS);
+          done = 1'b1;
+        end else begin
+          c = $fgetc(fd);
+        end
+      end else begin
+        c = $fgetc(fd);
+      end
+    end
+    $fclose(fd);
+    return image_is_slot_absolute;
+  endfunction
+
+  task automatic load_volume_image(input logic [8*256-1:0] path,
+                                   input integer slot);
+    integer k;
+    if (image_is_slot_absolute(path)) begin
+      $readmemh(path, disk_mem, slot*DISK_WORDS,
+                (slot+1)*DISK_WORDS - 1);
+    end else begin
+      for (k = 0; k < DISK_WORDS; k = k + 1)
+        load_mem[k] = 48'd0;
+      $readmemh(path, load_mem);
+      for (k = 0; k < DISK_WORDS; k = k + 1)
+        disk_mem[slot*DISK_WORDS + k] = load_mem[k];
+    end
+  endtask
 
   initial begin
+    // Flat power-on initialisation.  The large service memories are cleared in
+    // one simple loop each; the catalog is tiny.
     for (init_i = 0; init_i < DRUM_TOTAL; init_i = init_i + 1)
       drum_mem[init_i] = 48'd0;
-    for (init_i = 0; init_i < DISK_WORDS; init_i = init_i + 1) begin
+    for (init_i = 0; init_i < DISK_TOTAL; init_i = init_i + 1)
       disk_mem[init_i] = 48'd0;
+    for (init_i = 0; init_i < DISK_WORDS; init_i = init_i + 1)
       physio_mem[init_i] = 48'd0;
+    for (init_slot = 0; init_slot < DISK_SLOTS; init_slot = init_slot + 1) begin
+      catalog_ids[init_slot]      = 48'd0;
+      catalog_present[init_slot]  = 1'b0;
+      catalog_writable[init_slot] = 1'b0;
     end
+
+    // Historical drum images.
     if ($value$plusargs("DRUM0=%s", media_file))
       $readmemh(media_file, drum_mem, 0, DRUM_WORDS-1);
     if ($value$plusargs("DRUM1=%s", media_file))
@@ -164,10 +310,60 @@ module besm6_media_mem_sim #(
       $readmemh(media_file, drum_mem, 16*DRUM_WORDS, 17*DRUM_WORDS-1);
     if ($value$plusargs("DRUM17=%s", media_file))
       $readmemh(media_file, drum_mem, 17*DRUM_WORDS, 18*DRUM_WORDS-1);
+
+    // Legacy bootstrap disk: slot 0 plus the independent physIo clone.
     if ($value$plusargs("DISK=%s", media_file)) begin
-      $readmemh(media_file, disk_mem);
+      load_volume_image(media_file, 0);
       $readmemh(media_file, physio_mem);
+      catalog_present[0]  = 1'b1;
+      catalog_writable[0] = 1'b1;
+      catalog_ids[0]      = 48'd0;
+      if ($value$plusargs("TAPE_ID=%h", plus_word))
+        catalog_ids[0] = plus_word;
+      if ($value$plusargs("DISK_RW=%d", plus_int))
+        catalog_writable[0] = (plus_int != 0);
     end
+
+    // Independent catalog slots.  +VOLUME0 may also load slot 0, but unlike
+    // +DISK it never touches physio_mem.
+    if ($value$plusargs("VOLUME0=%s", media_file)) begin
+      load_volume_image(media_file, 0);
+      catalog_present[0]  = 1'b1;
+      catalog_writable[0] = 1'b1;
+      catalog_ids[0]      = 48'd0;
+    end
+    if ($value$plusargs("VOLUME0_ID=%h", plus_word))
+      catalog_ids[0] = plus_word;
+    if ($value$plusargs("VOLUME0_RW=%d", plus_int))
+      catalog_writable[0] = (plus_int != 0);
+    if ($value$plusargs("VOLUME0_PRESENT=%d", plus_int))
+      catalog_present[0] = (plus_int != 0);
+
+    if ($value$plusargs("VOLUME1=%s", media_file)) begin
+      load_volume_image(media_file, 1);
+      catalog_present[1]  = 1'b1;
+      catalog_writable[1] = 1'b1;
+      catalog_ids[1]      = 48'd0;
+    end
+    if ($value$plusargs("VOLUME1_ID=%h", plus_word))
+      catalog_ids[1] = plus_word;
+    if ($value$plusargs("VOLUME1_RW=%d", plus_int))
+      catalog_writable[1] = (plus_int != 0);
+    if ($value$plusargs("VOLUME1_PRESENT=%d", plus_int))
+      catalog_present[1] = (plus_int != 0);
+
+    if ($value$plusargs("VOLUME2=%s", media_file)) begin
+      load_volume_image(media_file, 2);
+      catalog_present[2]  = 1'b1;
+      catalog_writable[2] = 1'b1;
+      catalog_ids[2]      = 48'd0;
+    end
+    if ($value$plusargs("VOLUME2_ID=%h", plus_word))
+      catalog_ids[2] = plus_word;
+    if ($value$plusargs("VOLUME2_RW=%d", plus_int))
+      catalog_writable[2] = (plus_int != 0);
+    if ($value$plusargs("VOLUME2_PRESENT=%d", plus_int))
+      catalog_present[2] = (plus_int != 0);
   end
 
 endmodule

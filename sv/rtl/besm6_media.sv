@@ -15,41 +15,48 @@
 //        no physical positioning is modelled. Memory is moved word by word
 //        through mem_req/mem_ready.
 //        Drum controllers 0..23 are attached (C# uses unit & 31 and lazily
-//        creates drums). Disk units 24..39 address
-//        one attached dense image.  physIo with drum unit >= 17 follows the
-//        C# MapDrumToDisk(17, 24) policy: the transfer is served by a separate
-//        writable clone of disk 24 at zone tract + (unit - 17) * 32, sector
-//        select included. Units/geometries outside that map are explicit refusals.
+//        creates drums). Disk units 24..39 address one of three dense volume
+//        images selected by an E57 ASSIGN catalog query.  physIo with drum unit
+//        >= 17 follows the C# MapDrumToDisk(17, 24) policy: the transfer is
+//        served by a separate writable clone of disk 24 at zone tract +
+//        (unit - 17) * 32, sector select included. Units/geometries outside
+//        that map are explicit refusals.
 //   *57  simplified tape/file mount protocol from HostedStorageService.Files.cs:
 //        ASSIGN (0o2000), RELEASE (0o4000), FIND (ea >= 0o10) and the
 //        0o77777 VOLUME_OPEN operation.  ASSIGN takes the target disk unit
 //        from M[13] (`m_flat_i`) exactly like the C# reference
 //        (`cpu.GetM(13) & 0x7F`); only units 24..39 are attached, so any
 //        other value is refused rather than mounted on a guessed unit.
-//        The device-side media port can still preconfigure an image/unit.
+//        ASSIGN drives a one-cycle query handshake across the three catalog
+//        slots (0..2) and attaches the first present slot whose id matches A
+//        exactly; a missing id or a write request on a read-only volume is an
+//        explicit trap (never a fake success or guessed mount). The device-side
+//        media port can still preconfigure an image/unit 24..39.
 //        E57 3 is a hosted delay no-op; E57 5 returns zero (Forex). Other
 //        file operations and Gusev tape control are explicit refusals.
 //   *71  simplified terminal output (flags == 4) from
-//        HostedTerminalService.Operations.cs: bytes are emitted on
-//        char_o/char_we_o, stopping at NUL or the end address.  Register
-//        relative base M[startReg]/M[endReg] is not on the service bus, so
-//        startReg/endReg must be zero (M0 is the constant zero).  Puncher and
-//        terminal input (flags 1/6) are explicit refusals.
+//        HostedTerminalService.Operations.cs: KOI-7 bytes are emitted on
+//        char_o/char_we_o, stopping at NUL or the end address, then one ASCII
+//        LF matching the C# `+ "\n"`.  Start/end are
+//        (offset + M[startReg/endReg]) & 0x7FFF; BEMSH uses startReg=12.
+//        Puncher and terminal input (flags 1/6) are explicit refusals.
 //
 // Media storage is EXTERNAL.  This module infers no drum/disk array: every
 // image word is read and written through the dedicated mem_rd_*/mem_wr_* port
 // below, independent of the CPU service memory port (mem_*).  Required
-// external capacity is 24 drums * 32768 words + two dense 288-zone images
-// (the mounted disk and the physIo clone), totalling 1,376,256 48-bit words:
+// external capacity is 24 drums * 32768 words + three dense 288-zone volume
+// images plus one writable physIo clone, totalling 1,966,080 48-bit words:
 // word address:
 //   addr[20:0] = drum_unit[4:0] * 32768 + word   (drums 0..23, 0..786431)
-//   addr[20:0] = 21'hC0000 + 1024*zone + word    (disk, 786432..1081343)
-//   addr[20:0] = 21'h108000 + 1024*zone + word   (physIo clone)
-// The environment must initialise the clone from disk 24 at bootstrap. This
+//   addr[20:0] = 21'hC0000 + 294912*slot + 1024*zone + word
+//                                          (disk volume slots 0..2)
+//   addr[20:0] = 21'h198000 + 1024*zone + word  (physIo clone)
+// The environment must initialise the clone from the bootstrap disk (slot 0)
+// and expose the other real volume images through the catalog query port.  This
 // block does not perform a hardware image copy on media_config_we_i.
 // The disk is a dense 288-zone image (TapeImage layout: word index =
 // 1024*zone + 256*sector), not a physical disk geometry.  Disk units 24..39
-// share that image; E70/E57 unit checks stay in this module.
+// receive an E57 ASSIGN-selected slot; E70/E57 unit checks stay in this module.
 //
 // Memory protocol: one outstanding request per direction.  req is a level
 // held until ready is asserted; rdata/error are sampled on the ready cycle
@@ -130,7 +137,23 @@ module besm6_media (
   input  logic [5:0]  media_unit_i,     // E70 disk unit 24..39
   input  logic [47:0] media_tape_id_i,  // E57 volume id (0 = accept any)
   input  logic        media_present_i,  // disk image is attached
-  input  logic        media_writable_i  // disk image is writable
+  input  logic        media_writable_i, // disk image is writable
+
+  // External volume catalog.  E57 ASSIGN scans slots with a one-step query
+  // handshake; the catalog owns id/presence/write permission, not this block.
+  // An absent catalog is an explicit E57 failure, never a guessed mount.
+  output logic        volume_query_req_o,
+  output logic [1:0]  volume_query_index_o,
+  input  logic        volume_query_ack_i = 1'b0,
+  input  logic [47:0] volume_query_id_i = 48'd0,
+  input  logic        volume_query_present_i = 1'b0,
+  input  logic        volume_query_writable_i = 1'b0,
+
+  // Observability of the last successful dynamic attach; not an extra command
+  // path.  The selected volume slot is part of the E70 media address.
+  output logic [1:0]  volume_attach_index_o,
+  output logic [5:0]  volume_attach_unit_o,
+  output logic        volume_attach_writable_o
 );
 
   // -- opcodes (canonical indices from tools/besm6tape.py) -------------------
@@ -144,16 +167,18 @@ module besm6_media (
   localparam int DRUM_BANKS  = 24;
   localparam int DISK_ZONES  = 288;    // TapeImage dense disk: 288 zones
   localparam int DISK_WORDS  = DISK_ZONES * 1024;  // 294912 words
+  localparam int DISK_SLOTS  = 3;      // dynamic volume catalog slots
   localparam logic [5:0] DISK_BASE = 6'd24;
   localparam logic [5:0] DISK_LAST = 6'd39;
   // C# MapDrumToDisk(17, 24): physIo drum 17+ is served by disk 24.
   localparam logic [5:0] MAPPED_DISK_UNIT  = 6'd24;
   localparam logic [5:0] MAPPED_DRUM_DEFAULT = 6'd17;
-  // External-memory address map.  The disk starts after all 24 drum banks.
+  // External-memory address map.  Disk slots follow the 24 drum banks; physIo
+  // is a separate writable clone after all disk slots.
   localparam logic [20:0] DISK_BASE_ADDR = DRUM_BANKS * DRUM_WORDS; // 21'hC0000
-  localparam logic [20:0] PHYSIO_BASE_ADDR = DISK_BASE_ADDR + DISK_WORDS;
+  localparam logic [20:0] PHYSIO_BASE_ADDR = DISK_BASE_ADDR + DISK_SLOTS * DISK_WORDS;
   localparam logic [20:0] MEDIA_WORDS    = DRUM_BANKS * DRUM_WORDS +
-                                            2 * DISK_WORDS;        // 1,376,256
+                                            (DISK_SLOTS + 1) * DISK_WORDS;
 
   // -- E57 constants (HostedStorageService.Files.cs) -------------------------
   localparam logic [47:0] E57_KEY_VALUE = 48'hD38EA0800000;
@@ -172,10 +197,13 @@ module besm6_media (
   localparam logic [3:0] ST_E71_SET  = 4'd4;  // validate the *71 control word
   localparam logic [3:0] ST_E71_WORD = 4'd5;  // read one text word
   localparam logic [3:0] ST_E71_BYTE = 4'd6;  // emit six bytes of that word
-  localparam logic [3:0] ST_E57      = 4'd7;  // assign/release/find
+  localparam logic [3:0] ST_E57      = 4'd7;  // release/find
   localparam logic [3:0] ST_E57_VOL  = 4'd8;  // 0o77777 VOLUME_OPEN memory read
   localparam logic [3:0] ST_DONE     = 4'd9;
   localparam logic [3:0] ST_FAIL     = 4'd10;
+  localparam logic [3:0] ST_E57_LOOK = 4'd11; // query the volume catalog
+  localparam logic [3:0] ST_E57_ATT  = 4'd12; // commit a catalog match
+  localparam logic [3:0] ST_E71_NL   = 4'd13; // C# E71 appends one newline
 
   // -- media storage ---------------------------------------------------------
   // No image array is declared here.  All data moves through the external
@@ -183,14 +211,26 @@ module besm6_media (
   // simulation backing store and its file preload live in
   // sv/tb/besm6_media_mem_sim.sv, outside the synthesizable build.
 
-  // Persistent attachment state.  rst defines the power-on/default
-  // attachment (no disk, unit 24, writable scratch image, MapDrumToDisk(17,
-  // 24) enabled); clear_i does not unload a volume.
+  // Persistent per-unit attachment state for the 16 modelled disk units
+  // 24..39.  A unit is attached iff its unit_valid_q bit is set; the other
+  // packed fields hold the catalog slot, tape id and effective write
+  // permission.  rst defines the power-on/default attachment (no disk, unit 24,
+  // writable scratch image, MapDrumToDisk(17, 24) enabled); clear_i does not
+  // unload a volume.
+  logic [15:0]  unit_valid_q;    // one bit per unit 24..39
+  logic [15:0]  unit_writable_q; // one write-permission bit per unit
+  logic [47:0]  unit_slots_q;    // 16 * 3-bit catalog slot per unit
+  logic [767:0] unit_tape_ids_q; // 16 * 48-bit volume id per unit
+
+  // Last-attached summary retained for existing diagnostics.  present_q and
+  // mounted_q are derived (any attached unit); disk_unit_q/tape_id_q/
+  // writable_q describe the most recent config/ASSIGN.
   logic [5:0]  disk_unit_q;
   logic [47:0] tape_id_q;
-  logic        present_q;
-  logic        mounted_q;
   logic        writable_q;
+  logic [1:0]  active_slot_q;   // catalog slot of the last attachment
+  wire         present_q = |unit_valid_q;
+  wire         mounted_q = |unit_valid_q;
   logic        physio_present_q; // cloned disk survives E57 release/reassignment
   logic [5:0]  mapped_drum_q;   // C# MapDrumToDisk threshold (default 17)
   logic        mapped_valid_q;  // mapping policy enabled
@@ -208,6 +248,13 @@ module besm6_media (
   logic        unsup_q;
   logic        fail_unsup_q;
   logic        result_we_q;
+
+  // E57 dynamic-attach catalog scan and pending commit.
+  logic [1:0]  look_index_q;    // catalog slot under query
+  logic [7:0]  look_timeout_q;  // per-slot ack watchdog (255 cycles)
+  logic [2:0]  att_slot_q;      // matched catalog slot
+  logic        att_writable_q;  // ea[6] && catalog writable
+  logic [47:0] att_tape_id_q;   // matched volume id
 
   // E70 latched exchange
   logic [10:0] e70_count_q;
@@ -242,9 +289,132 @@ module besm6_media (
     m_at = (index == 0) ? 48'd0 : flat[(index - 1)*15 +: 15];
   endfunction
 
-  // E57 ASSIGN unit: C# `cpu.GetM(13) & 0x7F`; the attached disk bank is
-  // 24..39, so bits [5:0] are the only meaningful part here.
-  wire [5:0] e57_m13_unit = m_at(m_flat_i, 13) & 6'h3F;
+  // E57 EA=0: floor(A), matching HostedStorageService.Files.cs and the
+  // Besm6Math.Floor / E50 floor implementation.  This is a local copy of the
+  // small combinational floor core so media does not depend on besm6_math.
+  function automatic int hb41_floor(input logic [40:0] v);
+    logic [40:0] t;
+    int h;
+    h = -1;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[40:32]) begin h = h + 32; t = t >> 32; end
+      if (|t[31:16]) begin h = h + 16; t = t >> 16; end
+      if (|t[15:8])  begin h = h + 8;  t = t >> 8;  end
+      if (|t[7:4])   begin h = h + 4;  t = t >> 4;  end
+      if (|t[3:2])   begin h = h + 2;  t = t >> 2;  end
+      if (t[1]) h = h + 1;
+    end
+    hb41_floor = h;
+  endfunction
+
+  function automatic logic [47:0] b6_finish_floor(input int er,
+                                                   input logic [40:0] r,
+                                                   input logic neg);
+    logic [40:0] mag;
+    logic [40:0] m;
+    mag = r;
+    if (mag == 41'd0)
+      return 48'd0;
+    if (neg && mag == (41'd1 << 39)) begin
+      mag = (41'd1 << 40);
+      er  = er - 1;
+    end
+    if (er < 0)
+      return 48'd0;
+    if (er > 127)
+      return neg ? 48'hFF0000000000 : 48'hFEFFFFFFFFFF;
+    m = neg ? (~mag + 41'd1) : mag;
+    return ((er[6:0] << 41) | (m & 41'h1FFFFFFFFFF));
+  endfunction
+
+  function automatic logic [47:0] b6_floor(input logic [47:0] word);
+    int          ea;  // signed: normalization may make the exponent negative
+    logic [40:0] ra;
+    logic [40:0] rr;
+    logic [63:0] mask64;
+    logic        nres;
+    int          h;
+    int          d;
+    int          sh;
+    ea = word[47:41];
+    ra = word[40:0];
+    if (ra == 41'd0)
+      return 48'd0;
+    nres = ra[40];
+    if (nres)
+      ra = (~ra + 41'd1);
+    h = hb41_floor(ra);
+    if (h < 39) begin
+      ra = ra << (39 - h);
+      ea = ea - (39 - h);
+    end else if (h > 39) begin
+      ra = ra >> (h - 39);
+      ea = ea + (h - 39);
+    end
+    d = ea - 64;
+    if (d >= 40)
+      return b6_finish_floor(ea, ra, nres);
+    if (d < 0)
+      return nres ? b6_finish_floor(64, (41'd1 << 40), 1'b1) : 48'd0;
+    sh = 40 - d;
+    rr = ra >> sh;
+    mask64 = (64'd1 << sh) - 64'd1;
+    if (nres && ((ra & mask64[40:0]) != 41'd0))
+      rr = rr + 41'd1;
+    if (rr == 41'd0)
+      return 48'd0;
+    h = hb41_floor(rr);
+    rr = rr << (39 - h);
+    return b6_finish_floor(65 + h, rr, nres);
+  endfunction
+
+  // Indexed slices of the packed per-unit state.  Functions keep the variable
+  // part-selects out of the port/process declarations (accepted by both
+  // Icarus -g2012 and Slang).
+  function automatic logic [2:0] slot_of(input logic [47:0] slots,
+                                        input logic [3:0] idx);
+    slot_of = slots[idx * 3 +: 3];
+  endfunction
+
+  function automatic logic [47:0] id_of(input logic [767:0] ids,
+                                       input logic [3:0] idx);
+    id_of = ids[idx * 48 +: 48];
+  endfunction
+
+  // E57 FIND: lowest attached unit whose stored volume id equals `id` exactly.
+  // A zero id only matches a stored zero; it is not a wildcard.
+  function automatic logic [5:0] find_unit(input logic [15:0] valid,
+                                          input logic [767:0] ids,
+                                          input logic [47:0] id);
+    integer i;
+    logic   found;
+    begin
+      find_unit = 6'd0;
+      found     = 1'b0;
+      for (i = 0; i < 16; i = i + 1) begin
+        if (!found && valid[i] && (id_of(ids, i[3:0]) == id)) begin
+          find_unit = 6'd24 + i[5:0];
+          found     = 1'b1;
+        end
+      end
+    end
+  endfunction
+
+  // E57 RELEASE mask: C# bit `47 - diskIndex` for units 24..55; only the 16
+  // modelled units 24..39 are represented here.
+  function automatic logic [15:0] release_mask(input logic [47:0] a);
+    integer i;
+    begin
+      for (i = 0; i < 16; i = i + 1)
+        release_mask[i] = a[47 - i];
+    end
+  endfunction
+
+  // E57 ASSIGN unit: C# `cpu.GetM(13) & 0x7F`.  Keep all seven bits so an
+  // invalid unit cannot alias into the modelled 24..39 bank via a 6-bit mask.
+  wire [6:0] e57_m13_unit = m_at(m_flat_i, 13) & 7'h7F;
 
   // -- simulation-only attachment config (never in the default build) --------
   // Image data is loaded by besm6_media_mem_sim.sv.  Only the small attachment
@@ -293,50 +463,81 @@ module besm6_media (
   end
 `endif
 
-  always_ff @(posedge clk or posedge rst) begin
+  always_ff @(posedge clk or posedge rst) begin : p_attach
+    integer i;
     if (rst) begin
       // Defined power-on attachment.  With BESM6_SIM_PRELOAD the plusarg
       // values replace these defaults; the guarded time-zero config above
       // applies before the first clock edge.
-      disk_unit_q    <= DISK_BASE;
-      tape_id_q      <= 48'd0;
-      present_q      <= 1'b0;
-      mounted_q      <= 1'b0;
-      writable_q     <= 1'b1;
+      unit_valid_q     <= 16'd0;
+      unit_writable_q  <= 16'd0;
+      unit_slots_q     <= 48'd0;
+      unit_tape_ids_q  <= 768'd0;
+      disk_unit_q      <= DISK_BASE;
+      tape_id_q        <= 48'd0;
+      writable_q       <= 1'b1;
+      active_slot_q    <= 2'd0;
       physio_present_q <= 1'b0;
-      mapped_drum_q  <= MAPPED_DRUM_DEFAULT;
-      mapped_valid_q <= 1'b1;
+      mapped_drum_q    <= MAPPED_DRUM_DEFAULT;
+      mapped_valid_q   <= 1'b1;
 `ifdef BESM6_SIM_PRELOAD
-      disk_unit_q    <= preload_disk_unit;
-      tape_id_q      <= preload_tape_id;
-      present_q      <= preload_present;
-      mounted_q      <= preload_present;
-      writable_q     <= preload_writable;
-      physio_present_q <= preload_present && (preload_disk_unit == MAPPED_DISK_UNIT);
-      mapped_drum_q  <= preload_mapped_drum;
-      mapped_valid_q <= preload_mapped_valid;
+      if (preload_present) begin
+        for (i = 0; i < 16; i = i + 1) begin
+          if (i == (preload_disk_unit - DISK_BASE)) begin
+            unit_valid_q[i]             <= 1'b1;
+            unit_writable_q[i]          <= preload_writable;
+            unit_slots_q[i*3 +: 3]      <= 3'd0;
+            unit_tape_ids_q[i*48 +: 48] <= preload_tape_id;
+          end
+        end
+      end
+      disk_unit_q      <= preload_disk_unit;
+      tape_id_q        <= preload_tape_id;
+      writable_q       <= preload_writable;
+      physio_present_q <= preload_present &&
+                          (preload_disk_unit == MAPPED_DISK_UNIT);
+      mapped_drum_q    <= preload_mapped_drum;
+      mapped_valid_q   <= preload_mapped_valid;
 `endif
     end else if (media_config_we_i) begin
-      if (media_unit_i >= DISK_BASE && media_unit_i <= DISK_LAST)
-        disk_unit_q <= media_unit_i;
-      tape_id_q  <= media_tape_id_i;
-      present_q  <= media_present_i;
-      mounted_q  <= media_present_i;
-      writable_q <= media_writable_i;
-      if (media_present_i && media_unit_i == MAPPED_DISK_UNIT)
-        physio_present_q <= 1'b1;
-    end else if (state_q == ST_E57) begin
-      // Single owner for attachment state.  Configuration takes priority;
-      // ST_E57 waits until that update is complete.
-      if (ea_q[10] && e57_m13_unit >= DISK_BASE && e57_m13_unit <= DISK_LAST &&
-          present_q && (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
-        disk_unit_q  <= e57_m13_unit;
-        mounted_q    <= 1'b1;
-        writable_q   <= ea_q[6];
-      end else if (!ea_q[10] && ea_q[11] && !ea_q[5] && mounted_q &&
-                   a_in_q[47 - (disk_unit_q - DISK_BASE)]) begin
-        mounted_q <= 1'b0;
+      // Single owner for attachment state: a host configuration write wins
+      // the cycle and the E57 FSM waits while it is asserted.  The supplied
+      // unit 24..39 becomes the slot-0 image; present=0 detaches it.
+      if (media_unit_i >= DISK_BASE && media_unit_i <= DISK_LAST) begin
+        for (i = 0; i < 16; i = i + 1) begin
+          if (i == (media_unit_i - DISK_BASE)) begin
+            unit_valid_q[i]             <= media_present_i;
+            unit_writable_q[i]          <= media_writable_i;
+            unit_slots_q[i*3 +: 3]      <= 3'd0;
+            unit_tape_ids_q[i*48 +: 48] <= media_tape_id_i;
+          end
+        end
+        disk_unit_q   <= media_unit_i;
+        tape_id_q     <= media_tape_id_i;
+        writable_q    <= media_writable_i;
+        active_slot_q <= 2'd0;
+        if (media_present_i && (media_unit_i == MAPPED_DISK_UNIT))
+          physio_present_q <= 1'b1;
       end
+    end else if (state_q == ST_E57_ATT) begin
+      // Commit the catalog match latched by ST_E57_LOOK; the FSM holds this
+      // state while a configuration write is in flight.
+      for (i = 0; i < 16; i = i + 1) begin
+        if (i == (e57_m13_unit - DISK_BASE)) begin
+          unit_valid_q[i]             <= 1'b1;
+          unit_writable_q[i]          <= att_writable_q;
+          unit_slots_q[i*3 +: 3]      <= att_slot_q;
+          unit_tape_ids_q[i*48 +: 48] <= att_tape_id_q;
+        end
+      end
+      disk_unit_q  <= e57_m13_unit;
+      tape_id_q     <= att_tape_id_q;
+      writable_q    <= att_writable_q;
+      active_slot_q <= att_slot_q[1:0];
+    end else if (state_q == ST_E57 && ea_q[11] && !ea_q[5] && !ea_q[10]) begin
+      // C# bitmask release over units 24..55.  Only the 16 modelled units are
+      // represented; the physIo clone is independent and is not cleared.
+      unit_valid_q <= unit_valid_q & ~release_mask(a_in_q);
     end
   end
 
@@ -364,6 +565,10 @@ module besm6_media (
   logic [11:0] c_zone;
   logic        c_valid;
   logic        c_unsup;
+  logic [3:0]  c_disk_idx;       // unit - 24 for unit 24..39
+  logic [2:0]  c_disk_slot;      // catalog slot of the addressed unit
+  logic        c_disk_unit_valid;
+  logic        c_disk_unit_writable;
 
   // Constant part-selects live in continuous assigns: Icarus 12 emits a
   // "constant selects in always_*" warning for them inside processes.
@@ -405,6 +610,10 @@ module besm6_media (
     c_media_base = 21'd0;
     c_valid   = 1'b1;
     c_unsup   = 1'b0;
+    c_disk_idx = 4'd0;
+    c_disk_slot = 3'd0;
+    c_disk_unit_valid = 1'b0;
+    c_disk_unit_writable = 1'b0;
 
     if (!c_disk) begin
       // Drum path.  C# ignores physIo unless the controller index reaches
@@ -439,19 +648,33 @@ module besm6_media (
       end
     end else begin
       // Dense disk path (HostedStorageService.Transfers.cs): zone is 12 bits,
-      // sectIo/paragraph/rawSect are ignored for disk units.
+      // sectIo/paragraph/rawSect are ignored for disk units.  The per-unit
+      // catalog slot selects the 288-zone image inside the external memory.
       c_zone       = ctrl_zone;
-      c_media_base = DISK_BASE_ADDR + ({7'd0, ctrl_zone, 10'b0});
       if (c_unit > DISK_LAST) begin
         c_valid = 1'b0;
         c_unsup = 1'b1;
-      end else if (ctrl_zone >= DISK_ZONES) begin
-        // zone outside the attached 288-zone image
-        c_valid = 1'b0;
-      end else if (!present_q || !mounted_q || c_unit != disk_unit_q) begin
-        c_valid = 1'b0;
-      end else if (!c_is_read && !writable_q) begin
-        c_valid = 1'b0;
+      end else begin
+        // Only index the 16-entry per-unit bank after the unit range check.
+        c_disk_idx   = c_unit - DISK_BASE;
+        c_disk_slot  = slot_of(unit_slots_q, c_disk_idx);
+        c_disk_unit_valid    = unit_valid_q[c_disk_idx];
+        c_disk_unit_writable = unit_writable_q[c_disk_idx];
+        if (ctrl_zone >= DISK_ZONES) begin
+          // zone outside the attached 288-zone image
+          c_valid = 1'b0;
+        end else if (c_disk_slot >= DISK_SLOTS) begin
+          // no catalog slot is associated with this unit
+          c_valid = 1'b0;
+        end else if (!c_disk_unit_valid) begin
+          // unit is not attached to any volume
+          c_valid = 1'b0;
+        end else if (!c_is_read && !c_disk_unit_writable) begin
+          c_valid = 1'b0;
+        end else begin
+          c_media_base = DISK_BASE_ADDR + c_disk_slot * DISK_WORDS +
+                         ({7'd0, ctrl_zone, 10'b0});
+        end
       end
     end
   end
@@ -466,6 +689,12 @@ module besm6_media (
   wire [14:0] e71_start_off = ctrl_q[38:24];
   wire [3:0]  e71_end_reg   = ctrl_q[23:20];
   wire [14:0] e71_end_off   = ctrl_q[14:0];
+  // HostedTerminalService.Operations.cs: start/end are offset + M[reg],
+  // wrapped to 15 bits.  M0 is the constant zero from the CPU register bus.
+  wire [14:0] e71_start_base = m_at(m_flat_i, e71_start_reg);
+  wire [14:0] e71_end_base   = m_at(m_flat_i, e71_end_reg);
+  wire [14:0] e71_start_abs  = (e71_start_off + e71_start_base) & 15'h7FFF;
+  wire [14:0] e71_end_abs    = (e71_end_off + e71_end_base) & 15'h7FFF;
 
   // -- service bus outputs (combinational request phase) --------------------
   always_comb begin
@@ -480,6 +709,8 @@ module besm6_media (
     mem_wr_wdata_o = 48'd0;
     char_o         = 8'd0;
     char_we_o      = 1'b0;
+    volume_query_req_o   = 1'b0;
+    volume_query_index_o = 2'd0;
     case (state_q)
       ST_CTRL: begin
         mem_req_o  = 1'b1;
@@ -521,13 +752,30 @@ module besm6_media (
           char_we_o = 1'b1;
         end
       end
+      ST_E71_NL: begin
+        // HostedTerminalService appends "\n" after every terminal write.
+        // E71 carries KOI-7 text, so use ASCII LF rather than the *64 0xFE
+        // record marker.
+        char_o    = 8'h0A;
+        char_we_o = 1'b1;
+      end
       ST_E57_VOL: begin
         mem_req_o  = 1'b1;
         mem_addr_o = ((a_in_q & 15'h7FFF) + 15'd1) & 15'h7FFF;
       end
+      ST_E57_LOOK: begin
+        // One-cycle catalog query handshake: hold req/index until ack.
+        volume_query_req_o   = 1'b1;
+        volume_query_index_o = look_index_q;
+      end
       default: ;
     endcase
   end
+
+  // Observability of the last successful dynamic attach.
+  assign volume_attach_index_o    = active_slot_q;
+  assign volume_attach_unit_o     = disk_unit_q;
+  assign volume_attach_writable_o = writable_q;
 
   assign busy_o    = busy_q;
   assign done_o    = done_q;
@@ -570,13 +818,25 @@ module besm6_media (
       byte_q       <= 3'd0;
       e71_words_q  <= 13'd0;
       word_q       <= 48'd0;
+      look_index_q   <= 2'd0;
+      look_timeout_q <= 8'd0;
+      att_slot_q     <= 3'd0;
+      att_writable_q <= 1'b0;
+      att_tape_id_q  <= 48'd0;
     end else if (clear_i) begin
+      // clear_i aborts the service FSM and any catalog scan but, like before,
+      // does not unload the attached unit ownership.
       state_q      <= ST_IDLE;
       busy_q       <= 1'b0;
       done_q       <= 1'b0;
       trap_q       <= 1'b0;
       unsup_q      <= 1'b0;
       fail_unsup_q <= 1'b0;
+      look_index_q   <= 2'd0;
+      look_timeout_q <= 8'd0;
+      att_slot_q     <= 3'd0;
+      att_writable_q <= 1'b0;
+      att_tape_id_q  <= 48'd0;
     end else begin
       done_q  <= 1'b0;
       trap_q  <= 1'b0;
@@ -595,6 +855,8 @@ module besm6_media (
             e71_words_q <= 13'd0;
             result_we_q <= 1'b0;
             fail_unsup_q <= 1'b0;
+            look_index_q   <= 2'd0;
+            look_timeout_q <= 8'd0;
             case (opcode_i)
               OP_S70: begin
                 state_q <= (ea_i == 15'd0) ? ST_E70_CHK : ST_CTRL;
@@ -603,7 +865,13 @@ module besm6_media (
                 state_q <= ST_CTRL;
               end
               OP_S57: begin
-                if (ea_i == 15'd3) begin
+                if (ea_i == 15'd0) begin
+                  // C# E57 case 0: floor(A).  The E50 floor path uses the same
+                  // semantics; BEMSH reaches this hosted entry directly.
+                  a_q         <= b6_floor(a_i);
+                  result_we_q <= 1'b1;
+                  state_q     <= ST_DONE;
+                end else if (ea_i == 15'd3) begin
                   // C# E57 delay: a hosted no-op, not a real timer.
                   state_q <= ST_DONE;
                 end else if (ea_i == 15'd5) begin
@@ -710,16 +978,13 @@ module besm6_media (
 
         ST_E71_SET: begin
           // Control word: start_reg [47:44], flags [43:39], start [38:24],
-          // end_reg [23:20], end [14:0].  M0 is the constant zero, so a zero
-          // register field gives the absolute address directly.
-          if (e71_start_reg != 4'd0 || e71_end_reg != 4'd0) begin
-            fail_unsup_q <= 1'b1;
-            state_q      <= ST_FAIL;
-          end else if (e71_flags == 5'd4) begin
-            e71_word_q <= e71_start_off;
-            e71_end_q  <= e71_end_off;
+          // end_reg [23:20], end [14:0].  Both addresses are offset + M[reg],
+          // matching HostedTerminalService.Operations.cs.
+          if (e71_flags == 5'd4) begin
+            e71_word_q  <= e71_start_abs;
+            e71_end_q   <= e71_end_abs;
             e71_words_q <= 13'd0;
-            state_q    <= ST_E71_WORD;
+            state_q     <= ST_E71_WORD;
           end else if (e71_flags == 5'd0) begin
             state_q <= ST_DONE;   // source-backed default: no terminal action
           end else begin
@@ -732,7 +997,7 @@ module besm6_media (
 
         ST_E71_WORD: begin
           if (e71_end_q != 15'd0 && e71_word_q > e71_end_q) begin
-            state_q <= ST_DONE;
+            state_q <= ST_E71_NL;
           end else if (e71_words_q >= 13'd4096) begin
             fail_unsup_q <= 1'b0;  // runaway text without NUL/end: explicit trap
             state_q      <= ST_FAIL;
@@ -745,7 +1010,7 @@ module besm6_media (
 
         ST_E71_BYTE: begin
           if (e71_char == 8'd0) begin
-            state_q <= ST_DONE;
+            state_q <= ST_E71_NL;
           end else if (byte_q == 3'd5) begin
             byte_q      <= 3'd0;
             e71_word_q  <= e71_word_q + 15'd1;
@@ -756,39 +1021,88 @@ module besm6_media (
           end
         end
 
+        ST_E71_NL: begin
+          state_q <= ST_DONE;
+        end
+
         ST_E57: if (!media_config_we_i) begin
-          // ASSIGN: A = volume id, unit = M[13] (C# Files.cs).  The attached
-          // image is mounted on that unit if it is present, the unit is in
-          // the attached 24..39 bank and the id matches (0 = any).
+          // ASSIGN: A = volume id, unit = M[13] (C# Files.cs).  Start a catalog
+          // scan; only a present slot whose id matches A exactly is attached.
           if (ea_q[10]) begin
             if (e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST) begin
               // M[13] outside the attached disk bank: explicit refusal, the
               // old configured unit is not silently reused.
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
-            end else if (present_q &&
-                         (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
-              a_q          <= {42'd0, e57_m13_unit};
-              result_we_q  <= 1'b1;
-              state_q      <= ST_DONE;
             end else begin
-              fail_unsup_q <= 1'b0;      // no image/id: explicit trap
-              state_q      <= ST_FAIL;
+              look_index_q   <= 2'd0;
+              look_timeout_q <= 8'd0;
+              state_q        <= ST_E57_LOOK;
             end
+          end else if (ea_q[11] && !ea_q[5]) begin
+            // RELEASE: C# bitmask over units 24..55.  The owner block applies
+            // unit_valid_q &= ~release_mask; only the acknowledgement and A=0
+            // are produced here.  The physIo clone is not affected.
+            a_q         <= 48'd0;
+            result_we_q <= 1'b1;
+            state_q     <= ST_DONE;
           end else if (ea_q[11]) begin
             // RELEASE: bit 0o40 set means "ready" and skips the release mask.
             a_q         <= 48'd0;
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end else begin
-            // FIND: return the unit of a mounted tape with this id, else 0.
-            if (mounted_q && (tape_id_q == 48'd0 || tape_id_q == a_in_q))
-              a_q <= {42'd0, disk_unit_q};
-            else
-              a_q <= 48'd0;
+            // FIND: exact match against the stored per-unit volume ids.
+            a_q         <= {42'd0, find_unit(unit_valid_q, unit_tape_ids_q,
+                                             a_in_q)};
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end
+        end
+
+        ST_E57_LOOK: if (!media_config_we_i) begin
+          // Catalog query handshake.  req/index are driven from this state;
+          // ack may be combinational or registered.
+          if (volume_query_ack_i) begin
+            if (volume_query_present_i && (volume_query_id_i == a_in_q)) begin
+              if (ea_q[6] && !volume_query_writable_i) begin
+                // A write mount was requested on a read-only volume.
+                fail_unsup_q <= 1'b0;
+                state_q      <= ST_FAIL;
+              end else if (look_index_q >= DISK_SLOTS) begin
+                // Defensive: a matching slot outside the modelled catalog.
+                fail_unsup_q <= 1'b0;
+                state_q      <= ST_FAIL;
+              end else begin
+                att_slot_q     <= {1'b0, look_index_q};
+                att_writable_q <= ea_q[6] && volume_query_writable_i;
+                att_tape_id_q  <= volume_query_id_i;
+                state_q        <= ST_E57_ATT;
+              end
+            end else if (look_index_q + 2'd1 >= DISK_SLOTS) begin
+              // No present catalog entry matched: explicit trap, never a fake
+              // successful mount.
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              look_index_q   <= look_index_q + 2'd1;
+              look_timeout_q <= 8'd0;
+            end
+          end else if (look_timeout_q == 8'hFF) begin
+            // An absent catalog must not hang the service.
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            look_timeout_q <= look_timeout_q + 8'd1;
+          end
+        end
+
+        ST_E57_ATT: if (!media_config_we_i) begin
+          // The attachment owner block commits this pending match on this
+          // edge (single-owner policy: configuration has priority).
+          a_q          <= {41'd0, e57_m13_unit};
+          result_we_q <= 1'b1;
+          state_q     <= ST_DONE;
         end
 
         ST_E57_VOL: begin

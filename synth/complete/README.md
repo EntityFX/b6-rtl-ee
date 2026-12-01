@@ -1,16 +1,16 @@
 # Unified SoC: real synthesis / lint / STA attempt
 
 Target top: `besm6_soc_complete_top` in `sv/rtl/besm6_soc_complete_top.sv`.
-Target revision: **HEAD `75864fb`** ("Record unified complete SoC and 133-test
-baseline").
+Target revision: **HEAD `aa04645`** (working tree, 01.12.2026).
 
-## Working-tree follow-up (30.11.2026)
+## Working-tree follow-up (01.12.2026)
 
-On the later uncommitted working tree, the peripheral bridge declaration-order
-errors were fixed. Default complete-top Verilator lint now exits successfully
-with **184 warnings**: 128 WIDTHEXPAND and 56 WIDTHTRUNC. Explicit defaults
-eliminate the previously reported math latches; scratch variables are scoped
-locally and no BLKSEQ warning remains.
+On the later working tree, the peripheral bridge declaration-order errors were
+fixed. Default complete-top Verilator lint now exits with **204 warnings**:
+144 WIDTHEXPAND and 60 WIDTHTRUNC. The detailed backlog and P0/P1 priorities are
+in `../rtl-quality-backlog.md`. Explicit defaults eliminate the previously
+reported math latches; scratch variables are scoped locally and no BLKSEQ
+warning remains.
 Media attachment state now has a single process owner; the three previous
 MULTIDRIVEN warnings are gone. Separate fetch/data ROM views also eliminate the
 three UNOPTFLAT warnings. `-Wno-fatal` is enabled, so this is not clean

@@ -14,7 +14,9 @@
 //     sv/tb/besm6_media_mem_sim.sv sv/tb/besm6_media_tb.sv
 // Media plusargs:
 //   +DRUM0=<hex> +DRUM1=<hex> +DRUM16=<hex> +DRUM17=<hex> +DISK=<hex>
-//   +DISK_UNIT=24 +MAP_DRUM=17 +TAPE_ID=<hex>
+//   +VOLUME0=<hex> +VOLUME1=<hex> +VOLUME2=<hex> (dynamic catalog slots)
+//   +VOLUME<n>_ID=<hex> +VOLUME<n>_RW=0|1 +VOLUME<n>_PRESENT=0|1
+//   +DISK_UNIT=24 +MAP_DRUM=17 +TAPE_ID=<hex> +DISK_RW=0|1
 //
 // The disk fixture is the full dense 288-zone image (294912 words); drum
 // fixtures are the full 32768-word controller images.  This is what the
@@ -30,6 +32,9 @@
 //        zones and hosted disk seek no-op
 //   *57  ASSIGN (unit from M[13]=M15 octal)/FIND/VOLUME_OPEN/RELEASE and
 //        explicit refusals, including M[13]=23/40 unit refusals
+//   dynamic volume catalog: ASSIGN by real volume id selects the backing disk
+//        slot (BEMSH/MONSYS/read-only), missing ids trap, per-unit release,
+//        and physIo keeps its own clone after a dynamic disk switch
 //   media port word poke/peek including the top of a 288-zone disk and a
 //        32768-word aux drum
 //
@@ -96,11 +101,31 @@ module besm6_media_tb;
   logic media_present_i;
   logic media_writable_i;
 
+  // External volume catalog (one-step combinational query handshake).
+  logic        volume_query_req;
+  logic [1:0]  volume_query_index;
+  logic        volume_query_ack;
+  logic [47:0] volume_query_id;
+  logic        volume_query_present;
+  logic        volume_query_writable;
+  logic [1:0]  volume_attach_index;
+  logic [5:0]  volume_attach_unit;
+  logic        volume_attach_writable;
+
   localparam logic [6:0] OP_S57 = 7'd47;
   localparam logic [6:0] OP_S70 = 7'd56;
   localparam logic [6:0] OP_S71 = 7'd57;
 
   localparam logic [47:0] TAPE_ID = 48'hB6FBB3E73009;  // MONSYS volume id
+  localparam logic [47:0] BEMSH_ID = 48'h929CF08636D9; // DISPAC/BEMSH volume id
+  localparam logic [47:0] RO_ID = 48'h111122223333;    // read-only catalog id
+  localparam logic [47:0] FLOOR_INPUT = 48'h84F000000000;  // 3.75
+  localparam logic [47:0] FLOOR_RESULT = 48'h84C000000000; // 3.0
+  localparam logic [47:0] FLOOR_TINY = 48'h00004000000000; // ~2^-66
+  localparam logic [47:0] BEMSH_WORD0 = 48'hB39EC0DE0001;
+  // The +VOLUME2 fixture words are wider than 48 bits, so the memory model
+  // stores their low 48 bits: 0x111122223333444 -> 0x122223333444.
+  localparam logic [47:0] RO_WORD0 = 48'h122223333444;
   localparam logic [47:0] MAPPED_CTRL = 48'h80C000011081; // mem[0o3002]
 
   integer errors;
@@ -153,7 +178,13 @@ module besm6_media_tb;
     .media_drum_unit_i(media_drum_unit_i),
     .media_addr_i(media_addr_i),
     .media_wdata_i(media_wdata_i),
-    .media_rdata_o(media_rdata_o)
+    .media_rdata_o(media_rdata_o),
+    .volume_query_req_i(volume_query_req),
+    .volume_query_index_i(volume_query_index),
+    .volume_query_ack_o(volume_query_ack),
+    .volume_query_id_o(volume_query_id),
+    .volume_query_present_o(volume_query_present),
+    .volume_query_writable_o(volume_query_writable)
   );
 
   besm6_media dut (
@@ -202,7 +233,16 @@ module besm6_media_tb;
     .media_unit_i(media_unit_i),
     .media_tape_id_i(media_tape_id_i),
     .media_present_i(media_present_i),
-    .media_writable_i(media_writable_i)
+    .media_writable_i(media_writable_i),
+    .volume_query_req_o(volume_query_req),
+    .volume_query_index_o(volume_query_index),
+    .volume_query_ack_i(volume_query_ack),
+    .volume_query_id_i(volume_query_id),
+    .volume_query_present_i(volume_query_present),
+    .volume_query_writable_i(volume_query_writable),
+    .volume_attach_index_o(volume_attach_index),
+    .volume_attach_unit_o(volume_attach_unit),
+    .volume_attach_writable_o(volume_attach_writable)
   );
 
   always_ff @(posedge clk) begin
@@ -212,7 +252,15 @@ module besm6_media_tb;
     end
   end
 
-  task automatic check48(input [255:0] name,
+  // Catalog query monitor: one line per slot probed by E57 ASSIGN.
+  always @(posedge clk) begin
+    if (!rst && volume_query_req && volume_query_ack)
+      $display("MEDIA_CATALOG index=%0d id=%012h present=%0d writable=%0d",
+               volume_query_index, volume_query_id,
+               volume_query_present, volume_query_writable);
+  end
+
+  task automatic check48(input [8*80-1:0] name,
                          input logic [47:0] expected,
                          input logic [47:0] actual);
     if (expected !== actual) begin
@@ -224,7 +272,7 @@ module besm6_media_tb;
     end
   endtask
 
-  task automatic fail_text(input [255:0] name);
+  task automatic fail_text(input [8*80-1:0] name);
     $display("MEDIA_TB FAIL %0s", name);
     errors = errors + 1;
   endtask
@@ -265,7 +313,7 @@ module besm6_media_tb;
   endtask
 
   task automatic expect_ok(input logic [6:0] op, input logic [14:0] ea,
-                           input logic [47:0] a, input [255:0] name,
+                           input logic [47:0] a, input [8*80-1:0] name,
                            output logic [47:0] result);
     logic ok;
     logic trap_seen;
@@ -281,7 +329,7 @@ module besm6_media_tb;
   endtask
 
   task automatic expect_fail(input logic [6:0] op, input logic [14:0] ea,
-                             input logic [47:0] a, input [255:0] name);
+                             input logic [47:0] a, input [8*80-1:0] name);
     logic ok;
     logic [47:0] result;
     logic trap_seen;
@@ -352,9 +400,8 @@ module besm6_media_tb;
     #2;
     // *71 flags=4 (terminal output), start=end=0o0440 (0x120), regs 0.
     u_ram.mem[15'h0100] = (48'd4 << 39) | (48'h120 << 24) | 48'h120;
-    // *71 with start_reg != 0: register-relative base is not on this bus.
-    u_ram.mem[15'h0110] = (48'd1 << 44) | (48'd4 << 39) |
-                          (48'h120 << 24) | 48'h120;
+    // *71 with start_reg=12 and start offset 0: start = M12 (0x120), end=0.
+    u_ram.mem[15'h0110] = (48'd12 << 44) | (48'd4 << 39);
     // "HI" followed by NUL.
     u_ram.mem[15'h0120] = 48'h484900000000;
     // *71 flags=1 (puncher) is not modelled.
@@ -394,12 +441,13 @@ module besm6_media_tb;
       @(negedge clk);
       chars_n = 0;
       expect_ok(OP_S71, 15'h0100, 48'd0, "e71_terminal_output", result);
-      if (chars_n !== 2) begin
+      if (chars_n !== 3) begin
         $display("MEDIA_TB FAIL e71_chars length=%0d", chars_n);
         errors = errors + 1;
       end else begin
         check48("e71_char0", 48'h48, {40'd0, chars[0]});
         check48("e71_char1", 48'h49, {40'd0, chars[1]});
+        check48("e71_char2_newline", 48'h0A, {40'd0, chars[2]});
       end
     end
 
@@ -516,7 +564,11 @@ module besm6_media_tb;
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find", result);
       check48("e57_find_unit", 48'd24, result);
 
-      // A second attached unit is selected by changing M[13] only.
+      // A second attached unit is selected by changing M[13] only.  FIND
+      // reports the lowest attached unit with a matching id, so release
+      // unit24 first to make unit25 the visible duplicate.
+      expect_ok(OP_S57, 15'o4000, 48'h800000000000,
+                "e57_release_unit24_before_25", result);
       set_m13(15'd25);
       expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_25", result);
       check48("e57_assign_m13_25_unit", 48'd25, result);
@@ -535,8 +587,14 @@ module besm6_media_tb;
       check48("e57_config_precedes_assign", 48'd24, {42'd0, dut.disk_unit_q});
       check48("e57_assign_waits_for_config", 48'd0, {47'd0, done_o});
       @(negedge clk); media_config_we_i = 1'b0;
-      @(posedge clk); #1;
-      @(posedge clk); #1;
+      begin : wait_assign_after_config
+        integer guard;
+        guard = 0;
+        while (!done_o && !trap_o && guard < 200) begin
+          @(posedge clk); #1;
+          guard = guard + 1;
+        end
+      end
       check48("e57_assign_after_config_done", 48'd1, {47'd0, done_o});
       check48("e57_assign_after_config_unit", 48'd25, {42'd0, dut.disk_unit_q});
       @(negedge clk);
@@ -547,6 +605,11 @@ module besm6_media_tb;
       expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_23_refused");
       set_m13(15'd40);
       expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_40_refused");
+      // 7-bit C# field: 88 must not alias into modelled unit 24 via a 6-bit
+      // mask.
+      set_m13(15'd88);
+      expect_fail(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_assign_m13_88_alias_refused");
 
       // Restore unit 24 for the later E70 disk checks.
       set_m13(15'd24);
@@ -710,8 +773,12 @@ module besm6_media_tb;
                 "e70_unit40_refused");
 
     // -- *70 refusals and hosted disk seek no-op --------------------------
-    expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd25 << 12),
-                "e70_unit25_not_mounted");
+    // Unit38 is in the modelled disk bank but has no attached volume; the
+    // high page keeps a buggy accepted transfer away from the low control
+    // words (unit25 is legitimately mounted by the E57 tests above).
+    expect_fail(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd38 << 12) | (48'd20 << 30),
+                "e70_unit38_not_mounted");
     begin : e70_disk_seek
       integer before_transfers;
       logic [47:0] result;
@@ -785,12 +852,35 @@ module besm6_media_tb;
                   "e57_file_open_refused");
     end
 
+    // -- *71 register-relative terminal output ----------------------------
+    begin : e71_register_relative
+      logic [47:0] result;
+      m_flat[165 +: 15] = 15'h120;  // M12 = print buffer base
+      @(negedge clk);
+      chars_n = 0;
+      expect_ok(OP_S71, 15'h0110, 48'd0,
+                "e71_register_relative_output", result);
+      if (chars_n !== 3) begin
+        $display("MEDIA_TB FAIL e71_register_relative_chars length=%0d", chars_n);
+        errors = errors + 1;
+      end else begin
+        check48("e71_register_relative_char0", 48'h48, {40'd0, chars[0]});
+        check48("e71_register_relative_char1", 48'h49, {40'd0, chars[1]});
+        check48("e71_register_relative_char2_newline", 48'h0A,
+                {40'd0, chars[2]});
+      end
+    end
+
     // -- explicit refusals: E71 modes and *57 control ---------------------
-    expect_fail(OP_S71, 15'h0110, 48'd0, "e71_start_reg_refused");
     expect_fail(OP_S71, 15'h0130, 48'd0, "e71_puncher_refused");
     expect_fail(OP_S57, 15'o1, 48'd0, "e57_gusev_refused");
     begin : e57_hosted_controls
       logic [47:0] result;
+      expect_ok(OP_S57, 15'o0, FLOOR_INPUT, "e57_floor", result);
+      check48("e57_floor_a", FLOOR_RESULT, result);
+      check48("e57_floor_writes_a", 48'd1, {47'd0, last_result_we});
+      expect_ok(OP_S57, 15'o0, FLOOR_TINY, "e57_floor_tiny", result);
+      check48("e57_floor_tiny_a", 48'd0, result);
       expect_ok(OP_S57, 15'o3, 48'h123456789ABC, "e57_delay_noop", result);
       check48("e57_delay_preserves_a", 48'd0, {47'd0, last_result_we});
       expect_ok(OP_S57, 15'o5, 48'h123456789ABC, "e57_forex_zero", result);
@@ -801,7 +891,8 @@ module besm6_media_tb;
     // -- release and post-release refusal ---------------------------------
     begin : e57_release
       logic [47:0] result;
-      expect_ok(OP_S57, 15'o4000, 48'h800000000000, "e57_release", result);
+      // Per-unit release mask: unit24 is bit47, unit25 is bit46.
+      expect_ok(OP_S57, 15'o4000, 48'hC00000000000, "e57_release", result);
       check48("e57_release_a", 48'd0, result);
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find_after_release", result);
       check48("e57_find_after_release_a", 48'd0, result);
@@ -819,6 +910,152 @@ module besm6_media_tb;
               u_media_mem.disk_mem[1536]);
       expect_fail(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd24 << 12), "e70_disk_after_release");
+    end
+
+    // -- dynamic volume catalog: ASSIGN selects the backing disk slot -----
+    begin : e57_dynamic_assign
+      logic [47:0] result;
+
+      // Real BEMSH volume id on unit24: ASSIGN must find catalog slot1 and
+      // switch unit24's E70 backing store from slot0 (MONSYS) to slot1.
+      set_m13(15'd24);
+      expect_ok(OP_S57, 15'o2100, BEMSH_ID,
+                "e57_dynamic_assign_bemsh", result);
+      check48("e57_dynamic_assign_bemsh_unit", 48'd24, result);
+      check48("e57_dynamic_attach_slot", 48'd1, {46'd0, volume_attach_index});
+      check48("e57_dynamic_attach_unit", 48'd24, {42'd0, volume_attach_unit});
+
+      // The flat store keeps slot1 at 1 * 294912 words.
+      check48("e57_dynamic_bemsh_store_word0", BEMSH_WORD0,
+              u_media_mem.disk_mem[294912]);
+
+      // E70 disk read from A: unit24, zone0, page3.
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd3 << 30),
+                "e70_dynamic_bemsh_read", result);
+      check48("e70_dynamic_bemsh_word0", BEMSH_WORD0, u_ram.mem[15'h0C00]);
+      check48("e70_dynamic_bemsh_word1", 48'hB39EC0DE0002,
+              u_ram.mem[15'h0C01]);
+      check48("e70_dynamic_bemsh_word15", 48'hB39EC0DE000F,
+              u_ram.mem[15'h0C0F]);
+
+      expect_ok(OP_S57, 15'o10, BEMSH_ID,
+                "e57_find_bemsh_after_dynamic", result);
+      check48("e57_find_bemsh_after_dynamic_a", 48'd24, result);
+      expect_ok(OP_S57, 15'o10, TAPE_ID,
+                "e57_find_monsys_after_bemsh", result);
+      check48("e57_find_monsys_after_bemsh_a", 48'd0, result);
+
+      // A missing id is an explicit trap, never a silent stale mount.
+      set_m13(15'd24);
+      expect_fail(OP_S57, 15'o2100, 48'hDEADBEEF0001,
+                  "e57_missing_volume_trap");
+      expect_ok(OP_S57, 15'o10, BEMSH_ID,
+                "e57_find_bemsh_after_missing", result);
+      check48("e57_find_bemsh_after_missing_a", 48'd24, result);
+    end
+
+    // -- multiple mounted units with different backing slots ---------------
+    begin : e57_multi_unit
+      logic [47:0] result;
+
+      // MONSYS -> unit25 (slot0), BEMSH -> unit24 (slot1).
+      set_m13(15'd25);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                "e57_multi_assign_monsys_25", result);
+      check48("e57_multi_assign_monsys_25_unit", 48'd25, result);
+      set_m13(15'd24);
+      expect_ok(OP_S57, 15'o2100, BEMSH_ID,
+                "e57_multi_unit_bemsh", result);
+      check48("e57_multi_unit_bemsh_unit", 48'd24, result);
+      check48("e57_multi_attach_slot_bemsh", 48'd1,
+              {46'd0, volume_attach_index});
+
+      // unit25 reads MONSYS slot0 zone0 (page4), unit24 reads BEMSH slot1
+      // zone0 (page3).
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd25 << 12) | (48'd4 << 30),
+                "e70_multi_read_monsys_25", result);
+      check48("e70_multi_monsys_word0", 48'hEA0000090000,
+              u_ram.mem[15'h1000]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd3 << 30),
+                "e70_multi_read_bemsh_24", result);
+      check48("e70_multi_bemsh_word0", BEMSH_WORD0, u_ram.mem[15'h0C00]);
+
+      expect_ok(OP_S57, 15'o10, TAPE_ID,
+                "e57_multi_find_monsys", result);
+      check48("e57_multi_find_monsys_a", 48'd25, result);
+      expect_ok(OP_S57, 15'o10, BEMSH_ID,
+                "e57_multi_find_bemsh", result);
+      check48("e57_multi_find_bemsh_a", 48'd24, result);
+
+      // Release only unit25 (bit46); unit24/BEMSH must stay mounted.
+      expect_ok(OP_S57, 15'o4000, 48'h400000000000,
+                "e57_multi_release_unit25", result);
+      expect_ok(OP_S57, 15'o10, TAPE_ID,
+                "e57_multi_find_monsys_after_release", result);
+      check48("e57_multi_find_monsys_after_release_a", 48'd0, result);
+      expect_ok(OP_S57, 15'o10, BEMSH_ID,
+                "e57_multi_find_bemsh_after_release", result);
+      check48("e57_multi_find_bemsh_after_release_a", 48'd24, result);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd3 << 30),
+                "e70_multi_bemsh_after_unit25_release", result);
+      check48("e70_multi_bemsh_after_unit25_release_word0", BEMSH_WORD0,
+              u_ram.mem[15'h0C00]);
+    end
+
+    // -- read-only catalog slot: write request refused, read mount works ---
+    begin : e57_readonly_catalog
+      logic [47:0] result;
+
+      set_m13(15'd26);
+      // 0o2100 has the C# E57_WRITE bit (0o100) set; slot2 is read-only.
+      expect_fail(OP_S57, 15'o2100, RO_ID,
+                  "e57_readonly_write_refused");
+      // 0o2000 mounts without turning the read-only image writable.
+      expect_ok(OP_S57, 15'o2000, RO_ID,
+                "e57_readonly_assign_read", result);
+      check48("e57_readonly_assign_read_unit", 48'd26, result);
+      check48("e57_readonly_attach_slot", 48'd2,
+              {46'd0, volume_attach_index});
+
+      // A write to the read-only unit26 must trap.
+      expect_fail(OP_S70, 15'd0,
+                  (48'd26 << 12) | (48'd4 << 30),
+                  "e70_readonly_write_refused");
+      // A read from slot2 zone0 must still work (page5).
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd26 << 12) | (48'd5 << 30),
+                "e70_readonly_read", result);
+      check48("e70_readonly_read_word0", RO_WORD0, u_ram.mem[15'h1400]);
+      check48("e70_readonly_store_word0", RO_WORD0,
+              u_media_mem.disk_mem[2*294912]);
+    end
+
+    // -- physIo clone independence after the dynamic disk switch -----------
+    begin : e70_physio_dynamic
+      logic [47:0] result;
+
+      // The post-release write above intentionally overwrote the MONSYS
+      // physIo fixture sector; restore that fixture first, then prove unit17
+      // physIo still reads its own clone (not BEMSH slot1).
+      u_media_mem.physio_mem[1536] = 48'hB6FBA9D2FC8A;
+      u_media_mem.physio_mem[1537] = 48'h948BC0090113;
+      u_media_mem.physio_mem[1791] = 48'h00C00001101D;
+      u_ram.mem[15'o3002] = MAPPED_CTRL;
+      expect_ok(OP_S70, 15'o3002, 48'd0,
+                "e70_physio_independent_after_dynamic_switch", result);
+      check48("e70_physio_independent_word0", 48'hB6FBA9D2FC8A,
+              u_ram.mem[0]);
+      check48("e70_physio_independent_word1", 48'h948BC0090113,
+              u_ram.mem[1]);
+      check48("e70_physio_clone_fixture_word0", 48'hB6FBA9D2FC8A,
+              u_media_mem.physio_mem[1536]);
+      // BEMSH still lives in disk slot1, not in the physIo clone.
+      check48("e70_physio_does_not_read_bemsh_slot", BEMSH_WORD0,
+              u_media_mem.disk_mem[294912]);
     end
 
     if (errors == 0)

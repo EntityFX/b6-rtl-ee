@@ -126,8 +126,9 @@ python -X utf8 tools/gost_decode.py `
 - Нет синтеза, STA/timing closure, fmax, площади, pinout, BOM и электрической
   квалификации; в `synth/cpu` есть только сценарии/исходники, не результат.
 - `besm6_media`, `besm6_print`, `besm6_math` — hosted функциональные модели,
-  не исторические контроллеры и не hardware peripheral. На HEAD `besm6_media`
-  хранит образы во внутренних word-массивах; внешняя память — следующий gate.
+  не исторические контроллеры и не hardware peripheral. `besm6_media` хранит
+  образы во внешней media-памяти и имеет 3-slot E57 catalog; physIo clone
+  независим. Три слота — текущая граница, не полный файловый сервис.
 - `besm6_soc_top` собирает только CPU top, bus, memory controller и boot ROM
   read-overlay; короткие фикстуры проходят. `besm6_dram_ctrl`, `besm6_mmu`,
   IRQ/supervisor, UART/timer и bridge существуют и unit-tested, но **не wired**
@@ -154,3 +155,6 @@ OS boot, технологический синтез и STA остаются о�
 readiness 38.4% → 38.4%
 date 30.11.2026
 ```
+
+Текущая суммарная «готовность в процентах» не заявляется: критерии приёмки и
+план gate'ов — в [`rtl-100-plan.md`](rtl-100-plan.md).

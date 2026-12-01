@@ -9,8 +9,11 @@
 //
 // The media service keeps its image/plusarg preload behind
 // `BESM6_SIM_PRELOAD`, so machine/Dhrystone runs that pass +DISK, +DRUM*,
-// +DISK_UNIT, +TAPE_ID or +DISK_RW must compile with -DBESM6_SIM_PRELOAD
-// (the Python test commands do).
+// +VOLUME*, +DISK_UNIT, +TAPE_ID or +DISK_RW must compile with
+// -DBESM6_SIM_PRELOAD (the Python test commands do).  Dynamic volumes are
+// selected by +VOLUME<n>=<hex> +VOLUME<n>_ID=<hex> +VOLUME<n>_RW=0|1 and
+// optionally +VOLUME<n>_PRESENT=0|1; legacy +DISK loads slot0 plus the physIo
+// clone.
 //
 // This is an RTL execution harness, not a guest-OS boot or synthesis proof.
 `ifndef BESM6_MACHINE_TB_SV
@@ -56,6 +59,17 @@ module besm6_machine_tb;
   logic        media_present;
   logic        media_writable;
 
+  // External volume catalog (media -> sim memory query handshake).
+  logic        volume_query_req;
+  logic [1:0]  volume_query_index;
+  logic        volume_query_ack;
+  logic [47:0] volume_query_id;
+  logic        volume_query_present;
+  logic        volume_query_writable;
+  logic [1:0]  volume_attach_index;
+  logic [5:0]  volume_attach_unit;
+  logic        volume_attach_writable;
+
   logic        media_mem_rd_req;
   logic [20:0] media_mem_rd_addr;
   logic        media_mem_rd_ready;
@@ -88,6 +102,7 @@ module besm6_machine_tb;
   integer tracemem_arg;
   integer tracezero_arg;
   integer print_deferred_arg;
+  integer e71diag_arg;
   integer print_guard;
   integer nchars;
   integer char_fd;
@@ -150,6 +165,26 @@ module besm6_machine_tb;
     end
   end
 
+  // Simulation-only E71 control diagnostic.  Hierarchical references keep
+  // this out of the synthesizable RTL.
+  always @(posedge clk) begin
+    if (!rst && e71diag_arg != 0 &&
+        dut.u_wrapper.u_media.state_q == 4'd4 && opcode == 7'd57)
+      begin
+        $display("E71_DIAG ctrl=%012h start_reg=%0d end_reg=%0d start=%0o end=%0o M12=%0o M14=%0o",
+                 dut.u_wrapper.u_media.ctrl_q,
+                 dut.u_wrapper.u_media.e71_start_reg,
+                 dut.u_wrapper.u_media.e71_end_reg,
+                 dut.u_wrapper.u_media.e71_start_abs,
+                 dut.u_wrapper.u_media.e71_end_abs,
+                 m_flat[165 +: 15], m_flat[195 +: 15]);
+        for (int j = 0; j < 8; j = j + 1)
+          $display("E71_MEM addr=%0o word=%012h",
+                   (dut.u_wrapper.u_media.e71_start_abs + j) & 15'h7FFF,
+                   ram.mem[(dut.u_wrapper.u_media.e71_start_abs + j) & 15'h7FFF]);
+      end
+  end
+
   always @(posedge clk) begin
     if (!rst && trace_arg != 0 && dut.u_core.retire_o &&
         retired >= tracefrom_arg) begin
@@ -194,6 +229,15 @@ module besm6_machine_tb;
     .media_tape_id_i(media_tape_id),
     .media_present_i(media_present),
     .media_writable_i(media_writable),
+    .volume_query_req_o(volume_query_req),
+    .volume_query_index_o(volume_query_index),
+    .volume_query_ack_i(volume_query_ack),
+    .volume_query_id_i(volume_query_id),
+    .volume_query_present_i(volume_query_present),
+    .volume_query_writable_i(volume_query_writable),
+    .volume_attach_index_o(volume_attach_index),
+    .volume_attach_unit_o(volume_attach_unit),
+    .volume_attach_writable_o(volume_attach_writable),
     .media_mem_rd_req_o(media_mem_rd_req),
     .media_mem_rd_addr_o(media_mem_rd_addr),
     .media_mem_rd_ready_i(media_mem_rd_ready),
@@ -256,7 +300,13 @@ module besm6_machine_tb;
     .media_drum_unit_i(media_unit),
     .media_addr_i({4'd0, media_addr}),
     .media_wdata_i(media_wdata),
-    .media_rdata_o(media_rdata)
+    .media_rdata_o(media_rdata),
+    .volume_query_req_i(volume_query_req),
+    .volume_query_index_i(volume_query_index),
+    .volume_query_ack_o(volume_query_ack),
+    .volume_query_id_o(volume_query_id),
+    .volume_query_present_o(volume_query_present),
+    .volume_query_writable_o(volume_query_writable)
   );
 
   task automatic fail(input string why);
@@ -291,6 +341,8 @@ module besm6_machine_tb;
     expect_mode = 0;
     if (!$value$plusargs("EXPECT=%d", expect_mode))
       expect_mode = 0;
+    if (!$value$plusargs("E71DIAG=%d", e71diag_arg))
+      e71diag_arg = 0;
 
     bootk_arg = 15'o1000;
     if ($value$plusargs("BOOTK=%d", bootk_arg))
@@ -371,8 +423,8 @@ module besm6_machine_tb;
       end
     end
     if (maxret_arg > 0) begin
-      $display("RETIRE_STOP cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
-               cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
+      $display("RETIRE_STOP cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o MFLAT=%h trap=%0d unsupported=%0d xc_unsupported=%0d",
+               cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15], m_flat,
                trap, unsupported, xc_unsup);
       if (dumpmem != "")
         $writememh(dumpmem, ram.mem);
@@ -385,8 +437,8 @@ module besm6_machine_tb;
         $write(" %02x", chars[i]);
       $write("\n");
       if (halted) begin
-        $display("DHRYSTONE_HALT cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
-                 cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
+        $display("DHRYSTONE_HALT cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o MFLAT=%h trap=%0d unsupported=%0d xc_unsupported=%0d",
+                 cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15], m_flat,
                  trap, unsupported, xc_unsup);
         if (dumpmem != "")
           $writememh(dumpmem, ram.mem);
@@ -412,11 +464,15 @@ module besm6_machine_tb;
                    dut.u_wrapper.u_media.disk_unit_q, dut.u_wrapper.u_media.writable_q,
                    dut.u_wrapper.u_media.mapped_valid_q, dut.u_wrapper.u_media.mapped_drum_q);
         if (opcode == 7'd47)
-          $display("E57_DIAG ea=%0o requested_id=%012h unit=%0d present=%0d mounted=%0d disk_unit=%0d image_id=%012h writable=%0d",
+          $display("E57_DIAG ea=%0o requested_id=%012h requested_unit=%0d disk_unit=%0d attach_slot=%0d attach_unit=%0d unit_valid=%h image_id=%012h writable=%0d",
                    dut.u_wrapper.u_media.ea_q, dut.u_wrapper.u_media.a_in_q,
-                   dut.u_wrapper.u_media.e57_m13_unit, dut.u_wrapper.u_media.present_q,
-                   dut.u_wrapper.u_media.mounted_q, dut.u_wrapper.u_media.disk_unit_q,
-                   dut.u_wrapper.u_media.tape_id_q, dut.u_wrapper.u_media.writable_q);
+                   dut.u_wrapper.u_media.e57_m13_unit,
+                   dut.u_wrapper.u_media.disk_unit_q,
+                   volume_attach_index, volume_attach_unit,
+                   (dut.u_wrapper.u_media.disk_unit_q >= 6'd24 &&
+                    dut.u_wrapper.u_media.disk_unit_q <= 6'd39),
+                   dut.u_wrapper.u_media.tape_id_q,
+                   dut.u_wrapper.u_media.writable_q);
         if (dumpmem != "")
           $writememh(dumpmem, ram.mem);
         $display("DHRYSTONE_RESULT blocked-no-pass-claim");

@@ -617,11 +617,11 @@ class TestBesm6Rtl(unittest.TestCase):
         media = (RTL / "besm6_media.sv").read_text(encoding="utf-8")
         self.assertIn("input  logic [224:0] m_flat_i = 225'd0", media)
         self.assertIn("function automatic logic [47:0] m_at", media)
-        self.assertIn("m_at(m_flat_i, 13) & 6'h3F", media)
+        self.assertIn("m_at(m_flat_i, 13) & 7'h7F", media)
         self.assertIn("e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST",
                       media)
         self.assertIn("disk_unit_q  <= e57_m13_unit", media)
-        self.assertIn("a_q          <= {42'd0, e57_m13_unit}", media)
+        self.assertIn("a_q          <= {41'd0, e57_m13_unit}", media)
 
     def test_media_synthesizable_path_has_no_simulation_preload(self):
         """Default besm6_media must have no arrays, initial/$readmemh/plusargs."""

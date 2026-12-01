@@ -54,6 +54,12 @@ class GostDecoderTest(unittest.TestCase):
     def test_monsys_header_letters(self) -> None:
         self.assertEqual(decode_bytes(bytes([0x29, 0x38, 0x3C])), "ЙШЭ")
 
+    def test_bemsh_listing_symbols(self) -> None:
+        self.assertEqual(
+            decode_bytes(bytes([0x57, 0x1B, 0x36, 0x27, 0x37, 0x3B])),
+            "◇’ЦЗЧЬ",
+        )
+
 
 class DhrystoneGostOutputTest(unittest.TestCase):
     @classmethod
