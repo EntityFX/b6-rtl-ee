@@ -51,8 +51,8 @@ class CiRunnerContractTests(unittest.TestCase):
             missing = ci_run.missing_prerequisites("full", Path(tmp))
         joined = "\n".join(missing).replace("\\", "/")
         for expected in (
-            "csharp-dhrystone-reference-200-20261129",
-            "csharp-dhrystone-reference-500-trace.jsonl",
+            "csharp-dhrystone-ref200-20261130",
+            "csharp-dhrystone-ref200-trace.jsonl",
             "rtl-dhrystone-num1-debug2-20261130/full.chr",
             "csharp-dhrystone-num1-full-20261130/reference.json",
         ):

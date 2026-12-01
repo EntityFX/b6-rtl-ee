@@ -9,7 +9,7 @@ Three layers are tested:
   bus and checks *50/*51/*61/*63/*64/*65/*67/*70/*71/*72/*73/*74/*75/*76;
 * the committed ``besm6_machine_tb`` on hello.mem and smoke.mem (CPU + wrapper
   + math/print/media + RAM), plus one honest Dhrystone attempt against the C#
-  fixture in ``reports/csharp-dhrystone-reference-200-20261129``;
+  fixture in ``reports/csharp-dhrystone-ref200-20261130``;
 * a directed CPU+wrapper debug-watch harness for E67 fetch (mode 0) and store
   (mode 1) watchpoints, including the K=cont/H=0 abort redirect.
 
@@ -32,7 +32,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT / "sv" / "rtl"
 TB = ROOT / "sv" / "tb"
-FIXTURE_200 = ROOT / "reports" / "csharp-dhrystone-reference-200-20261129"
+FIXTURE_200 = ROOT / "reports" / "csharp-dhrystone-ref200-20261130"
 EXPORTER = ROOT / "tools" / "export_rtl_fixture.py"
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -1459,7 +1459,7 @@ class TestDhrystoneAttempt(unittest.TestCase):
         0o2010 upper; the first *70 is step 2).
         """
         trace = (ROOT / "reports" /
-                 "csharp-dhrystone-reference-500-trace.jsonl")
+                 "csharp-dhrystone-ref200-trace.jsonl")
         memory_file = FIXTURE_200 / "initial-memory.bin"
         if not trace.is_file() or not memory_file.is_file():
             self.skipTest("reference trace or initial memory not present")

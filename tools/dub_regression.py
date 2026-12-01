@@ -79,7 +79,8 @@ TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
-import gost_decode  # noqa: E402  (local tool, imported as a module)
+import gost_decode  # noqa: E402  (legacy GOST-only helper)
+import mixed_output_compare  # noqa: E402
 import rtl_sim  # noqa: E402
 
 
@@ -863,15 +864,21 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         # 5. Decode output and load final RTL state/memory when available.
         rtl_text = ""
         output_check = None
+        mixed_report = None
+        csharp_text = str(reference.get("output", ""))
         if char_path.is_file():
             data = char_path.read_bytes()
-            rtl_text = gost_decode.decode_bytes(data)
+            mixed_report = mixed_output_compare.compare_stream_bytes(
+                data, csharp_text)
+            rtl_text = mixed_report["decoded"]["literalText"]
             (job_dir / "rtl-output.txt").write_text(
                 rtl_text, encoding="utf-8", newline="")
+            (job_dir / "mixed-output.json").write_text(
+                json.dumps(mixed_report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8", newline="")
             output_check = "file"
         else:
             output_check = "missing"
-        csharp_text = str(reference.get("output", ""))
         (job_dir / "csharp-output.txt").write_text(
             csharp_text, encoding="utf-8", newline="")
 
@@ -909,17 +916,38 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             memory_report = {"error": "RTL memory dump is missing"}
             record["warnings"].append("STOP without +DUMPMEM output")
 
-        output_report = compare_output(rtl_text, csharp_text)
-        if output_check == "missing":
-            output_report["error"] = "RTL CHAROUT file is missing"
+        if mixed_report is None:
+            output_report = {
+                "rtlChars": 0,
+                "csharpChars": len(csharp_text),
+                "match": False,
+                "classification": "UNKNOWN",
+                "firstDiff": None,
+                "rtlReplacementChars": 0,
+                "error": "RTL CHAROUT file is missing",
+            }
             output_ok = False
         else:
+            comparison = mixed_report["comparison"]
+            output_report = {
+                "rtlChars": len(rtl_text),
+                "csharpChars": len(csharp_text),
+                "match": comparison["classification"] == "EXACT",
+                "classification": comparison["classification"],
+                "reason": comparison.get("reason"),
+                "differenceKind": comparison.get("differenceKind"),
+                "firstDiff": comparison.get("firstDifference"),
+                "rtlReplacementChars": len(
+                    mixed_report["decoded"]["unknownBytes"]),
+                "segments": mixed_report["segments"],
+                "mixed": comparison,
+            }
             output_ok = bool(output_report["match"])
 
         if output_report["rtlReplacementChars"]:
             record["warnings"].append(
                 f"decoder rendered {output_report['rtlReplacementChars']} "
-                "unknown byte(s) as U+FFFD")
+                "unknown byte(s)")
 
         required_state = bool(state_checks) and all(
             state_checks[name] for name in ("k", "h", "a", "y", "r", "c"))

@@ -85,8 +85,8 @@ FAST_TESTS = (
 # These are the report/fixture inputs that keep every full-suite test from
 # skipping.  They are generated artifacts and are intentionally not committed.
 FULL_REQUIRED_PATHS = (
-    "reports/csharp-dhrystone-reference-200-20261129",
-    "reports/csharp-dhrystone-reference-500-trace.jsonl",
+    "reports/csharp-dhrystone-ref200-20261130",
+    "reports/csharp-dhrystone-ref200-trace.jsonl",
     "reports/rtl-dhrystone-num1-debug2-20261130/full.chr",
     "reports/csharp-dhrystone-num1-full-20261130/reference.json",
 )
