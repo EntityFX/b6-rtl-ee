@@ -13,7 +13,10 @@
 //        unit [17:12], tract [4:0], sector [7:6], paragraph [25:24],
 //        page [34:30], disk zone [11:0]. Disk seek is a hosted no-op like C#;
 //        no physical positioning is modelled. Memory is moved word by word
-//        through mem_req/mem_ready.
+//        through mem_req/mem_ready.  Zone bounds and write permission follow
+//        C# TapeImage for every mount kind: a read past the image zero-fills
+//        and an out-of-range or read-only write is dropped.  Structural
+//        failures (invalid unit, missing slot, zero-zone mount) still trap.
 //        Drum controllers 0..23 are attached (C# uses unit & 31 and lazily
 //        creates drums). Disk units 24..55 address dense volume images
 //        selected by an E57 ASSIGN catalog query; an unmounted disk is lazily
@@ -72,10 +75,13 @@
 //        bytes.  A catalog "success" without a usable slot (or on an
 //        already-bound unit) is an explicit trap, never a fake mount.  The
 //        environment is the slot allocator and must place the file bytes (or
-//        a zeroed scratch image) in that slot and must not alias two live
-//        units to one slot.  file_slot_zones_i bounds the mounted image
-//        (1..288 zones); zone accesses outside it are refused.  Mounts made
-//        through FILE_OPEN/SCRATCH_OPEN have volume id 0 and are not visible
+//        a zeroed scratch image) in that slot; the ownership bitmap reports
+//        which dense slots a live unit currently references.  Catalog ASSIGN
+//        may still share a volume image between units, matching the C#
+//        independent TapeImage mounts.  file_slot_zones_i bounds the mounted
+//        image (1..288 zones); out-of-zone accesses follow C# TapeImage: reads
+//        zero-fill and writes are dropped.  Mounts made through
+//        FILE_OPEN/SCRATCH_OPEN have volume id 0 and are not visible
 //        to FIND, matching the C# mount tables.
 //        Operations 1, 5, 6, 31 and all other operation numbers remain
 //        explicit unsupported traps, matching the C# release/change-status
@@ -86,7 +92,28 @@
 //        watchdog interval; it never produces a silent zero success.
 //        E57 RELEASE pulses release_pulse_o/release_mask_o so an external
 //        volume/file catalog can drop the same units from its own mount table
-//        (needed to clear FILE_OPEN busy state and free slots).
+//        (needed to clear FILE_OPEN busy state and free slots).  A device
+//        configuration that detaches a unit (media_present_i=0) raises the
+//        same release notification, so external busy/ownership state clears
+//        in step with the RTL.
+//
+//        Slot ownership is explicit.  Each mounted unit references one dense
+//        slot (unit_slots_q), including a logically-zero E70 lazy image, and
+//        media_slot_owned_mask_o exports the "referenced by a live unit"
+//        bitmap.  E70 lazy allocation only takes an unowned slot (no free slot
+//        is an explicit failure), so a lazy image never silently takes the
+//        place of another lazy image.  A lazy zero image never reads or writes
+//        its nominal slot, so overlaying a catalog image is byte-safe; the
+//        catalog bytes stay intact and a later ASSIGN can still share or use
+//        them exactly as C# does.  Releasing the lazy unit clears its bitmap
+//        bit.  Catalog ASSIGN/FILE_OPEN use the C# mount tables and are not
+//        forced to be exclusive.  FIND reports the most recently mounted
+//        findable unit for an id, matching TapeMountService._disksByTapeId.
+//        After that unit is released the RTL falls back to the next most
+//        recent match; C# instead walks its insertion-ordered unit table, so
+//        the two can differ only after releasing the indexed unit while three
+//        or more units share one id.  The RTL fallback is deterministic and
+//        never invents a unit.
 //   *71  simplified terminal output (flags == 4) from
 //        HostedTerminalService.Operations.cs: KOI-7 bytes are emitted on
 //        char_o/char_we_o, stopping at NUL or the end address, then one ASCII
@@ -296,7 +323,9 @@ module besm6_media #(
   output logic [47:0] media_probe_tape_id_o,
   output logic [31:0] media_valid_mask_o,
   output logic [31:0] media_writable_mask_o,
-  output logic [31:0] media_findable_mask_o
+  output logic [31:0] media_findable_mask_o,
+  // Dense-slot allocation bitmap: bit s is set while a live unit owns slot s.
+  output logic [VOLUME_SLOTS-1:0] media_slot_owned_mask_o
 );
 
   // -- opcodes (canonical indices from tools/besm6tape.py) -------------------
@@ -314,6 +343,8 @@ module besm6_media #(
   // Catalog slot index width.  The port index width is $clog2(VOLUME_SLOTS);
   // keep at least one bit for the single-slot corner case.
   localparam int SLOT_W = (VOLUME_SLOTS <= 2) ? 1 : $clog2(VOLUME_SLOTS);
+  // Mount-order tag used by E57 FIND to mirror _disksByTapeId (most recent).
+  localparam int SEQ_W = 8;
   localparam logic [5:0] DISK_BASE = 6'd24;
   localparam logic [5:0] DISK_LAST = 6'd55; // C# accepts units 24..55
   localparam int         DISK_UNITS = 32;    // 55 - 24 + 1
@@ -404,15 +435,15 @@ module besm6_media #(
   // Logically-zero image.  The E70 lazy MountTape(0, unit) creates an empty
   // read-only 288-zone image without touching the external backing slot.
   logic [31:0]  unit_zero_q;
-  // FILE_OPEN/SCRATCH_OPEN mounts follow the C# TapeImage bounds behavior
-  // (zero-fill reads, silently dropped out-of-range/read-only writes).
-  logic [31:0]  unit_file_like_q;
   // FIND visibility.  ASSIGN/configuration and lazy mounts are indexed by
   // volume id, matching TapeMountService._disksByTapeId.  FILE_OPEN/
   // SCRATCH_OPEN mounts have id 0 and are not inserted into the C# tape-id
   // index, so FIND must not report them.
   logic [31:0]  unit_findable_q;
   logic [1535:0] unit_tape_ids_q; // 32 * 48-bit volume id per unit
+  // Mount order per unit for the C# _disksByTapeId "most recent" lookup.
+  logic [32*SEQ_W-1:0] unit_seq_q;
+  logic [SEQ_W-1:0]    mount_seq_q;
 
   // Last-attached summary retained for existing diagnostics.  present_q and
   // mounted_q are derived (any attached unit); disk_unit_q/tape_id_q/
@@ -611,25 +642,58 @@ module besm6_media #(
     id_of = ids[idx * 48 +: 48];
   endfunction
 
+  function automatic logic [SEQ_W-1:0] seq_of(
+      input logic [32*SEQ_W-1:0] seqs,
+      input logic [4:0] idx);
+    seq_of = seqs[idx * SEQ_W +: SEQ_W];
+  endfunction
 
+  // True when a *different* live unit is already bound to `slot`.  Used by
+  // the allocation bitmap: a logically-zero lazy image owns its nominal slot
+  // even though it never accesses the backing store.  Catalog ASSIGN and
+  // FILE_OPEN still follow the C# mount tables and may share a catalog image;
+  // only the lazy allocator needs the exclusive view.
+  function automatic logic slot_owned_elsewhere(
+      input logic [31:0] valid,
+      input logic [32*SLOT_W-1:0] slots,
+      input integer slot,
+      input logic [5:0] excl);
+    integer u;
+    begin
+      slot_owned_elsewhere = 1'b0;
+      for (u = 0; u < DISK_UNITS; u = u + 1) begin
+        if (({1'b0, u[4:0]} != excl) && valid[u] &&
+            (slot_of(slots, u[4:0]) == slot[SLOT_W-1:0]))
+          slot_owned_elsewhere = 1'b1;
+      end
+    end
+  endfunction
 
-  // E57 FIND: lowest attached, findable unit whose stored volume id equals
-  // `id` exactly.  A zero id only matches a stored zero; it is not a
-  // wildcard.  FILE_OPEN/SCRATCH_OPEN mounts are not findable (C# keeps them
-  // only in _disksByUnit, not _disksByTapeId).
+  // E57 FIND: findable unit whose stored volume id equals `id` exactly and
+  // which has the highest mount sequence.  This mirrors the C#
+  // TapeMountService._disksByTapeId index (the most recent mount for an id);
+  // after that unit is released it selects the next most recent match, while
+  // C# walks insertion order (equal for 1-2 duplicate units, an explicitly
+  // bounded divergence for 3+).  A zero id only matches a stored zero; it is
+  // not a wildcard.  FILE_OPEN/SCRATCH_OPEN mounts are not findable (C# keeps
+  // them only in _disksByUnit, not _disksByTapeId).
   function automatic logic [5:0] find_unit(input logic [31:0] valid,
                                           input logic [31:0] findable,
                                           input logic [1535:0] ids,
+                                          input logic [32*SEQ_W-1:0] seqs,
                                           input logic [47:0] id);
     integer i;
     logic   found;
+    logic [SEQ_W-1:0] best;
     begin
       find_unit = 6'd0;
       found     = 1'b0;
+      best      = '0;
       for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (!found && valid[i] && findable[i] &&
-            (id_of(ids, i[4:0]) == id)) begin
+        if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id) &&
+            (!found || (seq_of(seqs, i[4:0]) > best))) begin
           find_unit = 6'd24 + i[5:0];
+          best      = seq_of(seqs, i[4:0]);
           found     = 1'b1;
         end
       end
@@ -718,26 +782,33 @@ module besm6_media #(
       (state_q == ST_E57_SO_CAT) && file_ack_i &&
       (file_error_i == 6'd0) && file_bind_ok;
 
-  // E70 lazy-mount slot allocator (combinational over the live unit table).
+  // Dense-slot allocation bitmap.  A slot is owned while any live unit,
+  // including a logically-zero lazy image, is bound to it.  This is the
+  // authoritative "scratch-slot reservation" view used by lazy allocation;
+  // catalog ASSIGN and FILE_OPEN keep the C# mount-table semantics and may
+  // reference the same catalog image from more than one unit.
+  logic [VOLUME_SLOTS-1:0] slot_owned_comb;
+  always_comb begin
+    integer s;
+    slot_owned_comb = '0;
+    for (s = 0; s < VOLUME_SLOTS; s = s + 1)
+      slot_owned_comb[s] = slot_owned_elsewhere(unit_valid_q, unit_slots_q,
+                                                s, 6'd63);
+  end
+
+  // E70 lazy-mount slot allocator (combinational over the allocation bitmap).
   // Lowest catalog slot not referenced by a live unit.  The external volume
   // catalog may own more slots than are currently mounted, so "free" here is
-  // exactly "not bound to any unit"; the environment remains the slot owner.
+  // exactly "not owned by a unit"; a catalog image in that slot is not touched
+  // by the zero image and a later catalog mount may still share it safely.
   logic [SLOT_W-1:0] free_slot_comb;
   logic              free_slot_found;
   always_comb begin
     integer s;
-    integer u;
-    logic   used;
     free_slot_comb  = '0;
     free_slot_found = 1'b0;
     for (s = 0; s < VOLUME_SLOTS; s = s + 1) begin
-      used = 1'b0;
-      for (u = 0; u < DISK_UNITS; u = u + 1) begin
-        if (unit_valid_q[u] &&
-            (slot_of(unit_slots_q, u[4:0]) == s[SLOT_W-1:0]))
-          used = 1'b1;
-      end
-      if (!used && !free_slot_found) begin
+      if (!slot_owned_comb[s] && !free_slot_found) begin
         free_slot_comb  = s[SLOT_W-1:0];
         free_slot_found = 1'b1;
       end
@@ -755,9 +826,10 @@ module besm6_media #(
       unit_slots_q     <= '0;
       unit_zones_q     <= '0;
       unit_zero_q      <= 32'd0;
-      unit_file_like_q <= 32'd0;
       unit_findable_q  <= 32'd0;
       unit_tape_ids_q  <= 1536'd0;
+      unit_seq_q       <= '0;
+      mount_seq_q      <= '0;
       disk_unit_q      <= DISK_BASE;
       tape_id_q        <= 48'd0;
       writable_q       <= 1'b1;
@@ -781,9 +853,9 @@ module besm6_media #(
             unit_slots_q[i*SLOT_W +: SLOT_W] <= '0;
             unit_zones_q[i*9 +: 9]      <= 9'd288;
             unit_zero_q[i]              <= 1'b0;
-            unit_file_like_q[i]         <= 1'b0;
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= preload_tape_id;
+            unit_seq_q[i*SEQ_W +: SEQ_W] <= '0;
           end
         end
       end
@@ -811,9 +883,10 @@ module besm6_media #(
               unit_slots_q[i*SLOT_W +: SLOT_W] <= '0;
               unit_zones_q[i*9 +: 9]      <= 9'd288;
               unit_zero_q[i]              <= 1'b0;
-              unit_file_like_q[i]         <= 1'b0;
-              unit_findable_q[i]          <= 1'b1;
+              unit_findable_q[i]          <= media_present_i;
               unit_tape_ids_q[i*48 +: 48] <= media_tape_id_i;
+              if (media_present_i)
+                unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
             end
           end
           disk_unit_q   <= media_unit_i;
@@ -821,6 +894,7 @@ module besm6_media #(
           writable_q    <= media_writable_i;
           active_slot_q <= '0;
           if (media_present_i) begin
+            mount_seq_q       <= mount_seq_q + 8'd1;
             attach_pulse_q    <= 1'b1;
             attach_mask_q     <= unit_bit(media_unit_i);
             attach_unit_q     <= media_unit_i;
@@ -842,15 +916,16 @@ module besm6_media #(
             unit_slots_q[i*SLOT_W +: SLOT_W] <= att_slot_q;
             unit_zones_q[i*9 +: 9]      <= 9'd288;
             unit_zero_q[i]              <= 1'b0;
-            unit_file_like_q[i]         <= 1'b0;
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= att_tape_id_q;
+            unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
           end
         end
         disk_unit_q  <= e57_m13_unit;
         tape_id_q     <= att_tape_id_q;
         writable_q    <= att_writable_q;
         active_slot_q <= att_slot_q;
+        mount_seq_q   <= mount_seq_q + 8'd1;
         attach_pulse_q    <= 1'b1;
         attach_mask_q     <= unit_bit(e57_m13_unit);
         attach_unit_q     <= e57_m13_unit;
@@ -870,15 +945,16 @@ module besm6_media #(
             unit_slots_q[i*SLOT_W +: SLOT_W] <= e70_auto_slot_q;
             unit_zones_q[i*9 +: 9]      <= 9'd288;
             unit_zero_q[i]              <= 1'b1;
-            unit_file_like_q[i]         <= 1'b0;
             unit_findable_q[i]          <= 1'b1;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
+            unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
           end
         end
         disk_unit_q   <= e70_auto_unit_q;
         tape_id_q     <= 48'd0;
         writable_q    <= 1'b0;
         active_slot_q <= e70_auto_slot_q;
+        mount_seq_q   <= mount_seq_q + 8'd1;
         attach_pulse_q    <= 1'b1;
         attach_mask_q     <= unit_bit(e70_auto_unit_q);
         attach_unit_q     <= e70_auto_unit_q;
@@ -897,15 +973,16 @@ module besm6_media #(
             unit_slots_q[i*SLOT_W +: SLOT_W] <= file_slot_i;
             unit_zones_q[i*9 +: 9]      <= file_slot_zones_i;
             unit_zero_q[i]              <= 1'b0;
-            unit_file_like_q[i]         <= 1'b1;
             unit_findable_q[i]          <= 1'b0;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
+            unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
           end
         end
         disk_unit_q   <= file_unit_q;
         tape_id_q     <= 48'd0;
         writable_q    <= file_write_q;
         active_slot_q <= file_slot_i;
+        mount_seq_q   <= mount_seq_q + 8'd1;
         attach_pulse_q    <= 1'b1;
         attach_mask_q     <= unit_bit(file_unit_q);
         attach_unit_q     <= file_unit_q;
@@ -923,15 +1000,16 @@ module besm6_media #(
             unit_slots_q[i*SLOT_W +: SLOT_W] <= file_slot_i;
             unit_zones_q[i*9 +: 9]      <= file_zones_q;
             unit_zero_q[i]              <= 1'b0;
-            unit_file_like_q[i]         <= 1'b1;
             unit_findable_q[i]          <= 1'b0;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
+            unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
           end
         end
         disk_unit_q   <= file_unit_q;
         tape_id_q     <= 48'd0;
         writable_q    <= 1'b1;
         active_slot_q <= file_slot_i;
+        mount_seq_q   <= mount_seq_q + 8'd1;
         attach_pulse_q    <= 1'b1;
         attach_mask_q     <= unit_bit(file_unit_q);
         attach_unit_q     <= file_unit_q;
@@ -945,7 +1023,6 @@ module besm6_media #(
         unit_valid_q    <= unit_valid_q & ~release_mask(a_in_q);
         unit_findable_q <= unit_findable_q & ~release_mask(a_in_q);
         unit_zero_q     <= unit_zero_q & ~release_mask(a_in_q);
-        unit_file_like_q <= unit_file_like_q & ~release_mask(a_in_q);
       end
     end
   end
@@ -1096,23 +1173,16 @@ module besm6_media #(
           else           c_e70_drop = 1'b1;
         end else if ((ctrl_zone >= c_disk_zones) ||
                      (ctrl_zone >= DISK_ZONES)) begin
-          // C# file/scratch TapeImage reads zero-fill beyond the image and
-          // WriteFromMemory drops out-of-range words.  Keep the old explicit
-          // trap only for ASSIGN/config mounts, whose 288-zone bound is a
-          // structural property of this model.
-          if (unit_file_like_q[c_disk_idx]) begin
-            if (c_is_read) c_e70_zero = 1'b1;
-            else           c_e70_drop = 1'b1;
-          end else begin
-            c_valid = 1'b0;
-          end
+          // C# TapeImage.ReadToMemory zero-fills past the data length and
+          // WriteFromMemory drops out-of-range words.  This is the same for
+          // ASSIGN/config, file and scratch mounts; the 288-zone dense image
+          // is the structural boundary for every mount in this model.
+          if (c_is_read) c_e70_zero = 1'b1;
+          else           c_e70_drop = 1'b1;
         end else if (!c_is_read && !c_disk_unit_writable) begin
           // C# TapeImage.WriteFromMemory returns immediately on a read-only
-          // image.  File/scratch mounts therefore drop the write; an
-          // ASSIGN/config mount keeps the explicit refusal (and the existing
-          // read-only catalog test depends on it).
-          if (unit_file_like_q[c_disk_idx]) c_e70_drop = 1'b1;
-          else                              c_valid = 1'b0;
+          // image, so every mount kind drops the write instead of trapping.
+          c_e70_drop = 1'b1;
         end else begin
           c_media_base = DISK_BASE_W + c_disk_slot * DISK_WORDS +
                          ({7'd0, ctrl_zone, 10'b0});
@@ -1318,6 +1388,17 @@ module besm6_media #(
       end
       default: ;
     endcase
+    // Configuration detach is a release event: the external file/volume
+    // catalog must clear its busy/slot state for the same unit.  This is the
+    // same one-cycle pulse as E57 RELEASE and is mutually exclusive with it
+    // because the FSM waits while media_config_we_i is high.  The pulse is
+    // emitted for any in-range detach, so an externally-busy unit is cleared
+    // even if the RTL table and catalog were already out of sync.
+    if (media_config_we_i && (media_unit_i >= DISK_BASE) &&
+        (media_unit_i <= DISK_LAST) && !media_present_i) begin
+      release_pulse_o = 1'b1;
+      release_mask_o  = unit_bit(media_unit_i);
+    end
   end
 
   // Observability of the last successful dynamic attach.
@@ -1336,6 +1417,7 @@ module besm6_media #(
   assign media_valid_mask_o    = unit_valid_q;
   assign media_writable_mask_o = unit_writable_q;
   assign media_findable_mask_o = unit_findable_q;
+  assign media_slot_owned_mask_o = slot_owned_comb;
 
   logic [4:0] probe_idx;
   assign probe_idx = media_probe_unit_i[4:0] - DISK_BASE[4:0];
@@ -1563,8 +1645,9 @@ module besm6_media #(
             fail_unsup_q <= c_unsup;
             state_q      <= ST_FAIL;
           end else if (c_e70_drop) begin
-            // C# WriteFromMemory returns without touching a read-only or
-            // out-of-range file image: accept the instruction, write nothing.
+            // C# WriteFromMemory returns without touching a read-only,
+            // out-of-range or lazy-zero image: accept the instruction and
+            // write nothing.
             state_q <= ST_DONE;
           end else begin
             e70_count_q   <= c_count;
@@ -1920,9 +2003,10 @@ module besm6_media #(
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end else begin
-            // FIND: exact match against findable per-unit volume ids.
+            // FIND: most recent exact match against findable per-unit ids.
             a_q         <= {42'd0, find_unit(unit_valid_q, unit_findable_q,
-                                             unit_tape_ids_q, a_in_q)};
+                                             unit_tape_ids_q, unit_seq_q,
+                                             a_in_q)};
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end

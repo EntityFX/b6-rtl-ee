@@ -165,6 +165,7 @@ module besm6_media_tb #(
   logic [31:0] media_valid_mask;
   logic [31:0] media_writable_mask;
   logic [31:0] media_findable_mask;
+  logic [VOLUME_SLOTS-1:0] media_slot_owned_mask;
 
   // Fixture/control state for the simulation-only file catalog.
   logic        file_catalog_enable;
@@ -218,6 +219,10 @@ module besm6_media_tb #(
   logic [SLOT_W-1:0] attach_last_slot;
   logic [1:0]  attach_last_kind;
   logic        attach_last_zero;
+  // Release-notification monitor (E57 RELEASE and configuration detach).
+  integer release_count;
+  logic [47:0] release_seen_mask;
+  logic [47:0] release_last_mask;
 
   always @(posedge clk) begin
     if (!rst && (mem_req_o || mem_rd_req || mem_wr_req))
@@ -370,7 +375,8 @@ module besm6_media_tb #(
     .media_probe_tape_id_o(probe_tape_id),
     .media_valid_mask_o(media_valid_mask),
     .media_writable_mask_o(media_writable_mask),
-    .media_findable_mask_o(media_findable_mask)
+    .media_findable_mask_o(media_findable_mask),
+    .media_slot_owned_mask_o(media_slot_owned_mask)
   );
   defparam dut.VOLUME_SLOTS = VOLUME_SLOTS;
   defparam dut.MEDIA_ADDR_W = MEDIA_ADDR_W;
@@ -524,6 +530,18 @@ module besm6_media_tb #(
     end
   end
 
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      release_count     <= 0;
+      release_seen_mask <= 48'd0;
+      release_last_mask <= 48'd0;
+    end else if (release_pulse) begin
+      release_count     <= release_count + 1;
+      release_seen_mask <= release_seen_mask | release_mask;
+      release_last_mask <= release_mask;
+    end
+  end
+
   // File catalog results are also visible in the trace.
   always @(posedge clk) begin
     if (!rst && file_req && file_ack)
@@ -673,6 +691,9 @@ module besm6_media_tb #(
     attach_last_slot  = '0;
     attach_last_kind  = 2'd0;
     attach_last_zero  = 1'b0;
+    release_count     = 0;
+    release_seen_mask = 48'd0;
+    release_last_mask = 48'd0;
     probe_unit        = 6'd24;
 
     // File-catalog fixtures.  Defaults keep a bare run self-contained; the
@@ -1070,12 +1091,28 @@ module besm6_media_tb #(
       check48("e70_disk_zone287_last", 48'hFFFFFF000000,
               u_ram.mem[15'h3800 + 1023]);
     end
-    expect_fail(OP_S70, 15'd0,
-                (48'd1 << 39) | (48'd24 << 12) | 48'd288,
-                "e70_zone288_refused");
-    expect_fail(OP_S70, 15'd0,
-                (48'd1 << 39) | (48'd24 << 12) | 48'd4095,
-                "e70_zone4095_refused");
+    // C# TapeImage zero-fills reads past the image: zone 288 and 4095 are
+    // dense out-of-range zones, not an explicit trap.  A write there is
+    // silently dropped exactly like WriteFromMemory.
+    begin : e70_zone_bounds_csharp
+      logic [47:0] result;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd26 << 30) | 48'd288,
+                "e70_zone288_zero_read", result);
+      check48("e70_zone288_zero_word0", 48'h0, u_ram.mem[15'h6800]);
+      check48("e70_zone288_zero_last", 48'h0, u_ram.mem[15'h6800 + 1023]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd27 << 30) | 48'd4095,
+                "e70_zone4095_zero_read", result);
+      check48("e70_zone4095_zero_word0", 48'h0, u_ram.mem[15'h6C00]);
+      for (i = 0; i < 1024; i = i + 1)
+        u_ram.mem[15'h6800 + i] = 48'hBAD000000000 + i;
+      expect_ok(OP_S70, 15'd0,
+                (48'd24 << 12) | (48'd26 << 30) | 48'd288,
+                "e70_zone288_write_dropped", result);
+      check48("e70_zone288_write_untouched", 48'hEA0000090000,
+              u_media_mem.disk_mem[0]);
+    end
     expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd56 << 12),
                 "e70_unit56_refused");
 
@@ -1140,9 +1177,15 @@ module besm6_media_tb #(
                 "e57_release_before_read_only", result);
       expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_assign_read_only", result);
       check48("e57_assign_read_only_unit", 48'd24, result);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd24 << 12) | (48'd4 << 30) | 48'd1,
-                  "e70_disk_read_only_write");
+      // C# TapeImage.WriteFromMemory returns immediately on a read-only
+      // image: the E70 write succeeds without touching the backing store.
+      for (i = 0; i < 1024; i = i + 1)
+        u_ram.mem[15'h7400 + i] = 48'h5A5A00000000 + i;
+      expect_ok(OP_S70, 15'd0,
+                (48'd24 << 12) | (48'd29 << 30) | 48'd1,
+                "e70_disk_read_only_write_dropped", result);
+      check48("e70_disk_read_only_write_untouched", 48'h0,
+              u_media_mem.disk_mem[1024]);
     end
 
     // -- media port: top of the 288-zone disk and a 32K-word drum --------
@@ -1501,10 +1544,15 @@ module besm6_media_tb #(
       check48("e57_readonly_attach_slot", 48'd2,
               {{(48-SLOT_W){1'b0}}, volume_attach_index});
 
-      // A write to the read-only unit26 must trap.
-      expect_fail(OP_S70, 15'd0,
-                  (48'd26 << 12) | (48'd4 << 30),
-                  "e70_readonly_write_refused");
+      // A write to the read-only unit26 is dropped (C# WriteFromMemory), so
+      // the catalog slot bytes must stay unchanged.
+      for (i = 0; i < 1024; i = i + 1)
+        u_ram.mem[15'h7800 + i] = 48'hDEAD00000000 + i;
+      expect_ok(OP_S70, 15'd0,
+                (48'd26 << 12) | (48'd30 << 30),
+                "e70_readonly_write_dropped", result);
+      check48("e70_readonly_write_untouched", RO_WORD0,
+              u_media_mem.disk_mem[2*294912]);
       // A read from slot2 zone0 must still work (page5).
       expect_ok(OP_S70, 15'd0,
                 (48'd1 << 39) | (48'd26 << 12) | (48'd5 << 30),
@@ -2095,11 +2143,200 @@ module besm6_media_tb #(
                VOLUME_SLOTS);
     end
 
+    // =====================================================================
+    // E57 residual edge cases: configuration detach notification, explicit
+    // dense-slot ownership, C#-matching FIND for duplicate id 0, and
+    // lazy-vs-catalog slot isolation.
+    // =====================================================================
+    begin : e57_residual_edges
+      logic [47:0] result;
+      logic [47:0] release_all;
+      localparam logic [47:0] DETACH_ID = 48'hDE7A00000042;
+      localparam logic [47:0] SLOT0_WIDE = 48'h404000000000;
+      integer base;
+      integer attaches_before;
+      integer releases_before;
+      integer k;
+
+      // Clean unit bank so the ownership checks are deterministic.  Bits
+      // 47:16 cover units 24..55.
+      release_all = 48'hFFFFFFFFFFFF;
+      expect_ok(OP_S57, 15'o4000, release_all,
+                "e57_residual_release_all", result);
+      check48("e57_residual_all_released", 48'd0,
+              {16'd0, media_valid_mask});
+      check48("e57_residual_slots_free", 48'h0,
+              {{(48-VOLUME_SLOTS){1'b0}}, media_slot_owned_mask});
+
+      // Device configuration attach on unit42, then detach via
+      // media_present_i=0.  The detach must emit the release notification and
+      // clear the catalog busy bit for unit42 (index 18).
+      @(negedge clk);
+      media_config_we_i = 1'b1;
+      media_unit_i      = 6'd42;
+      media_tape_id_i   = DETACH_ID;
+      media_present_i   = 1'b1;
+      media_writable_i  = 1'b1;
+      @(posedge clk); #1;
+      media_config_we_i = 1'b0;
+      @(posedge clk); #1;
+      check48("e57_residual_config_attach", 48'd42,
+              {42'd0, attach_last_unit});
+      check48("e57_residual_config_attach_kind", 48'd1,
+              {46'd0, attach_last_kind});
+      check48("e57_residual_config_attach_slot_owned", 48'd1,
+              {47'd0, media_slot_owned_mask[0]});
+      check48("e57_residual_config_busy_set", 48'd1,
+              {47'd0, file_busy_q[18]});
+      probe_unit = 6'd42;
+      #1;
+      check48("e57_residual_config_probe_valid", 48'd1, {47'd0, probe_valid});
+
+      attaches_before = attach_count;
+      releases_before = release_count;
+      @(negedge clk);
+      media_config_we_i = 1'b1;
+      media_unit_i      = 6'd42;
+      media_present_i   = 1'b0;
+      media_writable_i  = 1'b0;
+      @(posedge clk); #1;
+      media_config_we_i = 1'b0;
+      @(posedge clk); #1;
+      check48("e57_residual_config_detach_release", releases_before + 1,
+              release_count);
+      check48("e57_residual_config_detach_mask", 48'd1,
+              {47'd0, release_seen_mask[29]});
+      check48("e57_residual_config_detach_no_attach", attaches_before,
+              attach_count);
+      check48("e57_residual_config_busy_cleared", 48'd0,
+              {47'd0, file_busy_q[18]});
+      check48("e57_residual_config_findable_cleared", 48'd0,
+              {47'd0, media_findable_mask[18]});
+      check48("e57_residual_config_detach_probe", 48'd0, {47'd0, probe_valid});
+      check48("e57_residual_config_detach_slots", 48'h0,
+              {{(48-VOLUME_SLOTS){1'b0}}, media_slot_owned_mask});
+      expect_ok(OP_S57, 15'o10, DETACH_ID,
+                "e57_residual_config_detach_find", result);
+      check48("e57_residual_config_detach_find_a", 48'd0, result);
+
+      // Two lazy id-0 mounts own distinct slots.  C# _disksByTapeId[0]
+      // points at the most recent mount, so FIND 0 reports unit39, not the
+      // lowest unit38.
+      probe_unit = 6'd38;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd38 << 12) | (48'd24 << 30),
+                "e70_residual_lazy38", result);
+      probe_unit = 6'd39;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd39 << 12) | (48'd24 << 30),
+                "e70_residual_lazy39", result);
+      probe_unit = 6'd38;
+      #1;
+      check48("e57_residual_lazy38_probe_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, probe_slot});
+      probe_unit = 6'd39;
+      #1;
+      check48("e57_residual_lazy39_probe_slot", 48'd1,
+              {{(48-SLOT_W){1'b0}}, probe_slot});
+      check48("e57_residual_lazy_slot0_owned", 48'd1,
+              {47'd0, media_slot_owned_mask[0]});
+      check48("e57_residual_lazy_slot1_owned", 48'd1,
+              {47'd0, media_slot_owned_mask[1]});
+      // Overlaying the unmounted catalog image in slot0 is byte-safe: the
+      // logically-zero lazy image never writes its nominal slot.
+      check48("e57_residual_lazy_overlay_catalog_untouched", SLOT0_WIDE,
+              u_media_mem.disk_mem[0]);
+      expect_ok(OP_S57, 15'o10, 48'd0,
+                "e57_residual_find_zero_recent", result);
+      check48("e57_residual_find_zero_recent_a", 48'd39, result);
+
+      // Two lazy images may overlay catalog slots without corrupting them:
+      // the catalog bytes are untouched and a later mount can still use them.
+      // Release the most recent lazy mount: FIND falls back to unit38.
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 32,
+                "e57_residual_release_lazy39", result);
+      expect_ok(OP_S57, 15'o10, 48'd0,
+                "e57_residual_find_zero_after_release", result);
+      check48("e57_residual_find_zero_after_release_a", 48'd38, result);
+      check48("e57_residual_slot1_free", 48'd0,
+              {47'd0, media_slot_owned_mask[1]});
+
+      // Release the remaining lazy image: slot0 becomes available again.
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 33,
+                "e57_residual_release_lazy38", result);
+      expect_ok(OP_S57, 15'o10, 48'd0,
+                "e57_residual_find_zero_empty", result);
+      check48("e57_residual_find_zero_empty_a", 48'd0, result);
+      check48("e57_residual_slots_free_after_lazy", 48'h0,
+              {{(48-VOLUME_SLOTS){1'b0}}, media_slot_owned_mask});
+
+      // FILE_OPEN on unit32 now succeeds into the freed slot0.
+      base = 15'h6610;
+      u_ram.mem[base + 1] = (48'd32 << 36) | (48'd1 << 29) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_residual_file_after_release_ok", result);
+      check48("e57_residual_file_after_release_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 39,
+                "e57_residual_release_file32", result);
+
+      // A real ASSIGN into the freed slot0 now works and reads the catalog
+      // image bytes, proving lazy release returns ownership.
+      set_m13(15'd40);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                "e57_residual_assign_after_lazy_release", result);
+      check48("e57_residual_assign_after_lazy_a", 48'd40, result);
+      check48("e57_residual_assign_after_lazy_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd40 << 12) | (48'd24 << 30),
+                "e70_residual_assign_after_lazy_read", result);
+      check48("e70_residual_assign_after_lazy_word0", SLOT0_WIDE,
+              u_ram.mem[15'h6000]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 31,
+                "e57_residual_release_unit40", result);
+
+      // Configuration read-only behaviour matches TapeImage: reads inside
+      // the 288-zone image work, out-of-zone reads zero-fill, and writes are
+      // dropped because the configured image is read-only.
+      @(negedge clk);
+      media_config_we_i = 1'b1;
+      media_unit_i      = 6'd43;
+      media_tape_id_i   = 48'hDE7A00000043;
+      media_present_i   = 1'b1;
+      media_writable_i  = 1'b0;
+      @(posedge clk); #1;
+      media_config_we_i = 1'b0;
+      @(posedge clk); #1;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd43 << 12) | (48'd25 << 30),
+                "e70_residual_config_readonly_read", result);
+      check48("e70_residual_config_readonly_word0", SLOT0_WIDE,
+              u_ram.mem[15'h6400]);
+      for (k = 0; k < 1024; k = k + 1)
+        u_ram.mem[15'h6400 + k] = 48'h0BAD00000000 + k;
+      expect_ok(OP_S70, 15'd0,
+                (48'd43 << 12) | (48'd25 << 30),
+                "e70_residual_config_readonly_write_dropped", result);
+      check48("e70_residual_config_readonly_untouched", SLOT0_WIDE,
+              u_media_mem.disk_mem[0]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd43 << 12) | (48'd26 << 30) | 48'd288,
+                "e70_residual_config_zone288_zero", result);
+      check48("e70_residual_config_zone288_word0", 48'h0,
+              u_ram.mem[15'h6800]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 28,
+                "e57_residual_release_config43", result);
+    end
+
     if (errors == 0)
       $display("MEDIA_TB PASS cases=%0d", cases);
     else
       $display("MEDIA_TB FAIL errors=%0d cases=%0d", errors, cases);
     $finish;
+
   end
 
 endmodule

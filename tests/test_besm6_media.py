@@ -111,6 +111,18 @@ MEDIA_MARKERS = (
     "e57_assign_unit55_monsys", "e70_unit55_monsys_read",
     "e57_release_unit55_monsys",
     "e57_file_release_unit32",
+    # Residual edge cases: C# zone/read-only parity, config detach
+    # notification, explicit slot ownership and most-recent id-0 FIND.
+    "e70_zone288_zero_read", "e70_zone4095_zero_read",
+    "e70_zone288_write_dropped", "e70_disk_read_only_write_dropped",
+    "e70_readonly_write_dropped",
+    "e57_residual_config_attach", "e57_residual_config_detach_release",
+    "e57_residual_find_zero_recent",
+    "e57_residual_find_zero_after_release",
+    "e57_residual_lazy_overlay_catalog_untouched",
+    "e70_residual_lazy38", "e70_residual_lazy39",
+    "e57_residual_assign_after_lazy_release",
+    "e70_residual_config_readonly_write_dropped",
 )
 
 
