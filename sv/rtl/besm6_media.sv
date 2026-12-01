@@ -34,6 +34,39 @@
 //        media port can still preconfigure an image/unit 24..39.
 //        E57 3 is a hosted delay no-op; E57 5 returns zero (Forex). Other
 //        file operations and Gusev tape control are explicit refusals.
+//
+//        The 0o77777 FILE protocol additionally implements operations
+//        2 (FILE_SEARCH), 3 (FILE_OPEN) and 4 (SCRATCH_OPEN) against an
+//        EXTERNAL file-catalog bus (file_*_o / file_*_i below).  RTL never
+//        opens, reads or writes a host file: the environment resolves a
+//        (disc, ISO name) pair to a 1-based file index, and a
+//        (index, unit) or (unit, zone-count) pair to a mount result.
+//        Field layout and error codes follow HostedStorageService.Files.cs.
+//        file_disc_o is the raw 48-bit disc word and file_name_o is the raw
+//        48-bit ISO name word; the external catalog applies the C#
+//        `& 0xFFFFFFFFF000` directory mask and the 7-bit/6-character name
+//        conversion.  Guest list layouts:
+//          FILE_SEARCH  disc at info_addr, then records at +1,+2,...;
+//                       fileName at addr+1, reply at addr+2.  The low 29
+//                       reply bits receive the catalog index and bits
+//                       47:42 receive 0 (found), 16 (not found, read mode)
+//                       or 8 (no access, write mode).  A 1<<47 word ends
+//                       the list.
+//          FILE_OPEN    item at info_addr+1,...; offset = item[28:0],
+//                       write = item[29], unit = item[41:36].  Bits 47:42
+//                       receive 0, 8 (no access) or 16 (disk busy).  A zero
+//                       item ends the list.
+//          SCRATCH_OPEN item at info_addr,...; size = item[4:0] (zones =
+//                       size*32), unit = item[41:36].  A nonzero catalog
+//                       error (8/16) is an explicit trap because the C#
+//                       scratch request has no reply field.
+//        Operations 1, 5, 6, 31 and all other operation numbers remain
+//        explicit unsupported traps, matching the C# release/change-status
+//        refusals.  FILE_SEARCH/FILE_OPEN/SCRATCH_OPEN each process at most
+//        63 list entries; a missing list terminator is an explicit trap.
+//        A file-catalog read that is never acknowledged (unwired catalog,
+//        or a catalog that reports absence) also traps after a bounded
+//        watchdog interval; it never produces a silent zero success.
 //   *71  simplified terminal output (flags == 4) from
 //        HostedTerminalService.Operations.cs: KOI-7 bytes are emitted on
 //        char_o/char_we_o, stopping at NUL or the end address, then one ASCII
@@ -66,7 +99,10 @@
 // backing store with the historical +DRUM*/+DISK preload lives in
 // sv/tb/besm6_media_mem_sim.sv; only the small attachment-config plusargs
 // remain behind `BESM6_SIM_PRELOAD` in this file.  There is no rotation, seek
-// timing, DRAM/RAS/CAS, ECC or E57 filesystem.
+// timing, DRAM/RAS/CAS or ECC, and no host filesystem access.  E57 file
+// lookup/mount is represented only by the external file-catalog handshake
+// above; the catalog content and any eventual file bytes remain outside this
+// block.
 //
 // Unsupported opcode/unit/mode never raises done_o: it raises trap_o and,
 // for unimplemented features, unsupported_o.  The block is a functional RTL
@@ -149,6 +185,30 @@ module besm6_media (
   input  logic        volume_query_present_i = 1'b0,
   input  logic        volume_query_writable_i = 1'b0,
 
+  // External file catalog for E57 0o77777 FILE_SEARCH/FILE_OPEN/SCRATCH_OPEN.
+  // This block never touches a host path: it only issues a bounded query and
+  // consumes the reply.  `file_req_o`/`file_op_o`/the payload are held until
+  // `file_ack_i`; ack may be combinational or registered.  A missing ack traps
+  // after a bounded watchdog.  op: 0=SEARCH, 1=OPEN, 2=SCRATCH.
+  //   SEARCH: file_disc_o/file_name_o/file_write_o; file_offset_i is a
+  //           1-based catalog index, 0 means no match.  The block computes
+  //           the C# error code (0/8/16) and writes the reply in memory.
+  //   OPEN:   file_unit_o/file_index_o/file_write_o; file_error_i is the C#
+  //           mount result (0 success, 8 no access, 16 disk busy).
+  //   SCRATCH:file_unit_o/file_zones_o; a nonzero file_error_i traps because
+  //           the guest-visible scratch request has no reply word.
+  output logic        file_req_o,
+  output logic [1:0]  file_op_o,
+  output logic [47:0] file_disc_o,
+  output logic [47:0] file_name_o,
+  output logic [5:0]  file_unit_o,
+  output logic [28:0] file_index_o,
+  output logic [13:0] file_zones_o,
+  output logic        file_write_o,
+  input  logic        file_ack_i = 1'b0,
+  input  logic [28:0] file_offset_i = 29'd0,
+  input  logic [5:0]  file_error_i = 6'd0,
+
   // Observability of the last successful dynamic attach; not an extra command
   // path.  The selected volume slot is part of the E70 media address.
   output logic [1:0]  volume_attach_index_o,
@@ -188,22 +248,42 @@ module besm6_media (
   localparam logic [47:0] E57_DISC_HOME  = 48'hA2FB65000000;
   localparam logic [47:0] E57_DISC_TMP   = 48'hD2DC00000000;
   localparam logic [14:0] E57_FILE_ADDR  = 15'o77777;
+  localparam logic [47:0] E57_LIST_END   = 48'h800000000000; // 1 << 47
+  // Bounded list walk.  The C# loops are unbounded by construction; the RTL
+  // refuses a list longer than this instead of hanging the service.
+  localparam int          E57_FS_MAX     = 64;
 
   // -- FSM states ------------------------------------------------------------
-  localparam logic [3:0] ST_IDLE     = 4'd0;
-  localparam logic [3:0] ST_CTRL     = 4'd1;  // read the *70/*71 control word
-  localparam logic [3:0] ST_E70_CHK  = 4'd2;  // validate and latch the exchange
-  localparam logic [3:0] ST_E70      = 4'd3;  // move one word per iteration
-  localparam logic [3:0] ST_E71_SET  = 4'd4;  // validate the *71 control word
-  localparam logic [3:0] ST_E71_WORD = 4'd5;  // read one text word
-  localparam logic [3:0] ST_E71_BYTE = 4'd6;  // emit six bytes of that word
-  localparam logic [3:0] ST_E57      = 4'd7;  // release/find
-  localparam logic [3:0] ST_E57_VOL  = 4'd8;  // 0o77777 VOLUME_OPEN memory read
-  localparam logic [3:0] ST_DONE     = 4'd9;
-  localparam logic [3:0] ST_FAIL     = 4'd10;
-  localparam logic [3:0] ST_E57_LOOK = 4'd11; // query the volume catalog
-  localparam logic [3:0] ST_E57_ATT  = 4'd12; // commit a catalog match
-  localparam logic [3:0] ST_E71_NL   = 4'd13; // C# E71 appends one newline
+  localparam logic [4:0] ST_IDLE     = 5'd0;
+  localparam logic [4:0] ST_CTRL     = 5'd1;  // read the *70/*71 control word
+  localparam logic [4:0] ST_E70_CHK  = 5'd2;  // validate and latch the exchange
+  localparam logic [4:0] ST_E70      = 5'd3;  // move one word per iteration
+  localparam logic [4:0] ST_E71_SET  = 5'd4;  // validate the *71 control word
+  localparam logic [4:0] ST_E71_WORD = 5'd5;  // read one text word
+  localparam logic [4:0] ST_E71_BYTE = 5'd6;  // emit six bytes of that word
+  localparam logic [4:0] ST_E57      = 5'd7;  // release/find
+  localparam logic [4:0] ST_E57_VOL  = 5'd8;  // 0o77777 VOLUME_OPEN memory read
+  localparam logic [4:0] ST_DONE     = 5'd9;
+  localparam logic [4:0] ST_FAIL     = 5'd10;
+  localparam logic [4:0] ST_E57_LOOK = 5'd11; // query the volume catalog
+  localparam logic [4:0] ST_E57_ATT  = 5'd12; // commit a catalog match
+  localparam logic [4:0] ST_E71_NL   = 5'd13; // C# E71 appends one newline
+  // E57 0o77777 file operations.  SEARCH reads disc, then per record
+  // item/name/reply; OPEN reads one item per record; SCRATCH reads one item
+  // per record and has no guest-visible reply.
+  localparam logic [4:0] ST_E57_FS_INIT  = 5'd14;
+  localparam logic [4:0] ST_E57_FS_ITEM  = 5'd15;
+  localparam logic [4:0] ST_E57_FS_NAME  = 5'd16;
+  localparam logic [4:0] ST_E57_FS_REPLY = 5'd17;
+  localparam logic [4:0] ST_E57_FS_CAT   = 5'd18;
+  localparam logic [4:0] ST_E57_FS_WR    = 5'd19;
+  localparam logic [4:0] ST_E57_FO_INIT  = 5'd20;
+  localparam logic [4:0] ST_E57_FO_READ  = 5'd21;
+  localparam logic [4:0] ST_E57_FO_CAT   = 5'd22;
+  localparam logic [4:0] ST_E57_FO_WR    = 5'd23;
+  localparam logic [4:0] ST_E57_SO_INIT  = 5'd24;
+  localparam logic [4:0] ST_E57_SO_READ  = 5'd25;
+  localparam logic [4:0] ST_E57_SO_CAT   = 5'd26;
 
   // -- media storage ---------------------------------------------------------
   // No image array is declared here.  All data moves through the external
@@ -236,7 +316,7 @@ module besm6_media (
   logic        mapped_valid_q;  // mapping policy enabled
 
   // -- service FSM registers -------------------------------------------------
-  logic [3:0]  state_q;
+  logic [4:0]  state_q;
   logic [6:0]  opcode_q;
   logic [14:0] ea_q;
   logic [47:0] ctrl_q;
@@ -248,6 +328,22 @@ module besm6_media (
   logic        unsup_q;
   logic        fail_unsup_q;
   logic        result_we_q;
+
+  // E57 0o77777 file-operation state.  info_addr_q is the masked A[14:0]
+  // information address; file_addr_q walks the guest list; the remaining
+  // registers latch one record / one catalog query at a time.
+  logic [14:0] info_addr_q;
+  logic [14:0] file_addr_q;
+  logic [47:0] file_disc_q;
+  logic [47:0] file_name_q;
+  logic [47:0] file_reply_q;
+  logic [47:0] file_item_q;
+  logic [28:0] file_index_q;
+  logic [5:0]  file_unit_q;
+  logic [13:0] file_zones_q;
+  logic        file_write_q;
+  logic [6:0]  file_count_q;
+  logic [7:0]  file_timeout_q;
 
   // E57 dynamic-attach catalog scan and pending commit.
   logic [1:0]  look_index_q;    // catalog slot under query
@@ -696,6 +792,26 @@ module besm6_media (
   wire [14:0] e71_start_abs  = (e71_start_off + e71_start_base) & 15'h7FFF;
   wire [14:0] e71_end_abs    = (e71_end_off + e71_end_base) & 15'h7FFF;
 
+  // -- E57 file-operation reply construction ---------------------------------
+  // FILE_SEARCH: reply bits [28:0] = catalog index, bits [47:42] = error.
+  // A zero index means not found; C# reports 16 in read mode and 8 in write
+  // mode.  Bit 29 and all other reply bits are preserved.
+  logic [5:0]  fs_error;
+  logic [47:0] fs_reply_new;
+  always_comb begin
+    fs_error = (file_offset_i == 29'd0) ? (file_write_q ? 6'd8 : 6'd16) : 6'd0;
+    fs_reply_new = file_reply_q;
+    fs_reply_new[28:0] = file_offset_i;
+    fs_reply_new[47:42] = fs_error;
+  end
+
+  // FILE_OPEN: replace only bits [47:42] with the catalog mount result.
+  logic [47:0] fo_item_new;
+  always_comb begin
+    fo_item_new = file_item_q;
+    fo_item_new[47:42] = file_error_i;
+  end
+
   // -- service bus outputs (combinational request phase) --------------------
   always_comb begin
     mem_req_o      = 1'b0;
@@ -711,6 +827,14 @@ module besm6_media (
     char_we_o      = 1'b0;
     volume_query_req_o   = 1'b0;
     volume_query_index_o = 2'd0;
+    file_req_o     = 1'b0;
+    file_op_o      = 2'd0;
+    file_disc_o    = 48'd0;
+    file_name_o    = 48'd0;
+    file_unit_o    = 6'd0;
+    file_index_o   = 29'd0;
+    file_zones_o   = 14'd0;
+    file_write_o   = 1'b0;
     case (state_q)
       ST_CTRL: begin
         mem_req_o  = 1'b1;
@@ -768,6 +892,67 @@ module besm6_media (
         volume_query_req_o   = 1'b1;
         volume_query_index_o = look_index_q;
       end
+      // FILE_SEARCH: read disc, then one item/name/reply triple per record
+      // and write the updated reply back.
+      ST_E57_FS_INIT: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = info_addr_q;
+      end
+      ST_E57_FS_ITEM: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = file_addr_q;
+      end
+      ST_E57_FS_NAME: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = file_addr_q;
+      end
+      ST_E57_FS_REPLY: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = file_addr_q;
+      end
+      ST_E57_FS_CAT: begin
+        file_req_o   = 1'b1;
+        file_op_o    = 2'd0;
+        file_disc_o  = file_disc_q;
+        file_name_o  = file_name_q;
+        file_write_o = file_write_q;
+      end
+      ST_E57_FS_WR: begin
+        mem_req_o   = 1'b1;
+        mem_write_o = 1'b1;
+        mem_addr_o  = file_addr_q;
+        mem_wdata_o = file_reply_q;
+      end
+      // FILE_OPEN: read one item per record, query the catalog, write back
+      // the item with the error field replaced.
+      ST_E57_FO_READ: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = file_addr_q;
+      end
+      ST_E57_FO_CAT: begin
+        file_req_o   = 1'b1;
+        file_op_o    = 2'd1;
+        file_unit_o  = file_unit_q;
+        file_index_o = file_index_q;
+        file_write_o = file_write_q;
+      end
+      ST_E57_FO_WR: begin
+        mem_req_o   = 1'b1;
+        mem_write_o = 1'b1;
+        mem_addr_o  = file_addr_q;
+        mem_wdata_o = file_item_q;
+      end
+      // SCRATCH_OPEN: read one item per record and query the catalog.
+      ST_E57_SO_READ: begin
+        mem_req_o  = 1'b1;
+        mem_addr_o = file_addr_q;
+      end
+      ST_E57_SO_CAT: begin
+        file_req_o   = 1'b1;
+        file_op_o    = 2'd2;
+        file_unit_o  = file_unit_q;
+        file_zones_o = file_zones_q;
+      end
       default: ;
     endcase
   end
@@ -823,6 +1008,18 @@ module besm6_media (
       att_slot_q     <= 3'd0;
       att_writable_q <= 1'b0;
       att_tape_id_q  <= 48'd0;
+      info_addr_q    <= 15'd0;
+      file_addr_q    <= 15'd0;
+      file_disc_q    <= 48'd0;
+      file_name_q    <= 48'd0;
+      file_reply_q   <= 48'd0;
+      file_item_q    <= 48'd0;
+      file_index_q   <= 29'd0;
+      file_unit_q    <= 6'd0;
+      file_zones_q   <= 14'd0;
+      file_write_q   <= 1'b0;
+      file_count_q   <= 7'd0;
+      file_timeout_q <= 8'd0;
     end else if (clear_i) begin
       // clear_i aborts the service FSM and any catalog scan but, like before,
       // does not unload the attached unit ownership.
@@ -837,6 +1034,8 @@ module besm6_media (
       att_slot_q     <= 3'd0;
       att_writable_q <= 1'b0;
       att_tape_id_q  <= 48'd0;
+      file_count_q   <= 7'd0;
+      file_timeout_q <= 8'd0;
     end else begin
       done_q  <= 1'b0;
       trap_q  <= 1'b0;
@@ -883,14 +1082,36 @@ module besm6_media (
                   if ((a_i & E57_KEY_MASK) != E57_KEY_VALUE) begin
                     fail_unsup_q <= 1'b0;   // wrong access key: explicit trap
                     state_q      <= ST_FAIL;
-                  end else if (((a_i >> 15) & 48'h1F) != 48'd0) begin
-                    // Only VOLUME_OPEN (operation 0) is modelled.  FILE_SEARCH,
-                    // FILE_OPEN, SCRATCH_OPEN and the release operations have
-                    // no filesystem in RTL and are refused explicitly.
-                    fail_unsup_q <= 1'b1;
-                    state_q      <= ST_FAIL;
                   end else begin
-                    state_q <= ST_E57_VOL;
+                    info_addr_q <= a_i[14:0] & 15'h7FFF;
+                    case ((a_i >> 15) & 48'h1F)
+                      48'd0: begin
+                        // VOLUME_OPEN: existing read of info_addr+1.
+                        state_q <= ST_E57_VOL;
+                      end
+                      48'd2: begin
+                        // FILE_SEARCH against the external file catalog.
+                        file_count_q <= 7'd0;
+                        state_q      <= ST_E57_FS_INIT;
+                      end
+                      48'd3: begin
+                        // FILE_OPEN against the external file catalog.
+                        file_count_q <= 7'd0;
+                        state_q      <= ST_E57_FO_INIT;
+                      end
+                      48'd4: begin
+                        // SCRATCH_OPEN against the external file catalog.
+                        file_count_q <= 7'd0;
+                        state_q      <= ST_E57_SO_INIT;
+                      end
+                      default: begin
+                        // 1 (release volume), 5 (release file), 6 (release
+                        // all), 31 (change file status) and unknown numbers
+                        // stay explicit refusals, matching the C# throwers.
+                        fail_unsup_q <= 1'b1;
+                        state_q      <= ST_FAIL;
+                      end
+                    endcase
                   end
                 end else if (ea_i >= 15'o10) begin
                   // ea >= 0o10: tape ASSIGN/RELEASE/FIND.  ea 0..7 is
@@ -1023,6 +1244,163 @@ module besm6_media (
 
         ST_E71_NL: begin
           state_q <= ST_DONE;
+        end
+
+        // -- E57 0o77777 FILE_SEARCH -----------------------------------------
+        ST_E57_FS_INIT: begin
+          if (mem_ready_i) begin
+            file_disc_q <= mem_rdata_i;
+            file_addr_q <= (info_addr_q + 15'd1) & 15'h7FFF;
+            state_q     <= ST_E57_FS_ITEM;
+          end
+        end
+
+        ST_E57_FS_ITEM: begin
+          if (mem_ready_i) begin
+            if (mem_rdata_i == E57_LIST_END) begin
+              a_q         <= 48'd0;
+              result_we_q <= 1'b1;
+              state_q     <= ST_DONE;
+            end else if (file_count_q == E57_FS_MAX - 1) begin
+              // No terminator within the bounded list walk: explicit trap.
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              file_addr_q <= (file_addr_q + 15'd1) & 15'h7FFF;
+              state_q     <= ST_E57_FS_NAME;
+            end
+          end
+        end
+
+        ST_E57_FS_NAME: begin
+          if (mem_ready_i) begin
+            file_name_q <= mem_rdata_i;
+            file_addr_q <= (file_addr_q + 15'd1) & 15'h7FFF;
+            state_q     <= ST_E57_FS_REPLY;
+          end
+        end
+
+        ST_E57_FS_REPLY: begin
+          if (mem_ready_i) begin
+            file_reply_q   <= mem_rdata_i;
+            file_write_q   <= mem_rdata_i[29];
+            file_timeout_q <= 8'd0;
+            state_q        <= ST_E57_FS_CAT;
+          end
+        end
+
+        ST_E57_FS_CAT: begin
+          if (file_ack_i) begin
+            // fs_reply_new carries the catalog index and the C# 0/8/16 code.
+            file_reply_q <= fs_reply_new;
+            state_q      <= ST_E57_FS_WR;
+          end else if (file_timeout_q == 8'hFF) begin
+            // Missing/unresponsive file catalog: explicit trap.
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            file_timeout_q <= file_timeout_q + 8'd1;
+          end
+        end
+
+        ST_E57_FS_WR: begin
+          if (mem_ready_i) begin
+            file_count_q <= file_count_q + 7'd1;
+            // file_addr_q is addr+2 (the reply); the next record is addr+4.
+            file_addr_q  <= (file_addr_q + 15'd2) & 15'h7FFF;
+            state_q      <= ST_E57_FS_ITEM;
+          end
+        end
+
+        // -- E57 0o77777 FILE_OPEN -------------------------------------------
+        ST_E57_FO_INIT: begin
+          file_addr_q <= (info_addr_q + 15'd1) & 15'h7FFF;
+          state_q     <= ST_E57_FO_READ;
+        end
+
+        ST_E57_FO_READ: begin
+          if (mem_ready_i) begin
+            if (mem_rdata_i == 48'd0) begin
+              a_q         <= 48'd0;
+              result_we_q <= 1'b1;
+              state_q     <= ST_DONE;
+            end else if (file_count_q == E57_FS_MAX - 1) begin
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              file_item_q    <= mem_rdata_i;
+              file_index_q   <= mem_rdata_i[28:0];
+              file_write_q   <= mem_rdata_i[29];
+              file_unit_q    <= mem_rdata_i[41:36];
+              file_timeout_q <= 8'd0;
+              state_q        <= ST_E57_FO_CAT;
+            end
+          end
+        end
+
+        ST_E57_FO_CAT: begin
+          if (file_ack_i) begin
+            file_item_q <= fo_item_new;
+            state_q     <= ST_E57_FO_WR;
+          end else if (file_timeout_q == 8'hFF) begin
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            file_timeout_q <= file_timeout_q + 8'd1;
+          end
+        end
+
+        ST_E57_FO_WR: begin
+          if (mem_ready_i) begin
+            file_count_q <= file_count_q + 7'd1;
+            file_addr_q  <= (file_addr_q + 15'd1) & 15'h7FFF;
+            state_q      <= ST_E57_FO_READ;
+          end
+        end
+
+        // -- E57 0o77777 SCRATCH_OPEN ----------------------------------------
+        ST_E57_SO_INIT: begin
+          file_addr_q <= info_addr_q;
+          state_q     <= ST_E57_SO_READ;
+        end
+
+        ST_E57_SO_READ: begin
+          if (mem_ready_i) begin
+            if (mem_rdata_i == 48'd0) begin
+              a_q         <= 48'd0;
+              result_we_q <= 1'b1;
+              state_q     <= ST_DONE;
+            end else if (file_count_q == E57_FS_MAX - 1) begin
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              file_unit_q    <= mem_rdata_i[41:36];
+              // C# ScratchMount(unit, size * 32).
+              file_zones_q   <= {9'd0, mem_rdata_i[4:0]} * 14'd32;
+              file_timeout_q <= 8'd0;
+              state_q        <= ST_E57_SO_CAT;
+            end
+          end
+        end
+
+        ST_E57_SO_CAT: begin
+          if (file_ack_i) begin
+            if (file_error_i != 6'd0) begin
+              // No guest-visible reply field for scratch: nonzero C# result
+              // (8 no access / 16 disk busy) is an explicit trap.
+              fail_unsup_q <= 1'b0;
+              state_q      <= ST_FAIL;
+            end else begin
+              file_count_q <= file_count_q + 7'd1;
+              file_addr_q  <= (file_addr_q + 15'd1) & 15'h7FFF;
+              state_q      <= ST_E57_SO_READ;
+            end
+          end else if (file_timeout_q == 8'hFF) begin
+            fail_unsup_q <= 1'b0;
+            state_q      <= ST_FAIL;
+          end else begin
+            file_timeout_q <= file_timeout_q + 8'd1;
+          end
         end
 
         ST_E57: if (!media_config_we_i) begin

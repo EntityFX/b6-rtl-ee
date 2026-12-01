@@ -17,6 +17,8 @@
 //   +VOLUME0=<hex> +VOLUME1=<hex> +VOLUME2=<hex> (dynamic catalog slots)
 //   +VOLUME<n>_ID=<hex> +VOLUME<n>_RW=0|1 +VOLUME<n>_PRESENT=0|1
 //   +DISK_UNIT=24 +MAP_DRUM=17 +TAPE_ID=<hex> +DISK_RW=0|1
+//   file catalog: +FILE_DISC=<hex> +FILE_NAME=<hex> +FILE_INDEX=<dec>
+//                 +FILE_BUSY_MASK=<hex> (16 bits, unit 24 is bit 0)
 //
 // The disk fixture is the full dense 288-zone image (294912 words); drum
 // fixtures are the full 32768-word controller images.  This is what the
@@ -32,6 +34,10 @@
 //        zones and hosted disk seek no-op
 //   *57  ASSIGN (unit from M[13]=M15 octal)/FIND/VOLUME_OPEN/RELEASE and
 //        explicit refusals, including M[13]=23/40 unit refusals
+//   *57  0o77777 FILE_SEARCH/FILE_OPEN/SCRATCH_OPEN against a simulation-only
+//        external file catalog: search success and 16/8 error replies, open
+//        success and 8/16 error replies, scratch success and busy trap, plus
+//        a missing-catalog watchdog trap; release/change-status refusals
 //   dynamic volume catalog: ASSIGN by real volume id selects the backing disk
 //        slot (BEMSH/MONSYS/read-only), missing ids trap, per-unit release,
 //        and physIo keeps its own clone after a dynamic disk switch
@@ -112,6 +118,29 @@ module besm6_media_tb;
   logic [5:0]  volume_attach_unit;
   logic        volume_attach_writable;
 
+  // External file catalog for E57 0o77777 FILE_SEARCH/OPEN/SCRATCH.
+  logic        file_req;
+  logic [1:0]  file_op;
+  logic [47:0] file_disc;
+  logic [47:0] file_name;
+  logic [5:0]  file_unit;
+  logic [28:0] file_index;
+  logic [13:0] file_zones;
+  logic        file_write;
+  logic        file_ack;
+  logic [28:0] file_offset;
+  logic [5:0]  file_error;
+
+  // Fixture/control state for the simulation-only file catalog.
+  logic        file_catalog_enable;
+  logic [15:0] file_busy_q;
+  logic [47:0] file_match_disc;
+  logic [47:0] file_match_name;
+  logic [28:0] file_match_index;
+  logic [15:0] file_busy_mask;
+  logic [47:0] file_plus_word;
+  integer      file_plus_int;
+
   localparam logic [6:0] OP_S57 = 7'd47;
   localparam logic [6:0] OP_S70 = 7'd56;
   localparam logic [6:0] OP_S71 = 7'd57;
@@ -123,6 +152,7 @@ module besm6_media_tb;
   localparam logic [47:0] FLOOR_RESULT = 48'h84C000000000; // 3.0
   localparam logic [47:0] FLOOR_TINY = 48'h00004000000000; // ~2^-66
   localparam logic [47:0] BEMSH_WORD0 = 48'hB39EC0DE0001;
+  localparam logic [47:0] E57_KEY = 48'hD38EA0800000;
   // The +VOLUME2 fixture words are wider than 48 bits, so the memory model
   // stores their low 48 bits: 0x111122223333444 -> 0x122223333444.
   localparam logic [47:0] RO_WORD0 = 48'h122223333444;
@@ -240,6 +270,17 @@ module besm6_media_tb;
     .volume_query_id_i(volume_query_id),
     .volume_query_present_i(volume_query_present),
     .volume_query_writable_i(volume_query_writable),
+    .file_req_o(file_req),
+    .file_op_o(file_op),
+    .file_disc_o(file_disc),
+    .file_name_o(file_name),
+    .file_unit_o(file_unit),
+    .file_index_o(file_index),
+    .file_zones_o(file_zones),
+    .file_write_o(file_write),
+    .file_ack_i(file_ack),
+    .file_offset_i(file_offset),
+    .file_error_i(file_error),
     .volume_attach_index_o(volume_attach_index),
     .volume_attach_unit_o(volume_attach_unit),
     .volume_attach_writable_o(volume_attach_writable)
@@ -258,6 +299,64 @@ module besm6_media_tb;
       $display("MEDIA_CATALOG index=%0d id=%012h present=%0d writable=%0d",
                volume_query_index, volume_query_id,
                volume_query_present, volume_query_writable);
+  end
+
+  // -- simulation-only E57 file catalog --------------------------------------
+  // This block stands in for the host-backed TapeMountService.FileSearch /
+  // FileMount / ScratchMount path.  It performs no file I/O: a fixture
+  // (disc, ISO name) maps to a synthetic 1-based index, and OPEN/SCRATCH
+  // report 0 (success), 8 (no access) or 16 (disk busy).  A missing ack is
+  // selected by file_catalog_enable=0 to exercise the RTL watchdog.
+  localparam logic [47:0] FILE_LOCAL = 48'hB2F8E1B00000;
+
+  wire file_unit_in_bank = (file_unit >= 6'd24) && (file_unit <= 6'd39);
+  wire [3:0] file_unit_idx = file_unit - 6'd24;
+
+  always_comb begin
+    file_ack    = 1'b0;
+    file_offset = 29'd0;
+    file_error  = 6'd0;
+    if (file_req && file_catalog_enable) begin
+      file_ack = 1'b1;
+      case (file_op)
+        2'd0: begin // FILE_SEARCH
+          if ((file_disc == file_match_disc) &&
+              (file_write || (file_name == file_match_name)))
+            file_offset = file_match_index;
+        end
+        2'd1: begin // FILE_OPEN
+          if (!file_unit_in_bank)
+            file_error = 6'd8;
+          else if (file_index != file_match_index)
+            file_error = 6'd8;
+          else if (file_busy_q[file_unit_idx])
+            file_error = 6'd16;
+        end
+        2'd2: begin // SCRATCH_OPEN
+          if (!file_unit_in_bank)
+            file_error = 6'd8;
+          else if (file_busy_q[file_unit_idx])
+            file_error = 6'd16;
+        end
+        default: file_error = 6'd8;
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst)
+      file_busy_q <= file_busy_mask;
+    else if (file_req && file_ack && (file_op != 2'd0) &&
+             (file_error == 6'd0) && file_unit_in_bank)
+      file_busy_q[file_unit_idx] <= 1'b1;
+  end
+
+  // File catalog results are also visible in the trace.
+  always @(posedge clk) begin
+    if (!rst && file_req && file_ack)
+      $display("MEDIA_FILECAT op=%0d disc=%012h name=%012h unit=%0d index=%0d zones=%0d -> off=%0d err=%0d wr=%0d",
+               file_op, file_disc, file_name, file_unit, file_index,
+               file_zones, file_offset, file_error, file_write);
   end
 
   task automatic check48(input [8*80-1:0] name,
@@ -394,6 +493,23 @@ module besm6_media_tb;
     cases = 0;
     transfer_count = 0;
     last_result_we = 1'b0;
+
+    // File-catalog fixtures.  Defaults keep a bare run self-contained; the
+    // Python directed test supplies the same values through plusargs.
+    file_catalog_enable = 1'b1;
+    file_busy_q         = 16'd0;
+    file_match_disc     = FILE_LOCAL;
+    file_match_name     = 48'h48454C4C4F20; // "HELLO "
+    file_match_index    = 29'd1;
+    file_busy_mask      = 16'h0010;         // unit 28 starts disk-busy
+    if ($value$plusargs("FILE_DISC=%h", file_plus_word))
+      file_match_disc = file_plus_word;
+    if ($value$plusargs("FILE_NAME=%h", file_plus_word))
+      file_match_name = file_plus_word;
+    if ($value$plusargs("FILE_INDEX=%d", file_plus_int))
+      file_match_index = file_plus_int[28:0];
+    if ($value$plusargs("FILE_BUSY_MASK=%h", file_plus_word))
+      file_busy_mask = file_plus_word[15:0];
 
     // Control words and test data.  The RAM zeroes itself at time 0; poking
     // after #2 keeps these values explicit and visible in the trace.
@@ -848,8 +964,145 @@ module besm6_media_tb;
                   48'hD38EA0800000 ^ 48'h00100000 | 48'h1D0,
                   "e57_bad_key_refused");
       expect_fail(OP_S57, 15'o77777,
-                  48'hD38EA0800000 | (48'd3 << 15) | 48'h1D0,
-                  "e57_file_open_refused");
+                  48'hD38EA0800000 | (48'd1 << 15) | 48'h1D0,
+                  "e57_release_volume_refused");
+      expect_fail(OP_S57, 15'o77777,
+                  48'hD38EA0800000 | (48'd31 << 15) | 48'h1D0,
+                  "e57_change_status_refused");
+    end
+
+    // -- *57 0o77777 FILE_SEARCH / FILE_OPEN / SCRATCH_OPEN ----------------
+    // The file catalog is simulated in this testbench only; the RTL sees a
+    // pure req/ack bus and never touches a host path.
+    begin : e57_file_ops
+      logic [47:0] result;
+      logic [47:0] reply;
+      integer base;
+
+      // 1) FILE_SEARCH, read mode, matching disc+name -> index 1, error 0.
+      base = 15'h6000;
+      u_ram.mem[base]     = 48'hB2F8E1B00000; // disc local
+      u_ram.mem[base + 1] = 48'd0;            // record marker (not terminator)
+      u_ram.mem[base + 2] = 48'h48454C4C4F20; // "HELLO "
+      u_ram.mem[base + 3] = 48'd0;            // read mode
+      u_ram.mem[base + 5] = 48'h800000000000; // list terminator (1 << 47)
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd2 << 15) | base,
+                "e57_file_search_ok", result);
+      check48("e57_file_search_ok_a", 48'd0, result);
+      reply = u_ram.mem[base + 3];
+      check48("e57_file_search_ok_index", 48'd1, {19'd0, reply[28:0]});
+      check48("e57_file_search_ok_error", 48'd0, {42'd0, reply[47:42]});
+
+      // 2) FILE_SEARCH, read mode, unknown name -> index 0, error 16.
+      base = 15'h6010;
+      u_ram.mem[base]     = 48'hB2F8E1B00000;
+      u_ram.mem[base + 1] = 48'd0;
+      u_ram.mem[base + 2] = 48'h4E4F50452020; // "NOPE  "
+      u_ram.mem[base + 3] = 48'd0;
+      u_ram.mem[base + 5] = 48'h800000000000;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd2 << 15) | base,
+                "e57_file_search_not_found", result);
+      reply = u_ram.mem[base + 3];
+      check48("e57_file_search_not_found_index", 48'd0, {19'd0, reply[28:0]});
+      check48("e57_file_search_not_found_error", 48'd16, {42'd0, reply[47:42]});
+
+      // 3) FILE_SEARCH, write mode on an unknown disc -> index 0, error 8.
+      base = 15'h6020;
+      u_ram.mem[base]     = 48'hDEADBEEF0000;
+      u_ram.mem[base + 1] = 48'd0;
+      u_ram.mem[base + 2] = 48'h48454C4C4F20;
+      u_ram.mem[base + 3] = 48'h20000000;      // bit 29 = write mode
+      u_ram.mem[base + 5] = 48'h800000000000;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd2 << 15) | base,
+                "e57_file_search_no_access", result);
+      reply = u_ram.mem[base + 3];
+      check48("e57_file_search_no_access_index", 48'd0, {19'd0, reply[28:0]});
+      check48("e57_file_search_no_access_error", 48'd8, {42'd0, reply[47:42]});
+      check48("e57_file_search_no_access_write_preserved", 48'd1,
+              {47'd0, reply[29]});
+
+      // 4) FILE_OPEN, unit 27, index 1 -> error 0, other item bits kept.
+      base = 15'h6040;
+      u_ram.mem[base + 1] = (48'd27 << 36) | (48'd1 << 29) |
+                            (48'd1) | (48'h3F << 42);
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_open_ok", result);
+      check48("e57_file_open_ok_a", 48'd0, result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_open_ok_error", 48'd0, {42'd0, reply[47:42]});
+      check48("e57_file_open_ok_unit", 48'd27, {42'd0, reply[41:36]});
+      check48("e57_file_open_ok_index", 48'd1, {19'd0, reply[28:0]});
+      check48("e57_file_open_ok_write", 48'd1, {47'd0, reply[29]});
+
+      // 5) FILE_OPEN on pre-marked busy unit 28 -> error 16.
+      base = 15'h6050;
+      u_ram.mem[base + 1] = (48'd28 << 36) | (48'd1);
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_open_busy", result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_open_busy_error", 48'd16, {42'd0, reply[47:42]});
+
+      // 6) FILE_OPEN with an unknown catalog index -> error 8.
+      base = 15'h6060;
+      u_ram.mem[base + 1] = (48'd30 << 36) | (48'd99);
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_open_no_access", result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_open_no_access_error", 48'd8, {42'd0, reply[47:42]});
+
+      // 7) SCRATCH_OPEN, unit 29, size 2 (64 zones) -> success.
+      base = 15'h6070;
+      u_ram.mem[base]     = (48'd29 << 36) | (48'd2);
+      u_ram.mem[base + 1] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd4 << 15) | base,
+                "e57_scratch_ok", result);
+      check48("e57_scratch_ok_a", 48'd0, result);
+
+      // 8) A second SCRATCH_OPEN on unit 29 is disk-busy 16 -> explicit trap
+      // (the C# scratch request has no guest reply field).
+      base = 15'h6080;
+      u_ram.mem[base]     = (48'd29 << 36) | (48'd1);
+      u_ram.mem[base + 1] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd4 << 15) | base,
+                  "e57_scratch_busy");
+
+      // 9) Missing file catalog (no ack) must trap, never fake success.
+      base = 15'h6090;
+      u_ram.mem[base]     = 48'hB2F8E1B00000;
+      u_ram.mem[base + 1] = 48'd0;
+      u_ram.mem[base + 2] = 48'h48454C4C4F20;
+      u_ram.mem[base + 3] = 48'd0;
+      u_ram.mem[base + 5] = 48'h800000000000;
+      file_catalog_enable = 1'b0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd2 << 15) | base,
+                  "e57_file_catalog_missing");
+
+      // 10) FILE_OPEN and SCRATCH_OPEN use the same watchdog independently.
+      base = 15'h60A0;
+      u_ram.mem[base + 1] = (48'd31 << 36) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd3 << 15) | base,
+                  "e57_file_open_catalog_missing");
+      base = 15'h60B0;
+      u_ram.mem[base]     = (48'd31 << 36) | 48'd1;
+      u_ram.mem[base + 1] = 48'd0;
+      expect_fail(OP_S57, 15'o77777,
+                  E57_KEY | (48'd4 << 15) | base,
+                  "e57_scratch_catalog_missing");
+      file_catalog_enable = 1'b1;
     end
 
     // -- *71 register-relative terminal output ----------------------------

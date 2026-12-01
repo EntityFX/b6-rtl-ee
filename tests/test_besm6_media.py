@@ -68,7 +68,9 @@ class MediaIcarusTests(unittest.TestCase):
                 [str(vvp), str(out), *args, "+DISK_UNIT=24", "+MAP_DRUM=17",
                  "+TAPE_ID=B6FBB3E73009",
                  "+VOLUME1_ID=929CF08636D9", "+VOLUME1_RW=1",
-                 "+VOLUME2_ID=111122223333", "+VOLUME2_RW=0"],
+                 "+VOLUME2_ID=111122223333", "+VOLUME2_RW=0",
+                 "+FILE_DISC=B2F8E1B00000", "+FILE_NAME=48454C4C4F20",
+                 "+FILE_INDEX=1", "+FILE_BUSY_MASK=0010"],
                 cwd=ROOT, capture_output=True, text=True, timeout=120,
             )
         output = run.stdout + run.stderr
@@ -84,7 +86,16 @@ class MediaIcarusTests(unittest.TestCase):
                        "e70_physio_after_release", "e70_physio_write_after_release",
                        "e57_dynamic_assign_bemsh", "e57_missing_volume_trap",
                        "e57_multi_unit_bemsh", "e57_readonly_write_refused",
-                       "e70_physio_independent_after_dynamic_switch"):
+                       "e70_physio_independent_after_dynamic_switch",
+                       "e57_file_search_ok", "e57_file_search_not_found",
+                       "e57_file_search_no_access", "e57_file_open_ok",
+                       "e57_file_open_busy", "e57_file_open_no_access",
+                       "e57_scratch_ok", "e57_scratch_busy",
+                       "e57_file_catalog_missing",
+                       "e57_file_open_catalog_missing",
+                       "e57_scratch_catalog_missing",
+                       "e57_release_volume_refused",
+                       "e57_change_status_refused"):
             self.assertIn(marker, output)
 
 
