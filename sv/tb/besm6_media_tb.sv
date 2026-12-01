@@ -18,7 +18,7 @@
 //   +VOLUME<n>_ID=<hex> +VOLUME<n>_RW=0|1 +VOLUME<n>_PRESENT=0|1
 //   +DISK_UNIT=24 +MAP_DRUM=17 +TAPE_ID=<hex> +DISK_RW=0|1
 //   file catalog: +FILE_DISC=<hex> +FILE_NAME=<hex> +FILE_INDEX=<dec>
-//                 +FILE_BUSY_MASK=<hex> (16 bits, unit 24 is bit 0)
+//                 +FILE_BUSY_MASK=<hex> (32 bits, unit 24 is bit 0)
 //
 // The disk fixture is the full dense 288-zone image (294912 words); drum
 // fixtures are the full 32768-word controller images.  This is what the
@@ -33,7 +33,8 @@
 //        dense geometry), disk read/write (unit 24), refusals for units,
 //        zones and hosted disk seek no-op
 //   *57  ASSIGN (unit from M[13]=M15 octal)/FIND/VOLUME_OPEN/RELEASE and
-//        explicit refusals, including M[13]=23/40 unit refusals
+//        explicit refusals, including M[13]=23/56 unit refusals.  Disk units
+//        24..55 are modelled; units 40..55 have directed ASSIGN/E70 checks.
 //   *57  0o77777 FILE_SEARCH/FILE_OPEN/SCRATCH_OPEN against a simulation-only
 //        external file catalog: search success and 16/8 error replies, open
 //        success and 8/16 error replies, scratch success and busy trap, plus
@@ -144,10 +145,30 @@ module besm6_media_tb #(
   // Device-side E57 RELEASE notification back to the catalogs.
   logic        release_pulse;
   logic [47:0] release_mask;
+  // New-mount notification from the RTL.
+  logic        attach_pulse;
+  logic [47:0] attach_mask;
+  logic [5:0]  attach_unit;
+  logic [SLOT_W-1:0] attach_slot;
+  logic        attach_writable;
+  logic [1:0]  attach_kind;
+  logic        attach_zero;
+  // Media-state observability.
+  logic [5:0]  probe_unit;
+  logic        probe_valid;
+  logic        probe_writable;
+  logic        probe_findable;
+  logic        probe_zero;
+  logic [SLOT_W-1:0] probe_slot;
+  logic [8:0]  probe_zones;
+  logic [47:0] probe_tape_id;
+  logic [31:0] media_valid_mask;
+  logic [31:0] media_writable_mask;
+  logic [31:0] media_findable_mask;
 
   // Fixture/control state for the simulation-only file catalog.
   logic        file_catalog_enable;
-  logic [15:0] file_busy_q;
+  logic [31:0] file_busy_q;
   logic [47:0] file_match_disc;
   logic [47:0] file_match_name;
   logic [28:0] file_match_index;
@@ -189,6 +210,14 @@ module besm6_media_tb #(
   integer i;
   integer transfer_count;
   logic last_result_we;
+
+  // Attach-notification monitor.
+  integer attach_count;
+  logic [47:0] attach_seen_mask;
+  logic [5:0]  attach_last_unit;
+  logic [SLOT_W-1:0] attach_last_slot;
+  logic [1:0]  attach_last_kind;
+  logic        attach_last_zero;
 
   always @(posedge clk) begin
     if (!rst && (mem_req_o || mem_rd_req || mem_wr_req))
@@ -243,7 +272,11 @@ module besm6_media_tb #(
     .volume_query_ack_o(volume_query_ack),
     .volume_query_id_o(volume_query_id),
     .volume_query_present_o(volume_query_present),
-    .volume_query_writable_o(volume_query_writable)
+    .volume_query_writable_o(volume_query_writable),
+    .release_pulse_i(release_pulse),
+    .release_mask_i(release_mask),
+    .attach_pulse_i(attach_pulse),
+    .attach_mask_i(attach_mask)
   );
   defparam u_media_mem.VOLUME_SLOTS = VOLUME_SLOTS;
   defparam u_media_mem.MEDIA_ADDR_W = MEDIA_ADDR_W;
@@ -319,7 +352,25 @@ module besm6_media_tb #(
     .volume_attach_unit_o(volume_attach_unit),
     .volume_attach_writable_o(volume_attach_writable),
     .release_pulse_o(release_pulse),
-    .release_mask_o(release_mask)
+    .release_mask_o(release_mask),
+    .attach_pulse_o(attach_pulse),
+    .attach_mask_o(attach_mask),
+    .attach_unit_o(attach_unit),
+    .attach_slot_o(attach_slot),
+    .attach_writable_o(attach_writable),
+    .attach_kind_o(attach_kind),
+    .attach_zero_o(attach_zero),
+    .media_probe_unit_i(probe_unit),
+    .media_probe_valid_o(probe_valid),
+    .media_probe_writable_o(probe_writable),
+    .media_probe_findable_o(probe_findable),
+    .media_probe_zero_o(probe_zero),
+    .media_probe_slot_o(probe_slot),
+    .media_probe_zones_o(probe_zones),
+    .media_probe_tape_id_o(probe_tape_id),
+    .media_valid_mask_o(media_valid_mask),
+    .media_writable_mask_o(media_writable_mask),
+    .media_findable_mask_o(media_findable_mask)
   );
   defparam dut.VOLUME_SLOTS = VOLUME_SLOTS;
   defparam dut.MEDIA_ADDR_W = MEDIA_ADDR_W;
@@ -352,8 +403,8 @@ module besm6_media_tb #(
   // watchdog.
   localparam logic [47:0] FILE_LOCAL = 48'hB2F8E1B00000;
 
-  wire file_unit_in_bank = (file_unit >= 6'd24) && (file_unit <= 6'd39);
-  wire [3:0] file_unit_idx = file_unit - 6'd24;
+  wire file_unit_in_bank = (file_unit >= 6'd24) && (file_unit <= 6'd55);
+  wire [4:0] file_unit_idx = file_unit[4:0] - 6'd24;
 
   // Fixed directed-test slot allocation.  Distinct units used concurrently in
   // the binding tests intentionally map to distinct dense slots.
@@ -365,6 +416,9 @@ module besm6_media_tb #(
       6'd31: file_slot_for_unit = 1;
       6'd32: file_slot_for_unit = 0;
       6'd33: file_slot_for_unit = 1;
+      6'd40: file_slot_for_unit = 2;
+      6'd41: file_slot_for_unit = 0;
+      6'd55: file_slot_for_unit = 1;
       default: file_slot_for_unit = 0;
     endcase
   endfunction
@@ -374,6 +428,8 @@ module besm6_media_tb #(
       6'd27: file_zones_for_unit = 9'd2;
       6'd32: file_zones_for_unit = 9'd2;
       6'd33: file_zones_for_unit = 9'd1;
+      6'd40: file_zones_for_unit = 9'd2;
+      6'd55: file_zones_for_unit = 9'd1;
       default: file_zones_for_unit = 9'd288;
     endcase
   endfunction
@@ -431,15 +487,40 @@ module besm6_media_tb #(
     else begin
       // E57 RELEASE clears the catalog mount table for the same units.
       if (release_pulse) begin
-        for (rel_i = 0; rel_i < 16; rel_i = rel_i + 1)
+        for (rel_i = 0; rel_i < 32; rel_i = rel_i + 1)
           if (release_mask[47 - rel_i])
             file_busy_q[rel_i] <= 1'b0;
+      end
+      // ASSIGN/config/lazy mount notification marks the unit owned/busy.
+      if (attach_pulse) begin
+        for (rel_i = 0; rel_i < 32; rel_i = rel_i + 1)
+          if (attach_mask[47 - rel_i])
+            file_busy_q[rel_i] <= 1'b1;
       end
       if (file_req && file_ack && (file_op != 2'd0) &&
           (file_error == 6'd0) && file_slot_valid && file_unit_in_bank &&
           !file_force_bad_slot && !file_force_bad_zones &&
           (file_slot < VOLUME_SLOTS))
         file_busy_q[file_unit_idx] <= 1'b1;
+    end
+  end
+
+  // Attach-notification monitor used by the directed tests.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      attach_count      <= 0;
+      attach_seen_mask  <= 48'd0;
+      attach_last_unit  <= 6'd0;
+      attach_last_slot  <= '0;
+      attach_last_kind  <= 2'd0;
+      attach_last_zero  <= 1'b0;
+    end else if (attach_pulse) begin
+      attach_count     <= attach_count + 1;
+      attach_seen_mask <= attach_seen_mask | attach_mask;
+      attach_last_unit <= attach_unit;
+      attach_last_slot <= attach_slot;
+      attach_last_kind <= attach_kind;
+      attach_last_zero <= attach_zero;
     end
   end
 
@@ -586,11 +667,18 @@ module besm6_media_tb #(
     cases = 0;
     transfer_count = 0;
     last_result_we = 1'b0;
+    attach_count      = 0;
+    attach_seen_mask  = 48'd0;
+    attach_last_unit  = 6'd0;
+    attach_last_slot  = '0;
+    attach_last_kind  = 2'd0;
+    attach_last_zero  = 1'b0;
+    probe_unit        = 6'd24;
 
     // File-catalog fixtures.  Defaults keep a bare run self-contained; the
     // Python directed test supplies the same values through plusargs.
     file_catalog_enable = 1'b1;
-    file_busy_q         = 16'd0;
+    file_busy_q         = 32'd0;
     file_match_disc     = FILE_LOCAL;
     file_match_name     = 48'h48454C4C4F20; // "HELLO "
     file_match_index    = 29'd1;
@@ -771,10 +859,13 @@ module besm6_media_tb #(
       logic [47:0] result;
       // E57 ASSIGN takes the disk unit from M[13], not from the device port.
       set_m13(15'd24);
+      // Unit 24 is preloaded with TAPE_ID: a different id must fail, not
+      // rebind over the mounted image.
       expect_fail(OP_S57, 15'o2100, 48'h123456789ABC,
-                  "e57_assign_wrong_id");
-      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign", result);
-      check48("e57_assign_unit", 48'd24, result);
+                  "e57_assign_diff_id_refused");
+      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_same_id_no_rebind",
+                result);
+      check48("e57_assign_same_id_unit", 48'd24, result);
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find", result);
       check48("e57_find_unit", 48'd24, result);
 
@@ -810,15 +901,17 @@ module besm6_media_tb #(
         end
       end
       check48("e57_assign_after_config_done", 48'd1, {47'd0, done_o});
-      check48("e57_assign_after_config_unit", 48'd25, {42'd0, dut.disk_unit_q});
+      // Unit25 already carries TAPE_ID, so this ASSIGN is a no-rebind success:
+      // the last *attach* remains the configuration of unit24.
+      check48("e57_assign_after_config_unit", 48'd24, {42'd0, dut.disk_unit_q});
       @(negedge clk);
 
-      // Units outside the attached 24..39 disk bank are explicit refusals,
+      // Units outside the attached 24..55 disk bank are explicit refusals,
       // never a mount on the previously configured unit.
       set_m13(15'd23);
       expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_23_refused");
-      set_m13(15'd40);
-      expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_40_refused");
+      set_m13(15'd56);
+      expect_fail(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_56_refused");
       // 7-bit C# field: 88 must not alias into modelled unit 24 via a 6-bit
       // mask.
       set_m13(15'd88);
@@ -983,16 +1076,38 @@ module besm6_media_tb #(
     expect_fail(OP_S70, 15'd0,
                 (48'd1 << 39) | (48'd24 << 12) | 48'd4095,
                 "e70_zone4095_refused");
-    expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd40 << 12),
-                "e70_unit40_refused");
+    expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd56 << 12),
+                "e70_unit56_refused");
 
-    // -- *70 refusals and hosted disk seek no-op --------------------------
-    // Unit38 is in the modelled disk bank but has no attached volume; the
-    // high page keeps a buggy accepted transfer away from the low control
-    // words (unit25 is legitimately mounted by the E57 tests above).
-    expect_fail(OP_S70, 15'd0,
-                (48'd1 << 39) | (48'd38 << 12) | (48'd20 << 30),
-                "e70_unit38_not_mounted");
+    // -- *70 lazy auto-mount of an unmounted disk --------------------------
+    // C# E70 calls MountTape(0, unit), creating an empty 288-zone image.
+    // Unit38 is unmounted here; the RTL binds the lowest free catalog slot
+    // (slot1) and returns zeros without touching the BEMSH backing bytes.
+    begin : e70_lazy_38
+    logic [47:0] result;
+    probe_unit = 6'd38;
+    expect_ok(OP_S70, 15'd0,
+              (48'd1 << 39) | (48'd38 << 12) | (48'd20 << 30),
+              "e70_unit38_lazy_mount_zero", result);
+    check48("e70_unit38_lazy_zero0", 48'h0, u_ram.mem[15'h5000]);
+    check48("e70_unit38_lazy_zero_last", 48'h0, u_ram.mem[15'h5000 + 1023]);
+    check48("e70_unit38_lazy_probe_valid", 48'd1, {47'd0, probe_valid});
+    check48("e70_unit38_lazy_probe_zero", 48'd1, {47'd0, probe_zero});
+    check48("e70_unit38_lazy_probe_zones", 48'd288, {39'd0, probe_zones});
+    check48("e70_unit38_lazy_probe_slot", 48'd1,
+            {{(48-SLOT_W){1'b0}}, probe_slot});
+    // A write to the read-only empty image is dropped, exactly like C#
+    // TapeImage.WriteFromMemory.
+    u_ram.mem[15'h5000] = 48'hDEADBEEF0001;
+    expect_ok(OP_S70, 15'd0,
+              (48'd38 << 12) | (48'd20 << 30),
+              "e70_unit38_lazy_write_dropped", result);
+    check48("e70_unit38_lazy_slot_untouched", BEMSH_WORD0,
+            u_media_mem.disk_mem[294912]);
+    // Release the lazy unit so the later dynamic BEMSH test can use slot1.
+    expect_ok(OP_S57, 15'o4000, 48'd1 << 33,
+              "e57_release_unit38_lazy", result);
+    end
     begin : e70_disk_seek
       integer before_transfers;
       logic [47:0] result;
@@ -1019,6 +1134,10 @@ module besm6_media_tb #(
     end
     begin : e70_read_only
       logic [47:0] result;
+      // A same-id ASSIGN on a mounted unit keeps its previous write mode, so
+      // release unit24 first to request a genuine read-only catalog mount.
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 47,
+                "e57_release_before_read_only", result);
       expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_assign_read_only", result);
       check48("e57_assign_read_only_unit", 48'd24, result);
       expect_fail(OP_S70, 15'd0,
@@ -1259,8 +1378,14 @@ module besm6_media_tb #(
               u_media_mem.physio_mem[1536]);
       check48("e70_physio_clone_does_not_modify_disk", 48'hB6FBA9D2FC8A,
               u_media_mem.disk_mem[1536]);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd24 << 12), "e70_disk_after_release");
+      // C# lazily creates an empty image for the released unit, so a read
+      // succeeds with zeros instead of trapping.
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd24 << 12) | (48'd21 << 30),
+                "e70_disk_after_release_lazy_zero", result);
+      check48("e70_disk_after_release_zero0", 48'h0, u_ram.mem[15'h5400]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 47,
+                "e57_release_lazy_after_disk", result);
     end
 
     // -- dynamic volume catalog: ASSIGN selects the backing disk slot -----
@@ -1319,8 +1444,12 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o2100, BEMSH_ID,
                 "e57_multi_unit_bemsh", result);
       check48("e57_multi_unit_bemsh_unit", 48'd24, result);
+      // The repeated ASSIGN is a same-id no-rebind success, so inspect the
+      // still-bound unit rather than the "last attach" summary.
+      probe_unit = 6'd24;
+      #1;
       check48("e57_multi_attach_slot_bemsh", 48'd1,
-              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+              {{(48-SLOT_W){1'b0}}, probe_slot});
 
       // unit25 reads MONSYS slot0 zone0 (page4), unit24 reads BEMSH slot1
       // zone0 (page3).
@@ -1419,8 +1548,11 @@ module besm6_media_tb #(
       logic [47:0] result;
       logic [47:0] reply;
       logic [47:0] release_all_mask;
+      logic [47:0] fill_mask;
+      logic [5:0]  fill_unit;
       integer k;
       integer base;
+      integer fill_n;
 
       // Release units 24, 26, 27 and 29 (24/BEMSH slot1, 26/RO slot2,
       // 27/file slot1, 29/scratch slot2 from the earlier directed tests).
@@ -1434,9 +1566,13 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o10, 48'd0,
                 "e57_find_zero_ignores_file_mounts", result);
       check48("e57_find_zero_ignores_file_mounts_a", 48'd0, result);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd27 << 12),
-                  "e70_file_released_legacy_trap");
+      // The released unit is lazily recreated as an empty zero image.
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd27 << 12) | (48'd18 << 30),
+                "e70_file_released_legacy_lazy_zero", result);
+      check48("e70_file_released_legacy_zero0", 48'h0, u_ram.mem[15'h4800]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 44,
+                "e57_release_lazy_unit27", result);
 
       // Clean dense backing store; then two file images and one zero scratch.
       for (k = 0; k < 288 * 1024; k = k + 1) begin
@@ -1501,9 +1637,21 @@ module besm6_media_tb #(
               u_ram.mem[15'h3C00]);
       check48("e70_file_bind_write_readback_last", SCRATCH_WRITE_WORD + 1023,
               u_ram.mem[15'h3C00 + 1023]);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd32 << 12) | (48'd9 << 30) | 48'd2,
-                  "e70_file_bind_zone_bound");
+      // C# TapeImage reads beyond the file image zero-fill rather than trap.
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd32 << 12) | (48'd9 << 30) | 48'd2,
+                "e70_file_bind_zone_read_zero", result);
+      check48("e70_file_bind_zone_read_zero0", 48'h0, u_ram.mem[15'h2400]);
+      check48("e70_file_bind_zone_read_zero_last", 48'h0,
+              u_ram.mem[15'h2400 + 1023]);
+      // An out-of-file-zone write is silently dropped (no backing change).
+      for (k = 0; k < 1024; k = k + 1)
+        u_ram.mem[15'h2800 + k] = 48'hBAD000000000 + k;
+      expect_ok(OP_S70, 15'd0,
+                (48'd32 << 12) | (48'd10 << 30) | 48'd5,
+                "e70_file_bind_zone_write_dropped", result);
+      check48("e70_file_bind_zone_write_untouched", 48'h0,
+              u_media_mem.disk_mem[5*1024]);
 
       // 2) FILE_OPEN unit 33 read-only -> slot 1, 1 zone.
       base = 15'h6110;
@@ -1526,12 +1674,18 @@ module besm6_media_tb #(
               u_ram.mem[15'h2C00]);
       check48("e70_file_bind_readonly_last", FILE_SLOT1_WORD + 1023,
               u_ram.mem[15'h2C00 + 1023]);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd33 << 12) | (48'd12 << 30),
-                  "e70_file_bind_readonly_write_refused");
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd33 << 12) | (48'd11 << 30) | 48'd1,
-                  "e70_file_bind_readonly_zone_bound");
+      // A read-only file mount drops the write instead of trapping, and a
+      // read beyond its single zone zero-fills.
+      expect_ok(OP_S70, 15'd0,
+                (48'd33 << 12) | (48'd12 << 30),
+                "e70_file_bind_readonly_write_dropped", result);
+      check48("e70_file_bind_readonly_write_untouched", FILE_SLOT1_WORD,
+              u_media_mem.disk_mem[294912]);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd33 << 12) | (48'd11 << 30) | 48'd1,
+                "e70_file_bind_readonly_zone_zero", result);
+      check48("e70_file_bind_readonly_zone_zero0", 48'h0,
+              u_ram.mem[15'h2C00]);
       // Duplicate open on a read-only mounted unit is disk-busy 16.
       base = 15'h6120;
       u_ram.mem[base + 1] = (48'd33 << 36) | 48'd1;
@@ -1574,9 +1728,10 @@ module besm6_media_tb #(
               u_ram.mem[15'h3400]);
       check48("e70_scratch_bind_readback_last", SCRATCH_WRITE_WORD + 1023,
               u_ram.mem[15'h3400 + 1023]);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd29 << 12) | (48'd13 << 30) | 48'd64,
-                  "e70_scratch_zone_bound");
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd29 << 12) | (48'd13 << 30) | 48'd64,
+                "e70_scratch_zone_zero", result);
+      check48("e70_scratch_zone_zero0", 48'h0, u_ram.mem[15'h3400]);
 
       // 4) Invalid binding: catalog success without a usable slot must trap
       // and must not mount the unit.
@@ -1597,9 +1752,28 @@ module besm6_media_tb #(
                   E57_KEY | (48'd3 << 15) | base,
                   "e57_file_bind_bad_slot_range");
       file_force_bad_slot = 1'b0;
+      probe_unit = 6'd34;
+      #1;
+      check48("e57_file_bind_bad_slot_not_mounted", 48'd0, {47'd0, probe_valid});
+      // Units 32/33/29 already hold slots 0/1/2.  Fill any extra slots with
+      // lazy images so the no-free-slot failure is exercised for every
+      // VOLUME_SLOTS setting (including the 5-slot wrapper).
+      fill_mask = 48'd0;
+      fill_n    = VOLUME_SLOTS - 3;
+      for (k = 0; k < fill_n; k = k + 1) begin
+        fill_unit = 6'd50 + k;
+        probe_unit = fill_unit;
+        expect_ok(OP_S70, 15'd0,
+                  (48'd1 << 39) | ({42'd0, fill_unit} << 12) |
+                  (48'd20 << 30),
+                  "e70_fill_lazy_slot", result);
+        fill_mask = fill_mask | (48'd1 << (47 - (fill_unit - 6'd24)));
+      end
+      // Every dense catalog slot is now bound, so the C#-style E70 lazy
+      // mount for unit34 must fail explicitly, not invent a slot.
       expect_fail(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd34 << 12),
-                  "e70_file_bind_bad_slot_no_mount");
+                  "e70_file_bind_bad_slot_no_free");
 
       // A catalog success with an impossible zone bound also traps: the
       // mounted image would otherwise be unbounded or empty.
@@ -1619,9 +1793,16 @@ module besm6_media_tb #(
                   E57_KEY | (48'd3 << 15) | base,
                   "e57_file_bind_bad_zones_high");
       file_force_bad_zones = 1'b0;
+      probe_unit = 6'd34;
+      #1;
+      check48("e57_file_bind_bad_zones_not_mounted", 48'd0,
+              {47'd0, probe_valid});
       expect_fail(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd34 << 12),
-                  "e70_file_bind_bad_zones_no_mount");
+                  "e70_file_bind_bad_zones_no_free");
+      if (fill_n > 0)
+        expect_ok(OP_S57, 15'o4000, fill_mask,
+                  "e57_release_fill_lazy_slots", result);
 
       // 5) Bad units and oversized scratch are explicit refusals.
       base = 15'h6150;
@@ -1630,20 +1811,20 @@ module besm6_media_tb #(
       expect_fail(OP_S57, 15'o77777,
                   E57_KEY | (48'd3 << 15) | base,
                   "e57_file_open_bad_unit_23");
-      u_ram.mem[base + 1] = (48'd40 << 36) | 48'd1;
+      u_ram.mem[base + 1] = (48'd56 << 36) | 48'd1;
       expect_fail(OP_S57, 15'o77777,
                   E57_KEY | (48'd3 << 15) | base,
-                  "e57_file_open_bad_unit_40");
+                  "e57_file_open_bad_unit_56");
       base = 15'h6160;
       u_ram.mem[base]     = (48'd23 << 36) | 48'd1;
       u_ram.mem[base + 1] = 48'd0;
       expect_fail(OP_S57, 15'o77777,
                   E57_KEY | (48'd4 << 15) | base,
                   "e57_scratch_bad_unit_23");
-      u_ram.mem[base] = (48'd40 << 36) | 48'd1;
+      u_ram.mem[base] = (48'd56 << 36) | 48'd1;
       expect_fail(OP_S57, 15'o77777,
                   E57_KEY | (48'd4 << 15) | base,
-                  "e57_scratch_bad_unit_40");
+                  "e57_scratch_bad_unit_56");
       base = 15'h6170;
       u_ram.mem[base]     = (48'd34 << 36) | 48'd10; // 320 zones > 288
       u_ram.mem[base + 1] = 48'd0;
@@ -1684,19 +1865,194 @@ module besm6_media_tb #(
                   E57_KEY | (48'd31 << 15) | base,
                   "e57_change_status_op_refused");
 
-      // 8) RELEASE clears the RTL binding and the catalog busy bit.
+      // 8) RELEASE clears the RTL binding and the catalog busy bit.  A later
+      // E70 access lazily creates an empty zero image (C# MountTape(0,unit)).
       expect_ok(OP_S57, 15'o4000, 48'd1 << 39,
                 "e57_file_release_unit32", result);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd32 << 12),
-                  "e70_file_after_release");
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd32 << 12) | (48'd16 << 30),
+                "e70_file_after_release_lazy_zero", result);
+      check48("e70_file_after_release_zero0", 48'h0, u_ram.mem[15'h4000]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 39,
+                "e57_release_lazy_unit32", result);
       // Unit 33 is still mounted; release it too so the extra-slot test sees
       // a clean unit bank.
       expect_ok(OP_S57, 15'o4000, (48'd1 << 38) | (48'd1 << 42),
                 "e57_file_release_unit33_and_scratch", result);
-      expect_fail(OP_S70, 15'd0,
-                  (48'd1 << 39) | (48'd29 << 12),
-                  "e70_scratch_after_release");
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd29 << 12) | (48'd17 << 30),
+                "e70_scratch_after_release_lazy_zero", result);
+      check48("e70_scratch_after_release_zero0", 48'h0, u_ram.mem[15'h4400]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 42,
+                "e57_release_lazy_scratch", result);
+    end
+
+    // =====================================================================
+    // Units 40..55, C# ASSIGN-on-mounted semantics, lazy auto-mount,
+    // logical-zero empty images and attach notification.
+    // =====================================================================
+    begin : e57_wide_units
+      logic [47:0] result;
+      logic [47:0] reply;
+      logic [47:0] release_mask_wide;
+      localparam logic [47:0] SLOT0_WIDE = 48'h404000000000;
+      localparam logic [47:0] SLOT1_WIDE = 48'h505000000000;
+      localparam logic [47:0] CONFIG_ID  = 48'hCAFE00000041;
+      integer base;
+      integer k;
+      integer attaches_before;
+
+      // Refresh two dense slots with distinct known bytes.
+      for (k = 0; k < 1024; k = k + 1) begin
+        u_media_mem.disk_mem[k]          = SLOT0_WIDE + k;
+        u_media_mem.disk_mem[294912 + k] = SLOT1_WIDE + k;
+      end
+
+      // Device configuration mount also raises the attach notification.
+      @(negedge clk);
+      media_config_we_i = 1'b1;
+      media_unit_i      = 6'd41;
+      media_tape_id_i   = CONFIG_ID;
+      media_present_i   = 1'b1;
+      media_writable_i  = 1'b1;
+      @(posedge clk); #1;
+      media_config_we_i = 1'b0;
+      // The monitor samples the one-cycle pulse on the following edge.
+      @(posedge clk); #1;
+      check48("e57_config_attach_unit", 48'd41, {42'd0, attach_last_unit});
+      check48("e57_config_attach_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, attach_last_slot});
+      check48("e57_config_attach_kind", 48'd1, {46'd0, attach_last_kind});
+      check48("e57_config_attach_mask", 48'd1, {47'd0, attach_seen_mask[30]});
+      probe_unit = 6'd41;
+      #1;
+      check48("e57_config_attach_probe_valid", 48'd1, {47'd0, probe_valid});
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 30,
+                "e57_release_config_unit41", result);
+
+      // ASSIGN unit40 with the MONSYS id -> catalog slot 0.
+      set_m13(15'd40);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_unit40", result);
+      check48("e57_assign_unit40_a", 48'd40, result);
+      check48("e57_assign_unit40_attach_unit", 48'd40, {42'd0, attach_last_unit});
+      check48("e57_assign_unit40_attach_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, attach_last_slot});
+      check48("e57_assign_unit40_attach_kind", 48'd0,
+              {46'd0, attach_last_kind});
+      check48("e57_assign_unit40_attach_mask", 48'd1,
+              {47'd0, attach_seen_mask[31]});
+      probe_unit = 6'd40;
+      #1;
+      check48("e57_assign_unit40_probe_valid", 48'd1, {47'd0, probe_valid});
+      check48("e57_assign_unit40_probe_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, probe_slot});
+      check48("e57_assign_unit40_probe_zones", 48'd288,
+              {39'd0, probe_zones});
+      check48("e57_assign_unit40_probe_id", TAPE_ID, probe_tape_id);
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd40 << 12) | (48'd22 << 30),
+                "e70_unit40_read", result);
+      check48("e70_unit40_word0", SLOT0_WIDE, u_ram.mem[15'h5800]);
+
+      // Same id on an already-mounted unit: success, no rebind, no new
+      // attach notification.
+      attaches_before = attach_count;
+      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                "e57_assign_unit40_same_id", result);
+      check48("e57_assign_unit40_same_id_a", 48'd40, result);
+      check48("e57_assign_unit40_same_id_no_attach", attaches_before,
+              attach_count);
+      // Different id on a mounted unit: explicit failure, not a silent
+      // rebind.  The old backing slot must still be readable.
+      expect_fail(OP_S57, 15'o2100, BEMSH_ID,
+                  "e57_assign_unit40_diff_id_refused");
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd40 << 12) | (48'd22 << 30),
+                "e70_unit40_survives_diff_id", result);
+      check48("e70_unit40_survives_diff_id_word0", SLOT0_WIDE,
+              u_ram.mem[15'h5800]);
+
+      // Unit55 ASSIGN with BEMSH id -> catalog slot 1.
+      set_m13(15'd55);
+      expect_ok(OP_S57, 15'o2100, BEMSH_ID, "e57_assign_unit55", result);
+      check48("e57_assign_unit55_a", 48'd55, result);
+      check48("e57_assign_unit55_slot", 48'd1,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      check48("e57_assign_unit55_attach_mask", 48'd1,
+              {47'd0, attach_seen_mask[16]});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd55 << 12) | (48'd23 << 30),
+                "e70_unit55_read", result);
+      check48("e70_unit55_word0", SLOT1_WIDE, u_ram.mem[15'h5C00]);
+
+      // RELEASE both wide units: unit40 is bit31, unit55 is bit16.
+      release_mask_wide = (48'd1 << 31) | (48'd1 << 16);
+      expect_ok(OP_S57, 15'o4000, release_mask_wide,
+                "e57_release_unit40_unit55", result);
+
+      // E70 lazy MountTape(0, unit) on unmounted unit55 -> empty 288-zone
+      // read-only image in the lowest free slot (slot0).  Reads are zero and
+      // do not touch the unrelated slot0 bytes.
+      probe_unit = 6'd55;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd55 << 12) | (48'd24 << 30),
+                "e70_unit55_lazy_mount_zero", result);
+      check48("e70_unit55_lazy_zero0", 48'h0, u_ram.mem[15'h6000]);
+      check48("e70_unit55_lazy_zero_last", 48'h0, u_ram.mem[15'h6000 + 1023]);
+      check48("e70_unit55_lazy_attach_unit", 48'd55,
+              {42'd0, attach_last_unit});
+      check48("e70_unit55_lazy_attach_kind", 48'd3,
+              {46'd0, attach_last_kind});
+      check48("e70_unit55_lazy_attach_zero", 48'd1,
+              {47'd0, attach_last_zero});
+      check48("e70_unit55_lazy_probe_valid", 48'd1, {47'd0, probe_valid});
+      check48("e70_unit55_lazy_probe_zero", 48'd1, {47'd0, probe_zero});
+      check48("e70_unit55_lazy_probe_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, probe_slot});
+      check48("e70_unit55_lazy_probe_id", 48'd0, probe_tape_id);
+      // A write is dropped, and the reused slot0 bytes remain intact.
+      u_ram.mem[15'h6000] = 48'hDEADBEEF0055;
+      expect_ok(OP_S70, 15'd0,
+                (48'd55 << 12) | (48'd24 << 30),
+                "e70_unit55_lazy_write_dropped", result);
+      check48("e70_unit55_lazy_slot_untouched", SLOT0_WIDE,
+              u_media_mem.disk_mem[0]);
+      // C# MountTape(0, unit) inserts the empty image into _disksByTapeId, so
+      // FIND 0 reports the lazily mounted unit.
+      expect_ok(OP_S57, 15'o10, 48'd0, "e57_find_lazy_zero", result);
+      check48("e57_find_lazy_zero_a", 48'd55, result);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 16,
+                "e57_release_lazy_unit55", result);
+
+      // FILE_OPEN now accepts unit40 too (bank widened to 24..55).
+      base = 15'h6300;
+      u_ram.mem[base + 1] = (48'd40 << 36) | (48'd1 << 29) | 48'd1;
+      u_ram.mem[base + 2] = 48'd0;
+      expect_ok(OP_S57, 15'o77777,
+                E57_KEY | (48'd3 << 15) | base,
+                "e57_file_open_unit40_ok", result);
+      reply = u_ram.mem[base + 1];
+      check48("e57_file_open_unit40_error", 48'd0, {42'd0, reply[47:42]});
+      check48("e57_file_open_unit40_slot", 48'd2,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      probe_unit = 6'd40;
+      #1;
+      check48("e57_file_open_unit40_probe_valid", 48'd1, {47'd0, probe_valid});
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 31,
+                "e57_release_file_unit40", result);
+
+      // A real ASSIGN on the now-free unit55 uses catalog slot0 again.
+      set_m13(15'd55);
+      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                "e57_assign_unit55_monsys", result);
+      check48("e57_assign_unit55_monsys_slot", 48'd0,
+              {{(48-SLOT_W){1'b0}}, volume_attach_index});
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 39) | (48'd55 << 12) | (48'd25 << 30),
+                "e70_unit55_monsys_read", result);
+      check48("e70_unit55_monsys_word0", SLOT0_WIDE, u_ram.mem[15'h6400]);
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 16,
+                "e57_release_unit55_monsys", result);
     end
 
     // Optional parameterization proof: only the 5-slot wrapper reaches here.

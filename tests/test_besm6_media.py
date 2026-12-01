@@ -73,20 +73,44 @@ MEDIA_MARKERS = (
     "e57_change_status_refused",
     # File-to-volume binding and bounds.
     "e57_file_bind_open_writable", "e70_file_bind_read",
-    "e70_file_bind_write", "e70_file_bind_zone_bound",
-    "e57_file_bind_open_readonly", "e70_file_bind_readonly_write_refused",
-    "e70_file_bind_readonly_zone_bound", "e57_file_bind_busy",
-    "e57_scratch_bind_ok", "e70_scratch_bind_write",
-    "e70_scratch_zone_bound",
+    "e70_file_bind_write", "e57_file_bind_open_readonly",
+    "e57_file_bind_busy", "e57_scratch_bind_ok",
+    "e70_scratch_bind_write",
     "e57_file_bind_bad_slot_absent", "e57_file_bind_bad_slot_range",
     "e57_file_bind_bad_zones_zero", "e57_file_bind_bad_zones_high",
-    "e57_file_open_bad_unit_23", "e57_file_open_bad_unit_40",
-    "e57_scratch_bad_unit_23", "e57_scratch_bad_unit_40",
+    "e57_file_open_bad_unit_23", "e57_file_open_bad_unit_56",
+    "e57_scratch_bad_unit_23", "e57_scratch_bad_unit_56",
     "e57_scratch_oversize_refused",
     "e57_file_search_missing_terminator",
     "e57_file_open_missing_terminator",
     "e57_release_file_refused", "e57_release_all_refused",
-    "e57_file_release_unit32", "e70_file_after_release",
+    # C# semantics: ASSIGN on a mounted unit, lazy E70 mount, wide units,
+    # lenient file-zone access and attach notification.
+    "e57_assign_diff_id_refused", "e57_assign_same_id_no_rebind",
+    "e57_assign_m13_56_refused",
+    "e70_unit56_refused",
+    "e70_unit38_lazy_mount_zero", "e70_unit38_lazy_write_dropped",
+    "e57_release_unit38_lazy",
+    "e70_disk_after_release_lazy_zero", "e57_release_lazy_after_disk",
+    "e70_file_bind_zone_read_zero", "e70_file_bind_zone_write_dropped",
+    "e70_file_bind_readonly_write_dropped",
+    "e70_file_bind_readonly_zone_zero", "e70_scratch_zone_zero",
+    "e70_file_bind_bad_slot_no_free", "e70_file_bind_bad_zones_no_free",
+    "e70_file_released_legacy_lazy_zero", "e57_release_lazy_unit27",
+    "e70_file_after_release_lazy_zero", "e57_release_lazy_unit32",
+    "e70_scratch_after_release_lazy_zero", "e57_release_lazy_scratch",
+    "e57_config_attach_unit", "e57_release_config_unit41",
+    "e57_assign_unit40", "e57_assign_unit40_same_id",
+    "e57_assign_unit40_diff_id_refused", "e70_unit40_read",
+    "e70_unit40_survives_diff_id",
+    "e57_assign_unit55", "e70_unit55_read",
+    "e57_release_unit40_unit55",
+    "e70_unit55_lazy_mount_zero", "e70_unit55_lazy_write_dropped",
+    "e57_find_lazy_zero", "e57_release_lazy_unit55",
+    "e57_file_open_unit40_ok", "e57_release_file_unit40",
+    "e57_assign_unit55_monsys", "e70_unit55_monsys_read",
+    "e57_release_unit55_monsys",
+    "e57_file_release_unit32",
 )
 
 
@@ -158,7 +182,8 @@ class MediaIcarusTests(unittest.TestCase):
         for marker in MEDIA_MARKERS:
             self.assertIn(marker, output)
         for marker in ("e57_extra_slot4_assign", "e70_extra_slot4_read",
-                       "e57_extra_slot4_find", "e57_extra_slot4_release"):
+                       "e57_extra_slot4_find", "e57_extra_slot4_release",
+                       "e70_fill_lazy_slot", "e57_release_fill_lazy_slots"):
             self.assertIn(marker, output)
 
 

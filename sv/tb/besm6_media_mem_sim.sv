@@ -100,6 +100,8 @@ module besm6_media_mem_sim #(
   output logic [8:0]   file_slot_zones_o,
   input  logic         release_pulse_i,
   input  logic [47:0]  release_mask_i,
+  input  logic         attach_pulse_i = 1'b0,
+  input  logic [47:0]  attach_mask_i = 48'd0,
 
   // Simulation/device-side maintenance port.  Local per-image addressing:
   // sel 0=drum0, 1=drum1, 2=disk slot 0, 3=aux drum selected by
@@ -166,13 +168,13 @@ module besm6_media_mem_sim #(
   logic [28:0] file_match_index;
   logic [1:0]  file_slot;
   logic [8:0]  file_zones;
-  logic [15:0] file_busy_mask;
-  logic [15:0] file_busy_q;
+  logic [31:0] file_busy_mask;
+  logic [31:0] file_busy_q;
   logic        file_unit_in_bank;
-  logic [3:0]  file_unit_idx;
+  logic [4:0]  file_unit_idx;
 
-  assign file_unit_in_bank = (file_unit_i >= 6'd24) && (file_unit_i <= 6'd39);
-  assign file_unit_idx = file_unit_i - 6'd24;
+  assign file_unit_in_bank = (file_unit_i >= 6'd24) && (file_unit_i <= 6'd55);
+  assign file_unit_idx = file_unit_i[4:0] - 6'd24;
 
   always_comb begin
     file_ack_o        = 1'b0;
@@ -222,9 +224,13 @@ module besm6_media_mem_sim #(
       file_busy_q <= file_busy_mask;
     else begin
       if (release_pulse_i)
-        for (file_rel_i = 0; file_rel_i < 16; file_rel_i = file_rel_i + 1)
+        for (file_rel_i = 0; file_rel_i < 32; file_rel_i = file_rel_i + 1)
           if (release_mask_i[47 - file_rel_i])
             file_busy_q[file_rel_i] <= 1'b0;
+      if (attach_pulse_i)
+        for (file_rel_i = 0; file_rel_i < 32; file_rel_i = file_rel_i + 1)
+          if (attach_mask_i[47 - file_rel_i])
+            file_busy_q[file_rel_i] <= 1'b1;
       if (file_req_i && file_ack_o && (file_op_i != 2'd0) &&
           (file_error_o == 6'd0) && file_slot_valid_o)
         file_busy_q[file_unit_idx] <= 1'b1;
@@ -409,7 +415,7 @@ module besm6_media_mem_sim #(
     file_match_index    = 29'd1;
     file_slot           = 2'd1;
     file_zones          = 9'd2;
-    file_busy_mask      = 16'd0;
+    file_busy_mask      = 32'd0;
     if ($value$plusargs("FILE_DISC=%h", plus_word))
       file_match_disc = plus_word;
     if ($value$plusargs("FILE_NAME=%h", plus_word))
@@ -417,7 +423,7 @@ module besm6_media_mem_sim #(
     if ($value$plusargs("FILE_INDEX=%d", plus_int))
       file_match_index = plus_int[28:0];
     if ($value$plusargs("FILE_BUSY_MASK=%h", plus_word))
-      file_busy_mask = plus_word[15:0];
+      file_busy_mask = plus_word[31:0];
     if ($value$plusargs("FILE_SLOT=%d", file_slot_arg))
       file_slot = file_slot_arg[1:0];
     if ($value$plusargs("FILE_ZONES=%d", file_zones_arg))
