@@ -943,29 +943,64 @@ module besm6_media #(
   logic [VOLUME_SLOTS-1:0] slot_owned_comb;
   logic [VOLUME_SLOTS-1:0] slot_writable_owned_comb;
   logic [VOLUME_SLOTS-1:0] slot_dirty_comb;
-  always_comb begin
-    integer s;
+
+  function automatic logic slot_owned_by_any(
+      input logic [31:0] valid,
+      input logic [32*SLOT_W-1:0] slots,
+      input integer slot);
     integer u;
-    logic [SLOT_W-1:0] us;
-    slot_owned_comb = '0;
-    slot_writable_owned_comb = '0;
-    slot_dirty_comb = '0;
-    for (s = 0; s < VOLUME_SLOTS; s = s + 1)
-      slot_owned_comb[s] = slot_owned_elsewhere(unit_valid_q, unit_slots_q,
-                                                s, 6'd63);
-    for (u = 0; u < DISK_UNITS; u = u + 1) begin
-      if (unit_valid_q[u]) begin
-        us = slot_of(unit_slots_q, u[4:0]);
-        if (us < VOLUME_SLOTS) begin
-          slot_owned_comb[us] = 1'b1;
-          if (unit_writable_q[u]) begin
-            slot_writable_owned_comb[us] = 1'b1;
-            if (unit_dirty_q[u]) slot_dirty_comb[us] = 1'b1;
-          end
-        end
-      end
+    begin
+      slot_owned_by_any = 1'b0;
+      for (u = 0; u < DISK_UNITS; u = u + 1)
+        if (valid[u] && (slot_of(slots, u[4:0]) == slot[SLOT_W-1:0]))
+          slot_owned_by_any = 1'b1;
     end
-  end
+  endfunction
+
+  function automatic logic slot_writable_by_any(
+      input logic [31:0] valid,
+      input logic [31:0] writable,
+      input logic [32*SLOT_W-1:0] slots,
+      input integer slot);
+    integer u;
+    begin
+      slot_writable_by_any = 1'b0;
+      for (u = 0; u < DISK_UNITS; u = u + 1)
+        if (valid[u] && writable[u] &&
+            (slot_of(slots, u[4:0]) == slot[SLOT_W-1:0]))
+          slot_writable_by_any = 1'b1;
+    end
+  endfunction
+
+  function automatic logic slot_dirty_by_any(
+      input logic [31:0] valid,
+      input logic [31:0] writable,
+      input logic [31:0] dirty,
+      input logic [32*SLOT_W-1:0] slots,
+      input integer slot);
+    integer u;
+    begin
+      slot_dirty_by_any = 1'b0;
+      for (u = 0; u < DISK_UNITS; u = u + 1)
+        if (valid[u] && writable[u] && dirty[u] &&
+            (slot_of(slots, u[4:0]) == slot[SLOT_W-1:0]))
+          slot_dirty_by_any = 1'b1;
+    end
+  endfunction
+
+  genvar gslot;
+  generate
+    for (gslot = 0; gslot < VOLUME_SLOTS; gslot = gslot + 1) begin : g_slot_owner
+      assign slot_owned_comb[gslot] =
+          slot_owned_by_any(unit_valid_q, unit_slots_q, gslot);
+      assign slot_writable_owned_comb[gslot] =
+          slot_writable_by_any(unit_valid_q, unit_writable_q,
+                               unit_slots_q, gslot);
+      assign slot_dirty_comb[gslot] =
+          slot_dirty_by_any(unit_valid_q, unit_writable_q, unit_dirty_q,
+                            unit_slots_q, gslot);
+    end
+  endgenerate
 
   // FILE_OPEN/SCRATCH_OPEN binding conditions.  The FSM traps on an invalid
   // binding; these wires also feed the single-owner attachment block below.
@@ -1077,7 +1112,7 @@ module besm6_media #(
       // mount below raises it for exactly one cycle.
       attach_pulse_q <= 1'b0;
       if (e70_unit_write_commit)
-        unit_dirty_q[c_unit[4:0] - DISK_BASE[4:0]] <= 1'b1;
+        unit_dirty_q[ctrl_q[17:12] - DISK_BASE[4:0]] <= 1'b1;
       if (media_config_we_i) begin
         // Single owner for attachment state: a host configuration write wins
         // the cycle and the E57 FSM waits while it is asserted.  The supplied

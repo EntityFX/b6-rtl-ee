@@ -159,6 +159,7 @@ module besm6_media (
   output logic [31:0] media_valid_mask_o,
   output logic [31:0] media_writable_mask_o,
   output logic [31:0] media_findable_mask_o,
+  output logic [2:0]  media_slot_owned_mask_o,
   output logic        mem_rd_req_o,
   output logic [20:0] mem_rd_addr_o,
   input  logic        mem_rd_ready_i,

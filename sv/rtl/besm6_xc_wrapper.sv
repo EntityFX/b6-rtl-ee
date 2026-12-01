@@ -1298,6 +1298,7 @@ module besm6_xc_wrapper (
     .media_valid_mask_o(),
     .media_writable_mask_o(),
     .media_findable_mask_o(),
+    .media_slot_owned_mask_o(),
     .mem_rd_req_o(media_mem_rd_req_o),
     .mem_rd_addr_o(media_mem_rd_addr_o),
     .mem_rd_ready_i(media_mem_rd_ready_i),
