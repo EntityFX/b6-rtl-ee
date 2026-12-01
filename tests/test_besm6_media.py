@@ -128,11 +128,13 @@ MEDIA_MARKERS = (
     "e57_ro_volume_write_trap_state",
     "e57_ro_volume_write_unchanged",
     "e57_ro_volume_read_after_trap",
+    "e57_readonly_release_ro",
     "e57_find_three_recent",
     "e57_find_fallback_oldest",
     "e57_find_release_nonindexed",
     "e57_find_three_cleared",
     "e57_writable_no_free_refused",
+    "e57_writable_no_absent_refused",
     "e57_dirty_source_refused",
     "e57_ro_dirty_source_refused",
     "e57_file_read_writable_slot_refused",
@@ -170,7 +172,7 @@ class MediaIcarusTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             run = subprocess.run(
                 [str(vvp), str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS],
-                cwd=ROOT, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, capture_output=True, text=True, timeout=300,
             )
         output = run.stdout + run.stderr
         self.assertEqual(run.returncode, 0, output)
@@ -201,7 +203,7 @@ class MediaIcarusTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             run = subprocess.run(
                 [str(vvp), str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS],
-                cwd=ROOT, capture_output=True, text=True, timeout=180,
+                cwd=ROOT, capture_output=True, text=True, timeout=480,
             )
         output = run.stdout + run.stderr
         self.assertEqual(run.returncode, 0, output)
@@ -214,10 +216,16 @@ class MediaIcarusTests(unittest.TestCase):
                        "e70_fill_lazy_slot", "e57_release_fill_lazy_slots",
                        "e57_writable_private_copy",
                        "e57_writable_private_slot",
+                       "e57_priv_first_copy0",
                        "e57_writable_private_write_a",
                        "e57_writable_private_write_b",
                        "e57_ro_on_writable_copy",
                        "e57_ro_copy_unaffected",
+                       "e57_priv_slot2_free",
+                       "e57_writable_private_reuse",
+                       "e57_writable_private_reuse_slot",
+                       "e57_writable_private_reuse_copy0",
+                       "e57_writable_dirty_source_make",
                        "e57_writable_dirty_source_refused"):
             self.assertIn(marker, output)
 

@@ -40,13 +40,16 @@
 //        write request on a read-only volume is also an explicit trap (never
 //        a fake success or guessed mount). The device-side media port can
 //        still preconfigure an image/unit 24..55.
-//        ASSIGN uses the dense-slot ownership bitmap below: read-only mounts
-//        may share a read-only image, while a writable mount that would join an
-//        owned image allocates a distinct *absent* catalog slot and copies the
-//        intact source image there (C# independent TapeImage).  If no absent
-//        slot is available, or the source writable image was already written
-//        (so pristine catalog bytes cannot be recovered), the mount is an
-//        explicit trap instead of a silent alias or fabricated snapshot.
+//        ASSIGN uses the dense-slot ownership bitmap below: a read-only mount
+//        may share a catalog image that has no writable owner (C# read-only
+//        TapeImage is safe to share).  A writable mount never binds the catalog
+//        dense slot, even when that slot is currently unowned: it allocates a
+//        distinct *absent* catalog slot, copies the intact source image there
+//        and binds the unit to that private image (C# independent TapeImage).
+//        If no absent/free slot is available, or the source image was already
+//        written by a live writable owner (so pristine catalog bytes cannot be
+//        recovered), the mount is an explicit trap instead of a silent alias
+//        or fabricated snapshot.
 //        E57 3 is a hosted delay no-op; E57 5 returns zero (Forex). Other
 //        file operations and Gusev tape control are explicit refusals.
 //
@@ -118,22 +121,29 @@
 //        bit.
 //
 //        Catalog ASSIGN policy (documented allocation order):
-//          1. read-only mount, source slot unowned or owned only by read-only
-//             units -> bind/share the catalog slot (safe: no writer);
-//          2. writable mount, source slot unowned -> bind the catalog slot;
-//          3. otherwise -> scan catalogs slots 0..VOLUME_SLOTS-1 and take the
-//             lowest slot that is reported absent (present=0) and has no live
-//             unit owner; copy the intact source image into it and bind there;
-//          4. if no such slot exists, or any writable owner of the source slot
-//             has already made it dirty, trap.  A dirty source no longer holds
-//             pristine catalog bytes, so an independent C# image cannot be
-//             reconstructed honestly.
-//        Only a present volume image is never overwritten by step 3; a
-//        configuration/ASSIGN image that was itself written by its first
-//        writable mount remains mutated after release (the dense slot is the
-//        writable image in this model), and later present-slot mounts see that
-//        environment-owned image.  The lazy allocator uses the separate
-//        "lowest unowned" rule because it never touches the slot.
+//          1. read-only mount, source slot has no writable owner -> bind/share
+//             the catalog slot (safe: no writer);
+//          2. writable mount (and read-only mount joining a writable owner) ->
+//             scan catalog slots 0..VOLUME_SLOTS-1 and take the lowest slot
+//             that is reported absent (present=0) and has no live unit owner;
+//             copy the intact source image into it and bind there.  A writable
+//             mount never binds the catalog slot itself, not even when that
+//             slot is currently unowned;
+//          3. if no such slot exists, or any live writable owner of the source
+//             slot has already made it dirty, trap.  A dirty source no longer
+//             holds pristine catalog bytes, so an independent C# image cannot
+//             be reconstructed honestly.
+//        Only an absent slot is used as a private destination; a present catalog
+//        image is never overwritten.  Because private writable images are
+//        always independent, two writable units can never alias.  Releasing a
+//        unit removes it from the ownership bitmap (the slot immediately
+//        becomes reusable when no other live unit references it); a later
+//        writable ASSIGN can copy into that slot again.  A configuration/ASSIGN
+//        image that was itself written by a direct configuration mount remains
+//        mutated after release (the dense slot is the writable image in this
+//        model), and later present-slot mounts see that environment-owned
+//        image.  The lazy allocator uses the separate "lowest unowned" rule
+//        because it never touches the slot.
 //
 //        FIND mirrors TapeMountService._disksByTapeId: a mount indexes its
 //        unit as the id's entry (most recent mount wins).  Releasing the
@@ -185,10 +195,10 @@
 // The environment must initialise the clone from the bootstrap disk (slot 0)
 // and expose the other real volume images through the catalog query port.  This
 // block does not perform a hardware image copy on media_config_we_i; it does
-// copy a complete 288-zone image through mem_rd_*/mem_wr_* only for an E57
-// ASSIGN that needs a private writable/read-only dense slot (see the ASSIGN
-// allocation policy above).  A present catalog image is never used as that
-// destination.
+// copy a complete 288-zone image through mem_rd_*/mem_wr_* for every writable
+// E57 ASSIGN, and for a read-only ASSIGN that cannot safely share a
+// writable-owned catalog slot (see the ASSIGN allocation policy above).  A
+// present catalog image is never used as that destination.
 // The disk is a dense 288-zone image (TapeImage layout: word index =
 // 1024*zone + 256*sector), not a physical disk geometry.  Disk units 24..55
 // receive an E57 ASSIGN-selected slot or an E70 lazy empty slot; E70/E57 unit
@@ -737,9 +747,9 @@ module besm6_media #(
 
   // True when a *different* live unit is already bound to `slot`.  Used by
   // the allocation bitmap: a logically-zero lazy image owns its nominal slot
-  // even though it never accesses the backing store.  Catalog ASSIGN and
-  // FILE_OPEN still follow the C# mount tables and may share a catalog image;
-  // only the lazy allocator needs the exclusive view.
+  // even though it never accesses the backing store.  Read-only catalog ASSIGN
+  // and read-only FILE_OPEN may share a clean catalog image; writable mounts
+  // never do.  Only the lazy allocator needs the exclusive view.
   function automatic logic slot_owned_elsewhere(
       input logic [31:0] valid,
       input logic [32*SLOT_W-1:0] slots,
@@ -2386,31 +2396,32 @@ module besm6_media #(
                 // Defensive: a matching slot outside the modelled catalog.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
-              end else if ((!ea_q[6] &&
-                            (!mask_bit(slot_owned_comb, look_index_q) ||
-                             !mask_bit(slot_writable_owned_comb,
-                                       look_index_q))) ||
-                           (ea_q[6] &&
-                            !mask_bit(slot_owned_comb, look_index_q))) begin
-                // Safe direct bind: the image is unowned, or a read-only mount
-                // joins read-only owners only.
+              end else if (!ea_q[6] &&
+                           !mask_bit(slot_writable_owned_comb,
+                                     look_index_q)) begin
+                // Safe direct bind: a read-only mount joins a source image
+                // that has no writable owner (unowned or read-only owners
+                // only).  This is the only case that binds a catalog slot.
                 att_slot_q     <= look_index_q;
-                att_writable_q <= ea_q[6] && volume_query_writable_i;
+                att_writable_q <= 1'b0;
                 att_tape_id_q  <= volume_query_id_i;
                 state_q        <= ST_E57_ATT;
               end else if (mask_bit(slot_dirty_comb, look_index_q) ||
                            !free_slot_found) begin
-                // A writable owner has mutated the catalog image, so an
+                // A live writable owner has mutated the catalog image, so an
                 // independent C#-style mount cannot start from pristine bytes;
-                // without a free dense slot it is also unrepresentable.  Both
-                // are explicit failures, never a fabricated snapshot.
+                // without any free dense slot it is also unrepresentable.
+                // Both are explicit failures, never a fabricated snapshot.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
               end else begin
-                // A distinct private slot is required.  The catalog match is
-                // latched first; ST_E57_SLOT then looks for a vacant catalog
-                // slot (present=0) that no live unit references.  Present
-                // volume images are never overwritten by a private copy.
+                // A writable mount (or a read-only mount that cannot safely
+                // join a writable owner) always needs an independent private
+                // image.  The catalog match is latched first; ST_E57_SLOT then
+                // looks for a vacant catalog slot (present=0) that no live unit
+                // references.  Present volume images are never overwritten by
+                // a private copy, and the catalog slot itself is never used as
+                // the writable destination.
                 att_writable_q <= ea_q[6] && volume_query_writable_i;
                 att_tape_id_q  <= volume_query_id_i;
                 att_slot_q     <= look_index_q;
@@ -2468,9 +2479,11 @@ module besm6_media #(
 
         ST_E57_COPY: if (!media_config_we_i) begin
           // Configuration has priority; if it claimed the destination slot or
-          // the target unit while the copy was paused, the private image is no
-          // longer placeable.  Refuse instead of overwriting a live image.
+          // the target unit while the copy was paused, or made the source dirty,
+          // the private image is no longer placeable.  Refuse instead of
+          // overwriting a live image or copying non-pristine bytes.
           if (mask_bit(slot_owned_comb, copy_dst_q) ||
+              mask_bit(slot_dirty_comb, copy_src_q) ||
               unit_valid_q[e57_m13_unit[4:0] - DISK_BASE[4:0]]) begin
             fail_unsup_q <= 1'b0;
             state_q      <= ST_FAIL;

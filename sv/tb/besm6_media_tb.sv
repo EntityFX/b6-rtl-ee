@@ -42,6 +42,10 @@
 //   dynamic volume catalog: ASSIGN by real volume id selects the backing disk
 //        slot (BEMSH/MONSYS/read-only), missing ids trap, per-unit release,
 //        and physIo keeps its own clone after a dynamic disk switch
+//   writable ASSIGN policy: every writable mount copies the clean catalog
+//        image into an independent absent dense slot; two writable mounts stay
+//        isolated, read-only mounts share clean catalog slots, release returns
+//        the private slot, and no-absent-slot/dirty-source are explicit traps
 //   media port word poke/peek including the top of a 288-zone disk and a
 //        32768-word aux drum
 //
@@ -721,6 +725,10 @@ module besm6_media_tb #(
     // Control words and test data.  The RAM zeroes itself at time 0; poking
     // after #2 keeps these values explicit and visible in the trace.
     #2;
+    // The default directed fixture keeps catalog slot 2 absent so the first
+    // writable ASSIGN has an independent private destination to copy into.
+    // The read-only volume tests temporarily present the RO image again.
+    u_media_mem.catalog_present[2] = 1'b0;
     // *71 flags=4 (terminal output), start=end=0o0440 (0x120), regs 0.
     u_ram.mem[15'h0100] = (48'd4 << 39) | (48'h120 << 24) | 48'h120;
     // *71 with start_reg=12 and start offset 0: start = M12 (0x120), end=0.
@@ -896,7 +904,7 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o4000, 48'h800000000000,
                 "e57_release_unit24_before_25", result);
       set_m13(15'd25);
-      expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_m13_25", result);
+      expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_assign_m13_25", result);
       check48("e57_assign_m13_25_unit", 48'd25, result);
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find_after_unit25", result);
       check48("e57_find_after_unit25_a", 48'd25, result);
@@ -1446,9 +1454,11 @@ module besm6_media_tb #(
       logic [47:0] result;
 
       // Real BEMSH volume id on unit24: ASSIGN must find catalog slot1 and
-      // switch unit24's E70 backing store from slot0 (MONSYS) to slot1.
+      // switch unit24's E70 backing store from slot0 (MONSYS) to slot1.  A
+      // read-only mount may safely share the clean catalog image; the separate
+      // writable-copy path is covered by the private-image tests below.
       set_m13(15'd24);
-      expect_ok(OP_S57, 15'o2100, BEMSH_ID,
+      expect_ok(OP_S57, 15'o2000, BEMSH_ID,
                 "e57_dynamic_assign_bemsh", result);
       check48("e57_dynamic_assign_bemsh_unit", 48'd24, result);
       check48("e57_dynamic_attach_slot", 48'd1, {{(48-SLOT_W){1'b0}}, volume_attach_index});
@@ -1488,13 +1498,14 @@ module besm6_media_tb #(
     begin : e57_multi_unit
       logic [47:0] result;
 
-      // MONSYS -> unit25 (slot0), BEMSH -> unit24 (slot1).
+      // MONSYS -> unit25 (slot0), BEMSH -> unit24 (slot1).  Both are safe
+      // read-only shares of clean catalog images.
       set_m13(15'd25);
-      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+      expect_ok(OP_S57, 15'o2000, TAPE_ID,
                 "e57_multi_assign_monsys_25", result);
       check48("e57_multi_assign_monsys_25_unit", 48'd25, result);
       set_m13(15'd24);
-      expect_ok(OP_S57, 15'o2100, BEMSH_ID,
+      expect_ok(OP_S57, 15'o2000, BEMSH_ID,
                 "e57_multi_unit_bemsh", result);
       check48("e57_multi_unit_bemsh_unit", 48'd24, result);
       // The repeated ASSIGN is a same-id no-rebind success, so inspect the
@@ -1543,6 +1554,9 @@ module besm6_media_tb #(
     begin : e57_readonly_catalog
       logic [47:0] result;
 
+      // The RO volume is normally absent so writable ASSIGNs have a private
+      // slot; present it for this read-only test and clear it again afterwards.
+      u_media_mem.catalog_present[2] = 1'b1;
       set_m13(15'd26);
       // 0o2100 has the C# E57_WRITE bit (0o100) set; slot2 is read-only.
       expect_fail(OP_S57, 15'o2100, RO_ID,
@@ -1570,6 +1584,10 @@ module besm6_media_tb #(
       check48("e70_readonly_read_word0", RO_WORD0, u_ram.mem[15'h1400]);
       check48("e70_readonly_store_word0", RO_WORD0,
               u_media_mem.disk_mem[2*294912]);
+      // Release unit26 and return slot2 to the free private-slot pool.
+      expect_ok(OP_S57, 15'o4000, 48'd1 << 45,
+                "e57_readonly_release_ro", result);
+      u_media_mem.catalog_present[2] = 1'b0;
     end
 
     // -- physIo clone independence after the dynamic disk switch -----------
@@ -1988,12 +2006,13 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o4000, 48'd1 << 30,
                 "e57_release_config_unit41", result);
 
-      // ASSIGN unit40 with the MONSYS id -> catalog slot 0.
+      // ASSIGN unit40 with the MONSYS id -> independent private copy in the
+      // lowest absent slot (slot2), never the catalog slot0 itself.
       set_m13(15'd40);
       expect_ok(OP_S57, 15'o2100, TAPE_ID, "e57_assign_unit40", result);
       check48("e57_assign_unit40_a", 48'd40, result);
       check48("e57_assign_unit40_attach_unit", 48'd40, {42'd0, attach_last_unit});
-      check48("e57_assign_unit40_attach_slot", 48'd0,
+      check48("e57_assign_unit40_attach_slot", 48'd2,
               {{(48-SLOT_W){1'b0}}, attach_last_slot});
       check48("e57_assign_unit40_attach_kind", 48'd0,
               {46'd0, attach_last_kind});
@@ -2002,7 +2021,7 @@ module besm6_media_tb #(
       probe_unit = 6'd40;
       #1;
       check48("e57_assign_unit40_probe_valid", 48'd1, {47'd0, probe_valid});
-      check48("e57_assign_unit40_probe_slot", 48'd0,
+      check48("e57_assign_unit40_probe_slot", 48'd2,
               {{(48-SLOT_W){1'b0}}, probe_slot});
       check48("e57_assign_unit40_probe_zones", 48'd288,
               {39'd0, probe_zones});
@@ -2030,9 +2049,9 @@ module besm6_media_tb #(
       check48("e70_unit40_survives_diff_id_word0", SLOT0_WIDE,
               u_ram.mem[15'h5800]);
 
-      // Unit55 ASSIGN with BEMSH id -> catalog slot 1.
+      // Unit55 ASSIGN with BEMSH id -> safe read-only share of catalog slot1.
       set_m13(15'd55);
-      expect_ok(OP_S57, 15'o2100, BEMSH_ID, "e57_assign_unit55", result);
+      expect_ok(OP_S57, 15'o2000, BEMSH_ID, "e57_assign_unit55", result);
       check48("e57_assign_unit55_a", 48'd55, result);
       check48("e57_assign_unit55_slot", 48'd1,
               {{(48-SLOT_W){1'b0}}, volume_attach_index});
@@ -2099,9 +2118,9 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o4000, 48'd1 << 31,
                 "e57_release_file_unit40", result);
 
-      // A real ASSIGN on the now-free unit55 uses catalog slot0 again.
+      // A real read-only ASSIGN on the now-free unit55 shares catalog slot0.
       set_m13(15'd55);
-      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+      expect_ok(OP_S57, 15'o2000, TAPE_ID,
                 "e57_assign_unit55_monsys", result);
       check48("e57_assign_unit55_monsys_slot", 48'd0,
               {{(48-SLOT_W){1'b0}}, volume_attach_index});
@@ -2131,7 +2150,9 @@ module besm6_media_tb #(
       for (k = 0; k < 1024; k = k + 1)
         u_media_mem.disk_mem[extra_slot*294912 + k] = 48'h4A4A00000000 + k;
       set_m13(15'd37);
-      expect_ok(OP_S57, 15'o2100, EXTRA_ID,
+      // The extra catalog slot is a clean read-only image; mounting it
+      // read-only proves the parameterized slot/address path directly.
+      expect_ok(OP_S57, 15'o2000, EXTRA_ID,
                 "e57_extra_slot4_assign", result);
       check48("e57_extra_slot4_assign_a", 48'd37, result);
       check48("e57_extra_slot4_attach_index", 48'd4,
@@ -2292,10 +2313,10 @@ module besm6_media_tb #(
       expect_ok(OP_S57, 15'o4000, 48'd1 << 39,
                 "e57_residual_release_file32", result);
 
-      // A real ASSIGN into the freed slot0 now works and reads the catalog
-      // image bytes, proving lazy release returns ownership.
+      // A real read-only ASSIGN into the freed slot0 now works and reads the
+      // catalog image bytes, proving lazy release returns ownership.
       set_m13(15'd40);
-      expect_ok(OP_S57, 15'o2100, TAPE_ID,
+      expect_ok(OP_S57, 15'o2000, TAPE_ID,
                 "e57_residual_assign_after_lazy_release", result);
       check48("e57_residual_assign_after_lazy_a", 48'd40, result);
       check48("e57_residual_assign_after_lazy_slot", 48'd0,
@@ -2356,6 +2377,7 @@ module besm6_media_tb #(
         localparam logic [47:0] RO_FINAL = 48'h0F0F00000000;
         expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
                   "e57_final_release_all", result);
+        u_media_mem.catalog_present[2] = 1'b1;
         for (k = 0; k < 1024; k = k + 1)
           u_media_mem.disk_mem[2*294912 + k] = RO_FINAL + k;
         attaches_before = attach_count;
@@ -2382,6 +2404,26 @@ module besm6_media_tb #(
         check48("e57_ro_volume_read_word0", RO_FINAL, u_ram.mem[15'h1800]);
         expect_ok(OP_S57, 15'o4000, 48'd1 << 45,
                   "e57_ro_volume_release", result);
+        u_media_mem.catalog_present[2] = 1'b0;
+      end
+
+      // -- A first writable ASSIGN with no absent slot anywhere traps: it must
+      // not fall back to mutating the catalog image itself.
+      begin : e57_writable_no_absent
+        integer s;
+        expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
+                  "e57_no_absent_release_all", result);
+        for (s = 2; s < VOLUME_SLOTS; s = s + 1)
+          u_media_mem.catalog_present[s] = 1'b1;
+        set_m13(15'd40);
+        expect_fail(OP_S57, 15'o2100, TAPE_ID,
+                    "e57_writable_no_absent_refused");
+        probe_unit = 6'd40;
+        #1;
+        check48("e57_writable_no_absent_not_mounted", 48'd0,
+                {47'd0, probe_valid});
+        for (s = 2; s < VOLUME_SLOTS; s = s + 1)
+          u_media_mem.catalog_present[s] = 1'b0;
       end
 
       // -- _disksByTapeId: most recent on mount, oldest insertion-order
@@ -2471,15 +2513,27 @@ module besm6_media_tb #(
       end
 
       // -- A writable image that has been written cannot serve as a pristine
-      // source for a new independent mount.  Refuse explicitly rather than
-      // fabricate a snapshot.
+      // source for a new independent mount.  A device configuration binds
+      // unit40 directly to catalog slot0; writing it dirties the source.  Both
+      // writable and read-only ASSIGNs that would need a private copy then trap
+      // rather than fabricate a snapshot.
       begin : e57_dirty_source
         integer k;
         expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
                   "e57_dirty_release_all", result);
         set_m13(15'd40);
-        expect_ok(OP_S57, 15'o2100, TAPE_ID,
-                  "e57_dirty_first_writable", result);
+        @(negedge clk);
+        media_config_we_i = 1'b1;
+        media_unit_i      = 6'd40;
+        media_tape_id_i   = TAPE_ID;
+        media_present_i   = 1'b1;
+        media_writable_i  = 1'b1;
+        @(posedge clk); #1;
+        media_config_we_i = 1'b0;
+        @(negedge clk);
+        probe_unit = 6'd40;
+        #1;
+        check48("e57_dirty_source_mount", 48'd1, {47'd0, probe_valid});
         for (k = 0; k < 1024; k = k + 1)
           u_ram.mem[15'h7000 + k] = 48'hD1D100000000 + k;
         expect_ok(OP_S70, 15'd0,
@@ -2508,9 +2562,11 @@ module besm6_media_tb #(
         set_m13(15'd40);
         expect_ok(OP_S57, 15'o2100, TAPE_ID,
                   "e57_file_policy_writable_owner", result);
+        check48("e57_file_policy_writable_slot", 48'd2,
+                {{(48-SLOT_W){1'b0}}, volume_attach_index});
         file_force_bad_slot = 1'b1;
         file_bad_slot_valid = 1'b1;
-        file_bad_slot       = '0;
+        file_bad_slot       = 2;
         // Read-only FILE_OPEN on a writable-owned slot.
         base = 15'h3000;
         u_ram.mem[base + 1] = (48'd41 << 36) | 48'd1;
@@ -2539,6 +2595,7 @@ module besm6_media_tb #(
         expect_ok(OP_S57, 15'o4000, 48'd1 << 31,
                   "e57_file_policy_release_owner", result);
         // Occupying the slot read-only makes read-only sharing safe.
+        file_bad_slot = 0;
         set_m13(15'd24);
         expect_ok(OP_S57, 15'o2000, TAPE_ID,
                   "e57_file_policy_ro_owner", result);
@@ -2561,10 +2618,10 @@ module besm6_media_tb #(
                   "e57_file_policy_release_all", result);
       end
 
-      // -- 5-slot proof: a second writable mount gets a private absent slot
-      // copied from the catalog image; writes to either unit stay independent.
-      // A subsequent read-only mount while the source is still clean also gets
-      // its own private copy and remains unaffected by later writes.
+      // -- 5-slot proof: every writable mount gets an independent private
+      // absent slot copied from the clean catalog image; writes to either unit
+      // stay isolated.  A read-only mount of the still-clean source shares that
+      // source safely.  Releasing a private image returns its slot for reuse.
       if (VOLUME_SLOTS > 4) begin : e57_writable_private_copy
         localparam logic [47:0] PRIV0 = 48'hA11A00000000;
         localparam logic [47:0] PRIVW = 48'hB22B00000000;
@@ -2573,8 +2630,8 @@ module besm6_media_tb #(
         logic [47:0] value;
         expect_ok(OP_S57, 15'o4000, RELEASE_ALL,
                   "e57_priv_release_all", result);
-        // Make slots 3 and 4 vacant so the allocator has two safe private
-        // images; present volume images stay intact.
+        // Slots 3 and 4 (like slot 2) are vacant so the allocator has safe
+        // private images; present catalog volume images stay intact.
         u_media_mem.catalog_present[3] = 1'b0;
         u_media_mem.catalog_present[4] = 1'b0;
         for (k = 0; k < 1024; k = k + 1)
@@ -2584,8 +2641,10 @@ module besm6_media_tb #(
                   "e57_priv_first_writable", result);
         probe_unit = 6'd40;
         #1;
-        check48("e57_priv_first_slot", 48'd0,
+        check48("e57_priv_first_slot", 48'd2,
                 {{(48-SLOT_W){1'b0}}, probe_slot});
+        check48("e57_priv_first_copy0", PRIV0,
+                u_media_mem.disk_mem[2*294912]);
         set_m13(15'd41);
         expect_ok(OP_S57, 15'o2100, TAPE_ID,
                   "e57_writable_private_copy", result);
@@ -2605,20 +2664,21 @@ module besm6_media_tb #(
                   (48'd1 << 39) | (48'd41 << 12) | (48'd11 << 30),
                   "e57_writable_private_read", result);
         check48("e57_writable_private_read0", PRIV0, u_ram.mem[15'h2C00]);
-        // Read-only mount while the source is still clean: private slot 4.
+        // Read-only mount while the source is still clean: safe direct share
+        // of catalog slot 0 (no writable owner exists there).
         set_m13(15'd42);
         expect_ok(OP_S57, 15'o2000, TAPE_ID,
                   "e57_ro_on_writable_copy", result);
-        check48("e57_ro_on_writable_slot", 48'd4,
+        check48("e57_ro_on_writable_slot", 48'd0,
                 {{(48-SLOT_W){1'b0}}, volume_attach_index});
         probe_unit = 6'd42;
         #1;
-        check48("e57_ro_on_writable_probe_slot", 48'd4,
+        check48("e57_ro_on_writable_probe_slot", 48'd0,
                 {{(48-SLOT_W){1'b0}}, probe_slot});
         check48("e57_ro_on_writable_probe_rw", 48'd0,
                 {47'd0, probe_writable});
         check48("e57_ro_on_writable_store0", PRIV0,
-                u_media_mem.disk_mem[4*294912]);
+                u_media_mem.disk_mem[0]);
         // Write different data through the two writable units (zone 0).
         for (k = 0; k < 1024; k = k + 1)
           u_ram.mem[15'h7000 + k] = PRIVW + k;
@@ -2631,10 +2691,10 @@ module besm6_media_tb #(
                   (48'd41 << 12) | (48'd29 << 30),
                   "e57_writable_private_write_b", result);
         check48("e57_writable_private_store_a", PRIVW,
-                u_media_mem.disk_mem[0]);
+                u_media_mem.disk_mem[2*294912]);
         check48("e57_writable_private_store_b", PRIVX,
                 u_media_mem.disk_mem[3*294912]);
-        check48("e57_writable_private_store_b_untouched", PRIVW,
+        check48("e57_writable_private_store_b_untouched", PRIV0,
                 u_media_mem.disk_mem[0]);
         expect_ok(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd40 << 12) | (48'd30 << 30),
@@ -2646,19 +2706,45 @@ module besm6_media_tb #(
                   "e57_writable_private_readback_b", result);
         check48("e57_writable_private_readback_b0", PRIVX,
                 u_ram.mem[15'h7800]);
-        // The read-only private image still has the original catalog bytes.
+        // The read-only share still sees the original catalog bytes.
         expect_ok(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd42 << 12) | (48'd30 << 30),
                   "e57_ro_copy_unaffected", result);
         check48("e57_ro_copy_unaffected0", PRIV0, u_ram.mem[15'h7800]);
-        // Free slot 4, then a third writable mount still fails because the
-        // source unit40 is dirty and cannot supply pristine catalog bytes.
-        expect_ok(OP_S57, 15'o4000, 48'd1 << 29,
+        // Release the read-only unit and the first writable image; a new
+        // writable ASSIGN reuses the freed private slot 2.
+        expect_ok(OP_S57, 15'o4000, (48'd1 << 29) | (48'd1 << 31),
                   "e57_priv_release_ro", result);
+        check48("e57_priv_slot2_free", 48'd0,
+                {47'd0, media_slot_owned_mask[2]});
         set_m13(15'd43);
+        expect_ok(OP_S57, 15'o2100, TAPE_ID,
+                  "e57_writable_private_reuse", result);
+        check48("e57_writable_private_reuse_slot", 48'd2,
+                {{(48-SLOT_W){1'b0}}, volume_attach_index});
+        check48("e57_writable_private_reuse_copy0", PRIV0,
+                u_media_mem.disk_mem[2*294912]);
+        // Dirty the catalog source through a direct writable configuration,
+        // then a new independent writable mount must trap even though slot 4
+        // is still free.
+        set_m13(15'd44);
+        @(negedge clk);
+        media_config_we_i = 1'b1;
+        media_unit_i      = 6'd44;
+        media_tape_id_i   = TAPE_ID;
+        media_present_i   = 1'b1;
+        media_writable_i  = 1'b1;
+        @(posedge clk); #1;
+        media_config_we_i = 1'b0;
+        for (k = 0; k < 1024; k = k + 1)
+          u_ram.mem[15'h7C00 + k] = 48'hE44E00000000 + k;
+        expect_ok(OP_S70, 15'd0,
+                  (48'd44 << 12) | (48'd31 << 30),
+                  "e57_writable_dirty_source_make", result);
+        set_m13(15'd45);
         expect_fail(OP_S57, 15'o2100, TAPE_ID,
                     "e57_writable_dirty_source_refused");
-        probe_unit = 6'd43;
+        probe_unit = 6'd45;
         #1;
         check48("e57_writable_dirty_not_mounted", 48'd0,
                 {47'd0, probe_valid});
