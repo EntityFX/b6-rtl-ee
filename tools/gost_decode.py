@@ -88,7 +88,7 @@ BYTE_TO_CHAR = {
     0x2E: "O", 0x2F: "\u041F", 0x30: "P", 0x31: "C",
     0x32: "T", 0x33: "Y", 0x34: "\u0424", 0x35: "X",
     0x36: "\u0426", 0x37: "\u0427",  # Ц, Ч
-    0x38: "\u0428", 0x3B: "\u042C",  # Ш, Ь
+    0x38: "\u0428", 0x3A: "\u042B", 0x3B: "\u042C",  # Ш, Ы, Ь
     0x3C: "\u042D", 0x3D: "\u042E", 0x3E: "\u042F", 0x3F: "D",
     # remaining Latin letters, alphabetical
     0x40: "F", 0x41: "G", 0x42: "I", 0x43: "J", 0x44: "L",
@@ -96,6 +96,7 @@ BYTE_TO_CHAR = {
     0x4A: "V", 0x4B: "W", 0x4C: "Z",
     0x57: "\u25C7",  # ◇ (BEMSH listing marker)
     0x5B: "!", 0x5C: '"',
+    0x5E: "\u00B0",  # ° (C# EncodingTables GOST table)
     0x5F: "\u2032",  # ′
     0xFD: "\f",
 }

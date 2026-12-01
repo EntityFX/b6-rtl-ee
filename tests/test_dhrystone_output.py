@@ -60,6 +60,9 @@ class GostDecoderTest(unittest.TestCase):
             "◇’ЦЗЧЬ",
         )
 
+    def test_algol_and_degree_symbols(self) -> None:
+        self.assertEqual(decode_bytes(bytes([0x3A, 0x5E])), "Ы°")
+
 
 class DhrystoneGostOutputTest(unittest.TestCase):
     @classmethod
