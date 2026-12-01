@@ -296,6 +296,16 @@ module besm6_core (
   logic        ext_m14_we;
   logic        ext_vector_valid;
   logic [8:0]  ext_vector_addr;
+  // The external wrapper decides the route only after the CPU has entered
+  // EX_REQ, so its guest-vector answer arrives with ext_done_i, not at
+  // start_i.  Combine the local (CPU-owned *20/*21 and supervisor) vector
+  // with that late external decision at RETIRE.  Hosted service completions
+  // never assert ext_vector_i, so their A/R results are unchanged.
+  logic        ext_vector_late;
+  logic        ext_vector_pending_q;
+  logic [8:0]  ext_vector_pending_addr_q;
+  logic        ext_vector_valid_eff;
+  logic [8:0]  ext_vector_addr_eff;
   logic        ext_branch;
   logic        ext_skip_half;
   logic        ext_logical_r;
@@ -411,8 +421,43 @@ module besm6_core (
   // The CPU only starts the boundary controller.  All service behaviour is
   // outside this module: either an external req/done wrapper or the guest
   // supervisor vector.
+  // Guest-vector address for the late external decision.  *20/*21 keep their
+  // fixed CPU-owned vectors; every other accepted opcode uses 0x140+opcode.
+  function automatic logic [8:0] ext_vector_for(input logic [6:0] op);
+    if (op == OP_S20)
+      ext_vector_for = EX_VECTOR_20;
+    else if (op == OP_S21)
+      ext_vector_for = EX_VECTOR_21;
+    else
+      ext_vector_for = EX_VECTOR_BASE + {2'b00, op};
+  endfunction
+
   assign ext_start = izop_o && d_extracode;
   assign ext_done_eff = extracode_done_i | ext_done_i;
+  assign ext_vector_late = d_extracode && ext_done_i && ext_vector_i;
+  assign ext_vector_valid_eff = ext_vector_valid | ext_vector_late |
+                                ext_vector_pending_q;
+  assign ext_vector_addr_eff = ext_vector_valid ? ext_vector_addr
+                              : ext_vector_late ? ext_vector_for(opcode)
+                              : ext_vector_pending_addr_q;
+
+  // The wrapper's done/vector answer can precede the retiring edge by one
+  // cycle.  Hold it until the owning instruction retires, then consume it.
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      ext_vector_pending_q      <= 1'b0;
+      ext_vector_pending_addr_q <= 9'd0;
+    end else if (clear_i) begin
+      ext_vector_pending_q      <= 1'b0;
+      ext_vector_pending_addr_q <= 9'd0;
+    end else if (retire_o && ext_vector_valid_eff) begin
+      ext_vector_pending_q      <= 1'b0;
+      ext_vector_pending_addr_q <= 9'd0;
+    end else if (ext_vector_late) begin
+      ext_vector_pending_q      <= 1'b1;
+      ext_vector_pending_addr_q <= ext_vector_for(opcode);
+    end
+  end
 
   besm6_extracode u_extracode (
     .clk(clk),
@@ -484,7 +529,7 @@ module besm6_core (
   assign irq_ret_instr = (opcode == OP_IJ) && (reg_field == 4'd3);
   assign irq_block = dbg_abort || dbg_pending_q || d_halted || fault_i ||
                      trap_any || ext_halt || ext_trap || ext_unsupported ||
-                     (d_extracode && ext_vector_valid);
+                     (d_extracode && ext_vector_valid_eff);
 
   assign irq_ret_take = irq_active_q && retire_o && irq_ret_instr &&
                         !dbg_abort && !fault_i && !trap_any &&
@@ -1027,10 +1072,10 @@ module besm6_core (
   assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
   // E67 arming keeps C/ApplyC: hold ApplyC across the E67 RETIRE.
   assign dbg_hold_apply_c = d_extracode && (opcode == OP_S67);
-  assign ext_branch = (d_extracode && ext_vector_valid) || dbg_pending_q;
+  assign ext_branch = (d_extracode && ext_vector_valid_eff) || dbg_pending_q;
   assign branch_take_final = branch_take || ext_branch;
-  assign branch_addr_final = (d_extracode && ext_vector_valid)
-                             ? {6'b000000, ext_vector_addr}
+  assign branch_addr_final = (d_extracode && ext_vector_valid_eff)
+                             ? {6'b000000, ext_vector_addr_eff}
                              : dbg_pending_q ? dbg_pending_addr_q
                                              : branch_addr;
 
@@ -1129,8 +1174,8 @@ module besm6_core (
   assign ext_req_o = ext_req;
   assign ext_busy_o = ext_busy;
   assign ext_done_o = ext_done;
-  assign ext_vector_valid_o = ext_vector_valid;
-  assign ext_vector_addr_o = ext_vector_addr;
+  assign ext_vector_valid_o = ext_vector_valid_eff;
+  assign ext_vector_addr_o = ext_vector_addr_eff;
 
   // Compatibility aliases for the existing smoke harness.
   assign extracode_req_o = ext_req;

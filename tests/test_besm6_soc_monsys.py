@@ -164,6 +164,23 @@ class MonsysSourceTests(unittest.TestCase):
         self.assertNotIn("besm6_media_mem_sim u_", self.top)
         self.assertNotIn("besm6_media_mem_sim (", self.top)
 
+    def test_native_profile_controls_are_exposed_with_hosted_defaults(self):
+        # The MONSYS top must expose the profile/bitmap to both the
+        # observational supervisor and the hosted wrapper, while its defaults
+        # and the MMU bypass stay the legacy hosted configuration.
+        self.assertIn("input  logic        profile_hosted_i = 1'b1", self.top)
+        self.assertIn("input  logic [79:0] service_present_i = {80{1'b1}}",
+                      self.top)
+        self.assertIn("output logic        profile_hosted_o", self.top)
+        self.assertIn("output logic [79:0] service_present_o", self.top)
+        self.assertIn(".sup_profile_hosted_i(profile_hosted_i)", self.top)
+        self.assertIn(".sup_service_present_i(service_present_i)", self.top)
+        self.assertIn(".sup_profile_hosted_o(profile_hosted_o)", self.top)
+        self.assertIn(".sup_service_present_o(service_present_o)", self.top)
+        self.assertIn(".profile_hosted_i(profile_hosted_i)", self.top)
+        self.assertIn(".service_present_i(service_present_i)", self.top)
+        self.assertIn(".mmu_bypass_i(1'b1)", self.top)
+
     def test_top_has_no_simulation_constructs(self):
         for token in ("$display", "$write", "$readmemh", "$value$plusargs",
                       "$fopen", "$fwrite", "initial begin", "always #"):

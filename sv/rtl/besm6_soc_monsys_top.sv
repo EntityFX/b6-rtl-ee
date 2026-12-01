@@ -41,6 +41,16 @@ module besm6_soc_monsys_top #(
   input  logic        clear_i = 1'b0,
   input  logic        privileged_i = 1'b0,
 
+  // Native (0) / hosted (1) extracode profile and the 80-bit service-present
+  // bitmap.  Defaults are the legacy hosted/all-present configuration, so the
+  // existing MONSYS hosted cold-boot/job path is unchanged.  Native mode is a
+  // dispatch gate only: it sends supported extracodes to the guest vector
+  // 0x140+opcode; it is not an OS-boot claim.
+  input  logic        profile_hosted_i = 1'b1,
+  input  logic [79:0] service_present_i = {80{1'b1}},
+  output logic        profile_hosted_o,
+  output logic [79:0] service_present_o,
+
   // Internal cold boot (ROM copy + reset vector).  boot_enable_i=1 is the
   // normal MONSYS path.  The direct-entry ports are intentionally not exposed:
   // this wrapper's purpose is the cold-start proof.
@@ -93,6 +103,13 @@ module besm6_soc_monsys_top #(
   // GOST/terminal character stream from *64/*71.
   output logic [7:0]  char_o,
   output logic        char_we_o,
+
+  // Extracode route observability: which route the wrapper took for the
+  // current/last request.  Native dispatch selects xc_vector_valid_o; the
+  // hosted default selects xc_service_o; neither is asserted for a trap.
+  output logic        xc_service_o,
+  output logic        xc_vector_valid_o,
+  output logic [8:0]  xc_vector_o,
 
   // Commit / terminal / architectural observability needed for a loader trace.
   output logic        commit_o,
@@ -171,14 +188,12 @@ module besm6_soc_monsys_top #(
   logic [8:0]  periph_irq_vector_unused;
   logic [3:0]  periph_sel_unused;
   logic        periph_busy_unused;
-  logic        sup_profile_hosted_unused;
   logic        sup_privileged_unused;
   logic        sup_saved_privileged_unused;
   logic        sup_xc_vector_valid_unused;
   logic [8:0]  sup_xc_vector_unused;
   logic        sup_service_select_unused;
   logic        sup_xc_trap_unused;
-  logic [79:0] sup_service_present_unused;
   logic [2:0]  sup_fault_count_unused;
   logic        sup_fault_overflow_unused;
   logic [3:0]  sup_fault_last_code_unused;
@@ -221,9 +236,6 @@ module besm6_soc_monsys_top #(
   logic        xc_return_h_unused;
   logic        xc_supervisor_unused;
   logic        xc_privileged_unused;
-  logic        xc_service_unused;
-  logic        xc_vector_valid_unused;
-  logic [8:0]  xc_vector_unused;
   logic [8:0]  page_index_unused;
   logic        page_fault_unused;
   logic        write_error_unused;
@@ -293,16 +305,16 @@ module besm6_soc_monsys_top #(
     .periph_sel_o(periph_sel_unused),
     .periph_busy_o(periph_busy_unused),
 
-    .sup_profile_hosted_i(1'b1),
-    .sup_service_present_i({80{1'b1}}),
-    .sup_profile_hosted_o(sup_profile_hosted_unused),
+    .sup_profile_hosted_i(profile_hosted_i),
+    .sup_service_present_i(service_present_i),
+    .sup_profile_hosted_o(profile_hosted_o),
     .sup_privileged_o(sup_privileged_unused),
     .sup_saved_privileged_o(sup_saved_privileged_unused),
     .sup_xc_vector_valid_o(sup_xc_vector_valid_unused),
     .sup_xc_vector_o(sup_xc_vector_unused),
     .sup_service_select_o(sup_service_select_unused),
     .sup_xc_trap_o(sup_xc_trap_unused),
-    .sup_service_present_o(sup_service_present_unused),
+    .sup_service_present_o(service_present_o),
     .sup_fault_count_o(sup_fault_count_unused),
     .sup_fault_overflow_o(sup_fault_overflow_unused),
     .sup_fault_last_code_o(sup_fault_last_code_unused),
@@ -331,8 +343,8 @@ module besm6_soc_monsys_top #(
     .mmu_data_active_o(mmu_data_active_unused),
     .mmu_active_o(mmu_active_unused),
 
-    .profile_hosted_i(1'b1),
-    .service_present_i({80{1'b1}}),
+    .profile_hosted_i(profile_hosted_i),
+    .service_present_i(service_present_i),
     .print_deferred_i(1'b1),
     .print_finish_now_i(print_finish_req),
     .print_finished_o(print_finished_unused),
@@ -390,9 +402,9 @@ module besm6_soc_monsys_top #(
     .xc_return_h_o(xc_return_h_unused),
     .xc_supervisor_o(xc_supervisor_unused),
     .xc_privileged_o(xc_privileged_unused),
-    .xc_service_o(xc_service_unused),
-    .xc_vector_valid_o(xc_vector_valid_unused),
-    .xc_vector_o(xc_vector_unused),
+    .xc_service_o(xc_service_o),
+    .xc_vector_valid_o(xc_vector_valid_o),
+    .xc_vector_o(xc_vector_o),
 
     .commit_o(commit_o),
     .halt_o(halt_o),

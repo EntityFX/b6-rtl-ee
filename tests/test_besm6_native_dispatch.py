@@ -1,6 +1,6 @@
 """Checks for the native/hosted extracode service-dispatch boundary.
 
-Three layers are covered:
+The following layers are covered:
 
 * source structure: ``besm6_service_dispatch`` is a synthesizable policy seam
   around ``besm6_supervisor`` and exposes the profile/service-present CSRs and
@@ -8,11 +8,21 @@ Three layers are covered:
 * wrapper integration: ``besm6_xc_wrapper`` includes the dispatcher, keeps the
   legacy hosted/all-present reset defaults, and consults the decision before
   entering any service FSM state;
+* CPU/MONSYS integration: ``besm6_core`` accepts the wrapper's vector answer
+  that arrives with ``done`` (after the extracode controller has already
+  sampled the start-time mode), and ``besm6_soc_monsys_top`` exposes the
+  profile/service controls and the route observability used by the proof.
 * a directed Icarus testbench, ``sv/tb/tb_besm6_native_dispatch.sv``, that
   drives the wrapper through default hosted regression, explicit hosted
   service-present selection, hosted absent-service trap, native *20/*21 fixed
   vectors, a native ordinary-opcode vector, supervisor-boundary vectoring and
   unknown-opcode traps.
+* a second generated directed testbench (``NATIVE_HANDLER_TB`` below) that
+  runs a native *63 through ``besm6_soc_monsys_top``, branches to the guest
+  vector 0x173, executes a minimal guest handler, returns to a continuation,
+  and checks that no hosted service ran.  The same compile also proves the
+  hosted all-present default and the hosted absent-service trap.  This is a
+  dispatch gate proof, not an OS boot and not a full supervisor return ABI.
 
 The dispatch test uses a local stub for ``besm6_media`` because it exercises
 only system service *63 (the media subsystem is independently covered by the
@@ -32,6 +42,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT / "sv" / "rtl"
 TB = ROOT / "sv" / "tb"
+CORE = RTL / "besm6_core.sv"
+MONSYS_TOP = RTL / "besm6_soc_monsys_top.sv"
 
 
 def find_iverilog():
@@ -156,6 +168,221 @@ endmodule
 """
 
 
+NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
+  parameter int          CASE_ID = 0,
+  parameter logic        PROFILE_HOSTED = 1'b1,
+  parameter logic [79:0] SERVICES = {80{1'b1}}
+) (
+  input  logic clk,
+  input  logic rst,
+  output logic halted_o,
+  output logic trap_o,
+  output logic unsupported_o,
+  output logic seen_vector_o,
+  output logic seen_service_o,
+  output logic [8:0] seen_vector_addr_o,
+  output logic [14:0] k_o,
+  output logic h_o,
+  output logic [47:0] a_o,
+  output logic [5:0] r_o,
+  output logic prof_o,
+  output logic [79:0] svc_bits_o
+);
+  logic        sram_req_o, sram_write_o;
+  logic [14:0] sram_addr_o;
+  logic [47:0] sram_wdata_o;
+  logic [5:0]  sram_be_o;
+  logic        sram_ready_i, sram_error_i;
+  logic [47:0] sram_rdata_i;
+  logic        sram_ready_q;
+  logic        halt_s, trap_s, unsupported_s;
+  logic        seen_vector_s, seen_service_s;
+  logic [8:0]  seen_vector_addr_s;
+  logic [14:0] k_s;
+  logic        h_s;
+  logic [47:0] a_s;
+  logic [5:0]  r_s;
+  logic        xc_vector_valid_s, xc_service_s;
+  logic [8:0]  xc_vector_s;
+  logic        profile_mon;
+  logic [79:0] service_bits_mon;
+  logic [47:0] mem [0:32767];
+  integer i;
+
+  assign halted_o = halt_s;
+  assign trap_o = trap_s;
+  assign unsupported_o = unsupported_s;
+  assign seen_vector_o = seen_vector_s;
+  assign seen_service_o = seen_service_s;
+  assign seen_vector_addr_o = seen_vector_addr_s;
+  assign k_o = k_s;
+  assign h_o = h_s;
+  assign a_o = a_s;
+  assign r_o = r_s;
+  assign prof_o = profile_mon;
+  assign svc_bits_o = service_bits_mon;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      sram_ready_q <= 1'b0;
+    else
+      sram_ready_q <= sram_req_o;
+  end
+  assign sram_ready_i = sram_ready_q;
+  assign sram_rdata_i = mem[sram_addr_o];
+  assign sram_error_i = 1'b0;
+  always_ff @(posedge clk) begin
+    if (!rst && sram_req_o && sram_write_o && sram_ready_i)
+      mem[sram_addr_o] <= sram_wdata_o;
+  end
+
+  besm6_soc_monsys_top dut (
+    .clk(clk), .rst(rst),
+    .boot_enable_i(1'b0),
+    .profile_hosted_i(PROFILE_HOSTED),
+    .service_present_i(SERVICES),
+    .sram_req_o(sram_req_o), .sram_write_o(sram_write_o),
+    .sram_addr_o(sram_addr_o), .sram_wdata_o(sram_wdata_o),
+    .sram_be_o(sram_be_o), .sram_ready_i(sram_ready_i),
+    .sram_rdata_i(sram_rdata_i), .sram_error_i(sram_error_i),
+    .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
+    .a_o(a_s), .r_o(r_s), .k_o(k_s), .h_o(h_s),
+    .profile_hosted_o(profile_mon), .service_present_o(service_bits_mon),
+    .xc_vector_valid_o(xc_vector_valid_s), .xc_vector_o(xc_vector_s),
+    .xc_service_o(xc_service_s)
+  );
+
+  always @(posedge clk) begin
+    if (!rst) begin
+      if (xc_vector_valid_s) begin
+        seen_vector_s      <= 1'b1;
+        seen_vector_addr_s <= xc_vector_s;
+      end
+      if (xc_service_s)
+        seen_service_s <= 1'b1;
+    end
+  end
+
+  initial begin
+    seen_vector_s = 1'b0;
+    seen_service_s = 1'b0;
+    seen_vector_addr_s = 9'd0;
+    for (i = 0; i < 32768; i = i + 1)
+      mem[i] = 48'd0;
+    #1;
+    if (CASE_ID == 0) begin
+      mem[15'h000] = {24'h033100, 24'h000000};
+      mem[15'h173] = {24'h008301, 24'h000302};
+      mem[15'h174] = {24'h0C0201, 24'h000000};
+      mem[15'h201] = {24'h0D8000, 24'h000000};
+      mem[15'h301] = 48'h0123456789AB;
+      mem[15'h302] = 48'd0;
+    end else begin
+      mem[15'h000] = {24'h033001, 24'h000000};
+      mem[15'h001] = {24'h0D8000, 24'h000000};
+    end
+  end
+endmodule
+
+module tb_besm6_native_handler;
+  logic clk = 1'b0;
+  logic rst = 1'b1;
+  always #5 clk = ~clk;
+
+  logic h0,t0,u0,v0,s0,h1,t1,u1,v1,s1,h2,t2,u2,v2,s2;
+  logic [8:0] va0,va1,va2;
+  logic [14:0] k0,k1,k2;
+  logic ho0,ho1,ho2;
+  logic [47:0] a0,a1,a2;
+  logic [5:0] r0,r1,r2;
+  logic p0,p1,p2;
+  logic [79:0] sb0,sb1,sb2;
+  integer errors, guard;
+
+  besm6_monsys_native_case #(.CASE_ID(0), .PROFILE_HOSTED(1'b0),
+                       .SERVICES({80{1'b1}})) c0 (
+    .clk(clk), .rst(rst), .halted_o(h0), .trap_o(t0),
+    .unsupported_o(u0), .seen_vector_o(v0), .seen_service_o(s0),
+    .seen_vector_addr_o(va0), .k_o(k0), .h_o(ho0), .a_o(a0), .r_o(r0),
+    .prof_o(p0), .svc_bits_o(sb0));
+
+  besm6_monsys_native_case #(.CASE_ID(1), .PROFILE_HOSTED(1'b1),
+                       .SERVICES({80{1'b1}})) c1 (
+    .clk(clk), .rst(rst), .halted_o(h1), .trap_o(t1),
+    .unsupported_o(u1), .seen_vector_o(v1), .seen_service_o(s1),
+    .seen_vector_addr_o(va1), .k_o(k1), .h_o(ho1), .a_o(a1), .r_o(r1),
+    .prof_o(p1), .svc_bits_o(sb1));
+
+  besm6_monsys_native_case #(.CASE_ID(2), .PROFILE_HOSTED(1'b1),
+                       .SERVICES(80'd0)) c2 (
+    .clk(clk), .rst(rst), .halted_o(h2), .trap_o(t2),
+    .unsupported_o(u2), .seen_vector_o(v2), .seen_service_o(s2),
+    .seen_vector_addr_o(va2), .k_o(k2), .h_o(ho2), .a_o(a2), .r_o(r2),
+    .prof_o(p2), .svc_bits_o(sb2));
+
+  task automatic chk(input logic cond, input string msg);
+    if (!cond) begin
+      errors = errors + 1;
+      $display("NATIVE_HANDLER_FAIL %s", msg);
+    end
+  endtask
+
+  initial begin
+    errors = 0;
+    repeat (3) @(posedge clk);
+    @(negedge clk);
+    rst = 1'b0;
+    guard = 0;
+    while (!((h0 || t0) && (h1 || t1) && (h2 || t2)) && guard < 4000) begin
+      @(posedge clk);
+      guard = guard + 1;
+    end
+    #1;
+    $display("NATIVE_CASE native halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h mem302=%h cycles=%0d",
+             h0,t0,v0,va0,s0,k0,ho0,a0,r0,p0,sb0,c0.mem[15'h302],guard);
+    $display("NATIVE_CASE hosted halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h cycles=%0d",
+             h1,t1,v1,va1,s1,k1,ho1,a1,r1,p1,sb1,guard);
+    $display("NATIVE_CASE absent halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h cycles=%0d",
+             h2,t2,v2,va2,s2,k2,ho2,a2,r2,p2,sb2,guard);
+
+    chk(p0 == 1'b0 && sb0 == {80{1'b1}}, "native profile controls");
+    chk(v0 && va0 == 9'h173, "native vector 0x173");
+    chk(!s0, "native route selected no hosted service");
+    chk(!t0 && !u0, "native no trap/unsupported");
+    chk(h0, "native handler returned to STOP");
+    chk(k0 == 15'h201 && ho0 == 1'b1, "native return K/H");
+    chk(a0 == 48'h0123456789AB, "native handler A");
+    chk(r0 == 6'b000100, "native handler R logical");
+    chk(c0.mem[15'h302] == 48'h0123456789AB, "native handler store");
+
+    chk(p1 == 1'b1 && sb1 == {80{1'b1}}, "hosted default profile controls");
+    chk(s1, "hosted default selected service");
+    chk(!v1, "hosted default selected no vector");
+    chk(h1 && !t1, "hosted default completed");
+    chk(a1 == 48'd206, "hosted default *63 table A");
+    chk(k1 == 15'h001 && ho1 == 1'b1, "hosted default K/H");
+
+    chk(p2 == 1'b1 && sb2 == 80'd0, "hosted absent profile controls");
+    chk(t2, "hosted absent service traps");
+    chk(!s2, "hosted absent starts no service");
+    chk(!v2, "hosted absent selects no vector");
+
+    if (errors == 0)
+      $display("TB_BESM6_NATIVE_HANDLER PASS");
+    else
+      $display("TB_BESM6_NATIVE_HANDLER FAIL errors=%0d", errors);
+    $finish;
+  end
+
+  initial begin
+    repeat (12000) @(posedge clk);
+    $display("TB_BESM6_NATIVE_HANDLER TIMEOUT h=%0d/%0d/%0d", h0,h1,h2);
+    $finish;
+  end
+endmodule
+"""
+
+
 class TestDispatchSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -163,6 +390,8 @@ class TestDispatchSource(unittest.TestCase):
             encoding="utf-8")
         cls.wrapper = (RTL / "besm6_xc_wrapper.sv").read_text(encoding="utf-8")
         cls.sup = (RTL / "besm6_supervisor.sv").read_text(encoding="utf-8")
+        cls.core = CORE.read_text(encoding="utf-8")
+        cls.monsys = MONSYS_TOP.read_text(encoding="utf-8")
         cls.tb = (TB / "tb_besm6_native_dispatch.sv").read_text(
             encoding="utf-8")
 
@@ -209,6 +438,39 @@ class TestDispatchSource(unittest.TestCase):
         self.assertIn("service_present_i = {80{1'b1}}", self.wrapper)
         self.assertIn("profile_hosted_rst_i = 1'b1", self.wrapper)
         self.assertIn("service_present_rst_i = {80{1'b1}}", self.wrapper)
+
+    def test_core_accepts_the_late_wrapper_vector(self):
+        # The wrapper can only answer after EX_REQ, while the extracode
+        # controller samples vector_mode_i at start.  The core therefore has
+        # to consume the wrapper's done-time vector answer at RETIRE.
+        self.assertIn("assign ext_vector_late = d_extracode && ext_done_i "
+                      "&& ext_vector_i;", self.core)
+        self.assertIn("ext_vector_pending_q", self.core)
+        self.assertIn("assign ext_vector_valid_eff = ext_vector_valid | "
+                      "ext_vector_late |", self.core)
+        self.assertIn("ext_vector_valid_eff", self.core)
+        self.assertIn("ext_vector_addr_eff", self.core)
+        self.assertIn("(d_extracode && ext_vector_valid_eff)", self.core)
+        self.assertIn("{6'b000000, ext_vector_addr_eff}", self.core)
+
+    def test_monsys_top_exposes_controls_and_route_observability(self):
+        for text in (
+            "input  logic        profile_hosted_i = 1'b1",
+            "input  logic [79:0] service_present_i = {80{1'b1}}",
+            "output logic        profile_hosted_o",
+            "output logic [79:0] service_present_o",
+            "output logic        xc_service_o",
+            "output logic        xc_vector_valid_o",
+            "output logic [8:0]  xc_vector_o",
+            ".sup_profile_hosted_i(profile_hosted_i)",
+            ".sup_service_present_i(service_present_i)",
+            ".profile_hosted_i(profile_hosted_i)",
+            ".service_present_i(service_present_i)",
+            ".xc_vector_valid_o(xc_vector_valid_o)",
+            ".xc_service_o(xc_service_o)",
+            ".mmu_bypass_i(1'b1)",
+        ):
+            self.assertIn(text, self.monsys, f"MONSYS top missing {text}")
 
     def test_dispatch_has_no_host_calls(self):
         code = "\n".join(line.split("//", 1)[0]
@@ -257,6 +519,55 @@ class TestDispatchIcarus(unittest.TestCase):
         self.assertIn("TB_BESM6_NATIVE_DISPATCH PASS", output)
         self.assertNotIn("TB_BESM6_NATIVE_DISPATCH FAIL", output)
         self.assertNotIn("NATIVE_FAIL", output)
+
+    def test_native_guest_handler_returns_and_hosted_default_is_unchanged(self):
+        sim = find_iverilog()
+        if sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        iverilog, vvp = sim
+        tmp = Path(tempfile.mkdtemp(prefix="besm6_native_handler_"))
+        stub = tmp / "besm6_media_stub.sv"
+        stub.write_text(MEDIA_STUB, encoding="utf-8")
+        tb = tmp / "tb_besm6_native_handler.sv"
+        tb.write_text(NATIVE_HANDLER_TB, encoding="utf-8")
+        sources = [
+            RTL / "besm6_pkg.sv",
+            RTL / "besm6_decoder.sv",
+            RTL / "besm6_alu.sv",
+            RTL / "besm6_address_unit.sv",
+            RTL / "besm6_memory_if.sv",
+            RTL / "besm6_control.sv",
+            RTL / "besm6_arch_regs.sv",
+            RTL / "besm6_extracode.sv",
+            RTL / "besm6_core.sv",
+            RTL / "besm6_cpu_top.sv",
+            RTL / "besm6_boot_rom.sv",
+            RTL / "besm6_boot_copy.sv",
+            RTL / "besm6_bus.sv",
+            RTL / "besm6_mem_controller.sv",
+            RTL / "besm6_irq_ctrl.sv",
+            RTL / "besm6_supervisor.sv",
+            RTL / "besm6_mmu.sv",
+            RTL / "besm6_math.sv",
+            RTL / "besm6_print.sv",
+            stub,
+            RTL / "besm6_xc_wrapper.sv",
+            RTL / "besm6_periph_bridge.sv",
+            RTL / "besm6_uart.sv",
+            RTL / "besm6_timer.sv",
+            RTL / "besm6_soc_complete_top.sv",
+            MONSYS_TOP,
+            tb,
+        ]
+        output = compile_run(iverilog, vvp, sources,
+                             "tb_besm6_native_handler",
+                             tmp / "tb_besm6_native_handler.vvp")
+        self.assertIn("TB_BESM6_NATIVE_HANDLER PASS", output)
+        self.assertNotIn("TB_BESM6_NATIVE_HANDLER FAIL", output)
+        self.assertNotIn("NATIVE_HANDLER_FAIL", output)
+        self.assertIn("NATIVE_CASE native", output)
+        self.assertIn("NATIVE_CASE hosted", output)
+        self.assertIn("NATIVE_CASE absent", output)
 
 
 if __name__ == "__main__":

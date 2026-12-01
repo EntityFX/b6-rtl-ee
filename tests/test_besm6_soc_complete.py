@@ -181,6 +181,23 @@ class CompleteSocSourceTests(unittest.TestCase):
                        "sup_fault_overflow_o", "sup_fault_last_code_o"):
             self.assertRegex(self.top, rf"\b{status}\b")
 
+    def test_native_profile_controls_are_exposed_with_hosted_defaults(self):
+        # The official complete top carries the profile/bitmap controls with
+        # hosted/all-present defaults.  The observational supervisor and the
+        # hosted wrapper must both receive the same policy inputs.
+        self.assertIn("input  logic        sup_profile_hosted_i = 1'b1",
+                      self.top)
+        self.assertIn("input  logic [79:0] sup_service_present_i = "
+                      "{80{1'b1}}", self.top)
+        self.assertIn("input  logic        profile_hosted_i = 1'b1", self.top)
+        self.assertIn("input  logic [79:0] service_present_i = {80{1'b1}}",
+                      self.top)
+        self.assertIn(".profile_hosted_i(sup_profile_hosted_i)", self.top)
+        self.assertIn(".service_present_i(sup_service_present_i)", self.top)
+        self.assertIn(".profile_hosted_i(profile_hosted_i)", self.top)
+        self.assertIn(".service_present_i(service_present_i)", self.top)
+        self.assertIn("input  logic        mmu_bypass_i = 1'b1", self.top)
+
     def test_system_bus_csr_master_and_future_guest_mmio(self):
         self.assertIn("input  logic [23:0] sys_addr_i", self.top)
         self.assertIn("input  logic [47:0] sys_wdata_i", self.top)
