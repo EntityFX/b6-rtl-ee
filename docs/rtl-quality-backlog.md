@@ -15,10 +15,9 @@ The two P0 findings below were subsequently fixed in `besm6_media.sv`:
   instead of wrapping the exponent; directed test `e57_floor_tiny`.
 - E71 now appends the C#-equivalent LF after terminal output.
 
-A fresh complete-top lint after these fixes reports **204 warnings**
-(**144 WIDTHEXPAND + 60 WIDTHTRUNC**), not 206. The remaining P0/P1 backlog
-entries below are still open unless marked otherwise; the count tables are the
-pre-fix snapshot.
+A fresh complete-top lint after these fixes and the E57 integration reports
+**194 warnings**, not 206. The remaining P0/P1 backlog entries below are still
+open unless marked otherwise; the count tables are the pre-fix snapshot.
 
 ## 1. Exact commands run
 

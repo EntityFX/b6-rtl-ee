@@ -9,6 +9,7 @@
 - `systemverilog-export.md` — состав RTL, фазы, запуск и границы проверки.
 - `extracode-rtl-contract.md` — контракт CPU ↔ внешние сервисы.
 - `monsys-bootstrap.md` — что делает C#-загрузчик MONSYS и что нужно RTL.
+- `native-monsys-blocker.md` — точный внешний blocker native MONSYS и необходимые reference changes.
 - `kr1554-qualification-tracker.md` — состояние квалификации КР1554.
 - `dmips.md` — методика и результаты Dhrystone/DMIPS на RTL.
 - `example-regression.md` — актуальные/исторические результаты NUMBER=10 и `.dub`, включая BEMSH, с границами и блокерами.

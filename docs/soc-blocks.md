@@ -9,7 +9,7 @@
 ([`official-top.md`](official-top.md)).
 
 Текущее рабочее дерево: `python -X utf8 -m unittest discover -s tests` →
-**156 tests OK, 2 skipped**. Ранее полный Dhrystone `NUMBER=1` без
+**194 tests OK, 2 skipped**. Ранее полный Dhrystone `NUMBER=1` без
 `+DEBUGCONT` — **PASS**: 28 631 843 такта, 7 001 021 retired, память
 32768 слов, 0 отличий. В рабочем дереве service-fabric тесты и media
 directed-тест с динамическими томами проходят; длительный Dhrystone после

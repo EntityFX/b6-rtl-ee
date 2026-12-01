@@ -49,10 +49,13 @@ cold boot. Синтезируемый `besm6_boot_rom.sv` хранит те же
 - стартовать с `K=1032`, `H=0` — reset vector есть в ROM и в фикстуре;
 - не подменять гостевые обработчики host-сервисами в native-профиле —
   требование остаётся; `besm6_supervisor` реализует native/hosted policy как
-  отдельный блок, но native-профиль не запущен и не проверен в SoC.
+  отдельный блок. Native dispatch и guest supervisor return ABI реализованы и
+  покрыты directed tests, но native MONSYS job упирается во внешний C# blocker:
+  у native reference нет disk 24/drum 17/job-drum media path. Детали и точный
+  список необходимых reference changes — `native-monsys-blocker.md`.
 
 Текущий официальный top — `besm6_soc_complete_top`; inventory и статус —
-[`soc-blocks.md`](soc-blocks.md). Полная регрессия: **156 tests OK, 2 skipped**.
+[`soc-blocks.md`](soc-blocks.md). Полная регрессия: **194 tests OK, 2 skipped**.
 Hosted MONSYS cold start с пустым барабаном: 76 174 retire-границы, память и
 202 символа вывода совпали. Hosted MONSYS с реальным `examples/assem.dub`
 job (drum 1 + MONSYS disk): **880 206 retire-границ**, память и 1302 символа

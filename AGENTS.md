@@ -73,14 +73,14 @@ python -X utf8 tools/monsys_retire_compare.py `
   --count 100000 --max-cycles 1500000 --allow-stop
 ```
 
-Локально с сохранёнными `reports/`: 156 тестов OK, 2 skipped. Чистая копия
+Локально с сохранёнными `reports/`: 194 теста OK, 2 skipped. Чистая копия
 после последних изменений не перепроверялась; пропущенные проверки не считать
 пройденными.
 
 ## Ограничения
 
 - Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`;
-  это не mapped synthesis. Verilator показывает 204 предупреждения разрядности;
+  это не mapped synthesis. Verilator показывает 194 предупреждения разрядности;
   backlog — `docs/rtl-quality-backlog.md`.
 - Нет mapped netlist, OpenSTA/библиотеки, STA/timing closure и FPGA signoff.
 - Pinout, BOM и PCB вне текущей задачи; без отдельной просьбы их не трогать.
@@ -99,7 +99,8 @@ python -X utf8 tools/monsys_retire_compare.py `
   1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали, 0 отличий в 32768 словах
   памяти, 2138/2138 символов вывода совпали с C#. Это hosted fixture, не
   native MONSYS OS boot. E57 `EA=0` (floor) и E71 register-relative output
-  теперь реализованы.
+  теперь реализованы. Native RTL dispatch/ABI done; full native MONSYS blocked
+  в C# reference media/bootstrap path — см. `docs/native-monsys-blocker.md`.
 - B-примеры больше не падают на E57 ASSIGN, но bounded `+MAXC=15000000`
   даёт TIMEOUT без trap; C# доходит до STOP на 5.7M/7.9M инструкций. Нужен
   больший лимит и полная сверка. `*71` выдаёт KOI7/ASCII, а не GOST `*64`.

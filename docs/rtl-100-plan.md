@@ -1,13 +1,13 @@
 # План до 100% RTL
 
-Дата: 01.12.2026. Базовая точка: `a81ba8f`. Это план приёмки, а не обещание
+Дата: 01.12.2026. Базовая точка: `9cf0ca1`. Это план приёмки, а не обещание
 даты. «100% RTL» имеет смысл только после фиксации Definition of Done:
 функциональное поведение, синтезируемость, timing и hardware/FPGA-проверка —
 разные уровни с разными зависимостями.
 
 ## Текущая подтверждённая база
 
-- Полная регрессия: **170 tests OK, 2 skipped**; пропуски не считаются PASS.
+- Полная регрессия: **194 tests OK, 2 skipped**; пропуски не считаются PASS.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
   `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
   память и 1302 символа вывода совпали. Это hosted job path; native OS boot
@@ -24,7 +24,7 @@
   полный STOP и all-`.dub` таблица ещё не закрыты.
 - `NUMBER=10` на текущем RTL подтверждён: STOP, 7 018 051 retired, 0/32768
   отличий памяти и 40 636/40 636 символов вывода совпали с C#.
-- Verilator lint: 180 warnings; Slang full-top structural check проходит, но это
+- Verilator lint: 194 warnings; Slang full-top structural check проходит, но это
   не mapped synthesis и не STA.
 
 ## Definition of Done (все пункты обязательны для «100% RTL»)
@@ -87,7 +87,9 @@ RTL и проверки развиваются вместе; нельзя отк
 - Сравнить финальные регистры, память и вывод.
 
 **Gate N:** OS job доходит до ожидаемого результата; либо принят точный native
-blocker (это не полный native boot).
+blocker (это не полный native boot). Сейчас native RTL dispatch/ABI done, а
+full native MONSYS blocked в C# reference media/bootstrap path — см.
+[`native-monsys-blocker.md`](native-monsys-blocker.md).
 
 ### M — Media/E57 scope
 

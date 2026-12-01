@@ -9,7 +9,7 @@ STA, area, fmax, CDC/RDC or hardware-signoff result.
 | Item | Status |
 | --- | --- |
 | Full-top Slang structural check | **PASS**: 0 errors, 1 warning, 0 problems |
-| Verilator full-top lint | **180 warnings** (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`), 0 `%Error` |
+| Verilator full-top lint | **180 warnings** (audit snapshot `a81ba8f`; current tree is 194), 0 `%Error` |
 | Native Yosys frontend | **FAIL**: `import` at `sv/rtl/besm6_decoder.sv:59` |
 | OpenSTA (`sta`) | **MISSING** |
 | Timing liberty | **MISSING** |
