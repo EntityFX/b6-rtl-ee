@@ -66,6 +66,29 @@ module tb_besm6_math;
 
   integer errors = 0;
   integer checks = 0;
+  logic [191:0] old_power;
+  integer power_k, power_j;
+  logic [191:0] digit_value, digit_tmp;
+  integer digit_expected;
+  logic [40:0] hb_value;
+  logic [191:0] hb_wide;
+  integer hb_expected;
+
+  function automatic integer hb41_reference(input logic [40:0] value);
+    integer highest;
+    highest = -1;
+    for (int j = 40; j >= 0; j = j - 1)
+      if (value[j] && highest < 0) highest = j;
+    hb41_reference = highest;
+  endfunction
+
+  function automatic integer hb192_reference(input logic [191:0] value);
+    integer highest;
+    highest = -1;
+    for (int j = 191; j >= 0; j = j - 1)
+      if (value[j] && highest < 0) highest = j;
+    hb192_reference = highest;
+  endfunction
 
   // Captured service results (sampled on the cycle the terminal flag is high).
   logic [47:0] cap_a, cap_y;
@@ -167,6 +190,64 @@ module tb_besm6_math;
   endtask
 
   initial begin
+    // Compare the bounded power implementation to repeated modulo-2^192
+    // multiplication, including negative k and the 192-bit overflow boundary.
+    for (power_k = -2; power_k <= 200; power_k = power_k + 1) begin
+      old_power = 192'd1;
+      for (power_j = 0; power_j < power_k; power_j = power_j + 1)
+        old_power = old_power * 192'd10;
+      checks = checks + 1;
+      if (dut.pow10_192(power_k) !== old_power) begin
+        errors = errors + 1;
+        $display("FAIL math_pow10 k=%0d", power_k);
+      end
+    end
+    for (power_k = 0; power_k < 200; power_k = power_k + 1) begin
+      digit_value = {$urandom, $urandom, $urandom, $urandom, $urandom, $urandom};
+      if (power_k == 0) digit_value = 0;
+      if (power_k == 1) digit_value = {192{1'b1}};
+      digit_tmp = digit_value;
+      digit_expected = 1;
+      while (digit_tmp >= 192'd10) begin
+        digit_tmp = digit_tmp / 192'd10;
+        digit_expected = digit_expected + 1;
+      end
+      checks = checks + 1;
+      if (dut.dec_digits192(digit_value) !== digit_expected) begin
+        errors = errors + 1;
+        $display("FAIL math_dec_digits value=%h", digit_value);
+      end
+    end
+    for (power_k = 0; power_k < 1000; power_k = power_k + 1) begin
+      hb_value = {$urandom, $urandom};
+      if (power_k < 41) hb_value = 41'd1 << power_k;
+      if (power_k == 41) hb_value = 0;
+      if (power_k == 42) hb_value = {41{1'bx}};
+      if (power_k > 42 && (power_k % 7) == 0)
+        hb_value[power_k % 41] = 1'bx;
+      hb_expected = hb41_reference(hb_value);
+      checks = checks + 1;
+      if (dut.hb41(hb_value) !== hb_expected || u_fp.hb41(hb_value) !== hb_expected) begin
+        errors = errors + 1;
+        $display("FAIL hb41 value=%h expected=%0d", hb_value, hb_expected);
+      end
+    end
+    for (power_k = 0; power_k < 1000; power_k = power_k + 1) begin
+      hb_wide = {$urandom, $urandom, $urandom, $urandom, $urandom, $urandom};
+      if (power_k < 192) hb_wide = 192'd1 << power_k;
+      if (power_k == 192) hb_wide = 0;
+      if (power_k == 193) hb_wide = {192{1'bx}};
+      if (power_k > 193 && (power_k % 7) == 0)
+        hb_wide[power_k % 192] = 1'bx;
+      checks = checks + 1;
+      if (dut.hb192(hb_wide) !== hb192_reference(hb_wide) ||
+          dut.hb176(hb_wide[175:0]) !== hb192_reference({16'd0, hb_wide[175:0]}) ||
+          u_fp.hb176(hb_wide[175:0]) !== hb192_reference({16'd0, hb_wide[175:0]}) ||
+          u_fp.hb82(hb_wide[81:0]) !== hb192_reference({110'd0, hb_wide[81:0]})) begin
+        errors = errors + 1;
+        $display("FAIL hb wide value=%h", hb_wide);
+      end
+    end
     for (int i = 0; i < 64; i = i + 1)
       mem[i] = 48'd0;
     mem[16] = {8'h31, 8'h32, 8'h41, 8'h20, 8'h20, 8'h0A}; // "12A  \n"

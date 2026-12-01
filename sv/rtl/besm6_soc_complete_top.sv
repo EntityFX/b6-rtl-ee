@@ -45,20 +45,27 @@
 // ---------------------------------------------------------------------------
 // Service/DMA bus ownership
 // ---------------------------------------------------------------------------
-// There is exactly one service master on besm6_bus.  It is time-multiplexed:
+// There is exactly one service master port on besm6_bus.  It is driven by
+// besm6_service_arbiter, which owns the single outstanding transaction:
 //
-//   CPU held / cold boot:  besm6_boot_copy owns the service bus;
-//   after boot_done:       besm6_xc_wrapper owns the service bus.
+//   CPU held / cold boot:  besm6_boot_copy has exclusive ownership;
+//   after boot_done:       besm6_xc_wrapper has priority, and an external
+//                          DMA/service master (ext_service_*) shares the bus.
 //
-// `service_boot_mode_o` exposes which owner is selected.  No external
-// DMA/service port is exposed.  The wrapper's own service traffic already
-// needs the single bus service port, and adding a second external master
-// would require a real arbiter plus a completion/ownership protocol that the
-// current bus does not provide.  Therefore, post-boot the hosted wrapper owns
-// service memory and an external DMA engine is future work.  Service/DMA
-// traffic is physical (bus address) traffic and bypasses the CPU MMU, exactly
-// as in besm6_soc_full_top.  The timer/UART CSR path (sys_*) is separate and
-// does not use the service bus.
+// Policy: boot copy is highest while boot_active (nothing else may interleave
+// with the 21-word bootstrap), the wrapper has static priority over external
+// DMA post-boot, and a saturating age counter promotes an external request
+// after STARVE_LIMIT cycles (starvation escape).  Every master uses a stable
+// payload and a one-cycle ready pulse; the arbiter blocks a master after
+// completion until it drops req, so a held request can never be completed
+// twice.  `service_boot_mode_o` exposes which owner is selected.
+//
+// The historical note that an external DMA engine is future work is now
+// superseded by the ext_service_* port family, which exposes that master
+// without changing the default (no external master) hosted behavior.  Service/DMA traffic is
+// physical (bus address) traffic and bypasses the CPU MMU, exactly as in
+// besm6_soc_full_top.  The timer/UART CSR path (sys_*) is separate and does
+// not use the service bus.
 //
 // ---------------------------------------------------------------------------
 // Interrupts
@@ -75,12 +82,15 @@
 // ---------------------------------------------------------------------------
 // Peripheral bridge / system-bus CSR master
 // ---------------------------------------------------------------------------
-// `sys_*` is a 24-bit system-bus CSR/MMIO master wired directly to the
-// bridge's single-outstanding slave.  It is currently driven by an external
-// CSR agent (the testbench).  The CPU only has 15-bit operand/fetch addresses;
-// guest MMIO through the extracode/service dispatcher is still future work.
-// The service dispatcher would have to translate a guest request into a
-// system-bus transaction and arbitrate it against this external CSR agent.
+// `sys_*` is a 24-bit system-bus CSR/MMIO master wired to the bridge's
+// single-outstanding slave through besm6_guest_mmio.  That block arbitrates
+// the external sys_* CSR agent against the guest/supervisor MMIO path from
+// the hosted wrapper's *77 service ABI.  The CPU only has 15-bit
+// operand/fetch addresses; guest MMIO therefore uses *77 MMIO_SET_ADDR /
+// MMIO_WRITE / MMIO_READ rather than an invented 24-bit CPU load.  The guest
+// path completes through the normal extracode done/a handshake and traps on a
+// bridge error (unmapped address).  With no guest request the external sys_*
+// agent behaves exactly as before.
 //
 // Bridge CSR windows (24-bit word addresses): 0xFF0000 supervisor,
 // 0xFF0100 IRQ, 0xFF0200 MMU, 0xFF0300 timer CSR model, 0xFF0400 UART CSR
@@ -91,6 +101,11 @@
 // no file I/O.
 `ifndef BESM6_SOC_COMPLETE_TOP_SV
 `define BESM6_SOC_COMPLETE_TOP_SV
+
+// Service-fabric helpers are included by guarded include so the existing
+// besm6_rtl.f / test source lists keep compiling without adding files there.
+`include "besm6_service_arbiter.sv"
+`include "besm6_guest_mmio.sv"
 
 module besm6_soc_complete_top (
   input  logic        clk,
@@ -119,6 +134,25 @@ module besm6_soc_complete_top (
   output logic        boot_ov_hit_o,
   output logic [47:0] boot_ov_rdata_o,
   output logic        service_boot_mode_o,
+
+  // External DMA/service master.  Post-boot it shares the service bus with
+  // the hosted wrapper through besm6_service_arbiter; during boot the copy
+  // engine has exclusive ownership and these requests wait.  The input family
+  // is named ext_service_req/write/addr/wdata/be/size (no _i suffix on the
+  // request-side inputs); outputs use _o.  Inputs have defaults so existing
+  // harnesses that do not attach a DMA engine compile and behave as before.
+  input  logic        ext_service_req = 1'b0,
+  input  logic        ext_service_write = 1'b0,
+  input  logic [23:0] ext_service_addr = 24'd0,
+  input  logic [47:0] ext_service_wdata = 48'd0,
+  input  logic [5:0]  ext_service_be = 6'h3F,
+  input  logic [1:0]  ext_service_size = 2'd0,
+  output logic        ext_service_ready_o,
+  output logic [47:0] ext_service_rdata_o,
+  output logic        ext_service_error_o,
+  output logic [1:0]  ext_service_owner_o,
+  output logic        ext_service_busy_o,
+  output logic        ext_service_grant_o,
 
   // Refresh hook into the shared bus.
   input  logic        refresh_req_i,
@@ -354,6 +388,8 @@ module besm6_soc_complete_top (
   logic [14:0] boot_ov_addr;
   logic        boot_ov_hit;
   logic [47:0] boot_ov_rdata;
+  logic        boot_fetch_ov_hit;
+  logic [47:0] boot_fetch_ov_rdata;
 
   // Boot sequencer state.
   logic [2:0]  state_q;
@@ -415,6 +451,18 @@ module besm6_soc_complete_top (
   logic [47:0] xc_mem_rdata;
   logic        xc_mem_ready;
 
+  // Guest/supervisor *77 MMIO master out of the hosted wrapper.
+  logic        xc_mmio_req;
+  logic        xc_mmio_write;
+  logic [23:0] xc_mmio_addr;
+  logic [47:0] xc_mmio_wdata;
+  logic [5:0]  xc_mmio_be;
+  logic [1:0]  xc_mmio_size;
+  logic        xc_mmio_ready;
+  logic [47:0] xc_mmio_rdata;
+  logic        xc_mmio_error;
+
+  // Service-bus arbiter slave port (the single besm6_bus service master).
   logic        service_req;
   logic        service_write;
   logic [23:0] service_addr;
@@ -424,6 +472,36 @@ module besm6_soc_complete_top (
   logic        service_ready;
   logic [47:0] service_rdata;
   logic        service_error;
+
+  // Service-bus arbiter master completion/ownership observation.
+  logic        svc_boot_ready;
+  logic [47:0] svc_boot_rdata;
+  logic        svc_boot_error;
+  logic        svc_wrap_ready;
+  logic [47:0] svc_wrap_rdata;
+  logic        svc_wrap_error;
+  logic        svc_ext_ready;
+  logic [47:0] svc_ext_rdata;
+  logic        svc_ext_error;
+  logic [1:0]  svc_owner;
+  logic [2:0]  svc_grant;
+  logic        svc_busy;
+  logic        svc_complete;
+  logic [2:0]  svc_blocked;
+
+  // Peripheral-bridge sys_* arbiter port.
+  logic        bridge_req;
+  logic        bridge_write;
+  logic [23:0] bridge_addr;
+  logic [47:0] bridge_wdata;
+  logic [5:0]  bridge_be;
+  logic [1:0]  bridge_size;
+  logic        bridge_ready;
+  logic [47:0] bridge_rdata;
+  logic        bridge_error;
+  logic [1:0]  bridge_owner;
+  logic        bridge_busy;
+  logic [1:0]  bridge_grant;
 
   // Wrapper E67 debug-watch fields.
   logic        wr_dbg_arm_valid;
@@ -542,7 +620,12 @@ module besm6_soc_complete_top (
   assign mmu_active_o           = !mmu_bypass_i;
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      fetch_fault_seen_q    <= 1'b0;
+      data_fault_seen_q     <= 1'b0;
+      mmu_last_fault_o      <= 1'b0;
+      mmu_last_fault_code_o <= 3'd0;
+    end else if (clear_i) begin
       fetch_fault_seen_q    <= 1'b0;
       data_fault_seen_q     <= 1'b0;
       mmu_last_fault_o      <= 1'b0;
@@ -596,6 +679,20 @@ module besm6_soc_complete_top (
     .copy_addr_o(rom_copy_addr),
     .copy_wdata_o(rom_copy_wdata),
     .copy_ready_i(boot_copy_ready)
+  );
+
+  // Separate combinational fetch view prevents the data-address selector from
+  // feeding the instruction decoder back through the shared ROM overlay. The
+  // CPU issues fetch and operand requests in mutually exclusive phases; the
+  // existing u_boot view remains the data/diagnostic port and copy owner.
+  besm6_boot_rom u_boot_fetch_view (
+    .clk(clk), .rst(rst),
+    .rd_req_i(1'b0), .rd_addr_i(15'd0), .rd_ready_o(), .rd_rdata_o(), .rd_hit_o(),
+    .reset_k_o(), .reset_h_o(),
+    .ov_addr_i(cpu_fetch_addr), .ov_rdata_o(boot_fetch_ov_rdata),
+    .ov_hit_o(boot_fetch_ov_hit),
+    .copy_start_i(1'b0), .copy_busy_o(), .copy_done_o(), .copy_valid_o(),
+    .copy_addr_o(), .copy_wdata_o(), .copy_ready_i(1'b0)
   );
 
   assign boot_ov_hit_o   = boot_ov_hit;
@@ -709,17 +806,82 @@ module besm6_soc_complete_top (
 
   assign copy_start = boot_enable_i && (state_q == ST_START);
 
-  assign copy_service_ready = boot_active & service_ready;
-  assign copy_service_error = service_error;
-  assign xc_mem_ready       = ~boot_active & service_ready;
-  assign xc_mem_rdata       = service_rdata;
+  // ---------------------------------------------------------------------
+  // Service-bus ownership.  The arbiter replaces the old two-way mux; the
+  // pre-arbiter fallback wiring (documented for comparison) was:
+  //   service_req   = boot_active ? copy_service_req   : xc_mem_req;
+  //   service_write = boot_active ? copy_service_write : xc_mem_write;
+  //   service_addr  = boot_active ? copy_service_addr  : {9'd0, xc_mem_addr};
+  //   service_wdata = boot_active ? copy_service_wdata : xc_mem_wdata;
+  //   service_be    = boot_active ? copy_service_be    : 6'h3F;
+  //   service_size  = boot_active ? copy_service_size  : 2'b00;
+  // The copy engine is selected only while boot_active_i is high; the wrapper
+  // wins post-boot and external DMA is the starvation-protected third master.
+  // ---------------------------------------------------------------------
+  assign copy_service_ready = svc_boot_ready;
+  assign copy_service_error = svc_boot_error;
+  assign xc_mem_ready       = svc_wrap_ready;
+  assign xc_mem_rdata       = svc_wrap_rdata;
 
-  assign service_req   = boot_active ? copy_service_req   : xc_mem_req;
-  assign service_write = boot_active ? copy_service_write : xc_mem_write;
-  assign service_addr  = boot_active ? copy_service_addr  : {9'd0, xc_mem_addr};
-  assign service_wdata = boot_active ? copy_service_wdata : xc_mem_wdata;
-  assign service_be    = boot_active ? copy_service_be    : 6'h3F;
-  assign service_size  = boot_active ? copy_service_size  : 2'b00;
+  besm6_service_arbiter u_service_arb (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .boot_active_i(boot_active),
+
+    .m_boot_req_i(copy_service_req),
+    .m_boot_write_i(copy_service_write),
+    .m_boot_addr_i(copy_service_addr),
+    .m_boot_wdata_i(copy_service_wdata),
+    .m_boot_be_i(copy_service_be),
+    .m_boot_size_i(copy_service_size),
+    .m_boot_ready_o(svc_boot_ready),
+    .m_boot_rdata_o(svc_boot_rdata),
+    .m_boot_error_o(svc_boot_error),
+
+    .m_wrap_req_i(xc_mem_req),
+    .m_wrap_write_i(xc_mem_write),
+    .m_wrap_addr_i({9'd0, xc_mem_addr}),
+    .m_wrap_wdata_i(xc_mem_wdata),
+    .m_wrap_be_i(6'h3F),
+    .m_wrap_size_i(2'b00),
+    .m_wrap_ready_o(svc_wrap_ready),
+    .m_wrap_rdata_o(svc_wrap_rdata),
+    .m_wrap_error_o(svc_wrap_error),
+
+    .m_ext_req_i(ext_service_req),
+    .m_ext_write_i(ext_service_write),
+    .m_ext_addr_i(ext_service_addr),
+    .m_ext_wdata_i(ext_service_wdata),
+    .m_ext_be_i(ext_service_be),
+    .m_ext_size_i(ext_service_size),
+    .m_ext_ready_o(svc_ext_ready),
+    .m_ext_rdata_o(svc_ext_rdata),
+    .m_ext_error_o(svc_ext_error),
+
+    .s_req_o(service_req),
+    .s_write_o(service_write),
+    .s_addr_o(service_addr),
+    .s_wdata_o(service_wdata),
+    .s_be_o(service_be),
+    .s_size_o(service_size),
+    .s_ready_i(service_ready),
+    .s_rdata_i(service_rdata),
+    .s_error_i(service_error),
+
+    .owner_o(svc_owner),
+    .grant_o(svc_grant),
+    .busy_o(svc_busy),
+    .complete_o(svc_complete),
+    .blocked_o(svc_blocked)
+  );
+
+  assign ext_service_ready_o  = svc_ext_ready;
+  assign ext_service_rdata_o  = svc_ext_rdata;
+  assign ext_service_error_o  = svc_ext_error;
+  assign ext_service_owner_o  = svc_owner;
+  assign ext_service_busy_o   = svc_busy;
+  assign ext_service_grant_o  = svc_grant[2];
 
   // ---------------------------------------------------------------------
   // CPU.  xc boundary -> hosted wrapper; IRQ boundary -> controller.
@@ -815,8 +977,8 @@ module besm6_soc_complete_top (
   assign cpu_fetch_ready = fetch_fault_seen_q | bus_fetch_ready;
   assign cpu_fetch_error = fetch_fault_seen_q | bus_fetch_error;
   assign cpu_fetch_data  = fetch_fault_seen_q ? 48'd0 :
-                           (boot_overlay_en_o && boot_ov_hit && !cpu_mem_req)
-                           ? boot_ov_rdata : bus_fetch_rdata;
+                            (boot_overlay_en_o && boot_fetch_ov_hit)
+                            ? boot_fetch_ov_rdata : bus_fetch_rdata;
 
   assign cpu_mem_ready   = data_fault_seen_q | bus_data_ready;
   assign cpu_mem_error   = data_fault_seen_q | bus_data_error;
@@ -1071,7 +1233,17 @@ module besm6_soc_complete_top (
     .media_mem_wr_addr_o(media_mem_wr_addr_o),
     .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
     .media_mem_wr_ready_i(media_mem_wr_ready_i),
-    .media_mem_wr_error_i(media_mem_wr_error_i)
+    .media_mem_wr_error_i(media_mem_wr_error_i),
+
+    .mmio_req_o(xc_mmio_req),
+    .mmio_write_o(xc_mmio_write),
+    .mmio_addr_o(xc_mmio_addr),
+    .mmio_wdata_o(xc_mmio_wdata),
+    .mmio_be_o(xc_mmio_be),
+    .mmio_size_o(xc_mmio_size),
+    .mmio_ready_i(xc_mmio_ready),
+    .mmio_rdata_i(xc_mmio_rdata),
+    .mmio_error_i(xc_mmio_error)
   );
 
   assign dbg_arm_valid_o = wr_dbg_arm_valid;
@@ -1094,10 +1266,15 @@ module besm6_soc_complete_top (
 
   // ---------------------------------------------------------------------
   // Peripheral bridge: sys_* CSR master, IRQ aggregate, real UART/timer.
+  //
+  // The external sys_* agent and the guest/supervisor *77 MMIO path share the
+  // bridge's single slave port.  With no guest request the external path is
+  // unchanged (static priority); the guest path has a starvation escape.
   // ---------------------------------------------------------------------
-  besm6_periph_bridge u_bridge (
+  besm6_guest_mmio u_guest_mmio (
     .clk(clk),
     .rst(rst),
+    .clear_i(clear_i),
 
     .req_i(sys_req_i),
     .write_i(sys_write_i),
@@ -1109,6 +1286,45 @@ module besm6_soc_complete_top (
     .rdata_o(sys_rdata_o),
     .error_o(sys_error_o),
 
+    .guest_req_i(xc_mmio_req),
+    .guest_write_i(xc_mmio_write),
+    .guest_addr_i(xc_mmio_addr),
+    .guest_wdata_i(xc_mmio_wdata),
+    .guest_be_i(xc_mmio_be),
+    .guest_size_i(xc_mmio_size),
+    .guest_ready_o(xc_mmio_ready),
+    .guest_rdata_o(xc_mmio_rdata),
+    .guest_error_o(xc_mmio_error),
+
+    .br_req_o(bridge_req),
+    .br_write_o(bridge_write),
+    .br_addr_o(bridge_addr),
+    .br_wdata_o(bridge_wdata),
+    .br_be_o(bridge_be),
+    .br_size_o(bridge_size),
+    .br_ready_i(bridge_ready),
+    .br_rdata_i(bridge_rdata),
+    .br_error_i(bridge_error),
+
+    .owner_o(bridge_owner),
+    .busy_o(bridge_busy),
+    .grant_o(bridge_grant)
+  );
+
+  besm6_periph_bridge u_bridge (
+    .clk(clk),
+    .rst(rst),
+
+    .req_i(bridge_req),
+    .write_i(bridge_write),
+    .addr_i(bridge_addr),
+    .wdata_i(bridge_wdata),
+    .be_i(bridge_be),
+    .size_i(bridge_size),
+    .ready_o(bridge_ready),
+    .rdata_o(bridge_rdata),
+    .error_o(bridge_error),
+
     .irq_src_i({7'd0, timer_irq}),
     .irq_o(bridge_irq),
     .irq_vector_o(bridge_irq_vector),
@@ -1116,7 +1332,7 @@ module besm6_soc_complete_top (
     .uart_rx_valid_i(uart_rx_valid),
     .uart_rx_data_i(uart_rx_data),
 
-    // Math/print/media request windows are reserved for later guest MMIO.
+    // Math/print/media request windows are not attached in this top.
     .math_req_o(),
     .math_write_o(),
     .math_addr_o(),

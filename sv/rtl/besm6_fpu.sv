@@ -64,7 +64,7 @@ package besm6_fpu_pkg;
     for (int j = 63; j >= 0; j = j - 1)
       if (v[j] && h < 0)
         h = j;
-    return h;
+    hb64 = h;
   endfunction
 
   function automatic logic signed [63:0] me_man(input logic [47:0] w);
@@ -105,12 +105,14 @@ package besm6_fpu_pkg;
     logic [47:0] yout;
     logic rnd_out;
     logic ovf;
+    logic zero_result;
     int cnt, hb, i;
     begin
       m = man_in;
       ex = ex_in;
       y = y_in;
       rflag = rflag_in;
+      zero_result = 1'b0;
       rr = 64'd0;
       if (!(r & R_NORM_DISABLE)) begin
         i = (m >>> 39) & 3;
@@ -135,7 +137,7 @@ package besm6_fpu_pkg;
               y = 48'd0;
               ex = ex - (40 + cnt);
             end else begin
-              return fpu_zero(prev_y);
+              zero_result = 1'b1;
             end
           end
         end else if (i == 3) begin
@@ -171,18 +173,18 @@ package besm6_fpu_pkg;
       end
       // The oracle tests bit 15 of a 32-bit two's-complement exponent.
       if (ex[15])
-        return fpu_zero(prev_y);
+        zero_result = 1'b1;
       rnd_out = ((r & R_ROUND_DISABLE) == 6'd0) && rflag;
       unrounded = m;
       if (rnd_out)
         m = m | 64'd1;
       if ((m == 64'd0) && ((r & R_NORM_DISABLE) == 6'd0))
-        return fpu_zero(prev_y);
+        zero_result = 1'b1;
       ovf = ex[7] && ((r & R_OVF_DISABLE) == 6'd0);
       a64 = ({57'd0, ex[6:0]} << 41) & M48;
       aout = a64[47:0] | {3'd0, unrounded[40:0]};
       yout = y[47:0] & 48'hFFFFFFFFFF;   // oracle: Y = y & BITS40
-      fpu_norm = {ovf, yout, aout};
+      fpu_norm = zero_result ? fpu_zero(prev_y) : {ovf, yout, aout};
     end
   endfunction
 

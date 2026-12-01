@@ -14,6 +14,13 @@ param(
 
 $ErrorActionPreference = 'SilentlyContinue'
 
+$suiteRoot = Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite'
+if (Test-Path -LiteralPath (Join-Path $suiteRoot 'environment.ps1')) {
+  $env:YOSYSHQ_ROOT = $suiteRoot
+  $env:VERILATOR_ROOT = Join-Path $suiteRoot 'share\verilator'
+  $env:PATH = "$suiteRoot\lib;$env:PATH"
+}
+
 function Resolve-Tool {
   param(
     [Parameter(Mandatory)][string]$Name,
@@ -22,7 +29,7 @@ function Resolve-Tool {
 
   $cmd = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
-  if ($cmd) { return $cmd.Source }
+  if ($cmd -and $cmd.Source -match '\.exe$') { return $cmd.Source }
 
   foreach ($candidate in $Fallbacks) {
     if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
@@ -51,11 +58,14 @@ function Get-FirstLine {
 $fallbacks = @{
   yosys = @(
     (Join-Path $env:TEMP 'oss-cad-suite\bin\yosys.exe'),
+    (Join-Path $suiteRoot 'bin\yosys.exe'),
     'C:\tools\oss-cad-suite\bin\yosys.exe',
     'C:\msys64\mingw64\bin\yosys.exe',
     'C:\Program Files\Yosys\bin\yosys.exe'
   )
   verilator = @(
+    (Join-Path $env:TEMP 'oss-cad-suite\bin\verilator_bin.exe'),
+    (Join-Path $suiteRoot 'bin\verilator_bin.exe'),
     (Join-Path $env:TEMP 'oss-cad-suite\bin\verilator.exe'),
     'C:\tools\oss-cad-suite\bin\verilator.exe',
     'C:\msys64\mingw64\bin\verilator.exe',
@@ -68,6 +78,7 @@ $fallbacks = @{
     'C:\Program Files\iverilog\bin\iverilog.exe'
   )
   sv2v = @(
+    (Join-Path $env:TEMP 'opencode\sv2v\sv2v-Windows\sv2v.exe'),
     (Join-Path $env:USERPROFILE 'go\bin\sv2v.exe'),
     'C:\tools\sv2v\sv2v.exe',
     (Join-Path $env:TEMP 'sv2v\sv2v.exe')

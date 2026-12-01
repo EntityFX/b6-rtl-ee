@@ -147,7 +147,11 @@ module besm6_mmu (
                          (page_sel <= rom_end_i);
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      for (int i = 0; i < PAGE_COUNT; i++) begin
+        page_q[i] <= 13'd0;
+      end
+    end else if (clear_i) begin
       for (int i = 0; i < PAGE_COUNT; i++) begin
         page_q[i] <= 13'd0;  // unmapped: no permissions, ppn 0
       end

@@ -73,30 +73,57 @@ module besm6_fp_core (
   localparam logic [47:0] OVF_NEG = 48'hFF0000000000;
 
   function automatic int hb82(input logic [81:0] v);
+    logic [81:0] t;
     int h;
     h = -1;
-    for (int j = 81; j >= 0; j = j - 1)
-      if (v[j] && h < 0)
-        h = j;
-    return h;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[81:64]) begin h = h + 64; t = t >> 64; end
+      if (|t[63:32]) begin h = h + 32; t = t >> 32; end
+      if (|t[31:16]) begin h = h + 16; t = t >> 16; end
+      if (|t[15:8])  begin h = h + 8;  t = t >> 8;  end
+      if (|t[7:4])   begin h = h + 4;  t = t >> 4;  end
+      if (|t[3:2])   begin h = h + 2;  t = t >> 2;  end
+      if (t[1]) h = h + 1;
+    end
+    hb82 = h;
   endfunction
 
   function automatic int hb41(input logic [40:0] v);
+    logic [40:0] t;
     int h;
     h = -1;
-    for (int j = 40; j >= 0; j = j - 1)
-      if (v[j] && h < 0)
-        h = j;
-    return h;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[40:32]) begin h = h + 32; t = t >> 32; end
+      if (|t[31:16]) begin h = h + 16; t = t >> 16; end
+      if (|t[15:8])  begin h = h + 8;  t = t >> 8;  end
+      if (|t[7:4])   begin h = h + 4;  t = t >> 4;  end
+      if (|t[3:2])   begin h = h + 2;  t = t >> 2;  end
+      if (t[1]) h = h + 1;
+    end
+    hb41 = h;
   endfunction
 
   function automatic int hb176(input logic [175:0] v);
+    logic [175:0] t;
     int h;
     h = -1;
-    for (int j = 175; j >= 0; j = j - 1)
-      if (v[j] && h < 0)
-        h = j;
-    return h;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[175:128]) begin h = h + 128; t = t >> 128; end
+      if (|t[127:64])  begin h = h + 64;  t = t >> 64;  end
+      if (|t[63:32])   begin h = h + 32;  t = t >> 32;  end
+      if (|t[31:16])   begin h = h + 16;  t = t >> 16;  end
+      if (|t[15:8])    begin h = h + 8;   t = t >> 8;   end
+      if (|t[7:4])     begin h = h + 4;   t = t >> 4;   end
+      if (|t[3:2])     begin h = h + 2;   t = t >> 2;   end
+      if (t[1]) h = h + 1;
+    end
+    hb176 = h;
   endfunction
 
   function automatic logic [40:0] abs41(input logic [40:0] m);
@@ -164,6 +191,15 @@ module besm6_fp_core (
     zero_o     = 1'b0;
     negative_o = 1'b0;
     invalid_o  = 1'b0;
+
+    // Combinational intermediates have no state: initialize every one before
+    // selecting an operation so unused branches cannot infer latches.
+    er = 0; d = 0; sh = 0; h = 0; k = 0; j = 0;
+    aa = '0; bb = '0; ss = '0; absS = '0;
+    magS = '0; remS = '0; roundBit = '0; rr = '0;
+    prod = '0; prodRem = '0; thr82 = '0;
+    num = '0; quo = '0; qrem = '0; n82 = '0; tsq = '0;
+    root = '0; mask64 = '0; nres = 1'b0;
 
     ea = a_i[47:41];
     eb = b_i[47:41];
@@ -663,24 +699,58 @@ module besm6_math (
   endfunction
 
   function automatic int hb192(input logic [191:0] v);
-    int h; h = -1;
-    for (int j = 191; j >= 0; j = j - 1)
-      if (v[j] && h < 0) h = j;
-    return h;
+    logic [191:0] t;
+    int h;
+    h = -1;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[191:128]) begin h = h + 128; t = t >> 128; end
+      if (|t[127:64])  begin h = h + 64;  t = t >> 64;  end
+      if (|t[63:32])   begin h = h + 32;  t = t >> 32;  end
+      if (|t[31:16])   begin h = h + 16;  t = t >> 16;  end
+      if (|t[15:8])    begin h = h + 8;   t = t >> 8;   end
+      if (|t[7:4])     begin h = h + 4;   t = t >> 4;   end
+      if (|t[3:2])     begin h = h + 2;   t = t >> 2;   end
+      if (t[1]) h = h + 1;
+    end
+    hb192 = h;
   endfunction
 
   function automatic int hb176(input logic [175:0] v);
-    int h; h = -1;
-    for (int j = 175; j >= 0; j = j - 1)
-      if (v[j] && h < 0) h = j;
-    return h;
+    logic [175:0] t;
+    int h;
+    h = -1;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[175:128]) begin h = h + 128; t = t >> 128; end
+      if (|t[127:64])  begin h = h + 64;  t = t >> 64;  end
+      if (|t[63:32])   begin h = h + 32;  t = t >> 32;  end
+      if (|t[31:16])   begin h = h + 16;  t = t >> 16;  end
+      if (|t[15:8])    begin h = h + 8;   t = t >> 8;   end
+      if (|t[7:4])     begin h = h + 4;   t = t >> 4;   end
+      if (|t[3:2])     begin h = h + 2;   t = t >> 2;   end
+      if (t[1]) h = h + 1;
+    end
+    hb176 = h;
   endfunction
 
   function automatic int hb41(input logic [40:0] v);
-    int h; h = -1;
-    for (int j = 40; j >= 0; j = j - 1)
-      if (v[j] && h < 0) h = j;
-    return h;
+    logic [40:0] t;
+    int h;
+    h = -1;
+    t = v;
+    if (|v) begin
+      h = 0;
+      if (|t[40:32]) begin h = h + 32; t = t >> 32; end
+      if (|t[31:16]) begin h = h + 16; t = t >> 16; end
+      if (|t[15:8])  begin h = h + 8;  t = t >> 8;  end
+      if (|t[7:4])   begin h = h + 4;  t = t >> 4;  end
+      if (|t[3:2])   begin h = h + 2;  t = t >> 2;  end
+      if (t[1]) h = h + 1;
+    end
+    hb41 = h;
   endfunction
 
   function automatic logic [47:0] b6_finish(input int er,
@@ -1104,8 +1174,19 @@ module besm6_math (
   function automatic logic [191:0] pow10_192(input int k);
     logic [191:0] p;
     p = 192'd1;
-    for (int i = 0; i < k; i = i + 1)
-      p = p * 192'd10;
+    // Arithmetic is modulo 2^192. 10^k is zero for k >= 192 because it
+    // contains at least 192 factors of two; negative k retains the old 1.
+    if (k >= 192) p = 192'd0;
+    else if (k >= 0) begin
+      if (k[0]) p = p * 192'h00000000000000000000000000000000000000000000000A;
+      if (k[1]) p = p * 192'h000000000000000000000000000000000000000000000064;
+      if (k[2]) p = p * 192'h000000000000000000000000000000000000000000002710;
+      if (k[3]) p = p * 192'h000000000000000000000000000000000000000005F5E100;
+      if (k[4]) p = p * 192'h00000000000000000000000000000000002386F26FC10000;
+      if (k[5]) p = p * 192'h0000000000000000000004EE2D6D415B85ACEF8100000000;
+      if (k[6]) p = p * 192'hE93FF9F4DAA797ED6E38ED64BF6A1F010000000000000000;
+      if (k[7]) p = p * 192'h03DF99092E953E0100000000000000000000000000000000;
+    end
     pow10_192 = p;
   endfunction
 
@@ -1113,11 +1194,14 @@ module besm6_math (
     logic [191:0] t;
     int n;
     t = d; n = 1;
-    while (t >= 192'd10) begin
-      t = t / 192'd10;
-      n = n + 1;
+    // A 192-bit unsigned value has at most 58 decimal digits.
+    for (int i = 0; i < 58; i = i + 1) begin
+      if (t >= 192'd10) begin
+        t = t / 192'd10;
+        n = n + 1;
+      end
     end
-    return n;
+    dec_digits192 = n;
   endfunction
 
   function automatic logic [191:0] dec_scale(input logic [191:0] v,
@@ -1153,12 +1237,27 @@ module besm6_math (
   logic [7:0]  fmt_len;
   logic        fmt_ovf;
   int          fbase;
+  assign fbase = fmt_widx * 6;
 
   always @* begin
     logic [191:0] V, Df, Ds, p10, intp, fracp, prod, lim, dtmp, thr;
     logic [40:0]  mag;
     int           e, de, p, w, i, n, pos, int_len, flen, slen, clen, off, absde;
     logic         neg, good, use_sci, ovf;
+
+    // The formatter is combinational; its temporary arrays and branch-local
+    // values must not retain data from a previous request.
+    V = '0; Df = '0; Ds = '0; p10 = '0; intp = '0; fracp = '0;
+    prod = '0; lim = '0; dtmp = '0; thr = '0; mag = '0;
+    e = 0; de = 0; p = 0; w = 0; i = 0; n = 0; pos = 0;
+    int_len = 0; flen = 0; slen = 0; clen = 0; off = 0; absde = 0;
+    neg = 1'b0; good = 1'b0; use_sci = 1'b0; ovf = 1'b0;
+    fmt_len = 8'd0; fmt_ovf = 1'b0;
+    for (i = 0; i < 64; i = i + 1) begin
+      fbuf[i] = 8'h20;
+      ftmp[i] = 8'h20;
+      fdig[i] = 4'd0;
+    end
 
     neg = fmt_word[40];
     e   = fmt_word[47:41];
@@ -1203,20 +1302,28 @@ module besm6_math (
     if (!use_sci) begin
       fracp = (p == 0) ? 192'd0 : Df % pow10_192(p);
       dtmp = intp; n = int_len;
-      for (i = 0; i < n; i = i + 1) begin
-        fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+      for (i = 0; i < 64; i = i + 1) begin
+        if (i < n) begin
+          fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+        end
       end
-      for (i = n - 1; i >= 0; i = i - 1) begin
-        ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+      for (i = 63; i >= 0; i = i - 1) begin
+        if (i < n) begin
+          ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+        end
       end
       if (p > 0) begin
         ftmp[pos] = 8'h2E; pos = pos + 1;
         dtmp = fracp;
-        for (i = 0; i < p; i = i + 1) begin
-          fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+        for (i = 0; i < 16; i = i + 1) begin
+          if (i < p) begin
+            fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+          end
         end
-        for (i = p - 1; i >= 0; i = i - 1) begin
-          ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+        for (i = 15; i >= 0; i = i - 1) begin
+          if (i < p) begin
+            ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+          end
         end
       end
     end else begin
@@ -1225,11 +1332,15 @@ module besm6_math (
       if (p > 0) begin
         ftmp[pos] = 8'h2E; pos = pos + 1;
         dtmp = Ds % pow10_192(p);
-        for (i = 0; i < p; i = i + 1) begin
-          fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+        for (i = 0; i < 16; i = i + 1) begin
+          if (i < p) begin
+            fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+          end
         end
-        for (i = p - 1; i >= 0; i = i - 1) begin
-          ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+        for (i = 15; i >= 0; i = i - 1) begin
+          if (i < p) begin
+            ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+          end
         end
       end
       ftmp[pos] = 8'h45; pos = pos + 1; // 'E'
@@ -1241,21 +1352,19 @@ module besm6_math (
       ftmp[pos] = 8'h30 + (absde % 10); pos = pos + 1;
     end
 
-    for (i = 0; i < 64; i = i + 1)
-      fbuf[i] = 8'h20;
     if (!fmt_right) begin
       if (ovf) begin
-        for (i = 0; i < w; i = i + 1) fbuf[i] = ftmp[i];
+        for (i = 0; i < 32; i = i + 1) if (i < w) fbuf[i] = ftmp[i];
       end else begin
-        for (i = 0; i < clen; i = i + 1) fbuf[i] = ftmp[i];
+        for (i = 0; i < 64; i = i + 1) if (i < clen) fbuf[i] = ftmp[i];
       end
     end else begin
       if (ovf) begin
         off = clen - w;
-        for (i = 0; i < w; i = i + 1) fbuf[i] = ftmp[off + i];
+        for (i = 0; i < 32; i = i + 1) if (i < w) fbuf[i] = ftmp[off + i];
       end else begin
         off = w - clen;
-        for (i = 0; i < clen; i = i + 1) fbuf[off + i] = ftmp[i];
+        for (i = 0; i < 64; i = i + 1) if (i < clen) fbuf[off + i] = ftmp[i];
       end
     end
     fmt_len = w[7:0];
@@ -1319,6 +1428,13 @@ module besm6_math (
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       state         <= M_IDLE;
+      op_lat        <= 7'd0;
+      ea_lat        <= 15'd0;
+      m14_lat       <= 15'd0;
+      a_lat         <= 48'd0;
+      r_lat         <= 6'd0;
+      cur_byte      <= 8'd0;
+      peek_byte     <= 8'd0;
       done_o        <= 1'b0;
       a_we_o        <= 1'b0;
       y_we_o        <= 1'b0;
@@ -1837,7 +1953,6 @@ module besm6_math (
           end
 
           F_WRITE: begin
-            fbase = fmt_widx * 6;
             mem_wdata_o <= {fbuf[fbase], fbuf[fbase + 1], fbuf[fbase + 2],
                             fbuf[fbase + 3], fbuf[fbase + 4], fbuf[fbase + 5]};
             mem_addr_o  <= (fmt_dest + {10'd0, fmt_widx}) & 15'h7FFF;

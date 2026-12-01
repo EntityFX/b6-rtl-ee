@@ -939,6 +939,23 @@ class TestMachineIcarus(unittest.TestCase):
         self.assertIn("retired=2", hello.stdout)
         self.assertNotIn("MACHINE_TB FAIL", hello.stdout)
 
+        deferred = subprocess.run(
+            [str(vvp), str(vvp_file),
+             f"+MEM={TB / 'fixtures' / 'hello.mem'}", "+EXPECT=1",
+             "+PRINT_DEFERRED=1"],
+            cwd=ROOT, capture_output=True, text=True, timeout=300)
+        self.assertEqual(deferred.returncode, 0, deferred.stdout + deferred.stderr)
+        self.assertIn("MACHINE_TB PASS expect=1", deferred.stdout)
+        self.assertIn("MACHINE_CHARS n=3 2d 42 fe", deferred.stdout)
+        self.assertNotIn("MACHINE_TB FAIL", deferred.stdout)
+
+        wrong_fixture = subprocess.run(
+            [str(vvp), str(vvp_file),
+             f"+MEM={TB / 'fixtures' / 'hello.mem'}", "+EXPECT=2"],
+            cwd=ROOT, capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(wrong_fixture.returncode, 0, wrong_fixture.stdout + wrong_fixture.stderr)
+        self.assertIn("MACHINE_TB FAIL", wrong_fixture.stdout + wrong_fixture.stderr)
+
         smoke = subprocess.run(
             [str(vvp), str(vvp_file),
              f"+MEM={TB / 'fixtures' / 'smoke.mem'}", "+EXPECT=2"],

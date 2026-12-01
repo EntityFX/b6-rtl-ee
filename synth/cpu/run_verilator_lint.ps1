@@ -44,9 +44,11 @@ function Resolve-Verilator {
 
   $cmd = Get-Command verilator -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
-  if ($cmd) { return $cmd.Source }
+  if ($cmd -and $cmd.Source -match '\.exe$') { return $cmd.Source }
 
   $fallbacks = @(
+    (Join-Path $env:TEMP 'oss-cad-suite\bin\verilator_bin.exe'),
+    (Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite\bin\verilator_bin.exe'),
     (Join-Path $env:TEMP 'oss-cad-suite\bin\verilator.exe'),
     'C:\tools\oss-cad-suite\bin\verilator.exe',
     'C:\msys64\mingw64\bin\verilator.exe',
@@ -66,6 +68,13 @@ if (-not $exe) {
   Write-Host '         Install Verilator or pass -Verilator <path>.'
   Write-Host '         No lint results were produced.'
   exit 127
+}
+
+$suiteRoot = Split-Path -Parent (Split-Path -Parent $exe)
+if (Test-Path -LiteralPath (Join-Path $suiteRoot 'environment.ps1')) {
+  $env:YOSYSHQ_ROOT = $suiteRoot
+  $env:VERILATOR_ROOT = Join-Path $suiteRoot 'share\verilator'
+  $env:PATH = "$suiteRoot\bin;$suiteRoot\lib;$env:PATH"
 }
 
 $logDir = Join-Path $PSScriptRoot 'logs'

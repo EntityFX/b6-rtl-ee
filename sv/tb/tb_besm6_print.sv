@@ -60,6 +60,8 @@ module tb_besm6_print;
   integer     out_len;
   integer     errors = 0;
   integer     checks = 0;
+  logic [191:0] old_power;
+  integer power_k, power_j;
   logic       cap_unsup, cap_done, cap_trap, cap_fin;
 
   function automatic logic [47:0] ptr_w(input int start_a, input int end_a,
@@ -230,6 +232,16 @@ module tb_besm6_print;
   endtask
 
   initial begin
+    for (power_k = -2; power_k <= 200; power_k = power_k + 1) begin
+      old_power = 192'd1;
+      for (power_j = 0; power_j < power_k; power_j = power_j + 1)
+        old_power = old_power * 192'd10;
+      checks = checks + 1;
+      if (dut.pow10_192(power_k) !== old_power) begin
+        errors = errors + 1;
+        $display("FAIL print_pow10 k=%0d", power_k);
+      end
+    end
     clear_mem();
     start = 1'b0; clear = 1'b0; opcode = 7'd52; ea = 15'd0; m14_i = 15'd0;
     a_i = 48'd0; r_i = 6'd0; fin_en = 1'b1; fin_now = 1'b0; m_flat = 225'd0;
@@ -301,6 +313,29 @@ module tb_besm6_print;
     mem[13] = 48'h2D427E0F0F0F;
     run64(15'd10);
     print_hex("dubna");
+
+    // A raw Dubna pointer uses its index register just like regular E64.
+    clear_mem();
+    mem[10] = ptr_w(13, 14, 8, 1, 1);
+    mem[13] = 48'h22237E000000;
+    mem[113] = 48'h2D427E000000;
+    m_flat[0 +: 15] = 15'd100;
+    run64(15'd10);
+    print_hex("dubna_indexed");
+    check_byte(0, 8'h2D, "dubna_indexed[0]");
+    check_byte(1, 8'h42, "dubna_indexed[1]");
+    m_flat = 225'd0;
+
+    // BytePointer.Get consumes a GOST terminator in byte 0, so the returned
+    // word address advances and the finished line must be emitted.
+    clear_mem();
+    mem[10] = ptr_w(13, 14, 0, 0, 0);
+    mem[11] = info_w(0, 0, 0, 0, 1, 0, 0);
+    mem[13] = 48'h202122232425;
+    mem[14] = 48'h990000000000;
+    run64(15'd10);
+    print_hex("gost_end_byte0");
+    check_stream("gost_end_byte0", 7, 64'h202122232425fe);
 
     // 8. Octal, two words (repeat=1)
     clear_mem();

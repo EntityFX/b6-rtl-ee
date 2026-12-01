@@ -11,14 +11,15 @@
 //        HostedStorageService.Transfers.cs / chips/uvu_block.py:
 //        bit 39 read, bit 38 physIo, bit 47 sectIo, bit 35 rawSect,
 //        unit [17:12], tract [4:0], sector [7:6], paragraph [25:24],
-//        page [34:30], disk zone [11:0].  Memory is moved word by word
+//        page [34:30], disk zone [11:0]. Disk seek is a hosted no-op like C#;
+//        no physical positioning is modelled. Memory is moved word by word
 //        through mem_req/mem_ready.
-//        Drum controllers 0, 1, 16 and 17 are attached (C# uses
-//        unit & 31 and lazily creates any drum).  Disk units 24..39 address
+//        Drum controllers 0..23 are attached (C# uses unit & 31 and lazily
+//        creates drums). Disk units 24..39 address
 //        one attached dense image.  physIo with drum unit >= 17 follows the
-//        C# MapDrumToDisk(17, 24) policy: the transfer is served by the
-//        attached disk image at zone tract + (unit - 17) * 32, sector select
-//        included.  Units/geometries outside that map are explicit refusals.
+//        C# MapDrumToDisk(17, 24) policy: the transfer is served by a separate
+//        writable clone of disk 24 at zone tract + (unit - 17) * 32, sector
+//        select included. Units/geometries outside that map are explicit refusals.
 //   *57  simplified tape/file mount protocol from HostedStorageService.Files.cs:
 //        ASSIGN (0o2000), RELEASE (0o4000), FIND (ea >= 0o10) and the
 //        0o77777 VOLUME_OPEN operation.  ASSIGN takes the target disk unit
@@ -26,7 +27,8 @@
 //        (`cpu.GetM(13) & 0x7F`); only units 24..39 are attached, so any
 //        other value is refused rather than mounted on a guessed unit.
 //        The device-side media port can still preconfigure an image/unit.
-//        Other file operations and Gusev tape control are explicit refusals.
+//        E57 3 is a hosted delay no-op; E57 5 returns zero (Forex). Other
+//        file operations and Gusev tape control are explicit refusals.
 //   *71  simplified terminal output (flags == 4) from
 //        HostedTerminalService.Operations.cs: bytes are emitted on
 //        char_o/char_we_o, stopping at NUL or the end address.  Register
@@ -37,11 +39,14 @@
 // Media storage is EXTERNAL.  This module infers no drum/disk array: every
 // image word is read and written through the dedicated mem_rd_*/mem_wr_* port
 // below, independent of the CPU service memory port (mem_*).  Required
-// external capacity is 24 drums * 32768 words + one dense disk of 288 zones *
-// 1024 words = 1,081,344 words, each 48 bits wide and addressed by a 21-bit
+// external capacity is 24 drums * 32768 words + two dense 288-zone images
+// (the mounted disk and the physIo clone), totalling 1,376,256 48-bit words:
 // word address:
 //   addr[20:0] = drum_unit[4:0] * 32768 + word   (drums 0..23, 0..786431)
 //   addr[20:0] = 21'hC0000 + 1024*zone + word    (disk, 786432..1081343)
+//   addr[20:0] = 21'h108000 + 1024*zone + word   (physIo clone)
+// The environment must initialise the clone from disk 24 at bootstrap. This
+// block does not perform a hardware image copy on media_config_we_i.
 // The disk is a dense 288-zone image (TapeImage layout: word index =
 // 1024*zone + 256*sector), not a physical disk geometry.  Disk units 24..39
 // share that image; E70/E57 unit checks stay in this module.
@@ -146,8 +151,9 @@ module besm6_media (
   localparam logic [5:0] MAPPED_DRUM_DEFAULT = 6'd17;
   // External-memory address map.  The disk starts after all 24 drum banks.
   localparam logic [20:0] DISK_BASE_ADDR = DRUM_BANKS * DRUM_WORDS; // 21'hC0000
+  localparam logic [20:0] PHYSIO_BASE_ADDR = DISK_BASE_ADDR + DISK_WORDS;
   localparam logic [20:0] MEDIA_WORDS    = DRUM_BANKS * DRUM_WORDS +
-                                           DISK_WORDS;            // 1,081,344
+                                            2 * DISK_WORDS;        // 1,376,256
 
   // -- E57 constants (HostedStorageService.Files.cs) -------------------------
   localparam logic [47:0] E57_KEY_VALUE = 48'hD38EA0800000;
@@ -185,6 +191,7 @@ module besm6_media (
   logic        present_q;
   logic        mounted_q;
   logic        writable_q;
+  logic        physio_present_q; // cloned disk survives E57 release/reassignment
   logic [5:0]  mapped_drum_q;   // C# MapDrumToDisk threshold (default 17)
   logic        mapped_valid_q;  // mapping policy enabled
 
@@ -217,8 +224,6 @@ module besm6_media (
   logic [2:0]  byte_q;
   logic [12:0] e71_words_q;      // runaway guard
   logic [47:0] word_q;
-
-  integer e57_rel;
 
   // Drum controller -> internal bank.  Only the controllers used by the
   // MONSYS/Dhrystone path are attached; other units are explicit refusals.
@@ -298,6 +303,7 @@ module besm6_media (
       present_q      <= 1'b0;
       mounted_q      <= 1'b0;
       writable_q     <= 1'b1;
+      physio_present_q <= 1'b0;
       mapped_drum_q  <= MAPPED_DRUM_DEFAULT;
       mapped_valid_q <= 1'b1;
 `ifdef BESM6_SIM_PRELOAD
@@ -306,6 +312,7 @@ module besm6_media (
       present_q      <= preload_present;
       mounted_q      <= preload_present;
       writable_q     <= preload_writable;
+      physio_present_q <= preload_present && (preload_disk_unit == MAPPED_DISK_UNIT);
       mapped_drum_q  <= preload_mapped_drum;
       mapped_valid_q <= preload_mapped_valid;
 `endif
@@ -316,6 +323,20 @@ module besm6_media (
       present_q  <= media_present_i;
       mounted_q  <= media_present_i;
       writable_q <= media_writable_i;
+      if (media_present_i && media_unit_i == MAPPED_DISK_UNIT)
+        physio_present_q <= 1'b1;
+    end else if (state_q == ST_E57) begin
+      // Single owner for attachment state.  Configuration takes priority;
+      // ST_E57 waits until that update is complete.
+      if (ea_q[10] && e57_m13_unit >= DISK_BASE && e57_m13_unit <= DISK_LAST &&
+          present_q && (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
+        disk_unit_q  <= e57_m13_unit;
+        mounted_q    <= 1'b1;
+        writable_q   <= ea_q[6];
+      end else if (!ea_q[10] && ea_q[11] && !ea_q[5] && mounted_q &&
+                   a_in_q[47 - (disk_unit_q - DISK_BASE)]) begin
+        mounted_q <= 1'b0;
+      end
     end
   end
 
@@ -365,6 +386,7 @@ module besm6_media (
 
   always_comb begin
     integer bank;
+    bank      = -1;
     c_unit    = ctrl_unit;
     c_is_read = ctrl_read;
     c_phys    = ctrl_phys;
@@ -396,18 +418,15 @@ module besm6_media (
         c_is_mapped = 1'b1;
         c_zone      = {7'd0, c_tract} +
                       (({6'd0, ctrl_drum_unit} - {6'd0, mapped_drum_q}) << 5);
-        c_media_base = DISK_BASE_ADDR + ({7'd0, c_zone} << 10) +
+        c_media_base = PHYSIO_BASE_ADDR + ({7'd0, c_zone} << 10) +
                        (c_sect ? ({7'd0, c_sector, 8'b0}) : 21'd0);
         if (c_zone >= DISK_ZONES)
           c_valid = 1'b0;
-        else if (!present_q || !mounted_q || disk_unit_q != MAPPED_DISK_UNIT) begin
-          // MapDrumToDisk needs the attached disk-24 image; without it the
-          // policy has no medium and is reported as an unsupported path.
+        else if (!physio_present_q) begin
+          // The environment did not provide a disk-24 clone at bootstrap.
           c_valid = 1'b0;
           c_unsup = 1'b1;
         end
-        else if (!c_is_read && !writable_q)
-          c_valid = 1'b0;
       end else begin
         bank = drum_bank(ctrl_drum_unit);
         if (bank < 0) begin
@@ -424,10 +443,6 @@ module besm6_media (
       c_zone       = ctrl_zone;
       c_media_base = DISK_BASE_ADDR + ({7'd0, ctrl_zone, 10'b0});
       if (c_unit > DISK_LAST) begin
-        c_valid = 1'b0;
-        c_unsup = 1'b1;
-      end else if (ctrl_seek) begin
-        // disk seek (bit 40) is a non-data command; not modelled
         c_valid = 1'b0;
         c_unsup = 1'b1;
       end else if (ctrl_zone >= DISK_ZONES) begin
@@ -588,7 +603,15 @@ module besm6_media (
                 state_q <= ST_CTRL;
               end
               OP_S57: begin
-                if (ea_i == E57_FILE_ADDR) begin
+                if (ea_i == 15'd3) begin
+                  // C# E57 delay: a hosted no-op, not a real timer.
+                  state_q <= ST_DONE;
+                end else if (ea_i == 15'd5) begin
+                  // C# E57 Forex compatibility call returns zero in A.
+                  a_q <= 48'd0;
+                  result_we_q <= 1'b1;
+                  state_q <= ST_DONE;
+                end else if (ea_i == E57_FILE_ADDR) begin
                   if ((a_i & E57_KEY_MASK) != E57_KEY_VALUE) begin
                     fail_unsup_q <= 1'b0;   // wrong access key: explicit trap
                     state_q      <= ST_FAIL;
@@ -626,7 +649,11 @@ module besm6_media (
         end
 
         ST_E70_CHK: begin
-          if (!c_valid) begin
+          // Hosted C# treats disk seeks as non-data no-ops, before checking
+          // the mounted image or zone.  This is not a physical seek model.
+          if ((ctrl_unit >= 6'd24) && (ctrl_unit < 6'd56) && ctrl_seek) begin
+            state_q <= ST_DONE;
+          end else if (!c_valid) begin
             fail_unsup_q <= c_unsup;
             state_q      <= ST_FAIL;
           end else begin
@@ -729,7 +756,7 @@ module besm6_media (
           end
         end
 
-        ST_E57: begin
+        ST_E57: if (!media_config_we_i) begin
           // ASSIGN: A = volume id, unit = M[13] (C# Files.cs).  The attached
           // image is mounted on that unit if it is present, the unit is in
           // the attached 24..39 bank and the id matches (0 = any).
@@ -741,9 +768,6 @@ module besm6_media (
               state_q      <= ST_FAIL;
             end else if (present_q &&
                          (tape_id_q == 48'd0 || tape_id_q == a_in_q)) begin
-              disk_unit_q  <= e57_m13_unit;
-              mounted_q    <= 1'b1;
-              writable_q   <= ea_q[6];   // 0o100 write permit
               a_q          <= {42'd0, e57_m13_unit};
               result_we_q  <= 1'b1;
               state_q      <= ST_DONE;
@@ -753,11 +777,6 @@ module besm6_media (
             end
           end else if (ea_q[11]) begin
             // RELEASE: bit 0o40 set means "ready" and skips the release mask.
-            if (!ea_q[5] && mounted_q) begin
-              e57_rel = disk_unit_q - DISK_BASE;
-              if (a_in_q[47 - e57_rel])
-                mounted_q <= 1'b0;
-            end
             a_q         <= 48'd0;
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;

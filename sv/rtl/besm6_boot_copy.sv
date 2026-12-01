@@ -81,7 +81,12 @@ module besm6_boot_copy (
   assign service_done = (state_q == BS_REQ) && service_ready_i;
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      state_q <= BS_IDLE;
+      count_q <= 5'd0;
+      done_q  <= 1'b0;
+      error_q <= 1'b0;
+    end else if (clear_i) begin
       state_q <= BS_IDLE;
       count_q <= 5'd0;
       done_q  <= 1'b0;

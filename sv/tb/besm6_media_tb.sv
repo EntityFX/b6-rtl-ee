@@ -27,7 +27,7 @@
 //   *70  drum 0/1/16/17 read/write, control word from A and from memory,
 //        physIo drum 17+ -> disk 24 (full and sector), disk zone 287 (288-zone
 //        dense geometry), disk read/write (unit 24), refusals for units,
-//        zones and seek
+//        zones and hosted disk seek no-op
 //   *57  ASSIGN (unit from M[13]=M15 octal)/FIND/VOLUME_OPEN/RELEASE and
 //        explicit refusals, including M[13]=23/40 unit refusals
 //   media port word poke/peek including the top of a 288-zone disk and a
@@ -106,6 +106,13 @@ module besm6_media_tb;
   integer errors;
   integer cases;
   integer i;
+  integer transfer_count;
+  logic last_result_we;
+
+  always @(posedge clk) begin
+    if (!rst && (mem_req_o || mem_rd_req || mem_wr_req))
+      transfer_count = transfer_count + 1;
+  end
 
   // Collected terminal bytes.
   logic [7:0] chars [0:15];
@@ -250,6 +257,7 @@ module besm6_media_tb;
     end
     ok = done_o && !trap_o && !unsupported_o;
     result = a_o;
+    last_result_we = a_we_o;
     trap_seen = trap_o;
     unsup_seen = unsupported_o;
     cases = cases + 1;
@@ -336,6 +344,8 @@ module besm6_media_tb;
     chars_n = 0;
     errors = 0;
     cases = 0;
+    transfer_count = 0;
+    last_result_we = 1'b0;
 
     // Control words and test data.  The RAM zeroes itself at time 0; poking
     // after #2 keeps these values explicit and visible in the trace.
@@ -513,6 +523,24 @@ module besm6_media_tb;
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find_after_unit25", result);
       check48("e57_find_after_unit25_a", 48'd25, result);
 
+      // External configuration and ASSIGN cannot drive attachment state in
+      // different processes: configuration wins the edge, ASSIGN waits.
+      @(negedge clk);
+      start_i = 1'b1; opcode_i = OP_S57; ea_i = 15'o2100; a_i = TAPE_ID;
+      @(negedge clk);
+      start_i = 1'b0; media_config_we_i = 1'b1;
+      media_unit_i = 6'd24; media_tape_id_i = TAPE_ID;
+      media_present_i = 1'b1; media_writable_i = 1'b1;
+      @(posedge clk); #1;
+      check48("e57_config_precedes_assign", 48'd24, {42'd0, dut.disk_unit_q});
+      check48("e57_assign_waits_for_config", 48'd0, {47'd0, done_o});
+      @(negedge clk); media_config_we_i = 1'b0;
+      @(posedge clk); #1;
+      @(posedge clk); #1;
+      check48("e57_assign_after_config_done", 48'd1, {47'd0, done_o});
+      check48("e57_assign_after_config_unit", 48'd25, {42'd0, dut.disk_unit_q});
+      @(negedge clk);
+
       // Units outside the attached 24..39 disk bank are explicit refusals,
       // never a mount on the previously configured unit.
       set_m13(15'd23);
@@ -578,14 +606,18 @@ module besm6_media_tb;
     begin : e70_physio_write
       logic [47:0] result;
       logic [47:0] value;
+      logic [47:0] original_disk_word;
+      media_peek(2'd2, 19'd2816, original_disk_word);
       expect_ok(OP_S70, 15'd0,
                 (48'd1 << 47) | (48'd1 << 38) | (48'd17 << 12) |
                 (48'd15 << 30) | (48'd3 << 6) | 48'd2,
                 "e70_physio_unit17_write", result);
+      check48("e70_physio_write_media0", 48'h1717C5000000,
+              u_media_mem.physio_mem[2816]);
+      check48("e70_physio_write_media_last", 48'h1717C50000FF,
+              u_media_mem.physio_mem[2816 + 255]);
       media_peek(2'd2, 19'd2816, value);
-      check48("e70_physio_write_media0", 48'h1717C5000000, value);
-      media_peek(2'd2, 19'd2816 + 255, value);
-      check48("e70_physio_write_media_last", 48'h1717C50000FF, value);
+      check48("e70_physio_write_does_not_modify_mounted_disk", original_disk_word, value);
       expect_ok(OP_S70, 15'd0,
                 (48'd1 << 47) | (48'd1 << 39) | (48'd1 << 38) |
                 (48'd17 << 12) | (48'd16 << 30) | (48'd3 << 6) | 48'd2,
@@ -677,12 +709,33 @@ module besm6_media_tb;
     expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd40 << 12),
                 "e70_unit40_refused");
 
-    // -- *70 refusals: unit 25 not mounted, disk seek, read-only --------
+    // -- *70 refusals and hosted disk seek no-op --------------------------
     expect_fail(OP_S70, 15'd0, (48'd1 << 39) | (48'd25 << 12),
                 "e70_unit25_not_mounted");
-    expect_fail(OP_S70, 15'd0,
+    begin : e70_disk_seek
+      integer before_transfers;
+      logic [47:0] result;
+      before_transfers = transfer_count;
+      expect_ok(OP_S70, 15'd0,
                 (48'd1 << 39) | (48'd24 << 12) | (48'd1 << 40),
-                "e70_disk_seek_refused");
+                "e70_disk_seek_noop", result);
+      check48("e70_disk_seek_no_memory_io", before_transfers, transfer_count);
+      check48("e70_disk_seek_preserves_a", 48'd0, {47'd0, last_result_we});
+      // C# returns before mounting/range checks, even for unit 55 and zone 4095.
+      before_transfers = transfer_count;
+      expect_ok(OP_S70, 15'd0,
+                (48'd55 << 12) | (48'd1 << 40) | 48'd4095,
+                "e70_unmounted_disk_seek_noop", result);
+      check48("e70_unmounted_seek_no_memory_io", before_transfers, transfer_count);
+      check48("e70_unmounted_seek_preserves_a", 48'd0, {47'd0, last_result_we});
+      // The failing example jobs obtain the seek control word from memory.
+      u_ram.mem[15'h01C2] = 48'h0180000180A0;
+      before_transfers = transfer_count;
+      expect_ok(OP_S70, 15'h01C2, 48'h123456789ABC,
+                "e70_seek_control_in_memory", result);
+      check48("e70_seek_control_read_only", before_transfers + 1, transfer_count);
+      check48("e70_seek_control_preserves_a", 48'd0, {47'd0, last_result_we});
+    end
     begin : e70_read_only
       logic [47:0] result;
       expect_ok(OP_S57, 15'o2000, TAPE_ID, "e57_assign_read_only", result);
@@ -736,7 +789,14 @@ module besm6_media_tb;
     expect_fail(OP_S71, 15'h0110, 48'd0, "e71_start_reg_refused");
     expect_fail(OP_S71, 15'h0130, 48'd0, "e71_puncher_refused");
     expect_fail(OP_S57, 15'o1, 48'd0, "e57_gusev_refused");
-    expect_fail(OP_S57, 15'o3, 48'd0, "e57_delay_refused");
+    begin : e57_hosted_controls
+      logic [47:0] result;
+      expect_ok(OP_S57, 15'o3, 48'h123456789ABC, "e57_delay_noop", result);
+      check48("e57_delay_preserves_a", 48'd0, {47'd0, last_result_we});
+      expect_ok(OP_S57, 15'o5, 48'h123456789ABC, "e57_forex_zero", result);
+      check48("e57_forex_a", 48'd0, result);
+      check48("e57_forex_writes_a", 48'd1, {47'd0, last_result_we});
+    end
 
     // -- release and post-release refusal ---------------------------------
     begin : e57_release
@@ -745,6 +805,18 @@ module besm6_media_tb;
       check48("e57_release_a", 48'd0, result);
       expect_ok(OP_S57, 15'o10, TAPE_ID, "e57_find_after_release", result);
       check48("e57_find_after_release_a", 48'd0, result);
+      expect_ok(OP_S70, 15'd0, MAPPED_CTRL,
+                "e70_physio_after_release", result);
+      check48("e70_physio_after_release_word", 48'hB6FBA9D2FC8A, u_ram.mem[0]);
+      u_ram.mem[15'h5000] = 48'hABCDEF123456;
+      expect_ok(OP_S70, 15'd0,
+                (48'd1 << 47) | (48'd1 << 38) | (48'd17 << 12) |
+                (48'd20 << 30) | (48'd2 << 6) | 48'd1,
+                "e70_physio_write_after_release", result);
+      check48("e70_physio_clone_writable_after_release", 48'hABCDEF123456,
+              u_media_mem.physio_mem[1536]);
+      check48("e70_physio_clone_does_not_modify_disk", 48'hB6FBA9D2FC8A,
+              u_media_mem.disk_mem[1536]);
       expect_fail(OP_S70, 15'd0,
                   (48'd1 << 39) | (48'd24 << 12), "e70_disk_after_release");
     end

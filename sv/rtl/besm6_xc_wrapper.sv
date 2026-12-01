@@ -24,7 +24,37 @@
 //   *60,*62,*66 -> explicit trap      (CPU normally owns these)
 //   *74         -> explicit halt      (CPU normally owns this)
 //   *20,*21     -> CPU-owned vector boundary; defensive refusal here
-//   *77/other   -> explicit trap + unsupported
+//   *77         -> guest/supervisor MMIO service (see ABI below)
+//   other       -> explicit trap + unsupported
+//
+// ---------------------------------------------------------------------------
+// *77 guest/supervisor MMIO ABI
+// ---------------------------------------------------------------------------
+// The BESM-6 CPU only produces 15-bit fetch/operand addresses, so a guest
+// handler cannot name a 24-bit MMIO word address with a load/store.  Instead,
+// *77 is a dedicated service window.  It is routed through the service
+// dispatcher/supervisor exactly like the other hosted services; a clear
+// service-present bit traps before this block is entered.
+//
+// A 24-bit word address is latched once, then read/written by subsequent *77
+// calls (the extracode itself is still one CPU instruction per call):
+//
+//   EA[3:0] = 0  MMIO_SET_ADDR : latched_addr <= A[23:0]; done (A unchanged)
+//   EA[3:0] = 1  MMIO_WRITE    : bridge write latched_addr, data = A[47:0]
+//   EA[3:0] = 2  MMIO_READ     : bridge read latched_addr, A[47:0] = rdata
+//   EA[3:0] >= 3 reserved      : explicit trap + unsupported
+//   EA[14:4]                   : reserved and ignored (use a direct address
+//                                field so this is normally zero)
+//
+// The 24-bit word address is fully software supplied; no CPU load/store is
+// invented and the CPU's 15-bit fetch/operand path is untouched.
+//
+// The transaction is a full 48-bit word (BE = 6'h3F, size = 0); the bridge
+// applies its own byte-lane merge for narrower CSR fields.  Completion uses
+// the normal extracode done/a/a_we handshake: a successful read asserts
+// a_we_o with the read word, a write/set-address leaves A unchanged, and an
+// unmapped address or bridge error raises trap_o (never a successful done).
+// The address latch is reset by rst/clear and is independent of CPU state.
 //
 // The service memory bus is multiplexed onto one req/ready port.  Character
 // output is forwarded from print/media unchanged.  There are no host calls,
@@ -116,7 +146,8 @@ module besm6_xc_wrapper (
   // Deferred print lifecycle.  Default 0 keeps the historical per-call E64
   // finish.  Set 1 for C# whole-run ordering: every *64 call is E64Full
   // (finish_i=0), and a one-cycle print_finish_now_i at machine stop runs the
-  // E64Finish flush.  print_finished_o acknowledges that flush.
+  // E64Finish flush. Pulse only while the wrapper is idle and keep it
+  // quiescent until print_finished_o acknowledges the flush.
   input  logic        print_deferred_i = 1'b0,
   input  logic        print_finish_now_i = 1'b0,
   output logic        print_finished_o,
@@ -148,7 +179,21 @@ module besm6_xc_wrapper (
   output logic [20:0] media_mem_wr_addr_o,
   output logic [47:0] media_mem_wr_wdata_o,
   input  logic        media_mem_wr_ready_i = 1'b1,
-  input  logic        media_mem_wr_error_i = 1'b0
+  input  logic        media_mem_wr_error_i = 1'b0,
+
+  // Guest/supervisor *77 MMIO master to besm6_periph_bridge's sys_* slave.
+  // An unconnected instance completes immediately with error_i high, so an
+  // accidental *77 traps instead of hanging.  A real SoC wires these to the
+  // bridge (normally through besm6_guest_mmio).
+  output logic        mmio_req_o,
+  output logic        mmio_write_o,
+  output logic [23:0] mmio_addr_o,
+  output logic [47:0] mmio_wdata_o,
+  output logic [5:0]  mmio_be_o,
+  output logic [1:0]  mmio_size_o,
+  input  logic        mmio_ready_i = 1'b1,
+  input  logic [47:0] mmio_rdata_i = 48'd0,
+  input  logic        mmio_error_i = 1'b1
 );
 
   // Canonical compact opcode indices (short *50..*77 equal their octal code).
@@ -178,6 +223,12 @@ module besm6_xc_wrapper (
   localparam logic [2:0] W_SYS    = 3'd3;  // table/simple system service
   localparam logic [2:0] W_MEMREQ = 3'd4;  // *67 read / *75 write until ready
   localparam logic [2:0] W_DONE   = 3'd5;  // hold done until CPU drops req
+  localparam logic [2:0] W_MMIO   = 3'd6;  // *77 guest MMIO transaction
+
+  // *77 EA[3:0] subcommands.
+  localparam logic [3:0] MMIO_SET_ADDR = 4'd0;
+  localparam logic [3:0] MMIO_WRITE    = 4'd1;
+  localparam logic [3:0] MMIO_READ     = 4'd2;
 
   localparam logic [2:0] SEL_NONE  = 3'd0;
   localparam logic [2:0] SEL_MATH  = 3'd1;
@@ -229,6 +280,9 @@ module besm6_xc_wrapper (
   logic [14:0] m14_q;
   logic [47:0] a_q;
   logic [5:0]  r_q;
+
+  // *77 latched 24-bit MMIO word address.
+  logic [23:0] mmio_addr_q;
 
   // Latched terminal result presented in W_DONE.
   logic [47:0] d_a_q;
@@ -516,14 +570,41 @@ module besm6_xc_wrapper (
   always_comb begin
     char_o    = 8'd0;
     char_we_o = 1'b0;
-    if (state_q == W_WAIT) begin
-      if (sel_q == SEL_PRINT) begin
-        char_o    = print_char;
-        char_we_o = print_char_we;
-      end else if (sel_q == SEL_MEDIA) begin
-        char_o    = media_char;
-        char_we_o = media_char_we;
-      end
+    // A deferred E64Finish runs while the wrapper is idle after machine stop,
+    // not in W_WAIT. Forward its character stream as well as normal calls.
+    if (print_char_we && ((state_q == W_WAIT && sel_q == SEL_PRINT) ||
+                          (print_deferred_i && state_q == W_IDLE))) begin
+      char_o    = print_char;
+      char_we_o = 1'b1;
+    end else if (state_q == W_WAIT && sel_q == SEL_MEDIA) begin
+      char_o    = media_char;
+      char_we_o = media_char_we;
+    end
+  end
+
+  // -------------------------------------------------------------------------
+  // *77 guest MMIO request.  A write/read holds the latched address and the
+  // write data until the bridge completes.  Set-address issues no bus request.
+  // -------------------------------------------------------------------------
+  always_comb begin
+    mmio_req_o   = 1'b0;
+    mmio_write_o = 1'b0;
+    mmio_addr_o  = mmio_addr_q;
+    mmio_wdata_o = a_q;
+    mmio_be_o    = 6'h3F;
+    mmio_size_o  = 2'b00;
+    if (state_q == W_MMIO) begin
+      case (ea_q[3:0])
+        MMIO_WRITE: begin
+          mmio_req_o   = 1'b1;
+          mmio_write_o = 1'b1;
+        end
+        MMIO_READ: begin
+          mmio_req_o   = 1'b1;
+          mmio_write_o = 1'b0;
+        end
+        default: ;
+      endcase
     end
   end
 
@@ -554,6 +635,7 @@ module besm6_xc_wrapper (
       m14_q     <= 15'd0;
       a_q       <= 48'd0;
       r_q       <= 6'd0;
+      mmio_addr_q <= 24'd0;
       d_a_q     <= 48'd0;
       d_a_we_q  <= 1'b0;
       d_r_q     <= 6'd0;
@@ -573,6 +655,7 @@ module besm6_xc_wrapper (
     end else if (clear_i) begin
       state_q   <= W_IDLE;
       sel_q     <= SEL_NONE;
+      mmio_addr_q <= 24'd0;
       d_a_we_q  <= 1'b0;
       d_r_we_q  <= 1'b0;
       d_halt_q  <= 1'b0;
@@ -628,6 +711,10 @@ module besm6_xc_wrapper (
               end else if (opcode_i == C_S75 &&
                            (ea_i & 15'h7FFF) != 15'd0) begin
                 state_q <= W_MEMREQ;
+              end else if (opcode_i == C_S77) begin
+                // Guest/supervisor MMIO service window (24-bit address is
+                // latched by an earlier *77 MMIO_SET_ADDR call).
+                state_q <= W_MMIO;
               end else begin
                 state_q <= W_SYS;
               end
@@ -798,6 +885,46 @@ module besm6_xc_wrapper (
             end
             state_q  <= W_DONE;
           end
+        end
+
+        W_MMIO: begin
+          // *77 subcommand dispatch.  Set-address completes locally; write and
+          // read hold the bridge request until mmio_ready_i.  A bridge error
+          // (unmapped address or bad width) is an explicit trap.
+          d_a_q     <= 48'd0;
+          d_a_we_q  <= 1'b0;
+          d_halt_q  <= 1'b0;
+          d_trap_q  <= 1'b0;
+          d_unsup_q <= 1'b0;
+          d_r_q     <= (r_q & 6'b100011) | 6'b000100;
+          d_r_we_q  <= 1'b1;
+          case (ea_q[3:0])
+            MMIO_SET_ADDR: begin
+              mmio_addr_q <= a_q[23:0];
+              state_q     <= W_DONE;
+            end
+            MMIO_WRITE, MMIO_READ: begin
+              if (mmio_ready_i) begin
+                if (mmio_error_i) begin
+                  // Unmapped MMIO or bridge width error: terminal trap.
+                  d_trap_q  <= 1'b1;
+                  d_a_we_q  <= 1'b0;
+                  d_r_we_q  <= 1'b0;
+                end else if (ea_q[3:0] == MMIO_READ) begin
+                  d_a_q    <= mmio_rdata_i;
+                  d_a_we_q <= 1'b1;
+                end
+                state_q <= W_DONE;
+              end
+            end
+            default: begin
+              // Reserved *77 subcommand: explicit unsupported trap.
+              d_trap_q  <= 1'b1;
+              d_unsup_q <= 1'b1;
+              d_r_we_q  <= 1'b0;
+              state_q   <= W_DONE;
+            end
+          endcase
         end
 
         W_DONE: begin

@@ -53,7 +53,10 @@ module besm6_control (
   assign retire_o = !clear_i && (stage_q == ST_COMPLETE) && !hold_effect;
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      stage_q   <= ST_IDLE;
+      retired_o <= 64'd0;
+    end else if (clear_i) begin
       stage_q   <= ST_IDLE;
       retired_o <= 64'd0;
     end else begin

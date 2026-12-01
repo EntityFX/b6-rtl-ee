@@ -11,7 +11,21 @@ without pulling in the machine wrapper or the math/print/media services:
 This is **not** a technology-mapped synthesis flow. No cell counts, area or
 fmax numbers are produced or claimed.
 
-## Tool status (detected 2026-11-30)
+## Working-tree follow-up (30.11.2026)
+
+The portable OSS CAD Suite is now available under
+`%TEMP%\opencode\oss-cad\oss-cad-suite`. On the later uncommitted working
+tree, `run_verilator_lint.ps1` completed with **29 width warnings**
+(`-Wno-fatal`; not clean lint). After replacing FPU early returns, the current
+`run_yosys.ps1` gets past the FPU package but Yosys 0.71+140 fails on `import`
+at `besm6_decoder.sv:59`, before hierarchy/check/stat. With the Yosys `slang`
+plugin and explicit asynchronous reset/synchronous clear, the reproducible
+`pwsh -NoProfile -File synth/cpu/run_slang_check.ps1` completes CPU
+hierarchy/opt/check/stat with **0 check problems**. This is word-level
+elaboration, not mapped synthesis or timing closure. The tool status and
+results below describe the earlier run, not the current environment.
+
+## Earlier tool status (2026-11-30, before portable install)
 
 Detection command:
 
@@ -96,7 +110,7 @@ verilator --lint-only -Wall --top-module besm6_core \
   -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY
 ```
 
-## Current results
+## Earlier results (before portable install)
 
 ### Icarus (run 2026-11-30)
 
@@ -145,24 +159,23 @@ Keep the waiver list short; remove an entry when the underlying issue is fixed.
 Deliberately **not** waived: `LATCH`, `MULTIDRIVEN`, `UNDRIVEN`, `WIDTH`,
 `CASEINCOMPLETE`. Those are the findings this baseline is meant to surface.
 
-## Blockers
+## Blockers (current working tree)
 
-1. **Yosys is absent.** It is the tool in this flow that runs a structural
-   `check`/`stat` on the CPU-only set and reports conflicting drivers and
-   `check` problems. Any oss-cad-suite build with a SystemVerilog frontend
-   should work; put `yosys` on `PATH` or pass `-Yosys`.
-2. **Verilator is absent.** Lint is the fastest way to get width, case and
-   driver diagnostics. Put `verilator` on `PATH` or pass `-Verilator`.
-3. **No mapped synthesis.** Even with Yosys, `yosys_cpu.ys` stops after
+1. **Yosys frontend failure.** The current Yosys run stops on `import` at
+   `besm6_decoder.sv:59`; `run_slang_check.ps1` uses the Slang plugin instead
+   and completes a structural word-level `check`.
+2. **Lint warnings remain.** The CPU-only Verilator run reports 29 width
+   warnings with `-Wno-fatal`; they have not been individually resolved.
+3. **No mapped synthesis.** Even if Yosys succeeds, `yosys_cpu.ys` stops after
    `proc/opt/check/stat`. A cell count or fmax claim requires a technology
    library and a real `synth`/`abc`/STA run, which this baseline does not do.
 
 ## Top-3 RTL changes needed before CPU synthesis
 
 These are the changes most likely to make a first mapped synthesis run
-feasible. They are based on static inspection plus Icarus elaboration; the
-Yosys/Verilator results are not available yet, so treat them as priorities to
-confirm, not as tool-verified failures.
+feasible. They were based on static inspection plus Icarus elaboration before
+the later Yosys/Verilator attempts; treat them as priorities, not as proof of
+timing or area.
 
 1. **Take the floating block off the single-cycle combinational path.**
    `besm6_core.sv:696` calls `fpu_exec()` unconditionally, and

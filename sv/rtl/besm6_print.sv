@@ -232,8 +232,19 @@ module besm6_print (
   function automatic logic [191:0] pow10_192(input int k);
     logic [191:0] p;
     p = 192'd1;
-    for (int i = 0; i < k; i = i + 1)
-      p = p * 192'd10;
+    // Arithmetic is modulo 2^192. 10^k is zero for k >= 192 because it
+    // contains at least 192 factors of two; negative k retains the old 1.
+    if (k >= 192) p = 192'd0;
+    else if (k >= 0) begin
+      if (k[0]) p = p * 192'h00000000000000000000000000000000000000000000000A;
+      if (k[1]) p = p * 192'h000000000000000000000000000000000000000000000064;
+      if (k[2]) p = p * 192'h000000000000000000000000000000000000000000002710;
+      if (k[3]) p = p * 192'h000000000000000000000000000000000000000005F5E100;
+      if (k[4]) p = p * 192'h00000000000000000000000000000000002386F26FC10000;
+      if (k[5]) p = p * 192'h0000000000000000000004EE2D6D415B85ACEF8100000000;
+      if (k[6]) p = p * 192'hE93FF9F4DAA797ED6E38ED64BF6A1F010000000000000000;
+      if (k[7]) p = p * 192'h03DF99092E953E0100000000000000000000000000000000;
+    end
     pow10_192 = p;
   endfunction
 
@@ -262,8 +273,51 @@ module besm6_print (
   int          real_exp;
   logic        real_neg;
   logic [5:0]  real_idx;
-  logic [191:0] rv, rd, rlim;
-  int          rde, rk, rexp, ri, rabs;
+
+  // Real-format scratch is combinational, not clocked state. The formatter
+  // accepts 4..20 digits; its state machine captures these computed values.
+  logic [191:0] real_v_c, real_d_c, real_limit_c;
+  logic [79:0] real_digits_c;
+  integer real_de_c, real_k_c, real_exp_c, real_abs_c, real_digit_index_c;
+  integer real_i_c;
+  assign real_abs_c = (real_exp < 0) ? -real_exp : real_exp;
+  assign real_digit_index_c = real_dcount - 1 - (real_idx - 2);
+  always @* begin
+    real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
+    real_digits_c = 80'd0;
+    real_de_c = 0; real_k_c = 0; real_exp_c = 0; real_i_c = 0;
+    if (num_digits >= 7'd4 && num_digits <= 7'd20) begin
+      if (num_word != 48'd0 && num_word != 48'h010000000000) begin
+        if (num_word[47:41] >= 7'd8)
+          real_v_c = ({151'd0, (num_word[40] ?
+                      (~num_word[40:0] + 41'd1) : num_word[40:0])}
+                      << (num_word[47:41] - 7'd8));
+        else
+          real_v_c = ({151'd0, (num_word[40] ?
+                      (~num_word[40:0] + 41'd1) : num_word[40:0])}
+                      >> (7'd8 - num_word[47:41]));
+        real_limit_c = P20; real_de_c = -20;
+        for (real_i_c = -20; real_i_c <= 19; real_i_c = real_i_c + 1) begin
+          if (real_v_c >= real_limit_c) real_de_c = real_i_c;
+          real_limit_c = real_limit_c * 192'd10;
+        end
+        real_k_c = num_digits - 7'd5 - real_de_c;
+        real_d_c = dec_scale(real_v_c, real_k_c);
+        real_exp_c = real_de_c + 1;
+        real_limit_c = pow10_192(num_digits - 7'd4);
+        if (real_d_c >= real_limit_c) begin
+          real_d_c = real_d_c / 192'd10;
+          real_exp_c = real_exp_c + 1;
+        end
+      end
+      for (real_i_c = 0; real_i_c < 20; real_i_c = real_i_c + 1) begin
+        if (real_i_c < (num_digits - 7'd4)) begin
+          real_digits_c[real_i_c*4 +: 4] = real_d_c % 192'd10;
+          real_d_c = real_d_c / 192'd10;
+        end
+      end
+    end
+  end
 
   function automatic logic [7:0] line_limit();
     logic [7:0] lim;
@@ -398,6 +452,33 @@ module besm6_print (
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       state       <= S_IDLE;
+      ctl_base    <= 15'd0;
+      ctl_addr    <= 15'd0;
+      data_ptr    <= 15'd0;
+      end_addr    <= 15'd0;
+      mem_addr_r  <= 15'd0;
+      mem_ret     <= S_IDLE;
+      ptr_word    <= 48'd0;
+      info_word   <= 48'd0;
+      cur_word    <= 48'd0;
+      start_reg   <= 4'd0;
+      end_reg     <= 4'd0;
+      start_addr  <= 15'd0;
+      flags       <= 5'd0;
+      fmt         <= 7'd0;
+      offset      <= 7'd0;
+      digits      <= 7'd0;
+      width       <= 7'd0;
+      rep_cnt     <= 7'd0;
+      finish_bit  <= 1'b0;
+      skip_field  <= 3'd0;
+      prev_ptr    <= 15'd0;
+      flush_resume <= S_IDLE;
+      pending_ch  <= 8'd0;
+      put_cont    <= S_IDLE;
+      ds_mode     <= 2'd0;
+      num_mode    <= 2'd0;
+      num_digits  <= 7'd0;
       done_o      <= 1'b0;
       finished_o  <= 1'b0;
       fn_req      <= 1'b0;
@@ -513,7 +594,7 @@ module besm6_print (
               if (cur_word[42]) begin
                 // Dubna raw mode (flags & 010).
                 ds_mode      <= DSM_DUB;
-                ds_word_addr <= cur_word[38:24];
+                ds_word_addr <= ptr_start_addr;
                 ds_idx       <= 3'd0;
                 ds_valid     <= 1'b0;
                 g_last       <= G_SPACE;
@@ -627,8 +708,9 @@ module besm6_print (
                 g_param <= 2'd0;
                 if (ds_byte == G_EOF || ds_byte == G_END_INFO ||
                     ds_byte == G_EOF99) begin
-                  data_ptr <= (ds_idx != 3'd0) ? (ds_word_addr + 15'd1)
-                                               : ds_word_addr;
+                  // BytePointer.Get() consumes the terminator before C# tests
+                  // ByteIndex; even a marker in byte 0 advances to next word.
+                  data_ptr <= (ds_word_addr + 15'd1) & 15'h7FFF;
                   ds_advance();
                   state <= S_AFTER;
                 end else if (position >= 8'd128) begin
@@ -840,44 +922,12 @@ module besm6_print (
               num_left <= num_digits;
               state    <= S_NUM_EMIT;
             end else begin
-              // Real format: normalize to [0.1,1) and round to digits-4.
-              rv = 192'd0;
-              rde = 0;
-              rexp = 0;
-              rd = 192'd0;
-              if (num_word != 48'd0 &&
-                  num_word != 48'h010000000000) begin
-                if (num_word[47:41] >= 7'd8)
-                  rv = ({151'd0, (num_word[40] ?
-                        (~num_word[40:0] + 41'd1) : num_word[40:0])}
-                        << (num_word[47:41] - 7'd8));
-                else
-                  rv = ({151'd0, (num_word[40] ?
-                        (~num_word[40:0] + 41'd1) : num_word[40:0])}
-                        >> (7'd8 - num_word[47:41]));
-                rlim = P20; rde = -20;
-                for (ri = -20; ri <= 19; ri = ri + 1) begin
-                  if (rv >= rlim) rde = ri;
-                  rlim = rlim * 192'd10;
-                end
-                rk = num_digits - 7'd5 - rde;
-                rd = dec_scale(rv, rk);
-                rexp = rde + 1;
-                rlim = pow10_192(num_digits - 7'd4);
-                if (rd >= rlim) begin
-                  rd = rd / 192'd10;
-                  rexp = rexp + 1;
-                end
-              end
               real_neg    <= num_word[40] && (num_word != 48'd0);
-              real_exp    <= rexp;
+              real_exp    <= real_exp_c;
               real_dcount <= num_digits[4:0] - 5'd4;
-              for (ri = 0; ri < 20; ri = ri + 1) begin
-                if (ri < (num_digits - 7'd4)) begin
-                  rdig[ri[4:0]] <= rd % 192'd10;
-                  rd = rd / 192'd10;
-                end
-              end
+              for (int i = 0; i < 20; i = i + 1)
+                if (i < (num_digits - 7'd4))
+                  rdig[i] <= real_digits_c[i*4 +: 4];
               num_left <= num_digits + 7'd2;
               real_idx <= 6'd0;
               state    <= S_NUM_EMIT;
@@ -908,22 +958,20 @@ module besm6_print (
                 num_idx <= num_idx + 5'd1;
               end else begin
                 // real number: space, sign, digits, ⏨, exponent
-                rabs = (real_exp < 0) ? -real_exp : real_exp;
                 if (real_idx == 6'd0) begin
                   pending_ch <= G_SPACE;
                 end else if (real_idx == 6'd1) begin
                   pending_ch <= real_neg ? 8'h0B : 8'h0A;
                 end else if (real_idx < (2 + real_dcount)) begin
-                  ri = real_dcount - 1 - (real_idx - 2);
-                  pending_ch <= rdig[ri[4:0]];
+                  pending_ch <= rdig[real_digit_index_c[4:0]];
                 end else if (real_idx == (2 + real_dcount)) begin
                   pending_ch <= 8'h10;
                 end else if (real_idx == (3 + real_dcount)) begin
                   pending_ch <= (real_exp >= 0) ? 8'h0A : 8'h0B;
                 end else if (real_idx == (4 + real_dcount)) begin
-                  pending_ch <= ((rabs / 10) % 10);
+                  pending_ch <= ((real_abs_c / 10) % 10);
                 end else begin
-                  pending_ch <= (rabs % 10);
+                  pending_ch <= (real_abs_c % 10);
                 end
                 real_idx <= real_idx + 6'd1;
               end

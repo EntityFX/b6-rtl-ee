@@ -142,6 +142,10 @@ class CompleteSocSourceTests(unittest.TestCase):
         self.assertIn("always_ff @(posedge clk or posedge rst)", self.top)
 
     def test_boot_sequence_and_service_ownership(self):
+        self.assertIn("besm6_boot_rom u_boot_fetch_view", self.top)
+        self.assertIn(".ov_addr_i(cpu_fetch_addr)", self.top)
+        self.assertIn("boot_overlay_en_o && boot_fetch_ov_hit", self.top)
+        self.assertIn("simultaneous fetch and operand requests", self.tb)
         self.assertIn("boot_active        = boot_enable_i && !boot_done_q",
                       self.top)
         self.assertIn("boot_overlay_en_o  = boot_enable_i ? ~boot_done_q : 1'b0",

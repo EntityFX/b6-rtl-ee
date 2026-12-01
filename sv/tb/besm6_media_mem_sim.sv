@@ -9,7 +9,8 @@
 // Address map (matches besm6_media):
 //   addr[20:0] = 32768 * drum_unit + word          drums 0..23
 //   addr[20:0] = 21'hC0000 + 1024 * zone + word    dense disk 288 x 1024
-// Total capacity: 24*32768 + 288*1024 = 1,081,344 words of 48 bits.
+//   addr[20:0] = 21'h108000 + 1024 * zone + word   independent physIo clone
+// Total capacity: 24*32768 + 2*288*1024 = 1,376,256 words of 48 bits.
 //
 // The read path is combinational (ready = req, rdata valid in the same cycle);
 // writes commit on the rising edge when req and ready are both high.  This is
@@ -50,17 +51,22 @@ module besm6_media_mem_sim #(
 );
 
   localparam int DRUM_TOTAL  = DRUM_BANKS * DRUM_WORDS;
-  localparam int MEDIA_TOTAL = DRUM_TOTAL + DISK_WORDS;
+  localparam int MEDIA_TOTAL = DRUM_TOTAL + 2 * DISK_WORDS;
   localparam logic [20:0] DISK_BASE_ADDR = DRUM_TOTAL;
+  localparam logic [20:0] PHYSIO_BASE_ADDR = DRUM_TOTAL + DISK_WORDS;
 
   logic [47:0] drum_mem [0:DRUM_TOTAL-1];
   logic [47:0] disk_mem [0:DISK_WORDS-1];
+  logic [47:0] physio_mem [0:DISK_WORDS-1];
 
   logic [20:0] rd_disk_addr;
   logic [20:0] wr_disk_addr;
+  logic [20:0] rd_physio_addr, wr_physio_addr;
 
   assign rd_disk_addr = rd_addr_i - DISK_BASE_ADDR;
   assign wr_disk_addr = wr_addr_i - DISK_BASE_ADDR;
+  assign rd_physio_addr = rd_addr_i - PHYSIO_BASE_ADDR;
+  assign wr_physio_addr = wr_addr_i - PHYSIO_BASE_ADDR;
 
   // -- service-side read port -------------------------------------------------
   assign rd_ready_o = rd_req_i;
@@ -70,7 +76,9 @@ module besm6_media_mem_sim #(
   assign rd_rdata_o = (rd_addr_i >= MEDIA_TOTAL) ? 48'd0 :
                       (rd_addr_i < DISK_BASE_ADDR)
                           ? drum_mem[rd_addr_i[19:0]]
-                          : disk_mem[rd_disk_addr[18:0]];
+                           : (rd_addr_i < PHYSIO_BASE_ADDR)
+                               ? disk_mem[rd_disk_addr[18:0]]
+                               : physio_mem[rd_physio_addr[18:0]];
 
   // -- service-side write port ------------------------------------------------
   assign wr_ready_o = wr_req_i;
@@ -80,8 +88,10 @@ module besm6_media_mem_sim #(
     if (wr_req_i && wr_ready_o && !wr_error_o) begin
       if (wr_addr_i < DISK_BASE_ADDR)
         drum_mem[wr_addr_i[19:0]] <= wr_wdata_i;
-      else
+      else if (wr_addr_i < PHYSIO_BASE_ADDR)
         disk_mem[wr_disk_addr[18:0]] <= wr_wdata_i;
+      else
+        physio_mem[wr_physio_addr[18:0]] <= wr_wdata_i;
     end
   end
 
@@ -140,8 +150,10 @@ module besm6_media_mem_sim #(
   initial begin
     for (init_i = 0; init_i < DRUM_TOTAL; init_i = init_i + 1)
       drum_mem[init_i] = 48'd0;
-    for (init_i = 0; init_i < DISK_WORDS; init_i = init_i + 1)
+    for (init_i = 0; init_i < DISK_WORDS; init_i = init_i + 1) begin
       disk_mem[init_i] = 48'd0;
+      physio_mem[init_i] = 48'd0;
+    end
     if ($value$plusargs("DRUM0=%s", media_file))
       $readmemh(media_file, drum_mem, 0, DRUM_WORDS-1);
     if ($value$plusargs("DRUM1=%s", media_file))
@@ -152,8 +164,10 @@ module besm6_media_mem_sim #(
       $readmemh(media_file, drum_mem, 16*DRUM_WORDS, 17*DRUM_WORDS-1);
     if ($value$plusargs("DRUM17=%s", media_file))
       $readmemh(media_file, drum_mem, 17*DRUM_WORDS, 18*DRUM_WORDS-1);
-    if ($value$plusargs("DISK=%s", media_file))
+    if ($value$plusargs("DISK=%s", media_file)) begin
       $readmemh(media_file, disk_mem);
+      $readmemh(media_file, physio_mem);
+    end
   end
 
 endmodule

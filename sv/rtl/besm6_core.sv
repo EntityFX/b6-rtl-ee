@@ -218,6 +218,7 @@ module besm6_core (
 
   // Multi-step IZOP memory sequence.
   logic [1:0]  mx_q;
+  logic        mem_step_gap_q;
   logic [1:0]  mem_steps;
   logic        mem_step_valid;
   logic        mem_step_write;
@@ -479,7 +480,15 @@ module besm6_core (
   assign irq_supervisor_o  = irq_active_q;
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      irq_level_q          <= 1'b0;
+      irq_pending_q        <= 1'b0;
+      irq_ack_q            <= 1'b0;
+      irq_active_q         <= 1'b0;
+      irq_return_k_q       <= 15'd0;
+      irq_return_h_q       <= 1'b0;
+      irq_return_apply_c_q <= 1'b0;
+    end else if (clear_i) begin
       irq_level_q          <= 1'b0;
       irq_pending_q        <= 1'b0;
       irq_ack_q            <= 1'b0;
@@ -617,7 +626,7 @@ module besm6_core (
       dbg_txn_valid = 1'b1;
       dbg_txn_write = 1'b0;
       dbg_txn_addr  = effective_addr_o;
-    end else if (izop_o && mem_step_valid) begin
+    end else if (izop_o && mem_step_valid && !mem_step_gap_q) begin
       dbg_txn_valid = 1'b1;
       dbg_txn_write = mem_step_write;
       dbg_txn_addr  = mem_step_addr;
@@ -706,7 +715,7 @@ module besm6_core (
   assign mem_write = izop_o && mem_step_write && (mem_step_addr != 15'd0) &&
                      !dbg_mem_hit;
   assign mem_req = ((spop_o && d_operand_read) ||
-                    (izop_o && mem_step_valid)) && !dbg_mem_hit;
+                     (izop_o && mem_step_valid && !mem_step_gap_q)) && !dbg_mem_hit;
   assign mem_req_o = mem_req;
   assign mem_write_o = mem_write;
   assign mem_addr_o = (spop_o && d_operand_read) ? effective_addr_o
@@ -729,12 +738,22 @@ module besm6_core (
   // Micro-step index inside IZOP.  It resets outside ACTIVE so a new
   // instruction always starts at transaction 0.
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
       mx_q <= 2'd0;
+      mem_step_gap_q <= 1'b0;
+    end else if (clear_i) begin
+      mx_q <= 2'd0;
+      mem_step_gap_q <= 1'b0;
     end else if (!izop_o) begin
       mx_q <= 2'd0;
-    end else if (mem_step_valid && mem_ready) begin
-      mx_q <= mx_q + 2'd1;
+      mem_step_gap_q <= 1'b0;
+    end else begin
+      // The bus treats a held request as one transaction.  Drop req for a
+      // full cycle between the write and read of a two-step stack form.
+      mem_step_gap_q <= mem_step_valid && mem_ready &&
+                        (mx_q != (mem_steps - 2'd1));
+      if (mem_step_valid && mem_ready)
+        mx_q <= mx_q + 2'd1;
     end
   end
 
@@ -758,7 +777,9 @@ module besm6_core (
   // and in the second IZOP transaction of the stack forms.  The ALU/FPU are
   // combinational and publish only at RETIRE.
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      operand_q <= 48'd0;
+    end else if (clear_i) begin
       operand_q <= 48'd0;
     end else if ((spop_o && d_operand_read && mem_ready) || mem_read_ack) begin
       operand_q <= operand_from_mem;
@@ -1026,7 +1047,11 @@ module besm6_core (
   // terminal boundary.  Latch trap/unsupported so the signal stays visible
   // after the boundary controller releases EX_DONE.
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      halted_q <= 1'b0;
+      trap_latched_q <= 1'b0;
+      unsupported_latched_q <= 1'b0;
+    end else if (clear_i) begin
       halted_q <= 1'b0;
       trap_latched_q <= 1'b0;
       unsupported_latched_q <= 1'b0;

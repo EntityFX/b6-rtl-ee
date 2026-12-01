@@ -73,6 +73,7 @@ class PrintServiceIcarus(unittest.TestCase):
             "finish_now_resume": "2425262728fe2d42fe",
             "finish_now_two": "2021fe2223fe",
             "finish_now_sep": "2021fe2223fe",
+            "gost_end_byte0": "202122232425fe",
         }.items():
             self.assertIn(
                 f"OUT {label} {len(stream) // 2} {stream}", run.stdout,

@@ -39,6 +39,7 @@ function Resolve-Yosys {
 
   $fallbacks = @(
     (Join-Path $env:TEMP 'oss-cad-suite\bin\yosys.exe'),
+    (Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite\bin\yosys.exe'),
     'C:\tools\oss-cad-suite\bin\yosys.exe',
     'C:\msys64\mingw64\bin\yosys.exe',
     'C:\Program Files\Yosys\bin\yosys.exe'
@@ -57,6 +58,12 @@ if (-not $exe) {
   Write-Host '         Install Yosys (for example oss-cad-suite) or pass -Yosys <path>.'
   Write-Host '         No synthesis/check/stat results were produced.'
   exit 127
+}
+
+$suiteRoot = Split-Path -Parent (Split-Path -Parent $exe)
+if (Test-Path -LiteralPath (Join-Path $suiteRoot 'environment.ps1')) {
+  $env:YOSYSHQ_ROOT = $suiteRoot
+  $env:PATH = "$suiteRoot\bin;$suiteRoot\lib;$env:PATH"
 }
 
 # Keep the .f list and the .ys list from silently diverging.

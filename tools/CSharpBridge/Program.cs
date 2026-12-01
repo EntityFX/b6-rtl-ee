@@ -36,7 +36,8 @@ if (!File.Exists(jobPath) || !Directory.Exists(Path.Combine(repo, "tapes")))
     throw new IOException("Job or C# repository tapes directory is missing.");
 
 var job = JobParser.ParseFile(jobPath);
-string loadKind = job.RawWords.Count > 0 ? "raw-program" :
+bool monsysBootOnly = Environment.GetEnvironmentVariable("BESM6_MONBOOT_ONLY") == "1";
+string loadKind = monsysBootOnly ? "monsys-boot-only" : job.RawWords.Count > 0 ? "raw-program" :
     job.Execute == null && job.AssemProgram.Count > 0 ? "assembler-program" : "hosted-monsys-bootstrap";
 var machine = new MachineCore();
 foreach (int address in memWatch)
@@ -49,7 +50,15 @@ var loader = new DubnaLoader(machine, Path.Combine(repo, "tapes"))
     Output = text => output.Append(text),
     Input = _ => throw new InvalidOperationException("Interactive host input is not allowed in a reference fixture."),
 };
-loader.LoadScript(jobPath);
+if (monsysBootOnly)
+{
+    // Match the zero-SRAM/zero-drum MONSYS RTL bench: no job is placed on
+    // the drum. The job argument is retained only for the existing CLI shape.
+    machine.Reset();
+    loader.BootMsDubna();
+}
+else
+    loader.LoadScript(jobPath);
 Directory.CreateDirectory(destination);
 // Any local files created by a later reference run are confined to this export.
 loader.HostFileDirectory = Path.Combine(destination, "host-files");
@@ -154,6 +163,7 @@ if (steps > 0)
                 opcode = record.Instruction.Opcode.ToString(),
                 address = record.Instruction.Address,
                 register = record.Instruction.Register,
+                outputLength = output.Length,
                 before = Snap(record.Before),
                 after = Snap(record.After),
             }, json));

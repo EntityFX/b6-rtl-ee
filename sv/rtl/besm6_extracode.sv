@@ -177,7 +177,26 @@ module besm6_extracode (
   assign m14_we_o   = (state_q == EX_DONE);
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      state_q  <= EX_IDLE;
+      op_q     <= 7'd0;
+      ea_q     <= 15'd0;
+      a_q      <= 48'd0;
+      r_q      <= 6'd0;
+      k_q      <= 15'd0;
+      h_q      <= 1'b0;
+      priv_q   <= 1'b0;
+      vector_q <= 1'b0;
+      sup_q    <= 1'b0;
+      halt_q   <= 1'b0;
+      trap_q   <= 1'b0;
+      unsup_q  <= 1'b0;
+      vec_q    <= 9'd0;
+      a_res_q  <= 48'd0;
+      a_we_q   <= 1'b0;
+      r_res_q  <= 6'd0;
+      r_we_q   <= 1'b0;
+    end else if (clear_i) begin
       state_q  <= EX_IDLE;
       op_q     <= 7'd0;
       ea_q     <= 15'd0;

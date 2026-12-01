@@ -326,8 +326,6 @@ module besm6_periph_bridge (
   logic        uart_frame_error_q;
 
   assign timer_match_c = (timer_count_q == timer_compare_q);
-  assign sup_service_lo_c = sup_service_q[47:0];
-  assign sup_service_hi_c = sup_service_q[79:48];
 
   // Supervisor/fault/IRQ/MMU/debug state.
   logic        sup_priv_q;
@@ -335,6 +333,8 @@ module besm6_periph_bridge (
   logic [79:0] sup_service_q;
   logic [47:0] sup_service_lo_c;
   logic [31:0] sup_service_hi_c;
+  assign sup_service_lo_c = sup_service_q[47:0];
+  assign sup_service_hi_c = sup_service_q[79:48];
   logic [1:0]  fault_index_q;
   logic [47:0] fault_log_q [0:3];
   logic [2:0]  fault_count_q;

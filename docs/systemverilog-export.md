@@ -141,19 +141,14 @@ python -X utf8 tools/gost_decode.py `
 
 ## Оценка готовности и gate-и
 
-Инженерная оценка: функциональный RTL **~74%**, SoC-интеграция **~40%**,
-синтез/FPGA **~12%**, кристалл/плата **~7%**, итог **~46%**. Не выше: нет
-native boot, нет синтеза/STA, нет полного интегрированного SoC-прогона.
-Блокеры: native IRQ-тест не закрыт, media external memory не завершена, полный
-Dhrystone без `+DEBUGCONT` не прогнан, периферия/IRQ/MMU не собраны в SoC,
-synthesis/STA/FPGA не выполнялись. Подробности — в
-[`soc-blocks.md`](soc-blocks.md).
+Актуальные границы и оценка оставшейся работы находятся в
+[`soc-blocks.md`](soc-blocks.md) и [`effort-forecast.md`](effort-forecast.md).
+`besm6_soc_complete_top` объединяет CPU, MMU path, hosted-сервисы, IRQ и
+периферию; directed native IRQ-тесты, внешняя media-память и Dhrystone
+`NUMBER=1/10` без `+DEBUGCONT` проверены в указанных сценариях. Полный MONSYS
+OS boot, технологический синтез и STA остаются открытыми.
 
-Следующие gate-и: завершить native IRQ-тест; перевести media на внешнюю память;
-полный Dhrystone без `+DEBUGCONT`; интегрировать в SoC периферию/IRQ/MMU;
-затем первый synthesis run CPU и native MONSYS vectors.
-
-Легаси-метрика hosted-functional readiness (не путать с оценкой выше):
+Легаси-метрика прежнего gate-проекта (не применяется к текущему RTL/SoC):
 
 ```text
 readiness 38.4% → 38.4%

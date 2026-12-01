@@ -225,6 +225,15 @@ module tb_besm6_soc_complete;
   assign sram_rdata_i = mem[sram_addr_o];
   assign sram_error_i = 1'b0;
 
+  // The independent ROM fetch view relies on the CPU's phase contract:
+  // fetch and operand requests must never be active simultaneously.
+  always @(posedge clk) begin
+    if (!rst && dut.cpu_fetch_req && dut.cpu_mem_req) begin
+      $display("COMPLETE_FAIL simultaneous fetch and operand requests");
+      $fatal(1);
+    end
+  end
+
   always_ff @(posedge clk) begin
     if (!rst && sram_req_o && sram_write_o && sram_ready_i)
       mem[sram_addr_o] <= sram_wdata_o;
@@ -720,6 +729,17 @@ module tb_besm6_soc_complete;
     // =====================================================================
     setup_reset(1'b1, 15'd0, 1'b0, 1'b1);
     mem_clear;
+    // Probe both ROM views while reset keeps the CPU quiescent. The fetch
+    // data must not depend on the separate operand address/selector.
+    force dut.cpu_fetch_addr = 15'd1032;
+    force dut.cpu_mem_req = 1'b1;
+    force dut.cpu_mem_addr = 15'd1536;
+    #1;
+    chk(dut.cpu_fetch_data == expected_word(15'd1032), "independent ROM fetch view");
+    chk(dut.cpu_mem_rdata == expected_word(15'd1536), "independent ROM data view");
+    release dut.cpu_fetch_addr;
+    release dut.cpu_mem_req;
+    release dut.cpu_mem_addr;
     release_reset;
 
     begin : boot_wait

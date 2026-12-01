@@ -43,6 +43,7 @@ module besm6_machine_tb;
 
   logic [7:0]  char_o;
   logic        char_we;
+  logic        print_finish_now, print_finished;
 
   logic        media_we;
   logic [1:0]  media_sel;
@@ -85,6 +86,9 @@ module besm6_machine_tb;
   integer trace_arg;
   integer tracefrom_arg;
   integer tracemem_arg;
+  integer tracezero_arg;
+  integer print_deferred_arg;
+  integer print_guard;
   integer nchars;
   integer char_fd;
   string  char_path;
@@ -133,6 +137,12 @@ module besm6_machine_tb;
   end
 
   always @(posedge clk) begin
+    if (!rst && tracezero_arg != 0 && mem_req && mem_write && mem_ready &&
+        mem_addr == 15'd0) begin
+      $display("ZERO_WRITE cycles=%0d retired=%0d source=%s data=%012h K=%0o H=%0d opcode=%0o EA=%0o",
+               cycles, retired, dut.xc_mem_req ? "service" : "cpu", mem_wdata,
+               k, h, opcode, effective_addr);
+    end
     if (!rst && tracemem_arg != 0 && mem_req && mem_write &&
         (mem_addr == 15'd0 || mem_addr == 15'h1614)) begin
       $display("MEMWR addr=%0o W=%h A=%h K=%0o H=%0d EA=%0o stage=%0d",
@@ -176,6 +186,9 @@ module besm6_machine_tb;
     .fetch_addr_o(fetch_addr),
     .char_o(char_o),
     .char_we_o(char_we),
+    .print_deferred_i(print_deferred_arg != 0),
+    .print_finish_now_i(print_finish_now),
+    .print_finished_o(print_finished),
     .media_config_we_i(media_config_we),
     .media_unit_i(media_unit),
     .media_tape_id_i(media_tape_id),
@@ -306,6 +319,13 @@ module besm6_machine_tb;
     tracemem_arg = 0;
     if (!$value$plusargs("TRACEMEM=%d", tracemem_arg))
       tracemem_arg = 0;
+    tracezero_arg = 0;
+    if (!$value$plusargs("TRACEZERO=%d", tracezero_arg))
+      tracezero_arg = 0;
+    print_deferred_arg = 0;
+    if (!$value$plusargs("PRINT_DEFERRED=%d", print_deferred_arg))
+      print_deferred_arg = 0;
+    print_finish_now = 1'b0;
 
     dumpmem = "";
     if (!$value$plusargs("DUMPMEM=%s", dumpmem))
@@ -330,6 +350,26 @@ module besm6_machine_tb;
     end
 
     #1;
+    if (print_deferred_arg != 0 && halted) begin
+      print_guard = 0;
+      while (xc_busy && print_guard < 10000) begin
+        @(negedge clk);
+        print_guard = print_guard + 1;
+      end
+      if (xc_busy) begin
+        $fatal(1, "MACHINE_TB FAIL deferred print wrapper busy");
+      end
+      @(negedge clk); print_finish_now = 1'b1;
+      @(negedge clk); print_finish_now = 1'b0;
+      print_guard = 0;
+      while (!print_finished && print_guard < 10000) begin
+        @(negedge clk);
+        print_guard = print_guard + 1;
+      end
+      if (!print_finished) begin
+        $fatal(1, "MACHINE_TB FAIL deferred print finish timeout");
+      end
+    end
     if (maxret_arg > 0) begin
       $display("RETIRE_STOP cycles=%0d retired=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o M14=%0o trap=%0d unsupported=%0d xc_unsupported=%0d",
                cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
@@ -364,6 +404,19 @@ module besm6_machine_tb;
                  cycles, retired, k, h, opcode, effective_addr,
                  block_half, prev_word, m_flat[0 +: 15],
                  trap, unsupported, xc_unsup, stage, xc_busy);
+        if (opcode == 7'd56)
+          $display("E70_DIAG ctrl=%012h unit=%0d valid=%0d unsup=%0d present=%0d mounted=%0d disk_unit=%0d writable=%0d mapped=%0d threshold=%0d",
+                   dut.u_wrapper.u_media.ctrl_q, dut.u_wrapper.u_media.ctrl_unit,
+                   dut.u_wrapper.u_media.c_valid, dut.u_wrapper.u_media.c_unsup,
+                   dut.u_wrapper.u_media.present_q, dut.u_wrapper.u_media.mounted_q,
+                   dut.u_wrapper.u_media.disk_unit_q, dut.u_wrapper.u_media.writable_q,
+                   dut.u_wrapper.u_media.mapped_valid_q, dut.u_wrapper.u_media.mapped_drum_q);
+        if (opcode == 7'd47)
+          $display("E57_DIAG ea=%0o requested_id=%012h unit=%0d present=%0d mounted=%0d disk_unit=%0d image_id=%012h writable=%0d",
+                   dut.u_wrapper.u_media.ea_q, dut.u_wrapper.u_media.a_in_q,
+                   dut.u_wrapper.u_media.e57_m13_unit, dut.u_wrapper.u_media.present_q,
+                   dut.u_wrapper.u_media.mounted_q, dut.u_wrapper.u_media.disk_unit_q,
+                   dut.u_wrapper.u_media.tape_id_q, dut.u_wrapper.u_media.writable_q);
         if (dumpmem != "")
           $writememh(dumpmem, ram.mem);
         $display("DHRYSTONE_RESULT blocked-no-pass-claim");
@@ -379,7 +432,7 @@ module besm6_machine_tb;
     if (!halted) begin
       $display("MACHINE_TB FAIL blocker cycles=%0d stage=%0d K=%0o H=%0d opcode=%0o EA=%0o trap=%0d unsupported=%0d",
                cycles, stage, k, h, opcode, effective_addr, trap, unsupported);
-      $finish;
+      $fatal(1, "machine did not halt");
     end
 
     if (expect_mode == 1) begin
@@ -412,12 +465,13 @@ module besm6_machine_tb;
              cycles, retired, k, h, a, y, r, c, m_flat[195 +: 15],
              trap, unsupported, xc_unsup);
 
-    if (errors == 0)
+    if (errors == 0) begin
       $display("MACHINE_TB PASS expect=%0d", expect_mode);
-    else
-      $display("MACHINE_TB FAIL expect=%0d errors=%0d first=%s",
-               expect_mode, errors, fail_reason);
-    $finish;
+      $finish;
+    end else begin
+      $fatal(1, "MACHINE_TB FAIL expect=%0d errors=%0d first=%s",
+             expect_mode, errors, fail_reason);
+    end
   end
 endmodule
 

@@ -44,6 +44,11 @@ module besm6_machine (
   // GOST character stream from *64 and *71.
   output logic [7:0]  char_o,
   output logic        char_we_o,
+  // Optional hosted E64 lifecycle; leave at defaults for legacy per-call
+  // behaviour.  A deferred finish is requested only when the wrapper is idle.
+  input  logic        print_deferred_i = 1'b0,
+  input  logic        print_finish_now_i = 1'b0,
+  output logic        print_finished_o,
 
   // Media attachment configuration (not guest-visible).
   input  logic        media_config_we_i,
@@ -242,6 +247,9 @@ module besm6_machine (
     .busy_o(xc_busy_o),
     .char_o(char_o),
     .char_we_o(char_we_o),
+    .print_deferred_i(print_deferred_i),
+    .print_finish_now_i(print_finish_now_i),
+    .print_finished_o(print_finished_o),
     .mem_req_o(xc_mem_req),
     .mem_write_o(xc_mem_write),
     .mem_addr_o(xc_mem_addr),

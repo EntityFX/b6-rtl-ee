@@ -7,10 +7,14 @@ the final pass line plus the runtime control-value lines from the C# reference.
 Two lines in the captured RTL stream are known to be overlapped in the print
 buffer (``NEXTP.INT``/``I1LOC`` and ``RUNNING``/``DHRYSTONE BENCHMARK``); the
 control-value check accepts the still-visible labels/values for those lines.
+Override the two report paths with ``BESM6_DHRYSTONE_CHR`` and
+``BESM6_DHRYSTONE_REF``; set ``BESM6_REQUIRE_EXACT_OUTPUT=1`` to require
+character-for-character equality instead of accepting the historical overlap.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import unittest
@@ -19,12 +23,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from gost_decode import decode_file  # noqa: E402
+from gost_decode import decode_bytes, decode_file  # noqa: E402
 
-RTL_CHR = ROOT / "reports" / "rtl-dhrystone-num1-debug2-20261130" / "full.chr"
-REFERENCE_JSON = (
-    ROOT / "reports" / "csharp-dhrystone-num1-full-20261130" / "reference.json"
-)
+RTL_CHR = Path(os.environ.get("BESM6_DHRYSTONE_CHR",
+    str(ROOT / "reports" / "rtl-dhrystone-num1-debug2-20261130" / "full.chr")))
+REFERENCE_JSON = Path(os.environ.get("BESM6_DHRYSTONE_REF",
+    str(ROOT / "reports" / "csharp-dhrystone-num1-full-20261130" / "reference.json")))
 FINAL_PASS_LINE = "ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC"
 CHECK_RE = re.compile(
     r"^(?P<label>[A-Z][A-Z0-9 ./]*?):\s+(?P<value>\S.*?)\s+\(SHOULD BE"
@@ -43,6 +47,14 @@ def reference_checks(output: str) -> list[tuple[str, str, str]]:
     return checks
 
 
+class GostDecoderTest(unittest.TestCase):
+    def test_exclamation_mark(self) -> None:
+        self.assertEqual(decode_bytes(bytes([0x5B, 0xFE])), "!\n")
+
+    def test_monsys_header_letters(self) -> None:
+        self.assertEqual(decode_bytes(bytes([0x29, 0x38, 0x3C])), "ЙШЭ")
+
+
 class DhrystoneGostOutputTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -52,6 +64,7 @@ class DhrystoneGostOutputTest(unittest.TestCase):
         cls.text = decode_file(RTL_CHR)
         cls.lines = cls.text.split("\n")
         reference = json.loads(REFERENCE_JSON.read_text(encoding="utf-8"))
+        cls.reference_output = reference["output"]
         cls.checks = reference_checks(reference["output"])
 
     def test_decoder_table_covers_stream(self) -> None:
@@ -99,6 +112,9 @@ class DhrystoneGostOutputTest(unittest.TestCase):
         if mismatches:
             message = "first control-value mismatch: " + mismatches[0]
         self.assertFalse(mismatches, message)
+        if os.environ.get("BESM6_REQUIRE_EXACT_OUTPUT") == "1":
+            self.assertEqual(self.text, self.reference_output,
+                             "complete decoded output differs from C#")
 
 
 if __name__ == "__main__":

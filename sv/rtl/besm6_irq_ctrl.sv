@@ -58,7 +58,6 @@ module besm6_irq_ctrl (
   logic       found;
 
   integer pri_i;
-  integer sync_i;
 
   assign pending_o = pending_q;
 
@@ -101,7 +100,7 @@ module besm6_irq_ctrl (
       sync_q <= meta_q;
       prev_q <= sync_q;
 
-      for (sync_i = 0; sync_i < 8; sync_i = sync_i + 1) begin
+      for (int sync_i = 0; sync_i < 8; sync_i = sync_i + 1) begin
         // A source that returned low re-arms the edge detector.
         if (!sync_q[sync_i])
           blocked_q[sync_i] <= 1'b0;

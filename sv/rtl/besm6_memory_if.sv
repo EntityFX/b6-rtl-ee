@@ -41,7 +41,11 @@ module besm6_memory_if (
                                       : (write_i ? store_q[slot][47:0] : ext_rdata_i);
 
   always_ff @(posedge clk or posedge rst) begin
-    if (rst || clear_i) begin
+    if (rst) begin
+      for (int i = 0; i < STORE_COUNT; i++) begin
+        store_q[i] <= 50'd0;
+      end
+    end else if (clear_i) begin
       for (int i = 0; i < STORE_COUNT; i++) begin
         store_q[i] <= 50'd0;
       end
