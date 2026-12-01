@@ -1,13 +1,13 @@
 # План до 100% RTL
 
-Дата: 01.12.2026. Базовая точка: `aa04645`. Это план приёмки, а не обещание
+Дата: 01.12.2026. Базовая точка: `a81ba8f`. Это план приёмки, а не обещание
 даты. «100% RTL» имеет смысл только после фиксации Definition of Done:
 функциональное поведение, синтезируемость, timing и hardware/FPGA-проверка —
 разные уровни с разными зависимостями.
 
 ## Текущая подтверждённая база
 
-- Полная регрессия: **156 tests OK, 2 skipped**; пропуски не считаются PASS.
+- Полная регрессия: **170 tests OK, 2 skipped**; пропуски не считаются PASS.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
   `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
   память и 1302 символа вывода совпали. Это hosted job path; native OS boot
@@ -19,11 +19,13 @@
 - Directed media-тест покрывает dynamic attach, missing volume, несколько
   unit'ов, read-only, physIo, E57 `EA=0` (floor) и register-relative E71.
 - B-примеры прошли прежний E57-blocker; bounded 15M-прогоны дали TIMEOUT
-  без trap, C# доходит до STOP на 5.7M/7.9M инструкций. Нужен больший лимит и
-  полная сверка.
+  без trap, C# доходит до STOP на 5.7M/7.9M инструкций. MONSYS job с
+  `b-hello` подтверждён на первых 200 000 retire-границах через catalog slot 1;
+  полный STOP и all-`.dub` таблица ещё не закрыты.
 - `NUMBER=10` на текущем RTL подтверждён: STOP, 7 018 051 retired, 0/32768
   отличий памяти и 40 636/40 636 символов вывода совпали с C#.
-- Structural Yosys/Slang check — не mapped synthesis и не STA.
+- Verilator lint: 180 warnings; Slang full-top structural check проходит, но это
+  не mapped synthesis и не STA.
 
 ## Definition of Done (все пункты обязательны для «100% RTL»)
 
@@ -42,6 +44,27 @@
 
 Pinout, BOM, PCB, электрическая квалификация и сертификация — вне scope, если
 не согласованы отдельно.
+
+## Verification-first принципы
+
+RTL и проверки развиваются вместе; нельзя откладывать верификацию до момента,
+когда блок уже стал сложным. Для каждого нового блока/интерфейса обязательны:
+
+1. **Транзакционная модель/scoreboard.** Сравнивать RTL не только с финальной
+   C#-фикстурой, но и с независимой моделью транзакций на уровне блока.
+2. **Randomized valid/ready и backpressure.** Случайные задержки ready, burst-
+   нагрузка, одновременные read/write, проверка отсутствия потерь, двойных
+   completion и зависаний.
+3. **SVA.** Инварианты `valid/ready`, single-outstanding, owner stability,
+   no-double-completion, media single-owner, no-fake-success, reset/clear.
+4. **Functional coverage.** Coverage bins по режимам media/E57, IRQ/MMIO/DMA,
+   service fabric и отказам; покрытие не заменяется количеством directed-тестов.
+5. **CI-контур.** Быстрый smoke на каждый коммит, полный differential и
+   long-job сценарии — отдельно; `skipped`/`TIMEOUT` никогда не PASS.
+6. **Ревью агентских тестов.** Сгенерированный тест — черновик. Семантика
+   проверяется по C#/спецификации, а не по факту «зелёного» прогона.
+7. **Ранний synthesis.** Mapped synthesis и frequency sweep нужны до финальной
+   functional-приёмки, чтобы поздно не обнаружить timing/area-блокер.
 
 ## Потоки работ
 
@@ -79,20 +102,27 @@ blocker (это не полный native boot).
 ### Q — RTL quality/verification
 
 - Закрыть lint/width backlog; убрать latch/multidriven/uninitialized.
+- Добавить транзакционные scoreboard'ы для bus/arbiter/media/IRQ.
+- Добавить `tests/test_besm6_flow_control.py`: randomized valid/ready,
+  backpressure, simultaneous read/write, no-loss/no-double-completion.
 - Добавить assertions: bus ownership/completion, media single-owner, E57
   catalog, no-fake-success, reset/clear.
-- Добавить functional coverage и differential fuzzing против C#.
+- Добавить functional coverage bins и differential fuzzing против C#.
+- Добавить CI: быстрый smoke, полный differential, nightly long jobs; не
+  считать skipped/TIMEOUT прохождением.
 - Прогнать регрессию в чистом checkout без локальных reports.
 
 **Gate Q:** lint/assertions/coverage gates; воспроизводимая регрессия.
 
 ### S — Synthesis/STA
 
-- Выбрать target (FPGA/ASIC) и библиотеку.
+- Выбрать target (FPGA/ASIC) и библиотеку как можно раньше.
 - Зафиксировать clock/reset/IO constraints.
 - Получить mapped netlist CPU и `besm6_soc_complete_top`.
+- Прогнать STA на нескольких частотах и найти первую negative slack-точку.
 - Закрыть timing/area/CDC/RDC.
 - Сравнить simulation netlist с RTL на ключевых сценариях.
+- Повторять synthesis smoke регулярно, а не только в конце functional closure.
 
 **Gate S:** mapped netlist + STA clean; structural `check` недостаточен.
 
@@ -111,12 +141,14 @@ blocker (это не полный native boot).
 F ──┬──> M ──┐
     ├──> N ──┼──> Q ──> S ──> H
     └────────┘
+Q0: verification-first (scoreboard/SVA/random) ──┘
 ```
 
 F и N можно вести параллельно. M зависит от подтверждённых требований из F/N.
-Q можно начинать сразу в части lint/assertions, но финальный coverage — после
-стабилизации F/M/N. S требует стабильного RTL и выбранной библиотеки. H
-зависит от S и платы.
+Q можно начинать сразу в части lint/assertions/scoreboard, но финальный
+coverage — после стабилизации F/M/N. S требует стабильного RTL и выбранной
+библиотеки; synthesis smoke и frequency sweep нужно запускать раньше финальной
+functional-приёмки. H зависит от S и платы.
 
 ## Ориентиры трудоёмкости
 
@@ -124,7 +156,7 @@ Q можно начинать сразу в части lint/assertions, но ф�
 |---|---:|
 | Functional hosted closure (F) | 20–60+ чел.-дней |
 | Native MONSYS job (N) | +20–60+ чел.-дней |
-| RTL hardening/coverage (Q) | 10–30 чел.-дней |
+| RTL hardening/coverage (Q) | 15–40 чел.-дней |
 | Synthesis + STA (S) | 15–45 чел.-дней |
 | FPGA/board (H) | отдельно, зависит от платы |
 
@@ -132,12 +164,13 @@ Q можно начинать сразу в части lint/assertions, но ф�
 
 ## Ближайшие шаги
 
-1. Завершить bounded B-примеры и зафиксировать первый blocker.
-2. Прогнать остальные `.dub` через воспроизводимый runner.
-3. Завершить текущий `NUMBER=10` exact-output прогон.
-4. Повторить MONSYS comparison.
-5. Закрыть P0 lint/width и добавить assertions на media/E57.
-6. Выбрать synthesis target и библиотеку — без этого gate S недостижим.
+1. Завершить all-`.dub` differential и полный STOP для B-примеров.
+2. Закрыть E57 filesystem/media-state в объёме acceptance.
+3. Завершить native MONSYS dispatch/guest/IRQ/MMU proof.
+4. Добавить randomized valid/ready/backpressure scoreboard, SVA и coverage.
+5. Закрыть оставшийся lint/width backlog.
+6. Выбрать synthesis target и библиотеку, запустить mapped synthesis и
+   frequency sweep — без этого gate S недостижим.
 
 Флаги остаются: `verified=false`, `hardwareOsBootProven=false`,
 `timingStatus=unknown`.
