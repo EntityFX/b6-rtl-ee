@@ -4,6 +4,8 @@
 //   * system-bus single-outstanding handshake and one-cycle ready pulse;
 //   * supervisor CSR read/write (privilege/profile and the 80-bit service
 //     bitmap), including byte and half writes/reads;
+//   * narrow-CSR byte-lane contract: lane-only writes to UART baud, SUP_SVC_HI
+//     and MMU entry, plus explicit rejection of high lanes / out-of-field data;
 //   * fault-log index/data/status access and unmapped-address logging;
 //   * IRQ mask/pending/vector/ack, including a masked pending source;
 //   * MMU index/entry/control/ROM-window CSRs;
@@ -370,6 +372,29 @@ module tb_besm6_periph_bridge;
     rd_chk(SUP + 24'h01, 6'b000011, 2'd1, 48'd0, 1'b1,
            "half with wrong be errors");
 
+    // Narrow-CSR byte-lane contract: SUP_SVC_HI is the 32-bit field
+    // sup_service[79:48], exposed in wdata[31:0] over lanes 0..3.
+    // Lane 0 only.
+    wr_chk(SUP + 24'h02, 48'h0000_0000_0011, 6'b000001, 2'd2, 1'b0,
+           "service bitmap high lane0 write");
+    rd_chk(SUP + 24'h02, 6'h3F, 2'd0, 48'h0000_AABB_CC11, 1'b0,
+           "service bitmap high lane0 merge");
+    // Lane 2 only.
+    wr_chk(SUP + 24'h02, 48'h0000_0077_0000, 6'b000100, 2'd2, 1'b0,
+           "service bitmap high lane2 write");
+    rd_chk(SUP + 24'h02, 6'h3F, 2'd0, 48'h0000_AA77_CC11, 1'b0,
+           "service bitmap high lane2 merge");
+    // Lane 4 is above the 32-bit field: explicit error, no update.
+    wr_chk(SUP + 24'h02, 48'h0000_3300_0000, 6'b010000, 2'd2, 1'b1,
+           "service bitmap high lane4 rejected");
+    rd_chk(SUP + 24'h02, 6'h3F, 2'd0, 48'h0000_AA77_CC11, 1'b0,
+           "service bitmap high unchanged after lane reject");
+    // Non-zero data above the field on a full-word write is also rejected.
+    wr_chk(SUP + 24'h02, 48'h8000_0000_0000, 6'h3F, 2'd0, 1'b1,
+           "service bitmap high out-of-field data rejected");
+    rd_chk(SUP + 24'h02, 6'h3F, 2'd0, 48'h0000_AA77_CC11, 1'b0,
+           "service bitmap high unchanged after data reject");
+
     // =====================================================================
     // Fault log access.
     // =====================================================================
@@ -443,6 +468,30 @@ module tb_besm6_periph_bridge;
     rd_chk(MMU + 24'h03, 6'h3F, 2'd0, 48'd5, 1'b0, "mmu rom base readback");
     rd_chk(MMU + 24'h04, 6'h3F, 2'd0, 48'd9, 1'b0, "mmu rom end readback");
 
+    // Narrow-CSR byte-lane contract: MMU entry is 13 bits [12:0] over lanes 0
+    // and 1; lane 1 is partial and its bits [15:13] are above the field.
+    wr_chk(MMU + 24'h00, 48'd5, 6'h3F, 2'd0, 1'b0, "mmu index 5 reselect");
+    // Lane 1 only updates entry[12:8] (this used to be a silent no-op).
+    wr_chk(MMU + 24'h01, 48'h0000_0000_0F00, 6'b000010, 2'd2, 1'b0,
+           "mmu entry lane1 write");
+    rd_chk(MMU + 24'h01, 6'h3F, 2'd0, 48'h0FBC, 1'b0,
+           "mmu entry lane1 merge");
+    // Lane 0 only updates entry[7:0].
+    wr_chk(MMU + 24'h01, 48'h0000_0000_0034, 6'b000001, 2'd2, 1'b0,
+           "mmu entry lane0 write");
+    rd_chk(MMU + 24'h01, 6'h3F, 2'd0, 48'h0F34, 1'b0,
+           "mmu entry lane0 merge");
+    // Bits above the 13-bit field are rejected, not silently dropped.
+    wr_chk(MMU + 24'h01, 48'h0000_0000_2000, 6'h3F, 2'd0, 1'b1,
+           "mmu entry out-of-field bit rejected");
+    rd_chk(MMU + 24'h01, 6'h3F, 2'd0, 48'h0F34, 1'b0,
+           "mmu entry unchanged after bit reject");
+    // A lane entirely above the field is also an explicit error.
+    wr_chk(MMU + 24'h01, 48'h0000_0012_0000, 6'b000100, 2'd2, 1'b1,
+           "mmu entry high lane rejected");
+    rd_chk(MMU + 24'h01, 6'h3F, 2'd0, 48'h0F34, 1'b0,
+           "mmu entry unchanged after lane reject");
+
     // =====================================================================
     // Timer CSR: compare, enable, sticky IRQ, acknowledge, clear.
     // =====================================================================
@@ -488,6 +537,27 @@ module tb_besm6_periph_bridge;
     chk(!e && !d[2], "uart rx_valid clears on read");
     wr_chk(UART + 24'h04, 48'h1, 6'h1, 2'd2, 1'b0, "uart clear");
     rd_chk(UART + 24'h03, 6'h3F, 2'd0, 48'h1, 1'b0, "uart clear status");
+
+    // Narrow-CSR byte-lane contract: UART baud is a 16-bit field over lanes 0
+    // and 1.  A high-byte-only write now updates the divider instead of being
+    // a silent no-op; lanes/data above bit 15 are rejected.
+    wr_chk(UART + 24'h00, 48'h0000_0000_00AB, 6'b000001, 2'd2, 1'b0,
+           "uart baud lane0 write");
+    rd_chk(UART + 24'h00, 6'h3F, 2'd0, 48'h00AB, 1'b0,
+           "uart baud lane0 merge");
+    wr_chk(UART + 24'h00, 48'h0000_0000_CD00, 6'b000010, 2'd2, 1'b0,
+           "uart baud lane1 write");
+    // Lane 1 replaces bits [15:8]; the lane-0 byte written above is held.
+    rd_chk(UART + 24'h00, 6'h3F, 2'd0, 48'hCDAB, 1'b0,
+           "uart baud lane1 merge");
+    wr_chk(UART + 24'h00, 48'h0000_0012_0000, 6'b000100, 2'd2, 1'b1,
+           "uart baud high lane rejected");
+    rd_chk(UART + 24'h00, 6'h3F, 2'd0, 48'hCDAB, 1'b0,
+           "uart baud unchanged after lane reject");
+    wr_chk(UART + 24'h00, 48'h0000_0001_0000, 6'h3F, 2'd0, 1'b1,
+           "uart baud out-of-field data rejected");
+    rd_chk(UART + 24'h00, 6'h3F, 2'd0, 48'hCDAB, 1'b0,
+           "uart baud unchanged after data reject");
 
     // =====================================================================
     // Debug CSRs and error observation.

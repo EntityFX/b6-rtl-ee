@@ -39,6 +39,45 @@ sys.path.insert(0, str(ROOT / "tools"))
 import besm6tape as bt  # noqa: E402
 
 
+# C# EncodingTables.AllToIso, the normative source for E65 subcommands
+# 3072..3199.  Copied verbatim so the RTL table is checked against the
+# reference rather than against itself.
+ALLTOISO_EXPECTED = (
+    0xF00F00300000, 0xF10F5B312001, 0xF20F7E326202, 0xF30F00336303,
+    0xF40F00346404, 0xF55D00356605, 0xF61400366706, 0xF70F00376907,
+    0xF80F00382E08, 0xF90F24390009, 0x4E0F002B2A0A, 0x600F002D6A0B,
+    0x610F212F6C0C, 0x6B0F0000710D, 0x4B4E0000760E, 0x404F00002F0F,
+    0xC51B2A0D3010, 0x6F0F000A3111, 0x4D0F5D1E3212, 0x5D0F00183313,
+    0x5C0F00003414, 0x7E0F7E003515, 0x5E115D003616, 0x4A1000203717,
+    0x5A1C005E3818, 0x5C5E002A3919, 0x7D540000781A, 0x7D1A00003A1B,
+    0x7B520000701C, 0x4C5500002D1D, 0x6E5000112B1E, 0x7A530014791F,
+    0xC10FA0417A20, 0xBA5B4B624121, 0xC25C51424222, 0xBF1C55674323,
+    0xBC57E0644424, 0xC5564A454525, 0xEC5157764626, 0xFA1A417A4727,
+    0xCB1258694828, 0xCC13466A4929, 0xD219594B4A2A, 0xCE0A536C4B2B,
+    0xD40D424D4C2C, 0xC80B44484D2D, 0xD60E5A4F4E2E, 0xDC0C45704F2F,
+    0xD70056505030, 0xC30143435131, 0xE30250545232, 0xE80349595333,
+    0xBE0447665434, 0xE70552585535, 0xBB064C635636, 0xFE070A7E5737,
+    0xFB084D7B5838, 0xFD094E7D5939, 0xEF1F48795A3A, 0xEE1620787B3B,
+    0xFC1D4F7C7C3C, 0xB8150D607D3D, 0xDD1E54717E3E, 0xC411C000603F,
+    0xC65EA05D0040, 0xC7204B2C0041, 0xC922712E0042, 0xD13159000043,
+    0xD33FE0400044, 0xD5256A280045, 0xD84042290046, 0xD94141000047,
+    0xE22D783B0048, 0xE442665B0049, 0xE5437920004A, 0xE62A433D004B,
+    0xE944623E004C, 0xE02C6400004D, 0xC0457A00004E, 0xD02E4500004F,
+    0x6A3076000050, 0x5046630A0051, 0x5B4770180052, 0x5F48691A0053,
+    0x7A3267000054, 0x7E4950000055, 0x6C4A6C000056, 0x5B4B0A200057,
+    0x6A354D5F0058, 0x6033483F0059, 0x6D4C5800005A, 0x4F172000005B,
+    0x7F4D4F00005C, 0xEE180D00005D, 0x7C595400005E, 0x7D5AC000005F,
+    0x403DA0000060, 0x402028250041, 0x402131570062, 0x403637470063,
+    0x4024E0440064, 0x4025603A0045, 0x403432560066, 0x40232D5A0067,
+    0x40352F490058, 0x40287C4A0069, 0x40293600006A, 0x402A274C004B,
+    0x402B1E00006C, 0x402C184E004D, 0x402D2B000048, 0x402E3300004F,
+    0x402F3D520070, 0x403E3A530071, 0x403030000050, 0x403138550043,
+    0x40327B460054, 0x4033343C0059, 0x402629230076, 0x40220A000042,
+    0x403B2E270078, 0x403A2C270079, 0x40277D21007A, 0x40382026007B,
+    0x403C3900007C, 0x40390D24007D, 0x40373551007E, 0x400FC000007F,
+)
+
+
 def find_iverilog():
     candidates = []
     env_bin = os.environ.get("IVERILOG_BIN")
@@ -127,6 +166,7 @@ module besm6_wrapper_tb;
   logic [5:0]  r_i;
 
   logic        done, trap, halt, unsup, busy;
+  logic        intercept_set;
   logic [47:0] a_o;
   logic        a_we;
   logic [5:0]  r_o;
@@ -179,6 +219,7 @@ module besm6_wrapper_tb;
   integer      nchars;
   integer      errors;
   integer      cases;
+  integer      intercept_sets;
 
   logic        cap_done, cap_trap, cap_unsup, cap_halt;
   logic [47:0] cap_a;
@@ -201,6 +242,14 @@ module besm6_wrapper_tb;
     end
   end
 
+  // E75(16) intercept arm pulse (one cycle while the store completes).
+  always_ff @(posedge clk) begin
+    if (rst)
+      intercept_sets <= 0;
+    else if (intercept_set)
+      intercept_sets <= intercept_sets + 1;
+  end
+
   besm6_xc_wrapper dut (
     .clk(clk), .rst(rst), .clear_i(clear),
     .req_i(req), .opcode_i(opcode), .ea_i(ea_i), .m14_i(m14_i),
@@ -211,6 +260,7 @@ module besm6_wrapper_tb;
     .dbg_k_i(dbg_k), .dbg_h_i(dbg_h),
     .done_o(done), .a_o(a_o), .a_we_o(a_we), .r_o(r_o), .r_we_o(r_we),
     .halt_o(halt), .trap_o(trap), .unsupported_o(unsup), .busy_o(busy),
+    .intercept_set_o(intercept_set),
     .char_o(char_o), .char_we_o(char_we),
     .mem_req_o(mem_req), .mem_write_o(mem_write), .mem_addr_o(mem_addr),
     .mem_wdata_o(mem_wdata), .mem_rdata_i(mem_rdata),
@@ -330,7 +380,7 @@ module besm6_wrapper_tb;
     media_we = 1'b0; media_sel = 2'd0; media_addr = 15'd0;
     media_wdata = 48'd0; media_config_we = 1'b0; media_unit = 6'd24;
     media_tape_id = 48'd0; media_present = 1'b0; media_writable = 1'b1;
-    nchars = 0; errors = 0; cases = 0;
+    nchars = 0; errors = 0; cases = 0; intercept_sets = 0;
 
     repeat (3) @(posedge clk);
     rst = 1'b0;
@@ -376,7 +426,7 @@ module besm6_wrapper_tb;
     do_xc(7'd51, 15'd0, 48'd0);
     chk(cap_done && cap_trap && cap_unsup, "*63 unknown sub");
 
-    // 4. *65 table, bit-table range, ALLTOISO refusal.
+    // 4. *65 table, bit-table range, and the ported ALLTOISO range.
     cases = cases + 1;
     xc_clear();
     do_xc(7'd53, 15'd496, 48'd0);
@@ -386,7 +436,25 @@ module besm6_wrapper_tb;
     chk(cap_done && !cap_trap && cap_a == 48'h800000000000, "*65 sub 448");
     xc_clear();
     do_xc(7'd53, 15'd3072, 48'd0);
-    chk(cap_done && cap_trap && cap_unsup, "*65 ALLTOISO refusal");
+    chk(cap_done && !cap_trap && cap_a == 48'hF00F00300000,
+        "*65 ALLTOISO sub 3072");
+    xc_clear();
+    do_xc(7'd53, 15'd3073, 48'd0);
+    chk(cap_done && !cap_trap && cap_a == 48'hF10F5B312001,
+        "*65 ALLTOISO sub 3073");
+    xc_clear();
+    do_xc(7'd53, 15'd3199, 48'd0);
+    chk(cap_done && !cap_trap && cap_a == 48'h400FC000007F,
+        "*65 ALLTOISO sub 3199");
+    // The whole table is emitted for the Python-side reference comparison.
+    for (int iso = 0; iso < 128; iso = iso + 1) begin
+      xc_clear();
+      do_xc(7'd53, 15'd3072 + iso, 48'd0);
+      if (cap_done && !cap_trap && cap_a_we && !cap_unsup)
+        $display("XC_ISO %0d %012h", iso, cap_a);
+      else
+        $display("XC_ISO_BAD %0d", iso);
+    end
 
     // 5. *72 / *73 / *76 subsets.
     cases = cases + 1;
@@ -437,16 +505,29 @@ module besm6_wrapper_tb;
     do_xc(7'd55, 15'd8, 48'd0);
     chk(cap_done && cap_trap && !arm_valid, "*67 bad mode trap");
 
-    // 7. *75 store A into M14/eff, and ea=0 no store.  Both end SetLogical(R).
+    // 7. *75 store A into M14/eff, ea=0 no store, and the EA==16 intercept
+    //    arm.  All forms end SetLogical(R); only EA==16 pulses intercept_set.
     cases = cases + 1;
     xc_clear();
-    do_xc(7'd61, 15'd5, 48'h1234, 6'o53);
-    chk(cap_done && !cap_trap && mem[5] == 48'h1234, "*75 store");
-    chk(cap_r_we && cap_r == 6'o47, "*75 R SetLogical");
-    xc_clear();
-    do_xc(7'd61, 15'd0, 48'h9999, 6'o53);
-    chk(cap_done && !cap_trap && mem[0] == 48'hAAAA, "*75 ea=0 no store");
-    chk(cap_r_we && cap_r == 6'o47, "*75 ea=0 R SetLogical");
+    begin
+      integer n75;
+      n75 = intercept_sets;
+      do_xc(7'd61, 15'd5, 48'h1234, 6'o53);
+      chk(cap_done && !cap_trap && mem[5] == 48'h1234, "*75 store");
+      chk(cap_r_we && cap_r == 6'o47, "*75 R SetLogical");
+      chk(intercept_sets == n75, "*75 ordinary store no intercept");
+      xc_clear();
+      do_xc(7'd61, 15'd0, 48'h9999, 6'o53);
+      chk(cap_done && !cap_trap && mem[0] == 48'hAAAA, "*75 ea=0 no store");
+      chk(cap_r_we && cap_r == 6'o47, "*75 ea=0 R SetLogical");
+      chk(intercept_sets == n75, "*75 ea=0 no intercept");
+      xc_clear();
+      do_xc(7'd61, 15'd16, 48'h5A5A, 6'o53);
+      chk(cap_done && !cap_trap && mem[16] == 48'h5A5A,
+          "*75 EA=16 store A");
+      chk(cap_r_we && cap_r == 6'o47, "*75 EA=16 R SetLogical");
+      chk(intercept_sets == n75 + 1, "*75 EA=16 intercept arm");
+    end
 
     // 8. *60 trap, *74 halt.
     cases = cases + 1;
@@ -803,6 +884,237 @@ endmodule
 """
 
 
+# ---------------------------------------------------------------------------
+# Directed E75(16) arithmetic-intercept test (CPU + wrapper + RAM).
+#
+# SCEN=0  E75(16) stores A (= a STOP instruction word) at 16, arms exactly one
+#         intercept, then A_DIV_X with a zero divisor is redirected to K=16/H=0
+#         with C=0/ApplyC=0 and A unchanged (C# throws before publishing).
+# SCEN=1  ordinary E75(5) stores A and does NOT arm intercept; the same
+#         div-zero does not redirect.
+# SCEN=2  E75(16) followed by a floating multiply whose exponent overflows:
+#         C# publishes the saturated A then redirects to K=16.
+# ---------------------------------------------------------------------------
+INTERCEPT_TB = r"""
+module besm6_intercept_tb;
+  logic clk = 1'b0;
+  logic rst = 1'b1;
+  always #5 clk = ~clk;
+
+  logic        boot_load;
+  logic [14:0] boot_k;
+  logic        boot_h;
+  logic        clear;
+  logic        privileged;
+  logic        phase_fetch;
+  logic        fetch_valid;
+  logic [47:0] fetch_data;
+  logic        fault;
+  logic        completion_held;
+
+  logic        mem_req;
+  logic        mem_write;
+  logic [14:0] mem_addr;
+  logic [47:0] mem_wdata;
+  logic        mem_ready;
+  logic [47:0] mem_rdata;
+  logic [14:0] fetch_addr;
+
+  logic [7:0]  char_o;
+  logic        char_we;
+
+  logic        media_we;
+  logic [1:0]  media_sel;
+  logic [14:0] media_addr;
+  logic [47:0] media_wdata;
+  logic [47:0] media_rdata;
+  logic        media_config_we;
+  logic [5:0]  media_unit;
+  logic [47:0] media_tape_id;
+  logic        media_present;
+  logic        media_writable;
+
+  logic        media_mem_rd_req;
+  logic [20:0] media_mem_rd_addr;
+  logic        media_mem_rd_ready;
+  logic [47:0] media_mem_rd_rdata;
+  logic        media_mem_rd_error;
+  logic        media_mem_wr_req;
+  logic [20:0] media_mem_wr_addr;
+  logic [47:0] media_mem_wr_wdata;
+  logic        media_mem_wr_ready;
+  logic        media_mem_wr_error;
+
+  logic        halted, trap, unsupported, xc_unsup, xc_busy, ext_req;
+  logic [63:0] retired;
+  logic [6:0]  opcode;
+  logic [1:0]  stage;
+  logic [47:0] a, y;
+  logic [5:0]  r;
+  logic [14:0] k, c, ea, effective_addr;
+  logic        h, apply_c;
+  logic [224:0] m_flat;
+
+  logic [14:0] dbg_prev_abort, dbg_watch_addr, dbg_hit_cont;
+  logic        dbg_fetch_armed, dbg_mem_armed, dbg_hit;
+  logic [1:0]  dbg_mode;
+
+  logic [47:0] mem [0:32767];
+  integer      scen, cycles, errors, intercepts;
+  logic        sample_post, pending_seen;
+  logic [14:0] cap_k;
+  logic        cap_h, cap_c, cap_apply;
+  logic [47:0] cap_a, cap_y;
+
+  assign fetch_data = mem[fetch_addr];
+  assign mem_rdata  = mem[mem_addr];
+  assign mem_ready  = mem_req;
+
+  // Media storage is unused here; keep the external handshakes benign.
+  assign media_mem_rd_ready = 1'b1;
+  assign media_mem_rd_rdata = 48'd0;
+  assign media_mem_rd_error = 1'b0;
+  assign media_mem_wr_ready = 1'b1;
+  assign media_mem_wr_error = 1'b0;
+
+  always_ff @(posedge clk) begin
+    if (!rst && mem_req && mem_write)
+      mem[mem_addr] <= mem_wdata;
+  end
+
+  function automatic logic [23:0] short_i(input int op, input int rg,
+                                          input int addr);
+    short_i = ((rg & 15) << 20) | ((op & 63) << 12) | (addr & 4095);
+  endfunction
+
+  function automatic logic [23:0] long_i(input int idx, input int rg,
+                                         input int addr);
+    long_i = ((rg & 15) << 20) | (1 << 19) | ((idx & 15) << 15) |
+             (addr & 32767);
+  endfunction
+
+  // Monitor the one-cycle intercept redirect and sample the post-redirect
+  // K/H/C/ApplyC on the following cycle (the STOP fetch then keeps K at 16).
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      intercepts <= 0;
+      sample_post <= 1'b0;
+      pending_seen <= 1'b0;
+      cap_k <= 15'd0; cap_h <= 1'b0; cap_c <= 15'd0; cap_apply <= 1'b0;
+      cap_a <= 48'd0; cap_y <= 48'd0;
+    end else begin
+      if (dut.u_core.intercept_pending_o)
+        pending_seen <= 1'b1;
+      if (dut.u_core.intercept_taken_o) begin
+        intercepts <= intercepts + 1;
+        sample_post <= 1'b1;
+      end
+      if (sample_post) begin
+        cap_k <= k; cap_h <= h; cap_c <= c; cap_apply <= apply_c;
+        cap_a <= a; cap_y <= y;
+        sample_post <= 1'b0;
+      end
+    end
+  end
+
+  besm6_machine dut (
+    .clk(clk), .rst(rst),
+    .boot_load_i(boot_load), .boot_k_i(boot_k), .boot_h_i(boot_h),
+    .clear_i(clear), .privileged_i(privileged),
+    .phase_fetch_i(phase_fetch), .fetch_valid_i(fetch_valid),
+    .fetch_data_i(fetch_data), .fault_i(fault),
+    .completion_held_i(completion_held),
+    .debug_cont_i(15'd0),
+    .mem_req_o(mem_req), .mem_write_o(mem_write), .mem_addr_o(mem_addr),
+    .mem_wdata_o(mem_wdata), .mem_ready_i(mem_ready),
+    .mem_rdata_i(mem_rdata), .fetch_addr_o(fetch_addr),
+    .char_o(char_o), .char_we_o(char_we),
+    .media_config_we_i(media_config_we),
+    .media_unit_i(media_unit), .media_tape_id_i(media_tape_id),
+    .media_present_i(media_present), .media_writable_i(media_writable),
+    .media_mem_rd_req_o(media_mem_rd_req),
+    .media_mem_rd_addr_o(media_mem_rd_addr),
+    .media_mem_rd_ready_i(media_mem_rd_ready),
+    .media_mem_rd_rdata_i(media_mem_rd_rdata),
+    .media_mem_rd_error_i(media_mem_rd_error),
+    .media_mem_wr_req_o(media_mem_wr_req),
+    .media_mem_wr_addr_o(media_mem_wr_addr),
+    .media_mem_wr_wdata_o(media_mem_wr_wdata),
+    .media_mem_wr_ready_i(media_mem_wr_ready),
+    .media_mem_wr_error_i(media_mem_wr_error),
+    .halted_o(halted), .trap_o(trap), .unsupported_o(unsupported),
+    .xc_unsupported_o(xc_unsup), .xc_busy_o(xc_busy), .ext_req_o(ext_req),
+    .retired_o(retired), .opcode_o(opcode), .stage_o(stage),
+    .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(h), .c_o(c),
+    .apply_c_o(apply_c), .ea_o(ea), .effective_addr_o(effective_addr),
+    .dbg_prev_abort_o(dbg_prev_abort),
+    .dbg_fetch_armed_o(dbg_fetch_armed),
+    .dbg_mem_armed_o(dbg_mem_armed),
+    .dbg_mode_o(dbg_mode),
+    .dbg_watch_addr_o(dbg_watch_addr),
+    .dbg_hit_o(dbg_hit), .dbg_hit_cont_o(dbg_hit_cont),
+    .m_flat_o(m_flat)
+  );
+
+  initial begin
+    for (int i = 0; i < 32768; i = i + 1) mem[i] = 48'd0;
+    scen = 0;
+    $value$plusargs("SCEN=%d", scen);
+    cycles = 0; errors = 0;
+
+    boot_load = 1'b0; boot_k = 15'o1000; boot_h = 1'b0;
+    clear = 1'b0; privileged = 1'b0;
+    phase_fetch = 1'b1; fetch_valid = 1'b0;
+    fault = 1'b0; completion_held = 1'b0;
+    media_we = 1'b0; media_sel = 2'd0; media_addr = 15'd0;
+    media_wdata = 48'd0; media_config_we = 1'b0; media_unit = 6'd24;
+    media_tape_id = 48'd0; media_present = 1'b0; media_writable = 1'b1;
+
+    if (scen == 2) begin
+      // XTA STOP word -> E75(16) stores STOP at 16 and arms intercept.
+      // Then XTA the overflow operand and A_MUL_X it.
+      mem[15'o1000] = {short_i(8, 0, 15'o1004),
+                       short_i(61, 0, 15'd16)};
+      mem[15'o1001] = {short_i(8, 0, 15'o1003),
+                       short_i(15, 0, 15'o1003)};
+      mem[15'o1003] = 48'hFE4000000000;       // exp 127, normalized mantissa
+      mem[15'o1004] = {long_i(11, 0, 0), 24'd0};  // STOP
+    end else begin
+      // XTA STOP word -> E75(16 or 5).  Then A_DIV_X by zero.
+      mem[15'o1000] = {short_i(8, 0, 15'o1002),
+                       short_i(61, 0, scen == 0 ? 15'd16 : 15'd5)};
+      mem[15'o1001] = {short_i(14, 0, 15'o2000),
+                       long_i(11, 0, 0)};
+      mem[15'o2000] = 48'd0;                  // zero divisor
+      if (scen == 0)
+        mem[15'o1002] = {long_i(11, 0, 0), 24'd0};  // STOP word source
+      else
+        mem[15'o1002] = 48'h000000001234;           // ordinary stored value
+    end
+
+    repeat (3) @(posedge clk);
+    rst = 1'b0;
+    boot_load = 1'b1;
+    @(posedge clk);
+    boot_load = 1'b0;
+    fetch_valid = 1'b1;
+
+    while (!halted && !trap && !unsupported && cycles < 4000) begin
+      @(posedge clk);
+      cycles = cycles + 1;
+    end
+    #1;
+
+    $display("INTERCEPT_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d INT=%0d PEND=%0d K=%0o H=%0d C=%0o AC=%0d CAPK=%0o CAPH=%0d CAPC=%0o CAPAC=%0d CAPA=%h CAPY=%h M5=%h M16=%h CYCLES=%0d",
+             scen, halted, trap, unsupported, intercepts, pending_seen,
+             k, h, c, apply_c, cap_k, cap_h, cap_c, cap_apply,
+             cap_a, cap_y, mem[5], mem[16], cycles);
+    $finish;
+  end
+endmodule
+"""
+
+
 class TestWrapperSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -862,7 +1174,25 @@ class TestWrapperSource(unittest.TestCase):
                      "15'd12273", "15'd448", "15'd496"):
             self.assertIn(text, self.wrapper, f"missing table literal {text}")
         self.assertIn("sub >= 15'd3072 && sub < 15'd3200", self.wrapper)
+        # The E65 ALLTOISO range is now the full 128-entry C# table.
+        self.assertIn("function automatic logic [47:0] alltoiso", self.wrapper)
+        self.assertIn("alltoiso(sub[6:0])", self.wrapper)
+        self.assertIn("48'hF00F00300000", self.wrapper)
+        self.assertIn("48'h400FC000007F", self.wrapper)
         self.assertIn("plotter output is not ported", self.wrapper)
+
+    def test_e75_intercept_request_is_explicit(self):
+        # E75 still stores A through the normal system memory port.
+        self.assertIn("mem_write_o = (op_q == C_S75);", self.wrapper)
+        # EA == 16 requests exactly one CPU intercept; other E75 values do not.
+        self.assertIn("assign intercept_set_o = (state_q == W_MEMREQ) && "
+                      "(op_q == C_S75)", self.wrapper)
+        self.assertIn("((ea_q & 15'h7FFF) == 15'd16)", self.wrapper)
+        # The CPU owns the C# InterceptCount state and redirect target.
+        self.assertIn("localparam logic [14:0] INTERCEPT_ADDR = 15'd16;",
+                      self.core)
+        self.assertIn("assign intercept_take = retire_o && intercept_cond && "
+                      "!dbg_abort;", self.core)
 
     def test_unsupported_never_becomes_success(self):
         self.assertIn("d_trap_q  <= svc_trap_t | svc_unsup_t;", self.wrapper)
@@ -911,6 +1241,17 @@ class TestWrapperIcarus(unittest.TestCase):
         self.assertIn("XC_TB PASS", output)
         self.assertNotIn("XC_TB FAIL", output)
         self.assertNotIn("XC_FAIL", output)
+        self.assertNotIn("XC_ISO_BAD", output)
+        got = {}
+        for line in output.splitlines():
+            if line.startswith("XC_ISO "):
+                _, idx, value = line.split()
+                got[int(idx)] = int(value, 16)
+        self.assertEqual(len(got), len(ALLTOISO_EXPECTED),
+                         "ALLTOISO sweep did not emit 128 values")
+        for idx, expected in enumerate(ALLTOISO_EXPECTED):
+            self.assertEqual(got.get(idx), expected,
+                             f"ALLTOISO[{idx}] mismatch")
 
 
 class TestMachineIcarus(unittest.TestCase):
@@ -1040,6 +1381,65 @@ class TestDebugWatchIcarus(unittest.TestCase):
         self.assertIn("FARM=0 MARM=0", out)
         self.assertIn("HITS=1", out)
         self.assertIn("DEBUG_POST valid=1 K=1001 H=0 C=0 AC=0 PREV=1001", out)
+
+
+class TestInterceptIcarus(unittest.TestCase):
+    """Directed E75(16) arithmetic-intercept checks at machine level."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sim = find_iverilog()
+        cls.tmp = Path(tempfile.mkdtemp(prefix="besm6_int_"))
+        cls.vvp = None
+        if cls.sim is None:
+            return
+        iverilog, _ = cls.sim
+        tb_file = cls.tmp / "besm6_intercept_tb.sv"
+        tb_file.write_text(INTERCEPT_TB, encoding="utf-8")
+        sources = cpu_sources() + [tb_file]
+        cls.vvp = cls.tmp / "besm6_intercept_tb.vvp"
+        cmd = [str(iverilog), "-g2012", "-s", "besm6_intercept_tb",
+               "-I", str(RTL), "-o", str(cls.vvp), *map(str, sources)]
+        compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                                  timeout=300)
+        if compiled.returncode != 0:
+            raise AssertionError(compiled.stdout + compiled.stderr)
+
+    def run_scen(self, scen):
+        if self.sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        _, vvp = self.sim
+        run = subprocess.run([str(vvp), str(self.vvp), f"+SCEN={scen}"],
+                             cwd=ROOT, capture_output=True, text=True,
+                             timeout=300)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        out = run.stdout + run.stderr
+        self.assertIn(f"INTERCEPT_SCEN={scen}", out)
+        return out
+
+    def test_e75_16_enables_divzero_intercept(self):
+        out = self.run_scen(0)
+        self.assertIn("HALT=1 TRAP=0 UNSUP=0 INT=1 PEND=1", out)
+        # C# Intercept: K=InterceptAddress (16), H=0, C=0, ApplyC=0.
+        self.assertIn("CAPK=20 CAPH=0 CAPC=0 CAPAC=0", out)
+        # Div-zero throws before publication, so A keeps the E75 store value
+        # (the STOP word 0x0D8000000000) and mem[16] holds it.
+        self.assertIn("CAPA=0d8000000000", out)
+        self.assertIn("M16=0d8000000000", out)
+
+    def test_ordinary_e75_does_not_enable_intercept(self):
+        out = self.run_scen(1)
+        self.assertIn("HALT=1 TRAP=0 UNSUP=0 INT=0 PEND=0", out)
+        self.assertIn("M5=000000001234", out)
+        self.assertIn("M16=000000000000", out)
+
+    def test_overflow_intercept_publishes_saturation(self):
+        out = self.run_scen(2)
+        self.assertIn("HALT=1 TRAP=0 UNSUP=0 INT=1 PEND=1", out)
+        self.assertIn("CAPK=20 CAPH=0 CAPC=0 CAPAC=0", out)
+        # C# publishes the saturated A before throwing "Arithmetic overflow".
+        self.assertIn("CAPA=feffffffffff", out)
+        self.assertIn("M16=0d8000000000", out)
 
 
 class TestDhrystoneAttempt(unittest.TestCase):

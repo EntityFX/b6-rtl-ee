@@ -103,6 +103,10 @@ module besm6_bus #(
   localparam logic [1:0] ST_IDLE   = 2'd0;
   localparam logic [1:0] ST_ACTIVE = 2'd1;
 
+  // Sized copy of the parameter for the 8-bit age counters.  STARVE_LIMIT is
+  // documented as 1..255, so the low byte is the complete intended value.
+  localparam logic [7:0] STARVE_LIMIT_8 = STARVE_LIMIT[7:0];
+
   logic [1:0] state;
   logic [2:0] sel;
   logic [2:0] sel_q;
@@ -133,21 +137,21 @@ module besm6_bus #(
     if (refresh_req_i && !refresh_done_q) begin
       sel = SEL_REFRESH;
     end else if (fetch_ok || data_ok || service_ok) begin
-      if ((fetch_age < STARVE_LIMIT) && (data_age < STARVE_LIMIT) &&
-          (service_age < STARVE_LIMIT)) begin
+      if ((fetch_age < STARVE_LIMIT_8) && (data_age < STARVE_LIMIT_8) &&
+          (service_age < STARVE_LIMIT_8)) begin
         // No master has waited too long: fixed priority.
         if (fetch_ok)        sel = SEL_FETCH;
         else if (data_ok)    sel = SEL_DATA;
         else                 sel = SEL_SERVICE;
       end else begin
         // Oldest starved master wins; ties use the fixed priority order.
-        if (fetch_ok && (fetch_age >= STARVE_LIMIT) &&
+        if (fetch_ok && (fetch_age >= STARVE_LIMIT_8) &&
             (fetch_age >= data_age) && (fetch_age >= service_age))
           sel = SEL_FETCH;
-        else if (data_ok && (data_age >= STARVE_LIMIT) &&
+        else if (data_ok && (data_age >= STARVE_LIMIT_8) &&
                  (data_age >= service_age))
           sel = SEL_DATA;
-        else if (service_ok && (service_age >= STARVE_LIMIT))
+        else if (service_ok && (service_age >= STARVE_LIMIT_8))
           sel = SEL_SERVICE;
         else if (fetch_ok)
           sel = SEL_FETCH;

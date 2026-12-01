@@ -42,6 +42,12 @@ module besm6_arch_regs (
   // C# ExtracodeInstructionExecutor consumes the whole word: a left-half
   // extracode skips the right half (K+1, H=0) after execution.
   input  logic                     ext_skip_half_i,
+  // C# Processor.Intercept: a pending arithmetic intercept redirects K to
+  // InterceptAddress with H=0, C=0 and ApplyC=0.  A/Y publication for the
+  // faulting instruction is decided by the core (overflow keeps the published
+  // saturation; div-zero suppresses it) and happens in the same RETIRE.
+  input  logic                     intercept_take_i,
+  input  logic [14:0]              intercept_addr_i,
   // Debug-watch abort: redirect to K=cont/H=0 and clear C/ApplyC without
   // capturing or retiring the watched instruction (C# DebugFire).
   input  logic                     dbg_abort_i,
@@ -153,7 +159,11 @@ module besm6_arch_regs (
         // consumed.  A new C installation re-arms it on this same edge.  E67
         // arming is the documented exception: it leaves ApplyC in place.  IRQ
         // entry clears it (EnterExternal), IRQ return restores the saved bit.
-        if (irq_take_i) begin
+        // A synchronous arithmetic intercept has priority over IRQ entry and
+        // clears ApplyC (C# Intercept sets ApplyC=false).
+        if (intercept_take_i) begin
+          apply_c_o <= 1'b0;
+        end else if (irq_take_i) begin
           apply_c_o <= 1'b0;
         end else if (irq_ret_take_i) begin
           apply_c_o <= irq_ret_apply_c_i;
@@ -162,10 +172,15 @@ module besm6_arch_regs (
         end
 
         // A branch at RETIRE overrides the sequential K/H advance.  Without a
-        // branch, a left-half extracode skips the right half of its word.  IRQ
-        // entry/return are the two additional RETIRE owners of K/H and have
-        // priority over both the instruction branch and the half skip.
-        if (irq_take_i) begin
+        // branch, a left-half extracode skips the right half of its word.  An
+        // arithmetic intercept is a synchronous redirect and wins over IRQ
+        // entry/return, the instruction branch and the half skip.  It also
+        // clears C, matching C# Processor.Intercept.
+        if (intercept_take_i) begin
+          k_o <= intercept_addr_i;
+          h_o <= 1'b0;
+          c_o <= 15'd0;
+        end else if (irq_take_i) begin
           k_o <= {6'b000000, irq_vector_i};
           h_o <= 1'b0;
         end else if (irq_ret_take_i) begin

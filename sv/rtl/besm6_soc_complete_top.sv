@@ -455,6 +455,7 @@ module besm6_soc_complete_top (
   logic        xc_trap;
   logic        xc_unsupported;
   logic        xc_vector;
+  logic        xc_intercept_set;
 
   logic        xc_mem_req;
   logic        xc_mem_write;
@@ -942,6 +943,7 @@ module besm6_soc_complete_top (
     .xc_trap_i(xc_trap),
     .xc_unsupported_i(xc_unsupported),
     .xc_vector_i(xc_vector),
+    .xc_intercept_set_i(xc_intercept_set),
 
     .irq_i(cpu_irq),
     .irq_vector_i(cpu_irq_vector),
@@ -1214,6 +1216,7 @@ module besm6_soc_complete_top (
     .halt_o(xc_halt),
     .trap_o(xc_trap),
     .unsupported_o(xc_unsupported),
+    .intercept_set_o(xc_intercept_set),
     .busy_o(),
 
     .char_o(char_o),

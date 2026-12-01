@@ -129,6 +129,10 @@ module besm6_service_arbiter #(
   localparam logic       ARB_IDLE   = 1'b0;
   localparam logic       ARB_ACTIVE = 1'b1;
 
+  // Sized copy of the parameter for the 8-bit age counters.  The parameter is
+  // documented as 1..255.
+  localparam logic [7:0] STARVE_LIMIT_8 = STARVE_LIMIT[7:0];
+
   logic       state_q;
   logic [2:0] sel_c;
   logic [2:0] sel_q;
@@ -173,7 +177,7 @@ module besm6_service_arbiter #(
     end else if (boot_ok) begin
       // A late boot-copy request still has the highest static priority.
       sel_c = SEL_BOOT;
-    end else if (wrap_ok && !(ext_ok && (ext_age_q >= STARVE_LIMIT))) begin
+    end else if (wrap_ok && !(ext_ok && (ext_age_q >= STARVE_LIMIT_8))) begin
       // Hosted wrapper has static priority over external DMA.
       sel_c = SEL_WRAP;
     end else if (ext_ok) begin

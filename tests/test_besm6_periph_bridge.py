@@ -131,6 +131,24 @@ class TestPeriphBridgeSource(unittest.TestCase):
         self.assertIn("function automatic logic width_ok", self.bridge)
         self.assertIn("function automatic logic [47:0] lane_mask", self.bridge)
 
+    def test_narrow_csr_byte_lane_contract(self):
+        # P1-1: narrow CSRs must use field-specific merges and an explicit
+        # out-of-field rejection, not a 48-bit merge silently truncated.
+        self.assertIn("Narrow-CSR byte-lane contract", self.bridge)
+        self.assertIn("csr_field_err_c", self.bridge)
+        self.assertIn("be_i[1] ? wdata_i[15:8] : uart_baud_q[15:8]",
+                      self.bridge)
+        self.assertIn("be_i[3] ? wdata_i[31:24] : sup_service_q[79:72]",
+                      self.bridge)
+        self.assertIn("be_i[1] ? wdata_i[12:8] : mmu_page_q[mmu_index_q][12:8]",
+                      self.bridge)
+        # The three narrow fields must no longer feed a whole 48-bit merge
+        # result directly into a narrow register.
+        self.assertNotIn("uart_baud_q <= merge48", self.bridge)
+        self.assertNotIn("merge48({16'b0, sup_service_q[79:48]}", self.bridge)
+        self.assertNotIn("merge48({35'b0, mmu_page_q[mmu_index_q]}",
+                         self.bridge)
+
     def test_single_outstanding_and_held_request_rule(self):
         self.assertIn("one outstanding transaction", self.bridge)
         self.assertIn("req_done_q", self.bridge)

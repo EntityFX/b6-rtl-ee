@@ -74,6 +74,16 @@ module tb_besm6_soc_monsys;
   logic        media_mem_wr_ready_i;
   logic        media_mem_wr_error_i;
 
+  logic        volume_query_req;
+  logic [1:0]  volume_query_index;
+  logic        volume_query_ack;
+  logic [47:0] volume_query_id;
+  logic        volume_query_present;
+  logic        volume_query_writable;
+  logic [1:0]  volume_attach_index;
+  logic [5:0]  volume_attach_unit;
+  logic        volume_attach_writable;
+
   logic [7:0]  char_o;
   logic        char_we_o;
 
@@ -140,7 +150,13 @@ module tb_besm6_soc_monsys;
     .media_drum_unit_i(6'd0),
     .media_addr_i(19'd0),
     .media_wdata_i(48'd0),
-    .media_rdata_o()
+    .media_rdata_o(),
+    .volume_query_req_i(volume_query_req),
+    .volume_query_index_i(volume_query_index),
+    .volume_query_ack_o(volume_query_ack),
+    .volume_query_id_o(volume_query_id),
+    .volume_query_present_o(volume_query_present),
+    .volume_query_writable_o(volume_query_writable)
   );
 
   besm6_soc_monsys_top dut (
@@ -175,6 +191,15 @@ module tb_besm6_soc_monsys;
     .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
     .media_mem_wr_ready_i(media_mem_wr_ready_i),
     .media_mem_wr_error_i(media_mem_wr_error_i),
+    .volume_query_req_o(volume_query_req),
+    .volume_query_index_o(volume_query_index),
+    .volume_query_ack_i(volume_query_ack),
+    .volume_query_id_i(volume_query_id),
+    .volume_query_present_i(volume_query_present),
+    .volume_query_writable_i(volume_query_writable),
+    .volume_attach_index_o(volume_attach_index),
+    .volume_attach_unit_o(volume_attach_unit),
+    .volume_attach_writable_o(volume_attach_writable),
     .char_o(char_o),
     .char_we_o(char_we_o),
     .commit_o(commit_o),

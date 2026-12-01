@@ -63,6 +63,13 @@ module besm6_core (
   input  logic                     ext_r_we_i = 1'b0,
   input  logic                     ext_halt_i = 1'b0,
   input  logic                     ext_trap_i = 1'b0,
+  // E75(16) arithmetic-intercept request from the external wrapper.  This is
+  // a one-cycle pulse when the *75 store completes at M14/EA == 16.  The CPU
+  // owns the C# InterceptCount state: the request loads exactly one pending
+  // intercept (C# assigns InterceptCount = 1, it does not increment).
+  input  logic                     xc_intercept_set_i = 1'b0,
+  output logic                     intercept_pending_o,
+  output logic                     intercept_taken_o,
   // 0: hold completion until the external req/done handshake; 1: transfer to
   // the guest supervisor vector instead of requesting an external service.
   input  logic                     ext_vector_i = 1'b0,
@@ -253,6 +260,18 @@ module besm6_core (
   logic        irq_ret_take;
   logic        irq_ret_instr;
   logic        privileged_eff;
+
+  // C# arithmetic intercept (Processor.Intercept).  E75(16) sets one pending
+  // intercept; an overflow/div-zero on a floating instruction consumes it and
+  // redirects K to INTERCEPT_ADDR with H=0, C=0 and ApplyC=0.  C#
+  // ProcessorState.InterceptAddress defaults to 16 decimal; the RTL has no
+  // supervisor-writable intercept-address register yet (documented gap).
+  localparam logic [14:0] INTERCEPT_ADDR = 15'd16;
+  logic        intercept_pending_q;
+  logic        intercept_div_zero;
+  logic        intercept_overflow;
+  logic        intercept_cond;
+  logic        intercept_take;
 
   // Stack / address helpers.
   logic [14:0] c_applied_addr;
@@ -815,6 +834,35 @@ module besm6_core (
   assign fpu_res = fpu_exec(d_fp_op, a_o, operand_q, fpu_r, y_o,
                             effective_addr_o);
 
+  // C# NormalizationAndRounding throws "Arithmetic overflow" after publishing
+  // A/Y; ComputeDivide throws "Division by zero" before publishing.  The CPU
+  // detects both at RETIRE.  Without a pending intercept the existing data-path
+  // result is left unchanged (this task does not add a separate arithmetic
+  // fault vector); with a pending intercept the fault takes the supervised
+  // redirect below.
+  assign intercept_div_zero = d_fp_active && (d_fp_op == FPU_DIV) &&
+      (((operand_q ^ (operand_q << 1)) & 48'h0000010000000000) == 48'd0);
+  assign intercept_overflow = d_fp_active && fpu_res[96];
+  assign intercept_cond = intercept_pending_q &&
+                          (intercept_div_zero || intercept_overflow);
+  // A debug-watch abort cancels the instruction before publication and owns
+  // the redirect, so it wins.  A synchronous arithmetic intercept otherwise
+  // wins over the normal branch at this RETIRE.
+  assign intercept_take = retire_o && intercept_cond && !dbg_abort;
+  assign intercept_pending_o = intercept_pending_q;
+  assign intercept_taken_o = intercept_take;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      intercept_pending_q <= 1'b0;
+    else if (clear_i)
+      intercept_pending_q <= 1'b0;
+    else if (xc_intercept_set_i)
+      intercept_pending_q <= 1'b1;
+    else if (intercept_take)
+      intercept_pending_q <= 1'b0;
+  end
+
   // Branch conditions use registered architectural state.  UZA/U1A select
   // their zero/one definition from the R mode bits, matching floating.py
   // (additive tests bit 40, multiplicative bit 47).
@@ -1014,13 +1062,19 @@ module besm6_core (
     .m_next_b_i(m_write_b_next),
     .m_write_addr_b_i(m_write_b_addr),
     .m_write_b_i(m_write_b_en),
-    .write_a_i(d_write_a || (d_extracode && ext_a_we)),
-    .write_y_i(d_write_y),
+    // Div-zero is the one arithmetic fault C# throws before publishing, so
+    // suppress A/Y for that intercept.  Overflow already has its saturated
+    // A/Y result, matching the C# publish-then-throw order.
+    .write_a_i((d_write_a && !(intercept_take && intercept_div_zero)) ||
+               (d_extracode && ext_a_we)),
+    .write_y_i(d_write_y && !(intercept_take && intercept_div_zero)),
     .write_r_i(d_write_r || (d_extracode && ext_r_we)),
     .write_c_i(c_write_en),
     .branch_take_i(branch_take_final),
     .branch_addr_i(branch_addr_final),
     .ext_skip_half_i(ext_skip_half),
+    .intercept_take_i(intercept_take),
+    .intercept_addr_i(INTERCEPT_ADDR),
     .dbg_abort_i(dbg_abort),
     .dbg_abort_addr_i(dbg_abort_addr),
     .dbg_hold_apply_c_i(dbg_hold_apply_c),

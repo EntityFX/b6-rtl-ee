@@ -68,7 +68,7 @@ module besm6_irq_ctrl (
     // Ascending order deliberately leaves the highest asserted index in sel.
     for (pri_i = 0; pri_i < 8; pri_i = pri_i + 1) begin
       if (visible[pri_i]) begin
-        sel   = pri_i;
+        sel   = pri_i[2:0];
         found = 1'b1;
       end
     end
@@ -111,7 +111,7 @@ module besm6_irq_ctrl (
 
         // The acknowledge wins over the set in this same cycle and blocks a
         // still-asserted level from recreating the cause immediately.
-        if (irq_ack_i && found && (sel == sync_i)) begin
+        if (irq_ack_i && found && (sel == sync_i[2:0])) begin
           pending_q[sync_i] <= 1'b0;
           if (sync_q[sync_i])
             blocked_q[sync_i] <= 1'b1;

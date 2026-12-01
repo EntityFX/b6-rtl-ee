@@ -91,7 +91,7 @@ class TestIrqSource(unittest.TestCase):
         self.assertIn("bit 7 is the highest priority", self.irq)
         self.assertIn("visible = pending_q & irq_mask_i;", self.irq)
         # Acknowledge clears the selected visible bit and blocks re-latch.
-        self.assertIn("irq_ack_i && found && (sel == sync_i)", self.irq)
+        self.assertIn("irq_ack_i && found && (sel == sync_i[2:0])", self.irq)
         self.assertIn("blocked_q[sync_i] <= 1'b1;", self.irq)
         # Vector = base + selected index; no request gives the base itself.
         self.assertIn("irq_vector_base_i + {6'd0, sel}", self.irq)

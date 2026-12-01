@@ -77,6 +77,19 @@ module besm6_soc_monsys_top #(
   input  logic        media_mem_wr_ready_i = 1'b1,
   input  logic        media_mem_wr_error_i = 1'b0,
 
+  // E57 dynamic volume catalog (same contract as besm6_soc_complete_top).
+  // E57 ASSIGN must be able to attach a job/library tape, not just the
+  // preconfigured MONSYS disk.
+  output logic        volume_query_req_o,
+  output logic [1:0]  volume_query_index_o,
+  input  logic        volume_query_ack_i = 1'b0,
+  input  logic [47:0] volume_query_id_i = 48'd0,
+  input  logic        volume_query_present_i = 1'b0,
+  input  logic        volume_query_writable_i = 1'b0,
+  output logic [1:0]  volume_attach_index_o,
+  output logic [5:0]  volume_attach_unit_o,
+  output logic        volume_attach_writable_o,
+
   // GOST/terminal character stream from *64/*71.
   output logic [7:0]  char_o,
   output logic        char_we_o,
@@ -342,6 +355,16 @@ module besm6_soc_monsys_top #(
     .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
     .media_mem_wr_ready_i(media_mem_wr_ready_i),
     .media_mem_wr_error_i(media_mem_wr_error_i),
+
+    .volume_query_req_o(volume_query_req_o),
+    .volume_query_index_o(volume_query_index_o),
+    .volume_query_ack_i(volume_query_ack_i),
+    .volume_query_id_i(volume_query_id_i),
+    .volume_query_present_i(volume_query_present_i),
+    .volume_query_writable_i(volume_query_writable_i),
+    .volume_attach_index_o(volume_attach_index_o),
+    .volume_attach_unit_o(volume_attach_unit_o),
+    .volume_attach_writable_o(volume_attach_writable_o),
 
     .dbg_arm_valid_o(dbg_arm_valid_unused),
     .dbg_arm_xfer_o(dbg_arm_xfer_unused),

@@ -50,6 +50,26 @@
 // a silent success.  Errors are also appended to the supervisor fault log.
 //
 // ---------------------------------------------------------------------------
+// Narrow-CSR byte-lane contract (P1-1)
+// ---------------------------------------------------------------------------
+// A CSR with fewer than 48 implemented bits occupies wdata[WIDTH-1:0] and is
+// merged field-by-field; merge48 is used only for full 48-bit fields:
+//
+//   CSR          width  implemented lanes  note
+//   UART baud     16    be[1:0]
+//   SUP_SVC_HI    32    be[3:0]             sup_service[79:48]
+//   MMU entry     13    be[1:0]             top lane is partial; only
+//                                           wdata[12:0] is merged
+//
+// A field byte takes wdata when its be bit is set and holds its old value
+// otherwise.  A write that asserts no implemented lane, or that drives
+// non-zero data above the implemented field, completes with error_o (fault
+// code 2) and leaves the CSR unchanged instead of silently dropping the data.
+// A full-word write of a value that already fits the field (all bits above the
+// field zero) is accepted and the low field is merged, so existing software
+// that writes a 48-bit word still works.
+//
+// ---------------------------------------------------------------------------
 // MMIO map (base 0xFF0000, 24-bit word address)
 // ---------------------------------------------------------------------------
 // Window select is addr[11:8]; addr[23:12] must be 12'hFF0.
@@ -372,7 +392,7 @@ module besm6_periph_bridge (
     // Ascending order leaves the highest asserted index selected.
     for (int i = 0; i < 8; i = i + 1) begin
       if (irq_visible_c[i]) begin
-        irq_index_c = i;
+        irq_index_c = i[2:0];
         irq_valid_c = 1'b1;
       end
     end
@@ -601,6 +621,7 @@ module besm6_periph_bridge (
 
   logic        width_ok_c;
   logic [47:0] wr_mask_c;
+  logic        csr_field_err_c;
   logic        csr_we_c;
   logic        csr_re_c;
   logic        periph_done_c;
@@ -609,8 +630,32 @@ module besm6_periph_bridge (
   assign width_ok_c = width_ok(size_i, be_i);
   assign wr_mask_c  = lane_mask(be_i);
 
+  // Narrow-CSR byte-lane enforcement (see the header contract).  Reject a
+  // write that selects no implemented byte lane, or that drives non-zero data
+  // above the implemented field; never let such a write report success while
+  // dropping the active lane data.  Zeros above the field are benign so a
+  // full-word write of a fitting value keeps working.
+  always_comb begin
+    csr_field_err_c = 1'b0;
+    if (hit_c && !is_periph_c && write_i) begin
+      case (sel_c)
+        SEL_UART: if (off_c == UART_BAUD)
+          csr_field_err_c = !(|be_i[1:0]) ||
+                            (|(wdata_i & 48'hFFFF_FFFF_0000));
+        SEL_SUP: if (off_c == SUP_SVC_HI)
+          csr_field_err_c = !(|be_i[3:0]) ||
+                            (|(wdata_i & 48'hFFFF_0000_0000));
+        SEL_MMU: if (off_c == MMU_ENTRY)
+          csr_field_err_c = !(|be_i[1:0]) ||
+                            (|(wdata_i & 48'hFFFF_FFFF_E000));
+        default: csr_field_err_c = 1'b0;
+      endcase
+    end
+  end
+
   assign csr_we_c = req_i && !busy_q && !req_done_q && hit_c &&
-                    width_ok_c && write_i && !is_periph_c;
+                    width_ok_c && write_i && !is_periph_c &&
+                    !csr_field_err_c;
   assign csr_re_c = req_i && !busy_q && !req_done_q && hit_c &&
                     width_ok_c && !write_i && !is_periph_c;
 
@@ -753,8 +798,10 @@ module besm6_periph_bridge (
   logic uart_ctrl_clear_c;
   logic uart_rx_read_c;
 
+  // Lane validity is enforced by csr_field_err_c; either of the two
+  // implemented lanes may update the 16-bit divider.
   assign uart_baud_we_c = csr_we_c && (sel_c == SEL_UART) &&
-                          (off_c == UART_BAUD) && be_i[0];
+                          (off_c == UART_BAUD);
   assign uart_tx_we_c = csr_we_c && (sel_c == SEL_UART) &&
                         (off_c == UART_TX) && be_i[0];
   assign uart_ctrl_we_c = csr_we_c && (sel_c == SEL_UART) &&
@@ -781,7 +828,11 @@ module besm6_periph_bridge (
         uart_frame_error_q <= 1'b0;
       end else begin
         if (uart_baud_we_c)
-          uart_baud_q <= merge48({32'b0, uart_baud_q}, wdata_i, be_i);
+          // 16-bit field: field-specific merge of implemented lanes 0 and 1.
+          uart_baud_q <= {
+            be_i[1] ? wdata_i[15:8] : uart_baud_q[15:8],
+            be_i[0] ? wdata_i[7:0]  : uart_baud_q[7:0]
+          };
 
         if (uart_tx_we_c) begin
           uart_tx_q      <= wdata_i[7:0];
@@ -902,8 +953,8 @@ module besm6_periph_bridge (
           req_done_q <= 1'b1;
         end
       end else if (req_i && !req_done_q) begin
-        if (!hit_c || !width_ok_c) begin
-          // Explicit unmapped / bad-width error.
+        if (!hit_c || !width_ok_c || csr_field_err_c) begin
+          // Explicit unmapped / bad-width / out-of-field-lane error.
           ready_o     <= 1'b1;
           error_o     <= 1'b1;
           rdata_o     <= 48'd0;
@@ -953,9 +1004,13 @@ module besm6_periph_bridge (
                                                wdata_i, be_i);
               end
               SUP_SVC_HI: begin
-                sup_service_q[79:48] <=
-                    merge48({16'b0, sup_service_q[79:48]},
-                            wdata_i, be_i);
+                // 32-bit field [79:48]: field-specific merge of lanes 0..3.
+                sup_service_q[79:48] <= {
+                  be_i[3] ? wdata_i[31:24] : sup_service_q[79:72],
+                  be_i[2] ? wdata_i[23:16] : sup_service_q[71:64],
+                  be_i[1] ? wdata_i[15:8]  : sup_service_q[63:56],
+                  be_i[0] ? wdata_i[7:0]   : sup_service_q[55:48]
+                };
               end
               SUP_FAULT_IDX: begin
                 if (be_i[0])
@@ -994,10 +1049,13 @@ module besm6_periph_bridge (
                   mmu_index_q <= wdata_i[5:0];
               end
               MMU_ENTRY: begin
-                if (be_i[0])
-                  mmu_page_q[mmu_index_q] <=
-                      merge48({35'b0, mmu_page_q[mmu_index_q]},
-                              wdata_i, be_i);
+                if (be_i[0] || be_i[1])
+                  // 13-bit field: only wdata[12:0] is merged.  Lane 1 is
+                  // partial; non-zero wdata[15:13] was already rejected above.
+                  mmu_page_q[mmu_index_q] <= {
+                    be_i[1] ? wdata_i[12:8] : mmu_page_q[mmu_index_q][12:8],
+                    be_i[0] ? wdata_i[7:0]  : mmu_page_q[mmu_index_q][7:0]
+                  };
               end
               MMU_CTRL: begin
                 if (be_i[0]) begin

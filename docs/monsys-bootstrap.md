@@ -69,9 +69,17 @@ python -u -X utf8 tools/monsys_retire_compare.py `
   --job examples/assem.dub --count 900000 --max-cycles 8000000 --allow-stop
 ```
 
-Режим поддерживает только начальные `Disk 24 + Drum 1`; другие media-mounts
-дают явную ошибку, а не подменяются. `+DRUM1` пишется с базой `@008000`, потому
-что `$readmemh` трактует `@address` как абсолютный индекс массива.
+Job-режим читает все media из C# fixture: `Disk 24` → `+DISK`, до двух
+дополнительных дисков → `+VOLUME1/2` с точными `_ID/_RW`, поддерживаемые
+drums → `+DRUM0/1/14/16/17`. Больше двух дополнительных дисков, неизвестный
+тип или неподдерживаемый drum unit — явная ошибка, без подмены. `+DRUM*`
+пишется с абсолютной базой банка (`@008000` для drum 1), потому что
+`$readmemh` трактует `@address` как абсолютный индекс массива.
+
+Для `b-hello` этот режим прошёл первые **200 000** retire-границ с
+`MEMORY_OK words=32768`; B-том (`Disk 31`) был подключён через catalog slot 1.
+Каталог E57 проброшен через `besm6_soc_monsys_top` и testbench, иначе ASSIGN
+B-тома трапал.
 
 ## Dhrystone (чистый hosted/diagnostic прогон)
 

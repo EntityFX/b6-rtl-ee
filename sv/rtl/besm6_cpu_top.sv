@@ -84,6 +84,9 @@ module besm6_cpu_top (
   input  logic                     xc_trap_i,
   input  logic                     xc_unsupported_i,
   input  logic                     xc_vector_i,
+  // E75(16) arithmetic-intercept request from the external wrapper.  Default 0
+  // keeps every existing CPU-boundary instantiation unchanged.
+  input  logic                     xc_intercept_set_i = 1'b0,
 
   // Interrupt boundary.  Native entry is owned by the CPU; cause arbitration
   // and masking stay outside this module.  Added output irq_supervisor_o
@@ -195,6 +198,9 @@ module besm6_cpu_top (
     // unsupported service response to the existing trap path.
     .ext_trap_i(xc_trap_i | xc_unsupported_i),
     .ext_vector_i(xc_vector_i),
+    .xc_intercept_set_i(xc_intercept_set_i),
+    .intercept_pending_o(),
+    .intercept_taken_o(),
 
     .dbg_arm_valid_i(dbg_arm_valid_i),
     .dbg_arm_xfer_i(dbg_arm_xfer_i),

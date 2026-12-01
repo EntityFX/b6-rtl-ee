@@ -88,6 +88,10 @@ module besm6_guest_mmio #(
   localparam logic       MM_IDLE   = 1'b0;
   localparam logic       MM_ACTIVE = 1'b1;
 
+  // Sized copy of the parameter for the 8-bit guest age counter.  The
+  // parameter is documented as 1..255.
+  localparam logic [7:0] GUEST_STARVE_LIMIT_8 = GUEST_STARVE_LIMIT[7:0];
+
   logic       state_q;
   logic [1:0] sel_c;
   logic [1:0] sel_q;
@@ -118,7 +122,7 @@ module besm6_guest_mmio #(
     guest_ok = guest_req_i && !guest_done_q;
 
     sel_c = SEL_NONE;
-    if (ext_ok && !(guest_ok && (guest_age_q >= GUEST_STARVE_LIMIT)))
+    if (ext_ok && !(guest_ok && (guest_age_q >= GUEST_STARVE_LIMIT_8)))
       sel_c = SEL_EXT;
     else if (guest_ok)
       sel_c = SEL_GUEST;

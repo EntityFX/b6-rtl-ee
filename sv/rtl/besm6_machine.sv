@@ -147,6 +147,8 @@ module besm6_machine (
   logic [14:0] dbg_arm_cont;
   logic [14:0] ext_return_k;
   logic        ext_return_h;
+  // E75(16) arithmetic-intercept request: wrapper completion pulse -> CPU.
+  logic        xc_intercept_set;
 
   // The wrapper has priority: the CPU is held in IZOP during a service and
   // does not issue operands/stores at the same time, but the explicit mux
@@ -190,6 +192,7 @@ module besm6_machine (
     .ext_r_we_i(ext_r_we),
     .ext_halt_i(ext_halt),
     .ext_trap_i(ext_trap),
+    .xc_intercept_set_i(xc_intercept_set),
     .ext_vector_i(1'b0),
     .ext_return_k_o(ext_return_k),
     .ext_return_h_o(ext_return_h),
@@ -255,6 +258,7 @@ module besm6_machine (
     .halt_o(ext_halt),
     .trap_o(ext_trap),
     .unsupported_o(ext_unsup),
+    .intercept_set_o(xc_intercept_set),
     .busy_o(xc_busy_o),
     .char_o(char_o),
     .char_we_o(char_we_o),

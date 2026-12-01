@@ -121,6 +121,12 @@ register-relative E71 terminal output (`start/end = offset + M[reg]`),
 по-прежнему использует hosted profile и все service-present bits, MMU bypass,
 а native dispatch/IRQ/guest handlers не проверены.
 
+Job-режим также маппит дополнительные C# media на E57 catalog slots. Для
+`b-hello` (`Disk 31` = B, `Drum 1`) первые **200 000** retire-границ совпали,
+`MEMORY_OK words=32768`. Для этого пришлось пробросить volume catalog через
+`besm6_soc_monsys_top`/`tb_besm6_soc_monsys`; до этого E57 ASSIGN B-тома
+трапал, хотя PlusArgs каталога уже были переданы в `besm6_media_mem_sim`.
+
 ### B-примеры после динамических томов
 
 `b-hello` и `b-fibonacci` больше не падают на E57 ASSIGN. Bounded-прогоны с

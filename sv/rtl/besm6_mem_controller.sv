@@ -77,6 +77,10 @@ module besm6_mem_controller (
 
   // Fixed 8-entry posted-write queue (head is 3 bits, count is 4 bits).
   localparam int unsigned QUEUE_DEPTH = 8;
+  // Sized copies for the 3/4-bit queue arithmetic.  head + count is at most
+  // 7 + 8 = 15, so a 4-bit sum is exact and (sum % 8) is 0..7.
+  localparam logic [3:0]  QUEUE_DEPTH_4 = 4'd8;
+  localparam logic [2:0]  QUEUE_LAST    = 3'd7;
 
   logic [1:0] state;
 
@@ -88,9 +92,11 @@ module besm6_mem_controller (
   logic        q_valid [0:QUEUE_DEPTH-1];
   logic [2:0]  head;
   logic [3:0]  count;
-
-  integer      wr_idx;
-  integer      fi;
+  logic [3:0]  queue_used;   // head + count, 0..15
+  logic [3:0]  q_slot;       // forwarding scan slot, 0..7
+  logic [3:0]  wr_slot;      // write slot before explicit narrowing, 0..7
+  logic [2:0]  wr_idx;       // write slot
+  logic [3:0]  fi;           // forwarding scan, 1..8
   logic        fwd_hit;
   logic [47:0] fwd_data;
 
@@ -106,23 +112,28 @@ module besm6_mem_controller (
   // ---------------------------------------------------------------------
   // Queue write index and store-to-load forwarding (newest entry first).
   // ---------------------------------------------------------------------
-  always @* wr_idx = (head + count) % QUEUE_DEPTH;
-
+  assign queue_used = {1'b0, head} + count;
+  // Modulo 8 gives a 4-bit result whose top bit is always zero; narrow it with
+  // an explicit slice so the 8-entry array index is exactly 3 bits.
+  assign wr_slot = queue_used % QUEUE_DEPTH_4;
+  assign wr_idx  = wr_slot[2:0];
   always @* begin
     fwd_hit  = 1'b0;
     fwd_data = 48'd0;
-    for (fi = 1; fi <= QUEUE_DEPTH; fi = fi + 1) begin
+    q_slot   = 4'd0;
+    for (fi = 4'd1; fi <= QUEUE_DEPTH_4; fi = fi + 4'd1) begin
       if (!fwd_hit && (fi <= count)) begin
-        if (q_valid[(head + count - fi) % QUEUE_DEPTH] &&
-            (q_addr[(head + count - fi) % QUEUE_DEPTH] == data_addr_i[14:0])) begin
+        q_slot = (queue_used - fi) % QUEUE_DEPTH_4;
+        if (q_valid[q_slot[2:0]] &&
+            (q_addr[q_slot[2:0]] == data_addr_i[14:0])) begin
           fwd_hit  = 1'b1;
-          fwd_data = q_data[(head + count - fi) % QUEUE_DEPTH];
+          fwd_data = q_data[q_slot[2:0]];
         end
       end
     end
   end
 
-  assign store_space   = (count < QUEUE_DEPTH);
+  assign store_space   = (count < QUEUE_DEPTH_4);
   // Protection stub: only non-zero pages are write-protected.  A blocked
   // store is acknowledged with an error and never enters the queue.  Page 0
   // (including physical address 0) stays writable.
@@ -197,7 +208,7 @@ module besm6_mem_controller (
 
       if (pop_fire) begin
         q_valid[head] <= 1'b0;
-        head <= (head == (QUEUE_DEPTH - 1)) ? 3'd0 : head + 3'd1;
+        head <= (head == QUEUE_LAST) ? 3'd0 : head + 3'd1;
       end
 
       case ({store_fire, pop_fire})
@@ -218,7 +229,7 @@ module besm6_mem_controller (
               state <= CS_FETCH;        // fetch beats load and drain
             else if (load_req && !fwd_hit)
               state <= CS_LOAD;
-            else if (count != 0)
+            else if (count != 4'd0)
               state <= CS_WRITE;
           end
         end
