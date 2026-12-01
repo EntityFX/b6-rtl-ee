@@ -150,7 +150,7 @@ module besm6_fp_core (
     if (er > 127)
       return neg ? OVF_NEG : OVF_POS;
     m = neg ? (~mag + 41'd1) : mag;
-    return ((er[6:0] << 41) | (m & 41'h1FFFFFFFFFF));
+    return ({41'd0, er[6:0]} << 41) | {7'd0, (m & 41'h1FFFFFFFFFF)};
   endfunction
 
   // Integer square root of an 82-bit value (restoring algorithm).
@@ -161,7 +161,7 @@ module besm6_fp_core (
     root = 41'd0;
     rem  = 84'd0;
     for (int i = 40; i >= 0; i = i - 1) begin
-      rem  = (rem << 2) | {82'd0, (n >> (2 * i)) & 2'd3};
+      rem  = (rem << 2) | {82'd0, n[2 * i +: 2]};
       cand = ({43'd0, root} << 2) | 84'd1;
       if (rem >= cand) begin
         rem  = rem - cand;
@@ -201,8 +201,8 @@ module besm6_fp_core (
     num = '0; quo = '0; qrem = '0; n82 = '0; tsq = '0;
     root = '0; mask64 = '0; nres = 1'b0;
 
-    ea = a_i[47:41];
-    eb = b_i[47:41];
+    ea = {25'd0, a_i[47:41]};
+    eb = {25'd0, b_i[47:41]};
     ra = a_i[40:0];
     rb = b_i[40:0];
     na = ra[40];
@@ -233,7 +233,7 @@ module besm6_fp_core (
           sh = h - 39;
           rr = 41'd0;
           if (sh > 0) begin
-            rr      = magS >> sh;
+            rr      = 41'(magS >> sh);
             remS    = magS & ((176'd1 << sh) - 176'd1);
             roundBit= (176'd1 << (sh - 1));
             if (remS >= roundBit) begin
@@ -244,7 +244,7 @@ module besm6_fp_core (
               end
             end
           end else begin
-            rr = magS << (-sh);
+            rr = 41'(magS << (-sh));
           end
           result_o   = b6_finish(er + sh, rr, ss[175]);
           negative_o = ss[175];
@@ -262,7 +262,7 @@ module besm6_fp_core (
           k    = h - 39;
           er   = ea + eb + h - 143;
           if (k > 0) begin
-            rr      = prod >> k;
+            rr      = 41'(prod >> k);
             prodRem = prod & ((82'd1 << k) - 82'd1);
             thr82   = (82'd1 << (k - 1));
             if (prodRem >= thr82) begin
@@ -273,7 +273,7 @@ module besm6_fp_core (
               end
             end
           end else begin
-            rr = prod << (-k);
+            rr = 41'(prod << (-k));
           end
           nres       = (ra[40] ^ rb[40]);
           result_o   = b6_finish(er, rr, nres);
@@ -288,7 +288,7 @@ module besm6_fp_core (
           zero_o   = 1'b1;
         end else begin
           // Normalize both magnitudes to [2^39, 2^40).
-          ea = a_i[47:41];
+          ea = {25'd0, a_i[47:41]};
           ra = abs41(a_i[40:0]);
           h  = hb41(ra);
           if (h < 39) begin
@@ -298,7 +298,7 @@ module besm6_fp_core (
             ra = ra >> (h - 39);
             ea = ea + (h - 39);
           end
-          eb = b_i[47:41];
+          eb = {25'd0, b_i[47:41]};
           rb = abs41(b_i[40:0]);
           h  = hb41(rb);
           if (h < 39) begin
@@ -318,7 +318,7 @@ module besm6_fp_core (
           end
           quo  = num / {41'd0, rb};
           qrem = num % {41'd0, rb};
-          if (({1'b0, qrem} << 1) >= {41'd0, rb}) begin
+          if (({1'b0, qrem} << 1) >= {42'd0, rb}) begin
             quo = quo + 1;
             if (quo == (82'd1 << 40)) begin
               quo = quo >> 1;
@@ -343,7 +343,7 @@ module besm6_fp_core (
         end else if (na != nb) begin
           result_o = na ? 48'd1 : 48'd2;
         end else begin
-          ea = a_i[47:41];
+          ea = {25'd0, a_i[47:41]};
           ra = abs41(a_i[40:0]);
           h  = hb41(ra);
           if (h < 39) begin
@@ -353,7 +353,7 @@ module besm6_fp_core (
             ra = ra >> (h - 39);
             ea = ea + (h - 39);
           end
-          eb = b_i[47:41];
+          eb = {25'd0, b_i[47:41]};
           rb = abs41(b_i[40:0]);
           h  = hb41(rb);
           if (h < 39) begin
@@ -373,7 +373,7 @@ module besm6_fp_core (
       end
       // ------------------------------------------------------------------
       FP_FLOOR: begin
-        ea = a_i[47:41];
+        ea = {25'd0, a_i[47:41]};
         ra = a_i[40:0];
         if (ra == 41'd0) begin
           result_o = 48'd0;
@@ -415,7 +415,7 @@ module besm6_fp_core (
       end
       // ------------------------------------------------------------------
       FP_SQRT: begin
-        ea = a_i[47:41];
+        ea = {25'd0, a_i[47:41]};
         ra = a_i[40:0];
         if (ra == 41'd0 || ra[40]) begin
           result_o = 48'd0;
@@ -450,7 +450,7 @@ module besm6_fp_core (
       end
       // ------------------------------------------------------------------
       FP_NEG: begin
-        ea = a_i[47:41];
+        ea = {25'd0, a_i[47:41]};
         ra = a_i[40:0];
         if (ra == 41'd0) begin
           result_o = 48'd0;
@@ -765,7 +765,7 @@ module besm6_math (
     if (er < 0) return 48'd0;
     if (er > 127) return neg ? OVF_N : OVF_P;
     m = neg ? (~mag + 41'd1) : mag;
-    return ((er[6:0] << 41) | (m & 41'h1FFFFFFFFFF));
+    return ({41'd0, er[6:0]} << 41) | {7'd0, (m & 41'h1FFFFFFFFFF)};
   endfunction
 
   function automatic logic [47:0] b6_neg(input logic [47:0] w);
@@ -774,13 +774,13 @@ module besm6_math (
     e = w[47:41];
     if (!w[40]) begin // positive -> negative
       if (w[40:0] == (41'd1 << 39))
-        b6_neg = (((e - 7'd1) & 7'h7F) << 41) | 41'h10000000000;
+        b6_neg = {((e - 7'd1) & 7'h7F), 41'h10000000000};
       else
         b6_neg = {e, (~w[40:0] + 41'd1) & 41'h1FFFFFFFFFF};
     end else begin // negative -> positive
       mag = (~w[40:0] + 41'd1) & 41'h1FFFFFFFFFF;
       if (mag == (41'd1 << 40))
-        b6_neg = (((e + 7'd1) & 7'h7F) << 41) | 41'h08000000000;
+        b6_neg = {((e + 7'd1) & 7'h7F), 41'h08000000000};
       else
         b6_neg = {e, mag};
     end
@@ -792,7 +792,7 @@ module besm6_math (
     int h;
     if (k == 0) return 48'd0;
     neg = k < 0;
-    a = neg ? (-k) : k;
+    a = neg ? 41'(-k) : 41'(k);
     h = hb41(a);
     a = a << (39 - h);
     return b6_finish(65 + h, a, neg);
@@ -804,7 +804,7 @@ module besm6_math (
     logic [175:0] magS, remS, roundBit;
     logic [40:0] ra, rb, rr;
     int ea, eb, er, h, sh;
-    ea = a[47:41]; eb = b[47:41]; ra = a[40:0]; rb = b[40:0];
+    ea = {25'd0, a[47:41]}; eb = {25'd0, b[47:41]}; ra = a[40:0]; rb = b[40:0];
     aa = $signed({{135{ra[40]}}, ra});
     bb = $signed({{135{rb[40]}}, rb});
     if (ea < eb) begin bb = bb <<< (eb - ea); er = ea; end
@@ -815,14 +815,14 @@ module besm6_math (
     if (magS == 176'd0) return 48'd0;
     h = hb176(magS); sh = h - 39; rr = 41'd0;
     if (sh > 0) begin
-      rr = magS >> sh;
+      rr = 41'(magS >> sh);
       remS = magS & ((176'd1 << sh) - 176'd1);
       roundBit = (176'd1 << (sh - 1));
       if (remS >= roundBit) begin
         rr = rr + 41'd1;
         if (rr == (41'd1 << 40)) begin rr = rr >> 1; sh = sh + 1; end
       end
-    end else rr = magS << (-sh);
+    end else rr = 41'(magS << (-sh));
     return b6_finish(er + sh, rr, ss[175]);
   endfunction
 
@@ -837,7 +837,7 @@ module besm6_math (
     logic [40:0] ra, rb, rr;
     int ea, eb, er, h, k;
     logic neg;
-    ea = a[47:41]; eb = b[47:41];
+    ea = {25'd0, a[47:41]}; eb = {25'd0, b[47:41]};
     ra = a[40:0]; rb = b[40:0];
     if (ra == 41'd0 || rb == 41'd0) return 48'd0;
     ra = a[40] ? (~ra + 41'd1) : ra;
@@ -849,14 +849,14 @@ module besm6_math (
       if (prod[j] && h < 0) h = j;
     k = h - 39; er = ea + eb + h - 143;
     if (k > 0) begin
-      rr = prod >> k;
+      rr = 41'(prod >> k);
       rem = prod & ((82'd1 << k) - 82'd1);
       thr = (82'd1 << (k - 1));
       if (rem >= thr) begin
         rr = rr + 41'd1;
         if (rr == (41'd1 << 40)) begin rr = rr >> 1; er = er + 1; end
       end
-    end else rr = prod << (-k);
+    end else rr = 41'(prod << (-k));
     return b6_finish(er, rr, neg);
   endfunction
 
@@ -866,7 +866,7 @@ module besm6_math (
     logic [40:0] ra, rb;
     int ea, eb, er, h;
     logic neg;
-    ea = a[47:41]; eb = b[47:41];
+    ea = {25'd0, a[47:41]}; eb = {25'd0, b[47:41]};
     ra = a[40:0]; rb = b[40:0];
     if (rb == 41'd0 || ra == 41'd0) return 48'd0;
     neg = a[40] ^ b[40];
@@ -883,7 +883,7 @@ module besm6_math (
     else num = ({41'd0, ra} << 40);
     quo = num / {41'd0, rb};
     qrem = num % {41'd0, rb};
-    if (({1'b0, qrem} << 1) >= {41'd0, rb}) begin
+    if (({1'b0, qrem} << 1) >= {42'd0, rb}) begin
       quo = quo + 1;
       if (quo == (82'd1 << 40)) begin quo = quo >> 1; er = er + 1; end
     end
@@ -895,7 +895,7 @@ module besm6_math (
     logic [83:0] rem, cand;
     root = 41'd0; rem = 84'd0;
     for (int i = 40; i >= 0; i = i - 1) begin
-      rem = (rem << 2) | {82'd0, (n >> (2 * i)) & 2'd3};
+      rem = (rem << 2) | {82'd0, n[2 * i +: 2]};
       cand = ({43'd0, root} << 2) | 84'd1;
       if (rem >= cand) begin rem = rem - cand; root = (root << 1) | 41'd1; end
       else root = root << 1;
@@ -907,7 +907,7 @@ module besm6_math (
     logic [81:0] n82, tsq;
     logic [40:0] ra, root;
     int ea, d, sh, er, h;
-    ea = a[47:41]; ra = a[40:0];
+    ea = {25'd0, a[47:41]}; ra = a[40:0];
     if (ra == 41'd0 || ra[40]) return 48'd0;
     h = hb41(ra);
     if (h < 39) begin ra = ra << (39 - h); ea = ea - (39 - h); end
@@ -930,16 +930,16 @@ module besm6_math (
   function automatic logic [47:0] f_scale2(input logic [47:0] a, input int k);
     int e;
     if (a == 48'd0) return 48'd0;
-    e = a[47:41] + k;
+    e = {25'd0, a[47:41]} + k;
     if (e < 0) return 48'd0;
     if (e > 127) return a[40] ? OVF_N : OVF_P;
-    return ((e[6:0] << 41) | a[40:0]);
+    return ({41'd0, e[6:0]} << 41) | {7'd0, a[40:0]};
   endfunction
 
   function automatic logic signed [191:0] b6_to_fp(input logic [47:0] w);
     logic signed [40:0] m;
     int e, sh;
-    e = w[47:41]; m = $signed(w[40:0]);
+    e = {25'd0, w[47:41]}; m = $signed(w[40:0]);
     if (m == 0) b6_to_fp = 192'sd0;
     else begin
       sh = e + 24;
@@ -951,6 +951,7 @@ module besm6_math (
   function automatic logic [47:0] fp192_to_b6(input logic signed [191:0] v,
                                                input int fbits);
     logic [191:0] a, m, rem, thr;
+    logic [40:0] mant;
     logic neg; int h, sh, e;
     neg = v[191]; a = neg ? (-v) : v;
     if (a == 192'd0) fp192_to_b6 = 48'd0;
@@ -967,7 +968,10 @@ module besm6_math (
       e = h - fbits + 65;
       if (e < 0) fp192_to_b6 = 48'd0;
       else if (e > 127) fp192_to_b6 = neg ? OVF_N : OVF_P;
-      else fp192_to_b6 = ((e[6:0] << 41) | ((neg ? (-m) : m) & 41'h1FFFFFFFFFF));
+      else begin
+        mant = 41'(neg ? (-m) : m);
+        fp192_to_b6 = ({41'd0, e[6:0]} << 41) | {7'd0, mant};
+      end
     end
   endfunction
 
@@ -1002,10 +1006,10 @@ module besm6_math (
     logic signed [40:0] m;
     int e, sh;
     logic signed [63:0] v;
-    e = w[47:41]; m = $signed(w[40:0]);
+    e = {25'd0, w[47:41]}; m = $signed(w[40:0]);
     sh = e - 44;
-    if (sh >= 0) v = m <<< sh;
-    else v = m >>> (-sh);
+    if (sh >= 0) v = $signed({{23{m[40]}}, m}) <<< sh;
+    else v = $signed({{23{m[40]}}, m}) >>> (-sh);
     b6_to_q60 = v;
   endfunction
 
@@ -1028,7 +1032,7 @@ module besm6_math (
     if (ar < (192'd1 << 108)) begin
       sb = fp192_to_b6(rem, 128); cb = ONE_B;
     end else begin
-      z60 = rem >>> 68; cs = cordic_rot(z60);
+      z60 = 64'(rem >>> 68); cs = cordic_rot(z60);
       c62 = cs[127:64]; s62 = cs[63:0];
       sb = fp60_to_b6(s62); cb = fp60_to_b6(c62);
     end
@@ -1059,7 +1063,7 @@ module besm6_math (
     if (ar < (192'd1 << 108)) begin
       sb = fp192_to_b6(rem, 128); cb = ONE_B;
     end else begin
-      z60 = rem >>> 68; cs = cordic_rot(z60);
+      z60 = 64'(rem >>> 68); cs = cordic_rot(z60);
       c62 = cs[127:64]; s62 = cs[63:0];
       sb = fp60_to_b6(s62); cb = fp60_to_b6(c62);
     end
@@ -1077,7 +1081,7 @@ module besm6_math (
     int e;
     if (w == 48'd0) return 48'd0;
     aw = w[40] ? b6_neg(w) : w;
-    e = aw[47:41];
+    e = {25'd0, aw[47:41]};
     if (e > 105) begin // |x| > 2^41: atan rounds to pi/2
       z = fp192_to_b6(HALFPI, 128);
     end else if (e >= 65) begin // |x| >= 1
@@ -1104,7 +1108,7 @@ module besm6_math (
     one = ONE_B;
     if (w == 48'd0) return 48'd0;
     aw = w[40] ? b6_neg(w) : w;
-    e = aw[47:41];
+    e = {25'd0, aw[47:41]};
     if (e >= 65) z = fp192_to_b6(HALFPI, 128); // clamp |x|>=1
     else if (e < 44) z = aw; // asin(x) ~ x
     else begin
@@ -1122,9 +1126,9 @@ module besm6_math (
     logic signed [40:0] m;
     int e, k, n;
     if (w == 48'd0 || w[40]) return 48'd0; // x <= 0 -> 0
-    e = w[47:41]; m = $signed(w[40:0]);
+    e = {25'd0, w[47:41]}; m = $signed(w[40:0]);
     if (m <= 0) return 48'd0;
-    frac = (48'd65 << 41) | (m & 41'h1FFFFFFFFFF);
+    frac = (48'd65 << 41) | {7'd0, (m & 41'h1FFFFFFFFFF)};
     one = ONE_B;
     z = f_div(f_sub(frac, one), f_add(frac, one));
     z2 = f_mul(z, z);
@@ -1218,7 +1222,7 @@ module besm6_math (
       den = pow10_192(-k) << 96;
       d   = v / den;
       rem = v % den;
-      if (({1'b0, rem} << 1) >= den)
+      if (({1'b0, rem} << 1) >= {1'b0, den})
         d = d + 192'd1;
     end
     dec_scale = d;
@@ -1260,7 +1264,7 @@ module besm6_math (
     end
 
     neg = fmt_word[40];
-    e   = fmt_word[47:41];
+    e   = {25'd0, fmt_word[47:41]};
     mag = fmt_word[40] ? (~fmt_word[40:0] + 41'd1) : fmt_word[40:0];
 
     if (e >= 8) V = ({151'd0, mag} << (e - 8));
@@ -1276,8 +1280,8 @@ module besm6_math (
       end
     end
 
-    p = fmt_prec;
-    w = fmt_width;
+    p = {28'd0, fmt_prec};
+    w = {27'd0, fmt_width};
     Df   = dec_scale(V, p);
     lim  = pow10_192(p);
     thr  = ((192'd1 << 96) + lim - 192'd1) / lim;
@@ -1304,12 +1308,12 @@ module besm6_math (
       dtmp = intp; n = int_len;
       for (i = 0; i < 64; i = i + 1) begin
         if (i < n) begin
-          fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+          fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
         end
       end
       for (i = 63; i >= 0; i = i - 1) begin
         if (i < n) begin
-          ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+          ftmp[pos] = 8'h30 + {4'd0, fdig[i]}; pos = pos + 1;
         end
       end
       if (p > 0) begin
@@ -1317,12 +1321,12 @@ module besm6_math (
         dtmp = fracp;
         for (i = 0; i < 16; i = i + 1) begin
           if (i < p) begin
-            fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+            fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
           end
         end
         for (i = 15; i >= 0; i = i - 1) begin
           if (i < p) begin
-            ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+            ftmp[pos] = 8'h30 + {4'd0, fdig[i]}; pos = pos + 1;
           end
         end
       end
@@ -1334,12 +1338,12 @@ module besm6_math (
         dtmp = Ds % pow10_192(p);
         for (i = 0; i < 16; i = i + 1) begin
           if (i < p) begin
-            fdig[i] = dtmp % 192'd10; dtmp = dtmp / 192'd10;
+            fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
           end
         end
         for (i = 15; i >= 0; i = i - 1) begin
           if (i < p) begin
-            ftmp[pos] = 8'h30 + fdig[i]; pos = pos + 1;
+            ftmp[pos] = 8'h30 + {4'd0, fdig[i]}; pos = pos + 1;
           end
         end
       end
@@ -1347,9 +1351,9 @@ module besm6_math (
       if (de >= 0) begin ftmp[pos] = 8'h2B; absde = de; end
       else begin ftmp[pos] = 8'h2D; absde = -de; end
       pos = pos + 1;
-      ftmp[pos] = 8'h30 + ((absde / 100) % 10); pos = pos + 1;
-      ftmp[pos] = 8'h30 + ((absde / 10) % 10); pos = pos + 1;
-      ftmp[pos] = 8'h30 + (absde % 10); pos = pos + 1;
+      ftmp[pos] = 8'h30 + 8'((absde / 100) % 10); pos = pos + 1;
+      ftmp[pos] = 8'h30 + 8'((absde / 10) % 10); pos = pos + 1;
+      ftmp[pos] = 8'h30 + 8'(absde % 10); pos = pos + 1;
     end
 
     if (!fmt_right) begin
@@ -1705,7 +1709,7 @@ module besm6_math (
               mem_addr_o  <= bp_word;
               state <= P_WAIT;
             end else begin
-              cur_byte <= word_buf >> (40 - 8 * bp_idx);
+              cur_byte <= 8'(word_buf >> (40 - 8 * bp_idx));
               bp_advance();
               state <= P_HAVE;
             end
@@ -1797,7 +1801,7 @@ module besm6_math (
                   end else if (cur_byte == 8'h20) begin
                     state <= P_TOP;
                   end else if (is_digit(cur_byte)) begin
-                    p_value <= {40'd0, cur_byte} - 64'd48;
+                    p_value <= {56'd0, cur_byte} - 64'd48;
                     p_stage <= PS_NUM;
                     state   <= P_FETCH;
                   end else if (cur_byte == 8'h2D) begin
@@ -1846,7 +1850,7 @@ module besm6_math (
                     do_m14 <= 1'b1;
                     y_o    <= (parse_index << 24) | {40'd0, cur_byte};
                     do_y   <= 1'b1;
-                    a_o    <= p_neg ? ((~p_value) + 64'd1) : p_value;
+                    a_o    <= 48'(p_neg ? ((~p_value) + 64'd1) : p_value);
                     do_a   <= 1'b1;
                     saved_word  <= bp_word;
                     saved_idx   <= bp_idx;
@@ -1893,7 +1897,7 @@ module besm6_math (
               mem_addr_o  <= bp_word;
               state <= P_PEEKW;
             end else begin
-              peek_byte <= word_buf >> (40 - 8 * bp_idx);
+              peek_byte <= 8'(word_buf >> (40 - 8 * bp_idx));
               state <= P_PEEKD;
             end
           end

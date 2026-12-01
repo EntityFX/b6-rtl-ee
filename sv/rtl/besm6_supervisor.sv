@@ -230,7 +230,7 @@ module besm6_supervisor (
   always_comb begin
     fault_log_o       = 48'd0;
     fault_log_valid_o = 1'b0;
-    if (fault_index_i < fault_count_q) begin
+    if ({1'b0, fault_index_i} < fault_count_q) begin
       fault_log_o       = fault_log_q[fault_index_i];
       fault_log_valid_o = 1'b1;
     end

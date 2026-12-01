@@ -104,7 +104,7 @@ module besm6_print (
   input  logic        mem_ready_i
 );
   localparam logic [6:0] C_S64 = 7'd52;
-  localparam logic [3:0] LINEW = 128;
+  localparam logic [7:0] LINEW = 128;
 
   // FSM states.
   localparam logic [4:0] S_IDLE      = 5'd0;
@@ -213,7 +213,7 @@ module besm6_print (
   logic [1:0]  g_param;   // 0 none, 1 set position, 2 rep_cnt, 3 ITM rep_cnt
   logic [7:0]  g_rep;
   logic        g_space_only; // GOST/Dubna repeat advances over non-space cells
-  wire  [7:0]  ds_byte = ds_word >> (40 - 8 * ds_idx);
+  wire  [7:0]  ds_byte = 8'(ds_word >> (40 - 8 * ds_idx));
 
   // Numeric formatter.
   logic [47:0] num_word;
@@ -273,7 +273,7 @@ module besm6_print (
       den = pow10_192(-k) << 96;
       d   = v / den;
       rem = v % den;
-      if (({1'b0, rem} << 1) >= den)
+      if (({1'b0, rem} << 1) >= {1'b0, den})
         d = d + 192'd1;
     end
     dec_scale = d;
@@ -292,7 +292,8 @@ module besm6_print (
   integer real_de_c, real_k_c, real_exp_c, real_abs_c, real_digit_index_c;
   integer real_i_c;
   assign real_abs_c = (real_exp < 0) ? -real_exp : real_exp;
-  assign real_digit_index_c = real_dcount - 1 - (real_idx - 2);
+  assign real_digit_index_c = $signed({27'd0, real_dcount}) - 32'sd1
+                            - ($signed({26'd0, real_idx}) - 32'sd2);
   always @* begin
     real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
     real_digits_c = 80'd0;
@@ -312,18 +313,18 @@ module besm6_print (
           if (real_v_c >= real_limit_c) real_de_c = real_i_c;
           real_limit_c = real_limit_c * 192'd10;
         end
-        real_k_c = num_digits - 7'd5 - real_de_c;
+        real_k_c = {25'd0, num_digits} - 32'sd5 - real_de_c;
         real_d_c = dec_scale(real_v_c, real_k_c);
         real_exp_c = real_de_c + 1;
-        real_limit_c = pow10_192(num_digits - 7'd4);
+        real_limit_c = pow10_192({25'd0, num_digits} - 32'd4);
         if (real_d_c >= real_limit_c) begin
           real_d_c = real_d_c / 192'd10;
           real_exp_c = real_exp_c + 1;
         end
       end
       for (real_i_c = 0; real_i_c < 20; real_i_c = real_i_c + 1) begin
-        if (real_i_c < (num_digits - 7'd4)) begin
-          real_digits_c[real_i_c*4 +: 4] = real_d_c % 192'd10;
+        if (real_i_c < ({25'd0, num_digits} - 32'd4)) begin
+          real_digits_c[real_i_c*4 +: 4] = 4'(real_d_c % 192'd10);
           real_d_c = real_d_c / 192'd10;
         end
       end
@@ -335,7 +336,7 @@ module besm6_print (
     lim = 8'd0;
     for (int i = 0; i < 128; i = i + 1)
       if (lbuf[i] != G_SPACE)
-        lim = i + 1;
+        lim = 8'(i + 1);
     return lim;
   endfunction
 
@@ -625,7 +626,7 @@ module besm6_print (
 
           S_INFO_DEC: begin
             info_word   <= cur_word;
-            fmt         <= cur_word[47:44];
+            fmt         <= {3'd0, cur_word[47:44]};
             offset      <= cur_word[42:36];
             digits      <= cur_word[30:24];
             finish_bit  <= cur_word[23];
@@ -709,7 +710,7 @@ module besm6_print (
             // cur byte = ds_word >> (40 - 8*ds_idx)
             if (ds_mode == DSM_GOST) begin
               if (g_param == 2'd1) begin
-                position <= {1'b0, ds_byte & 8'h7F};
+                position <= {1'b0, ds_byte[6:0]};
                 g_param  <= 2'd0;
                 ds_advance();
                 state <= S_DS_FETCH;
@@ -940,7 +941,7 @@ module besm6_print (
               real_exp    <= real_exp_c;
               real_dcount <= num_digits[4:0] - 5'd4;
               for (int i = 0; i < 20; i = i + 1)
-                if (i < (num_digits - 7'd4))
+                if (i < ({25'd0, num_digits} - 32'd4))
                   rdig[i] <= real_digits_c[i*4 +: 4];
               num_left <= num_digits + 7'd2;
               real_idx <= 6'd0;
@@ -959,7 +960,7 @@ module besm6_print (
                 w64        <= w64 << 3;
               end else if (num_mode == 2'd1) begin
                 pending_ch <= (w64[63:60] < 4'd10) ? {4'd0, w64[63:60]}
-                                                   : (8'h20 + w64[63:60] - 8'd10);
+                                                   : (8'h20 + {4'd0, w64[63:60]} - 8'd10);
                 w64        <= w64 << 4;
               end else if (num_mode == 2'd2) begin
                 if (num_idx == 5'd11) begin
@@ -977,15 +978,15 @@ module besm6_print (
                 end else if (real_idx == 6'd1) begin
                   pending_ch <= real_neg ? 8'h0B : 8'h0A;
                 end else if (real_idx < (2 + real_dcount)) begin
-                  pending_ch <= rdig[real_digit_index_c[4:0]];
+                  pending_ch <= {4'd0, rdig[real_digit_index_c[4:0]]};
                 end else if (real_idx == (2 + real_dcount)) begin
                   pending_ch <= 8'h10;
                 end else if (real_idx == (3 + real_dcount)) begin
                   pending_ch <= (real_exp >= 0) ? 8'h0A : 8'h0B;
                 end else if (real_idx == (4 + real_dcount)) begin
-                  pending_ch <= ((real_abs_c / 10) % 10);
+                  pending_ch <= 8'((real_abs_c / 10) % 10);
                 end else begin
-                  pending_ch <= (real_abs_c % 10);
+                  pending_ch <= 8'(real_abs_c % 10);
                 end
                 real_idx <= real_idx + 6'd1;
               end
@@ -1063,7 +1064,7 @@ module besm6_print (
 
           S_FIN_SKIP: begin
             if (skip_field != 3'd0)
-              skip_lines <= skip_field + 1;
+              skip_lines <= {29'd0, skip_field} + 32'd1;
             state <= S_CALL_END;
           end
 
@@ -1189,11 +1190,11 @@ module besm6_print (
               // A machine-stop flush ends the record stream.  A mid-run E71
               // _finishPrint() resume keeps the separator debt C# leaves for
               // the next *64 record, producing the same blank line.
-              skip_lines <= (fn_req && fn_resume_q) ? 1'b1 : 1'b0;
+              skip_lines <= (fn_req && fn_resume_q) ? 32'd1 : 32'd0;
               state     <= S_FINAL_NL;
             end else begin
               if (fn_req && fn_resume_q)
-                skip_lines <= 1'b1;
+                skip_lines <= 32'd1;
               state <= S_DONE;
             end
           end

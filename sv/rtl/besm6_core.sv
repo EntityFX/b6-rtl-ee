@@ -990,11 +990,11 @@ module besm6_core (
     unique case (d_a_source)
       AS_ALU:      a_next = alu_result[47:0];
       AS_MEMORY:   a_next = operand_q;
-      AS_INDEX_M:  a_next = selected_m;
+      AS_INDEX_M:  a_next = {33'd0, selected_m};
       AS_Y:        a_next = y_o;
       AS_A_HOLD:   a_next = a_o;
       AS_R:        a_next = {42'b0, r_o};
-      AS_M_EA:     a_next = m_read[effective_addr_o[3:0]];
+      AS_M_EA:     a_next = {33'd0, m_read[effective_addr_o[3:0]]};
       AS_FPU:      a_next = fpu_res[47:0];
       default:     a_next = alu_result[47:0];
     endcase

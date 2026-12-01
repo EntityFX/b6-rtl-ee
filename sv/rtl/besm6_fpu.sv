@@ -114,17 +114,17 @@ package besm6_fpu_pkg;
       rflag = rflag_in;
       zero_result = 1'b0;
       rr = 64'd0;
-      if (!(r & R_NORM_DISABLE)) begin
-        i = (m >>> 39) & 3;
+      if ((r & R_NORM_DISABLE) == 6'd0) begin
+        i = {30'd0, m[40:39]};
         if (i == 0) begin
           nb = m & B40;
           if (nb != 0) begin
             hb = hb64(nb);
             cnt = 39 - hb;
             nb = nb << cnt;
-            rr = (y >> (40 - cnt)) & B40;
+            rr = ({16'd0, y} >> (40 - cnt)) & B40;
             m = nb | rr;
-            y = (y << cnt) & M48;
+            y = y << cnt;
             ex = ex - cnt;
           end else begin
             nb = {16'd0, y} & B40;
@@ -146,9 +146,9 @@ package besm6_fpu_pkg;
             hb = hb64(nb);
             cnt = 39 - hb;
             nb = (nb << cnt) | ((64'd1 << cnt) - 64'd1);
-            rr = (y >> (40 - cnt)) & B40;
+            rr = ({16'd0, y} >> (40 - cnt)) & B40;
             m = BIT41 | ((~nb) & B40) | rr;
-            y = (y << cnt) & M48;
+            y = y << cnt;
             ex = ex - cnt;
           end else begin
             nb = ({16'd0, ~y}) & B40;
@@ -182,7 +182,7 @@ package besm6_fpu_pkg;
         zero_result = 1'b1;
       ovf = ex[7] && ((r & R_OVF_DISABLE) == 6'd0);
       a64 = ({57'd0, ex[6:0]} << 41) & M48;
-      aout = a64[47:0] | {3'd0, unrounded[40:0]};
+      aout = a64[47:0] | {7'd0, unrounded[40:0]};
       yout = y[47:0] & 48'hFFFFFFFFFF;   // oracle: Y = y & BITS40
       fpu_norm = zero_result ? fpu_zero(prev_y) : {ovf, yout, aout};
     end
@@ -292,11 +292,11 @@ package besm6_fpu_pkg;
       y4 = 48'd0;
       if (nbits > 0) begin
         if (nbits < 48) begin
-          y4 = (acc << (48 - nbits)) & M48;
-          a4 = (acc >> nbits) & M48;
+          y4 = (acc << (48 - nbits)) & 48'hFFFFFFFFFFFF;
+          a4 = (acc >> nbits) & 48'hFFFFFFFFFFFF;
         end else begin
           if ((nbits - 48) < 48)
-            y4 = (acc >> (nbits - 48)) & M48;
+            y4 = (acc >> (nbits - 48)) & 48'hFFFFFFFFFFFF;
           else
             y4 = 48'd0;
           a4 = 48'd0;
@@ -304,11 +304,11 @@ package besm6_fpu_pkg;
       end else if (nbits < 0) begin
         n = -nbits;
         if (n < 48) begin
-          y4 = (acc >> (48 - n)) & M48;
-          a4 = (acc << n) & M48;
+          y4 = (acc >> (48 - n)) & 48'hFFFFFFFFFFFF;
+          a4 = (acc << n) & 48'hFFFFFFFFFFFF;
         end else begin
           if ((n - 48) < 48)
-            y4 = (acc << (n - 48)) & M48;
+            y4 = (acc << (n - 48)) & 48'hFFFFFFFFFFFF;
           else
             y4 = 48'd0;
           a4 = 48'd0;
@@ -426,7 +426,7 @@ package besm6_fpu_pkg;
             m2 = -m2;
         end
       end
-      diff = $signed({1'b0, e1}) - $signed({1'b0, e2});
+      diff = 32'($signed({1'b0, e1}) - $signed({1'b0, e2}));
       if (diff < 0) begin
         diff = -diff;
       end else begin
@@ -440,7 +440,7 @@ package besm6_fpu_pkg;
         // No alignment or remainder.
       end else if (diff <= 40) begin
         yy = (m1 << (40 - diff)) & B40;
-        y = yy[47:0] & M48;
+        y = yy[47:0];
         rflag = (y != 48'd0);
         m1 = ((m1 >>> diff) |
               (neg ? (-64'sd1 << (40 - diff)) : 64'sd0)) & B42;
@@ -609,13 +609,13 @@ package besm6_fpu_pkg;
         FPU_UNPACK: res = {1'b0, 48'd0, fpu_unpack(acc, val)};
         FPU_CYCLIC: res = {1'b0, 48'd0, fpu_cyclic_add(acc, val)};
         FPU_COUNT:  res = {1'b0, 48'd0,
-                           fpu_cyclic_add(fpu_count_ones(acc), val)};
+                           fpu_cyclic_add(48'(fpu_count_ones(acc)), val)};
         FPU_ANX: begin
           if (acc != 48'd0) begin
             nbits = 48 - fpu_highest_bit(acc);
             sh = fpu_shift(acc, prev_y, nbits);
             res = {1'b0, sh[47:0],
-                   fpu_cyclic_add(fpu_highest_bit(acc), val)};
+                   fpu_cyclic_add(48'(fpu_highest_bit(acc)), val)};
           end else begin
             res = {1'b0, 48'd0, fpu_cyclic_add(48'd0, val)};
           end
@@ -633,7 +633,7 @@ package besm6_fpu_pkg;
           end
         end
         FPU_RTE: begin
-          a64 = ({57'd0, (r & imm[6:0])} << 41) & M48;
+          a64 = ({57'd0, ({1'b0, r} & imm[6:0])} << 41) & M48;
           res = {1'b0, prev_y, a64[47:0]};
         end
         default: res = {1'b0, prev_y, acc};

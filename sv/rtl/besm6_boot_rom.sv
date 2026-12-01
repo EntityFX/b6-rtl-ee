@@ -75,7 +75,7 @@ module besm6_boot_rom (
   localparam int unsigned LOADER_WORDS = 12;
   localparam int unsigned TABLE_WORDS  = 9;
   localparam int unsigned COPY_WORDS   = LOADER_WORDS + TABLE_WORDS;
-  localparam logic [4:0]  LAST_INDEX   = COPY_WORDS - 1;
+  localparam logic [4:0]  LAST_INDEX   = 5'(COPY_WORDS - 1);
   localparam logic [14:0] RESET_K      = LOADER_BASE;
 
   // Loader code, ascending address.
