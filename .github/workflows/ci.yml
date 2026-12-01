@@ -1,0 +1,173 @@
+name: BESM-6 RTL CI
+
+# Default push/PR path is the fast, clean-checkout-safe mode.
+# Full mode and the optional directed/smoke jobs are explicit manual dispatches:
+# they need reports/fixtures, Icarus, the C# reference and/or a built bridge that
+# are not committed to this repository.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "fast (compile + pure unit subset) or full unittest discover"
+        required: true
+        default: fast
+        type: choice
+        options:
+          - fast
+          - full
+      run_media:
+        description: "Run the directed media testbench"
+        required: false
+        default: false
+        type: boolean
+      run_monsys:
+        description: "Run short MONSYS and examples/assem.dub smokes (needs C# reference)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: Fast compile + unit subset
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'fast' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tool versions
+        run: |
+          python --version
+          git rev-parse HEAD
+      - name: Run fast CI
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "besm6-ci-fast"
+          python -X utf8 tools/ci_run.py --mode fast --out-dir $out
+      - name: Upload fast CI artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-fast
+          path: ${{ runner.temp }}/besm6-ci-fast
+          if-no-files-found: warn
+          retention-days: 14
+
+  full:
+    name: Full unittest (reports/fixtures required)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
+    # On a machine that has reports/ restored, set the optional repository
+    # variable BESM6_FULL_RUNNER to that self-hosted runner label; otherwise
+    # this job intentionally fails the prerequisite check on a clean checkout.
+    runs-on: ${{ vars.BESM6_FULL_RUNNER || 'windows-latest' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BESM6_REPORTS_ROOT: ${{ vars.BESM6_REPORTS_ROOT }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Icarus Verilog
+        run: choco install iverilog --no-progress -y
+      - name: Run full CI
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "besm6-ci-full"
+          python -X utf8 tools/ci_run.py --mode full --out-dir $out
+      - name: Upload full CI artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-full
+          path: ${{ runner.temp }}/besm6-ci-full
+          if-no-files-found: warn
+          retention-days: 14
+
+  media:
+    name: Directed media tests
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_media }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Icarus Verilog
+        run: choco install iverilog --no-progress -y
+      - name: Run media CI
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "besm6-ci-media"
+          python -X utf8 tools/ci_run.py --mode fast --media --out-dir $out
+      - name: Upload media CI artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-media
+          path: ${{ runner.temp }}/besm6-ci-media
+          if-no-files-found: warn
+          retention-days: 14
+
+  monsys-smoke:
+    name: Short MONSYS/assem smoke
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_monsys }}
+    # Requires a runner that can see the C# reference checkout and a built
+    # tools/CSharpBridge Release DLL. Configure BESM6_REFERENCE and optionally
+    # BESM6_SMOKE_RUNNER as repository variables.
+    runs-on: ${{ vars.BESM6_SMOKE_RUNNER || 'windows-latest' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BESM6_REFERENCE: ${{ vars.BESM6_REFERENCE }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Icarus Verilog
+        run: choco install iverilog --no-progress -y
+      - name: Build C# bridge
+        run: dotnet build tools/CSharpBridge -c Release
+      - name: Run MONSYS/assem smoke
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "besm6-ci-monsys"
+          python -X utf8 tools/ci_run.py --mode fast `
+            --monsys-smoke --assem-smoke --out-dir $out
+      - name: Upload MONSYS smoke artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-monsys-smoke
+          path: ${{ runner.temp }}/besm6-ci-monsys
+          if-no-files-found: warn
+          retention-days: 14
