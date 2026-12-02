@@ -83,6 +83,11 @@ fit нужен Vivado/Quartus/Gowin и реальный mapped netlist.
 | Media dense on-chip (1 966 080 слов ≈ 94,4 Mb) | **~100+ мм² → только external** |
 | CPU + 4K×48 тест-чип | 1,5–2,5 мм² |
 
+**Измеренная Sky130 HD площадь логики** (Yosys + Liberty, без area recovery,
+без timing): `besm6_core_pipe` — **88 609 mapped cells / 2 960 FF / 0,507 мм²**
+(507 198 µm²; sequential 14,6 %). Это только logic, без SRAM; консервативный
+mapping, не PPA/fmax. Детали — `synth/sta/README.md`.
+
 Первый silicon: **$15–35k** включая корпусировку/тест; основная стоимость —
 инженерное время, DFT, P&R, STA, DRC/LVS, SRAM-макросы и bring-up.
 
@@ -101,7 +106,7 @@ fit нужен Vivado/Quartus/Gowin и реальный mapped netlist.
 
 | Блок | Транзисторы (оценка) | Комментарий |
 |---|---:|---|
-| CPU logic (~308K AIG) | **~2–2,5 млн** | ~1,2–2,1 мм² Sky130 |
+| CPU logic (mapped) | **~0,5–0,8 млн** (оценка) | 88 609 cells / 2 960 FF → **0,507 мм²** Sky130 HD (no area recovery); 308K AIG — pre-ABC complexity, не площадь |
 | SRAM 32K×48 (6T) | **~9,4 млн** | ~1,2–1,8 мм²; память в 4–5× дороже CPU |
 | Media dense on-chip (1 966 080 слов ≈ 94,4 Mb) | **~565 млн** | только external |
 | 32K×48 на flip-flop'ах | ~35–40 млн | в 4× хуже SRAM; не допускать |
