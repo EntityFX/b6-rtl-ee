@@ -75,19 +75,13 @@ penalty 2, load-use 2, а память и так узкое место. Разд
 ### 1.2. Приоритет и flush
 
 Приоритет MEM-WB: `clear > debug abort > halt/trap/fault/extracode/debug
-transfer > IJ return > IRQ > normal branch`. Точные правила:
-
-| Событие | Retire | Что сбрасывается / куда redirect |
-|---|---|---|
-| Branch taken (EX) | да, на MEM-WB | IF/ID, младший EX; цель, H=0 |
-| `ext_skip_half` | да | правая половина слова; K+1, H=0 |
-| Extracode vector | да | IF/ID/EX/младший WB; `0x140+opcode` (`0x170/0x171` для E20/E21), H=0 |
-| IRQ entry | да | младшие + FIFO; `irq_vector_i`, H=0, ApplyC=0, M27/M23 |
-| Debug abort | **нет** | инструкция и младшие; `cont`, H=0, C=0, ApplyC=0 |
-| Fault/trap | нет | инструкция и младшие; `pipe_fault_o` latched |
-| STOP/halt | да | младшие + FIFO, затем halt |
-| `clear_i` | нет | всё, K=0/H=0, `retired_o=0` |
-| `completion_held_i` | отложен | commit удерживается, без flush |
+transfer > IJ return > IRQ > normal branch`. Branch taken, `ext_skip_half`,
+extracode vector, IRQ entry, STOP/halt и supervisor return коммитятся и
+сбрасывают младшие стадии/FIFO; vector redirect — `0x140+opcode` (`0x170/0x171`
+для E20/E21), H=0. Debug abort и precise fault **не** коммитятся: инструкция и
+младшие сбрасываются, debug идёт на `cont` (H=0, C=0, ApplyC=0), fault остаётся
+latched в `pipe_fault_o`. `clear_i` сбрасывает всё (K=0/H=0, `retired_o=0`);
+`completion_held_i` удерживает commit без flush.
 
 ### 1.3. Про fmax
 
@@ -117,14 +111,12 @@ CPI         = port_floor + collision
 
 При FIFO 4 и branch penalty 1 модель давала 1.450 CPI на Dhrystone-like,
 1.605 на memory-heavy, 1.565 на register-heavy, 2.630 на BEMSH-like. Реальные
-измерения на `.dub` — 2.5–3.17 CPI (раздел 4). Разница — stack-формы, RMW,
-удержания FPU/extracode, store-to-fetch flush и реальная память; модель была
-оптимистичной и для gate не использовалась.
-
-Практические выводы модели: FIFO 8 против 2 даёт 0.017–0.061 CPI (1.1–3.7%);
-FIFO 4 — почти всё преимущество при меньшей площади. Dual-port даёт
-0.015–0.142 CPI (1–8.6%), то есть меньше, чем разница между плохой и хорошей
-реализацией hazard/forwarding. Поэтому dual-port не главный рычаг.
+измерения на `.dub` — 2.5–3.17 CPI: модель не учла stack-формы, RMW, удержания
+FPU/extracode, store-to-fetch flush и реальную память, поэтому для gate не
+использовалась. Практические выводы: FIFO 8 против 2 даёт 0.017–0.061 CPI
+(1.1–3.7%), FIFO 4 — почти всё преимущество при меньшей площади; dual-port даёт
+0.015–0.142 CPI (1–8.6%), меньше разницы между плохой и хорошей реализацией
+hazard/forwarding. Dual-port не главный рычаг.
 
 ## 3. Milestone-история M1..M4b2c
 
@@ -148,36 +140,28 @@ FIFO 4 — почти всё преимущество при меньшей пл
 
 ### 3.1. Что именно закрывали milestones
 
-- **M1:** FIFO/IF/hazard отдельными модулями, skeleton без архитектурного
-  commit; negative control comparator'а ловил подмену A/M5/K.
-- **M2:** реальный integer/control subset; всё вне subset — терминальный
-  unsupported/trap, не NOP. MEM-WB уже был единственной точкой commit.
-- **M3a:** 27 обычных опкодов, stack-формы, store-to-fetch. Directed 6 и 9
-  падают при отключённой coherence — это negative control, а не случайный PASS.
-- **M3b1:** FPU комбинационно в MEM-WB по `fpu_exec`; extracode получает
-  реальную границу req/done, M14 = EA, vector/skip, терминальные halt/trap.
-  Внешний сервис в TB — детерминированная заглушка.
-- **M3b2a/b:** STOP — обычная коммитящаяся инструкция; precise fault не пишет
-  архитектуру и не инкрементирует `retired_o`; supervisor `IJ reg=2/3`; E75
-  intercept приоритетнее branch. IRQ принимается только на RETIRE, с
-  pre-advance K/H, чтобы неизменённый `besm6_arch_regs` сохранил golden M27/M23.
-  E67 владеет one-shot fetch/mem watch, abort без retire, `cont`; sweep 80/80
-  включает opcode 55.
-- **M4a/b1:** store buffer — теневая копия committed stores, совпадение по
-  полному 15-битному адресу (`tag_q[addr[2:0]] == addr`), чтобы
-  `0x0300`/`0x0308` не алиасились; zero-address не занимает порт. Обёртка
-  `besm6_cpu_top_pipe` сохраняет 84 порта/1039 бит, golden и pipeline идут
-  через **свои** реальные контроллеры и RAM; совпали K/H/A/Y/R/C/ApplyC/
-  M1..M15, `retired_o`, halt/trap/unsupported и все 32768 слов.
-- **M4b2a/b/c:** compile-time switch, golden default не тронут; старый
-  `besm6_machine_tb` имел три hierarchical reference в `u_core`, в
-  pipeline-ветке они заменены через `ifdef` без runtime-патчинга. Реальный
-  блокер `hello`: после S70 pipeline исполнил `STI` из старого слова
-  `0xB61A6E` на `retired=5 143 118`, не записал C, обнулил M5, уменьшил M15;
-  S70 переписывает следующие слова кода, а fetch уже выбрал их спекулятивно.
-  Фикс — redirect/flush fetch на всё время extracode
-  (`ex_ext_redirect = ex_ext_active`), а не только для левой половины; prog 40
-  воспроизводит форму `hello`, до фикса `FIRST_DIVERGENCE ... A=0`, после — PASS.
+Все этапы проверялись lockstep'ом по `retired`-индексу: K/H/A/Y/R/C/ApplyC/
+M1..M15, trap/unsupported/halted, supervisor state (mode/M23/M26/M27/status),
+ordered memory-write trace и финальные 32768 слов. Negative controls
+обязательны: directed 6/9 падают при отключённой store-to-fetch coherence,
+comparator ловит подмену A/M5/K, debug/IRQ-прогоны падают без реального
+hit/ack.
+
+Ключевые семантические решения: всё вне поддержанного subset — терминальный
+unsupported/trap, не NOP; precise fault не пишет архитектуру и не
+инкрементирует `retired_o`; STOP коммитится как обычная инструкция. IRQ
+принимается только на RETIRE, с pre-advance K/H, чтобы неизменённый
+`besm6_arch_regs` сохранил golden M27/M23. E67 владеет one-shot fetch/mem watch,
+abort без retire, `cont`; sweep 80/80 включает opcode 55. Store buffer — теневая
+копия committed stores с полным 15-битным сравнением адреса
+(`tag_q[addr[2:0]] == addr`), чтобы `0x0300`/`0x0308` не алиасились.
+
+Реальный блокер `hello`: после S70 pipeline исполнил `STI` из старого слова
+`0xB61A6E` на `retired=5 143 118`, не записал C, обнулил M5, уменьшил M15; S70
+переписывает следующие слова кода, а fetch уже выбрал их спекулятивно. Фикс —
+redirect/flush fetch на всё время extracode (`ex_ext_redirect = ex_ext_active`),
+а не только для левой половины. Prog 40 воспроизводит форму `hello`: до фикса
+`FIRST_DIVERGENCE ... A=0`, после — PASS.
 
 ## 4. 13/13 pipeline: доказательство и CPI
 
@@ -258,12 +242,11 @@ Dhrystone/BEMSH/FPU-heavy: A 1.451/2.693/1.358; B 1.482/3.000/4.520; C
 успешном STA: B +1.2–1.8×, C +1.15–1.40×, D +1.35–1.75×, E +1.45–1.95×.
 
 Рекомендация: **D (`pipe2`) внедрять в два шага через C (`retimed`)**. B —
-fallback: дёшев по площади, но FPU-heavy CPI 4.52 и слабый fmax, если после
-удаления div/pack критическим станет add/norm. C — минимальный риск: убирает
-самый вероятный длинный путь и позволяет по STA решить, нужен ли D. E — только
-если D не хватило. Фазы: 0 — STA baseline (FPU в top-3 и ≥25% задержки — go);
-1 — retimed; 2 — pipe2; 3 — pipe3 по результату фазы 2. Оценка C+D без formal —
-15–25 pd.
+fallback (дёшев по площади, но FPU-heavy CPI 4.52 и слабый fmax, если после
+удаления div/pack критическим станет add/norm); C — минимальный риск и проверка
+по STA, нужен ли D; E — только если D не хватило. Фазы: 0 — STA baseline (FPU в
+top-3 и ≥25% задержки — go), 1 — retimed, 2 — pipe2, 3 — pipe3 по результату
+фазы 2. Оценка C+D без formal — 15–25 pd.
 
 ### 5.3. Retimed-реализация (`c8d90fc`)
 
