@@ -30,7 +30,14 @@
 `ifndef BESM6_MEM_CONTROLLER_SV
 `define BESM6_MEM_CONTROLLER_SV
 
-module besm6_mem_controller (
+module besm6_mem_controller #(
+  // Physical word-address width presented to the SRAM adapter.  The BESM-6
+  // virtual address is 15 bits and the historical default is therefore 15
+  // (32K x 48).  SoC profiles with MMU-expanded or external memory widen this
+  // to 16/17 (64K/128K) without changing the datapath; the complete top must
+  // pass the same value to its sram_addr_o port.
+  parameter int unsigned ADDR_W = 15
+) (
   input  logic        clk,
   input  logic        rst,
   input  logic        clear_i,
@@ -56,7 +63,7 @@ module besm6_mem_controller (
   // Single-port SRAM adapter.
   output logic        mem_req_o,
   output logic        mem_write_o,
-  output logic [14:0] mem_addr_o,
+  output logic [ADDR_W-1:0] mem_addr_o,
   output logic [47:0] mem_wdata_o,
   output logic [5:0]  mem_be_o,
   input  logic        mem_ready_i,
@@ -86,7 +93,7 @@ module besm6_mem_controller (
 
   // Write queue storage.  q_valid is kept alongside count so that a drained
   // slot can never be mistaken for a live entry.
-  logic [14:0] q_addr  [0:QUEUE_DEPTH-1];
+  logic [ADDR_W-1:0] q_addr [0:QUEUE_DEPTH-1];
   logic [47:0] q_data  [0:QUEUE_DEPTH-1];
   logic [5:0]  q_be    [0:QUEUE_DEPTH-1];
   logic        q_valid [0:QUEUE_DEPTH-1];
@@ -125,7 +132,7 @@ module besm6_mem_controller (
       if (!fwd_hit && (fi <= count)) begin
         q_slot = (queue_used - fi) % QUEUE_DEPTH_4;
         if (q_valid[q_slot[2:0]] &&
-            (q_addr[q_slot[2:0]] == data_addr_i[14:0])) begin
+            (q_addr[q_slot[2:0]] == data_addr_i[ADDR_W-1:0])) begin
           fwd_hit  = 1'b1;
           fwd_data = q_data[q_slot[2:0]];
         end
@@ -162,8 +169,8 @@ module besm6_mem_controller (
   // ---------------------------------------------------------------------
   assign mem_req_o   = (state != CS_IDLE);
   assign mem_write_o = (state == CS_WRITE);
-  assign mem_addr_o  = (state == CS_FETCH) ? fetch_addr_i[14:0] :
-                       (state == CS_LOAD)  ? data_addr_i[14:0]  :
+  assign mem_addr_o  = (state == CS_FETCH) ? fetch_addr_i[ADDR_W-1:0] :
+                       (state == CS_LOAD)  ? data_addr_i[ADDR_W-1:0]  :
                                              q_addr[head];
   assign mem_wdata_o = (state == CS_WRITE) ? q_data[head] : 48'd0;
   assign mem_be_o    = (state == CS_WRITE) ? q_be[head]   : 6'h3F;
@@ -200,7 +207,7 @@ module besm6_mem_controller (
       end
     end else begin
       if (store_fire) begin
-        q_addr[wr_idx]  <= data_addr_i[14:0];
+        q_addr[wr_idx]  <= data_addr_i[ADDR_W-1:0];
         q_data[wr_idx]  <= data_wdata_i;
         q_be[wr_idx]    <= data_be_i;
         q_valid[wr_idx] <= 1'b1;

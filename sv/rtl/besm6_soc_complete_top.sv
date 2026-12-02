@@ -107,7 +107,15 @@
 `include "besm6_service_arbiter.sv"
 `include "besm6_guest_mmio.sv"
 
-module besm6_soc_complete_top (
+module besm6_soc_complete_top #(
+  // Physical word-address width for the SRAM adapter.  The default 15 keeps
+  // the historical 32K x 48 BESM-6 address space and all existing harnesses
+  // unchanged.  A Zynq profile may pass 16/17 to expose 64K/128K words; the
+  // MMU sys_addr output already carries the expanded 19-bit page-frame address,
+  // so the only change is carrying those bits through the bus queue instead of
+  // truncating to the low 15.
+  parameter int unsigned MEM_ADDR_W = 15
+) (
   input  logic        clk,
   input  logic        rst,
 
@@ -161,7 +169,7 @@ module besm6_soc_complete_top (
   // Single-port SRAM adapter.
   output logic        sram_req_o,
   output logic        sram_write_o,
-  output logic [14:0] sram_addr_o,
+  output logic [MEM_ADDR_W-1:0] sram_addr_o,
   output logic [47:0] sram_wdata_o,
   output logic [5:0]  sram_be_o,
   input  logic        sram_ready_i,
@@ -1051,7 +1059,7 @@ module besm6_soc_complete_top (
 
     .fetch_req_i(bus_fetch_req),
     .fetch_write_i(1'b0),
-    .fetch_addr_i({9'd0, fetch_mmu_paddr}),
+    .fetch_addr_i(fetch_mmu_sys_addr),
     .fetch_wdata_i(48'd0),
     .fetch_be_i(6'h3F),
     .fetch_size_i(2'b00),
@@ -1061,7 +1069,7 @@ module besm6_soc_complete_top (
 
     .data_req_i(bus_data_req),
     .data_write_i(cpu_mem_write),
-    .data_addr_i({9'd0, data_mmu_paddr}),
+    .data_addr_i(data_mmu_sys_addr),
     .data_wdata_i(cpu_mem_wdata),
     .data_be_i(cpu_mem_be),
     .data_size_i(cpu_mem_size),
@@ -1098,7 +1106,9 @@ module besm6_soc_complete_top (
   assign mc_rdata = (mc_src == MC_SRC_FETCH) ? mc_fetch_rdata : mc_data_rdata;
   assign mc_error = (mc_src == MC_SRC_FETCH) ? mc_fetch_error : mc_data_error;
 
-  besm6_mem_controller u_mc (
+  besm6_mem_controller #(
+    .ADDR_W(MEM_ADDR_W)
+  ) u_mc (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
