@@ -139,6 +139,137 @@ module besm6_machine_tb;
   logic [14:0] trace_next_k_q;
   logic        trace_next_h_q;
 
+`ifdef BESM6_HYBRID_MEDIA
+  // Hybrid media configuration.  The C++ model has no host file I/O, so the
+  // testbench translates the same plusargs the RTL media memory model uses
+  // into DPI loaders/configuration calls.
+  import "DPI-C" function void besm6_media_dpi_load_drum(
+    input int bank, input string path);
+  import "DPI-C" function void besm6_media_dpi_load_disk(
+    input int slot, input string path);
+  import "DPI-C" function void besm6_media_dpi_copy_physio_from_slot(
+    input int slot);
+  import "DPI-C" function void besm6_media_dpi_configure_physio(
+    input int present, input int mapped_drum);
+  import "DPI-C" function void besm6_media_dpi_configure_volume(
+    input int slot, input longint id, input int present, input int writable);
+  import "DPI-C" function int besm6_media_dpi_configure_unit(
+    input int unit, input longint tape_id, input int present, input int writable);
+  import "DPI-C" function void besm6_media_dpi_set_file_catalog(input int on);
+  import "DPI-C" function int besm6_media_dpi_add_file(
+    input longint disc, input longint name, input int slot, input int zones);
+
+  task automatic hybrid_media_config;
+    string path;
+    logic [47:0] tape_word;
+    logic [47:0] file_disc, file_name;
+    int unit_arg, rw_arg, map_arg, present_arg;
+    int vol_rw, vol_present;
+    int file_index, file_slot, file_zones, next_idx;
+    bit has_vol;
+
+    besm6_media_dpi_set_file_catalog($test$plusargs("FILE_CATALOG") ? 1 : 0);
+
+    if ($value$plusargs("DRUM0=%s", path))
+      besm6_media_dpi_load_drum(0, path);
+    if ($value$plusargs("DRUM1=%s", path))
+      besm6_media_dpi_load_drum(1, path);
+    if ($value$plusargs("DRUM14=%s", path))
+      besm6_media_dpi_load_drum(14, path);
+    if ($value$plusargs("DRUM16=%s", path))
+      besm6_media_dpi_load_drum(16, path);
+    if ($value$plusargs("DRUM17=%s", path))
+      besm6_media_dpi_load_drum(17, path);
+
+    unit_arg = 24;
+    rw_arg   = 1;
+    map_arg  = 17;
+    if ($value$plusargs("DISK=%s", path)) begin
+      if ($value$plusargs("DISK_UNIT=%d", unit_arg))
+        if (unit_arg < 24 || unit_arg > 55) unit_arg = 24;
+      if ($value$plusargs("DISK_RW=%d", rw_arg)) ;
+      if ($value$plusargs("MAP_DRUM=%d", map_arg))
+        if (!((map_arg >= 0 && map_arg <= 31) || map_arg == 63)) map_arg = 17;
+      tape_word = 48'd0;
+      if ($value$plusargs("TAPE_ID=%h", tape_word)) ;
+      besm6_media_dpi_load_disk(0, path);
+      besm6_media_dpi_copy_physio_from_slot(0);
+      besm6_media_dpi_configure_volume(0, longint'(tape_word), 1, rw_arg != 0);
+      besm6_media_dpi_configure_unit(unit_arg, longint'(tape_word), 1,
+                                     rw_arg != 0);
+      besm6_media_dpi_configure_physio(1, map_arg);
+    end
+
+    // +VOLUME0..2 are dense catalog images.  Only touch a slot when a plusarg
+    // names it, so +DISK slot 0 is not cleared by an absent +VOLUME0.
+    has_vol = 1'b0;
+    tape_word = 48'd0;
+    vol_rw = 1; vol_present = 0;
+    if ($value$plusargs("VOLUME0=%s", path)) begin
+      besm6_media_dpi_load_disk(0, path);
+      has_vol = 1'b1; vol_present = 1;
+    end
+    if ($value$plusargs("VOLUME0_ID=%h", tape_word)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME0_RW=%d", vol_rw)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME0_PRESENT=%d", present_arg)) begin
+      has_vol = 1'b1; vol_present = (present_arg != 0);
+    end
+    if (has_vol)
+      besm6_media_dpi_configure_volume(0, longint'(tape_word),
+                                       vol_present, vol_rw != 0);
+
+    has_vol = 1'b0;
+    tape_word = 48'd0;
+    vol_rw = 1; vol_present = 0;
+    if ($value$plusargs("VOLUME1=%s", path)) begin
+      besm6_media_dpi_load_disk(1, path);
+      has_vol = 1'b1; vol_present = 1;
+    end
+    if ($value$plusargs("VOLUME1_ID=%h", tape_word)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME1_RW=%d", vol_rw)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME1_PRESENT=%d", present_arg)) begin
+      has_vol = 1'b1; vol_present = (present_arg != 0);
+    end
+    if (has_vol)
+      besm6_media_dpi_configure_volume(1, longint'(tape_word),
+                                       vol_present, vol_rw != 0);
+
+    has_vol = 1'b0;
+    tape_word = 48'd0;
+    vol_rw = 1; vol_present = 0;
+    if ($value$plusargs("VOLUME2=%s", path)) begin
+      besm6_media_dpi_load_disk(2, path);
+      has_vol = 1'b1; vol_present = 1;
+    end
+    if ($value$plusargs("VOLUME2_ID=%h", tape_word)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME2_RW=%d", vol_rw)) has_vol = 1'b1;
+    if ($value$plusargs("VOLUME2_PRESENT=%d", present_arg)) begin
+      has_vol = 1'b1; vol_present = (present_arg != 0);
+    end
+    if (has_vol)
+      besm6_media_dpi_configure_volume(2, longint'(tape_word),
+                                       vol_present, vol_rw != 0);
+
+    if ($test$plusargs("FILE_CATALOG")) begin
+      file_disc = 48'd0;
+      file_name = 48'd0;
+      file_index = 1;
+      file_slot = 1;
+      file_zones = 2;
+      if ($value$plusargs("FILE_DISC=%h", file_disc)) ;
+      if ($value$plusargs("FILE_NAME=%h", file_name)) ;
+      if ($value$plusargs("FILE_INDEX=%d", file_index)) ;
+      if ($value$plusargs("FILE_SLOT=%d", file_slot)) ;
+      if ($value$plusargs("FILE_ZONES=%d", file_zones)) ;
+      next_idx = 1;
+      while (next_idx < file_index)
+        next_idx = besm6_media_dpi_add_file(0, 0, -1, 0);
+      besm6_media_dpi_add_file(longint'(file_disc), longint'(file_name),
+                               file_slot, file_zones);
+    end
+  endtask
+`endif
+
   always_ff @(posedge clk) begin
     if (!rst && char_we) begin
       if (nchars < 256)
@@ -339,6 +470,27 @@ module besm6_machine_tb;
     .fetch_data_o(fetch_data)
   );
 
+`ifdef BESM6_HYBRID_MEDIA
+  // Hybrid DPI media model: the C++ model owns dense images, the volume/file
+  // catalogs and the physIo clone internally, so the RTL media-memory and
+  // catalog ports are unused.  Tie their responses to inert values.
+  assign media_mem_rd_ready    = 1'b1;
+  assign media_mem_rd_rdata    = 48'd0;
+  assign media_mem_rd_error    = 1'b0;
+  assign media_mem_wr_ready    = 1'b1;
+  assign media_mem_wr_error    = 1'b0;
+  assign volume_query_ack      = 1'b0;
+  assign volume_query_id       = 48'd0;
+  assign volume_query_present  = 1'b0;
+  assign volume_query_writable = 1'b0;
+  assign file_ack              = 1'b0;
+  assign file_offset           = 29'd0;
+  assign file_error            = 6'd0;
+  assign file_slot             = 2'd0;
+  assign file_slot_valid       = 1'b0;
+  assign file_slot_zones       = 9'd288;
+  assign media_rdata           = 48'd0;
+`else
   besm6_media_mem_sim u_media_mem (
     .clk(clk),
     .rst(rst),
@@ -383,6 +535,7 @@ module besm6_machine_tb;
     .attach_pulse_i(attach_pulse),
     .attach_mask_i(attach_mask)
   );
+`endif
 
   task automatic fail(input string why);
     errors = errors + 1;
@@ -469,6 +622,10 @@ module besm6_machine_tb;
 
     repeat (3) @(posedge clk);
     rst = 1'b0;
+
+`ifdef BESM6_HYBRID_MEDIA
+    hybrid_media_config();
+`endif
 
     boot_load = 1'b1;
     @(posedge clk);
@@ -594,6 +751,9 @@ module besm6_machine_tb;
     if (trap) fail("machine trap");
     if (unsupported) fail("cpu unsupported");
     if (xc_unsup) fail("wrapper unsupported");
+
+    if (dumpmem != "")
+      $writememh(dumpmem, ram.mem);
 
     $write("MACHINE_CHARS n=%0d", nchars);
     for (int i = 0; i < nchars && i < 256; i = i + 1)

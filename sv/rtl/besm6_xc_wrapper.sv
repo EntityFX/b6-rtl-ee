@@ -1246,7 +1246,13 @@ module besm6_xc_wrapper (
     .mem_ready_i(mem_ready_i)
   );
 
+`ifdef BESM6_HYBRID_MEDIA
+  // Hybrid speed harness: media semantics live behind a DPI-C model.  The
+  // real besm6_media remains the default and the Icarus signoff reference.
+  besm6_media_dpi u_media (
+`else
   besm6_media u_media (
+`endif
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),

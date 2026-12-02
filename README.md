@@ -23,9 +23,9 @@
   supervisor, boot ROM/copy, bus/arbiter, memory controller, DRAM controller,
   UART/timer, peripheral bridge.
 - **Конвейер:** 4-стадийный вариант с lockstep на 80/80 канонических кодах
-  декодера. На реальных
-  примерах `assem` даёт CPI 2,916, `b/hello` — 3,025. Сейчас доказаны 9 из 13
-  real pipeline `.dub`; ещё 4 Dhrystone-прогона в процессе.
+  декодера. На реальных примерах `assem` даёт CPI 2,916, `b/hello` — 3,025.
+  Все **13/13** pipeline `.dub` прошли exact; ранние 6 примеров — до retimed
+  FPU, последние 3 Dhrystone — уже с ним.
 - **Верификация:** directed-тесты блоков, lockstep, seeded-random, formal,
   Verilator lint и generic synthesis.
 - **Документация:** включая препринт [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
@@ -65,7 +65,7 @@ hosted/diagnostic-стенд. MESM-6 остаётся ближайшим ана�
 | Hosted 13 `.dub` | **13/13 PASS exact** |
 | BEMSH | **PASS exact** |
 | MONSYS `*assem` | **PASS exact** |
-| Pipeline `.dub` | **9/13 доказаны**, 4 Dhrystone в процессе |
+| Pipeline `.dub` | **13/13 PASS exact** (6 до retimed FPU, 3 Dhrystone с ним) |
 | Formal | **36 задач:** 26 PASS, 2 UNKNOWN, 8 expected FAIL |
 | Verilator lint | **0 warnings** |
 | Generic synthesis | 218 153 cell SoC, 180 831 cell CPU |
@@ -147,6 +147,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 | `synth/` | generic synthesis, formal, readiness |
 | `microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
 | `verilator/` | быстрый C++-harness для `besm6_core_pipe` + Icarus-эталон |
+| `hybrid/` | C++ media-модель и DPI-шим для hybrid Verilator |
 
 ## Проверки и результаты
 
@@ -194,6 +195,12 @@ Full-RTL hierarchical Verilator **работает** и даёт exact на `smo
 Это путь для эквивалентностной проверки, не для ускорения регрессии:
 [`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md).
 
+**Hybrid Verilator:** CPU/шина/MMU/print/math — RTL, `besm6_media` заменена
+C++-моделью через DPI. На `assem` — exact state/32768 memory/output SHA,
+**99 с против 229 с у Icarus (~2,3×)**; сборка ~58 с при пике ~2,1 ГБ.
+Это не full-RTL media signoff и не cycle-accurate: media RTL остаётся
+референсом на Icarus. Детали — [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md).
+
 ### Formal
 
 36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 expected FAIL
@@ -223,6 +230,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
 - Verilator-harness — [`verilator/README.md`](verilator/README.md);
 - full-machine Verilator: hierarchical path и его цена — [`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md);
+- hybrid Verilator с C++ media: [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md);
 - препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
 
 ## Статус
