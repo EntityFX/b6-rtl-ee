@@ -10,6 +10,8 @@
 - `pipeline.md` — план, история M1–M4b2c, FPU retimed и 13/13 evidence.
 - `microarchitecture.md` — стадии, hazard/forwarding, FPU, память/шина/MMU,
   supervisor/IRQ/debug и измеренные CPI/area.
+- `paging-swap.md` — историческая подкачка/выкачка, модель `besm6.net`,
+  page-fault/PTE/RP-RZ и SD-свопинг.
 - `isa.md` — полный ISA reference: регистры, форматы, все 80 кодов,
   stack/extracode и эффекты на состояние.
 - `verilator.md` — full-RTL hierarchical Verilator и история blocker'а.
