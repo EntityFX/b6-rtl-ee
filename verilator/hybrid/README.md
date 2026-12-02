@@ -5,17 +5,18 @@ media service replaced by the C++ model from the standalone
 `b6-rtl-ee-media-cpp` worktree. The RTL `besm6_media` on Icarus remains the
 signoff reference; this path is a speed harness, not media signoff.
 
-Status (this worktree, branch `hybrid-media`):
+Status:
 
 | Fixture | Result | Notes |
 | --- | --- | --- |
 | `smoke.mem` | PASS | state, 32768 words, chars exact; cycles 12 vs Icarus 13 |
 | `hello.mem` | PASS | state, 32768 words, chars `2d 42 fe` exact; cycles 43 vs 44 |
-| `examples/assem.dub` | PASS | retired 880206, K=1002/H=0/A=09817bea0000/Y=0/R=06/C=1000; 32768/32768 words and 1302/1302 output bytes exact; cycles 3,706,434 vs Icarus 3,737,457 |
+| `examples/assem.dub` | PASS | retired 880206, K=1002/H=0/A=09817bea0000/Y=0/R=06/C=1000; 32768/32768 words and 1302/1302 output bytes exact; variant D cycles 2,600,947 (variant A 3,706,434 vs Icarus 3,737,457) |
 
-`assem` wall clock: **~113-129 s hybrid** vs **~250 s Icarus** on this host
-(~2.0-2.2x). The full-RTL hierarchical Verilator path is ~333 s for the same
-run.
+Variant D (pipeline + O2) `assem` wall clock: **24.4 s vs 220.3 s Icarus** on
+this host (~9.0x); all **13/13** hosted `.dub` files are exact through
+`--hybrid-exe` (**1284.5 s vs 11717.2 s, ~9.1x**). The golden-core variant A is
+~99 s. The full-RTL hierarchical Verilator path is ~333 s for the same run.
 
 ## Build
 
@@ -40,7 +41,7 @@ For comparison, the full-RTL hierarchical media build is ~7.5 min and 14.2 GB
 peak. The hybrid excludes `besm6_media.sv` and `besm6_media_mem_sim.sv`; only
 the compact DPI shim and the C++ model are compiled.
 
-## Faster variants (branch `hybrid-fast`)
+## Faster variants
 
 Two independent levers are exposed by the build script:
 
@@ -68,7 +69,8 @@ and then runs the generated makefile itself, because Verilator hard-assigns
 
 Measured on `examples/assem.dub` against the existing full-RTL Icarus
 reference (same HEAD `e0ec171`; Icarus ~229 s, not rerun during this
-measurement). Host was also running the separate full hybrid 13 job, so wall
+measurement). Host was also running a separate full hybrid 13 job at that
+time (that run is now complete: 13/13 exact), so wall
 times are noisy; one run per variant.
 
 | Variant | Build wall | Peak RSS | Exe | `assem` wall | Cycles | Exact |
@@ -86,8 +88,9 @@ cycles are higher than the pure-RTL pipeline figure (2,566,819) because the
 DPI media service is not cycle-accurate; architectural results are unaffected.
 
 Recommended fastest exact variant: **D (pipeline + O2)**. A second `assem`
-run of D gave 25.4 s, so the result is stable. The hybrid is still
-not media signoff and not cycle-accurate; run the full 13 on Icarus for
+run of D gave 25.4 s, so the result is stable. The full 13 hosted `.dub` set
+passes exact with D through `--hybrid-exe` (13/13; 1284.5 s total). The hybrid
+is still not media signoff and not cycle-accurate; run the full 13 on Icarus for
 signoff.
 
 ## Run
@@ -107,6 +110,15 @@ the same plusargs as the Icarus reference:
   "+CHAROUT=<out>.chr" "+DUMPMEM=<out>.mem" `
   "+DRUM1=<fixture>\drum-1.hex" "+DISK=<fixture>\disk-24.hex" `
   "+TAPE_ID=B6FBB3E73009" "+DISK_RW=0"
+```
+
+To run the whole hosted set through a prebuilt hybrid exe, the runner skips the
+Icarus compile and keeps the same plusargs and comparisons:
+
+```powershell
+python -X utf8 tools/dub_regression.py `
+  --out-root "$env:TEMP\opencode\dub-hybrid-D" `
+  --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-D\build\Vbesm6_machine_tb.exe"
 ```
 
 ## Verify

@@ -129,16 +129,17 @@ Retimed FPU добавил `assem` 2 566 819 → 2 631 970 тактов (+2,5 %)
 
 ### Hybrid Verilator (C++ media через DPI)
 
-На `assem` hybrid-машина дала exact state, 32768/32768 слов памяти и
-совпадающий output SHA; **99 с против 229 с у Icarus (~2,3×)**. Сборка —
-~58 с при пике ~2,1 ГБ; сгенерированный C++ — 20,7 МБ, exe — 4,28 МБ.
-Ранее так же точно прошли `smoke` и `hello` (с известным one-tick
-TB-артефактом по тактам).
+Вариант **D (pipeline core + O2)** на `assem` дал exact state, 32768/32768 слов
+памяти и совпадающий output SHA; **24,4 с против 220,3 с у Icarus (~9,0×)**.
+Все **13/13** hosted `.dub` прошли exact через `--hybrid-exe`, суммарно
+**1284,5 с против 11 717,2 с (~9,1×)**. Сборка — ~54–73 с при пике ~2,0–2,1 ГБ;
+exe — 3,97 МБ. Golden-вариант A остаётся ~99 с на `assem`. Ранее так же точно
+прошли `smoke` и `hello` (с известным one-tick TB-артефактом по тактам).
 
 Границы: это **не** full-RTL media signoff — RTL `besm6_media` на Icarus
 остаётся референсом; DPI-шим **не** cycle-accurate, поэтому такты и латентность
-сервисов не сравнивать. Полный hybrid-прогон 13 примеров ещё идёт; **13/13
-hybrid не заявляется**. Для контекста: full-RTL hierarchical Verilator также
+сервисов не сравнивать. Hybrid — быстрый pre-screen, а не замена Icarus
+signoff. Для контекста: full-RTL hierarchical Verilator также
 даёт exact `smoke`/`hello`/`assem`, но на O0 идёт 333 с против 243 с у Icarus
 (сборка ~7,5 мин, пик ~14,2 ГБ) — это путь эквивалентностной проверки, не
 ускорения. Детали — [`hybrid-media-dpi.md`](hybrid-media-dpi.md) и

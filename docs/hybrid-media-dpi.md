@@ -64,11 +64,13 @@ The shim does not keep a cycle-accurate view:
    words (typically the 1024-word E70 read destination).
 
 This keeps final memory exact while avoiding a 32768-word upload per service.
-On `assem` the DPI path is slightly *fewer* total cycles than the RTL media
-path (3,706,434 vs 3,737,457 in the recorded run) and **99 s vs 229 s** for
-Icarus on this host (~2.3x). Build is ~58 s at ~2.1 GB peak; generated C++ is
-20.7 MB and the executable is 4.28 MB. The cycle count is not a signoff metric
-and the shim is not cycle-accurate.
+The fast variant **D (pipeline core + O2)** on `assem` is exact on state,
+32768/32768 memory and output SHA: **24.4 s vs 220.3 s** for Icarus on this
+host (~9.0x). Across the full 13 hosted `.dub` set it is **1284.5 s vs
+11717.2 s (~9.1x)**, all 13 exact. Build is ~54-73 s at ~2.0-2.1 GB peak; the
+executable is 3.97 MB. The cycle count is not a signoff metric and the shim is
+not cycle-accurate. The golden-core variant A remains ~99 s on `assem`
+(3,706,434 cycles vs 3,737,457 in the RTL media path).
 
 ## E64 print ordering
 
@@ -175,8 +177,9 @@ The full table is in `hybrid/vendor/README.md`. Key points:
 2. **Cycle count is not a signoff metric**; final architectural state, memory
    and output are the checks here.
 3. **Fixture coverage**: `smoke`, `hello` and `assem` are the documented exact
-   fixtures. A full hybrid run of all 13 hosted `.dub` files is still in
-   progress; this is not a 13/13 hybrid result. Some examples need file
+   fixtures, and the fast D variant has now run all **13/13** hosted `.dub`
+   files exact through `--hybrid-exe` (state, 32768 memory, output). This is a
+   hybrid pre-screen result, not full-RTL media signoff. Some examples need file
    catalogs, multiple volumes, writable private mounts or physIo bootstraps;
    the model supports them, but the hybrid harness must be given the matching
    images and plusargs.

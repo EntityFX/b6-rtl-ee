@@ -98,9 +98,10 @@ RTL и проверки развиваются вместе; нельзя отк
   включая `b-hello` и `b-fibonacci`.
 - Pipeline-прогон закрыт: **13 из 13** PASS exact (10 до retimed FPU, три
   Dhrystone после); таблица — в [`example-regression.md`](example-regression.md).
-- Full hybrid Verilator (C++ media через DPI) ещё в процессе; зафиксированы
-  exact `smoke`, `hello` и `assem`. Это не full-RTL media signoff и не
-  cycle-accurate.
+- Hybrid Verilator (C++ media через DPI), вариант D (pipeline + O2): все
+  **13/13** hosted `.dub` exact через `--hybrid-exe`; `assem` — 24,4 с против
+  220,3 с Icarus (~9,0×), суммарно 1284,5 с против 11 717,2 с (~9,1×). Это
+  быстрый pre-screen, не full-RTL media signoff и не cycle-accurate.
 - Для каждого pipeline-примера: PASS / точный blocker / officially unsupported.
 - Закрыть оставшиеся E57 filesystem/media-state и E70 geometry риски — только
   если они входят в acceptance.
@@ -201,8 +202,8 @@ functional-приёмки. H зависит от S и платы.
 
 ## Ближайшие шаги
 
-1. Golden и pipeline all-`.dub` закрыты (13/13); зафиксировать таблицы и
-   закрыть full hybrid 13 (сейчас в процессе).
+1. Golden и pipeline all-`.dub` закрыты (13/13); hybrid-прогон 13/13 (вариант D)
+   закрыт как pre-screen. Зафиксировать таблицы.
 2. Закрыть E57 filesystem/media-state в объёме acceptance.
 3. Native MONSYS: оставить dispatch/ABI directed proof; full OS boot вне scope,
    C# reference не менять; FPGA/board исключены.

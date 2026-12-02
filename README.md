@@ -204,11 +204,13 @@ Full-RTL hierarchical Verilator **работает** и даёт exact на `smo
 [`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md).
 
 **Hybrid Verilator:** CPU/шина/MMU/print/math — RTL, `besm6_media` заменена
-C++-моделью через DPI. На `assem` — exact state/32768 memory/output SHA,
-**99 с против 229 с у Icarus (~2,3×)**; сборка ~58 с при пике ~2,1 ГБ,
-C++ 20,7 МБ, exe 4,28 МБ. Это не full-RTL media signoff и не cycle-accurate:
-media RTL остаётся референсом на Icarus. Полный hybrid-прогон 13 примеров ещё
-идёт; 13/13 hybrid не заявляется. Детали —
+C++-моделью через DPI. Быстрый вариант **D (pipeline core + O2)**: на `assem`
+— exact state/32768 memory/output SHA, **24,4 с против 220,3 с у Icarus
+(~9,0×)**; все **13/13** hosted `.dub` прошли exact через `--hybrid-exe`,
+суммарно **1284,5 с против 11 717,2 с (~9,1×)**. Сборка ~54–73 с при пике
+~2,0–2,1 ГБ, exe 3,97 МБ. Это **не** full-RTL media signoff и **не**
+cycle-accurate: media RTL остаётся референсом на Icarus, а hybrid — быстрый
+pre-screen. Детали —
 [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md).
 
 ### Formal
@@ -253,10 +255,10 @@ hardwareOsBootProven=false
 timingStatus=unknown
 ```
 
-Функциональная RTL-часть, hosted-сверка, pipeline-прогон 13/13 и полная
-регрессия (**348 ran / 346 OK / 2 opt-in skips**) закрыты. Дальше — full
-hybrid 13 (сейчас в процессе) и — только при наличии внешних входов — mapped
-synthesis/STA. FPGA/board и native OS boot остаются вне scope.
+Функциональная RTL-часть, hosted-сверка, pipeline-прогон 13/13, hybrid-прогон
+13/13 и полная регрессия (**348 ran / 346 OK / 2 opt-in skips**) закрыты.
+Дальше — только при наличии внешних входов — mapped synthesis/STA. FPGA/board
+и native OS boot остаются вне scope.
 
 ## Лицензия
 

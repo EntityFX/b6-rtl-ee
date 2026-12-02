@@ -68,13 +68,14 @@ math/print/media не считаются историческими аппара
 | Расширить assertions/coverage | 5–15 | Добавить измеримое покрытие, интеграционные и fault/reset случаи; при необходимости formal. Не приравнивать directed PASS к полному coverage. |
 | Технологический синтез CPU и complete top | 10–30 | Выбрать цель и библиотеку, учесть оставшиеся P1/P2 риски и семантику моделей, получить воспроизводимые mapped netlist и проверки. Word-level `check` и lint 0 недостаточны. |
 | Первый STA с условной библиотекой | 5–15 | Нужны OpenSTA, совместимая liberty, mapped netlist и корректные ограничения. Такой прогон не является timing signoff реальной платы/кристалла. |
-| Media acceptance, E57 filesystem/media-state | 8–25 | Golden 13/13 и pipeline 13/13 закрыты; остаются E57 filesystem/media-state, full hybrid 13 (в процессе) и сравнение state/memory/output. Три слота — текущая граница. |
+| Media acceptance, E57 filesystem/media-state | 8–25 | Golden 13/13 и pipeline 13/13 закрыты; hybrid-прогон 13/13 (вариант D) закрыт как pre-screen; остаются E57 filesystem/media-state и сравнение state/memory/output. Три слота — текущая граница. |
 | Полный native MONSYS OS boot с заданием | вне scope | Официально вне scope (01.12.2026); RTL dispatch/ABI покрыт. При отдельном возврате — 20–60+ и гостевые обработчики/сервисы, не только hosted-модель. |
 
 Для **семи пунктов checklist**, если по MONSYS принимается точный blocker, а
 не полный native boot, ориентир — **20–60+ человеко-дней** после выбора цели и
 инструментов. Golden- и pipeline-прогоны всех `.dub` закрыты (13/13);
-media acceptance, full hybrid 13 и native boot — отдельные расширения выше;
+hybrid-прогон 13/13 (вариант D) закрыт как pre-screen; media acceptance и
+native boot — отдельные расширения выше;
 интервалы не являются независимыми и не складываются механически. Неизвестный объём синтеза hosted math/print и
 поведение новых томов могут существенно увеличить остаток. Повторно оценить
 после первых mapped netlist и регрессии динамических томов.
@@ -88,7 +89,8 @@ media acceptance, full hybrid 13 и native boot — отдельные расш�
 3. Параллельно согласовать MMIO/DMA и расширить проверки; отдельно решить,
    является ли точный MONSYS blocker достаточным для приёмки.
 4. Закрыть E57 filesystem/media-state в объёме acceptance; pipeline-прогон
-   13/13 уже закрыт, full hybrid 13 — в процессе. Каталог E57-томов уже
+   13/13 уже закрыт, hybrid-прогон 13/13 (вариант D) закрыт как pre-screen.
+   Каталог E57-томов уже
    реализован; расширение сверх трёх слотов выполнять только при
    подтверждённой потребности.
 

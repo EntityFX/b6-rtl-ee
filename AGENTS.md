@@ -127,11 +127,12 @@ python -X utf8 tools/monsys_retire_compare.py `
   это не один `summary.json`. Wall-clock Icarus на раннем `assem`: 276,22 s
   golden против 651,89 s pipeline — историческая точка до M4b2c; после retimed
   FPU не перемерялся.
-- Hybrid Verilator (C++ media через DPI): `assem` — exact state/32768
-  memory/output SHA, **99 s против 229 s у Icarus (~2,3×)**; сборка ~58 s при
-  пике ~2,1 ГБ, C++ 20,7 МБ, exe 4,28 МБ. Это не full-RTL media signoff и не
-  cycle-accurate; RTL `besm6_media` на Icarus остаётся референсом. Full hybrid
-  13 — в процессе; 13/13 hybrid не заявляется.
+- Hybrid Verilator (C++ media через DPI): быстрый вариант **D (pipeline core +
+  O2)**, `assem` — exact state/32768 memory/output SHA, **24,4 s против 220,3 s
+  у Icarus (~9,0×)**; все **13/13** hosted `.dub` прошли exact через
+  `--hybrid-exe`, суммарно **1284,5 s против 11 717,2 s (~9,1×)**. Сборка
+  ~54–73 s при пике ~2,0–2,1 ГБ, exe 3,97 МБ. Это не full-RTL media signoff и
+  не cycle-accurate; RTL `besm6_media` на Icarus остаётся референсом.
 - Микрокод E64 finish — **NO-GO** (+31.7 % cells, +59.1 % FF); трек остановлен.
 - MONSYS cold boot с реальным `examples/assem.dub` job (drum 1 + MONSYS disk)
   прошёл полностью: 880 206 retire-границ, память и 1302 символа вывода

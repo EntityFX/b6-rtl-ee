@@ -22,7 +22,9 @@ For each discovered job it creates a *fresh* directory below ``--out-root`` and:
    slots are already used by fixture media the job is ``UNSUPPORTED``;
 4. compiles ``besm6_machine_tb`` once and runs every job with ``+EXPECT=3``,
    ``+BOOTK`` from the fixture, ``+MAXC``, ``+PRINT_DEFERRED=1``,
-   ``+CHAROUT`` and ``+DUMPMEM``;
+   ``+CHAROUT`` and ``+DUMPMEM``.  With ``--hybrid-exe PATH`` the compile is
+   skipped and the prebuilt hybrid machine executable is run with the same
+   plusargs and the same parser/comparisons;
 5. compares STOP/blocker/timeout, K/H/A/Y/R/C, the 32K-word final memory and
    the decoded ``*64``/``*71`` output against the C# reference.
 
@@ -61,6 +63,12 @@ Run one short job with explicit limits::
 Run all jobs (long; allocate a fresh output root)::
 
     python -X utf8 tools/dub_regression.py --out-root D:\\besm6-regression
+
+Run all jobs through a prebuilt hybrid Verilator executable (no Icarus
+compile; same plusargs and comparisons)::
+
+    python -X utf8 tools/dub_regression.py --out-root "%TEMP%\\dub-hybrid" ^
+        --hybrid-exe "%TEMP%\\opencode\\vlmachine\\hybrid\\build\\Vbesm6_machine_tb.exe"
 """
 from __future__ import annotations
 
@@ -739,7 +747,8 @@ def classify(evidence: dict, halted_ok: bool,
 
 def execute_job(job: Path, job_dir: Path, config: dict,
                 csharp_prefix: list[str], repo: Path,
-                vvp: Path, vvp_path: Path) -> dict:
+                vvp: Path | None, vvp_path: Path | None,
+                hybrid_exe: Path | None = None) -> dict:
     record: dict = {
         "name": job_directory_name(job),
         "dub": job.relative_to(ROOT).as_posix(),
@@ -750,6 +759,7 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         "checks": {},
         "warnings": [],
         "commands": {},
+        "timings": {},
         "media": [],
     }
     try:
@@ -763,9 +773,11 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         csharp_cmd = csharp_prefix + [
             str(repo), str(job), str(csharp_dir), str(config["instr_limit"])]
         record["commands"]["csharp"] = csharp_cmd
+        t0 = time.monotonic()
         csharp_run = run_command(
             csharp_cmd, cwd=ROOT, timeout=config["csharp_timeout"],
             log_path=job_dir / "csharp-bridge.log")
+        record["timings"]["csharp"] = round(time.monotonic() - t0, 3)
         if csharp_run.returncode != 0:
             raise JobError(
                 f"CSharpBridge failed (exit {csharp_run.returncode}); see "
@@ -807,9 +819,11 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             "--fixture", str(csharp_dir), "--out", str(rtl_dir),
         ]
         record["commands"]["export"] = export_cmd
+        t0 = time.monotonic()
         exported = run_command(
             export_cmd, cwd=ROOT, timeout=config["export_timeout"],
             log_path=job_dir / "export.log")
+        record["timings"]["export"] = round(time.monotonic() - t0, 3)
         if exported.returncode != 0:
             raise JobError(
                 f"export_rtl_fixture.py failed (exit {exported.returncode}); "
@@ -846,14 +860,22 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             plusargs.append("+BOOTH=1")
         plusargs.extend(media_plusargs)
 
-        # 4. One compiled harness is reused for every job in the run.
-        vvp_cmd = [str(vvp), str(vvp_path), *plusargs]
+        # 4. One compiled harness is reused for every job in the run.  With a
+        # hybrid executable, skip Icarus entirely and run the same plusargs
+        # against the prebuilt DPI machine.
+        if hybrid_exe is not None:
+            vvp_cmd = [str(hybrid_exe), *plusargs]
+        else:
+            vvp_cmd = [str(vvp), str(vvp_path), *plusargs]
         record["commands"]["rtl"] = vvp_cmd
+        t0 = time.monotonic()
         sim = run_command(
             vvp_cmd, cwd=ROOT, timeout=config["sim_timeout"],
             log_path=job_dir / "rtl.log")
+        record["timings"]["rtl"] = round(time.monotonic() - t0, 3)
         evidence = parse_sim_evidence(sim.stdout)
         record["rtl"] = {
+            "runner": "hybrid" if hybrid_exe is not None else "icarus",
             "halt": evidence["haltLine"],
             "blocker": evidence["blockerLine"],
             "timeout": evidence["timeoutLine"],
@@ -1186,6 +1208,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "(default: 900)")
     parser.add_argument("--iverilog-bin", default=None,
                         help="directory containing iverilog.exe and vvp.exe")
+    parser.add_argument("--hybrid-exe", type=Path, default=None,
+                        help="run this prebuilt hybrid Verilator executable "
+                             "instead of compiling and running Icarus; the "
+                             "plusargs, parser and comparisons are unchanged")
     parser.add_argument("--pipe-core", action="store_true",
                         help="compile the machine with -DBESM6_PIPE_CORE "
                              "(pipeline CPU; default: golden besm6_core)")
@@ -1235,15 +1261,26 @@ def main(argv: list[str] | None = None) -> int:
         repo = resolve_csharp_repo(args.csharp_repo)
         csharp_prefix = find_csharp_prefix(
             args.csharp_mode, args.csharp_exe)
-        sim = rtl_sim.locate_simulator(args.iverilog_bin)
-        if sim is None:
-            raise JobError(
-                "iverilog/vvp not found; install Icarus Verilog, set "
-                "IVERILOG_BIN, or pass --iverilog-bin")
-        iverilog, vvp = sim
     except JobError as exc:
         print(f"setup failed: {exc}", file=sys.stderr)
         return 2
+
+    hybrid_exe = args.hybrid_exe
+    if hybrid_exe is not None:
+        hybrid_exe = hybrid_exe.resolve()
+        if not hybrid_exe.is_file():
+            print(f"--hybrid-exe not found: {hybrid_exe}", file=sys.stderr)
+            return 2
+        iverilog = None
+        vvp = None
+    else:
+        sim = rtl_sim.locate_simulator(args.iverilog_bin)
+        if sim is None:
+            print("setup failed: iverilog/vvp not found; install Icarus "
+                  "Verilog, set IVERILOG_BIN, or pass --iverilog-bin",
+                  file=sys.stderr)
+            return 2
+        iverilog, vvp = sim
 
     out_root = args.out_root.resolve()
     if out_root.exists() and not out_root.is_dir():
@@ -1263,6 +1300,10 @@ def main(argv: list[str] | None = None) -> int:
     defines = list(args.define)
     if args.pipe_core and "BESM6_PIPE_CORE" not in defines:
         defines.append("BESM6_PIPE_CORE")
+    if hybrid_exe is not None and defines:
+        print("warning: --pipe-core/--define are Icarus build options; "
+              "they are ignored with --hybrid-exe (rebuild the hybrid exe "
+              "instead)", file=sys.stderr)
 
     config = {
         "pattern": args.pattern,
@@ -1272,8 +1313,10 @@ def main(argv: list[str] | None = None) -> int:
         "maxc": args.maxc,
         "csharpRepo": str(repo),
         "csharpPrefix": csharp_prefix,
-        "iverilog": str(iverilog),
-        "vvp": str(vvp),
+        "iverilog": str(iverilog) if iverilog is not None else None,
+        "vvp": str(vvp) if vvp is not None else None,
+        "hybridExe": str(hybrid_exe) if hybrid_exe is not None else None,
+        "runner": "hybrid" if hybrid_exe is not None else "icarus",
         "defines": defines,
         "csharpTimeout": args.csharp_timeout,
         "exportTimeout": args.export_timeout,
@@ -1287,32 +1330,40 @@ def main(argv: list[str] | None = None) -> int:
     compile_info: dict = {"ok": False, "vvp": None}
     error = None
     records: list[dict] = []
-    try:
-        sources = rtl_sim.source_files("besm6_machine")
-        vvp_path = run_dir / "besm6_machine_tb.vvp"
-        compile_cmd = [
-            str(iverilog), "-g2012", "-DBESM6_SIM_PRELOAD",
-            *[f"-D{name}" for name in defines],
-            "-s", "besm6_machine_tb", "-I", str(rtl_sim.RTL),
-            "-o", str(vvp_path), *map(str, sources),
-        ]
-        compile_info["command"] = compile_cmd
-        compiled = run_command(
-            compile_cmd, cwd=ROOT, timeout=args.compile_timeout,
-            log_path=run_dir / "compile.log")
-        compile_info["exit"] = compiled.returncode
-        if compiled.returncode != 0:
-            raise JobError(
-                f"iverilog compile failed (exit {compiled.returncode}); "
-                f"see {run_dir / 'compile.log'}")
-        compile_info["ok"] = True
-        compile_info["vvp"] = str(vvp_path)
-    except JobError as exc:
-        error = str(exc)
-        print(f"compile failed: {error}", file=sys.stderr)
-    except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        print(f"compile failed: {error}", file=sys.stderr)
+    vvp_path: Path | None = None
+    if hybrid_exe is not None:
+        compile_info = {
+            "ok": True, "skipped": True, "vvp": None,
+            "exe": str(hybrid_exe), "runner": "hybrid",
+            "reason": "using --hybrid-exe; no Icarus compile",
+        }
+    else:
+        try:
+            sources = rtl_sim.source_files("besm6_machine")
+            vvp_path = run_dir / "besm6_machine_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-DBESM6_SIM_PRELOAD",
+                *[f"-D{name}" for name in defines],
+                "-s", "besm6_machine_tb", "-I", str(rtl_sim.RTL),
+                "-o", str(vvp_path), *map(str, sources),
+            ]
+            compile_info["command"] = compile_cmd
+            compiled = run_command(
+                compile_cmd, cwd=ROOT, timeout=args.compile_timeout,
+                log_path=run_dir / "compile.log")
+            compile_info["exit"] = compiled.returncode
+            if compiled.returncode != 0:
+                raise JobError(
+                    f"iverilog compile failed (exit {compiled.returncode}); "
+                    f"see {run_dir / 'compile.log'}")
+            compile_info["ok"] = True
+            compile_info["vvp"] = str(vvp_path)
+        except JobError as exc:
+            error = str(exc)
+            print(f"compile failed: {error}", file=sys.stderr)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            print(f"compile failed: {error}", file=sys.stderr)
 
     if error is None:
         for index, job in enumerate(jobs, start=1):
@@ -1337,7 +1388,7 @@ def main(argv: list[str] | None = None) -> int:
                         "export_timeout": args.export_timeout,
                         "sim_timeout": args.sim_timeout,
                         "max_report": args.max_report,
-                    }, csharp_prefix, repo, vvp, vvp_path)
+                    }, csharp_prefix, repo, vvp, vvp_path, hybrid_exe)
             records.append(record)
             (job_dir / "result.json").write_text(
                 json.dumps(record, indent=2, sort_keys=True) + "\n",

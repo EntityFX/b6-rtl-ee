@@ -114,9 +114,9 @@ STOP и 76 174 границы сверены с C# по регистрам, па
 регистрам, памяти и полному тексту; BEMSH с реальным динамическим томом
 совпадает по регистрам/M/памяти/выводу. Golden all-`.dub` и pipeline-прогон
 закрыты **13/13** (`b8b964d`, `97f8a70` для golden; 10 примеров до retimed FPU
-и 3 Dhrystone после для pipeline); full hybrid 13 ещё в процессе; нет mapped
-synthesis/STA/FPGA results. Native boot, timing и chip/board readiness не
-заявляются.
+и 3 Dhrystone после для pipeline); hybrid-прогон 13/13 (вариант D) закрыт как
+pre-screen; нет mapped synthesis/STA/FPGA results. Native boot, timing и
+chip/board readiness не заявляются.
 
 Легаси-метрика `readiness 38.4% → 38.4%` в `systemverilog-export.md` — старый
 счётчик другого scope, не текущая оценка.
@@ -125,7 +125,7 @@ synthesis/STA/FPGA results. Native boot, timing и chip/board readiness не
 
 1. Согласовать provisional guest MMIO и DMA ownership/completion ABI.
 2. Продлить эталонную сверку MONSYS и доказать OS boot или установить blocker.
-3. Golden и pipeline all-`.dub` закрыты (13/13); закрыть full hybrid 13
-   (сейчас в процессе).
+3. Golden и pipeline all-`.dub` закрыты (13/13); hybrid-прогон 13/13 (вариант D)
+   закрыт как pre-screen.
 4. Устранить блокеры синтеза и выполнить STA с библиотекой и netlist; lint
    текущего дерева уже 0 warning'ов.
