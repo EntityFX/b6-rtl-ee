@@ -26,8 +26,12 @@
 // Everything outside this subset is *explicitly* rejected: the instruction is
 // tagged unsupported in ID and becomes a terminal trap in MEM-WB, with no
 // architectural write and no retire.  Nothing is silently executed as a NOP.
-// The remaining M3b2 list is interrupts, debug watch, MMU/faults,
-// supervisor/IJ return, STOP/halt, native dispatch and SoC wiring.
+//
+// M3b2a adds the real STOP/halt and clear semantics, environment
+// completion_held/fault holds, precise MEM-WB fetch/data fault exceptions,
+// supervisor entry/return (IJ reg=2/3), native/supervisor vector routing and
+// the E75/overflow/div-zero arithmetic intercept.  IRQ entry/return and debug
+// watchpoints remain explicit M3b2b hooks (irq_take_i/dbg_* are tied off).
 //
 // This module is still a separate core: it is not listed in
 // sv/rtl/besm6_rtl.f and is not wired into any SoC.
@@ -60,6 +64,19 @@ module besm6_core_pipe #(
     input  logic                   boot_load_i,
     input  logic [ADDR_W-1:0]      boot_k_i,
     input  logic                   boot_h_i,
+
+    // Environment control.  clear_i resets pipeline and architectural state
+    // (including retired_o); completion_held_i and fault_i hold the MEM-WB
+    // commit boundary without flushing the owning instruction, exactly like
+    // the golden core's control hold_effect.
+    input  logic                   clear_i = 1'b0,
+    input  logic                   completion_held_i = 1'b0,
+    input  logic                   fault_i = 1'b0,
+
+    // Arithmetic intercept request from the external wrapper (E75(16)).
+    input  logic                   xc_intercept_set_i = 1'b0,
+    output logic                   intercept_pending_o,
+    output logic                   intercept_taken_o,
 
     // Pipeline-wide flush/redirect interface.  flush_all_i clears the fetch
     // FIFO and all three stage registers; it does not clear arch_regs (reset
@@ -107,6 +124,11 @@ module besm6_core_pipe #(
     output logic [WORD_W-1:0]      data_wdata_o,
     input  logic                   data_ready_i = 1'b1,
     input  logic [WORD_W-1:0]      data_rdata_i,
+    // Data-side MMU/bus fault.  It is attached to the owning instruction and
+    // becomes a precise MEM-WB exception: nothing commits, younger stages and
+    // the fetch stream are flushed, and pipe_fault_o stays latched until
+    // clear_i/flush_all_i.
+    input  logic                   data_fault_i = 1'b0,
 
     // Self-modifying store invalidation (FIFO pass-through).
     input  logic                   invalidate_valid_i,
@@ -172,7 +194,17 @@ module besm6_core_pipe #(
     output logic                   pipe_unsupported_o,
     output logic                   pipe_trap_o,
     output logic                   pipe_fatal_o,
-    output logic                   pipe_halted_o
+    output logic                   pipe_halted_o,
+    output logic                   pipe_fault_o,
+
+    // Supervisor ABI observability (C# SupervisorControl).  M27 is only
+    // written by IRQ entry (M3b2b); M26 and M23 are exercised here.
+    output logic [1:0]             sup_mode_o,
+    output logic [14:0]            sup_saved_flags_o,
+    output logic [14:0]            sup_m26_o,
+    output logic [14:0]            sup_m27_o,
+    output logic [14:0]            sup_status_o,
+    output logic                   sup_ret_o
 );
     import besm6_pkg::*;
     import besm6_fpu_pkg::*;
@@ -344,11 +376,44 @@ module besm6_core_pipe #(
     logic              stack_id_hold;
 
     logic              fatal_q;
+    logic              halted_q;
+    logic              fault_q;
+    // Forward declarations for MEM-WB control referenced by earlier stages.
+    wire               retire;
+    wire               wb_ext_vector;
+    wire               wb_sup_ret;
+    wire               halt_flush;
+    wire               fault_flush;
     wire               ex_hold;
     wire               wb_hold;
     wire               ex_mem_hold;
     logic              wb_sec_stall;
     wire               stall_if_total;
+
+    // Supervisor/vector classification and the arithmetic intercept.
+    logic [1:0]        sup_mode;
+    logic [14:0]       sup_saved_flags;
+    logic [14:0]       sup_m26;
+    logic [14:0]       sup_m27;
+    logic [14:0]       sup_status;
+    logic              sup_ret_take;
+    logic              id_sup_ret_instr;
+    logic              ex_sup_ret_instr;
+    // The pipeline normally advances architectural K/H on RETIRE, while the
+    // golden core advances at PVR.  A vector-entering extracode needs the
+    // EnterExtracode save to see the next-sequential K/H image (M26 = K+1 for
+    // either half).  Such an instruction spends one extra cycle in MEM-WB:
+    // the first edge advances K/H, the RETIRE edge then saves M26 from that
+    // next-sequential image and suppresses the ordinary advance.
+    logic              vec_entry_wait_q;
+    logic              vec_entry_pre_q;
+    wire               ex_ext_vector_entering_wb;
+    wire               arch_fetch_capture;
+    logic              intercept_pending_q;
+    logic              wb_intercept_div_zero;
+    logic              wb_intercept_overflow;
+    logic              wb_intercept_cond;
+    logic              wb_intercept_take;
 
     // Intentionally unobserved decoder/ALU/arch_regs outputs.  The pipeline
     // uses the architectural state ports, but the submodules also expose
@@ -358,18 +423,12 @@ module besm6_core_pipe #(
     logic [3:0]  unused_alu_flags_wb;
     logic [3:0]  unused_alu_hi_ex;
     logic [3:0]  unused_alu_hi_wb;
-    logic [1:0]  unused_sup_mode;
-    logic [14:0] unused_sup_flags;
-    logic [14:0] unused_sup_m26;
-    logic [14:0] unused_sup_m27;
-    logic [14:0] unused_sup_status;
     logic [14:0] unused_ea;
     logic [23:0] unused_w;
     logic [3:0]  unused_reg_observed;
     logic [14:0] unused_ext_return_k;
     logic        unused_ext_return_h;
     logic        unused_ext_privileged;
-    logic        unused_wb_fpu_ovf;
     /* verilator lint_on UNUSEDSIGNAL */
 
     // ---------------------------------------------------------------------
@@ -412,21 +471,33 @@ module besm6_core_pipe #(
 
     // A left-half extracode consumes its whole word, so it redirects the
     // speculative fetch to K+1/H=0 as soon as it reaches EX.  A guest vector
-    // transfer is resolved in MEM-WB and redirects IF at commit.
+    // transfer is resolved in MEM-WB and redirects IF at commit.  IJ in a
+    // supervisor context likewise redirects IF from its saved M26/M27 image.
     wire wb_ext_vector_redirect = ex_wb_extracode_q && ex_wb_ext_vector_q &&
                                   ex_wb_supported_q;
+    wire [ADDR_W-1:0] wb_sup_ret_k = (ex_wb_reg_q[2:0] == 3'd2) ? sup_m26
+                                    : (ex_wb_reg_q[2:0] == 3'd3) ? sup_m27
+                                    : {ADDR_W{1'b0}};
+    wire wb_sup_ret_h = sup_saved_flags[8];
     wire int_redirect      = ex_branch_take || ex_ext_skip_redirect;
-    wire if_redirect       = redirect_i || selfmod_redirect || int_redirect ||
-                             wb_ext_vector_redirect;
-    wire [ADDR_W-1:0] if_redirect_k = redirect_i ? redirect_k_i
+    // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
+    wire if_redirect       = clear_i || redirect_i || selfmod_redirect ||
+                             int_redirect || wb_ext_vector_redirect ||
+                             wb_sup_ret || wb_intercept_take;
+    wire [ADDR_W-1:0] if_redirect_k = clear_i ? {ADDR_W{1'b0}}
+                                     : redirect_i ? redirect_k_i
                                      : selfmod_redirect ? selfmod_k
+                                     : wb_intercept_take ? 15'd16
                                      : wb_ext_vector_redirect
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
+                                     : wb_sup_ret ? wb_sup_ret_k
                                      : ex_ext_skip_redirect
                                          ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                                      : ex_branch_addr;
-    wire if_redirect_h     = redirect_i ? redirect_h_i
+    wire if_redirect_h     = clear_i ? 1'b0
+                                     : redirect_i ? redirect_h_i
                                      : selfmod_redirect ? selfmod_h
+                                     : wb_sup_ret ? wb_sup_ret_h
                                      : 1'b0;
 
     logic                   pipe_hold;
@@ -463,7 +534,7 @@ module besm6_core_pipe #(
         .boot_load_i(boot_load_i),
         .boot_k_i(boot_k_i),
         .boot_h_i(boot_h_i),
-        .flush_i(flush_all_i),
+        .flush_i(flush_all_i || clear_i || halted_q || fault_q),
         .redirect_i(if_redirect),
         .redirect_k_i(if_redirect_k),
         .redirect_h_i(if_redirect_h),
@@ -486,8 +557,10 @@ module besm6_core_pipe #(
     );
 
     // A branch/vector redirect discards every younger FIFO entry and the
-    // younger ID instruction.  flush_all_i clears the FIFO and all stages.
-    assign fifo_flush = flush_all_i || hazard_flush_if_id_o;
+    // younger ID instruction.  flush_all_i/clear_i clear the FIFO and all
+    // stages; a latched halt or fault also keeps the fetch stream stopped.
+    assign fifo_flush = flush_all_i || clear_i || halted_q || fault_q ||
+                        hazard_flush_if_id_o;
     assign fifo_pop   = !fifo_empty_o && !fifo_flush && !if_stall;
 
     // ---------------------------------------------------------------------
@@ -512,6 +585,12 @@ module besm6_core_pipe #(
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
+            if_id_valid_q <= 1'b0;
+            if_id_w_q     <= 24'd0;
+            if_id_k_q     <= {ADDR_W{1'b0}};
+            if_id_h_q     <= 1'b0;
+            if_id_fault_q <= 1'b0;
+        end else if (clear_i) begin
             if_id_valid_q <= 1'b0;
             if_id_w_q     <= 24'd0;
             if_id_k_q     <= {ADDR_W{1'b0}};
@@ -643,7 +722,7 @@ module besm6_core_pipe #(
             OP_ATI, OP_MTJ, OP_J_PLUS_M, OP_VTM, OP_UTM,
             OP_STX, OP_XTS, OP_ITS, OP_STI,
             OP_UJ, OP_VJM, OP_VZM, OP_V1M, OP_S36, OP_VLM,
-            OP_UZA, OP_U1A:
+            OP_UZA, OP_U1A, OP_STOP:
                 id_is_ordinary = 1'b1;
             default:
                 id_is_ordinary = 1'b0;
@@ -667,6 +746,12 @@ module besm6_core_pipe #(
 
     logic id_is_ext;
     assign id_is_ext = d_extracode && !id_is_fpu;
+
+    // ReturnFromInterrupt: IJ executed while SupervisorMode != Mathematical is
+    // the C# return operation, not a new extracode vector.  It forms no EA and
+    // reads no operand; the saved M26/M27/M23 image restores K/H/ApplyC/mode.
+    assign id_sup_ret_instr = if_id_valid_q && (id_opcode == OP_IJ) &&
+                              (sup_mode != 2'd0);
 
     // The stack forms rely on the decoder's multi-transfer fields.  Checking
     // them here keeps every one of those decoder outputs live and turns a
@@ -698,9 +783,12 @@ module besm6_core_pipe #(
 
     logic id_supported;
     always_comb begin
-        id_supported = if_id_valid_q && !if_id_fault_q &&
+        // A fetch-fault-tagged instruction is still allowed into the pipeline:
+        // it must reach MEM-WB to become a precise exception.  STOP is an
+        // ordinary retiring instruction (decoder d_halted), not unsupported.
+        id_supported = if_id_valid_q &&
                        id_stack_fields_ok &&
-                       d_valid && !d_unsupported && !d_trap && !d_halted &&
+                       d_valid && !d_unsupported && !d_trap &&
                        ((id_is_ordinary && !d_privileged &&
                          !d_extracode && !d_fp_active) ||
                         (id_is_fpu && d_fp_active && !d_extracode) ||
@@ -899,6 +987,16 @@ module besm6_core_pipe #(
     assign ex_is_fpu = id_ex_valid_q && id_ex_supported_q &&
                        id_ex_fp_active_q;
 
+    // IJ in supervisor mode is a return, not an extracode transfer: it does
+    // not start the service controller, publish M14, or consume an operand.
+    assign ex_sup_ret_instr = ex_is_ext &&
+                              (id_ex_opcode_q == OP_IJ) &&
+                              (sup_mode != 2'd0);
+    wire ex_ext_active = ex_is_ext && !ex_sup_ret_instr;
+    // Speculative data-read fault for this instruction.  Store-side faults are
+    // checked at MEM-WB where the write actually commits.
+    wire ex_data_fault = ex_need_read && !wb_stack_live && data_fault_i;
+
     // ---------------------------------------------------------------------
     // Hazard/forwarding unit.
     // ---------------------------------------------------------------------
@@ -932,9 +1030,10 @@ module besm6_core_pipe #(
         .id_m1_use_i(id_m1_use),
         .id_m1_idx_i(id_m1_idx),
         .branch_i(int_redirect || redirect_i || ext_skip_half_i ||
-                  selfmod_redirect || wb_ext_vector_redirect),
+                  selfmod_redirect || wb_ext_vector_redirect || wb_sup_ret ||
+                  wb_intercept_take),
         .ext_stall_i(ex_stack_multi),
-        .commit_flush_i(flush_all_i),
+        .commit_flush_i(flush_all_i || clear_i || halt_flush || fault_flush),
         .fwd_a_o(fwd_a_o),
         .fwd_y_o(fwd_y_o),
         .fwd_r_o(fwd_r_o),
@@ -975,10 +1074,51 @@ module besm6_core_pipe #(
     // there).  An external redirect has no owning instruction in EX, so it
     // does clear it.  Internal branches only clear IF/ID.
     wire ext_redirect_kill = redirect_i || ext_skip_half_i ||
-                             wb_ext_vector_redirect;
+                             wb_ext_vector_redirect || wb_sup_ret ||
+                             wb_intercept_take;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
+            id_ex_valid_q        <= 1'b0;
+            id_ex_w_q            <= 24'd0;
+            id_ex_k_q            <= {ADDR_W{1'b0}};
+            id_ex_h_q            <= 1'b0;
+            id_ex_fault_q        <= 1'b0;
+            id_ex_supported_q    <= 1'b0;
+            id_ex_opcode_q       <= {OPCODE_W{1'b0}};
+            id_ex_ea_field_q     <= {ADDR_W{1'b0}};
+            id_ex_reg_q          <= 4'd0;
+            id_ex_fp_active_q    <= 1'b0;
+            id_ex_fp_op_q        <= FPU_NONE;
+            id_ex_extracode_q    <= 1'b0;
+            id_ex_operand_read_q <= 1'b0;
+            id_ex_write_memory_q <= 1'b0;
+            id_ex_write_a_q      <= 1'b0;
+            id_ex_write_y_q      <= 1'b0;
+            id_ex_write_r_q      <= 1'b0;
+            id_ex_write_m_q      <= 1'b0;
+            id_ex_write_c_q      <= 1'b0;
+            id_ex_predec_q       <= 1'b0;
+            id_ex_stack_multi_q  <= 1'b0;
+            id_ex_m_target_from_eff_q   <= 1'b0;
+            id_ex_m_target_from_field_q <= 1'b0;
+            id_ex_branch_q       <= 1'b0;
+            id_ex_branch_source_q<= BS_EFFECTIVE;
+            id_ex_alu_op_q       <= ALU_PASS_A;
+            id_ex_rmode_q        <= RS_HOLD;
+            id_ex_a_source_q     <= AS_ALU;
+            id_ex_m_source_q     <= MS_ZERO;
+            id_ex_y_source_q     <= YS_HOLD;
+            id_ex_ea_q           <= {ADDR_W{1'b0}};
+            id_ex_c_applied_q    <= {ADDR_W{1'b0}};
+            id_ex_selected_m_q   <= {ADDR_W{1'b0}};
+            id_ex_m_reg_q        <= {ADDR_W{1'b0}};
+            id_ex_m_target_q     <= {ADDR_W{1'b0}};
+            id_ex_m_ea_q         <= {ADDR_W{1'b0}};
+            id_ex_a_q            <= {WORD_W{1'b0}};
+            id_ex_y_q            <= {WORD_W{1'b0}};
+            id_ex_r_q            <= 6'd0;
+        end else if (clear_i) begin
             id_ex_valid_q        <= 1'b0;
             id_ex_w_q            <= 24'd0;
             id_ex_k_q            <= {ADDR_W{1'b0}};
@@ -1043,7 +1183,7 @@ module besm6_core_pipe #(
             id_ex_fp_active_q    <= d_fp_active;
             id_ex_fp_op_q        <= d_fp_op;
             id_ex_extracode_q    <= d_extracode;
-            id_ex_operand_read_q <= d_operand_read;
+            id_ex_operand_read_q <= d_operand_read && !id_sup_ret_instr;
             id_ex_write_memory_q <= d_write_memory;
             id_ex_write_a_q      <= d_write_a;
             id_ex_write_y_q      <= d_write_y;
@@ -1095,10 +1235,10 @@ module besm6_core_pipe #(
                           id_ex_operand_read_q && !ex_ea_zero;
     // Stack, FPU and extracode values are final only at commit.
     assign ex_is_load = ex_need_read || ex_stack_multi || ex_is_fpu ||
-                        ex_is_ext;
+                        ex_ext_active;
     // A left-half extracode consumes the whole word: its right half must not
     // enter execution.  Redirect at EX (the extracode itself stays in EX).
-    assign ex_ext_skip_redirect = ex_is_ext && !id_ex_h_q;
+    assign ex_ext_skip_redirect = ex_ext_active && !id_ex_h_q;
     assign ex_read_req = ex_need_read && !wb_stack_live;
     assign ex_is_c_writer = id_ex_valid_q && id_ex_supported_q &&
                             id_ex_write_c_q;
@@ -1184,9 +1324,9 @@ module besm6_core_pipe #(
         // An extracode may publish A and R through the external service, so
         // the hazard unit must treat both as pending while it is in EX.  The
         // real write enables are resolved at commit from the service response.
-        ex_write_a = (id_ex_write_a_q && id_ex_valid_q) || ex_is_ext;
+        ex_write_a = (id_ex_write_a_q && id_ex_valid_q) || ex_ext_active;
         ex_write_y = id_ex_write_y_q && id_ex_valid_q;
-        ex_write_r = (id_ex_write_r_q && id_ex_valid_q) || ex_is_ext;
+        ex_write_r = (id_ex_write_r_q && id_ex_valid_q) || ex_ext_active;
 
         // Branch condition uses the forwarded A/R and the forwarded M[reg].
         ex_branch_take = 1'b0;
@@ -1224,7 +1364,7 @@ module besm6_core_pipe #(
         // Every accepted extracode publishes M14 = EA.  This is the only M
         // write an extracode makes; the value also feeds WB forwarding so a
         // younger instruction reading M14 waits for the commit.
-        if (ex_is_ext) begin
+        if (ex_ext_active) begin
             ex_m_write_addr = 4'd14;
             ex_m_next       = id_ex_ea_q;
         end
@@ -1240,7 +1380,7 @@ module besm6_core_pipe #(
                           ((id_ex_opcode_q != OP_VLM) || ex_branch_take)) ||
                          id_ex_predec_q ||
                          id_ex_stack_multi_q ||
-                         ex_is_ext);
+                         ex_ext_active);
     end
 
     // ---------------------------------------------------------------------
@@ -1253,10 +1393,15 @@ module besm6_core_pipe #(
     wire [ADDR_W-1:0] ex_ext_return_k = id_ex_h_q
         ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1}) : id_ex_k_q;
     wire ex_ext_return_h = ~id_ex_h_q;
-    wire ext_start = ex_is_ext && !fatal_q;
+    wire ext_start = ex_ext_active && !fatal_q;
     wire ext_boundary_done = ext_done | ext_halt | ext_trap | ext_unsup;
-    assign ex_ext_hold = ex_is_ext &&
+    assign ex_ext_hold = ex_ext_active &&
                          (!ext_boundary_done || ex_wb_extracode_q);
+    // The cycle this vector-bound extracode enters MEM-WB is the one where
+    // architectural K/H is advanced early for its EnterExtracode save.
+    assign ex_ext_vector_entering_wb = ex_ext_active &&
+                                       ext_boundary_done && ext_vector_valid &&
+                                       !ex_wb_extracode_q && !clear_i;
 
     // ---------------------------------------------------------------------
     // EX/MEM-WB register.
@@ -1333,7 +1478,62 @@ module besm6_core_pipe #(
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;
             stk_operand_q          <= {WORD_W{1'b0}};
-        end else if (flush_all_i || hazard_flush_ex_wb_o) begin
+        end else if (clear_i) begin
+            ex_wb_valid_q          <= 1'b0;
+            ex_wb_w_q              <= 24'd0;
+            ex_wb_k_q              <= {ADDR_W{1'b0}};
+            ex_wb_h_q              <= 1'b0;
+            ex_wb_fault_q          <= 1'b0;
+            ex_wb_supported_q      <= 1'b0;
+            ex_wb_opcode_q         <= {OPCODE_W{1'b0}};
+            ex_wb_ea_field_q       <= {ADDR_W{1'b0}};
+            ex_wb_ea_q             <= {ADDR_W{1'b0}};
+            ex_wb_reg_q            <= 4'd0;
+            ex_wb_rmode_q          <= RS_HOLD;
+            ex_wb_fp_active_q      <= 1'b0;
+            ex_wb_fp_op_q          <= FPU_NONE;
+            ex_wb_extracode_q      <= 1'b0;
+            ex_wb_ext_a_q          <= {WORD_W{1'b0}};
+            ex_wb_ext_r_we_q       <= 1'b0;
+            ex_wb_ext_r_q          <= 6'd0;
+            ex_wb_ext_halt_q       <= 1'b0;
+            ex_wb_ext_trap_q       <= 1'b0;
+            ex_wb_ext_unsup_q      <= 1'b0;
+            ex_wb_ext_vector_q     <= 1'b0;
+            ex_wb_ext_vector_addr_q<= 9'd0;
+            ex_wb_ext_skip_q       <= 1'b0;
+            ex_wb_write_a_q        <= 1'b0;
+            ex_wb_write_y_q        <= 1'b0;
+            ex_wb_write_r_q        <= 1'b0;
+            ex_wb_write_c_q        <= 1'b0;
+            ex_wb_stack_q          <= 1'b0;
+            ex_wb_m_write_addr_q   <= 4'd0;
+            ex_wb_m_write_en_q     <= 1'b0;
+            ex_wb_m_write_b_addr_q <= 4'd0;
+            ex_wb_m_write_b_next_q <= {ADDR_W{1'b0}};
+            ex_wb_m_write_b_en_q   <= 1'b0;
+            ex_wb_store_q          <= 1'b0;
+            ex_wb_store_addr_q     <= {ADDR_W{1'b0}};
+            ex_wb_store_data_q     <= {WORD_W{1'b0}};
+            ex_wb_branch_take_q    <= 1'b0;
+            ex_wb_branch_addr_q    <= {ADDR_W{1'b0}};
+            ex_wb_load_q           <= 1'b0;
+            ex_wb_operand_q        <= {WORD_W{1'b0}};
+            ex_wb_a_source_q       <= AS_ALU;
+            ex_wb_y_source_q       <= YS_HOLD;
+            ex_wb_alu_op_q         <= ALU_PASS_A;
+            ex_wb_a_q              <= {WORD_W{1'b0}};
+            ex_wb_a_next_q         <= {WORD_W{1'b0}};
+            ex_wb_y_next_q         <= {WORD_W{1'b0}};
+            ex_wb_r_next_q         <= 6'd0;
+            ex_wb_m_next_q         <= {ADDR_W{1'b0}};
+            stk_step_q             <= 2'd0;
+            stk_gap_q              <= 1'b0;
+            stk_done_q             <= 1'b0;
+            stk_operand_q          <= {WORD_W{1'b0}};
+        end else if (flush_all_i || clear_i || hazard_flush_ex_wb_o ||
+                     (retire && (wb_ext_vector || wb_intercept_take)) ||
+                     wb_sup_ret) begin
             ex_wb_valid_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
@@ -1375,7 +1575,7 @@ module besm6_core_pipe #(
             ex_wb_w_q              <= id_ex_w_q;
             ex_wb_k_q              <= id_ex_k_q;
             ex_wb_h_q              <= id_ex_h_q;
-            ex_wb_fault_q          <= id_ex_fault_q;
+            ex_wb_fault_q          <= id_ex_fault_q || ex_data_fault;
             ex_wb_supported_q      <= id_ex_supported_q;
             ex_wb_opcode_q         <= id_ex_opcode_q;
             ex_wb_ea_field_q       <= id_ex_ea_field_q;
@@ -1384,29 +1584,29 @@ module besm6_core_pipe #(
             ex_wb_rmode_q          <= id_ex_rmode_q;
             ex_wb_fp_active_q      <= ex_is_fpu;
             ex_wb_fp_op_q          <= id_ex_fp_op_q;
-            ex_wb_extracode_q      <= ex_is_ext;
+            ex_wb_extracode_q      <= ex_ext_active;
             ex_wb_ext_a_q          <= ext_a_result;
-            ex_wb_ext_r_we_q       <= ex_is_ext && ext_r_we;
+            ex_wb_ext_r_we_q       <= ex_ext_active && ext_r_we;
             ex_wb_ext_r_q          <= ext_r_result;
-            ex_wb_ext_halt_q       <= ex_is_ext && ext_halt;
-            ex_wb_ext_trap_q       <= ex_is_ext && ext_trap;
-            ex_wb_ext_unsup_q      <= ex_is_ext && ext_unsup;
-            ex_wb_ext_vector_q     <= ex_is_ext && ext_vector_valid;
+            ex_wb_ext_halt_q       <= ex_ext_active && ext_halt;
+            ex_wb_ext_trap_q       <= ex_ext_active && ext_trap;
+            ex_wb_ext_unsup_q      <= ex_ext_active && ext_unsup;
+            ex_wb_ext_vector_q     <= ex_ext_active && ext_vector_valid;
             ex_wb_ext_vector_addr_q<= ext_vector_addr;
-            ex_wb_ext_skip_q       <= ex_is_ext && !id_ex_h_q;
-            ex_wb_write_a_q        <= ex_is_ext ? ext_a_we : ex_write_a;
+            ex_wb_ext_skip_q       <= ex_ext_active && !id_ex_h_q;
+            ex_wb_write_a_q        <= ex_ext_active ? ext_a_we : ex_write_a;
             ex_wb_write_y_q        <= ex_write_y;
-            ex_wb_write_r_q        <= ex_is_ext
+            ex_wb_write_r_q        <= ex_ext_active
                                       ? (id_ex_write_r_q || ext_r_we)
                                       : ex_write_r;
             ex_wb_write_c_q        <= id_ex_write_c_q;
             ex_wb_stack_q          <= id_ex_stack_multi_q;
-            ex_wb_m_write_addr_q   <= ex_is_ext ? 4'd14 : ex_m_write_addr;
-            ex_wb_m_write_en_q     <= ex_is_ext ? ext_m14_we : ex_m_write_en;
-            ex_wb_m_write_b_addr_q <= ex_is_ext ? 4'd0 : ex_m_write_b_addr;
-            ex_wb_m_write_b_next_q <= ex_is_ext
+            ex_wb_m_write_addr_q   <= ex_ext_active ? 4'd14 : ex_m_write_addr;
+            ex_wb_m_write_en_q     <= ex_ext_active ? ext_m14_we : ex_m_write_en;
+            ex_wb_m_write_b_addr_q <= ex_ext_active ? 4'd0 : ex_m_write_b_addr;
+            ex_wb_m_write_b_next_q <= ex_ext_active
                                       ? {ADDR_W{1'b0}} : ex_m_write_b_next;
-            ex_wb_m_write_b_en_q   <= ex_is_ext ? 1'b0 : ex_m_write_b_en;
+            ex_wb_m_write_b_en_q   <= ex_ext_active ? 1'b0 : ex_m_write_b_en;
             ex_wb_store_q          <= id_ex_write_memory_q;
             ex_wb_store_addr_q     <= id_ex_ea_q;
             ex_wb_store_data_q     <= id_ex_a_q;
@@ -1421,12 +1621,36 @@ module besm6_core_pipe #(
             ex_wb_a_next_q         <= ex_a_next;
             ex_wb_y_next_q         <= ex_y_next;
             ex_wb_r_next_q         <= ex_r_next;
-            ex_wb_m_next_q         <= ex_is_ext ? id_ex_ea_q : ex_m_next;
+            ex_wb_m_next_q         <= ex_ext_active ? id_ex_ea_q : ex_m_next;
             stk_step_q             <= 2'd0;
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;
         end
     end
+
+    // One-cycle MEM-WB pre-advance for vector-entering extracodes.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            vec_entry_wait_q <= 1'b0;
+            vec_entry_pre_q  <= 1'b0;
+        end else if (clear_i) begin
+            vec_entry_wait_q <= 1'b0;
+            vec_entry_pre_q  <= 1'b0;
+        end else begin
+            if (ex_ext_vector_entering_wb)
+                vec_entry_wait_q <= 1'b1;
+            else if (vec_entry_wait_q)
+                vec_entry_wait_q <= 1'b0;
+
+            if (vec_entry_wait_q && wb_ext_vector)
+                vec_entry_pre_q <= 1'b1;
+            else if (vec_entry_pre_q)
+                vec_entry_pre_q <= 1'b0;
+        end
+    end
+
+    assign arch_fetch_capture = retire ? !vec_entry_pre_q
+                                       : (vec_entry_wait_q && wb_ext_vector);
 
     // ---------------------------------------------------------------------
     // MEM-WB: load-result completion, store commit and single commit point.
@@ -1448,9 +1672,16 @@ module besm6_core_pipe #(
     assign wb_fpu_r_in = (ex_wb_opcode_q == OP_RTE) ? arch_r : wb_fpu_r_xform;
     assign wb_fpu_res = fpu_exec(ex_wb_fp_op_q, a_o, wb_operand, wb_fpu_r_in,
                                  arch_y, ex_wb_ea_q);
-    // Overflow is an M3b2 arithmetic-intercept input; keep it live for that
-    // boundary without inventing a fault path here.
-    assign unused_wb_fpu_ovf = wb_fpu_res[96];
+    // Arithmetic intercept condition.  Div-zero and overflow are detected on
+    // the retiring floating instruction, exactly like the golden core, and
+    // only consume one armed E75(16) pending bit.
+    assign wb_intercept_div_zero = ex_wb_valid_q && ex_wb_supported_q &&
+        ex_wb_fp_active_q && (ex_wb_fp_op_q == FPU_DIV) &&
+        (((wb_operand ^ (wb_operand << 1)) & 48'h0000010000000000) == 48'd0);
+    assign wb_intercept_overflow = ex_wb_valid_q && ex_wb_supported_q &&
+        ex_wb_fp_active_q && wb_fpu_res[96];
+    assign wb_intercept_cond = intercept_pending_q &&
+        (wb_intercept_div_zero || wb_intercept_overflow);
 
     // Extracode R publication: an ordinary E50-E77 closes with SetLogical.
     assign wb_ext_r_next = ex_wb_ext_r_we_q
@@ -1633,19 +1864,42 @@ module besm6_core_pipe #(
     logic [63:0] retired_q;
     logic        unsupported_seen_q;
     logic        trap_seen_q;
-    logic        halted_seen_q;
 
     wire wb_unsupported_hit = ex_wb_valid_q && !ex_wb_supported_q;
+    // A fetch-tagged fault or a data-side fault on the committing store/stack
+    // transaction is a precise MEM-WB exception.  It owns the flush and never
+    // publishes any architectural state.
+    wire wb_data_fault = data_fault_i && (ex_wb_store_q || wb_stack_live);
+    wire wb_fault_hit = ex_wb_valid_q && ex_wb_supported_q &&
+                        (ex_wb_fault_q || wb_data_fault);
+    assign fault_flush = wb_fault_hit && !fault_q && !clear_i;
+    // completion_held_i/fault_i hold the commit boundary (no flush), exactly
+    // like the golden control hold_effect.  A committed STOP or a latched
+    // terminal/fault flushes younger work and stops the fetch stream.
     wire wb_commit = ex_wb_valid_q && ex_wb_supported_q &&
-                     !fatal_q && !flush_all_i &&
+                     !fatal_q && !halted_q && !fault_q && !fault_i &&
+                     !completion_held_i && !clear_i && !flush_all_i &&
+                     !vec_entry_wait_q && !ex_wb_fault_q && !wb_data_fault &&
                      (!ex_wb_store_q || data_ready_i) &&
                      (!ex_wb_stack_q || stk_done_q);
-    wire retire = wb_commit;
+    assign retire = wb_commit;
+    wire wb_stop_commit = wb_commit && (ex_wb_opcode_q == OP_STOP);
+    wire wb_ext_terminal = wb_commit && ex_wb_extracode_q &&
+                           (ex_wb_ext_halt_q || ex_wb_ext_trap_q ||
+                            ex_wb_ext_unsup_q);
+    assign halt_flush = wb_stop_commit || wb_ext_terminal;
+    assign wb_sup_ret = wb_commit && ex_wb_supported_q &&
+                        (ex_wb_opcode_q == OP_IJ) && (sup_mode != 2'd0) &&
+                        !ex_wb_extracode_q;
+    assign sup_ret_take = wb_sup_ret;
+    assign wb_intercept_take = wb_commit && wb_intercept_cond;
+    // Intercept/IRQ/debug priority: a synchronous arithmetic intercept owns
+    // K/ApplyC when it fires (arch_regs applies this priority internally).
 
     besm6_extracode u_extracode (
         .clk(clk),
         .rst(rst),
-        .clear_i(1'b0),
+        .clear_i(clear_i),
         .start_i(ext_start),
         .retire_i(retire && ex_wb_extracode_q),
         .opcode_i(id_ex_opcode_q),
@@ -1691,8 +1945,11 @@ module besm6_core_pipe #(
     assign retire_o  = retire;
     assign pipe_fatal_o       = fatal_q;
     assign pipe_unsupported_o = unsupported_seen_q;
-    assign pipe_trap_o        = trap_seen_q;
-    assign pipe_halted_o      = halted_seen_q;
+    assign pipe_trap_o        = trap_seen_q || fault_i || fault_q;
+    assign pipe_halted_o      = halted_q;
+    assign pipe_fault_o       = fault_q;
+    assign intercept_pending_o = intercept_pending_q;
+    assign intercept_taken_o   = wb_intercept_take;
 
     // A committed store (normal ATX or a stack write step) invalidates the
     // speculative fetch stream.  If any younger instruction is already in
@@ -1735,9 +1992,10 @@ module besm6_core_pipe #(
         ? (wb_stk_do_write && !stk_gap_q &&
            (wb_stk_addr != {ADDR_W{1'b0}}))
         : (wb_store_commit && wb_store_nonzero);
-    assign data_req_o   = wb_stack_busy
-        ? (wb_stk_do_read && !stk_gap_q)
-        : (ex_read_req && !data_write_o && !fatal_q);
+    assign data_req_o   = (clear_i || halted_q || fault_q) ? 1'b0
+        : wb_stack_busy
+            ? (wb_stk_do_read && !stk_gap_q)
+            : (ex_read_req && !data_write_o && !fatal_q);
     assign data_addr_o  = wb_stack_live ? wb_stk_addr
         : (data_write_o ? ex_wb_store_addr_q : id_ex_ea_q);
     assign data_wdata_o = wb_stack_live ? wb_stk_wdata : ex_wb_store_data_q;
@@ -1746,10 +2004,12 @@ module besm6_core_pipe #(
     // the fetch/execute machinery running so a debug flush or redirect can
     // still be observed.  It does not create a silent NOP: no register,
     // memory or retired_o update happens after the trap.
-    assign ex_mem_hold = (ex_read_wait || ex_port_conflict || fatal_q) &&
-                         !wb_stack_live;
-    assign wb_hold     = wb_store_wait || fatal_q;
-    assign ex_hold     = ex_mem_hold || stack_id_hold || ex_ext_hold;
+    assign ex_mem_hold = (ex_read_wait || ex_port_conflict || fatal_q ||
+                          halted_q || fault_q) && !wb_stack_live;
+    assign wb_hold     = wb_store_wait || fatal_q || halted_q || fault_q ||
+                         completion_held_i || fault_i || vec_entry_wait_q;
+    assign ex_hold     = ex_mem_hold || stack_id_hold || ex_ext_hold ||
+                         wb_hold;
     assign pipe_hold   = ex_hold || wb_hold;
 
     always_ff @(posedge clk or posedge rst) begin
@@ -1758,35 +2018,53 @@ module besm6_core_pipe #(
             fatal_q              <= 1'b0;
             unsupported_seen_q   <= 1'b0;
             trap_seen_q          <= 1'b0;
-            halted_seen_q        <= 1'b0;
+            halted_q             <= 1'b0;
+            fault_q              <= 1'b0;
+            intercept_pending_q  <= 1'b0;
+        end else if (clear_i) begin
+            retired_q            <= 64'd0;
+            fatal_q              <= 1'b0;
+            unsupported_seen_q   <= 1'b0;
+            trap_seen_q          <= 1'b0;
+            halted_q             <= 1'b0;
+            fault_q              <= 1'b0;
+            intercept_pending_q  <= 1'b0;
         end else if (flush_all_i) begin
             // Debug flush: clear stage valids, keep architectural retired_o.
             fatal_q            <= 1'b0;
             unsupported_seen_q <= 1'b0;
             trap_seen_q        <= 1'b0;
-            halted_seen_q      <= 1'b0;
+            halted_q           <= 1'b0;
+            fault_q            <= 1'b0;
         end else begin
             if (retire)
                 retired_q <= retired_q + 64'd1;
+            if (fault_flush)
+                fault_q <= 1'b1;
             if (wb_unsupported_hit) begin
                 fatal_q            <= 1'b1;
                 unsupported_seen_q <= 1'b1;
                 trap_seen_q        <= 1'b1;
             end
-            if (retire && ex_wb_extracode_q) begin
-                if (ex_wb_ext_halt_q || ex_wb_ext_trap_q ||
-                    ex_wb_ext_unsup_q) begin
-                    // A terminal extracode boundary retires its own M14/R
-                    // state, then stops the machine.  Younger instructions
-                    // never commit.
-                    fatal_q       <= 1'b1;
-                    halted_seen_q <= 1'b1;
-                end
+            if (wb_stop_commit)
+                halted_q <= 1'b1;
+            if (wb_ext_terminal) begin
+                // A terminal extracode boundary retires its own M14/R state,
+                // then stops the machine.  Younger instructions never commit.
+                fatal_q  <= 1'b1;
+                halted_q <= 1'b1;
                 if (ex_wb_ext_trap_q)
                     trap_seen_q <= 1'b1;
                 if (ex_wb_ext_unsup_q)
                     unsupported_seen_q <= 1'b1;
             end
+            // E75(16) loads exactly one pending intercept; a consumed
+            // overflow/div-zero clears it (set wins on a same-cycle pulse,
+            // matching the golden core).
+            if (xc_intercept_set_i)
+                intercept_pending_q <= 1'b1;
+            else if (wb_intercept_take)
+                intercept_pending_q <= 1'b0;
         end
     end
 
@@ -1795,8 +2073,8 @@ module besm6_core_pipe #(
     // instructions keep the EX-computed result path.  C installers write C
     // only for a nonzero new value, matching the golden c_write_en gate.
     wire wb_stack_commit = wb_stack_live && stk_done_q;
-    wire wb_ext_vector = ex_wb_valid_q && ex_wb_supported_q &&
-                         ex_wb_extracode_q && ex_wb_ext_vector_q;
+    assign wb_ext_vector = ex_wb_valid_q && ex_wb_supported_q &&
+                           ex_wb_extracode_q && ex_wb_ext_vector_q;
     wire wb_ext_skip = ex_wb_valid_q && ex_wb_supported_q &&
                        ex_wb_extracode_q && ex_wb_ext_skip_q &&
                        !wb_ext_vector;
@@ -1808,8 +2086,13 @@ module besm6_core_pipe #(
     wire [5:0] commit_r_next =
         wb_stack_commit ? wb_stack_r_next :
         ex_wb_extracode_q ? wb_ext_r_next : wb_r_next;
-    wire commit_write_a = wb_stack_commit ? 1'b1 : ex_wb_write_a_q;
-    wire commit_write_y = wb_stack_commit ? 1'b0 : ex_wb_write_y_q;
+    // C# ComputeDivide throws before publishing, so a div-zero intercept
+    // suppresses A/Y; overflow keeps the saturated publish-then-throw result.
+    wire intercept_suppress_ay = wb_intercept_take && wb_intercept_div_zero;
+    wire commit_write_a = wb_stack_commit ? 1'b1 :
+                          (ex_wb_write_a_q && !intercept_suppress_ay);
+    wire commit_write_y = wb_stack_commit ? 1'b0 :
+                          (ex_wb_write_y_q && !intercept_suppress_ay);
     wire commit_write_r = wb_stack_commit ? 1'b1 : ex_wb_write_r_q;
     wire commit_branch_take = wb_ext_vector ||
                               (ex_wb_branch_take_q && ex_wb_supported_q);
@@ -1832,11 +2115,11 @@ module besm6_core_pipe #(
     besm6_arch_regs u_regs (
         .clk(clk),
         .rst(rst),
-        .clear_i(1'b0),
+        .clear_i(clear_i),
         .boot_load_i(boot_load_i),
         .boot_k_i(boot_k_i),
         .boot_h_i(boot_h_i),
-        .fetch_capture_i(retire),
+        .fetch_capture_i(arch_fetch_capture),
         .retire_i(retire),
         .w_i(ex_wb_w_q),
         .ea_field_i(ex_wb_ea_field_q),
@@ -1858,21 +2141,23 @@ module besm6_core_pipe #(
         .branch_take_i(commit_branch_take),
         .branch_addr_i(commit_branch_addr),
         .ext_skip_half_i(wb_ext_skip),
-        .intercept_take_i(1'b0),
-        .intercept_addr_i({ADDR_W{1'b0}}),
+        .intercept_take_i(wb_intercept_take),
+        .intercept_addr_i(15'd16),
+        // M3b2b hooks: debug watch abort and IRQ entry/return are not
+        // implemented in this milestone; they stay explicit ties.
         .dbg_abort_i(1'b0),
         .dbg_abort_addr_i({ADDR_W{1'b0}}),
         .dbg_hold_apply_c_i(1'b0),
         .irq_take_i(1'b0),
         .irq_vector_i(9'd0),
         .sup_ext_entry_i(wb_ext_vector),
-        .sup_ret_take_i(1'b0),
-        .sup_ret_reg_i(4'd0),
-        .sup_mode_o(unused_sup_mode),
-        .sup_saved_flags_o(unused_sup_flags),
-        .sup_m26_o(unused_sup_m26),
-        .sup_m27_o(unused_sup_m27),
-        .sup_status_o(unused_sup_status),
+        .sup_ret_take_i(sup_ret_take),
+        .sup_ret_reg_i(ex_wb_reg_q),
+        .sup_mode_o(sup_mode),
+        .sup_saved_flags_o(sup_saved_flags),
+        .sup_m26_o(sup_m26),
+        .sup_m27_o(sup_m27),
+        .sup_status_o(sup_status),
         .a_o(a_o),
         .y_o(y_o),
         .r_o(r_o),
@@ -1899,6 +2184,15 @@ module besm6_core_pipe #(
     assign ext_vector_valid_o  = ext_vector_valid;
     assign ext_vector_addr_o   = ext_vector_addr;
     assign ext_supervisor_o    = ext_supervisor;
+
+    // Supervisor ABI observability.  sup_ret_o is the one-cycle IJ return
+    // strobe that restores K/H/ApplyC/mode/flags.
+    assign sup_mode_o        = sup_mode;
+    assign sup_saved_flags_o = sup_saved_flags;
+    assign sup_m26_o         = sup_m26;
+    assign sup_m27_o         = sup_m27;
+    assign sup_status_o      = sup_status;
+    assign sup_ret_o         = sup_ret_take;
 endmodule
 
 `endif  // BESM6_CORE_PIPE_SV
