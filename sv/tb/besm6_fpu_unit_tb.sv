@@ -1,0 +1,242 @@
+// Self-checking equivalence TB for the retimed FPU unit.
+//
+// For every architectural FPU opcode (0..19 plus the default FPU_NONE) this
+// drives a deterministic Cartesian set of accumulator/operand/R/imm/prev_y
+// values through besm6_fpu_unit and compares the unit result against the
+// package-level combinational oracle `fpu_exec`.  The same values include
+// zero, all-ones, saturation, maximum exponent, negative mantissas and the
+// 2^39 exact-divisor / zero-divisor / tiny-divisor cases.
+//
+// It also checks the handshake contract:
+//   * result_valid_o holds (and the result is stable) until ack_i;
+//   * clear_i aborts a busy DIV without publishing a partial result;
+//   * the unit accepts a new operation after an ack/clear.
+//
+// Final line: "FPU_UNIT_TB PASS ops=<n> checks=<n>" or a FAIL line.
+`timescale 1ns/1ps
+
+module besm6_fpu_unit_tb;
+    import besm6_pkg::*;
+    import besm6_fpu_pkg::*;
+
+    logic        clk = 1'b0;
+    logic        rst = 1'b1;
+    logic        clear_i = 1'b0;
+    logic        issue_valid = 1'b0;
+    logic        issue_ready;
+    logic [4:0]  op = FPU_NONE;
+    logic [47:0] acc = 48'd0;
+    logic [47:0] val = 48'd0;
+    logic [47:0] prev_y = 48'd0;
+    logic [5:0]  r = 6'd0;
+    logic [14:0] imm = 15'd0;
+    logic        ack = 1'b0;
+    logic        result_valid;
+    logic        busy;
+    logic [96:0] result;
+
+    int errors = 0;
+    int checks = 0;
+
+    always #5 clk = ~clk;
+
+    besm6_fpu_unit u_dut (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .issue_valid_i(issue_valid),
+        .issue_ready_o(issue_ready),
+        .op_i(op),
+        .acc_i(acc),
+        .val_i(val),
+        .prev_y_i(prev_y),
+        .r_i(r),
+        .imm_i(imm),
+        .ack_i(ack),
+        .result_valid_o(result_valid),
+        .busy_o(busy),
+        .result_o(result)
+    );
+
+    task automatic tick();
+        @(posedge clk);
+        #1;
+    endtask
+
+    task automatic do_reset();
+        rst = 1'b1;
+        repeat (3) tick();
+        rst = 1'b0;
+        #1;
+    endtask
+
+    task automatic fail(input string what);
+        $display("FPU_UNIT_TB FAIL: %0s", what);
+        errors = errors + 1;
+    endtask
+
+    task automatic wait_ready();
+        int guard;
+        guard = 0;
+        while (!issue_ready && (guard < 200)) begin
+            tick();
+            guard = guard + 1;
+        end
+        if (!issue_ready)
+            fail("unit never became ready");
+    endtask
+
+    task automatic run_one(
+        input logic [4:0]  op_in,
+        input logic [47:0] acc_in,
+        input logic [47:0] val_in,
+        input logic [47:0] py_in,
+        input logic [5:0]  r_in,
+        input logic [14:0] imm_in
+    );
+        logic [96:0] expected;
+        int guard;
+        logic [96:0] held;
+
+        expected = fpu_exec(op_in, acc_in, val_in, r_in, py_in, imm_in);
+        wait_ready();
+        @(negedge clk);
+        op        = op_in;
+        acc       = acc_in;
+        val       = val_in;
+        prev_y    = py_in;
+        r         = r_in;
+        imm       = imm_in;
+        issue_valid = 1'b1;
+        @(posedge clk);
+        #1;
+        issue_valid = 1'b0;
+
+        guard = 0;
+        while (!result_valid && (guard < 200)) begin
+            @(posedge clk);
+            #1;
+            guard = guard + 1;
+        end
+        if (!result_valid) begin
+            fail($sformatf("no result op=%0d", op_in));
+        end else begin
+            checks = checks + 1;
+            if (result !== expected) begin
+                $display("FPU_UNIT_TB mismatch op=%0d acc=%012h val=%012h r=%02h imm=%04h py=%012h",
+                         op_in, acc_in, val_in, r_in, imm_in, py_in);
+                $display("  expected=%025h got=%025h", expected, result);
+                errors = errors + 1;
+            end
+
+            // The result must stay stable while the consumer has not acked.
+            held = result;
+            repeat (2) tick();
+            if (!result_valid || (result !== held))
+                fail($sformatf("result not held op=%0d", op_in));
+        end
+
+        ack = 1'b1;
+        tick();
+        ack = 1'b0;
+    endtask
+
+    task automatic test_clear_aborts_busy();
+        int guard;
+        wait_ready();
+        @(negedge clk);
+        op = FPU_DIV;
+        acc = 48'h0123456789AB;
+        val = 48'h3F0000000002;
+        prev_y = 48'd0;
+        r = 6'd0;
+        imm = 15'd0;
+        issue_valid = 1'b1;
+        @(posedge clk);
+        #1;
+        issue_valid = 1'b0;
+
+        guard = 0;
+        while (!busy && (guard < 20)) begin
+            tick();
+            guard = guard + 1;
+        end
+        if (!busy)
+            fail("DIV did not enter busy");
+        repeat (5) tick();
+        clear_i = 1'b1;
+        tick();
+        clear_i = 1'b0;
+        #1;
+        if (result_valid)
+            fail("clear_i published a partial result");
+        if (busy)
+            fail("clear_i did not abort busy");
+        checks = checks + 1;
+    endtask
+
+    // Deterministic vector sets.
+    logic [47:0] acc_vec [0:3];
+    logic [47:0] val_vec [0:3];
+    logic [47:0] py_vec  [0:1];
+    logic [5:0]  r_vec   [0:2];
+    logic [14:0] imm_vec [0:1];
+
+    initial begin
+        acc_vec[0] = 48'h000000000000;
+        acc_vec[1] = 48'h0123456789AB;
+        acc_vec[2] = 48'hFFFFFFFFFFFF;
+        acc_vec[3] = 48'h800000000001;
+
+        val_vec[0] = 48'h000000000000;
+        val_vec[1] = 48'h3F0000000002;
+        val_vec[2] = 48'h7FFFFFFFFFFF;
+        val_vec[3] = 48'h7E8000000000;  // 2^39 exact divisor
+
+        py_vec[0] = 48'h000000000000;
+        py_vec[1] = 48'h0FEDCBA98765;
+
+        r_vec[0] = 6'd0;
+        r_vec[1] = R_NORM_DISABLE | R_ROUND_DISABLE;
+        r_vec[2] = R_LOG | R_OVF_DISABLE;
+
+        imm_vec[0] = 15'd0;
+        imm_vec[1] = 15'd5;
+
+        do_reset();
+        checks = 0;
+
+        // Full cross product for every architectural opcode, plus the default.
+        for (int o = 0; o < 20; o = o + 1) begin
+            for (int ai = 0; ai < 4; ai = ai + 1) begin
+                for (int vi = 0; vi < 4; vi = vi + 1) begin
+                    for (int ri = 0; ri < 3; ri = ri + 1) begin
+                        for (int pi = 0; pi < 2; pi = pi + 1) begin
+                            for (int ii = 0; ii < 2; ii = ii + 1) begin
+                                run_one(o[4:0], acc_vec[ai], val_vec[vi],
+                                        py_vec[pi], r_vec[ri],
+                                        imm_vec[ii]);
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        // Default / FPU_NONE branch.
+        run_one(FPU_NONE, acc_vec[1], val_vec[1], py_vec[1], 6'd0, 15'd0);
+
+        // Handshake corner: clear while a slow operation is in flight.
+        test_clear_aborts_busy();
+
+        // Recovery after clear: one fast op and one slow DIV.
+        run_one(FPU_ADD, acc_vec[1], val_vec[1], py_vec[0], 6'd0, 15'd0);
+        run_one(FPU_DIV, acc_vec[1], val_vec[1], py_vec[0], 6'd0, 15'd0);
+
+        if (errors == 0)
+            $display("FPU_UNIT_TB PASS ops=21 checks=%0d", checks);
+        else
+            $display("FPU_UNIT_TB FAIL errors=%0d checks=%0d", errors, checks);
+        $finish;
+    end
+
+endmodule

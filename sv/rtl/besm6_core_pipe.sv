@@ -15,9 +15,10 @@
 //           the STX/XTS/ITS/STI two-step stack sequence, the second M write
 //           port, UTC/WTC + ApplyC, and store-to-fetch coherence.
 //
-// M3b1 adds the combinational FPU group (A+X .. YTA) and the extracode
-// service boundary (E50-E77).  FPU results are computed from architectural A/Y
-// at MEM-WB, exactly like the golden core's RETIRE-time fpu_exec.  Extracode
+// M3b1 adds the FPU group (A+X .. YTA) and the extracode service boundary
+// (E50-E77).  The retimed FPU unit keeps add/sub/mul/exp/misc on a one-cycle
+// fast path and holds long DIV/PACK/UNPACK/COUNT/ANX operations in MEM-WB
+// until the unit reports a completed result.  Extracode
 // requests start in EX, wait for the external req/done boundary, and commit
 // (A/R, M14 = EA, ext_skip_half, vector branch) only in MEM-WB.  No service
 // result is invented: halt/trap/unsupported stay terminal, and a wrapper that
@@ -57,6 +58,7 @@
 `include "besm6_pipe_if.sv"
 `include "besm6_pipe_hazard.sv"
 `include "besm6_extracode.sv"
+`include "besm6_fpu_unit.sv"
 
 module besm6_core_pipe #(
     parameter int FIFO_DEPTH = 4,
@@ -404,6 +406,22 @@ module besm6_core_pipe #(
     logic [5:0]        wb_fpu_r_xform;
     logic [5:0]        wb_fpu_r_in;
     logic [5:0]        wb_ext_r_next;
+
+    // Retimed FPU unit handshake.  The unit owns the long DIV/PACK/UNPACK/
+    // COUNT/ANX loops; MEM-WB holds the owning instruction until it reports a
+    // completed result.  Fast operations (add/sub/mul/exp/misc) still finish
+    // through the one-cycle fast path, but their result is registered so a
+    // completion/fault hold cannot lose it.
+    logic              fpu_issue_ready;
+    logic              fpu_result_valid;
+    logic              fpu_busy;
+    logic [96:0]       fpu_result;
+    wire               wb_fpu_instr;
+    wire               fpu_issue;
+    wire               fpu_ack;
+    wire               fpu_abort;
+    wire               fpu_pending;
+    wire               wb_fpu_ready;
 
     // MEM-WB two-step stack sequence (STX/XTS/ITS/STI).
     logic [1:0]        stk_step_q;
@@ -1136,6 +1154,7 @@ module besm6_core_pipe #(
         .wb_m_idx_i(ex_wb_m_write_addr_q),
         .wb_we_m_b_i(ex_wb_m_write_b_en_q),
         .wb_m_b_idx_i(ex_wb_m_write_b_addr_q),
+        .wb_ready_i(wb_fpu_ready),
         .id_use_a_i(id_use_a),
         .id_use_y_i(id_use_y),
         .id_use_r_i(id_use_r),
@@ -1880,16 +1899,53 @@ module besm6_core_pipe #(
         endcase
     end
     assign wb_fpu_r_in = (ex_wb_opcode_q == OP_RTE) ? arch_r : wb_fpu_r_xform;
-    assign wb_fpu_res = fpu_exec(ex_wb_fp_op_q, a_o, wb_operand, wb_fpu_r_in,
-                                 arch_y, ex_wb_ea_q);
+
+    // Retimed FPU handshake.  The owning instruction is held in MEM-WB until
+    // the unit raises result_valid_o; commit (retire) is the single ack.
+    assign wb_fpu_instr = ex_wb_valid_q && ex_wb_supported_q &&
+                          ex_wb_fp_active_q;
+    assign fpu_abort     = clear_i || flush_all_i || dbg_abort_commit ||
+                           wb_fault_hit;
+    assign fpu_issue     = wb_fpu_instr && fpu_issue_ready &&
+                           !ex_wb_fault_q && !wb_data_fault &&
+                           !fpu_abort && !fatal_q && !halted_q && !fault_q &&
+                           !fault_i && !completion_held_i;
+    assign fpu_ack       = retire || dbg_abort_commit || wb_fault_hit;
+    assign fpu_pending   = wb_fpu_instr && !fpu_result_valid && !fpu_abort;
+    // A younger consumer may forward from MEM-WB only when that result is
+    // final.  While a slow FPU operation owns MEM-WB this is low and the
+    // hazard unit stalls the consumer instead of using a stale WB value.
+    assign wb_fpu_ready  = !wb_fpu_instr || fpu_result_valid;
+
+    besm6_fpu_unit u_fpu (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(fpu_abort),
+        .issue_valid_i(fpu_issue),
+        .issue_ready_o(fpu_issue_ready),
+        .op_i(ex_wb_fp_op_q),
+        .acc_i(a_o),
+        .val_i(wb_operand),
+        .prev_y_i(arch_y),
+        .r_i(wb_fpu_r_in),
+        .imm_i(ex_wb_ea_q),
+        .ack_i(fpu_ack),
+        .result_valid_o(fpu_result_valid),
+        .busy_o(fpu_busy),
+        .result_o(fpu_result)
+    );
+
+    assign wb_fpu_res = fpu_result;
+
     // Arithmetic intercept condition.  Div-zero and overflow are detected on
     // the retiring floating instruction, exactly like the golden core, and
-    // only consume one armed E75(16) pending bit.
+    // only consume one armed E75(16) pending bit.  Overflow uses the completed
+    // result only, never the held/stale value while the unit is busy.
     assign wb_intercept_div_zero = ex_wb_valid_q && ex_wb_supported_q &&
         ex_wb_fp_active_q && (ex_wb_fp_op_q == FPU_DIV) &&
         (((wb_operand ^ (wb_operand << 1)) & 48'h0000010000000000) == 48'd0);
     assign wb_intercept_overflow = ex_wb_valid_q && ex_wb_supported_q &&
-        ex_wb_fp_active_q && wb_fpu_res[96];
+        ex_wb_fp_active_q && fpu_result_valid && wb_fpu_res[96];
     assign wb_intercept_cond = intercept_pending_q &&
         (wb_intercept_div_zero || wb_intercept_overflow);
 
@@ -2089,6 +2145,7 @@ module besm6_core_pipe #(
     assign irq_wants = irq_pending_q && ex_wb_valid_q && ex_wb_supported_q &&
                        !irq_block && !clear_i && !flush_all_i &&
                        !vec_entry_wait_q && !vec_entry_pre_q &&
+                       !fpu_pending &&
                        (!ex_wb_store_q || wb_store_done) &&
                        (!ex_wb_stack_q || stk_done_q);
     assign irq_pre_hold = irq_wants && !irq_pre_q;
@@ -2162,7 +2219,7 @@ module besm6_core_pipe #(
                      !fatal_q && !halted_q && !fault_q && !fault_i &&
                      !completion_held_i && !clear_i && !flush_all_i &&
                      !vec_entry_wait_q && !ex_wb_fault_q && !wb_data_fault &&
-                     !dbg_abort_commit && !irq_pre_hold &&
+                     !dbg_abort_commit && !irq_pre_hold && !fpu_pending &&
                      (!ex_wb_store_q || wb_store_done) &&
                      (!ex_wb_stack_q || stk_done_q);
     assign retire = wb_commit;
@@ -2419,7 +2476,7 @@ module besm6_core_pipe #(
                           halted_q || fault_q) && !wb_stack_live;
     assign wb_hold     = wb_store_wait || fatal_q || halted_q || fault_q ||
                          completion_held_i || fault_i || vec_entry_wait_q ||
-                         irq_pre_hold;
+                         irq_pre_hold || fpu_pending || fpu_busy;
     assign ex_hold     = ex_mem_hold || stack_id_hold || ex_ext_hold ||
                          wb_hold;
     assign pipe_hold   = ex_hold || wb_hold;

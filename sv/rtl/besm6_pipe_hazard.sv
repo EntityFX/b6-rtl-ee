@@ -73,6 +73,10 @@ module besm6_pipe_hazard (
     input  logic [3:0]  wb_m_idx_i,
     input  logic        wb_we_m_b_i,
     input  logic [3:0]  wb_m_b_idx_i,
+    // MEM-WB result readiness.  A multi-cycle FPU producer owns MEM-WB while
+    // its result is not final; a younger consumer must wait instead of
+    // forwarding a stale WB value.  Always 1 for every non-FPU producer.
+    input  logic        wb_ready_i = 1'b1,
 
     // ID source requirements.
     input  logic        id_use_a_i,
@@ -129,6 +133,13 @@ module besm6_pipe_hazard (
     logic id_m0_use;
     logic id_m1_use;
     logic ex_ready;
+    logic wb_ready;
+    logic ex_a_ok;
+    logic ex_y_ok;
+    logic ex_r_ok;
+    logic ex_m0_ok;
+    logic ex_m1_ok;
+    logic wb_need_stall;
     logic stall_use;
 
     // M-port comparison helper: M0 is constant zero, so index 0 never hits.
@@ -173,35 +184,52 @@ module besm6_pipe_hazard (
     // EX results are usable only when EX is not a load-like producer.  C is
     // never EX-forwardable (see the module comment).
     assign ex_ready = ex_valid_i && !ex_is_load_i;
+    assign wb_ready = wb_valid_i && wb_ready_i;
+
+    assign ex_a_ok  = ex_a_hit  && ex_ready;
+    assign ex_y_ok  = ex_y_hit  && ex_ready;
+    assign ex_r_ok  = ex_r_hit  && ex_ready;
+    assign ex_m0_ok = ex_m0_hit && ex_ready;
+    assign ex_m1_ok = ex_m1_hit && ex_ready;
 
     assign fwd_a_o = !id_a_use ? FWD_NONE :
                      ex_a_hit ? (ex_ready ? FWD_EX : FWD_NONE) :
-                     wb_a_hit ? FWD_WB : FWD_NONE;
+                     wb_a_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
     assign fwd_y_o = !id_y_use ? FWD_NONE :
                      ex_y_hit ? (ex_ready ? FWD_EX : FWD_NONE) :
-                     wb_y_hit ? FWD_WB : FWD_NONE;
+                     wb_y_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
     assign fwd_r_o = !(id_valid_i && id_use_r_i) ? FWD_NONE :
                      ex_r_hit ? (ex_ready ? FWD_EX : FWD_NONE) :
-                     wb_r_hit ? FWD_WB : FWD_NONE;
+                     wb_r_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
     assign fwd_c_o = !id_c_use ? FWD_NONE :
                      ex_c_hit ? FWD_NONE :
-                     wb_c_hit ? FWD_WB : FWD_NONE;
+                     wb_c_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
     assign fwd_m0_o = !(id_m0_use && (id_m0_idx_i != 4'd0)) ? FWD_NONE :
                       ex_m0_hit ? (ex_ready ? FWD_EX : FWD_NONE) :
-                      wb_m0_hit ? FWD_WB : FWD_NONE;
+                      wb_m0_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
     assign fwd_m1_o = !(id_m1_use && (id_m1_idx_i != 4'd0)) ? FWD_NONE :
                       ex_m1_hit ? (ex_ready ? FWD_EX : FWD_NONE) :
-                      wb_m1_hit ? FWD_WB : FWD_NONE;
+                      wb_m1_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
 
-    // One-cycle stall when ID needs a value that EX cannot deliver:
+    // Stall when ID needs a value that cannot be delivered yet:
     //   * EX load-like producer for A/Y/R/M;
-    //   * EX C writer (C is commit-time), regardless of load flag.
-    // The MEM-WB producer never stalls: its value is final by definition.
-    assign stall_use = ex_valid_i && id_valid_i &&
-                       ((ex_is_load_i &&
-                         (ex_a_hit || ex_y_hit || ex_r_hit ||
-                          ex_m0_hit || ex_m1_hit)) ||
-                        ex_c_hit);
+    //   * EX C writer (C is commit-time), regardless of load flag;
+    //   * MEM-WB producer whose multi-cycle result is not final yet, unless a
+    //     younger ready EX producer already supplies the same register.
+    assign wb_need_stall = wb_valid_i && !wb_ready_i &&
+                           ((wb_a_hit  && !ex_a_ok) ||
+                            (wb_y_hit  && !ex_y_ok) ||
+                            (wb_r_hit  && !ex_r_ok) ||
+                            wb_c_hit ||
+                            (wb_m0_hit && !ex_m0_ok) ||
+                            (wb_m1_hit && !ex_m1_ok));
+
+    assign stall_use = (ex_valid_i && id_valid_i &&
+                        ((ex_is_load_i &&
+                          (ex_a_hit || ex_y_hit || ex_r_hit ||
+                           ex_m0_hit || ex_m1_hit)) ||
+                         ex_c_hit)) ||
+                       wb_need_stall;
 
     always_comb begin
         stall_id_o     = 1'b0;

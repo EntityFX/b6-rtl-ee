@@ -19,6 +19,11 @@ M4b2c adds program 40: a right-half S70 whose service rewrites the following
 code words (the ``examples/b/hello.dub`` stale-prefetch shape), followed by a
 long-opcode WTC.  It fails without the pipeline fetch flush and passes with it.
 
+The retimed-FPU step adds programs 41-49: back-to-back slow FPU operations,
+dependent FPU results, FPU busy with load/store/stack traffic, FPU busy with
+IRQ/debug/fault/completion/clear, and divide/pack/unpack/count/anx edge cases.
+They also prove the unit really entered its multi-cycle busy path.
+
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
 """
@@ -90,6 +95,20 @@ PROGRAM_RETIRES = {
     37: 20, 38: 20, 39: 20, 40: 24,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
+
+# Retimed-FPU directed programs.  Each entry is (prog, retires, extra plusargs).
+RETIMED_FPU_PROGRAMS = (
+    (41, 40, ()),                       # back-to-back slow FPU chain
+    (42, 40, ()),                       # dependent result -> A/Y/M/store
+    (43, 40, ()),                       # FPU busy + load/store/stack
+    (43, 40, ("+READY_MODE=6", "+READY_SEED=1")),
+    (44, 30, ()),                       # FPU busy + IRQ from boot
+    (45, 30, ()),                       # FPU busy + E67 fetch watch
+    (46, 40, ()),                       # FPU busy + environment fault hold
+    (47, 40, ()),                       # FPU busy + completion hold
+    (48, 20, ("+CLEAR_CYCLE=20",)),     # clear while DIV is in flight
+    (49, 40, ()),                       # divide/pack edge cases
+)
 
 
 def locate_icarus() -> tuple[Path, Path] | None:
@@ -216,6 +235,45 @@ class LockstepTbTests(unittest.TestCase):
                 )
                 self.assertNotIn("FIRST_DIVERGENCE", output)
                 self.assertNotIn(": FAIL", output)
+
+    def test_retimed_fpu_programs_pass(self) -> None:
+        """Programs 41-49: multi-cycle FPU busy/edge integration."""
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        iverilog, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_fpu_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-s", "besm6_core_pipe_lockstep_tb",
+                "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+            ]
+            compiled = subprocess.run(
+                compile_cmd, cwd=ROOT, capture_output=True, text=True,
+                timeout=90,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stdout + compiled.stderr
+            )
+            for program, retires, extra in RETIMED_FPU_PROGRAMS:
+                run = subprocess.run(
+                    [str(vvp), str(out), f"+PROG={program}",
+                     f"+RETIRES={retires}", *extra],
+                    cwd=ROOT, capture_output=True, text=True, timeout=120,
+                )
+                output = run.stdout + run.stderr
+                self.assertEqual(run.returncode, 0, output)
+                self.assertIn(
+                    f"PIPE_LOCKSTEP PASS prog={program} retired={retires}",
+                    run.stdout, output,
+                )
+                self.assertNotIn("FIRST_DIVERGENCE", output)
+
+        print(
+            "RETIMED_FPU_LOCKSTEP PASS programs=41..49 "
+            "busy=div/pack/unpack/count/anx irq/dbg/fault/clear/edges=1"
+        )
 
 
 class NegativeControlTests(unittest.TestCase):

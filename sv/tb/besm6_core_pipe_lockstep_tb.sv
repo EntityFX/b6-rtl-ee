@@ -39,6 +39,13 @@
 //  37/38/39: store buffer / ready-delay programs;
 //  40: right-half S70 service that writes the following code words, then a
 //      long-opcode WTC (the examples/b/hello.dub stale-prefetch shape).
+//  41: back-to-back slow FPU chain; 42: dependent FPU result -> A/Y/M,
+//      store/load and branch; 43: FPU busy with younger load/store/stack;
+//  44: FPU busy + IRQ from boot; 45: FPU busy + E67 fetch watch;
+//  46/47: FPU busy + environment fault/completion hold; 48: clear_i while a
+//      slow FPU operation is in flight; 49: divide/pack/unpack/count/anx
+//      edge cases (2^39 divisor shortcut, div-zero, overflow, zero/all-ones
+//      masks).
 // +PROG=8 loads a sparse $readmemh image from +IMEM=<file>; this is the seeded
 // random and opcode-sweep path (+SEED only labels the PASS line).
 //
@@ -202,6 +209,7 @@ module besm6_core_pipe_lockstep_tb;
     logic [399:0] d_store_flat;
     logic        d_store_fwd_hit;
     int          d_fwd_hits = 0;
+    logic        d_fpu_busy_seen = 1'b0;
     logic [63:0] d_retired;
     logic [47:0] d_a, d_y;
     logic [5:0]  d_r;
@@ -632,6 +640,16 @@ module besm6_core_pipe_lockstep_tb;
         end
         if (!rst && d_store_fwd_hit)
             d_fwd_hits = d_fwd_hits + 1;
+    end
+
+    // Positive control: the retimed FPU unit must actually enter its
+    // multi-cycle path in the slow-operation programs, not merely pass by
+    // running only fast operations.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst)
+            d_fpu_busy_seen <= 1'b0;
+        else if (u_dut.u_fpu.busy_o)
+            d_fpu_busy_seen <= 1'b1;
     end
 
     // ------------------------------------------------------------------
@@ -1218,6 +1236,159 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0213] = 48'h000000000005;
     endtask
 
+    task automatic program_fpu_back_to_back();
+        // Consecutive slow FPU operations: DIV, PACK, UNPACK, COUNT, ANX with
+        // no integer work between them.  Each one depends on the previous A,
+        // so this also exercises the MEM-WB-ready consumer stall while the
+        // unit is busy.
+        poke(15'h0020, 0, OP_NTR,       0, 15'h0000);
+        poke(15'h0020, 1, OP_XTA,       0, 15'h0200);
+        poke(15'h0021, 0, OP_A_DIV_X,   0, 15'h0201);
+        poke(15'h0021, 1, OP_APX,       0, 15'h0202);
+        poke(15'h0022, 0, OP_AUX,       0, 15'h0203);
+        poke(15'h0022, 1, OP_ACX,       0, 15'h0204);
+        poke(15'h0023, 0, OP_ANX,       0, 15'h0205);
+        poke(15'h0023, 1, OP_APX,       0, 15'h0206);
+        poke(15'h0024, 0, OP_AUX,       0, 15'h0207);
+        poke(15'h0024, 1, OP_ACX,       0, 15'h0208);
+        poke(15'h0025, 0, OP_ANX,       0, 15'h0209);
+        poke(15'h0025, 1, OP_A_DIV_X,   0, 15'h020A);
+        poke(15'h0026, 0, OP_UJ,        0, 15'h0026);
+        imem[15'h0200] = 48'h3F0000000001;
+        imem[15'h0201] = 48'h3F0000000002;
+        imem[15'h0202] = 48'hFFFFFFFFFFFF;
+        imem[15'h0203] = 48'h0000000000FF;
+        imem[15'h0204] = 48'h00000000FFFF;
+        imem[15'h0205] = 48'h000000000F0F;
+        imem[15'h0206] = 48'h000000000000;
+        imem[15'h0207] = 48'hFFFFFFFFFFFF;
+        imem[15'h0208] = 48'h000000000001;
+        imem[15'h0209] = 48'h800000000001;
+        imem[15'h020A] = 48'h000000000003;
+    endtask
+
+    task automatic program_fpu_dependent();
+        // A/Y/R/M dependencies on a completed FPU result: the chain consumes
+        // EVERY slow result, then stores it and reloads through the store
+        // buffer before branching on the final A/R mode.
+        poke(15'h0020, 0, OP_NTR,       0, 15'h0017);
+        poke(15'h0020, 1, OP_XTA,       0, 15'h0200);
+        poke(15'h0021, 0, OP_A_DIV_X,   0, 15'h0201);
+        poke(15'h0021, 1, OP_APX,       0, 15'h0202);
+        poke(15'h0022, 0, OP_AUX,       0, 15'h0203);
+        poke(15'h0022, 1, OP_ACX,       0, 15'h0204);
+        poke(15'h0023, 0, OP_ANX,       0, 15'h0205);
+        poke(15'h0023, 1, OP_A_MUL_X,   0, 15'h0206);
+        poke(15'h0024, 0, OP_ATX,       0, 15'h0300);
+        poke(15'h0024, 1, OP_XTA,       0, 15'h0300);
+        poke(15'h0025, 0, OP_U1A,       0, 15'h0020);
+        poke(15'h0025, 1, OP_UJ,        0, 15'h0025);
+        imem[15'h0200] = 48'h0123456789AB;
+        imem[15'h0201] = 48'h3F0000000002;
+        imem[15'h0202] = 48'hFFFFFFFFFFFF;
+        imem[15'h0203] = 48'hFFFFFFFFFFFF;
+        imem[15'h0204] = 48'h0000000000FF;
+        imem[15'h0205] = 48'hFFFFFFFFFFFF;
+        imem[15'h0206] = 48'h3F0000000001;
+    endtask
+
+    task automatic program_fpu_busy_mem();
+        // DIV owns MEM-WB while younger load/store/stack instructions wait in
+        // EX.  The data port must see each transaction exactly once.
+        poke(15'h0020, 0, OP_VTM,      15, 15'h0A00);
+        poke(15'h0020, 1, OP_NTR,       0, 15'h0000);
+        poke(15'h0021, 0, OP_XTA,       0, 15'h0200);
+        poke(15'h0021, 1, OP_A_DIV_X,   0, 15'h0201);
+        poke(15'h0022, 0, OP_ATX,       0, 15'h0300);  // store while busy
+        poke(15'h0022, 1, OP_XTA,       0, 15'h0300);  // load while busy
+        poke(15'h0023, 0, OP_STX,       0, 15'h0301);
+        poke(15'h0023, 1, OP_XTS,       0, 15'h0302);
+        poke(15'h0024, 0, OP_ITS,       0, 15'h0001);
+        poke(15'h0024, 1, OP_STI,       0, 15'h0002);
+        poke(15'h0025, 0, OP_A_DIV_X,   0, 15'h0202);
+        poke(15'h0025, 1, OP_ATX,       0, 15'h0303);
+        poke(15'h0026, 0, OP_UJ,        0, 15'h0026);
+        imem[15'h0200] = 48'h0123456789AB;
+        imem[15'h0201] = 48'h3F0000000002;
+        imem[15'h0202] = 48'h3F0000000003;
+    endtask
+
+    task automatic program_fpu_busy_irq();
+        // The first instruction is a slow DIV and the IRQ level is raised
+        // before boot.  The pipeline must not pre-advance K/H or commit the
+        // interrupt until the DIV result is complete.
+        poke(15'h0020, 0, OP_A_DIV_X,   0, 15'h0200);
+        poke(15'h0020, 1, OP_VTM,       1, 15'h1111);
+        poke(15'h0021, 0, OP_ANX,       0, 15'h0201);
+        poke(15'h0021, 1, OP_VTM,       2, 15'h2222);
+        poke(15'h0022, 0, OP_UJ,        0, 15'h0022);
+        poke(15'h0022, 1, OP_VTM,       3, 15'h3333);
+        poke(15'h0180, 0, OP_IJ,        3, 15'h0000);
+        imem[15'h0200] = 48'h3F0000000001;
+        imem[15'h0201] = 48'h0000000000FF;
+    endtask
+
+    task automatic program_fpu_busy_debug();
+        // E67 arms a fetch watch on 0x40, then a slow DIV runs at 0x30.  The
+        // watched XTA must still abort without retire (and without a duplicate
+        // DIV commit) after the FPU drains.
+        poke(15'h0020, 0, OP_VTM,       1, 15'h1111);
+        poke(15'h0020, 1, OP_S67,       0, 15'h0000);
+        poke(15'h0030, 0, OP_A_DIV_X,   0, 15'h0200);
+        poke(15'h0030, 1, OP_VTM,       2, 15'h2222);
+        poke(15'h0031, 0, OP_UJ,        0, 15'h0040);
+        poke(15'h0040, 0, OP_XTA,       0, 15'h0105);  // watched, never retires
+        poke(15'h0041, 0, OP_VTM,       7, 15'h7777);
+        poke(15'h0050, 0, OP_UJ,        0, 15'h0050);
+        poke(15'h0050, 1, OP_UJ,        0, 15'h0050);
+        imem[15'h0200] = 48'h3F0000000001;
+        imem[15'h0105] = 48'h0123456789AB;
+    endtask
+
+    task automatic program_fpu_edges();
+        // Divide and bit-loop edges: exact 2^39 divisor shortcut, divide by
+        // zero, overflow divide, pack/unpack with zero/all-ones masks, count
+        // all ones, and ANX of zero/nonzero.
+        poke(15'h0020, 0, OP_NTR,       0, 15'h0000);
+        poke(15'h0020, 1, OP_XTA,       0, 15'h0200);
+        poke(15'h0021, 0, OP_A_DIV_X,   0, 15'h0201);  // 2^39 shortcut
+        poke(15'h0021, 1, OP_A_DIV_X,   0, 15'h0202);  // divide by zero
+        poke(15'h0022, 0, OP_A_DIV_X,   0, 15'h0203);  // overflow
+        poke(15'h0022, 1, OP_APX,       0, 15'h0204);  // mask all ones
+        poke(15'h0023, 0, OP_APX,       0, 15'h0205);  // mask zero
+        poke(15'h0023, 1, OP_AUX,       0, 15'h0206);  // unpack all ones
+        poke(15'h0024, 0, OP_AUX,       0, 15'h0207);  // unpack zero mask
+        poke(15'h0024, 1, OP_ACX,       0, 15'h0208);  // count all ones
+        poke(15'h0025, 0, OP_ANX,       0, 15'h0209);  // ANX nonzero
+        poke(15'h0025, 1, OP_XTA,       0, 15'h020A);  // A = 0
+        poke(15'h0026, 0, OP_ANX,       0, 15'h020B);  // ANX zero
+        poke(15'h0026, 1, OP_UJ,        0, 15'h0026);
+        imem[15'h0200] = 48'h0123456789AB;
+        imem[15'h0201] = 48'h7E8000000000;  // 2^39 mantissa shortcut
+        imem[15'h0202] = 48'h000000000000;  // zero divisor
+        imem[15'h0203] = 48'h000000000001;  // tiny divisor -> overflow
+        imem[15'h0204] = 48'hFFFFFFFFFFFF;
+        imem[15'h0205] = 48'h000000000000;
+        imem[15'h0206] = 48'hFFFFFFFFFFFF;
+        imem[15'h0207] = 48'h000000000000;
+        imem[15'h0208] = 48'hFFFFFFFFFFFF;
+        imem[15'h0209] = 48'hFFFFFFFFFFFF;
+        imem[15'h020A] = 48'h000000000000;
+        imem[15'h020B] = 48'h0000000000FF;
+    endtask
+
+    task automatic program_fpu_clear();
+        // A slow DIV is running when the driver asserts clear_i.  Word 0 is a
+        // self-loop, so the post-clear stream is deterministic.
+        poke(15'h0020, 0, OP_A_DIV_X,   0, 15'h0200);
+        poke(15'h0020, 1, OP_VTM,       1, 15'h1111);
+        poke(15'h0021, 0, OP_APX,       0, 15'h0201);
+        poke(15'h0021, 1, OP_UJ,        0, 15'h0021);
+        imem[15'h0200] = 48'h3F0000000001;
+        imem[15'h0201] = 48'hFFFFFFFFFFFF;
+        imem[15'h0000] = {enc(OP_UJ, 0, 15'h0000), enc(OP_VTM, 0, 15'h0000)};
+    endtask
+
     task automatic program_extracode();
         // E50-E56 plus E57/E64 boundary service, M14 = EA, A/R result use and
         // the logical R close.  Loops so a 160-retire run repeats the chain.
@@ -1701,14 +1872,16 @@ module besm6_core_pipe_lockstep_tb;
         end
         // Directed IRQ/debug self-checks: the events must actually have
         // happened, not merely matched by being absent on both cores.
-        if ((prog == 29 || prog == 30 || prog == 31 || prog == 36) &&
+        if ((prog == 29 || prog == 30 || prog == 31 || prog == 36 ||
+             prog == 44) &&
             ((g_irq_acks == 0) || (d_irq_acks == 0))) begin
             if (errors == 0)
                 $display("FIRST_DIVERGENCE irq event missing golden=%0d candidate=%0d",
                          g_irq_acks, d_irq_acks);
             errors = errors + 1;
         end
-        if ((prog == 32 || prog == 33 || prog == 34 || prog == 36) &&
+        if ((prog == 32 || prog == 33 || prog == 34 || prog == 36 ||
+             prog == 45) &&
             (!d_dbg_hit_seen || (d_dbg_prev_last != dbg_cont) ||
              (d_dbg_hits == 0))) begin
             if (errors == 0)
@@ -1747,6 +1920,15 @@ module besm6_core_pipe_lockstep_tb;
             if (errors == 0)
                 $display("FIRST_DIVERGENCE S70 service code write missing wrote=%0d",
                          svc_wrote);
+            errors = errors + 1;
+        end
+
+        // Retimed-FPU positive control: these programs must exercise the
+        // explicit multi-cycle busy path (DIV/PACK/UNPACK/COUNT/ANX).
+        if ((prog >= 41) && (prog <= 49) && !d_fpu_busy_seen) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE FPU busy path not exercised prog=%0d",
+                         prog);
             errors = errors + 1;
         end
 
@@ -1795,6 +1977,7 @@ module besm6_core_pipe_lockstep_tb;
         int timeout;
         int cfg;
         int clear_mode;
+        int clear_cycle;
         string imem_path;
 
         if (!$value$plusargs("PROG=%d", prog))
@@ -1807,6 +1990,7 @@ module besm6_core_pipe_lockstep_tb;
             n_retire = 48;
         if (!$value$plusargs("SEED=%d", seed_arg))
             seed_arg = 0;
+        clear_cycle = 0;
 
         // Per-program M3b2b defaults; explicit +IRQ_*/+DBG_* plusargs below
         // still override these.
@@ -1829,21 +2013,25 @@ module besm6_core_pipe_lockstep_tb;
             37: begin ready_mode = 6; end
             38: begin ready_mode = 5; end
             39: begin ready_mode = 7; end
+            44: begin irq_start_high = 1'b1; irq_vector = 9'h180; end
+            45: begin dbg_xfer = 15'h0030; dbg_watch = 15'h0040;
+                      dbg_cont = 15'h0050; dbg_mode = 2'd0; end
             default: begin end
         endcase
 
         // Directed M3b2a stimuli.  Plusargs override the program defaults so
         // the ISA sweep can exercise native vectors and env holds uniformly.
-        clear_mode = (prog == 25);
+        clear_mode = (prog == 25) || (prog == 48);
         fault_path_mode = (prog == 27) || (prog == 28);
         if ($value$plusargs("CLEAR_MODE=%d", cfg)) clear_mode = cfg[0];
         if ($value$plusargs("EXTVEC=%d", cfg)) ext_vector_mode = cfg[0];
         else if (prog == 20) ext_vector_mode = 1'b1;
         if ($value$plusargs("FAULT_MODE=%d", cfg)) fault_mode = cfg[0];
-        else if (prog == 23) fault_mode = 1'b1;
+        else if (prog == 23 || prog == 46) fault_mode = 1'b1;
         if ($value$plusargs("COMPLETION_MODE=%d", cfg))
             completion_mode = cfg[0];
-        else if (prog == 24) completion_mode = 1'b1;
+        else if (prog == 24 || prog == 47) completion_mode = 1'b1;
+        if ($value$plusargs("CLEAR_CYCLE=%d", cfg)) clear_cycle = cfg;
 
         // M3b2b stimuli.
         if ($value$plusargs("IRQ_EVERY=%d", cfg)) irq_every = cfg;
@@ -1909,6 +2097,15 @@ module besm6_core_pipe_lockstep_tb;
             38: program_stack();
             39: program_selfmod();
             40: program_ext_skip_long();
+            41: program_fpu_back_to_back();
+            42: program_fpu_dependent();
+            43: program_fpu_busy_mem();
+            44: program_fpu_busy_irq();
+            45: program_fpu_busy_debug();
+            46: program_fpu_back_to_back();
+            47: program_fpu_back_to_back();
+            48: program_fpu_clear();
+            49: program_fpu_edges();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
@@ -1993,14 +2190,20 @@ module besm6_core_pipe_lockstep_tb;
 
         // The clear case runs some pre-clear instructions, then asserts
         // clear_i on both cores and compares the post-clear retired stream.
+        // +CLEAR_CYCLE=N asserts clear after N clocks (used to hit a slow FPU
+        // operation in flight); the default waits for 20 retired instructions.
         if (clear_mode) begin
             timeout = 0;
-            while ((g_retired < 20) || (d_retired < 20)) begin
-                @(posedge clk);
-                timeout = timeout + 1;
-                if (timeout > 8000) begin
-                    $display("PIPE_LOCKSTEP FAIL prog=%0d pre-clear timeout", prog);
-                    $fatal(1, "PIPE_LOCKSTEP FAIL timeout");
+            if (clear_cycle > 0) begin
+                repeat (clear_cycle) @(posedge clk);
+            end else begin
+                while ((g_retired < 20) || (d_retired < 20)) begin
+                    @(posedge clk);
+                    timeout = timeout + 1;
+                    if (timeout > 8000) begin
+                        $display("PIPE_LOCKSTEP FAIL prog=%0d pre-clear timeout", prog);
+                        $fatal(1, "PIPE_LOCKSTEP FAIL timeout");
+                    end
                 end
             end
             @(negedge clk);

@@ -201,6 +201,7 @@ module besm6_pipe_units_tb;
     logic        hz_wb_we_a, hz_wb_we_y, hz_wb_we_r, hz_wb_we_c;
     logic        hz_wb_we_m, hz_wb_we_m_b;
     logic [3:0]  hz_wb_m_idx, hz_wb_m_b_idx;
+    logic        hz_wb_ready;
     logic        hz_id_use_a, hz_id_use_y, hz_id_use_r, hz_id_use_c;
     logic        hz_id_m0_use, hz_id_m1_use;
     logic [3:0]  hz_id_m0_idx, hz_id_m1_idx;
@@ -235,6 +236,7 @@ module besm6_pipe_units_tb;
         .wb_m_idx_i(hz_wb_m_idx),
         .wb_we_m_b_i(hz_wb_we_m_b),
         .wb_m_b_idx_i(hz_wb_m_b_idx),
+        .wb_ready_i(hz_wb_ready),
         .id_use_a_i(hz_id_use_a),
         .id_use_y_i(hz_id_use_y),
         .id_use_r_i(hz_id_use_r),
@@ -280,6 +282,7 @@ module besm6_pipe_units_tb;
         hz_wb_m_idx = 4'd0;
         hz_wb_we_m_b = 1'b0;
         hz_wb_m_b_idx = 4'd0;
+        hz_wb_ready = 1'b1;
         hz_id_use_a = 1'b0;
         hz_id_use_y = 1'b0;
         hz_id_use_r = 1'b0;
@@ -563,6 +566,31 @@ module besm6_pipe_units_tb;
         #1;
         check((hz_fwd_y == FWD_WB) && !hz_stall_id,
               "HAZ WB RAW forward Y");
+        haz_clear();
+
+        // A held multi-cycle WB producer is not forwardable until ready.
+        haz_clear();
+        hz_id_valid = 1; hz_wb_valid = 1; hz_wb_we_a = 1;
+        hz_wb_ready = 0; hz_id_use_a = 1;
+        #1;
+        check((hz_fwd_a == FWD_NONE) && hz_stall_id && hz_stall_if,
+              "HAZ not-ready WB A stalls");
+        haz_clear();
+
+        haz_clear();
+        hz_id_valid = 1; hz_wb_valid = 1; hz_wb_we_y = 1;
+        hz_wb_ready = 0; hz_id_use_y = 1;
+        #1;
+        check((hz_fwd_y == FWD_NONE) && hz_stall_id,
+              "HAZ not-ready WB Y stalls");
+        haz_clear();
+
+        haz_clear();
+        hz_id_valid = 1; hz_ex_valid = 1; hz_wb_valid = 1;
+        hz_ex_we_a = 1; hz_wb_we_a = 1; hz_wb_ready = 0; hz_id_use_a = 1;
+        #1;
+        check((hz_fwd_a == FWD_EX) && !hz_stall_id,
+              "HAZ ready EX wins over not-ready WB");
         haz_clear();
 
         haz_clear();

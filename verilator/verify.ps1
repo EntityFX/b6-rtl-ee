@@ -134,7 +134,17 @@ function Compare-Lines([string[]]$A, [string[]]$B, [string]$Label) {
 }
 
 $allOk = $true
-foreach ($prog in @("prog_mem.mem", "prog_alu.mem")) {
+$functionalPrograms = @(
+    "prog_mem.mem",
+    "prog_alu.mem",
+    "prog_fpu_div.mem",
+    "prog_fpu_pack.mem",
+    "prog_fpu_count.mem",
+    "prog_fpu_back2back.mem",
+    "prog_fpu_dependent.mem",
+    "prog_fpu_busy_mem.mem"
+)
+foreach ($prog in $functionalPrograms) {
     $ref = Run-Ref $prog $Retires
     $vl = Run-Verilator $prog $Retires (Join-Path $Build "vl_$prog.err")
     $state = $vl | Where-Object { $_ -like "STATE *" } | Select-Object -First 1

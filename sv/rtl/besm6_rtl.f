@@ -11,6 +11,8 @@ besm6_memory_if.sv
 besm6_control.sv
 besm6_arch_regs.sv
 besm6_extracode.sv
+// Retimed pipeline FPU unit (pipeline core only; golden core does not use it).
+besm6_fpu_unit.sv
 besm6_core.sv
 // M4b2a: four-stage pipeline core and its SoC-facing wrapper.  Both files have
 // include guards and besm6_cpu_top_pipe.sv includes besm6_core_pipe.sv, so the
