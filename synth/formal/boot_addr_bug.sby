@@ -1,0 +1,12 @@
+[options]
+mode bmc
+depth 60
+[engines]
+smtbmc yices
+[script]
+read_verilog -formal -sv besm6_boot_rom.sv besm6_boot_copy_addr_bug.sv besm6_boot_copy_fv_top.sv
+prep -top besm6_boot_copy_fv_top
+[files]
+../../sv/rtl/besm6_boot_rom.sv
+negative/besm6_boot_copy_addr_bug.sv
+besm6_boot_copy_fv_top.sv

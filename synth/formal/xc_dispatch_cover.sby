@@ -1,0 +1,14 @@
+[options]
+mode cover
+depth 50
+[engines]
+smtbmc yices
+[script]
+read_slang --std 1800-2017 besm6_pkg.sv besm6_service_dispatch.sv besm6_xc_dispatch_fv_top.sv
+prep -top besm6_xc_dispatch_fv_top
+[files]
+../../sv/rtl/besm6_pkg.sv
+../../sv/rtl/besm6_fpu.sv
+../../sv/rtl/besm6_supervisor.sv
+../../sv/rtl/besm6_service_dispatch.sv
+besm6_xc_dispatch_fv_top.sv

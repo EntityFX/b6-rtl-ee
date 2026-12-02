@@ -1,0 +1,11 @@
+[options]
+mode cover
+depth 60
+[engines]
+smtbmc yices
+[script]
+read_verilog -formal -sv besm6_mem_controller.sv besm6_mem_controller_data_fv_top.sv
+prep -top besm6_mem_controller_data_fv_top
+[files]
+../../sv/rtl/besm6_mem_controller.sv
+besm6_mem_controller_data_fv_top.sv

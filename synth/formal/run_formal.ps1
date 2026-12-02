@@ -1,4 +1,5 @@
-# Reproducible runner for the bus / service-arbiter formal harnesses.
+# Reproducible runner for the bus / arbiter / boot-copy / dispatch / memory
+# formal harnesses.
 #
 # Usage (from anywhere):
 #   pwsh -File synth/formal/run_formal.ps1
@@ -78,7 +79,18 @@ $tasks = @(
   @{ Name = 'bus_prove_smt';            Expect = 'UNKNOWN'; Kind = 'bounded basecase + smt induction' },
   @{ Name = 'arb_prove_smt';            Expect = 'UNKNOWN'; Kind = 'bounded basecase + smt induction' },
   @{ Name = 'bus_double_complete_bug';  Expect = 'FAIL';    Kind = 'negative control (injected bug, bmc)' },
-  @{ Name = 'bus_double_complete_bug_pdr'; Expect = 'FAIL'; Kind = 'negative control (injected bug, abc pdr)' }
+  @{ Name = 'bus_double_complete_bug_pdr'; Expect = 'FAIL'; Kind = 'negative control (injected bug, abc pdr)' },
+  @{ Name = 'boot_bmc';                 Expect = 'PASS';    Kind = 'boot copy+ROM safety-bmc depth 60' },
+  @{ Name = 'boot_prove_pdr';           Expect = 'PASS';    Kind = 'boot copy+ROM unbounded prove' },
+  @{ Name = 'boot_cover';               Expect = 'PASS';    Kind = 'boot copy+ROM cover depth 60' },
+  @{ Name = 'boot_addr_bug';            Expect = 'FAIL';    Kind = 'negative control (boot address bug, bmc)' },
+  @{ Name = 'xc_dispatch_bmc';          Expect = 'PASS';    Kind = 'dispatch boundary safety-bmc depth 40' },
+  @{ Name = 'xc_dispatch_prove_pdr';    Expect = 'PASS';    Kind = 'dispatch boundary unbounded prove' },
+  @{ Name = 'xc_dispatch_cover';        Expect = 'PASS';    Kind = 'dispatch boundary cover depth 50' },
+  @{ Name = 'mem_queue_bmc';            Expect = 'PASS';    Kind = 'mem-controller queue safety-bmc depth 16 (bounded)' },
+  @{ Name = 'mem_queue_cover';          Expect = 'PASS';    Kind = 'mem-controller queue cover depth 30' },
+  @{ Name = 'mem_data_bmc';             Expect = 'PASS';    Kind = 'mem-controller directed data/forward bmc depth 60' },
+  @{ Name = 'mem_data_cover';           Expect = 'PASS';    Kind = 'mem-controller directed data cover depth 60' }
 )
 
 $summary = @()

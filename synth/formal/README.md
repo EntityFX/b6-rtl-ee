@@ -1,8 +1,10 @@
-# Formal / SVA harness for `besm6_bus` and `besm6_service_arbiter`
+# Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, and memory
 
-Status: **real bounded and unbounded proofs completed** (2026-12-01) on the
-checked-in RTL at HEAD `0d9899e`.  Nothing in this directory is synthesizable
-RTL and no existing RTL/TB/SVA file was modified.
+Status: **bounded and unbounded proofs completed** (2026-12-02) on the
+checked-in RTL at HEAD `b8b964d`.  Nothing in this directory is synthesizable
+RTL and no existing RTL/TB/SVA file was modified.  The bus/arbiter results
+below were produced earlier on HEAD `0d9899e`; the new blocks were added on
+`b8b964d`.
 
 This directory is new and self-contained:
 
@@ -19,6 +21,16 @@ This directory is new and self-contained:
 | `bus_double_complete_bug.sby` | Negative control against an injected-bug RTL copy (BMC). |
 | `bus_double_complete_bug_pdr.sby` | Same negative control under `abc pdr`. |
 | `negative/besm6_bus_double_complete_bug.sv` | Copy of `besm6_bus` with the fetch duplicate-completion latch deliberately broken. **Not real RTL.** |
+| `besm6_boot_copy_fv_top.sv` | Boot wrapper: `besm6_boot_rom` + `besm6_boot_copy`, independent expected-image monitor, sequence/handshake checks. |
+| `boot_bmc.sby`, `boot_prove_pdr.sby`, `boot_cover.sby` | Boot copy/ROM BMC depth 60, unbounded `abc pdr`, cover depth 60. |
+| `boot_addr_bug.sby` | Negative control against a boot-copy address-offset bug (BMC). |
+| `negative/besm6_boot_copy_addr_bug.sv` | Copy of `besm6_boot_copy` with `service_addr_o` offset by one. **Not real RTL.** |
+| `besm6_xc_dispatch_fv_top.sv` | Dispatch-boundary wrapper: `besm6_service_dispatch`/`besm6_supervisor` routing, fault-log, and privilege checks. |
+| `xc_dispatch_bmc.sby`, `xc_dispatch_prove_pdr.sby`, `xc_dispatch_cover.sby` | Dispatch BMC depth 40, unbounded `abc pdr`, cover depth 50. |
+| `besm6_mem_controller_queue_fv_top.sv` | Memory-controller queue/ordering wrapper with a shadow address/be FIFO; free environment. |
+| `mem_queue_bmc.sby`, `mem_queue_cover.sby` | Bounded queue safety BMC depth 16 and cover depth 30. |
+| `besm6_mem_controller_data_fv_top.sv` | Directed data/forwarding scenario through the real controller (fixed self-checking sequence). |
+| `mem_data_bmc.sby`, `mem_data_cover.sby` | Directed data BMC depth 60 and cover depth 60. |
 | `run_formal.ps1` | Locates the OSS CAD Suite, runs every task, writes logs, checks expected statuses. |
 | `logs/` | Generated run logs (root `.gitignore` ignores `*.log`; the runner regenerates them). |
 
@@ -51,6 +63,17 @@ sby -f -d "$env:TEMP\opencode\b6_formal\bus_prove_smt" bus_prove_smt.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\arb_prove_smt" arb_prove_smt.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\bus_double_complete_bug" bus_double_complete_bug.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\bus_double_complete_bug_pdr" bus_double_complete_bug_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\boot_bmc" boot_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\boot_prove_pdr" boot_prove_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\boot_cover" boot_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\boot_addr_bug" boot_addr_bug.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\xc_dispatch_bmc" xc_dispatch_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\xc_dispatch_prove_pdr" xc_dispatch_prove_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\xc_dispatch_cover" xc_dispatch_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_bmc" mem_queue_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_cover" mem_queue_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_bmc" mem_data_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_cover" mem_data_cover.sby
 ```
 
 `run_formal.ps1` exits 0 only when every task returns its expected status.
@@ -69,6 +92,17 @@ sby -f -d "$env:TEMP\opencode\b6_formal\bus_double_complete_bug_pdr" bus_double_
 | `arb_prove_smt` | `smtbmc yices` | **UNKNOWN** | basecase PASS through step 29; temporal induction FAIL at `p_no_double_completion` (line 103) |
 | `bus_double_complete_bug` | `smtbmc yices`, depth 40 | **FAIL (expected)** | detects injected duplicate completion at step 11 |
 | `bus_double_complete_bug_pdr` | `abc pdr` | **FAIL (expected)** | detects the same bug at step 13 |
+| `boot_bmc` | `smtbmc yices`, depth 60 | **PASS** | no assertion failure at steps 0..59; full 21-word walk completes at step ~52 |
+| `boot_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 2.71 s"; slowest output frame 30, rest converged |
+| `boot_cover` | `smtbmc yices`, depth 60 | **PASS** | 12/12 covers reached (steps 8..53), including both blocks and `done_o` |
+| `boot_addr_bug` | `smtbmc yices`, depth 60 | **FAIL (expected)** | address-offset negative control detected at step 11 |
+| `xc_dispatch_bmc` | `smtbmc yices`, depth 40 | **PASS** | no assertion failure at steps 0..39 |
+| `xc_dispatch_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.46 s"; slowest output frame 5, rest converged |
+| `xc_dispatch_cover` | `smtbmc yices`, depth 50 | **PASS** | 13/13 covers reached (steps 1..17) |
+| `mem_queue_bmc` | `smtbmc yices`, depth 16 | **PASS (bounded)** | no assertion failure at steps 0..15; deeper BMC and PDR did not converge (see limitations) |
+| `mem_queue_cover` | `smtbmc yices`, depth 30 | **PASS** | 13/13 covers reached (steps 1..11) |
+| `mem_data_bmc` | `smtbmc yices`, depth 60 | **PASS** | full directed store/forward/load/fetch/fill/drain sequence checked |
+| `mem_data_cover` | `smtbmc yices`, depth 60 | **PASS** | 10/10 covers reached (steps 1..24) |
 
 The SMT induction failure is not a design failure: induction starts from an
 arbitrary (unreachable) state where the checker `done_q` mirror is inconsistent
@@ -119,7 +153,62 @@ Arbiter (`besm6_service_arbiter`), under the assumptions below:
 * No double completion; a held completed request shows the matching
   `blocked_o` bit on the next cycle.
 
+Boot copy (`besm6_boot_rom` + `besm6_boot_copy`):
+
+* `busy_o` is exactly the START/WAIT/REQ window; `done_o` and `error_o` are
+  mutually exclusive and never assert while busy.
+* `copy_start_o` is a single-cycle pulse and is not reissued while a walk is
+  in progress.
+* `service_req_o` holds until `service_ready_i`, and
+  `write/addr/wdata/be/size` are stable while waiting.
+* `copy_ready_o` (the ROM advance/overlay handshake) only asserts on a
+  successful `service_req_o && service_ready_i && !service_error_i` cycle;
+  there is never a second copy handshake without an intervening request.
+* Every service request presents the ROM word for the current progress
+  position: addresses run 1032..1043 then 1536..1544, and the 48-bit data
+  matches an independent copy of the image.
+* `done_o` implies exactly 21 completed words; a copy error stops the walk
+  with a sticky `error_o`, and a restart from ERROR retries the interrupted
+  word rather than silently skipping it.
+* Negative control: adding one to `service_addr_o` makes the address property
+  fail at step 11.
+
+Dispatch boundary (`besm6_service_dispatch` + `besm6_supervisor`, the seam
+used by `besm6_xc_wrapper`):
+
+* At most one of vector/service/trap is asserted, and only while `xc_req_i`
+  is high.
+* Opcode > 79 always traps; `*20`/`*21` and CPU-marked supervisor transfers
+  use 0x170/0x171 or 0x140+opcode in both profiles.
+* Native profile uses 0x140+opcode; hosted profile selects an external
+  service only when the matching bitmap bit is set, otherwise traps.
+* Each accepted trap request adds exactly one fault-log entry (code 2 service
+  absent, code 3 unknown opcode); the 4-entry count saturates and sets the
+  sticky overflow flag.
+* Supervisor entry saves `xc_privileged_i` and sets `privileged_o`;
+  `supervisor_ret_i` restores the saved bit (entry wins on a same-cycle tie).
+* CSR write ports update the profile/bitmap exactly on the write cycle.
+
+Memory controller (`besm6_mem_controller`):
+
+* Queue occupancy never exceeds 8, and a store is not accepted when full.
+* Drain order matches the shadow FIFO: address and byte-enable of each
+  accepted store appear on the SRAM port in the same order.
+* The SRAM port carries one transaction at a time and is idle for at least
+  one sampled cycle after a completion; request/payload is stable while the
+  SRAM stalls.
+* Load/fetch completions return `mem_rdata_i`; a blocked store is
+  acknowledged with an error and never enters the queue; the page-fault and
+  write-error hooks latch.
+* The directed data scenario additionally proves store-to-load forwarding of
+  the **newest** matching queued word (A/D1 then A/D2 forwards D2), a
+  non-queued load and a fetch from SRAM, all eight slots filling, rejection
+  of the ninth store, and FIFO drain of E0..E7 with exact address/data/be.
+
 ## Environment assumptions (explicit)
+
+The original bus/arbiter assumptions are listed first; the new harnesses add
+only the assumptions called out in the following subsections.
 
 These are all in the two `*_fv_top.sv` wrappers.  They encode the documented
 master contract, not design behavior:
@@ -143,6 +232,22 @@ master contract, not design behavior:
    here proves progress, starvation escape timing, or eventual service.
 6. `clear_i` is tied to 0 on the arbiter; synchronous clear behavior is not
    part of this proof.
+
+New harnesses:
+
+* **Boot copy**: `start_i`, `service_ready_i`, `service_error_i` and
+  `service_rdata_i` are free; there is no reset of the ROM between a copy
+  error and a restart.  The harness therefore models the real behaviour where
+  an ERROR restart retries the ROM's interrupted word.  `clear_i` is tied low.
+* **Dispatch**: the profile/bitmap reset values and CSR write ports are free,
+  so routing is checked for arbitrary configuration.  `clear_i` is tied low
+  (fault-log clear is out of scope).
+* **Memory queue**: the documented master contract is assumed (request held
+  until ready, payload stable while waiting); `mem_ready_i`, the refresh hook,
+  protection hook and errors are otherwise free.  `clear_i` is tied low.
+* **Memory directed data**: no external inputs beyond `clk`; the stimulus is a
+  fixed self-checking sequence, so the result is a directed proof rather than
+  a universal free-environment proof.
 
 The cover runs use the same assumptions, reach all listed bins, and therefore
 show the assumption set is satisfiable and non-vacuous.
@@ -193,26 +298,50 @@ property is represented:
 
 ## Limitations
 
-* Only `besm6_bus` and `besm6_service_arbiter` are covered.  The integrated SoC
-  top, `besm6_boot_copy`, `besm6_xc_wrapper`, memory controller and DRAM timing
-  are not part of this proof.
-* Handshake/ownership safety only.  Data integrity, address decoding,
-  protection, refresh scheduling and bus throughput are not modeled.
-* No liveness: a permanently low `*_ready` is allowed.  Starvation escape is
+* Covered blocks: `besm6_bus`, `besm6_service_arbiter`, the
+  `besm6_boot_rom`/`besm6_boot_copy` copy path, the
+  `besm6_service_dispatch`/`besm6_supervisor` seam used by
+  `besm6_xc_wrapper`, and `besm6_mem_controller`.  The integrated SoC tops,
+  the full `besm6_xc_wrapper` service container, and `besm6_dram_ctrl` timing
+  are **not** covered.
+* The dispatch proof covers routing/fault-log/privilege policy at the seam; it
+  does not prove any individual math/print/media service implementation.
+* The boot proof covers the loader copy stream only; the synchronous read port
+  and combinational overlay port of `besm6_boot_rom` are not exercised here
+  (their image is shared with the copy stream, but the ports are tied off).
+  A copy error leaves the ROM mid-walk; the harness models the documented
+  retry-the-interrupted-word behaviour rather than a clean ROM restart.
+* The generic memory queue proof is **bounded at depth 16**.  Unbounded
+  `abc pdr` and deeper BMC did not converge: `abc pdr` reached frame ~14 with
+  ~2.5k clauses after ~60 s and kept timing out on an output in frame 21, while
+  BMC beyond depth 16 grew to minutes per step.  The exact blocker is the
+  8-entry queue combined with the store-to-load forwarding scan over eight
+  entries under a free address/data/ready environment.  The queue cover still
+  reaches the full/overflow/drain bins, and the directed data scenario at
+  depth 60 checks the full 48-bit payload path for its fixed sequence.
+* The directed memory data scenario is a single deterministic sequence, not a
+  free-environment proof; it shows specific forwarding/queue behaviour rather
+  than all input combinations.
+* Handshake/ownership/ordering safety only.  Cycle-level DRAM timing, refresh
+  scheduling, protection semantics beyond the documented stubs, throughput and
+  data integrity against external memory corruption are not modeled.
+* No liveness: a permanently low ready input is allowed.  Starvation escape is
   exercised by the randomized Icarus TB, not proven here.
-* The properties are a hand translation of the checked-in SVA, not the SVA
-  source itself (the source is not accepted by the tools; see above).
-* `clear_i` and asynchronous-clear semantics are out of scope.
+* The bus/arbiter properties are a hand translation of the checked-in SVA, not
+  the SVA source itself (the source is not accepted by the tools; see above).
+* `clear_i` and asynchronous-clear semantics are out of scope for the new
+  harnesses (tied low); the arbiter carries the original note.
 * Proofs start from the harness reset state, not from an arbitrary state.
-  PDR proves the safety properties for all reachable states after that reset.
-* The negative control is one injected bug class (duplicate completion); it is
-  evidence of non-vacuity, not a mutation campaign.
+  PDR proves the safety properties for all reachable states after that reset;
+  bounded BMC/cover results apply only through their stated depth.
+* The negative controls are two injected bug classes (bus duplicate
+  completion, boot address offset); they are evidence of non-vacuity, not a
+  mutation campaign.
 
 ## No commit
 
 This work was produced without committing.  This task only added files under
-`synth/formal/`.  Unrelated pre-existing working-tree changes
-(`tools/dub_regression.py`, `tests/test_dub_regression_runtime_tapes.py`,
-`tests/test_mixed_output_compare.py`, `tools/mixed_output_compare.py`,
-`synth/complete/synthesis-attempt/`) were already present and were left
-untouched.
+`synth/formal/` (new wrappers, `*.sby` tasks, one negative RTL copy under
+`negative/`) and updated `synth/formal/README.md` and
+`synth/formal/run_formal.ps1`.  Unrelated working-tree changes made by other
+tasks/agents were left untouched.

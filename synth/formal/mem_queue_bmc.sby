@@ -1,0 +1,11 @@
+[options]
+mode bmc
+depth 16
+[engines]
+smtbmc yices
+[script]
+read_verilog -formal -sv besm6_mem_controller.sv besm6_mem_controller_queue_fv_top.sv
+prep -top besm6_mem_controller_queue_fv_top
+[files]
+../../sv/rtl/besm6_mem_controller.sv
+besm6_mem_controller_queue_fv_top.sv
