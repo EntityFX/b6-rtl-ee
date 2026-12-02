@@ -10,6 +10,11 @@ fetch/load/store watch, abort-without-retire, dbg_hold_apply_c and
 debug/IRQ priority cases.  Precise fetch/data faults are checked on the
 pipeline alone because the golden core has no per-instruction fault tag.
 
+M4a adds programs 37-39: store-buffer forwarding with same-slot address
+conflicts and the zero operand, stack traffic under a fixed 5-cycle ready
+delay, and self-modifying stores under mixed ready jitter.  The TB drives a
+ready/valid data port instead of tying ready high.
+
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
 """
@@ -67,12 +72,16 @@ RETIRES = 160
 # barrier, 31: IRQ blocked at the E67 arm and retried, 32: fetch watch,
 # 33: load watch, 34: store watch, 35: dbg_hold_apply_c,
 # 36: debug abort over pending IRQ + retry.
+# 37: store-buffer forwarding / slot conflicts / zero operand under mixed
+# ready, 38: stack forms under a fixed 5-cycle ready delay,
+# 39: self-modifying stores under mixed ready.
 PROGRAM_RETIRES = {
     1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
     10: 160, 11: 160, 12: 160, 17: 160, 23: 160, 24: 160,
     13: 3, 14: 3, 15: 3, 16: 3, 18: 3,
     19: 12, 20: 16, 21: 12, 22: 12, 25: 20, 26: 24,
     29: 20, 30: 20, 31: 20, 32: 20, 33: 20, 34: 20, 35: 20, 36: 20,
+    37: 20, 38: 20, 39: 20,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 
@@ -141,6 +150,29 @@ class LockstepTbTests(unittest.TestCase):
                 self.assertIn(
                     f"PIPE_FAULT PASS prog={program} retired=4", run.stdout,
                     output,
+                )
+                self.assertNotIn("FIRST_DIVERGENCE", output)
+
+    def test_ready_delay_patterns(self) -> None:
+        """M4a: always-ready, fixed 1..5 delays and mixed jitter."""
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        _, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_ready_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            self._compile(out)
+            for mode in range(8):
+                run = subprocess.run(
+                    [str(vvp), str(out), "+PROG=37", "+RETIRES=20",
+                     f"+READY_MODE={mode}", f"+READY_SEED={mode}"],
+                    cwd=ROOT, capture_output=True, text=True, timeout=120,
+                )
+                output = run.stdout + run.stderr
+                self.assertEqual(run.returncode, 0, output)
+                self.assertIn(
+                    "PIPE_LOCKSTEP PASS prog=37 retired=20", run.stdout, output,
                 )
                 self.assertNotIn("FIRST_DIVERGENCE", output)
 

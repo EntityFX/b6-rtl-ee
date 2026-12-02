@@ -15,6 +15,11 @@ Two variants are exercised:
     That fetch aborts without retire to 0x02A while the IRQ raised on the E67
     request is blocked and then retried; both cores also run the IRQ handler.
 
+An M4a third run keeps the same generator but drives a deterministic mixed
+1..5-cycle data-ready pattern, so every load and store exercises backpressure
+and the store buffer's forwarding/tag path.  It is still 100 sequences x 64
+retires.
+
 The generated program uses only opcodes the pipeline claims to support,
 including a controlled FPU and extracode service mix.  It keeps code and data
 apart, constrains memory-writing instructions to the data window and
@@ -466,6 +471,52 @@ class RandomLockstepTests(unittest.TestCase):
             f"RANDOM_DEBUG_LOCKSTEP PASS sequences={SEQUENCES} "
             f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1} "
             f"e67_watch=0x{DBG_RESUME_WORD:03X} irq=1"
+        )
+
+    def test_seeded_random_ready_jitter_lockstep(self) -> None:
+        """Seeded random with mixed 1..5-cycle data-ready backpressure."""
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        iverilog, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_readyrandom_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-s", "besm6_core_pipe_lockstep_tb",
+                "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+            ]
+            compiled = subprocess.run(
+                compile_cmd, cwd=ROOT, capture_output=True, text=True,
+                timeout=90,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stdout + compiled.stderr
+            )
+
+            for offset in range(SEQUENCES):
+                seed = SEED_BASE + offset
+                image_path = Path(tmp) / f"seed_{seed:04d}.mem"
+                write_mem(image_path, generate_image(seed))
+                run = subprocess.run(
+                    [str(vvp), str(out), "+PROG=8", f"+SEED={seed}",
+                     f"+RETIRES={RETIRES}",
+                     f"+IMEM={image_path.as_posix()}",
+                     "+READY_MODE=6", f"+READY_SEED={seed}"],
+                    cwd=ROOT, capture_output=True, text=True, timeout=90,
+                )
+                output = run.stdout + run.stderr
+                if (run.returncode != 0 or "FIRST_DIVERGENCE" in output
+                        or f"PIPE_LOCKSTEP PASS prog=8 seed={seed} "
+                           f"retired={RETIRES}" not in output):
+                    self.fail(
+                        f"ready-jitter random seed {seed} failed:\n{output}"
+                    )
+
+        print(
+            f"RANDOM_READY_LOCKSTEP PASS sequences={SEQUENCES} "
+            f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1} "
+            f"ready=mode6"
         )
 
 

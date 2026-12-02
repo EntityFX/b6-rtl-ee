@@ -52,6 +52,7 @@
 `include "besm6_address_unit.sv"
 `include "besm6_alu.sv"
 `include "besm6_arch_regs.sv"
+`include "besm6_pipe_mem_if.sv"
 `include "besm6_fetch_fifo.sv"
 `include "besm6_pipe_if.sv"
 `include "besm6_pipe_hazard.sv"
@@ -121,14 +122,21 @@ module besm6_core_pipe #(
     input  logic [WORD_W-1:0]      fetch_data_i,
     input  logic                   fetch_fault_i,
 
-    // Data memory port.  data_req_o is a read request, data_write_o is a
-    // committed full-word store (asserted together with retire_o).
+    // Data memory port.  data_req_o is an operand request (read or write) and
+    // is held until data_ready_i completes the handshake.  data_write_o marks
+    // a committed full-word store request.  A zero-address store is dropped
+    // without a bus transaction.  The operand store buffer and its
+    // store-to-load forwarding live inside this core (M4a).
     output logic                   data_req_o,
     output logic                   data_write_o,
     output logic [ADDR_W-1:0]      data_addr_o,
     output logic [WORD_W-1:0]      data_wdata_o,
     input  logic                   data_ready_i = 1'b1,
     input  logic [WORD_W-1:0]      data_rdata_i,
+    // Store-buffer observability for the future SoC wrapper.
+    output logic [49:0]            store_word_o,
+    output logic [399:0]           store_buffer_flat_o,
+    output logic                   store_forward_hit_o,
     // Data-side MMU/bus fault.  It is attached to the owning instruction and
     // becomes a precise MEM-WB exception: nothing commits, younger stages and
     // the fetch stream are flushed, and pipe_fault_o stays latched until
@@ -305,6 +313,11 @@ module besm6_core_pipe #(
     logic              ex_is_load;
     logic              ex_need_read;
     logic              ex_read_req;
+    logic              ex_read_done_q;
+    logic              ex_read_accept;
+    logic [WORD_W-1:0] ex_read_data_q;
+    logic [WORD_W-1:0] mem_rdata;
+    logic              mem_ready;
     logic              ex_is_ext;
     logic              ex_is_fpu;
 
@@ -351,6 +364,7 @@ module besm6_core_pipe #(
     logic                ex_wb_store_q;
     logic [ADDR_W-1:0]   ex_wb_store_addr_q;
     logic [WORD_W-1:0]   ex_wb_store_data_q;
+    logic                ex_wb_store_accepted_q;
     logic                ex_wb_branch_take_q;
     logic [ADDR_W-1:0]   ex_wb_branch_addr_q;
     logic                ex_wb_load_q;
@@ -1214,6 +1228,8 @@ module besm6_core_pipe #(
             id_ex_a_q            <= {WORD_W{1'b0}};
             id_ex_y_q            <= {WORD_W{1'b0}};
             id_ex_r_q            <= 6'd0;
+            ex_read_done_q       <= 1'b0;
+            ex_read_data_q       <= {WORD_W{1'b0}};
         end else if (clear_i) begin
             id_ex_valid_q        <= 1'b0;
             id_ex_w_q            <= 24'd0;
@@ -1254,18 +1270,27 @@ module besm6_core_pipe #(
             id_ex_a_q            <= {WORD_W{1'b0}};
             id_ex_y_q            <= {WORD_W{1'b0}};
             id_ex_r_q            <= 6'd0;
+            ex_read_done_q       <= 1'b0;
+            ex_read_data_q       <= {WORD_W{1'b0}};
         end else if (flush_all_i || hazard_flush_id_ex_o ||
                      selfmod_flush_id_ex) begin
             id_ex_valid_q <= 1'b0;
+            ex_read_done_q <= 1'b0;
         end else if (ext_redirect_kill) begin
             id_ex_valid_q <= 1'b0;
+            ex_read_done_q <= 1'b0;
         end else if (ex_hold) begin
             // Hold the EX instruction while its data port completes.
+            if (ex_read_accept) begin
+                ex_read_done_q <= 1'b1;
+                ex_read_data_q <= mem_rdata;
+            end
         end else if (stall_if_total || hazard_flush_if_id_o) begin
             // Load-use bubble, or the younger ID instruction was killed by a
             // branch resolved in EX.  The branch itself is the current ID/EX
             // value and is still captured by EX/MEM-WB on this same edge.
             id_ex_valid_q <= 1'b0;
+            ex_read_done_q <= 1'b0;
         end else begin
             id_ex_valid_q        <= if_id_valid_q;
             id_ex_w_q            <= if_id_w_q;
@@ -1306,6 +1331,8 @@ module besm6_core_pipe #(
             id_ex_a_q            <= id_a;
             id_ex_y_q            <= id_y;
             id_ex_r_q            <= id_r;
+            ex_read_done_q       <= 1'b0;
+            ex_read_data_q       <= {WORD_W{1'b0}};
         end
     end
 
@@ -1519,17 +1546,51 @@ module besm6_core_pipe #(
     assign ex_wb_h_o           = ex_wb_h_q;
     assign ex_wb_fetch_fault_o = ex_wb_fault_q;
 
-    // MEM-WB cannot commit while a store waits for the memory port.
+    // MEM-WB cannot commit while its store transaction is still pending.  The
+    // data port is held/valid until the external handshake completes; a store
+    // accepted earlier stays latched in ex_wb_store_accepted_q so a later
+    // completion/fault hold cannot repeat it.
     wire wb_store          = ex_wb_valid_q && ex_wb_supported_q &&
                              ex_wb_store_q;
-    wire wb_store_commit   = wb_store && data_ready_i && !fatal_q;
-    wire wb_store_wait     = wb_store && !data_ready_i;
     wire wb_store_nonzero  = (ex_wb_store_addr_q != {ADDR_W{1'b0}});
-    wire ex_read_wait      = ex_read_req && !data_ready_i;
-    // One data port: a committing nonzero store owns it; an EX read waits
-    // one cycle.  A zero-address store is dropped and uses no port.
-    wire ex_port_conflict  = ex_read_req && wb_store_commit &&
-                             wb_store_nonzero;
+    wire wb_stack_step     = wb_stack_busy && !stk_gap_q;
+    wire wb_stack_txn      = wb_stk_do_write || wb_stk_do_read;
+    wire wb_stack_zero     = (wb_stk_addr == {ADDR_W{1'b0}});
+    // A store/load with a live transaction owns the single data port.  A
+    // zero-address stack step uses no transaction and can complete directly.
+    wire port_enable       = !clear_i && !halted_q && !fault_q && !fatal_q &&
+                             !dbg_abort_commit;
+    wire port_stack        = port_enable && wb_stack_step;
+    wire port_store        = port_enable && !port_stack && wb_store &&
+                             wb_store_nonzero && !ex_wb_store_accepted_q;
+    wire port_read         = port_enable && !port_stack && !port_store &&
+                             ex_read_req && !ex_read_done_q;
+    wire mem_req_pending   = (port_stack && wb_stack_txn && !wb_stack_zero) ||
+                             port_store || port_read;
+    wire mem_write_pending = port_stack ? (wb_stk_do_write && !wb_stack_zero)
+                                        : port_store;
+    wire [ADDR_W-1:0] mem_addr_sel = port_stack ? wb_stk_addr
+                                   : port_store ? ex_wb_store_addr_q
+                                   : id_ex_ea_q;
+    wire [WORD_W-1:0] mem_wdata_sel = port_stack ? wb_stk_wdata
+                                    : ex_wb_store_data_q;
+    wire read_accept       = mem_ready && !mem_write_pending;
+    wire write_accept      = mem_ready && mem_write_pending;
+    wire wb_stack_txn_done = !wb_stack_txn || wb_stack_zero ||
+                             (port_stack &&
+                              (wb_stk_do_write ? write_accept : read_accept));
+    wire wb_store_accept_now = wb_store && wb_store_nonzero && port_store &&
+                               write_accept;
+    wire wb_store_done     = wb_store && (!wb_store_nonzero ||
+                             ex_wb_store_accepted_q || wb_store_accept_now);
+    wire wb_store_wait     = wb_store && !wb_store_done;
+    assign ex_read_accept  = port_read && read_accept;
+    wire ex_read_wait      = ex_read_req &&
+                             !(ex_read_done_q || ex_read_accept);
+    // Kept as an explicit comment/hook: a nonzero MEM-WB store owns the port
+    // over a younger EX read, so the read waits for the next free cycle.
+    wire ex_port_conflict  = ex_read_req && wb_store && wb_store_nonzero &&
+                             !ex_wb_store_accepted_q;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -1570,6 +1631,7 @@ module besm6_core_pipe #(
             ex_wb_store_q          <= 1'b0;
             ex_wb_store_addr_q     <= {ADDR_W{1'b0}};
             ex_wb_store_data_q     <= {WORD_W{1'b0}};
+            ex_wb_store_accepted_q <= 1'b0;
             ex_wb_branch_take_q    <= 1'b0;
             ex_wb_branch_addr_q    <= {ADDR_W{1'b0}};
             ex_wb_load_q           <= 1'b0;
@@ -1624,6 +1686,7 @@ module besm6_core_pipe #(
             ex_wb_store_q          <= 1'b0;
             ex_wb_store_addr_q     <= {ADDR_W{1'b0}};
             ex_wb_store_data_q     <= {WORD_W{1'b0}};
+            ex_wb_store_accepted_q <= 1'b0;
             ex_wb_branch_take_q    <= 1'b0;
             ex_wb_branch_addr_q    <= {ADDR_W{1'b0}};
             ex_wb_load_q           <= 1'b0;
@@ -1645,21 +1708,27 @@ module besm6_core_pipe #(
                      irq_take || wb_sup_ret || dbg_abort_commit ||
                      wb_dbg_arm_redirect) begin
             ex_wb_valid_q <= 1'b0;
+            ex_wb_store_accepted_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
             stk_done_q    <= 1'b0;
         end else if (wb_hold) begin
-            // Hold the committing store until memory is ready.
+            // Hold the committing store until memory is ready.  If the store
+            // handshake completed in this cycle, remember it so a following
+            // completion/fault hold cannot repeat the external write.
+            if (wb_store_accept_now)
+                ex_wb_store_accepted_q <= 1'b1;
         end else if (wb_stack_busy) begin
             // Hold the stack instruction in MEM-WB and advance its memory
             // micro-sequence.  ID/EX and IF/ID are frozen by stack_id_hold.
+            ex_wb_store_accepted_q <= 1'b0;
             if (stk_gap_q) begin
                 stk_gap_q <= 1'b0;
             end else if (wb_stk_fire) begin
                 if (wb_stk_last) begin
                     stk_done_q <= 1'b1;
                     if (wb_stk_do_read)
-                        stk_operand_q <= data_rdata_i;
+                        stk_operand_q <= mem_rdata;
                 end else begin
                     stk_step_q <= stk_step_q + 2'd1;
                     stk_gap_q  <= 1'b1;
@@ -1669,6 +1738,7 @@ module besm6_core_pipe #(
             // EX must wait, so MEM-WB takes a bubble after the current
             // instruction (which still commits on this edge).
             ex_wb_valid_q <= 1'b0;
+            ex_wb_store_accepted_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
             stk_done_q    <= 1'b0;
@@ -1677,6 +1747,7 @@ module besm6_core_pipe #(
             // coherence; do not let it enter MEM-WB after the committing
             // store.  The committing store itself still retires.
             ex_wb_valid_q <= 1'b0;
+            ex_wb_store_accepted_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
             stk_done_q    <= 1'b0;
@@ -1721,10 +1792,13 @@ module besm6_core_pipe #(
             ex_wb_store_q          <= id_ex_write_memory_q;
             ex_wb_store_addr_q     <= id_ex_ea_q;
             ex_wb_store_data_q     <= id_ex_a_q;
+            ex_wb_store_accepted_q <= 1'b0;
             ex_wb_branch_take_q    <= ex_branch_take;
             ex_wb_branch_addr_q    <= ex_branch_addr;
             ex_wb_load_q           <= ex_is_load;
-            ex_wb_operand_q        <= ex_read_req ? data_rdata_i : {WORD_W{1'b0}};
+            ex_wb_operand_q        <= ex_read_done_q ? ex_read_data_q
+                                   : ex_read_req   ? mem_rdata
+                                   : {WORD_W{1'b0}};
             ex_wb_a_source_q       <= id_ex_a_source_q;
             ex_wb_y_source_q       <= id_ex_y_source_q;
             ex_wb_alu_op_q         <= id_ex_alu_op_q;
@@ -1936,8 +2010,7 @@ module besm6_core_pipe #(
         end
     end
 
-    assign wb_stk_fire = wb_stack_busy && !stk_gap_q &&
-                         (wb_stk_do_write || wb_stk_do_read) && data_ready_i &&
+    assign wb_stk_fire = wb_stack_busy && !stk_gap_q && wb_stack_txn_done &&
                          !dbg_abort_commit && !irq_pre_hold;
 
     // ---------------------------------------------------------------------
@@ -2008,7 +2081,7 @@ module besm6_core_pipe #(
     assign irq_wants = irq_pending_q && ex_wb_valid_q && ex_wb_supported_q &&
                        !irq_block && !clear_i && !flush_all_i &&
                        !vec_entry_wait_q && !vec_entry_pre_q &&
-                       (!ex_wb_store_q || data_ready_i) &&
+                       (!ex_wb_store_q || wb_store_done) &&
                        (!ex_wb_stack_q || stk_done_q);
     assign irq_pre_hold = irq_wants && !irq_pre_q;
 
@@ -2082,7 +2155,7 @@ module besm6_core_pipe #(
                      !completion_held_i && !clear_i && !flush_all_i &&
                      !vec_entry_wait_q && !ex_wb_fault_q && !wb_data_fault &&
                      !dbg_abort_commit && !irq_pre_hold &&
-                     (!ex_wb_store_q || data_ready_i) &&
+                     (!ex_wb_store_q || wb_store_done) &&
                      (!ex_wb_stack_q || stk_done_q);
     assign retire = wb_commit;
     wire wb_stop_commit = wb_commit && (ex_wb_opcode_q == OP_STOP);
@@ -2273,11 +2346,9 @@ module besm6_core_pipe #(
     // from the oldest younger half-word.  This is a conservative but exact
     // store-to-fetch policy: younger instructions have not committed, so
     // re-fetching them observes the new memory image.
-    wire wb_stack_write_fire = wb_stack_busy && !stk_gap_q &&
-                               wb_stk_do_write && data_ready_i &&
-                               !dbg_abort_commit && !irq_pre_hold &&
+    wire wb_stack_write_fire = wb_stk_fire && wb_stk_do_write &&
                                (wb_stk_addr != {ADDR_W{1'b0}});
-    wire wb_normal_store_fire = wb_store_commit && wb_store_nonzero &&
+    wire wb_normal_store_fire = wb_store_accept_now &&
                                 !dbg_abort_commit && !irq_pre_hold;
     assign store_coh_valid = wb_stack_write_fire || wb_normal_store_fire;
 
@@ -2304,21 +2375,33 @@ module besm6_core_pipe #(
         end
     end
 
-    // Store port arbitration: a MEM-WB stack step owns the single data port
-    // while it runs; otherwise a committing store or the EX read owns it.
-    assign data_write_o = (dbg_abort_commit || irq_pre_hold) ? 1'b0
-        : wb_stack_busy
-        ? (wb_stk_do_write && !stk_gap_q &&
-           (wb_stk_addr != {ADDR_W{1'b0}}))
-        : (wb_store_commit && wb_store_nonzero);
-    assign data_req_o   = (clear_i || halted_q || fault_q ||
-                           dbg_abort_commit || irq_pre_hold) ? 1'b0
-        : wb_stack_busy
-            ? (wb_stk_do_read && !stk_gap_q)
-            : (ex_read_req && !data_write_o && !fatal_q);
-    assign data_addr_o  = wb_stack_live ? wb_stk_addr
-        : (data_write_o ? ex_wb_store_addr_q : id_ex_ea_q);
-    assign data_wdata_o = wb_stack_live ? wb_stk_wdata : ex_wb_store_data_q;
+    // Single data port arbitration: a MEM-WB stack step owns it while it runs;
+    // otherwise a pending committing store or the EX read owns it.  The
+    // request is a valid/ready transaction and is held until data_ready_i.
+    assign data_req_o   = mem_req_pending;
+    assign data_write_o = mem_write_pending;
+    assign data_addr_o  = mem_addr_sel;
+    assign data_wdata_o = mem_wdata_sel;
+
+    // Operand store buffer and store-to-load forwarding.  This is the frozen
+    // besm6_memory_if contract (8 direct-mapped slots, addr[2:0], zero operand)
+    // plus the full-address tag check needed for forwarding.
+    besm6_pipe_mem_if u_data_mem (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .req_i(mem_req_pending),
+        .write_i(mem_write_pending),
+        .addr_i(mem_addr_sel),
+        .wdata_i(mem_wdata_sel),
+        .ext_ready_i(data_ready_i),
+        .ext_rdata_i(data_rdata_i),
+        .ready_o(mem_ready),
+        .rdata_o(mem_rdata),
+        .forward_hit_o(store_forward_hit_o),
+        .store_word_o(store_word_o),
+        .store_buffer_flat_o(store_buffer_flat_o)
+    );
 
     // A latched trap stops architectural commit (see wb_commit) but keeps
     // the fetch/execute machinery running so a debug flush or redirect can

@@ -187,6 +187,10 @@ module besm6_core_pipe_lockstep_tb;
     logic        d_data_req, d_data_write;
     logic [14:0] d_data_addr;
     logic [47:0] d_data_wdata;
+    logic [49:0] d_store_word;
+    logic [399:0] d_store_flat;
+    logic        d_store_fwd_hit;
+    int          d_fwd_hits = 0;
     logic [63:0] d_retired;
     logic [47:0] d_a, d_y;
     logic [5:0]  d_r;
@@ -201,6 +205,92 @@ module besm6_core_pipe_lockstep_tb;
 
     wire [47:0] d_fetch_data = dmem[d_fetch_addr];
     wire [47:0] d_data_rdata = dmem[d_data_addr];
+
+    // ------------------------------------------------------------------
+    // Variable data-ready model (M4a).  mode 0 keeps every existing test
+    // cycle-identical to M3b2b.  Modes 1..5 insert a fixed 1..5 cycle wait
+    // per transaction; mode 6 mixes 1..5 cycle waits with a deterministic
+    // per-transaction pattern.  The wait counter is request-relative and is
+    // reset by the ready handshake, so a held valid is never duplicated.
+    // ------------------------------------------------------------------
+    int            ready_mode = 0;
+    int            ready_seed = 0;
+    logic          g_data_ready, d_data_ready;
+    logic          g_mem_req_prev = 1'b0;
+    logic          d_mem_req_prev = 1'b0;
+    int            g_rd_wait = 0;
+    int            d_rd_wait = 0;
+    int            g_rd_delay = 0;
+    int            d_rd_delay = 0;
+    int            g_rd_txn = 0;
+    int            d_rd_txn = 0;
+
+    function automatic int ready_delay(
+        input int mode,
+        input int seed,
+        input int txn
+    );
+        case (mode)
+            1: ready_delay = 1;
+            2: ready_delay = 2;
+            3: ready_delay = 3;
+            4: ready_delay = 4;
+            5: ready_delay = 5;
+            6: ready_delay = ((txn * 7 + seed * 3) % 5) + 1;
+            7: ready_delay = (txn % 8 == 0) ? 5 : ((txn % 3) + 1);
+            default: ready_delay = 0;
+        endcase
+    endfunction
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            g_mem_req_prev <= 1'b0;
+            g_rd_wait      <= 0;
+            g_rd_delay     <= 0;
+            g_rd_txn       <= 0;
+        end else if (!g_mem_req) begin
+            g_mem_req_prev <= 1'b0;
+            g_rd_wait      <= 0;
+        end else if (!g_mem_req_prev) begin
+            g_mem_req_prev <= 1'b1;
+            g_rd_wait      <= 1;
+            g_rd_delay     <= ready_delay(ready_mode, ready_seed, g_rd_txn);
+        end else if (g_data_ready) begin
+            g_mem_req_prev <= 1'b0;
+            g_rd_wait      <= 0;
+            g_rd_txn       <= g_rd_txn + 1;
+        end else begin
+            g_rd_wait      <= g_rd_wait + 1;
+        end
+    end
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            d_mem_req_prev <= 1'b0;
+            d_rd_wait      <= 0;
+            d_rd_delay     <= 0;
+            d_rd_txn       <= 0;
+        end else if (!d_data_req) begin
+            d_mem_req_prev <= 1'b0;
+            d_rd_wait      <= 0;
+        end else if (!d_mem_req_prev) begin
+            d_mem_req_prev <= 1'b1;
+            d_rd_wait      <= 1;
+            d_rd_delay     <= ready_delay(ready_mode, ready_seed, d_rd_txn);
+        end else if (d_data_ready) begin
+            d_mem_req_prev <= 1'b0;
+            d_rd_wait      <= 0;
+            d_rd_txn       <= d_rd_txn + 1;
+        end else begin
+            d_rd_wait      <= d_rd_wait + 1;
+        end
+    end
+
+    assign g_data_ready = (ready_mode == 0) ? 1'b1
+        : (!rst && g_mem_req && g_mem_req_prev && (g_rd_wait >= g_rd_delay));
+    assign d_data_ready = (ready_mode == 0) ? 1'b1
+        : (!rst && d_data_req && d_mem_req_prev && (d_rd_wait >= d_rd_delay));
+
 
     // ------------------------------------------------------------------
     // Deterministic external extracode service model.  Both cores see the
@@ -297,7 +387,7 @@ module besm6_core_pipe_lockstep_tb;
         .fetch_data_i(g_fetch_data),
         .fault_i(env_fault),
         .completion_held_i(env_completion),
-        .ext_mem_ready_i(1'b1),
+        .ext_mem_ready_i(g_data_ready),
         .ext_mem_rdata_i(g_data_rdata),
         .mem_req_o(g_mem_req),
         .mem_write_o(g_mem_write),
@@ -408,8 +498,11 @@ module besm6_core_pipe_lockstep_tb;
         .data_write_o(d_data_write),
         .data_addr_o(d_data_addr),
         .data_wdata_o(d_data_wdata),
-        .data_ready_i(1'b1),
+        .data_ready_i(d_data_ready),
         .data_rdata_i(d_data_rdata),
+        .store_word_o(d_store_word),
+        .store_buffer_flat_o(d_store_flat),
+        .store_forward_hit_o(d_store_fwd_hit),
         .data_fault_i(data_fault_inject),
         .invalidate_valid_i(1'b0),
         .invalidate_addr_i(15'd0),
@@ -506,7 +599,7 @@ module besm6_core_pipe_lockstep_tb;
     always @(posedge clk) begin
         if (!rst && g_ext_req) g_req_seen <= 1'b1;
         if (!rst && d_ext_req) d_req_seen <= 1'b1;
-        if (!rst && g_mem_req && g_mem_write) begin
+        if (!rst && g_mem_req && g_mem_write && g_data_ready) begin
             gmem[g_mem_addr] <= g_mem_wdata;
             if (g_wr_count < 256) begin
                 g_wr_ret[g_wr_count]  = g_retired + 64'd1;
@@ -515,7 +608,7 @@ module besm6_core_pipe_lockstep_tb;
                 g_wr_count = g_wr_count + 1;
             end
         end
-        if (!rst && d_data_write) begin
+        if (!rst && d_data_req && d_data_write && d_data_ready) begin
             dmem[d_data_addr] <= d_data_wdata;
             if (d_wr_count < 256) begin
                 d_wr_ret[d_wr_count]  = d_retired + 64'd1;
@@ -524,6 +617,8 @@ module besm6_core_pipe_lockstep_tb;
                 d_wr_count = d_wr_count + 1;
             end
         end
+        if (!rst && d_store_fwd_hit)
+            d_fwd_hits = d_fwd_hits + 1;
     end
 
     // ------------------------------------------------------------------
@@ -860,6 +955,34 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0101] = 48'h000000000F0F;
         imem[15'h0102] = 48'h00000000F0F0;
         imem[15'h0103] = 48'h0000000000FF;
+    endtask
+
+    task automatic program_store_buffer();
+        // Store buffer / forwarding: same-slot conflicts must be distinguished
+        // by the full address tag; a zero-address store is dropped and a
+        // zero-address load returns zero.  The final two loads re-check both
+        // directions after the slot has been overwritten twice.
+        poke(15'h0020, 0, OP_XTA, 0, 15'h0300);  // A = 0x1111
+        poke(15'h0020, 1, OP_ATX, 0, 15'h0300);  // store 0x1111
+        poke(15'h0021, 0, OP_XTA, 0, 15'h0301);  // A = 0x2222
+        poke(15'h0021, 1, OP_ATX, 0, 15'h0301);  // store 0x2222
+        poke(15'h0022, 0, OP_XTA, 0, 15'h0300);  // forwarded 0x1111
+        poke(15'h0022, 1, OP_XTA, 0, 15'h0302);  // A = 0x3333
+        poke(15'h0023, 0, OP_ATX, 0, 15'h0308);  // slot 0 conflict
+        poke(15'h0023, 1, OP_XTA, 0, 15'h0300);  // must be 0x1111, not 0x3333
+        poke(15'h0024, 0, OP_XTA, 0, 15'h0308);  // forwarded 0x3333
+        poke(15'h0024, 1, OP_ATX, 0, 15'h0000);  // zero store: dropped
+        poke(15'h0025, 0, OP_XTA, 0, 15'h0000);  // zero load: A = 0
+        poke(15'h0025, 1, OP_XTA, 0, 15'h0303);  // A = 0x4444
+        poke(15'h0026, 0, OP_ATX, 0, 15'h0300);  // slot 0 conflict again
+        poke(15'h0026, 1, OP_XTA, 0, 15'h0308);  // must be 0x3333, not 0x4444
+        poke(15'h0027, 0, OP_XTA, 0, 15'h0300);  // forwarded 0x4444
+        poke(15'h0027, 1, OP_UJ,  0, 15'h0027);  // loop on the left half
+
+        imem[15'h0300] = 48'h000000001111;
+        imem[15'h0301] = 48'h000000002222;
+        imem[15'h0302] = 48'h000000003333;
+        imem[15'h0303] = 48'h000000004444;
     endtask
 
     task automatic program_branch_half();
@@ -1544,6 +1667,15 @@ module besm6_core_pipe_lockstep_tb;
             errors = errors + 1;
         end
 
+        // M4a positive control: the store-buffer directed program must really
+        // hit the forwarding path, not merely produce a matching memory image.
+        if ((prog == 37) && (d_fwd_hits == 0)) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE store forwarding event missing hits=%0d",
+                         d_fwd_hits);
+            errors = errors + 1;
+        end
+
         // Final memory image over the used data window.
         for (i = 0; i < 16'h0600; i++) begin
             if (gmem[i] !== dmem[i]) begin
@@ -1616,6 +1748,9 @@ module besm6_core_pipe_lockstep_tb;
             36: begin irq_start_high = 1'b1; irq_vector = 9'h180;
                       dbg_xfer = 15'h0040; dbg_watch = 15'h0040;
                       dbg_cont = 15'h0050; dbg_mode = 2'd0; end
+            37: begin ready_mode = 6; end
+            38: begin ready_mode = 5; end
+            39: begin ready_mode = 7; end
             default: begin end
         endcase
 
@@ -1648,6 +1783,8 @@ module besm6_core_pipe_lockstep_tb;
             dbg_xfer_from_ea = cfg[0];
         if ($value$plusargs("EXPECT_IRQ=%d", cfg)) expect_irq = cfg[0];
         if ($value$plusargs("EXPECT_DBG=%d", cfg)) expect_dbg = cfg[0];
+        if ($value$plusargs("READY_MODE=%d", cfg)) ready_mode = cfg;
+        if ($value$plusargs("READY_SEED=%d", cfg)) ready_seed = cfg;
         g_irq_next = irq_start;
         d_irq_next = irq_start;
 
@@ -1690,6 +1827,9 @@ module besm6_core_pipe_lockstep_tb;
             34: program_dbg_mem_store();
             35: program_dbg_hold_apply_c();
             36: program_dbg_irq_priority();
+            37: program_store_buffer();
+            38: program_stack();
+            39: program_selfmod();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
