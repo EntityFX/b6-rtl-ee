@@ -1,7 +1,7 @@
 # Pipeline: план, история, FPU
 
-Консолидированная замена 14 документов по четырёхстадийному конвейеру
-`besm6_core_pipe` и FPU. Дата сведения: 02.12.2026; UTF-8.
+Замена 14 документов по четырёхстадийному конвейеру `besm6_core_pipe` и FPU.
+Дата: 02.12.2026.
 
 ## Как читать
 
@@ -20,12 +20,12 @@
 penalty 2, load-use 2, а память и так узкое место. Разделять MEM и WB имеет
 смысл после STA, если критическим станет memory-mux/register-file путь.
 
-| Стадия | Прошлые фазы | Работа |
-|---|---|---|
-| **IF** | RPK/fetch | Спекулятивный fetch по `if_pc_k/h`, выбор половины по `H`, fetch-watchpoint, FIFO, redirect PC. Выходы: `if_id_valid/w/k/h/word_addr/word_valid/fetch_fault` |
-| **ID** | PVR + адресная часть SPOP | Декод `W`; чтение A/Y/R/C/M; `c_applied_addr = ea_field + (apply_c ? C : 0)`; address unit; предусловие ветви; hazard/forwarding. Выходы: `id_ex_*` (управления, операнды, `ea`, `selected_m`, `m_reg_val`, `m_target_val`, K/H) |
-| **EX** | SPOP-чтение + ранний IZOP | Load/operand-read по `ea`; store держит адрес/данные; ALU/FPU для регистровых источников; branch resolve; старт stack; extracode intent без commit. Выходы: `ex_mem_*` |
-| **MEM-WB** | IZOP-завершение + RETIRE | Захват ответа памяти; второй цикл memory-операнда/stack; финальный ALU/FPU; extracode wait/done; приоритет debug/fault/IRQ; **единственная** запись архитектуры и `retired_o++`; redirect fetch |
+| Стадия | Работа |
+|---|---|
+| **IF** | RPK/fetch: спекулятивный PC `if_pc_k/h`, выбор половины по `H`, fetch-watchpoint, FIFO, redirect. Выходы `if_id_valid/w/k/h/word_addr/word_valid/fetch_fault` |
+| **ID** | PVR + адресная часть SPOP: декод `W`, чтение A/Y/R/C/M, `c_applied_addr = ea_field + (apply_c ? C : 0)`, address unit, предусловие ветви, hazard. Выходы `id_ex_*` |
+| **EX** | SPOP-чтение + ранний IZOP: load/operand-read по `ea`, store addr/data, ALU/FPU, branch resolve, старт stack, extracode intent без commit. Выходы `ex_mem_*` |
+| **MEM-WB** | IZOP-завершение + RETIRE: захват памяти, второй цикл memory-операнда/stack, финальный ALU/FPU, extracode wait/done, приоритет debug/fault/IRQ, **единственная** запись архитектуры, `retired_o++`, redirect |
 
 ### 1.1. Ключевые решения
 
@@ -203,15 +203,11 @@ retimed-результат.
 
 ### 4.1. `assem`: до и после retimed FPU
 
-| Вариант | cycles | retired | CPI | Примечание |
-|---|---:|---:|---:|---|
-| M4b2b, до фикса M4b2c | 2 566 302 | 880 206 | 2.916 | самый первый PASS |
-| M4b2c, после фикса extracode | 2 566 819 | 880 206 | 2.916 | +517 тактов, архитектура та же |
-| retimed FPU (`c8d90fc`) | 2 631 970 | 880 206 | 2.990 | +2.5% к 2.916 |
-
-`hello` после retimed FPU не перемерялся: длинный Icarus-прогон отменён, а
-machine-level Verilator harness не был готов. `hello` 3.025 — это результат
-M4b2c на комбинационном FPU.
+`assem` на 880 206 retired: 2 566 302 такта до фикса M4b2c → 2 566 819 после
+фикса (CPI **2.916**, +517 тактов, архитектура та же) → 2 631 970 на retimed FPU
+(`c8d90fc`, CPI **2.990**, +2.5%). `hello` после retimed FPU не перемерялся:
+длинный Icarus-прогон отменён, machine-level Verilator harness не был готов;
+`hello` 3.025 — результат M4b2c на комбинационном FPU.
 
 ## 5. FPU: план, retimed-реализация, результаты
 
@@ -268,16 +264,14 @@ non-restoring `nr_div` с тем же early `stop` и 2^39 shortcut, затем
 правила — из `besm6_fpu_pkg` (`fpu_norm`, `fpu_shift`, `fpu_cyclic_add`,
 `R_LOG`, rounding/normalization disable, overflow/SAT, zero-result `prev_y`).
 
-Интеграция: в MEM-WB инструкция самая старшая, `a_o`/`arch_y`/`wb_operand`
-совпадают с тем, что golden передал бы в `fpu_exec` на RETIRE.
+Интеграция: в MEM-WB `a_o`/`arch_y`/`wb_operand` совпадают с golden RETIRE.
 `fpu_pending = wb_fpu_instr && !result_valid && !abort` входит в `wb_hold` и
 `pipe_hold`; MEM-WB/ID/EX/IF-ID заморожены. `retire` — единственный `ack`, одна
 инструкция коммитится ровно один раз. `fpu_abort = clear_i || flush_all_i ||
-dbg_abort_commit || wb_fault_hit` отменяет unit. IRQ pre-advance требует
-`!fpu_pending`; debug abort сохраняет приоритет; overflow/div-zero intercept
-считаются только по retiring-инструкции и требуют `fpu_result_valid`;
-`wb_fpu_ready` заставляет младшего потребителя stall'иться в ID вместо форварда
-stale WB.
+dbg_abort_commit || wb_fault_hit` отменяет unit; IRQ pre-advance требует
+`!fpu_pending`; debug abort сохраняет приоритет; intercept — только по
+retiring-инструкции и `fpu_result_valid`; `wb_fpu_ready` даёт stall в ID вместо
+форварда stale WB.
 
 Latency (из RTL FSM, issue edge → `result_valid` → commit):
 
@@ -318,45 +312,32 @@ Verilator: 8 образов (2 старых + 6 FPU-heavy) совпали с Ica
 
 ### 5.5. CPI и площадь retimed FPU
 
-| Метрика | Значение |
-|---|---|
-| `assem` CPI | **2.990** (2 631 970 / 880 206), было 2.916; +0.074 |
-| `hello` CPI | не перемерялся после retimed; 3.025 — до retimed |
-| Yosys cells / FF | **106 915 / 2 986** (`$_DFFE_PP0P_` 2 676, `PP1P_` 17, `$_DFF_PP0_` 292, `PP1_` 1) |
-| Baseline M4a | 190 925 / 2 351 |
-| Delta | **−84 010 cells / +635 FF** |
-
-Падение cells ожидаемо: 40-итерационный divider и 48-итерационные
-pack/unpack/count/anx больше не unrolled combinational logic. +635 FF — FSM и
-result state, выше оценки плана +150, но ограничено. Это generic pre-ABC, не
-area/fmax.
-
-FPU-насыщенные stress-образы (не представительные mixture): cycles/retire —
-div 23.4, pack 30.7, count 29.9, back2back 39.3, dependent 24.5, busy 10.0.
+`assem` CPI **2.990** (2 631 970 / 880 206), было 2.916; +0.074. `hello` после
+retimed не перемерялся. Yosys: **106 915 cells / 2 986 FF** (`$_DFFE_PP0P_`
+2 676, `PP1P_` 17, `$_DFF_PP0_` 292, `PP1_` 1) против baseline M4a
+190 925 / 2 351, то есть **−84 010 cells / +635 FF**. Падение cells ожидаемо:
+40-итерационный divider и 48-итерационные pack/unpack/count/anx больше не
+unrolled combinational logic; +635 FF — FSM/result state, выше оценки плана
++150, но ограничено. Это generic pre-ABC, не area/fmax. FPU-насыщенные
+stress-образы (cycles/retire, не representative mix): div 23.4, pack 30.7,
+count 29.9, back2back 39.3, dependent 24.5, busy 10.0.
 
 ### 5.6. Что осталось по FPU
 
-- **pipe2:** разрезать fast path на два регистровых каскада
-  (unpack/align → compute/normalize) + result-valid/scoreboard; затем STA
-  (ABC + target/SDC, top paths, slack, frequency). Сейчас fmax не заявлен.
-- **DIV latency:** завершать FSM по early `stop` и/или radix-4; сейчас всегда
-  40 итераций. Опционально коммитить fast ops в issue-цикле и убрать лишний
-  MEM-WB hold.
-- **Калибровка/Verilator:** заменить структурные L/II в
-  `tools/fpu_latency_model.py` на измеренные (fast 2, DIV 42,
-  PACK/UNPACK/COUNT/ANX 50); расширить `verilator/sim_main.cpp`/plusargs для
-  clear/IRQ/debug/fault во время FPU; machine-level Verilator не готов,
-  `hello` после retimed не прогонялся, завершён только `assem`.
+**pipe2:** разрезать fast path на два регистровых каскада (unpack/align →
+compute/normalize) + result-valid/scoreboard, затем STA (ABC + target/SDC, top
+paths, slack, frequency); сейчас fmax не заявлен. **DIV latency:** завершать FSM
+по early `stop` и/или radix-4 вместо 40 итераций; опционально коммитить fast ops
+в issue-цикле. **Калибровка/Verilator:** заменить структурные L/II в
+`tools/fpu_latency_model.py` на измеренные (fast 2, DIV 42, pack 50); расширить
+`verilator/sim_main.cpp`/plusargs для clear/IRQ/debug/fault во время FPU;
+machine-level Verilator не готов, `hello` после retimed не прогонялся.
 
 ## 6. Воспроизведение
 
-Инструменты: Icarus 14 / Verilator / Yosys+slang из OSS CAD Suite,
-`%TEMP%\opencode\oss-cad\oss-cad-suite` (PowerShell:
-
-```powershell
-$suite = "$env:TEMP\opencode\oss-cad\oss-cad-suite"
-$env:PATH = "$suite\bin;$suite\lib;$env:PATH"
-```
+Инструменты: Icarus 14 / Verilator / Yosys+slang из OSS CAD Suite в
+`%TEMP%\opencode\oss-cad\oss-cad-suite`; в PowerShell:
+`$env:PATH = "$env:TEMP\opencode\oss-cad\oss-cad-suite\bin;$env:PATH"`.
 
 Основной pipeline-набор:
 
@@ -395,54 +376,45 @@ python -X utf8 tools/dub_regression.py `
 
 ## 7. Ограничения и честность
 
-- **Смешанный снимок 13/13.** 10 примеров — до retimed FPU, 3 Dhrystone — после
-  (`c8d90fc`). Агрегат 2.776 — производное по 13 строкам, не чистый
-  retimed-результат. Нельзя заявлять «retimed FPU на всех 13».
+- **Смешанный снимок 13/13:** 10 примеров до retimed FPU, 3 Dhrystone после
+  (`c8d90fc`); агрегат 2.776 — производное по 13 строкам, не чистый
+  retimed-результат.
 - **Hybrid Verilator не cycle-accurate.** Вариант D (pipeline + O2 через DPI)
-  дал exact state/память/output на `assem` и всех 13 hosted `.dub`, 24.4 с
+  дал exact state/память/output на `assem` и всех 13 hosted `.dub`: 24.4 с
   против 220.3 с у Icarus (~9.0×), суммарно 1284.5 с против 11771.7 с (~9.1×).
-  Но DPI-шим не воспроизводит такты и латентность сервисов; это pre-screen, а
-  не full-RTL media signoff. Full-RTL hierarchical Verilator на O0 идёт 333 с
-  против 243 с у Icarus — путь эквивалентности, не ускорения.
-- **Никакого STA/fmax.** Все cells/FF — generic pre-ABC; «+1.2–1.8×» и
-  «+1.35–1.75×» — сценарии при условии, что STA подтвердит FPU лимитером.
-  МГц не заявляются.
-- **Модель CPI не cycle-accurate.** Не учитывает stack-формы, RMW, реальную
-  SRAM, fill/drain, forwarding-мультиплексоры. Её 1.45–2.63 CPI не совпали с
-  измеренными 2.5–3.17.
-- **Store-to-fetch консервативен:** полный flush/refetch younger-потока на
-  каждом store, а не инвалидация только совпавших FIFO-записей. Точно, но
-  дороже по тактам.
-- **Известные непокрытые углы:** E67, поставленный на watch при уже armed
-  старшем watch; memory watch на extracode operand read (логика есть, directed
-  только ordinary load); вторая транзакция two-step stack watch; supervisor
-  `VTM/UTM reg=0` reserved trap (pipeline использует `privileged_i=0`);
-  `irq_return_apply_c` не сохраняется (golden тоже не потребляет); queue-full/
-  drain latency и DMA/external invalidation store buffer'а не моделировались в
-  lockstep TB (в 13/13 используется реальный контроллер, но без DMA).
-- **`hello` после retimed FPU не проверен.** 3.025 — комбинационный FPU;
-  retimed проверен на `assem` (2.990) и FPU stress-образах.
-- **`cells/FF` в истории milestones** — разные конфигурации (skeleton/full
-  FPU/store buffer/retimed), сравнивать их как area нельзя.
+  DPI-шим не воспроизводит такты и латентность сервисов; это pre-screen, не
+  full-RTL media signoff. Full-RTL hierarchical Verilator на O0 — 333 с против
+  243 с у Icarus (путь эквивалентности, не ускорения).
+- **Никакого STA/fmax.** Cells/FF — generic pre-ABC; диапазоны fmax — сценарии
+  при условии, что STA подтвердит FPU лимитером. МГц не заявляются. `cells/FF`
+  в истории milestones — разные конфигурации, сравнивать их как area нельзя.
+- **Известные непокрытые углы:** E67 на watch при уже armed старшем watch;
+  memory watch на extracode operand read (directed только ordinary load);
+  вторая транзакция two-step stack watch; supervisor `VTM/UTM reg=0` reserved
+  trap; `irq_return_apply_c` не сохраняется; queue-full/drain latency и
+  DMA/external invalidation store buffer'а не моделировались в lockstep TB
+  (13/13 использует реальный контроллер, но без DMA).
+- **`hello` после retimed FPU не проверен:** 3.025 — комбинационный FPU;
+  retimed проверен на `assem` (2.990) и stress-образах.
 
 ## 8. История и заменённые файлы
 
 Этот документ заменяет следующие 14 файлов; они остаются в истории git, но
 дальнейшее сопровождение — здесь.
 
-| Файл | Что было |
+| Файл | Тема |
 |---|---|
-| `docs/pipeline-plan.md` | исходный план 4 стадий: архитектура, регистры, hazard matrix, FIFO/порт, модель CPI, M0–M5, риски |
-| `docs/pipeline-m1.md` | M1: FIFO/IF/hazard/skeleton, 73 PASS, 1964 cells / 405 FF |
-| `docs/pipeline-m2.md` | M2: integer/control datapath, lockstep prog 1–3, 8102 / 1277 |
-| `docs/pipeline-m3a.md` | M3a: 27 обычных опкодов, stack, C/ApplyC, store-to-fetch, 11736 / 1369 |
-| `docs/pipeline-m3b1.md` | M3b1: 20 FPU + extracode E50–E77, prog 10–17, 190365 / 1625 |
-| `docs/pipeline-m3b2a.md` | M3b2a: STOP/clear/fault/supervisor/E75, sweep 79/80, 187648 / 1655 |
-| `docs/pipeline-m3b2b.md` | M3b2b: IRQ/E67, sweep 80/80, prog 29–36, 188484 / 1789 |
-| `docs/pipeline-m4a.md` | M4a: store buffer, valid/ready, zero-rule, prog 37–39, 190925 / 2351 |
-| `docs/pipeline-m4b1.md` | M4b1: `besm6_cpu_top_pipe`, реальный контроллер+RAM, 17 retired/32768 слов |
-| `docs/pipeline-m4b2a.md` | M4b2a: `-DBESM6_PIPE_CORE`, smoke/hello exact, golden default |
-| `docs/pipeline-m4b2b.md` | M4b2b: `assem` PASS 2.916, `hello` BLOCKED, точный WTC/S70 blocker |
-| `docs/pipeline-m4b2c.md` | M4b2c: redirect fetch на весь extracode, `hello` PASS 3.025, 28 tests |
-| `docs/fpu-pipeline-plan.md` | FPU-план: анализ путей, варианты A–E, `pipe2` через `retimed`, модель, фазы |
-| `docs/fpu-retimed.md` | retimed FPU: unit/FSM, latency, 30 tests, 106915 / 2986, `assem` 2.990 |
+| `docs/pipeline-plan.md` | план |
+| `docs/pipeline-m1.md` | M1 |
+| `docs/pipeline-m2.md` | M2 |
+| `docs/pipeline-m3a.md` | M3a |
+| `docs/pipeline-m3b1.md` | M3b1 |
+| `docs/pipeline-m3b2a.md` | M3b2a |
+| `docs/pipeline-m3b2b.md` | M3b2b |
+| `docs/pipeline-m4a.md` | M4a |
+| `docs/pipeline-m4b1.md` | M4b1 |
+| `docs/pipeline-m4b2a.md` | M4b2a |
+| `docs/pipeline-m4b2b.md` | M4b2b |
+| `docs/pipeline-m4b2c.md` | M4b2c |
+| `docs/fpu-pipeline-plan.md` | FPU-план |
+| `docs/fpu-retimed.md` | retimed FPU |
