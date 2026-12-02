@@ -186,6 +186,105 @@ module besm6_machine (
   assign cpu_mem_ready = mem_ready_i && !xc_mem_req;
   assign xc_mem_ready  = mem_ready_i &&  xc_mem_req;
 
+`ifdef BESM6_PIPE_CORE
+  // M4b2a pipeline selection.  The real machine predates besm6_cpu_top and
+  // talks to the old core handshake (phase_fetch/fetch_valid/fault); adapt the
+  // frozen clean boundary onto exactly those signals.  The golden branch below
+  // is left byte-for-byte unchanged and remains the default.
+  /* verilator lint_off PINCONNECTEMPTY */
+  besm6_cpu_top_pipe u_cpu (
+    .clk(clk),
+    .rst(rst),
+    .clear_i(clear_i),
+    .privileged_i(privileged_i),
+    .boot_load_i(boot_load_i),
+    .boot_k_i(boot_k_i),
+    .boot_h_i(boot_h_i),
+    .fetch_addr_o(fetch_addr_o),
+    .fetch_req_o(),
+    .fetch_ready_i(fetch_valid_i && phase_fetch_i),
+    .fetch_data_i(fetch_data_i),
+    .fetch_error_i(fault_i),
+    .mem_req_o(cpu_mem_req),
+    .mem_write_o(cpu_mem_write),
+    .mem_addr_o(cpu_mem_addr),
+    .mem_wdata_o(cpu_mem_wdata),
+    .mem_be_o(),
+    .mem_size_o(),
+    .mem_ready_i(cpu_mem_ready),
+    .mem_rdata_i(mem_rdata_i),
+    .mem_error_i(1'b0),
+    .xc_req_o(ext_req),
+    .xc_opcode_o(ext_opcode),
+    .xc_ea_o(ext_ea),
+    .xc_m14_o(ext_m14),
+    .xc_a_o(ext_a_abi),
+    .xc_r_o(),
+    .xc_return_k_o(ext_return_k),
+    .xc_return_h_o(ext_return_h),
+    .xc_supervisor_o(),
+    .xc_privileged_o(),
+    .xc_done_i(ext_done),
+    .xc_a_i(ext_a_result),
+    .xc_a_we_i(ext_a_we),
+    .xc_r_i(ext_r_result),
+    .xc_r_we_i(ext_r_we),
+    .xc_halt_i(ext_halt),
+    .xc_trap_i(ext_trap),
+    .xc_unsupported_i(ext_unsup),
+    .xc_vector_i(1'b0),
+    .xc_intercept_set_i(xc_intercept_set),
+    .irq_i(1'b0),
+    .irq_vector_i(9'd0),
+    .irq_ack_o(),
+    .irq_return_k_o(),
+    .irq_return_h_o(),
+    .irq_supervisor_o(),
+    .sup_mode_o(),
+    .sup_saved_flags_o(),
+    .sup_m26_o(),
+    .sup_m27_o(),
+    .sup_status_o(),
+    .sup_ret_o(),
+    .dbg_arm_valid_i(dbg_arm_valid),
+    .dbg_arm_xfer_i(dbg_arm_xfer),
+    .dbg_arm_mode_i(dbg_arm_mode),
+    .dbg_arm_watch_i(dbg_arm_watch),
+    .dbg_arm_cont_i(dbg_arm_cont),
+    .dbg_prev_abort_o(dbg_prev_abort_o),
+    .dbg_fetch_armed_o(dbg_fetch_armed_o),
+    .dbg_mem_armed_o(dbg_mem_armed_o),
+    .dbg_mode_o(dbg_mode_o),
+    .dbg_watch_addr_o(dbg_watch_addr_o),
+    .dbg_hit_o(dbg_hit_o),
+    .dbg_hit_cont_o(dbg_hit_cont_o),
+    .commit_o(),
+    .halt_o(halted_o),
+    .trap_o(trap_o),
+    .unsupported_o(unsupported_o),
+    .valid_o(),
+    .hold_o(),
+    .retired_o(retired_o),
+    .opcode_o(opcode_o),
+    .stage_o(stage_o),
+    .a_o(a_o),
+    .y_o(y_o),
+    .r_o(r_o),
+    .k_o(k_o),
+    .h_o(h_o),
+    .c_o(c_o),
+    .apply_c_o(apply_c_o),
+    .ea_o(ea_o),
+    .effective_addr_o(effective_addr_o),
+    .m_flat_o(m_flat_o)
+  );
+  /* verilator lint_on PINCONNECTEMPTY */
+
+  // Compatibility alias: the golden core exposes the same req bit on both
+  // ext_req_o and extracode_req_o.  The pipeline boundary publishes only the
+  // clean xc_req_o, so mirror it onto the legacy machine output.
+  assign ext_req_o = ext_req;
+`else
   besm6_core u_core (
     .clk(clk),
     .rst(rst),
@@ -255,6 +354,7 @@ module besm6_machine (
     .effective_addr_o(effective_addr_o),
     .m_flat_o(m_flat_o)
   );
+`endif
 
   besm6_xc_wrapper u_wrapper (
     .clk(clk),

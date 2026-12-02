@@ -12,6 +12,12 @@ besm6_control.sv
 besm6_arch_regs.sv
 besm6_extracode.sv
 besm6_core.sv
+// M4b2a: four-stage pipeline core and its SoC-facing wrapper.  Both files have
+// include guards and besm6_cpu_top_pipe.sv includes besm6_core_pipe.sv, so the
+// explicit listing is harmless.  The machine selects one core at compile time
+// with BESM6_PIPE_CORE; the golden core remains the default.
+besm6_core_pipe.sv
+besm6_cpu_top_pipe.sv
 besm6_math.sv
 besm6_print.sv
 besm6_media.sv
