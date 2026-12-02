@@ -131,7 +131,7 @@ EN:   ADD  r, addr       ; mnemonic, index register, address field
 Examples:
 
 ```text
-СЛ   0100, 1            ; A = A + M[(0100 + M[1]) & 0x7FFF]
+СЛ   0100, 1            ; A = A + Mem[(0100 + M[1]) & 0x7FFF]
 УИА  0240, 2            ; M[2] = 0240
 ПБ   0300, 0            ; K = 0300
 ```
@@ -143,7 +143,7 @@ mnemonics are aliases.
 
 | Notation | Meaning |
 |---|---|
-| `M[x]` | 48-bit memory word at 15-bit address `x` |
+| `Mem[x]` | 48-bit memory word at 15-bit address `x` |
 | `M[r]` | index register `r`; `M[0]=0` |
 | `A`, `Y` | accumulators/registers |
 | `R.Mode` | `Log`, `Mult` or `Add` |
@@ -244,7 +244,7 @@ store.
 ```text
 ATX:
     EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
-    M[EA] = A
+    Mem[EA] = A
     if (addr == 0 && r == 15)
         M[15] = (M[15] + 1) & 0x7FFF
 ```
@@ -265,9 +265,9 @@ Stores `A` at `EA`, pops the data stack and loads the popped word into `A`.
 ```text
 STX:
     EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
-    M[EA] = A
+    Mem[EA] = A
     M[15] = (M[15] - 1) & 0x7FFF
-    A = M[M[15]]
+    A = Mem[M[15]]
     R.Mode = Log
 ```
 
@@ -286,10 +286,10 @@ Pushes `A` onto the data stack, then loads the operand.
 
 ```text
 XTS:
-    M[M[15]] = A
+    Mem[M[15]] = A
     M[15] = (M[15] + 1) & 0x7FFF
     EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
-    A = M[EA]
+    A = Mem[EA]
     R.Mode = Log
 ```
 
@@ -307,7 +307,7 @@ XTA   r, addr
 ```text
 XTA:
     EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
-    A = M[EA]
+    A = Mem[EA]
     R.Mode = Log
 ```
 
@@ -316,7 +316,7 @@ fault.
 
 ### 2.4. Arithmetic and logical instructions
 
-All arithmetic instructions read `M[EA]` and update `A`, `Y` and the mode of
+All arithmetic instructions read `Mem[EA]` and update `A`, `Y` and the mode of
 `R`. Exact FPU normalization/rounding is in the FPU implementation.
 
 ##### 2.4.1. `ADD`, `SUB`, `REVSUB`, `AMX` — `004`, `005`, `006`, `007`
@@ -332,16 +332,16 @@ AMX      r, addr      ; ВЧАБ
 
 ```text
 ADD:
-    EA = ...; A = A + M[EA]; R.Mode = Add
+    EA = ...; A = A + Mem[EA]; R.Mode = Add
 
 SUB:
-    EA = ...; A = A - M[EA]; R.Mode = Add
+    EA = ...; A = A - Mem[EA]; R.Mode = Add
 
 REVSUB:
-    EA = ...; A = M[EA] - A; R.Mode = Add
+    EA = ...; A = Mem[EA] - A; R.Mode = Add
 
 AMX:
-    EA = ...; A = |A| - |M[EA]| (BESM-6 absolute-difference rule)
+    EA = ...; A = |A| - |Mem[EA]| (BESM-6 absolute-difference rule)
     R.Mode = Add
 ```
 
@@ -359,9 +359,9 @@ XOR   r, addr      ; НТЖ
 ```
 
 ```text
-AND:  EA = ...; A = A & M[EA]; R.Mode = Log
-OR:   EA = ...; A = A | M[EA]; R.Mode = Log
-XOR:  EA = ...; Y = A; A = A ^ M[EA]; R.Mode = Log
+AND:  EA = ...; A = A & Mem[EA]; R.Mode = Log
+OR:   EA = ...; A = A | Mem[EA]; R.Mode = Log
+XOR:  EA = ...; Y = A; A = A ^ Mem[EA]; R.Mode = Log
 ```
 
 ##### 2.4.3. `ARX` / `СЛЦ` — `013`
@@ -369,7 +369,7 @@ XOR:  EA = ...; Y = A; A = A ^ M[EA]; R.Mode = Log
 ```text
 ARX:
     EA = ...
-    tmp = (A + M[EA]) & 0x1FFFFFFFFFFFF
+    tmp = (A + Mem[EA]) & 0x1FFFFFFFFFFFF
     A = (tmp & (1 << 48)) ? ((tmp + 1) & 0xFFFFFFFFFFFF) : tmp
     Y = 0
     R.Mode = Mult
@@ -382,7 +382,7 @@ Cyclic (end-around carry) addition.
 ```text
 CHSIGN:
     EA = ...
-    if (M[EA][40]) A = -A
+    if (Mem[EA][40]) A = -A
     R.Mode = Add
 ```
 
@@ -391,7 +391,7 @@ CHSIGN:
 ```text
 MUL:
     EA = ...
-    (A, Y) = A * M[EA]          ; 48x48 split result
+    (A, Y) = A * Mem[EA]          ; 48x48 split result
     R.Mode = Mult
 ```
 
@@ -400,7 +400,7 @@ MUL:
 ```text
 DIV:
     EA = ...
-    A = A / M[EA]
+    A = A / Mem[EA]
     Y = remainder
     R.Mode = Mult
 ```
@@ -419,10 +419,10 @@ ANX     r, addr     ; НЕД
 ```
 
 ```text
-PACK:    A = pack(A, M[EA]);       R.Mode = Log
-UNPACK:  A = unpack(A, M[EA]);     R.Mode = Log
-COUNT:   A = cyclic_add(count_ones(A), M[EA]); R.Mode = Log
-ANX:     A = cyclic_add(highest_bit(A), M[EA]); R.Mode = Log
+PACK:    A = pack(A, Mem[EA]);       R.Mode = Log
+UNPACK:  A = unpack(A, Mem[EA]);     R.Mode = Log
+COUNT:   A = cyclic_add(count_ones(A), Mem[EA]); R.Mode = Log
+ANX:     A = cyclic_add(highest_bit(A), Mem[EA]); R.Mode = Log
 ```
 
 ### 2.5. Exponent, shift and mode instructions
@@ -430,8 +430,8 @@ ANX:     A = cyclic_add(highest_bit(A), M[EA]); R.Mode = Log
 ##### 2.5.1. `E+X`, `E−X`, `E+N`, `E−N` — `024`, `025`, `034`, `035`
 
 ```text
-E+X:  A = A with exponent += M[EA][47:41] - 64
-E-X:  A = A with exponent -= M[EA][47:41] - 64
+E+X:  A = A with exponent += Mem[EA][47:41] - 64
+E-X:  A = A with exponent -= Mem[EA][47:41] - 64
 E+N:  A = A with exponent += EA[6:0] - 64
 E-N:  A = A with exponent -= EA[6:0] - 64
 R.Mode = Mult
@@ -440,14 +440,14 @@ R.Mode = Mult
 ##### 2.5.2. `ASX`, `ASN` — `026`, `036`
 
 ```text
-ASX:  A/Y = shift(A/Y, signed(M[EA][47:41]) - 64); R.Mode = Log
+ASX:  A/Y = shift(A/Y, signed(Mem[EA][47:41]) - 64); R.Mode = Log
 ASN:  A/Y = shift(A/Y, signed(EA[6:0]) - 64);       R.Mode = Log
 ```
 
 ##### 2.5.3. `XTR`, `NTR` — `027`, `037`
 
 ```text
-XTR:  R = M[EA][46:41]
+XTR:  R = Mem[EA][46:41]
 NTR:  R = EA[5:0]
 ```
 
@@ -484,7 +484,7 @@ ITA:  A = M[EA & 15]; R.Mode = Log
 
 ```text
 ITS:
-    M[M[15]] = A
+    Mem[M[15]] = A
     M[15] = (M[15] + 1) & 0x7FFF
     A = M[EA & 15]
     R.Mode = Log
@@ -494,7 +494,7 @@ STI:
     M[target] = A[14:0]
     load_addr = (target == 15) ? A : ((M[15] - 1) & 0x7FFF)
     if (target != 15) M[15] = load_addr
-    A = M[load_addr]
+    A = Mem[load_addr]
     publish target register
     R.Mode = Log
 ```
@@ -515,7 +515,7 @@ J+M:  M[addr & 15] = (M[addr & 15] + M[r]) & 0x7FFF; M[0] = 0
 ```text
 UTC:  C = EA; c_active = 1
 
-WTC:  C = M[EA] & 0x7FFF
+WTC:  C = Mem[EA] & 0x7FFF
       if (C != 0) c_active = 1
 ```
 
