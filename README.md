@@ -218,6 +218,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - native boot blocker — [`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md);
 - microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
 - Verilator-harness — [`verilator/README.md`](verilator/README.md);
+- почему full-machine Verilator остановлен — [`docs/verilator-full-machine-blocker.md`](docs/verilator-full-machine-blocker.md);
 - препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
 
 ## Статус
