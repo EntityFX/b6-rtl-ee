@@ -26,7 +26,7 @@ TB = ROOT / "sv" / "tb"
 ROM = RTL / "besm6_boot_rom.sv"
 TB_FILE = TB / "tb_besm6_boot.sv"
 
-# MONSYS bootstrap image: docs/monsys-bootstrap.md and
+# MONSYS bootstrap image: docs/monsys.md and
 # Besm6.Runtime.Loading.MonsysBootstrapper.Boot().
 LOADER_WORDS = {
     1032: 0x1A7FFB038602,

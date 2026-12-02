@@ -66,4 +66,4 @@ Legacy `+DISK` загружает slot 0 и независимую physIo-коп
 - BEMSH и Dhrystone доходят до STOP на hosted fixture; native MONSYS OS boot
   не доказан, synthesis/STA отсутствуют, `verified=false`.
 
-Подробности: [`docs/systemverilog-export.md`](../../docs/systemverilog-export.md).
+Подробности: [`docs/rtl-status.md`](../../docs/rtl-status.md).

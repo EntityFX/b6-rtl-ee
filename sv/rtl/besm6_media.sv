@@ -3,7 +3,7 @@
 // SCOPE: this is an EXTERNAL service wrapper, NOT part of the CPU.  It is not
 // instantiated in besm6_core/besm6_extracode; a machine wrapper or top level
 // connects it through the common service bus and the explicit extr_req/done
-// handshake described in docs/extracode-rtl-contract.md.  There are no host
+// handshake described in docs/extracode.md.  There are no host
 // callbacks, no guest OS handler and no BlockIo/DubnaIO import here.
 //
 // Implemented (simplified, explicitly bounded):

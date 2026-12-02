@@ -7,7 +7,7 @@ architectural snapshot that the future lockstep TB (M2) will compare at every
 the existing multi-cycle ``besm6_core``; cycles differ, so comparisons are by
 retired index, never by absolute cycle.
 
-Snapshot fields follow docs/pipeline-plan.md section 8.1:
+Snapshot fields follow docs/pipeline.md section 8.1:
 
     retired, K/H, A/Y/R/C, ApplyC, M1..M15 (M0 is implicit zero),
     trap, unsupported, halted

@@ -2,7 +2,7 @@
 
 `sv/rtl/` — рукописный SystemVerilog RTL БЭСМ-6 под контролем версий.
 Он разделён на декодер, АЛУ, адресный узел, регистры, интерфейс памяти,
-управление фазами и верхний уровень. См. [`docs/systemverilog-export.md`](../docs/systemverilog-export.md),
+управление фазами и верхний уровень. См. [`docs/rtl-status.md`](../docs/rtl-status.md),
 там же логическая схема блоков и явный список подключённых/трапающих опкодов.
 
 ## Что здесь есть
@@ -36,5 +36,5 @@
 
 Статус: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 Единой процентной готовности нет; текущая оценка — в
-[`docs/effort-forecast.md`](../docs/effort-forecast.md), фактические прогоны —
-в [`docs/example-regression.md`](../docs/example-regression.md).
+[`docs/roadmap.md`](../docs/roadmap.md), фактические прогоны —
+в [`docs/regression.md`](../docs/regression.md).

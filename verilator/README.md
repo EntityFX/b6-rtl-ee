@@ -22,7 +22,7 @@
   (`../verilator/hier/`), exact на `smoke`/`hello`/`assem`, но на O0 медленнее
   Icarus (`assem` 333 с против 243 с) и требует ~7,5 мин / 14,2 ГБ на сборку.
   Это эквивалентностный путь, не ускоритель регрессии; полные `.dub` для
-  скорости остаются на Icarus. Детали — `../docs/verilator-hierarchical-machine.md`.
+  скорости остаются на Icarus. Детали — `../docs/verilator.md`.
 - Полные 13 на Verilator **не заявлены**; `assem` на O0 не уложился в 120 с,
   `hello` требует отдельного print-scheduling фикса.
 

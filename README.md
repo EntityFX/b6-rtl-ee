@@ -134,7 +134,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
   store buffer и точным commit.
 - **Официальный SoC top** — `besm6_soc_complete_top`. Остальные SoC top-ы —
   validation/legacy slices, их границы описаны в
-  [`docs/official-top.md`](docs/official-top.md).
+  [`docs/soc.md`](docs/soc.md).
 
 ### Структура репозитория
 
@@ -158,7 +158,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 
 13/13 `.dub` проходят с exact state/memory/output. Отдельно проверены BEMSH
 и MONSYS `*assem`; подробная таблица — в
-[`docs/example-regression.md`](docs/example-regression.md).
+[`docs/regression.md`](docs/regression.md).
 
 ### Конвейер
 
@@ -169,8 +169,8 @@ CPU core (golden 4-фазный или 4-stage pipeline)
   трёх прогонов (main 6, small 5 с дубликатом `bemsh`, remaining Dhrystone 3),
   не один `summary.json`;
 - `assem` — CPI 2,916; `b/hello` — CPI 3,025;
-- таблица и run roots — [`docs/example-regression.md`](docs/example-regression.md);
-  история stale-prefetch — [`docs/pipeline-m4b2c.md`](docs/pipeline-m4b2c.md).
+- таблица и run roots — [`docs/regression.md`](docs/regression.md);
+  история stale-prefetch — [`docs/pipeline.md`](docs/pipeline.md).
 
 Важно: конвейер улучшает архитектурный CPI, но **не ускоряет event-driven
 симуляцию Icarus**. На раннем `assem` (до M4b2c) wall-clock вырос с 276 до
@@ -201,7 +201,7 @@ Full-RTL hierarchical Verilator **работает** и даёт exact на `smo
 и `assem` (1302/1302 output, 32768/32768 memory), но на O0 сборка занимает
 ~7,5 мин при пике ~14,2 ГБ, а `assem` идёт **333 с против 243 с у Icarus**.
 Это путь для эквивалентностной проверки, не для ускорения регрессии:
-[`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md).
+[`docs/verilator.md`](docs/verilator.md).
 
 **Hybrid Verilator:** CPU/шина/MMU/print/math — RTL, `besm6_media` заменена
 C++-моделью через DPI. Быстрый вариант **D (pipeline core + O2)**: на `assem`
@@ -231,19 +231,19 @@ structural `check`; full-top даёт **1 warning** (async load `p_attach.i` в
 
 ## Документация
 
-- Архитектура и карта памяти — [`docs/memory-map.md`](docs/memory-map.md);
-- блоки SoC — [`docs/soc-blocks.md`](docs/soc-blocks.md);
-- границы RTL/моделей — [`docs/model-vs-hardware.md`](docs/model-vs-hardware.md);
-- соглашение об именовании (C-active (историческое ApplyC) → `c_active`) — [`docs/naming.md`](docs/naming.md);
-- план и критерии приёмки — [`docs/rtl-100-plan.md`](docs/rtl-100-plan.md);
-- статус примеров — [`docs/example-regression.md`](docs/example-regression.md);
-- план конвейера — [`docs/pipeline-plan.md`](docs/pipeline-plan.md);
+- Архитектура и карта памяти — [`docs/soc.md`](docs/soc.md);
+- блоки SoC — [`docs/soc.md`](docs/soc.md);
+- границы RTL/моделей — [`docs/rtl-status.md`](docs/rtl-status.md);
+- соглашение об именовании (C-active (историческое ApplyC) → `c_active`) — [`docs/extracode.md`](docs/extracode.md);
+- план и критерии приёмки — [`docs/roadmap.md`](docs/roadmap.md);
+- статус примеров — [`docs/regression.md`](docs/regression.md);
+- план конвейера — [`docs/pipeline.md`](docs/pipeline.md);
 - formal — [`synth/formal/README.md`](synth/formal/README.md);
-- synthesis readiness — [`docs/synthesis-readiness.md`](docs/synthesis-readiness.md);
-- native boot blocker — [`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md);
+- synthesis readiness — [`docs/rtl-status.md`](docs/rtl-status.md);
+- native boot blocker — [`docs/monsys.md`](docs/monsys.md);
 - microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
 - Verilator-harness — [`verilator/README.md`](verilator/README.md);
-- full-machine Verilator: hierarchical path и его цена — [`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md);
+- full-machine Verilator: hierarchical path и его цена — [`docs/verilator.md`](docs/verilator.md);
 - hybrid Verilator с C++ media: [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md);
 - препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
 

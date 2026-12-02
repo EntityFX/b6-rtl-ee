@@ -500,31 +500,31 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 6. Всеволод Бурцев и суперЭВМ // Открытые системы. СУБД. 2007. № 9. URL: <https://www.osp.ru/os/2007/09/4570045>.
 7. Wolcott P., Goodman S. E. High-Speed Computers of the Soviet Union // Computer. 1988. Vol. 21, no. 9. P. 32–41.
 8. [`README.md`](../README.md) — обзор проекта.
-9. [`rtl-100-plan.md`](rtl-100-plan.md) — план до 100 % RTL.
-10. [`example-regression.md`](example-regression.md) — таблица 13 `.dub`.
-11. [`memory-map.md`](memory-map.md) — память, IRQ, DMA.
-12. [`soc-blocks.md`](soc-blocks.md) — инвентарь SoC-блоков.
-13. [`model-vs-hardware.md`](model-vs-hardware.md) — RTL/hosted/simulation.
-14. [`monsys-bootstrap.md`](monsys-bootstrap.md) — hosted MONSYS bootstrap.
-15. [`native-monsys-blocker.md`](native-monsys-blocker.md) — внешний native blocker.
-16. [`synthesis-readiness.md`](synthesis-readiness.md) — готовность к STA.
+9. [`roadmap.md`](roadmap.md) — план до 100 % RTL.
+10. [`regression.md`](regression.md) — таблица 13 `.dub`.
+11. [`soc.md`](soc.md) — память, IRQ, DMA.
+12. [`soc.md`](soc.md) — инвентарь SoC-блоков.
+13. [`rtl-status.md`](rtl-status.md) — RTL/hosted/simulation.
+14. [`monsys.md`](monsys.md) — hosted MONSYS bootstrap.
+15. [`monsys.md`](monsys.md) — внешний native blocker.
+16. [`rtl-status.md`](rtl-status.md) — готовность к STA.
 17. [`../synth/formal/README.md`](../synth/formal/README.md) — formal-контур.
 18. [`../synth/complete/synthesis-attempt/README.md`](../synth/complete/synthesis-attempt/README.md) — generic synthesis.
-19. [`pipeline-plan.md`](pipeline-plan.md) — план конвейера.
-20. [`pipeline-m3b2b.md`](pipeline-m3b2b.md) — IRQ/debug/commit priority.
-21. [`pipeline-m4a.md`](pipeline-m4a.md) — memory-interface semantics.
-22. [`pipeline-m4b2b.md`](pipeline-m4b2b.md) — `.dub` на pipeline-машине.
-23. [`fpu-pipeline-plan.md`](fpu-pipeline-plan.md) — план FPU pipelining.
+19. [`pipeline.md`](pipeline.md) — план конвейера.
+20. [`pipeline.md`](pipeline.md) — IRQ/debug/commit priority.
+21. [`pipeline.md`](pipeline.md) — memory-interface semantics.
+22. [`pipeline.md`](pipeline.md) — `.dub` на pipeline-машине.
+23. [`pipeline.md`](pipeline.md) — план FPU pipelining и retimed FPU.
 24. [`../microcode/phase1-report.md`](../microcode/phase1-report.md) — E64 на микрокоде.
-25. [`dmips.md`](dmips.md) — Dhrystone/DMIPS.
-26. [`dub-regression.md`](dub-regression.md) — runner всех `.dub`.
+25. [`regression.md`](regression.md) — Dhrystone/DMIPS.
+26. [`regression.md`](regression.md) — runner всех `.dub`.
 27. `C:\projects\besm6.net` — локальный снимок C#-эталона [33], использованный как oracle; в b6-rtl-ee не входит.
-28. [`pipeline-m4b2c.md`](pipeline-m4b2c.md) — stale-prefetch fix, снимок `765cebe`.
+28. [`pipeline.md`](pipeline.md) — stale-prefetch fix, снимок `765cebe`.
 29. Реплика БЭСМ-6 на ПЛИС // Хабр. 2019. URL: <https://habr.com/ru/post/450502>.
 30. Posch M. Add A Bit Of Soviet-Era Super-Computing To Your FPGA // Hackaday. 2019. URL: <https://hackaday.com/2019/05/03/add-a-bit-of-soviet-era-super-computing-to-your-fpga>.
 31. MESM-6: BESM-6-compatible processor in SystemVerilog. GitHub. URL: <https://github.com/besm6/mesm6>.
 32. BESM-6 simulator in SIMH. GitHub. URL: <https://github.com/besm6/simh>.
 33. EntityFX. besm6.net: BESM6 .NET implementation + Dubna OS support. GitHub. URL: <https://github.com/EntityFX/besm6.net>.
-34. [`fpu-retimed.md`](fpu-retimed.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
+34. [`pipeline.md`](pipeline.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
 35. [`hybrid-media-dpi.md`](hybrid-media-dpi.md) — hybrid Verilator: RTL + C++ media через DPI.
-36. [`verilator-hierarchical-machine.md`](verilator-hierarchical-machine.md) — full-RTL hierarchical Verilator и его цена.
+36. [`verilator.md`](verilator.md) — full-RTL hierarchical Verilator и его цена.

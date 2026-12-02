@@ -10,7 +10,7 @@ On the later working tree, the peripheral bridge declaration-order errors were
 fixed. Default complete-top Verilator lint on the current tree now exits with
 **0 warnings** after the media width cleanup at `c577dcf`; the earlier
 204-warning snapshot (144 WIDTHEXPAND and 60 WIDTHTRUNC) is historical. The
-detailed backlog and remaining P1/P2 risks are in `../rtl-quality-backlog.md`.
+detailed backlog and remaining P1/P2 risks are in `../roadmap.md`.
 Explicit defaults eliminate the previously reported math latches; scratch
 variables are scoped locally and no BLKSEQ warning remains.
 Media attachment state now has a single process owner; the three previous

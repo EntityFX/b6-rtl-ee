@@ -1,11 +1,11 @@
 // Four-stage pipeline core, M3a ordinary ISA + M3b1 FPU/extracode datapath.
 //
-// Stage layout matches docs/pipeline-plan.md section 2:
+// Stage layout matches docs/pipeline.md section 2:
 //
 //   IF  -> IF/ID -> ID -> ID/EX -> EX -> EX/MEM-WB -> MEM-WB
 //
 // M3a closes the ordinary-instruction subset described in
-// docs/pipeline-m3a.md:
+// docs/pipeline.md:
 //
 //   * ID  : besm6_decoder, besm6_address_unit, A/Y/R/C/M reads, forwarding;
 //   * EX  : besm6_alu, load issue by effective address, store-data capture,
@@ -2089,7 +2089,7 @@ module besm6_core_pipe #(
     // ---------------------------------------------------------------------
     // The arming E67 instruction was fetched before its own arm took effect;
     // a watch on the E67 word itself is therefore never a hit (documented
-    // excluded corner in docs/pipeline-m3b2b.md).
+    // excluded corner in docs/pipeline.md).
     wire dbg_self_arm = ex_wb_extracode_q && (ex_wb_opcode_q == OP_S67) &&
                         (dbg_pending_q || dbg_arm_valid_i);
     assign dbg_fetch_hit = dbg_fetch_armed_q && ex_wb_valid_q &&

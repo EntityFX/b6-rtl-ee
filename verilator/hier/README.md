@@ -24,4 +24,4 @@ $exe = "$env:TEMP\opencode\vlmachine\hier\build\Vbesm6_machine_tb.exe"
 
 `makewrap.c` is build plumbing for Verilator's hierarchical makefiles on
 Windows. Results, cost and caveats are in
-`docs/verilator-hierarchical-machine.md`.
+`docs/verilator.md`.

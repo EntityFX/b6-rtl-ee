@@ -2,7 +2,7 @@
 //
 // This is NOT part of the CPU and is not instantiated inside besm6_core.  It
 // is an external service block behind the common service bus (see
-// docs/extracode-rtl-contract.md).  The dispatcher selects it for an extracode,
+// docs/extracode.md).  The dispatcher selects it for an extracode,
 // supplies A/M14/R/EA, and multiplexes the memory handshake.
 //
 // Scope:

@@ -6,13 +6,13 @@
 //   * which ID source must be bypassed from EX or from MEM-WB;
 //   * whether ID/IF must stall or be flushed.
 //
-// Forward-select encoding (2 bits, also documented in docs/pipeline-m1.md):
+// Forward-select encoding (2 bits, also documented in docs/pipeline.md):
 //
 //   FWD_NONE = 2'd0 : use the value read from besm6_arch_regs
 //   FWD_EX   = 2'd1 : use the EX-stage result (youngest producer)
 //   FWD_WB   = 2'd2 : use the MEM-WB stage result (older producer)
 //
-// Priority and the "youngest producer" rule follow docs/pipeline-plan.md
+// Priority and the "youngest producer" rule follow docs/pipeline.md
 // section 4:
 //
 //   * A raw hit in EX always beats a hit in MEM-WB, even when the EX

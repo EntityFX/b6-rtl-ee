@@ -670,11 +670,11 @@ class TestBesm6Rtl(unittest.TestCase):
         self.assertIn("BESM6_SIM_PRELOAD", tb)
 
     def test_documentation_keeps_conservative_status(self):
-        doc = (ROOT / "docs" / "systemverilog-export.md").read_text(encoding="utf-8")
+        doc = (ROOT / "docs" / "rtl-status.md").read_text(encoding="utf-8")
         self.assertIn("verified=false", doc)
         self.assertIn("hardwareOsBootProven=false", doc)
         self.assertIn("timingStatus=unknown", doc)
-        self.assertIn("38.4% → 38.4%", doc)
+        self.assertIn("38.4%", doc)
 
 
 class TestMathServiceIcarus(unittest.TestCase):

@@ -2,7 +2,7 @@
 //
 // This is NOT part of the CPU and is not instantiated inside besm6_core.  It
 // is an external service block behind the common service bus (see
-// docs/extracode-rtl-contract.md).
+// docs/extracode.md).
 //
 // Implemented (ported from HostedPrintService.*.cs):
 //   * E64 descriptor walk (start/end index registers are required to be 0

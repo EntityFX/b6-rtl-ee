@@ -1,20 +1,28 @@
 # Документация
 
-- `official-top.md` — единственный официальный SoC top и список validation/legacy slices.
-- `memory-map.md` — контракт памяти, MMU-карты, boot ROM, media, MMIO, IRQ и DMA.
-- `model-vs-hardware.md` — synthesizable RTL vs functional/hosted модели vs simulation-only.
-- `soc-blocks.md` — инвентарь блоков, статус интеграции и gate-план.
-- `effort-forecast.md` — оценка оставшегося effort по RTL/SoC и допущения.
-- `rtl-100-plan.md` — Definition of Done, gate'ы и план до 100% RTL.
-- `systemverilog-export.md` — состав RTL, фазы, запуск и границы проверки.
-- `extracode-rtl-contract.md` — контракт CPU ↔ внешние сервисы.
-- `monsys-bootstrap.md` — что делает C#-загрузчик MONSYS и что нужно RTL.
-- `native-monsys-blocker.md` — точный внешний blocker native MONSYS и необходимые reference changes.
-- `kr1554-qualification-tracker.md` — состояние квалификации КР1554.
-- `dmips.md` — методика и результаты Dhrystone/DMIPS на RTL.
-- `example-regression.md` — актуальные/исторические результаты NUMBER=10 и `.dub`, включая BEMSH, с границами и блокерами.
-- `dub-regression.md` — воспроизводимый runner для всех `.dub` и формат evidence-таблицы.
-- `rtl-quality-backlog.md` — lint/width/quality audit и приоритеты до synthesizable release.
+Канонический набор после консолидации. Исторические per-milestone отчёты
+слиты в `pipeline.md`; старые имена файлов заменены.
 
-Старые gate-планы и архивные прогнозы удалены; текущая оценка ограничена
-рукописным RTL/SoC и не включает физическую сборку.
+- `soc.md` — официальный SoC top, карта памяти/MMU/boot/media/MMIO/IRQ/DMA и
+  инвентарь блоков.
+- `rtl-status.md` — границы RTL/моделей, export/elaboration, synthesis
+  readiness, lint и KR1554.
+- `pipeline.md` — план, история M1–M4b2c, FPU retimed и 13/13 evidence.
+- `verilator.md` — full-RTL hierarchical Verilator и история blocker'а.
+- `hybrid-media-dpi.md` — hybrid C++ media через DPI, `--hybrid-exe`, caveats.
+- `roadmap.md` — Definition of Done, effort, quality backlog и следующий этап
+  оптимизации.
+- `monsys.md` — hosted MONSYS bootstrap и точный native OS boot blocker.
+- `regression.md` — 13 `.dub`, golden/pipeline/hybrid таблицы, BEMSH,
+  Dhrystone, `dub_regression.py` и DMIPS-границы.
+- `extracode.md` — контракт CPU ↔ сервисы, разбиение экстракодов и
+  C-active/`c_active` naming.
+- `chip-economics.md` — платы, ASIC-процесс, транзисторный бюджет и 33 МГц.
+- `paper-besm6-chip.md` — препринт.
+
+## Правила
+
+- `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
+- Generic cells и AIG — не LUT, не µm² и не fmax.
+- Hybrid — быстрый pre-screen, не full-RTL media signoff и не cycle-accurate.
+- Native MONSYS OS boot — вне scope; физического ленточного контроллера нет.

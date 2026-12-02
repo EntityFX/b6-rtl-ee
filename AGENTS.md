@@ -27,9 +27,9 @@ Python-модели, gate-композиты, harness и старые планы
 
 Официальная цель интеграции — только `besm6_soc_complete_top`. Остальные
 SoC-топы, в том числе `besm6_soc_monsys_top`, — validation/legacy slices.
-Карта и ограничения — `docs/official-top.md`, `docs/memory-map.md`,
-`docs/model-vs-hardware.md`; текущий прогноз работ — `docs/effort-forecast.md`;
-план приёмки до 100% RTL — `docs/rtl-100-plan.md`.
+Карта и ограничения — `docs/soc.md`, `docs/soc.md`,
+`docs/rtl-status.md`; текущий прогноз работ — `docs/roadmap.md`;
+план приёмки до 100% RTL — `docs/roadmap.md`.
 
 ## Архитектурные требования
 
@@ -88,7 +88,7 @@ python -X utf8 tools/monsys_retire_compare.py `
   0 problems; CPU-only: 0 warnings / 0 problems); это не mapped synthesis.
   Verilator lint текущего дерева — **0 warning'ов**
   (`c577dcf`, media width cleanup); исторический счёт 204 не является текущим.
-  Остаточные риски — `docs/rtl-quality-backlog.md`.
+  Остаточные риски — `docs/roadmap.md`.
 - Formal: **36 задач — 26 PASS, 2 UNKNOWN (SMT induction), 8 ожидаемых FAIL**
   (negative controls); контур на `c4da371` — расширение 26-задачного на
   `4df9292` задачами fetch-FIFO/hazard. Очередь памяти доказана unbounded
@@ -115,7 +115,7 @@ python -X utf8 tools/monsys_retire_compare.py `
   native MONSYS OS boot. E57 `EA=0` (floor) и E71 register-relative output
   теперь реализованы. Native RTL dispatch/ABI done; full native MONSYS OS boot
   вне текущего scope и blocked в C# reference media/bootstrap path — см.
-  `docs/native-monsys-blocker.md`. Acceptance native-направления — dispatch/ABI
+  `docs/monsys.md`. Acceptance native-направления — dispatch/ABI
   tests; functional acceptance — hosted MONSYS/примеры (boot/печать/счёт).
 - Golden hosted `.dub`: **13/13 PASS** exact на `b8b964d` и `97f8a70`,
   0 TIMEOUT/UNSUPPORTED/TOOL_ERROR. Прежние bounded `+MAXC=15000000` TIMEOUT

@@ -110,7 +110,7 @@ class InstructionMix:
 
 
 # Approximate mixes requested for the planning exercise.  These are not
-# trace-derived measurements; see docs/pipeline-plan.md.
+# trace-derived measurements; see docs/pipeline.md.
 PRESETS: Mapping[str, InstructionMix] = {
     "dhrystone": InstructionMix(
         register=0.54, load=0.20, store=0.10, branch=0.15, extracode=0.01
