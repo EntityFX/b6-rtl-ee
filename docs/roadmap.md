@@ -284,6 +284,12 @@ tool versions, измеряются четыре реперные точки:
 - Golden оставить только эталоном сравнения; не оптимизировать под его
   внутренние адреса, порядок или тайминги.
 
+### Измеренные выигрыши
+
+| Изменение | Площадь | Проверка |
+|---|---|---|
+| FPU: объединены 4 вызова `fpu_add` и 4 ветви `fpu_add_exponent` (`besm6_fpu_unit.sv`) | **90 176 → 59 840 cells (−30 336, −33,6 %)** | `test_besm6_fpu_unit` 3844 checks, pipeline lockstep 41–49, `assem` PASS, cycles 2 631 970 без изменений |
+
 ### Release/area config
 
 В `besm6_xc_wrapper.sv` добавлен `BESM6_EXTERNAL_SERVICES`: при нём

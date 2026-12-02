@@ -76,30 +76,26 @@ module besm6_fpu_unit (
         logic [95:0] sh;
         logic [47:0] a0;
         logic [63:0] a64;
+        logic [6:0]  src;
         int nbits;
         int delta;
         begin
             res = {1'b0, prev_y, 48'd0};
             case (op)
-                FPU_ADD:    res = fpu_add(acc, val, 1'b0, 1'b0, r, prev_y);
-                FPU_SUB:    res = fpu_add(acc, val, 1'b0, 1'b1, r, prev_y);
-                FPU_REVSUB: res = fpu_add(acc, val, 1'b1, 1'b0, r, prev_y);
-                FPU_AMX:    res = fpu_add(acc, val, 1'b1, 1'b1, r, prev_y);
+                FPU_ADD, FPU_SUB, FPU_REVSUB, FPU_AMX: begin
+                    res = fpu_add(acc, val,
+                                  (op == FPU_REVSUB) || (op == FPU_AMX),
+                                  (op == FPU_SUB) || (op == FPU_AMX),
+                                  r, prev_y);
+                end
                 FPU_MUL:    res = fpu_multiply(acc, val, r, prev_y);
-                FPU_EXP_MEM_ADD: begin
-                    delta = $signed({25'd0, val[47:41]}) - 64;
-                    res = fpu_add_exponent(acc, delta, r, prev_y);
-                end
-                FPU_EXP_MEM_SUB: begin
-                    delta = 64 - $signed({25'd0, val[47:41]});
-                    res = fpu_add_exponent(acc, delta, r, prev_y);
-                end
-                FPU_EXP_IMM_ADD: begin
-                    delta = $signed({25'd0, imm[6:0]}) - 64;
-                    res = fpu_add_exponent(acc, delta, r, prev_y);
-                end
-                FPU_EXP_IMM_SUB: begin
-                    delta = 64 - $signed({25'd0, imm[6:0]});
+                FPU_EXP_MEM_ADD, FPU_EXP_MEM_SUB,
+                FPU_EXP_IMM_ADD, FPU_EXP_IMM_SUB: begin
+                    src = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_MEM_SUB)
+                          ? val[47:41] : imm[6:0];
+                    delta = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_IMM_ADD)
+                            ? ($signed({25'd0, src}) - 64)
+                            : (64 - $signed({25'd0, src}));
                     res = fpu_add_exponent(acc, delta, r, prev_y);
                 end
                 FPU_CHSIGN: res = fpu_change_sign(acc, val[40], r, prev_y);
