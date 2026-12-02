@@ -338,7 +338,7 @@ module besm6_core_pipe #(
     logic [8:0]        ext_vector_addr;
     logic              ext_supervisor;
     logic              ex_ext_hold;
-    logic              ex_ext_skip_redirect;
+    logic              ex_ext_redirect;
 
     logic              ex_wb_valid_q;
     logic [23:0]       ex_wb_w_q;
@@ -562,10 +562,17 @@ module besm6_core_pipe #(
     logic                   selfmod_h;
     logic                   selfmod_flush_id_ex;
 
-    // A left-half extracode consumes its whole word, so it redirects the
-    // speculative fetch to K+1/H=0 as soon as it reaches EX.  A guest vector
-    // transfer is resolved in MEM-WB and redirects IF at commit.  IJ in a
-    // supervisor context likewise redirects IF from its saved M26/M27 image.
+    // An extracode service runs non-speculatively in the golden core: it does
+    // not fetch the following instructions until the service has completed.
+    // The service may write memory (hello.dub's S70 loads the next code words),
+    // so the pipeline must not let anything prefetched during the service reach
+    // execution.  Redirect IF to the sequential next half-word (K+1/H=0, which
+    // is also the left-half word skip) and flush the fetch stream for the whole
+    // time the extracode is held in EX.  Both halves end at K+1/H=0: a left-half
+    // extracode consumes its right half, a right-half one advances to the next
+    // word.  A guest vector transfer is resolved in MEM-WB and redirects IF at
+    // commit.  IJ in a supervisor context likewise redirects IF from its saved
+    // M26/M27 image.
     wire wb_ext_vector_redirect = ex_wb_extracode_q && ex_wb_ext_vector_q &&
                                   ex_wb_supported_q;
     wire [ADDR_W-1:0] wb_sup_ret_k = (ex_wb_reg_q[2:0] == 3'd2) ? sup_m26
@@ -575,7 +582,7 @@ module besm6_core_pipe #(
     // E67 arm branch: the pending xfer (or PreviousDebugAbort/cont fallback)
     // is taken at the E67 RETIRE, before the sequential half advance.
     wire wb_dbg_arm_redirect = wb_dbg_arm_branch;
-    wire int_redirect      = ex_branch_take || ex_ext_skip_redirect;
+    wire int_redirect      = ex_branch_take || ex_ext_redirect;
     wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
     // A debug abort owns the redirect over every other cause (C# DebugFire).
@@ -594,7 +601,7 @@ module besm6_core_pipe #(
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
                                      : wb_dbg_arm_redirect ? dbg_pending_addr_q
                                      : wb_sup_ret ? wb_sup_ret_k
-                                     : ex_ext_skip_redirect
+                                     : ex_ext_redirect
                                          ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                                      : ex_branch_addr;
     wire if_redirect_h     = clear_i ? 1'b0
@@ -1370,9 +1377,10 @@ module besm6_core_pipe #(
     // Stack, FPU and extracode values are final only at commit.
     assign ex_is_load = ex_need_read || ex_stack_multi || ex_is_fpu ||
                         ex_ext_active;
-    // A left-half extracode consumes the whole word: its right half must not
-    // enter execution.  Redirect at EX (the extracode itself stays in EX).
-    assign ex_ext_skip_redirect = ex_ext_active && !id_ex_h_q;
+    // An extracode owns the whole word and the service may rewrite memory, so
+    // the fetch stream is redirected/flushed for the entire EX hold.  The
+    // extracode itself stays in EX; only younger fetch/ID work is discarded.
+    assign ex_ext_redirect = ex_ext_active;
     assign ex_read_req = ex_need_read && !wb_stack_live && !id_ex_dbg_read_kill;
     assign ex_is_c_writer = id_ex_valid_q && id_ex_supported_q &&
                             id_ex_write_c_q;

@@ -15,6 +15,10 @@ conflicts and the zero operand, stack traffic under a fixed 5-cycle ready
 delay, and self-modifying stores under mixed ready jitter.  The TB drives a
 ready/valid data port instead of tying ready high.
 
+M4b2c adds program 40: a right-half S70 whose service rewrites the following
+code words (the ``examples/b/hello.dub`` stale-prefetch shape), followed by a
+long-opcode WTC.  It fails without the pipeline fetch flush and passes with it.
+
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
 """
@@ -75,13 +79,15 @@ RETIRES = 160
 # 37: store-buffer forwarding / slot conflicts / zero operand under mixed
 # ready, 38: stack forms under a fixed 5-cycle ready delay,
 # 39: self-modifying stores under mixed ready.
+# 40: right-half S70 service that writes the following code words (hello.dub
+#     shape); stale prefetch must be discarded.
 PROGRAM_RETIRES = {
     1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
     10: 160, 11: 160, 12: 160, 17: 160, 23: 160, 24: 160,
     13: 3, 14: 3, 15: 3, 16: 3, 18: 3,
     19: 12, 20: 16, 21: 12, 22: 12, 25: 20, 26: 24,
     29: 20, 30: 20, 31: 20, 32: 20, 33: 20, 34: 20, 35: 20, 36: 20,
-    37: 20, 38: 20, 39: 20,
+    37: 20, 38: 20, 39: 20, 40: 24,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 

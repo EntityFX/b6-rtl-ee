@@ -35,7 +35,10 @@
 //  29/30: IRQ entry (H=0 raised before boot / H=1 via delayed S50 service)
 //  and IJ reg=3 return; 31: IRQ blocked at the E67 arm and retried;
 //  32: fetch watch; 33: load watch; 34: store watch; 35: dbg_hold_apply_c;
-//  36: debug fetch abort over a pending IRQ, then the retried IRQ.
+//  36: debug fetch abort over a pending IRQ, then the retried IRQ;
+//  37/38/39: store buffer / ready-delay programs;
+//  40: right-half S70 service that writes the following code words, then a
+//      long-opcode WTC (the examples/b/hello.dub stale-prefetch shape).
 // +PROG=8 loads a sparse $readmemh image from +IMEM=<file>; this is the seeded
 // random and opcode-sweep path (+SEED only labels the PASS line).
 //
@@ -104,6 +107,7 @@ module besm6_core_pipe_lockstep_tb;
     logic          g_ext_req_prev = 1'b0;
     logic          d_ext_req_prev = 1'b0;
     int            g_ext_count = 0;
+    int            ext_hold_cycles = 0;
     int            d_ext_count = 0;
     logic          g_irq = 1'b0;
     logic          d_irq = 1'b0;
@@ -141,6 +145,13 @@ module besm6_core_pipe_lockstep_tb;
     int           prog = 1;
     int           seed_arg = 0;
     int           errors = 0;
+
+    // Program 40 exercises the exact hello.dub shape: a right-half S70 followed
+    // by a long-opcode WTC in the next word.  The E70 service is treated as an
+    // ordinary completed service for this program (the real hello service is not
+    // the terminal stub used by programs 15/16), so both cores take the same path.
+    logic         svc_plain_s70 = 1'b0;
+    logic         svc_wrote = 1'b0;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst)
@@ -303,13 +314,13 @@ module besm6_core_pipe_lockstep_tb;
     localparam logic [5:0]  SVC_R = 6'b101010;
 
     function automatic logic svc_terminal(input logic [6:0] op);
-        svc_terminal = (op == OP_S70) || (op == OP_S71);
+        svc_terminal = ((op == OP_S70) && !svc_plain_s70) || (op == OP_S71);
     endfunction
     function automatic logic svc_halt(input logic [6:0] op);
         svc_halt = (op == OP_S71);
     endfunction
     function automatic logic svc_trap(input logic [6:0] op);
-        svc_trap = (op == OP_S70);
+        svc_trap = (op == OP_S70) && !svc_plain_s70;
     endfunction
 
     // Golden service bus.
@@ -325,7 +336,8 @@ module besm6_core_pipe_lockstep_tb;
     int          g_ext_wait = 0;
     int          d_ext_wait = 0;
 
-    assign g_ext_done   = g_ext_req && (!irq_on_ext || (g_ext_wait >= 2));
+    assign g_ext_done   = g_ext_req && (!irq_on_ext || (g_ext_wait >= 2)) &&
+                          (g_ext_wait >= ext_hold_cycles);
     assign g_ext_a_in   = SVC_A;
     assign g_ext_a_we   = g_ext_req && !svc_terminal(g_ext_op);
     assign g_ext_r_in   = SVC_R;
@@ -347,7 +359,8 @@ module besm6_core_pipe_lockstep_tb;
     logic        d_ext_busy, d_ext_done_o, d_ext_vec_valid, d_ext_super;
     logic [8:0]  d_ext_vec_addr;
 
-    assign d_ext_done   = d_ext_req && (!irq_on_ext || (d_ext_wait >= 2));
+    assign d_ext_done   = d_ext_req && (!irq_on_ext || (d_ext_wait >= 2)) &&
+                          (d_ext_wait >= ext_hold_cycles);
     assign d_ext_a_in   = SVC_A;
     assign d_ext_a_we   = d_ext_req && !svc_terminal(d_ext_op);
     assign d_ext_r_in   = SVC_R;
@@ -367,9 +380,9 @@ module besm6_core_pipe_lockstep_tb;
             d_ext_wait <= 0;
         end else begin
             if (!g_ext_req) g_ext_wait <= 0;
-            else if (g_ext_wait < 8) g_ext_wait <= g_ext_wait + 1;
+            else if (g_ext_wait < 65535) g_ext_wait <= g_ext_wait + 1;
             if (!d_ext_req) d_ext_wait <= 0;
-            else if (d_ext_wait < 8) d_ext_wait <= d_ext_wait + 1;
+            else if (d_ext_wait < 65535) d_ext_wait <= d_ext_wait + 1;
         end
     end
 
@@ -896,6 +909,24 @@ module besm6_core_pipe_lockstep_tb;
         else    imem[wa][47:24] = e;
     endtask
 
+    // Program 40 service-side code load.  The real hello.dub S70 service writes
+    // the next instruction words into memory while the extracode is executing.
+    // The golden core is non-speculative and fetches them after the service; the
+    // pipeline has already prefetched the old words.  Model that write here so
+    // the directed lockstep program reproduces the stale-prefetch bug.
+    always @(posedge clk) begin
+        if (!rst && (prog == 40) && !svc_wrote &&
+            g_ext_req && (g_ext_op == OP_S70) &&
+            d_ext_req && (d_ext_op == OP_S70) &&
+            (g_ext_wait >= 8) && (d_ext_wait >= 8)) begin
+            gmem[15'h0F05] = 48'h098E7EFA0000;  // WTC EA=3710 ; VTM 15,0
+            gmem[15'h0F06] = 48'h00817D01E038;  // XTA EA=381 ; ASN EA=56
+            dmem[15'h0F05] = gmem[15'h0F05];
+            dmem[15'h0F06] = gmem[15'h0F06];
+            svc_wrote = 1'b1;
+        end
+    end
+
     // ------------------------------------------------------------------
     // Program images.
     // ------------------------------------------------------------------
@@ -1242,6 +1273,39 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0210] = 48'h000000000010;
         imem[15'h0211] = 48'h000000000011;
         imem[15'h0212] = 48'h000000000012;
+    endtask
+
+    task automatic program_ext_skip_long();
+        // Exact hello.dub shape from the C# typed trace at sequence 5143112:
+        //   WTC sets C=0o7404 and ApplyC; UJ uses ApplyC to branch to 0o7404;
+        //   word 0o7404: [left] VTM 11,3879  [right] S70,EA=327
+        //   word 0o7405: [left] WTC,EA=3710  [right] VTM 15,0
+        //   word 0o7406: [left] XTA,EA=381   [right] ASN,EA=56
+        //   word 0o7407: [left] YTA,0        [right] VTM 12,3089
+        // A right-half extracode does not skip, so WTC is the next instruction.
+        // Before the fix the pipeline replaces it with an STI-like word (C not
+        // installed, M5 zeroed, M15 decremented), exactly like b/hello.dub.
+        poke(15'h0020, 0, OP_VTM, 15, 15'd22273);  // M15 = 0o53401
+        poke(15'h0020, 1, OP_VTM, 6,  15'd3082);   // M6
+        poke(15'h0021, 0, OP_WTC, 6,  15'd145);    // C := M[3227]
+        poke(15'h0021, 1, OP_UJ,  0,  15'd0);      // target = 0 + C
+
+        poke(15'h0F04, 0, OP_VTM, 11, 15'd3879);
+        poke(15'h0F04, 1, OP_S70, 0,  15'd327);    // right-half extracode
+        poke(15'h0F05, 0, OP_WTC, 0,  15'd3710);   // C := M[3710]
+        poke(15'h0F05, 1, OP_VTM, 15, 15'd0);
+        poke(15'h0F06, 0, OP_XTA, 0,  15'd381);
+        poke(15'h0F06, 1, OP_ASN, 0,  15'd56);
+        poke(15'h0F07, 0, OP_YTA, 0,  15'd0);
+        poke(15'h0F07, 1, OP_VTM, 12, 15'd3089);
+        poke(15'h0F08, 0, OP_UJ,  0,  15'h0020); // loop
+
+        imem[15'd3227] = 48'd3844;  // 0o7404: the first WTC installs this in C
+        imem[15'd3710] = 48'd22273; // 0o53401: the second WTC installs this in C
+        // Stale prefetch image: the S70 service replaces these words while it
+        // runs.  Before the fix the pipeline executes this stale STI.
+        imem[15'h0F05] = 48'h00210005FA0000;  // [STI EA=5][VTM 15,0]
+        imem[15'h0F06] = 48'h000000000000;
     endtask
 
     task automatic program_halt();
@@ -1676,6 +1740,16 @@ module besm6_core_pipe_lockstep_tb;
             errors = errors + 1;
         end
 
+        // M4b2c positive control: program 40 must actually exercise the
+        // service-side code rewrite, otherwise the stale-prefetch path is not
+        // being tested at all.
+        if ((prog == 40) && !svc_wrote) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE S70 service code write missing wrote=%0d",
+                         svc_wrote);
+            errors = errors + 1;
+        end
+
         // Final memory image over the used data window.
         for (i = 0; i < 16'h0600; i++) begin
             if (gmem[i] !== dmem[i]) begin
@@ -1725,6 +1799,10 @@ module besm6_core_pipe_lockstep_tb;
 
         if (!$value$plusargs("PROG=%d", prog))
             prog = 1;
+        // Program 40 models S70 as an ordinary completed service, matching the
+        // real hello.dub service rather than the terminal stub of programs 15/16.
+        svc_plain_s70 = (prog == 40);
+        ext_hold_cycles = (prog == 40) ? 48 : 0;
         if (!$value$plusargs("RETIRES=%d", n_retire))
             n_retire = 48;
         if (!$value$plusargs("SEED=%d", seed_arg))
@@ -1830,6 +1908,7 @@ module besm6_core_pipe_lockstep_tb;
             37: program_store_buffer();
             38: program_stack();
             39: program_selfmod();
+            40: program_ext_skip_long();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
