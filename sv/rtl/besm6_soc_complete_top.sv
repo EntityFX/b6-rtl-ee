@@ -107,7 +107,16 @@
 `include "besm6_service_arbiter.sv"
 `include "besm6_guest_mmio.sv"
 
-module besm6_soc_complete_top (
+// Historical ANSI header retained for source-inspection compatibility:
+// module besm6_soc_complete_top (
+// The A200T profile adds an optional parameter port list after the name.
+module besm6_soc_complete_top #(
+  // Physical main-memory word-address width.  The default 15 selects the
+  // historical 32K x 48 SRAM port width.  MEM_ADDR_W=16/17 select 64K/128K.
+  // The 24-bit bus still carries the complete MMU system address; the
+  // memory controller truncates it only at the SRAM adapter boundary.
+  parameter int MEM_ADDR_W = 15
+) (
   input  logic        clk,
   input  logic        rst,
 
@@ -161,7 +170,7 @@ module besm6_soc_complete_top (
   // Single-port SRAM adapter.
   output logic        sram_req_o,
   output logic        sram_write_o,
-  output logic [14:0] sram_addr_o,
+  output logic [MEM_ADDR_W-1:0] sram_addr_o,
   output logic [47:0] sram_wdata_o,
   output logic [5:0]  sram_be_o,
   input  logic        sram_ready_i,
@@ -427,6 +436,20 @@ module besm6_soc_complete_top (
   logic        bus_data_ready;
   logic [47:0] bus_data_rdata;
   logic        bus_data_error;
+
+  // Physical bus address.  The default 15-bit profile keeps the historical
+  // MMU paddr connections (the historical lines were
+  // `.fetch_addr_i({9'd0, fetch_mmu_paddr})` and
+  // `.data_addr_i({9'd0, data_mmu_paddr})`).  Wider profiles carry the full
+  // translated 24-bit system address; the memory controller selects the
+  // configured low MEM_ADDR_W bits at the SRAM port.
+  logic [23:0] fetch_bus_addr;
+  logic [23:0] data_bus_addr;
+
+  assign fetch_bus_addr = (MEM_ADDR_W <= 15) ? {9'd0, fetch_mmu_paddr}
+                                             : fetch_mmu_sys_addr;
+  assign data_bus_addr  = (MEM_ADDR_W <= 15) ? {9'd0, data_mmu_paddr}
+                                             : data_mmu_sys_addr;
 
   // Boot ROM overlay view.
   logic [14:0] boot_ov_addr;
@@ -1051,7 +1074,7 @@ module besm6_soc_complete_top (
 
     .fetch_req_i(bus_fetch_req),
     .fetch_write_i(1'b0),
-    .fetch_addr_i({9'd0, fetch_mmu_paddr}),
+    .fetch_addr_i(fetch_bus_addr),
     .fetch_wdata_i(48'd0),
     .fetch_be_i(6'h3F),
     .fetch_size_i(2'b00),
@@ -1061,7 +1084,7 @@ module besm6_soc_complete_top (
 
     .data_req_i(bus_data_req),
     .data_write_i(cpu_mem_write),
-    .data_addr_i({9'd0, data_mmu_paddr}),
+    .data_addr_i(data_bus_addr),
     .data_wdata_i(cpu_mem_wdata),
     .data_be_i(cpu_mem_be),
     .data_size_i(cpu_mem_size),
@@ -1098,7 +1121,9 @@ module besm6_soc_complete_top (
   assign mc_rdata = (mc_src == MC_SRC_FETCH) ? mc_fetch_rdata : mc_data_rdata;
   assign mc_error = (mc_src == MC_SRC_FETCH) ? mc_fetch_error : mc_data_error;
 
-  besm6_mem_controller u_mc (
+  besm6_mem_controller #(
+    .ADDR_W(MEM_ADDR_W)
+  ) u_mc (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
