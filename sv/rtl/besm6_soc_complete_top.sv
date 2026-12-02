@@ -107,7 +107,15 @@
 `include "besm6_service_arbiter.sv"
 `include "besm6_guest_mmio.sv"
 
-module besm6_soc_complete_top (
+module besm6_soc_complete_top #(
+  // Board memory profile.  MEM_WORDS selects the physical word capacity and
+  // PHYS_ADDR_W is its address width (32768/15, 65536/16, 131072/17).  The
+  // defaults preserve the original 32K-word SoC and all existing harnesses.
+  // The CPU virtual address stays 15 bits; the MMU page map composes the
+  // wider physical address from its 9-bit PPN field.
+  parameter int MEM_WORDS   = 32768,
+  parameter int PHYS_ADDR_W = 15
+) (
   input  logic        clk,
   input  logic        rst,
 
@@ -161,7 +169,7 @@ module besm6_soc_complete_top (
   // Single-port SRAM adapter.
   output logic        sram_req_o,
   output logic        sram_write_o,
-  output logic [14:0] sram_addr_o,
+  output logic [PHYS_ADDR_W-1:0] sram_addr_o,
   output logic [47:0] sram_wdata_o,
   output logic [5:0]  sram_be_o,
   input  logic        sram_ready_i,
@@ -235,11 +243,11 @@ module besm6_soc_complete_top (
   input  logic        mmu_rom_en_i = 1'b0,
   input  logic [5:0]  mmu_rom_base_i = 6'd0,
   input  logic [5:0]  mmu_rom_end_i = 6'd0,
-  output logic [14:0] mmu_fetch_paddr_o,
+  output logic [PHYS_ADDR_W-1:0] mmu_fetch_paddr_o,
   output logic [23:0] mmu_fetch_sys_addr_o,
   output logic        mmu_fetch_fault_o,
   output logic [2:0]  mmu_fetch_fault_code_o,
-  output logic [14:0] mmu_data_paddr_o,
+  output logic [PHYS_ADDR_W-1:0] mmu_data_paddr_o,
   output logic [23:0] mmu_data_sys_addr_o,
   output logic        mmu_data_fault_o,
   output logic [2:0]  mmu_data_fault_code_o,
@@ -250,6 +258,29 @@ module besm6_soc_complete_top (
   output logic        mmu_fetch_active_o,
   output logic        mmu_data_active_o,
   output logic        mmu_active_o,
+
+  // Paged-MMU / swap integration hooks (reserved).  The default build keeps
+  // the direct/identity besm6_mmu pair.  After the `paging` branch lands,
+  // besm6_mmu_paged replaces the two MMU instances and drives these signals;
+  // until then the outputs are tied inactive.  The register layout follows
+  // docs/paging-swap.md §5: PTE {present,modified,referenced,r,w,x,super, ppn},
+  // RP0..RP7 groups and RZ0..RZ3 protection groups.
+  input  logic        paging_enable_i = 1'b0,
+  input  logic        assignment_blocked_i = 1'b0,
+  input  logic        protection_blocked_i = 1'b0,
+  input  logic        pte_we_i = 1'b0,
+  input  logic [4:0]  pte_index_i = 5'd0,
+  input  logic [15:0] pte_wdata_i = 16'd0,
+  output logic [15:0] pte_rdata_o,
+  input  logic        rp_we_i = 1'b0,
+  input  logic [2:0]  rp_group_i = 3'd0,
+  input  logic [47:0] rp_wdata_i = 48'd0,
+  input  logic        rz_we_i = 1'b0,
+  input  logic [1:0]  rz_group_i = 2'd0,
+  input  logic [47:0] rz_wdata_i = 48'd0,
+  output logic        mmu_page_fault_o,
+  output logic [1:0]  mmu_page_fault_cause_o,
+  output logic [14:0] mmu_page_fault_addr_o,
 
   // Hosted-service policy (preserves the wrapper's hosted/all-present set).
   input  logic        profile_hosted_i = 1'b1,
@@ -402,11 +433,11 @@ module besm6_soc_complete_top (
   logic        cpu_mem_error;
 
   // Per-domain MMU results.
-  logic [14:0] fetch_mmu_paddr;
+  logic [PHYS_ADDR_W-1:0] fetch_mmu_paddr;
   logic [23:0] fetch_mmu_sys_addr;
   logic        fetch_mmu_fault;
   logic [2:0]  fetch_mmu_fault_code;
-  logic [14:0] data_mmu_paddr;
+  logic [PHYS_ADDR_W-1:0] data_mmu_paddr;
   logic [23:0] data_mmu_sys_addr;
   logic        data_mmu_fault;
   logic [2:0]  data_mmu_fault_code;
@@ -605,7 +636,7 @@ module besm6_soc_complete_top (
   // ---------------------------------------------------------------------
   assign mmu_supervisor = mmu_supervisor_i | privileged_i | irq_supervisor_o;
 
-  besm6_mmu u_mmu_fetch (
+  besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_fetch (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
@@ -625,7 +656,7 @@ module besm6_soc_complete_top (
     .fault_code_o(fetch_mmu_fault_code)
   );
 
-  besm6_mmu u_mmu_data (
+  besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_data (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
@@ -664,6 +695,20 @@ module besm6_soc_complete_top (
   assign mmu_fetch_active_o     = cpu_fetch_req;
   assign mmu_data_active_o      = cpu_mem_req;
   assign mmu_active_o           = !mmu_bypass_i;
+
+  // Reserved paged-MMU/swap hook outputs.  The direct MMU remains the only
+  // implemented path in this branch; these stay inactive so a future
+  // besm6_mmu_paged integration has a stable board-level contract.
+  assign pte_rdata_o        = 16'd0;
+  assign mmu_page_fault_o       = 1'b0;
+  assign mmu_page_fault_cause_o = 2'd0;
+  assign mmu_page_fault_addr_o  = 15'd0;
+  logic unused_paging_hooks;
+  assign unused_paging_hooks = paging_enable_i ^ assignment_blocked_i ^
+                               protection_blocked_i ^ pte_we_i ^ rp_we_i ^
+                               rz_we_i ^ (|pte_index_i) ^ (|pte_wdata_i) ^
+                               (|rp_group_i) ^ (|rp_wdata_i) ^
+                               (|rz_group_i) ^ (|rz_wdata_i);
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -1098,7 +1143,7 @@ module besm6_soc_complete_top (
   assign mc_rdata = (mc_src == MC_SRC_FETCH) ? mc_fetch_rdata : mc_data_rdata;
   assign mc_error = (mc_src == MC_SRC_FETCH) ? mc_fetch_error : mc_data_error;
 
-  besm6_mem_controller u_mc (
+  besm6_mem_controller #(.ADDR_W(PHYS_ADDR_W)) u_mc (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
