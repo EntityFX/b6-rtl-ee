@@ -1,5 +1,5 @@
-// M2 lockstep testbench: golden multi-cycle besm6_core vs four-stage
-// besm6_core_pipe.
+// M3a lockstep testbench: golden multi-cycle besm6_core vs four-stage
+// besm6_core_pipe ordinary-instruction datapath.
 //
 // Both cores run against independent copies of the same simple memory model
 // (combinational read, synchronous full-word write).  Snapshot comparison is
@@ -12,10 +12,17 @@
 // compared too, so a dropped store cannot hide behind a matching register
 // state.
 //
-// Three directed programs are selected with +PROG=1/2/3:
+// Directed programs are selected with +PROG=:
 //   1: register ALU chain with RAW/WAW hazards, M index forwarding;
 //   2: load-use, store, store/load boundary, memory operand, zero operand;
-//   3: branches (taken/not), H-half pairs, VLM loop with M update.
+//   3: branches (taken/not), H-half pairs, VLM loop with M update;
+//   4: stack forms, XTS reg=15, STI target15, predec, ATX stack;
+//   5: UTC/WTC C/ApplyC, including branch and stack targets;
+//   6: self-modifying ordinary store already in the speculative stream;
+//   7: XTR/NTR/S36 and the remaining branch forms;
+//   9: self-modifying stack (STX) store.
+// +PROG=8 loads a sparse $readmemh image from +IMEM=<file>; this is the seeded
+// random path (+SEED only labels the PASS line).
 //
 // +RETIRES=N stops both cores at a fixed commit count (programs end in a
 // supported self-branch, so no STOP/unsupported instruction is needed).
@@ -118,9 +125,7 @@ module besm6_core_pipe_lockstep_tb;
         .halted_o(g_halted)
     );
 
-    besm6_core_pipe #(
-        .LEGACY_M1_SKELETON(1'b0)
-    ) u_dut (
+    besm6_core_pipe u_dut (
         .clk(clk),
         .rst(rst),
         .boot_load_i(boot_load),
@@ -385,11 +390,133 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0105] = 48'h000000005555;
     endtask
 
+    task automatic program_stack();
+        // STX/XTS/ITS/STI, stack pre-decrement, ATX stack increment and the
+        // second M write port.  M15 starts at 0x300; all stack traffic stays
+        // inside the initialized data window.
+        poke(15'h0020, 0, OP_VTM, 15, 15'h0300);
+        poke(15'h0020, 1, OP_VTM, 1,  15'h0010);
+        poke(15'h0021, 0, OP_XTA, 0,  15'h0100);
+        poke(15'h0021, 1, OP_STX, 0,  15'h0310);
+        // XTS with reg=15 forms its read address with M15+1.
+        poke(15'h0022, 0, OP_XTS, 15, 15'h0320);
+        poke(15'h0022, 1, OP_ITS, 0,  15'h0001);
+        poke(15'h0023, 0, OP_STI, 0,  15'h0002);
+        poke(15'h0023, 1, OP_ATI, 0,  15'h0003);
+        // Target M15: M15 <- old A, then load from old A.
+        poke(15'h0024, 0, OP_XTA, 0,  15'h0400);
+        poke(15'h0024, 1, OP_STI, 0,  15'h000F);
+        poke(15'h0025, 0, OP_VTM, 2,  15'h0020);
+        poke(15'h0025, 1, OP_XTA, 15, 15'h0000);  // stack pre-decrement
+        poke(15'h0026, 0, OP_ATX, 15, 15'h0000);  // stack push, M15++
+        poke(15'h0027, 0, OP_UJ,  0,  15'h0027);
+
+        imem[15'h0100] = 48'h00000000AAAA;
+        imem[15'h02FF] = 48'h000000000111;
+        imem[15'h0300] = 48'h000000000444;
+        imem[15'h0310] = 48'h000000000222;
+        imem[15'h0620] = 48'h000000000555;
+        imem[15'h0400] = 48'h000000000400;
+        imem[15'h03FF] = 48'h000000000777;
+    endtask
+
+    task automatic program_apply_c();
+        // UTC/WTC, nonzero and zero C, and ApplyC applied to a load, to ITA
+        // and to another UTC (so the writer's own address uses the old C).
+        poke(15'h0020, 0, OP_VTM, 14, 15'h1234);
+        poke(15'h0020, 1, OP_UTC, 0,  15'h0040);
+        poke(15'h0021, 0, OP_XTA, 0,  15'h0100);  // EA=0x140
+        poke(15'h0021, 1, OP_XTA, 0,  15'h0100);  // EA=0x100
+        poke(15'h0022, 0, OP_WTC, 0,  15'h0101);  // C=0xABC, apply
+        poke(15'h0022, 1, OP_UTC, 0,  15'h0010);  // EA=0xACC, C=0xACC
+        poke(15'h0023, 0, OP_XTA, 0,  15'h0100);  // EA=0xBCC
+        poke(15'h0023, 1, OP_WTC, 0,  15'h0101);  // C=0xABC, apply
+        poke(15'h0024, 0, OP_ITA, 0,  15'h0002);  // EA=0xABE, A=M14
+        poke(15'h0024, 1, OP_UTC, 0,  15'h0000);  // C stays 0xABC
+        poke(15'h0025, 0, OP_XTA, 0,  15'h0100);  // EA=0x100
+        poke(15'h0025, 1, OP_WTC, 0,  15'h0102);  // operand 0, C stays
+        poke(15'h0026, 0, OP_XTA, 0,  15'h0100);
+        // ApplyC also modifies a branch target: 0x0030 + 0x0040 = 0x0070.
+        poke(15'h0026, 1, OP_UTC, 0,  15'h0040);
+        poke(15'h0027, 0, OP_UJ,  0,  15'h0030);
+        // ApplyC modifies a stack form's effective address too.
+        poke(15'h0070, 0, OP_UTC, 0,  15'h0040);  // C=0x40, apply
+        poke(15'h0070, 1, OP_STX, 0,  15'h0300);  // write at 0x340, M15--
+        poke(15'h0071, 0, OP_UJ,  0,  15'h0071);
+
+        imem[15'h0100] = 48'h000000001111;
+        imem[15'h0101] = 48'h000000000ABC;
+        imem[15'h0102] = 48'h000000000000;
+        imem[15'h0140] = 48'h000000002222;
+        imem[15'h0BCC] = 48'h000000003333;
+    endtask
+
+    task automatic program_selfmod();
+        // A store overwrites the next-but-one instruction word, which has
+        // already been speculatively fetched.  Correct behaviour is to flush
+        // the younger stream and re-fetch the new halves.
+        poke(15'h0020, 0, OP_XTA, 0, 15'h0100);  // A = new word for 0x22
+        poke(15'h0020, 1, OP_ATX, 0, 15'h0022);
+        poke(15'h0021, 0, OP_VTM, 1, 15'h0001);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h0002);
+        poke(15'h0022, 0, OP_VTM, 6, 15'h1111);  // stale, to be replaced
+        poke(15'h0022, 1, OP_VTM, 6, 15'h2222);  // stale, to be replaced
+        poke(15'h0023, 0, OP_XTA, 0, 15'h0102);
+        poke(15'h0024, 0, OP_UJ,  0, 15'h0024);
+
+        imem[15'h0100] = {enc(OP_VTM, 6, 15'h00AA),
+                          enc(OP_VTM, 6, 15'h00BB)};
+        imem[15'h0102] = 48'h000000004444;
+    endtask
+
+    task automatic program_stack_selfmod();
+        // A stack write (STX) stores into a code word that is already in the
+        // speculative stream.  The stack-write coherence path must flush and
+        // re-fetch, exactly like the ordinary ATX store path.
+        poke(15'h0030, 0, OP_VTM, 15, 15'h0A00);
+        poke(15'h0030, 1, OP_XTA, 0,  15'h0200);  // A = new word for 0x33
+        poke(15'h0031, 0, OP_STX, 0,  15'h0033);  // write code word, M15--
+        poke(15'h0031, 1, OP_VTM, 1,  15'h0001);
+        poke(15'h0032, 0, OP_VTM, 2,  15'h0002);
+        poke(15'h0032, 1, OP_VTM, 3,  15'h0003);
+        poke(15'h0033, 0, OP_VTM, 5,  15'h1111);  // stale, already in FIFO
+        poke(15'h0033, 1, OP_VTM, 5,  15'h2222);  // stale, already in FIFO
+        poke(15'h0034, 0, OP_UJ,  0,  15'h0034);
+
+        imem[15'h0200] = {enc(OP_VTM, 4, 15'hAAAA),
+                          enc(OP_VTM, 4, 15'hBBBB)};
+        imem[15'h09FF] = 48'h000000000123;
+    endtask
+
+    task automatic program_misc();
+        // Remaining ordinary opcodes: XTR, NTR, S36 (with its VZM alias
+        // condition), VLM/V1M not taken and UTM.
+        poke(15'h0030, 0, OP_VTM, 15, 15'h0350);
+        poke(15'h0030, 1, OP_VTM, 1,  15'h0000);
+        poke(15'h0031, 0, OP_XTR, 0,  15'h0103);
+        poke(15'h0031, 1, OP_NTR, 0,  15'h0025);
+        poke(15'h0032, 0, OP_S36, 0,  15'h0034);  // taken
+        poke(15'h0032, 1, OP_VTM, 6,  15'h1111);  // skipped
+        poke(15'h0033, 0, OP_VTM, 6,  15'h2222);  // skipped
+        poke(15'h0034, 0, OP_VLM, 1,  15'h0036);  // not taken
+        poke(15'h0034, 1, OP_V1M, 1,  15'h0036);  // not taken
+        poke(15'h0035, 0, OP_VTM, 2,  15'h0001);
+        poke(15'h0035, 1, OP_VZM, 2,  15'h0037);  // not taken
+        poke(15'h0036, 0, OP_UTM, 3,  15'h00AB);
+        poke(15'h0036, 1, OP_UJ,  0,  15'h0038);
+        poke(15'h0037, 0, OP_VTM, 6,  15'h3333);  // skipped
+        poke(15'h0038, 0, OP_ATI, 0,  15'h0005);
+        poke(15'h0039, 0, OP_UJ,  0,  15'h0039);
+
+        imem[15'h0103] = 48'h000020000000;
+    endtask
+
     // ------------------------------------------------------------------
     // Compare helpers.
     // ------------------------------------------------------------------
     int n_retire = 48;
     int prog = 1;
+    int seed_arg = 0;
     int errors = 0;
 
     task automatic fail_field(
@@ -484,10 +611,19 @@ module besm6_core_pipe_lockstep_tb;
         end
 
         if (errors == 0) begin
-            $display("PIPE_LOCKSTEP PASS prog=%0d retired=%0d memory_writes=%0d",
-                     prog, n_retire, g_wr_count);
+            if (prog == 8)
+                $display("PIPE_LOCKSTEP PASS prog=8 seed=%0d retired=%0d memory_writes=%0d",
+                         seed_arg, n_retire, g_wr_count);
+            else
+                $display("PIPE_LOCKSTEP PASS prog=%0d retired=%0d memory_writes=%0d",
+                         prog, n_retire, g_wr_count);
         end else begin
-            $display("PIPE_LOCKSTEP FAIL prog=%0d retired=%0d", prog, n_retire);
+            if (prog == 8)
+                $display("PIPE_LOCKSTEP FAIL prog=8 seed=%0d retired=%0d",
+                         seed_arg, n_retire);
+            else
+                $display("PIPE_LOCKSTEP FAIL prog=%0d retired=%0d",
+                         prog, n_retire);
             $fatal(1, "PIPE_LOCKSTEP FAIL");
         end
         $finish;
@@ -498,11 +634,14 @@ module besm6_core_pipe_lockstep_tb;
     // ------------------------------------------------------------------
     initial begin
         int timeout;
+        string imem_path;
 
         if (!$value$plusargs("PROG=%d", prog))
             prog = 1;
         if (!$value$plusargs("RETIRES=%d", n_retire))
             n_retire = 48;
+        if (!$value$plusargs("SEED=%d", seed_arg))
+            seed_arg = 0;
 
         for (int i = 0; i < MEM_WORDS; i++)
             imem[i] = 48'd0;
@@ -511,6 +650,18 @@ module besm6_core_pipe_lockstep_tb;
             1: program_alu_chain();
             2: program_memory();
             3: program_branch_half();
+            4: program_stack();
+            5: program_apply_c();
+            6: program_selfmod();
+            7: program_misc();
+            9: program_stack_selfmod();
+            8: begin
+                if (!$value$plusargs("IMEM=%s", imem_path)) begin
+                    $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
+                    $finish;
+                end
+                $readmemh(imem_path, imem);
+            end
             default: begin
                 $display("PIPE_LOCKSTEP FAIL unknown PROG=%0d", prog);
                 $finish;

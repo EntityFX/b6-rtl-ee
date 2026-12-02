@@ -1,6 +1,7 @@
-"""Icarus unit test for the M1 pipeline building blocks.
+"""Icarus unit test for the pipeline FIFO, IF and hazard helpers.
 
-Compiles and runs sv/tb/besm6_pipe_units_tb.sv.  The simulator is located
+Compiles and runs sv/tb/besm6_pipe_units_tb.sv.  The full core is exercised by
+the lockstep tests instead.  The simulator is located
 through tools/rtl_sim.py so IVERILOG_BIN and the portable Icarus layout are
 honoured; when no simulator is present the test skips cleanly.
 """
@@ -22,7 +23,6 @@ SOURCES = [
     RTL / "besm6_fetch_fifo.sv",
     RTL / "besm6_pipe_if.sv",
     RTL / "besm6_pipe_hazard.sv",
-    RTL / "besm6_core_pipe.sv",
     TB / "besm6_pipe_units_tb.sv",
 ]
 

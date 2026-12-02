@@ -1,0 +1,332 @@
+"""Seeded-random lockstep test for the M3a ordinary-instruction pipeline.
+
+The generator emits a deterministic sparse ``$readmemh`` image and the
+lockstep TB runs it against the golden multi-cycle core.  Every sequence is
+64 committed instructions; the test runs 100 different seeds.
+
+The generated program uses only opcodes the M3a pipeline claims to support.
+It keeps code and data apart, constrains memory-writing instructions to the
+data window and constrains branch targets to the code window.  Stack forms
+move M15 by at most one per execution; M15 starts near the middle of the data
+window and at most 64 retires can move it, so stack traffic never reaches the
+code image.  The program always ends in a code word whose left half consumes
+a pending ApplyC and whose right half is a self-branch.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+RTL = ROOT / "sv" / "rtl"
+TB = ROOT / "sv" / "tb"
+
+SOURCES = [
+    RTL / "besm6_pkg.sv",
+    RTL / "besm6_control.sv",
+    RTL / "besm6_decoder.sv",
+    RTL / "besm6_address_unit.sv",
+    RTL / "besm6_alu.sv",
+    RTL / "besm6_arch_regs.sv",
+    RTL / "besm6_memory_if.sv",
+    RTL / "besm6_fetch_fifo.sv",
+    RTL / "besm6_pipe_if.sv",
+    RTL / "besm6_pipe_hazard.sv",
+    RTL / "besm6_core.sv",
+    RTL / "besm6_core_pipe.sv",
+    TB / "besm6_core_pipe_lockstep_tb.sv",
+]
+
+SEQUENCES = 100
+RETIRES = 64
+SEED_BASE = 0
+
+CODE_LO = 0x0020
+CODE_WORDS = 128
+TERM_WORD = CODE_LO + CODE_WORDS - 1
+DATA_LO = 0x0800
+DATA_HI = 0x0FFF
+M15_INIT = 0x0A00
+
+# Supported ordinary opcodes (extracode, FPU, privileged and STOP excluded).
+OP = {
+    "ATX": 0,
+    "STX": 1,
+    "XTS": 3,
+    "XTA": 8,
+    "AAX": 9,
+    "AEX": 10,
+    "AOX": 13,
+    "XTR": 23,
+    "NTR": 31,
+    "ATI": 32,
+    "STI": 33,
+    "ITA": 34,
+    "ITS": 35,
+    "MTJ": 36,
+    "J_PLUS_M": 37,
+    "UTC": 66,
+    "WTC": 67,
+    "VTM": 68,
+    "UTM": 69,
+    "UZA": 70,
+    "U1A": 71,
+    "UJ": 72,
+    "VJM": 73,
+    "VZM": 76,
+    "V1M": 77,
+    "S36": 78,
+    "VLM": 79,
+}
+
+SUPPORTED = frozenset(OP.values())
+BRANCH_OPS = (
+    "UJ", "VJM", "VZM", "V1M", "S36", "VLM", "UZA", "U1A",
+)
+ALU_OPS = ("AAX", "AEX", "AOX")
+
+
+def enc(op: int, reg: int, addr: int) -> int:
+    """Encode one 24-bit half exactly like the lockstep TB."""
+    if op < 64:
+        return ((reg & 0xF) << 20) | ((op & 0x3F) << 12) | (addr & 0xFFF)
+    lng = op - 64
+    return ((reg & 0xF) << 20) | (1 << 19) | ((lng & 0xF) << 15) | (addr & 0x7FFF)
+
+
+def _data_addr(rng: random.Random) -> int:
+    return rng.randrange(DATA_LO, DATA_HI + 1)
+
+
+def _code_target(rng: random.Random) -> int:
+    return rng.randrange(CODE_LO, TERM_WORD + 1)
+
+
+def _choose(
+    rng: random.Random, prev_c_writer: bool, stack_budget: int
+) -> tuple[int, int, int, bool, int]:
+    """Return (opcode, reg, addr, is_c_writer, stack_delta)."""
+    if prev_c_writer:
+        kind = rng.choice(
+            ("alu_safe", "load_safe", "xtr_safe", "ntr_safe",
+             "vmove_safe", "ita_safe")
+        )
+        if kind == "alu_safe":
+            return OP[rng.choice(ALU_OPS)], rng.randrange(0, 15), \
+                rng.randrange(0, 0x1000), False, 0
+        if kind == "load_safe":
+            return OP["XTA"], rng.randrange(0, 15), \
+                rng.randrange(0, 0x1000), False, 0
+        if kind == "xtr_safe":
+            return OP["XTR"], rng.randrange(0, 15), \
+                rng.randrange(0, 0x1000), False, 0
+        if kind == "ntr_safe":
+            return OP["NTR"], 0, rng.randrange(0, 0x1000), False, 0
+        if kind == "vmove_safe":
+            return OP[rng.choice(("VTM", "UTM"))], rng.randrange(1, 15), \
+                rng.randrange(0, 0x8000), False, 0
+        return OP["ITA"], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+
+    kinds = [
+        "alu", "load", "store", "stack", "stack_atx", "predec",
+        "mindex", "vmove", "xtr", "ntr", "ita", "branch", "cwrite",
+    ]
+    weights = [10, 8, 6, 4, 2, 3, 6, 6, 5, 4, 5, 10, 5]
+    if stack_budget <= 0:
+        for index, name in enumerate(kinds):
+            if name in ("stack", "stack_atx", "predec"):
+                weights[index] = 0
+    if sum(weights) == 0:
+        return OP["VTM"], 0, 0, False, 0
+    kind = rng.choices(kinds, weights=weights, k=1)[0]
+
+    if kind == "alu":
+        return OP[rng.choice(ALU_OPS)], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+    if kind == "load":
+        return OP["XTA"], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+    if kind == "store":
+        return OP["ATX"], 0, _data_addr(rng), False, 0
+    if kind == "stack":
+        name = rng.choice(("STX", "XTS", "ITS", "STI"))
+        addr = _data_addr(rng)
+        if name == "STI":
+            addr = (addr & ~0xF) | rng.randrange(0, 15)
+        return OP[name], 0, addr, False, 1
+    if kind == "stack_atx":
+        return OP["ATX"], 15, 0, False, 1
+    if kind == "predec":
+        return OP[rng.choice(ALU_OPS + ("XTA", "XTR"))], 15, 0, False, 1
+    if kind == "mindex":
+        name = rng.choice(("ATI", "MTJ", "J_PLUS_M"))
+        addr = (rng.randrange(0, 0x1000) & ~0xF) | rng.randrange(0, 15)
+        reg = 0 if name == "ATI" else rng.randrange(0, 15)
+        return OP[name], reg, addr, False, 0
+    if kind == "vmove":
+        return OP[rng.choice(("VTM", "UTM"))], rng.randrange(1, 15), \
+            rng.randrange(0, 0x8000), False, 0
+    if kind == "xtr":
+        return OP["XTR"], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+    if kind == "ntr":
+        return OP["NTR"], 0, rng.randrange(0, 0x1000), False, 0
+    if kind == "ita":
+        return OP["ITA"], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+    if kind == "branch":
+        # reg=0 means M0 (always zero): no M15 side effect, deterministic
+        # conditions for the M-based branches, and target == address field.
+        return OP[rng.choice(BRANCH_OPS)], 0, _code_target(rng), False, 0
+    # C writer: the next instruction is forced into the C-safe subset above.
+    if rng.random() < 0.5:
+        return OP["UTC"], 0, rng.randrange(0, 0x1000), True, 0
+    return OP["WTC"], 0, _data_addr(rng), True, 0
+
+
+def generate_image(seed: int) -> dict[int, int]:
+    """Return a deterministic sparse word image for one seed."""
+    rng = random.Random(seed)
+    halves: list[int] = []
+
+    # Preamble: put the M registers in the data window.  VTM is long form, so
+    # all 15-bit data addresses are reachable.
+    halves.append(enc(OP["VTM"], 15, M15_INIT))
+    for index in range(1, 15):
+        halves.append(enc(OP["VTM"], index, DATA_LO + index * 8))
+    halves.append(enc(OP["XTA"], 0, DATA_LO))
+
+    stack_budget = 24
+    prev_c_writer = False
+    random_halves = 2 * (TERM_WORD - CODE_LO)
+    while len(halves) < random_halves:
+        op, reg, addr, is_c, stack_delta = _choose(
+            rng, prev_c_writer, stack_budget
+        )
+        assert op in SUPPORTED, hex(op)
+        halves.append(enc(op, reg, addr))
+        prev_c_writer = is_c
+        stack_budget -= stack_delta
+
+    assert len(halves) == random_halves
+    # Terminator: left half consumes any pending ApplyC (M0 write is ignored),
+    # right half branches back to the left half of the same word.
+    halves.append(enc(OP["VTM"], 0, 0))
+    halves.append(enc(OP["UJ"], 0, TERM_WORD))
+    assert len(halves) == 2 * CODE_WORDS
+
+    image: dict[int, int] = {}
+    for index, half in enumerate(halves):
+        word = CODE_LO + index // 2
+        if index % 2 == 0:
+            image[word] = (half << 24) & 0xFFFFFFFFFFFF
+        else:
+            image[word] = (image[word] | half) & 0xFFFFFFFFFFFF
+
+    for addr in range(DATA_LO, DATA_HI + 1):
+        image[addr] = rng.getrandbits(48)
+    return image
+
+
+def write_mem(path: Path, image: dict[int, int]) -> None:
+    lines: list[str] = []
+    lines.append(f"@{CODE_LO:04X}")
+    for addr in range(CODE_LO, TERM_WORD + 1):
+        lines.append(f"{image[addr]:012X}")
+    lines.append(f"@{DATA_LO:04X}")
+    for addr in range(DATA_LO, DATA_HI + 1):
+        lines.append(f"{image[addr]:012X}")
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+
+def locate_icarus() -> tuple[Path, Path] | None:
+    sys.path.insert(0, str(TOOLS))
+    try:
+        import rtl_sim  # type: ignore
+    except ImportError:  # pragma: no cover - broken repo layout
+        return None
+    return rtl_sim.locate_simulator()
+
+
+class RandomLockstepTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.sim = locate_icarus()
+
+    def test_seeded_random_lockstep(self) -> None:
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        iverilog, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_random_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-s", "besm6_core_pipe_lockstep_tb",
+                "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+            ]
+            compiled = subprocess.run(
+                compile_cmd, cwd=ROOT, capture_output=True, text=True,
+                timeout=90,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stdout + compiled.stderr
+            )
+
+            for offset in range(SEQUENCES):
+                seed = SEED_BASE + offset
+                image_path = Path(tmp) / f"seed_{seed:04d}.mem"
+                write_mem(image_path, generate_image(seed))
+                run = subprocess.run(
+                    [str(vvp), str(out), "+PROG=8", f"+SEED={seed}",
+                     f"+RETIRES={RETIRES}",
+                     f"+IMEM={image_path.as_posix()}"],
+                    cwd=ROOT, capture_output=True, text=True, timeout=60,
+                )
+                output = run.stdout + run.stderr
+                if (run.returncode != 0 or "FIRST_DIVERGENCE" in output
+                        or f"PIPE_LOCKSTEP PASS prog=8 seed={seed} "
+                           f"retired={RETIRES}" not in output):
+                    self.fail(f"random seed {seed} failed:\n{output}")
+
+        print(
+            f"RANDOM_LOCKSTEP PASS sequences={SEQUENCES} "
+            f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1}"
+        )
+
+
+class GeneratorTests(unittest.TestCase):
+    def test_same_seed_is_deterministic(self) -> None:
+        self.assertEqual(generate_image(1234), generate_image(1234))
+
+    def test_code_region_encodes_only_supported_opcodes(self) -> None:
+        image = generate_image(7)
+        for word_addr in range(CODE_LO, TERM_WORD + 1):
+            word = image[word_addr]
+            for op in (word >> 24, word & 0xFFFFFF):
+                opcode = ((op >> 12) & 0x3F) if (op & 0x80000) == 0 \
+                    else (64 + ((op >> 15) & 0xF))
+                self.assertIn(opcode, SUPPORTED, (word_addr, hex(op)))
+
+    def test_generated_seeds_cover_whole_ordinary_isa(self) -> None:
+        seen: set[int] = set()
+        for seed in range(SEQUENCES):
+            image = generate_image(seed)
+            for word_addr in range(CODE_LO, TERM_WORD + 1):
+                word = image[word_addr]
+                for op in (word >> 24, word & 0xFFFFFF):
+                    opcode = ((op >> 12) & 0x3F) if (op & 0x80000) == 0 \
+                        else (64 + ((op >> 15) & 0xF))
+                    seen.add(opcode)
+        self.assertEqual(seen, set(SUPPORTED))
+
+
+if __name__ == "__main__":
+    unittest.main()

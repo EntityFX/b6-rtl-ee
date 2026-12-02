@@ -1,9 +1,10 @@
-"""M2 lockstep test for the four-stage pipeline core.
+"""M3a directed lockstep test for the four-stage pipeline core.
 
 Compiles sv/tb/besm6_core_pipe_lockstep_tb.sv together with the golden
-besm6_core and the pipeline RTL, then runs the three directed programs.  The
-simulator is located through tools/rtl_sim.py; when no Icarus Verilog is
-available the test skips cleanly.
+besm6_core and the pipeline RTL, then runs the directed programs (ordinary
+ISA, stack forms, C/ApplyC, and both store-to-fetch cases).  The simulator is
+located through tools/rtl_sim.py; when no Icarus Verilog is available the test
+skips cleanly.
 
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
@@ -44,7 +45,10 @@ SOURCES = [
 ]
 
 RETIRES = 160
-PROGRAMS = (1, 2, 3)
+# 1: ALU/register, 2: memory, 3: branch/H, 4: stack forms + second M port,
+# 5: C/ApplyC (including branch targets), 6: self-modifying ATX store,
+# 7: remaining ordinary ISA, 9: self-modifying stack store.
+PROGRAMS = (1, 2, 3, 4, 5, 6, 7, 9)
 
 
 def locate_icarus() -> tuple[Path, Path] | None:
@@ -81,7 +85,7 @@ class LockstepTbTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.sim = locate_icarus()
 
-    def test_three_directed_programs_pass(self) -> None:
+    def test_directed_programs_pass(self) -> None:
         if self.sim is None:
             self.skipTest(
                 "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"

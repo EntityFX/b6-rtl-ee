@@ -9,8 +9,9 @@
 //   * besm6_pipe_hazard: EX/WB RAW forwarding, EX priority, load-use stall,
 //     M-index forwarding on both M ports, C commit-time stall, branch/commit
 //     flush, extracode freeze, and no false stalls.
-//   * besm6_core_pipe: elaboration/smoke, IF->ID->EX->MEM-WB propagation,
-//     redirect and flush-all behaviour.
+//
+// The full core is covered by the lockstep TB; this harness intentionally
+// instantiates only the FIFO, IF and hazard helpers.
 //
 // Every check prints a PASS/FAIL line.  The final line is
 // "PIPE_UNITS_TB PASS" only when the error count is zero.
@@ -294,110 +295,6 @@ module besm6_pipe_units_tb;
     endtask
 
     // ------------------------------------------------------------------
-    // Core skeleton smoke.
-    // ------------------------------------------------------------------
-    logic        cp_boot_load;
-    logic [14:0] cp_boot_k;
-    logic        cp_boot_h;
-    logic        cp_flush_all;
-    logic        cp_redirect;
-    logic [14:0] cp_redirect_k;
-    logic        cp_redirect_h;
-    logic        cp_ext_skip;
-    logic        cp_fetch_req;
-    logic [14:0] cp_fetch_addr;
-    logic        cp_fetch_ready;
-    logic [47:0] cp_fetch_data;
-    logic        cp_fetch_fault;
-    logic        cp_inv_valid;
-    logic [14:0] cp_inv_addr;
-    logic [14:0] cp_if_pc_k;
-    logic        cp_if_pc_h;
-    logic        cp_if_stalled;
-    logic        cp_fifo_empty, cp_fifo_full;
-    logic [2:0]  cp_fifo_count;
-    logic        cp_if_id_valid;
-    logic [23:0] cp_if_id_w;
-    logic [14:0] cp_if_id_k;
-    logic        cp_if_id_h;
-    logic [14:0] cp_if_id_word_addr;
-    logic        cp_if_id_word_valid;
-    logic        cp_if_id_fault;
-    logic [14:0] cp_if_id_pred_k;
-    logic        cp_if_id_pred_h;
-    logic        cp_id_ex_valid;
-    logic [23:0] cp_id_ex_w;
-    logic [14:0] cp_id_ex_k;
-    logic        cp_id_ex_h;
-    logic        cp_id_ex_fault;
-    logic        cp_ex_wb_valid;
-    logic [23:0] cp_ex_wb_w;
-    logic [14:0] cp_ex_wb_k;
-    logic        cp_ex_wb_h;
-    logic        cp_ex_wb_fault;
-    logic        cp_hz_stall_id, cp_hz_stall_if;
-    logic        cp_hz_flush_if_id, cp_hz_flush_id_ex, cp_hz_flush_ex_wb;
-    logic [1:0]  cp_fwd_a, cp_fwd_y, cp_fwd_r, cp_fwd_c, cp_fwd_m0, cp_fwd_m1;
-
-    assign cp_fetch_data = imem[cp_fetch_addr];
-
-    besm6_core_pipe u_core (
-        .clk(clk),
-        .rst(rst),
-        .boot_load_i(cp_boot_load),
-        .boot_k_i(cp_boot_k),
-        .boot_h_i(cp_boot_h),
-        .flush_all_i(cp_flush_all),
-        .redirect_i(cp_redirect),
-        .redirect_k_i(cp_redirect_k),
-        .redirect_h_i(cp_redirect_h),
-        .ext_skip_half_i(cp_ext_skip),
-        .fetch_req_o(cp_fetch_req),
-        .fetch_addr_o(cp_fetch_addr),
-        .fetch_ready_i(cp_fetch_ready),
-        .fetch_data_i(cp_fetch_data),
-        .fetch_fault_i(cp_fetch_fault),
-        .invalidate_valid_i(cp_inv_valid),
-        .invalidate_addr_i(cp_inv_addr),
-        .if_pc_k_o(cp_if_pc_k),
-        .if_pc_h_o(cp_if_pc_h),
-        .if_stalled_o(cp_if_stalled),
-        .fifo_empty_o(cp_fifo_empty),
-        .fifo_full_o(cp_fifo_full),
-        .fifo_count_o(cp_fifo_count),
-        .if_id_valid_o(cp_if_id_valid),
-        .if_id_w_o(cp_if_id_w),
-        .if_id_k_o(cp_if_id_k),
-        .if_id_h_o(cp_if_id_h),
-        .if_id_word_addr_o(cp_if_id_word_addr),
-        .if_id_word_valid_o(cp_if_id_word_valid),
-        .if_id_fetch_fault_o(cp_if_id_fault),
-        .if_id_pred_next_k_o(cp_if_id_pred_k),
-        .if_id_pred_next_h_o(cp_if_id_pred_h),
-        .id_ex_valid_o(cp_id_ex_valid),
-        .id_ex_w_o(cp_id_ex_w),
-        .id_ex_k_o(cp_id_ex_k),
-        .id_ex_h_o(cp_id_ex_h),
-        .id_ex_fetch_fault_o(cp_id_ex_fault),
-        .ex_wb_valid_o(cp_ex_wb_valid),
-        .ex_wb_w_o(cp_ex_wb_w),
-        .ex_wb_k_o(cp_ex_wb_k),
-        .ex_wb_h_o(cp_ex_wb_h),
-        .ex_wb_fetch_fault_o(cp_ex_wb_fault),
-        .hazard_stall_id_o(cp_hz_stall_id),
-        .hazard_stall_if_o(cp_hz_stall_if),
-        .hazard_flush_if_id_o(cp_hz_flush_if_id),
-        .hazard_flush_id_ex_o(cp_hz_flush_id_ex),
-        .hazard_flush_ex_wb_o(cp_hz_flush_ex_wb),
-        .fwd_a_o(cp_fwd_a),
-        .fwd_y_o(cp_fwd_y),
-        .fwd_r_o(cp_fwd_r),
-        .fwd_c_o(cp_fwd_c),
-        .fwd_m0_o(cp_fwd_m0),
-        .fwd_m1_o(cp_fwd_m1)
-    );
-
-    // ------------------------------------------------------------------
     // Test sequence.
     // ------------------------------------------------------------------
     logic [47:0] w0, w1, w2;
@@ -433,10 +330,6 @@ module besm6_pipe_units_tb;
         if_ext_skip = 0; if_fifo_full = 0; if_fetch_ready = 1;
         if_fetch_fault = 0; if_inv_valid = 0; if_inv_addr = 0;
         if_push_count = 0;
-        cp_boot_load = 0; cp_boot_k = 0; cp_boot_h = 0;
-        cp_flush_all = 0; cp_redirect = 0; cp_redirect_k = 0;
-        cp_redirect_h = 0; cp_ext_skip = 0; cp_fetch_ready = 1;
-        cp_fetch_fault = 0; cp_inv_valid = 0; cp_inv_addr = 0;
         haz_clear();
 
         // ==============================================================
@@ -812,52 +705,6 @@ module besm6_pipe_units_tb;
         check((hz_fwd_a == FWD_NONE) && !hz_stall_id,
               "HAZ invalid ID causes no action");
         haz_clear();
-
-        // ==============================================================
-        // Core skeleton smoke.
-        // ==============================================================
-        do_reset();
-        cp_boot_load = 1; cp_boot_k = 15'd300; cp_boot_h = 1'b0; tick();
-        cp_boot_load = 0;
-        check((cp_if_pc_k == 15'd300) && (cp_if_pc_h == 1'b0),
-              "CORE boot PC");
-
-        repeat (12) tick();
-        check(cp_if_id_valid && cp_id_ex_valid && cp_ex_wb_valid,
-              "CORE stages fill");
-        check(cp_fifo_count <= 4, "CORE FIFO count bounded");
-        check(!$isunknown({cp_if_id_valid, cp_if_id_w, cp_if_id_k,
-                           cp_id_ex_valid, cp_id_ex_w,
-                           cp_ex_wb_valid, cp_ex_wb_w}),
-              "CORE no X in stage fields");
-
-        // The WB instruction must be older than or equal to the ID PC.
-        check(cp_ex_wb_k <= cp_if_id_k, "CORE stage PC ordering");
-
-        // Redirect kills IF/ID and reloads the fetch PC.
-        cp_redirect = 1; cp_redirect_k = 15'd400; cp_redirect_h = 1'b0;
-        #1;
-        check(cp_hz_flush_if_id, "CORE redirect flushes IF/ID");
-        tick();
-        cp_redirect = 0;
-        check((cp_if_pc_k == 15'd400) && (cp_if_pc_h == 1'b0) &&
-              !cp_if_id_valid,
-              "CORE redirect reloads and flushes");
-
-        repeat (2) tick();
-        check(cp_if_id_valid, "CORE refetches after redirect");
-        check(cp_if_id_word_addr == 15'd400,
-              "CORE redirected instruction reaches ID");
-
-        // flush_all clears stages and the FIFO.
-        cp_flush_all = 1; tick(); cp_flush_all = 0;
-        check(!cp_if_id_valid && !cp_id_ex_valid && !cp_ex_wb_valid &&
-              cp_fifo_empty,
-              "CORE flush_all clears pipeline");
-
-        repeat (8) tick();
-        check(cp_if_id_valid && cp_id_ex_valid && cp_ex_wb_valid,
-              "CORE refills after flush_all");
 
         // --------------------------------------------------------------
         if (errors == 0) begin

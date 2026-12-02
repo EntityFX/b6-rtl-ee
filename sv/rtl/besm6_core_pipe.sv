@@ -1,25 +1,25 @@
-// Four-stage pipeline core, M2 datapath.
+// Four-stage pipeline core, M3a ordinary-instruction datapath.
 //
 // Stage layout matches docs/pipeline-plan.md section 2:
 //
 //   IF  -> IF/ID -> ID -> ID/EX -> EX -> EX/MEM-WB -> MEM-WB
 //
-// M1 delivered the speculative fetch path (besm6_pipe_if + fetch FIFO) and the
-// hazard/forwarding helper.  M2 wires the bounded datapath subset described in
-// docs/pipeline-m2.md:
+// M3a closes the ordinary-instruction subset described in
+// docs/pipeline-m3a.md:
 //
 //   * ID  : besm6_decoder, besm6_address_unit, A/Y/R/C/M reads, forwarding;
 //   * EX  : besm6_alu, load issue by effective address, store-data capture,
 //           branch resolve and IF redirect;
 //   * WB  : memory wait/ready, load capture, store commit, the *only*
-//           architectural write (fetch_capture_i + retire_i) and retired_o++.
+//           architectural write (fetch_capture_i + retire_i), retired_o++,
+//           the STX/XTS/ITS/STI two-step stack sequence, the second M write
+//           port, UTC/WTC + ApplyC, and store-to-fetch coherence.
 //
-// Everything outside the M2 subset is *explicitly* rejected: the instruction
-// is tagged unsupported in ID and becomes a terminal trap in MEM-WB, with no
+// Everything outside this subset is *explicitly* rejected: the instruction is
+// tagged unsupported in ID and becomes a terminal trap in MEM-WB, with no
 // architectural write and no retire.  Nothing is silently executed as a NOP.
-// The excluded list is in docs/pipeline-m2.md (extracodes/E50-E77, FPU,
-// interrupts, debug, MMU/faults, supervisor/IJ/mod, stack forms, STOP, native
-// dispatch, C/ApplyC writers).
+// The remaining M3b list is extracode/E50-E77, FPU, interrupts, debug,
+// MMU/faults, supervisor/IJ/mod, STOP/halt and native dispatch.
 //
 // This module is still a separate core: it is not listed in
 // sv/rtl/besm6_rtl.f and is not wired into any SoC.
@@ -27,27 +27,24 @@
 `define BESM6_CORE_PIPE_SV
 
 // Self-contained compile support: the canonical filelist may list these
-// modules explicitly, but the existing M1 unit harness compiles core_pipe on
-// its own.  Every included file has its own include guard, so listing both
-// this file and its dependencies is harmless.
+// modules explicitly, and lint/synthesis commands can compile the core on its
+// own.  Every included file has its own include guard, so listing both this
+// file and its dependencies is harmless.
 `include "besm6_pkg.sv"
 `include "besm6_decoder.sv"
 `include "besm6_address_unit.sv"
 `include "besm6_alu.sv"
 `include "besm6_arch_regs.sv"
+`include "besm6_fetch_fifo.sv"
+`include "besm6_pipe_if.sv"
+`include "besm6_pipe_hazard.sv"
 
 module besm6_core_pipe #(
     parameter int FIFO_DEPTH = 4,
     parameter int WORD_W     = 48,
     parameter int ADDR_W     = 15,
     parameter int CNT_W      = $clog2(FIFO_DEPTH + 1),
-    parameter int ENTRY_W    = WORD_W + ADDR_W + 2,
-    // Compatibility switch for the frozen M1 unit harness, which
-    // instantiates this module without the M2 data/retire ports and expects
-    // the M1 skeleton control flow (no decode-driven stalls, redirects or
-    // commit).  M2 uses LEGACY_M1_SKELETON=0 (the lockstep TB and the
-    // lint/synthesis commands in docs/pipeline-m2.md do this explicitly).
-    parameter bit LEGACY_M1_SKELETON = 1'b1
+    parameter int ENTRY_W    = WORD_W + ADDR_W + 2
 ) (
     input  logic                   clk,
     input  logic                   rst,
@@ -151,8 +148,6 @@ module besm6_core_pipe #(
     localparam logic [1:0] FWD_EX   = 2'd1;
     localparam logic [1:0] FWD_WB   = 2'd2;
 
-    wire legacy = LEGACY_M1_SKELETON;
-
     // ---------------------------------------------------------------------
     // Forward declarations for the ID/EX, EX and MEM-WB stage wires.  The
     // ID forwarding muxes read EX/WB results, so these must be declared
@@ -173,6 +168,9 @@ module besm6_core_pipe #(
     logic                id_ex_write_y_q;
     logic                id_ex_write_r_q;
     logic                id_ex_write_m_q;
+    logic                id_ex_write_c_q;
+    logic                id_ex_predec_q;
+    logic                id_ex_stack_multi_q;
     logic                id_ex_m_target_from_eff_q;
     logic                id_ex_m_target_from_field_q;
     logic                id_ex_branch_q;
@@ -199,10 +197,15 @@ module besm6_core_pipe #(
     logic [ADDR_W-1:0] ex_m_next;
     logic [3:0]        ex_m_write_addr;
     logic              ex_m_write_en;
+    logic [ADDR_W-1:0] ex_m_write_b_next;
+    logic [3:0]        ex_m_write_b_addr;
+    logic              ex_m_write_b_en;
     logic              ex_write_a;
     logic              ex_write_y;
     logic              ex_write_r;
+    logic              ex_is_c_writer;
     logic              ex_is_load;
+    logic              ex_need_read;
     logic              ex_read_req;
 
     logic              ex_wb_valid_q;
@@ -213,13 +216,19 @@ module besm6_core_pipe #(
     logic              ex_wb_supported_q;
     logic [OPCODE_W-1:0] ex_wb_opcode_q;
     logic [ADDR_W-1:0]   ex_wb_ea_field_q;
+    logic [ADDR_W-1:0]   ex_wb_ea_q;
     logic [3:0]          ex_wb_reg_q;
     logic                ex_wb_write_a_q;
     logic                ex_wb_write_y_q;
     logic                ex_wb_write_r_q;
+    logic                ex_wb_write_c_q;
+    logic                ex_wb_stack_q;
 
     logic [3:0]          ex_wb_m_write_addr_q;
     logic                ex_wb_m_write_en_q;
+    logic [3:0]          ex_wb_m_write_b_addr_q;
+    logic [ADDR_W-1:0]   ex_wb_m_write_b_next_q;
+    logic                ex_wb_m_write_b_en_q;
     logic                ex_wb_store_q;
     logic [ADDR_W-1:0]   ex_wb_store_addr_q;
     logic [WORD_W-1:0]   ex_wb_store_data_q;
@@ -242,10 +251,31 @@ module besm6_core_pipe #(
     logic [WORD_W-1:0] wb_y_next;
     logic [5:0]        wb_r_next;
     logic [ADDR_W-1:0] wb_m_next;
+    logic [ADDR_W-1:0] wb_c_next;
+    logic [ADDR_W-1:0] wb_c_value;
+    logic              wb_c_write_actual;
+
+    // MEM-WB two-step stack sequence (STX/XTS/ITS/STI).
+    logic [1:0]        stk_step_q;
+    logic              stk_gap_q;
+    logic              stk_done_q;
+    logic [WORD_W-1:0] stk_operand_q;
+    logic              wb_stk_do_write;
+    logic              wb_stk_do_read;
+    logic              wb_stk_last;
+    logic [ADDR_W-1:0] wb_stk_addr;
+    logic [WORD_W-1:0] wb_stk_wdata;
+    logic              wb_stk_fire;
+    logic              wb_stack_live;
+    logic              wb_stack_busy;
+    logic              stack_id_hold;
 
     logic              fatal_q;
     wire               ex_hold;
     wire               wb_hold;
+    wire               ex_mem_hold;
+    logic              wb_sec_stall;
+    wire               stall_if_total;
 
     // Intentionally unobserved decoder/ALU/arch_regs outputs.  The pipeline
     // uses the architectural state ports, but the submodules also expose
@@ -293,14 +323,28 @@ module besm6_core_pipe #(
     logic                   ex_branch_take;
     logic [ADDR_W-1:0]      ex_branch_addr;
 
-    wire int_redirect      = ex_branch_take && !legacy;
-    wire if_redirect       = redirect_i || int_redirect;
+    // Store-to-fetch coherence.  A committed store (normal or a stack write
+    // step) discards every younger in-flight instruction and the speculative
+    // fetch stream, then restarts from the oldest younger address.  The
+    // over-approximation is intentional: it is exact for self-modifying code
+    // and avoids keeping any stale fetched half-word.
+    logic                   store_coh_valid;
+    logic                   selfmod_redirect;
+    logic [ADDR_W-1:0]      selfmod_k;
+    logic                   selfmod_h;
+    logic                   selfmod_flush_id_ex;
+
+    wire int_redirect      = ex_branch_take;
+    wire if_redirect       = redirect_i || selfmod_redirect || int_redirect;
     wire [ADDR_W-1:0] if_redirect_k = redirect_i ? redirect_k_i
-                                                  : ex_branch_addr;
-    wire if_redirect_h     = redirect_i ? redirect_h_i : 1'b0;
+                                     : selfmod_redirect ? selfmod_k
+                                     : ex_branch_addr;
+    wire if_redirect_h     = redirect_i ? redirect_h_i
+                                     : selfmod_redirect ? selfmod_h
+                                     : 1'b0;
 
     logic                   pipe_hold;
-    wire if_stall = hazard_stall_if_o || pipe_hold;
+    wire if_stall = stall_if_total || pipe_hold;
 
     besm6_fetch_fifo #(
         .DEPTH(FIFO_DEPTH),
@@ -498,16 +542,19 @@ module besm6_core_pipe #(
         assign m_arch[mi] = arch_m_flat[(mi-1)*ADDR_W +: ADDR_W];
     end
 
-    // The exact M2 supported opcode set.  Everything else (including FPU,
-    // stack forms, extracodes and STOP) is rejected below.
+    // Exact M3a supported opcode set: every ordinary (non-extracode,
+    // non-FPU, non-privileged) instruction the decoder knows.  Extracode,
+    // FPU, supervisor/IJ, STOP and native dispatch stay explicitly
+    // unsupported and become a terminal trap, never a silent NOP.
     logic id_opcode_supported;
     always_comb begin
         id_opcode_supported = 1'b0;
         unique case (id_opcode)
             OP_AAX, OP_AEX, OP_AOX,
             OP_XTA, OP_ATX, OP_ITA,
-            OP_XTR, OP_NTR,
+            OP_XTR, OP_NTR, OP_UTC, OP_WTC,
             OP_ATI, OP_MTJ, OP_J_PLUS_M, OP_VTM, OP_UTM,
+            OP_STX, OP_XTS, OP_ITS, OP_STI,
             OP_UJ, OP_VJM, OP_VZM, OP_V1M, OP_S36, OP_VLM,
             OP_UZA, OP_U1A:
                 id_opcode_supported = 1'b1;
@@ -516,24 +563,52 @@ module besm6_core_pipe #(
         endcase
     end
 
+    // The stack forms rely on the decoder's multi-transfer fields.  Checking
+    // them here keeps every one of those decoder outputs live and turns a
+    // future decoder change into an explicit unsupported instruction rather
+    // than a wrong memory sequence.
+    localparam logic [1:0] RA_EFF       = 2'd0;
+    localparam logic [1:0] RA_M15_MINUS = 2'd1;
+    localparam logic [1:0] RA_STI_LOAD  = 2'd2;
+
+    logic id_stack_fields_ok;
+    always_comb begin
+        id_stack_fields_ok = 1'b1;
+        unique case (id_opcode)
+            OP_STX: id_stack_fields_ok = d_mem_first_write && d_mem_read &&
+                !d_first_addr_sel && (d_read_addr_sel == RA_M15_MINUS) &&
+                d_m15_dec && !d_m15_inc && !d_write_m_extra;
+            OP_XTS: id_stack_fields_ok = d_mem_first_write && d_mem_read &&
+                d_first_addr_sel && (d_read_addr_sel == RA_EFF) &&
+                d_m15_inc && !d_m15_dec && !d_write_m_extra;
+            OP_ITS: id_stack_fields_ok = d_mem_first_write && !d_mem_read &&
+                d_first_addr_sel && (d_read_addr_sel == RA_EFF) &&
+                d_m15_inc && !d_m15_dec && !d_write_m_extra;
+            OP_STI: id_stack_fields_ok = !d_mem_first_write && d_mem_read &&
+                (d_read_addr_sel == RA_STI_LOAD) && d_write_m_extra &&
+                !d_first_addr_sel && !d_m15_dec && !d_m15_inc;
+            default: id_stack_fields_ok = 1'b1;
+        endcase
+    end
+
     logic id_supported;
     always_comb begin
         id_supported = if_id_valid_q && !if_id_fault_q &&
-                       id_opcode_supported &&
+                       id_opcode_supported && id_stack_fields_ok &&
                        d_valid && !d_unsupported && !d_trap && !d_halted &&
-                       !d_privileged && !d_extracode && !d_fp_active &&
-                       !d_write_c &&
-                       !d_mem_first_write && !d_mem_read && !d_m15_dec &&
-                       !d_m15_inc && !d_write_m_extra &&
-                       !d_first_addr_sel && (d_read_addr_sel == 2'd0) &&
-                       // The stack-load special case (EA==0, reg=15) also
-                       // decrements M15 and is a stack form; M2 rejects it
-                       // explicitly instead of silently using M15.
-                       !(d_stack_load &&
-                         (((id_ea_field +
-                            (arch_apply_c ? arch_c : {ADDR_W{1'b0}})) ==
-                           {ADDR_W{1'b0}}) &&
-                          (id_reg == 4'd15)));
+                       !d_privileged && !d_extracode && !d_fp_active;
+    end
+
+    // C/ApplyC are commit-time state.  The instruction in ID gets the C value
+    // installed by its immediate predecessor and ApplyC exactly when that
+    // predecessor writes a nonzero C.  In a contiguous stream the predecessor
+    // is in EX, else in MEM-WB; otherwise apply_c_o already belongs to ID.
+    logic              id_apply_c;
+    logic [ADDR_W-1:0] id_c_val;
+    always_comb begin
+        id_apply_c = id_ex_valid_q ? id_ex_write_c_q :
+                     ex_wb_valid_q ? wb_c_write_actual : arch_apply_c;
+        id_c_val   = (fwd_c_o == FWD_WB) ? wb_c_next : arch_c;
     end
 
     // ---------------------------------------------------------------
@@ -561,21 +636,55 @@ module besm6_core_pipe #(
             id_m_reg_val = wb_m_next;
     end
 
-    // Address unit: only M[reg] is bypassed here; it is the only M value the
-    // unit selects.  m15_i is covered because reg=15 selects the same slot.
+    logic [ADDR_W-1:0] id_c_applied;
+    assign id_c_applied = id_ea_field +
+                          (id_apply_c ? id_c_val : {ADDR_W{1'b0}});
+
+    // Stack pre-decrement for C# STACK_LOAD_OPS: C-applied address field 0 and
+    // register field 15.  XTS instead forms its second address with M15+1.
+    logic id_predec;
+    assign id_predec = d_stack_load && (id_c_applied == {ADDR_W{1'b0}}) &&
+                       (id_reg == 4'd15);
+
+    // Address unit: M[reg] is bypassed through the hazard mux.  M15 needs its
+    // own forwarding because STX/XTS/ITS/STI and stack pre-decrement use it
+    // even when the encoded register field is not 15.  XTS reads its memory
+    // operand with M15+1; a stack pre-decrement reads with M15-1.
+    logic [ADDR_W-1:0] id_m15_base;
+    logic [ADDR_W-1:0] id_m15_au;
+    always_comb begin
+        id_m15_base = m_arch[15];
+        if (ex_m_write_en && (ex_m_write_addr == 4'd15))
+            id_m15_base = ex_m_next;
+        else if (ex_m_write_b_en && (ex_m_write_b_addr == 4'd15))
+            id_m15_base = ex_m_write_b_next;
+        if (ex_wb_m_write_en_q && (ex_wb_m_write_addr_q == 4'd15) &&
+            !ex_wb_stack_q)
+            id_m15_base = wb_m_next;
+        else if (ex_wb_m_write_b_en_q && (ex_wb_m_write_b_addr_q == 4'd15))
+            id_m15_base = ex_wb_m_write_b_next_q;
+
+        if (id_opcode == OP_XTS)
+            id_m15_au = id_m15_base + {{(ADDR_W-1){1'b0}}, 1'b1};
+        else if (id_predec)
+            id_m15_au = id_m15_base - {{(ADDR_W-1){1'b0}}, 1'b1};
+        else
+            id_m15_au = id_m15_base;
+    end
+
     logic [ADDR_W-1:0] m_addr [0:15];
     always_comb begin
         for (int i = 0; i <= 15; i++) begin
             m_addr[i] = m_arch[i];
         end
-        if (id_reg != 4'd0) begin
+        m_addr[15] = id_m15_au;
+        if ((id_reg != 4'd0) && (id_reg != 4'd15)) begin
             m_addr[id_reg] = id_m_reg_val;
         end
     end
 
     logic [ADDR_W-1:0] id_selected_m;
     logic [ADDR_W-1:0] id_ea;
-    logic [ADDR_W-1:0] id_c_applied;
 
     besm6_address_unit u_address (
         .ea_field_i(id_ea_field),
@@ -585,13 +694,11 @@ module besm6_core_pipe #(
         .m7_i(m_addr[7]),   .m8_i(m_addr[8]),   .m9_i(m_addr[9]),
         .m10_i(m_addr[10]), .m11_i(m_addr[11]), .m12_i(m_addr[12]),
         .m13_i(m_addr[13]), .m14_i(m_addr[14]), .m15_i(m_addr[15]),
-        .c_i(arch_c),
-        .apply_c_i(arch_apply_c),
+        .c_i(id_c_val),
+        .apply_c_i(id_apply_c),
         .effective_addr_o(id_ea),
         .selected_m_o(id_selected_m)
     );
-
-    assign id_c_applied = id_ea_field + (arch_apply_c ? arch_c : {ADDR_W{1'b0}});
 
     // Forwarded non-M sources.
     logic [WORD_W-1:0] id_a;
@@ -611,19 +718,29 @@ module besm6_core_pipe #(
         else if (fwd_r_o == FWD_WB) id_r = wb_r_next;
     end
 
+    // Multi-step stack forms recompute all values at commit (MEM-WB) from the
+    // architectural state, so they do not consume forwarded M/C in ID.  They
+    // still hold the younger ID instruction while in EX/WB.
+    logic id_stack_multi;
+    assign id_stack_multi = id_supported &&
+        ((id_opcode == OP_STX) || (id_opcode == OP_XTS) ||
+         (id_opcode == OP_ITS) || (id_opcode == OP_STI));
+
     // Second dynamic M read (M[EA&15] for ITA, M[target] for J+M).  The index
     // is known only after the address unit has resolved EA, hence the two
     // separate hazard ports m0 (reg_field) and m1 (dynamic index).
     always_comb begin
         id_m1_use = 1'b0;
         id_m1_idx = 4'd0;
-        if (id_supported && (d_a_source == AS_M_EA)) begin
+        if (id_supported && !id_stack_multi && (d_a_source == AS_M_EA)) begin
             id_m1_use = 1'b1;
             id_m1_idx = id_ea[3:0];
-        end else if (id_supported && (d_m_source == MS_M_TARGET)) begin
+        end else if (id_supported && !id_stack_multi &&
+                     (d_m_source == MS_M_TARGET)) begin
             id_m1_use = 1'b1;
             id_m1_idx = id_c_applied[3:0];
-        end else if (id_supported && (d_m_source == MS_M_PLUS_M)) begin
+        end else if (id_supported && !id_stack_multi &&
+                     (d_m_source == MS_M_PLUS_M)) begin
             id_m1_use = 1'b1;
             id_m1_idx = id_c_applied[3:0];
         end
@@ -650,12 +767,20 @@ module besm6_core_pipe #(
                        (d_write_memory == 1'b1) ||
                        (d_m_source == MS_A_LOW);
             id_use_y = (d_a_source == AS_Y);
-            id_use_r = ((d_write_r == 1'b1) &&
-                        (id_opcode != OP_XTR) && (id_opcode != OP_NTR)) ||
-                       (id_opcode == OP_UZA) || (id_opcode == OP_U1A);
-            id_use_c = arch_apply_c;
+            id_use_r = !id_stack_multi &&
+                       (((d_write_r == 1'b1) &&
+                         (id_opcode != OP_XTR) && (id_opcode != OP_NTR)) ||
+                        (id_opcode == OP_UZA) || (id_opcode == OP_U1A));
+            id_use_c = id_apply_c;
         end
     end
+
+    // Multi-step stack forms freeze the younger ID instruction while they
+    // are in EX.  Their M/A publications and memory sequence are resolved at
+    // MEM-WB from architectural state, so no speculative forwarding from EX
+    // is allowed to leak into a younger instruction.
+    wire ex_stack_multi = id_ex_valid_q && id_ex_supported_q &&
+                          id_ex_stack_multi_q;
 
     // ---------------------------------------------------------------------
     // Hazard/forwarding unit.
@@ -667,20 +792,20 @@ module besm6_core_pipe #(
         .ex_we_a_i(ex_write_a),
         .ex_we_y_i(ex_write_y),
         .ex_we_r_i(ex_write_r),
-        .ex_we_c_i(1'b0),
+        .ex_we_c_i(ex_is_c_writer),
         .ex_we_m_i(ex_m_write_en),
         .ex_m_idx_i(ex_m_write_addr),
-        .ex_we_m_b_i(1'b0),
-        .ex_m_b_idx_i(4'd0),
+        .ex_we_m_b_i(ex_m_write_b_en),
+        .ex_m_b_idx_i(ex_m_write_b_addr),
         .ex_is_load_i(ex_is_load),
         .wb_we_a_i(ex_wb_write_a_q),
         .wb_we_y_i(ex_wb_write_y_q),
         .wb_we_r_i(ex_wb_write_r_q),
-        .wb_we_c_i(1'b0),
+        .wb_we_c_i(wb_c_write_actual),
         .wb_we_m_i(ex_wb_m_write_en_q),
         .wb_m_idx_i(ex_wb_m_write_addr_q),
-        .wb_we_m_b_i(1'b0),
-        .wb_m_b_idx_i(4'd0),
+        .wb_we_m_b_i(ex_wb_m_write_b_en_q),
+        .wb_m_b_idx_i(ex_wb_m_write_b_addr_q),
         .id_use_a_i(id_use_a),
         .id_use_y_i(id_use_y),
         .id_use_r_i(id_use_r),
@@ -689,8 +814,9 @@ module besm6_core_pipe #(
         .id_m0_idx_i(id_m0_idx),
         .id_m1_use_i(id_m1_use),
         .id_m1_idx_i(id_m1_idx),
-        .branch_i(int_redirect || redirect_i || ext_skip_half_i),
-        .ext_stall_i(1'b0),
+        .branch_i(int_redirect || redirect_i || ext_skip_half_i ||
+                  selfmod_redirect),
+        .ext_stall_i(ex_stack_multi),
         .commit_flush_i(flush_all_i),
         .fwd_a_o(fwd_a_o),
         .fwd_y_o(fwd_y_o),
@@ -704,6 +830,20 @@ module besm6_core_pipe #(
         .flush_id_ex_o(hazard_flush_id_ex_o),
         .flush_ex_wb_o(hazard_flush_ex_wb_o)
     );
+
+    // The golden STI publishes two different M values in one RETIRE.  The
+    // hazard unit exposes both ports but the ID forwarding mux has a single
+    // WB value, so an ID read of the secondary index waits for the commit
+    // instead of consuming the primary M15 value.
+    always_comb begin
+        wb_sec_stall = ex_wb_valid_q && ex_wb_m_write_b_en_q &&
+            (((id_m0_use) && (id_m0_idx != 4'd0) &&
+              (id_m0_idx == ex_wb_m_write_b_addr_q)) ||
+             ((id_m1_use) && (id_m1_idx != 4'd0) &&
+              (id_m1_idx == ex_wb_m_write_b_addr_q)));
+    end
+
+    assign stall_if_total = hazard_stall_if_o || wb_sec_stall;
 
     // ---------------------------------------------------------------------
     // ID/EX register.
@@ -736,6 +876,9 @@ module besm6_core_pipe #(
             id_ex_write_y_q      <= 1'b0;
             id_ex_write_r_q      <= 1'b0;
             id_ex_write_m_q      <= 1'b0;
+            id_ex_write_c_q      <= 1'b0;
+            id_ex_predec_q       <= 1'b0;
+            id_ex_stack_multi_q  <= 1'b0;
             id_ex_m_target_from_eff_q   <= 1'b0;
             id_ex_m_target_from_field_q <= 1'b0;
             id_ex_branch_q       <= 1'b0;
@@ -754,13 +897,14 @@ module besm6_core_pipe #(
             id_ex_a_q            <= {WORD_W{1'b0}};
             id_ex_y_q            <= {WORD_W{1'b0}};
             id_ex_r_q            <= 6'd0;
-        end else if (flush_all_i || hazard_flush_id_ex_o) begin
+        end else if (flush_all_i || hazard_flush_id_ex_o ||
+                     selfmod_flush_id_ex) begin
             id_ex_valid_q <= 1'b0;
         end else if (ext_redirect_kill) begin
             id_ex_valid_q <= 1'b0;
         end else if (ex_hold) begin
             // Hold the EX instruction while its data port completes.
-        end else if (hazard_stall_if_o || hazard_flush_if_id_o) begin
+        end else if (stall_if_total || hazard_flush_if_id_o) begin
             // Load-use bubble, or the younger ID instruction was killed by a
             // branch resolved in EX.  The branch itself is the current ID/EX
             // value and is still captured by EX/MEM-WB on this same edge.
@@ -781,6 +925,9 @@ module besm6_core_pipe #(
             id_ex_write_y_q      <= d_write_y;
             id_ex_write_r_q      <= d_write_r;
             id_ex_write_m_q      <= d_write_m;
+            id_ex_write_c_q      <= d_write_c;
+            id_ex_predec_q       <= id_predec;
+            id_ex_stack_multi_q  <= id_stack_multi;
             id_ex_m_target_from_eff_q   <= d_m_target_from_eff;
             id_ex_m_target_from_field_q <= d_m_target_from_field;
             id_ex_branch_q       <= d_branch;
@@ -818,9 +965,16 @@ module besm6_core_pipe #(
     );
 
     wire ex_ea_zero = (id_ex_ea_q == {ADDR_W{1'b0}});
-    assign ex_is_load = !legacy && id_ex_valid_q && id_ex_supported_q &&
-                        id_ex_operand_read_q && !ex_ea_zero;
-    assign ex_read_req = ex_is_load;
+    // A real data read is issued only for a nonzero operand address.  A
+    // multi-step stack form issues its own transactions from MEM-WB.
+    assign ex_need_read = id_ex_valid_q && id_ex_supported_q &&
+                          id_ex_operand_read_q && !ex_ea_zero;
+    // Mark stack forms load-like for forwarding: their A/M values are only
+    // final at commit (and the younger ID instruction is frozen anyway).
+    assign ex_is_load = ex_need_read || ex_stack_multi;
+    assign ex_read_req = ex_need_read && !wb_stack_live;
+    assign ex_is_c_writer = id_ex_valid_q && id_ex_supported_q &&
+                            id_ex_write_c_q;
 
     wire ex_atx_stack = (id_ex_opcode_q == OP_ATX) &&
                         (id_ex_c_applied_q == {ADDR_W{1'b0}}) &&
@@ -884,6 +1038,22 @@ module besm6_core_pipe #(
         else
             ex_m_write_addr = id_ex_reg_q;
 
+        // Stack forms always publish M15 through the primary port.  STI adds
+        // a second M[EA&15] write unless the target is M15 itself.
+        if (id_ex_stack_multi_q || id_ex_predec_q)
+            ex_m_write_addr = 4'd15;
+
+        ex_m_write_b_en   = id_ex_valid_q && id_ex_supported_q &&
+                            (id_ex_opcode_q == OP_STI) &&
+                            (id_ex_ea_q[3:0] != 4'd15);
+        ex_m_write_b_addr = id_ex_ea_q[3:0];
+        ex_m_write_b_next = id_ex_a_q[ADDR_W-1:0];
+
+        // Stack pre-decrement publishes M15-1, which is exactly its effective
+        // address (the encoded field is zero and ApplyC is zero).
+        if (id_ex_predec_q)
+            ex_m_next = id_ex_ea_q;
+
         ex_write_a = id_ex_write_a_q && id_ex_valid_q;
         ex_write_y = id_ex_write_y_q && id_ex_valid_q;
         ex_write_r = id_ex_write_r_q && id_ex_valid_q;
@@ -924,11 +1094,14 @@ module besm6_core_pipe #(
         // ATX increments M15 only for the architectural stack form; VLM
         // publishes only when its branch condition is true.  This assignment
         // is deliberately after ex_branch_take so it observes the value
-        // computed in this evaluation, not the previous one.
-        ex_m_write_en = id_ex_valid_q && id_ex_write_m_q &&
-                        id_ex_supported_q &&
-                        ((id_ex_opcode_q != OP_ATX) || ex_atx_stack) &&
-                        ((id_ex_opcode_q != OP_VLM) || ex_branch_take);
+        // computed in this evaluation, not the previous one.  Pre-decrement
+        // and the multi-step stack forms always publish M15.
+        ex_m_write_en = id_ex_valid_q && id_ex_supported_q &&
+                        ((id_ex_write_m_q &&
+                          ((id_ex_opcode_q != OP_ATX) || ex_atx_stack) &&
+                          ((id_ex_opcode_q != OP_VLM) || ex_branch_take)) ||
+                         id_ex_predec_q ||
+                         id_ex_stack_multi_q);
     end
 
     // ---------------------------------------------------------------------
@@ -962,12 +1135,18 @@ module besm6_core_pipe #(
             ex_wb_supported_q      <= 1'b0;
             ex_wb_opcode_q         <= {OPCODE_W{1'b0}};
             ex_wb_ea_field_q       <= {ADDR_W{1'b0}};
+            ex_wb_ea_q             <= {ADDR_W{1'b0}};
             ex_wb_reg_q            <= 4'd0;
             ex_wb_write_a_q        <= 1'b0;
             ex_wb_write_y_q        <= 1'b0;
             ex_wb_write_r_q        <= 1'b0;
+            ex_wb_write_c_q        <= 1'b0;
+            ex_wb_stack_q          <= 1'b0;
             ex_wb_m_write_addr_q   <= 4'd0;
             ex_wb_m_write_en_q     <= 1'b0;
+            ex_wb_m_write_b_addr_q <= 4'd0;
+            ex_wb_m_write_b_next_q <= {ADDR_W{1'b0}};
+            ex_wb_m_write_b_en_q   <= 1'b0;
             ex_wb_store_q          <= 1'b0;
             ex_wb_store_addr_q     <= {ADDR_W{1'b0}};
             ex_wb_store_data_q     <= {WORD_W{1'b0}};
@@ -983,14 +1162,47 @@ module besm6_core_pipe #(
             ex_wb_y_next_q         <= {WORD_W{1'b0}};
             ex_wb_r_next_q         <= 6'd0;
             ex_wb_m_next_q         <= {ADDR_W{1'b0}};
+            stk_step_q             <= 2'd0;
+            stk_gap_q              <= 1'b0;
+            stk_done_q             <= 1'b0;
+            stk_operand_q          <= {WORD_W{1'b0}};
         end else if (flush_all_i || hazard_flush_ex_wb_o) begin
             ex_wb_valid_q <= 1'b0;
+            stk_step_q    <= 2'd0;
+            stk_gap_q     <= 1'b0;
+            stk_done_q    <= 1'b0;
         end else if (wb_hold) begin
             // Hold the committing store until memory is ready.
-        end else if (ex_hold) begin
+        end else if (wb_stack_busy) begin
+            // Hold the stack instruction in MEM-WB and advance its memory
+            // micro-sequence.  ID/EX and IF/ID are frozen by stack_id_hold.
+            if (stk_gap_q) begin
+                stk_gap_q <= 1'b0;
+            end else if (wb_stk_fire) begin
+                if (wb_stk_last) begin
+                    stk_done_q <= 1'b1;
+                    if (wb_stk_do_read)
+                        stk_operand_q <= data_rdata_i;
+                end else begin
+                    stk_step_q <= stk_step_q + 2'd1;
+                    stk_gap_q  <= 1'b1;
+                end
+            end
+        end else if (ex_mem_hold) begin
             // EX must wait, so MEM-WB takes a bubble after the current
             // instruction (which still commits on this edge).
             ex_wb_valid_q <= 1'b0;
+            stk_step_q    <= 2'd0;
+            stk_gap_q     <= 1'b0;
+            stk_done_q    <= 1'b0;
+        end else if (selfmod_flush_id_ex) begin
+            // The younger EX instruction was discarded by store-to-fetch
+            // coherence; do not let it enter MEM-WB after the committing
+            // store.  The committing store itself still retires.
+            ex_wb_valid_q <= 1'b0;
+            stk_step_q    <= 2'd0;
+            stk_gap_q     <= 1'b0;
+            stk_done_q    <= 1'b0;
         end else begin
             ex_wb_valid_q          <= id_ex_valid_q;
             ex_wb_w_q              <= id_ex_w_q;
@@ -1000,12 +1212,18 @@ module besm6_core_pipe #(
             ex_wb_supported_q      <= id_ex_supported_q;
             ex_wb_opcode_q         <= id_ex_opcode_q;
             ex_wb_ea_field_q       <= id_ex_ea_field_q;
+            ex_wb_ea_q             <= id_ex_ea_q;
             ex_wb_reg_q            <= id_ex_reg_q;
             ex_wb_write_a_q        <= ex_write_a;
             ex_wb_write_y_q        <= ex_write_y;
             ex_wb_write_r_q        <= ex_write_r;
+            ex_wb_write_c_q        <= id_ex_write_c_q;
+            ex_wb_stack_q          <= id_ex_stack_multi_q;
             ex_wb_m_write_addr_q   <= ex_m_write_addr;
             ex_wb_m_write_en_q     <= ex_m_write_en;
+            ex_wb_m_write_b_addr_q <= ex_m_write_b_addr;
+            ex_wb_m_write_b_next_q <= ex_m_write_b_next;
+            ex_wb_m_write_b_en_q   <= ex_m_write_b_en;
             ex_wb_store_q          <= id_ex_write_memory_q;
             ex_wb_store_addr_q     <= id_ex_ea_q;
             ex_wb_store_data_q     <= id_ex_a_q;
@@ -1021,6 +1239,9 @@ module besm6_core_pipe #(
             ex_wb_y_next_q         <= ex_y_next;
             ex_wb_r_next_q         <= ex_r_next;
             ex_wb_m_next_q         <= ex_m_next;
+            stk_step_q             <= 2'd0;
+            stk_gap_q              <= 1'b0;
+            stk_done_q             <= 1'b0;
         end
     end
 
@@ -1043,7 +1264,125 @@ module besm6_core_pipe #(
         .unsupported_o(unused_alu_flags_wb[3])
     );
 
-    assign wb_m_next = ex_wb_m_next_q;
+    // MEM-WB stack forms recompute addresses and publication values from the
+    // architectural state.  By definition MEM-WB is the oldest instruction,
+    // so every older instruction has already committed and arch_c/apply_c are
+    // exactly this instruction's C context.
+    wire [ADDR_W-1:0] wb_m15 = m_arch[15];
+    wire [ADDR_W-1:0] wb_a_low = a_o[ADDR_W-1:0];
+    logic [ADDR_W-1:0] wb_sel_m;
+    wire [ADDR_W-1:0] wb_stack_ea;
+    wire wb_sti_t15;
+    wire [ADDR_W-1:0] wb_sti_load_addr;
+    logic [ADDR_W-1:0] wb_stack_m15_next;
+    wire [WORD_W-1:0] wb_stack_a_next;
+    wire [5:0] wb_stack_r_next;
+    wire wb_stack_m_b_en;
+    wire [3:0] wb_stack_m_b_addr;
+    wire [ADDR_W-1:0] wb_stack_m_b_next;
+
+    always_comb begin
+        if (ex_wb_reg_q == 4'd0)
+            wb_sel_m = {ADDR_W{1'b0}};
+        else if (ex_wb_reg_q == 4'd15)
+            wb_sel_m = (ex_wb_opcode_q == OP_XTS)
+                ? (wb_m15 + {{(ADDR_W-1){1'b0}}, 1'b1}) : wb_m15;
+        else
+            wb_sel_m = m_arch[ex_wb_reg_q];
+    end
+
+    assign wb_stack_ea = ex_wb_ea_field_q + wb_sel_m +
+                         (arch_apply_c ? arch_c : {ADDR_W{1'b0}});
+    assign wb_sti_t15 = (wb_stack_ea[3:0] == 4'd15);
+    assign wb_sti_load_addr = wb_sti_t15
+        ? wb_a_low : (wb_m15 - {{(ADDR_W-1){1'b0}}, 1'b1});
+
+    always_comb begin
+        unique case (ex_wb_opcode_q)
+            OP_STX:         wb_stack_m15_next = wb_m15 -
+                                {{(ADDR_W-1){1'b0}}, 1'b1};
+            OP_XTS, OP_ITS: wb_stack_m15_next = wb_m15 +
+                                {{(ADDR_W-1){1'b0}}, 1'b1};
+            OP_STI:         wb_stack_m15_next = wb_sti_t15 ? wb_a_low :
+                                (wb_m15 - {{(ADDR_W-1){1'b0}}, 1'b1});
+            default:        wb_stack_m15_next = wb_m15;
+        endcase
+    end
+
+    assign wb_stack_a_next = (ex_wb_opcode_q == OP_ITS)
+        ? {{(WORD_W-ADDR_W){1'b0}}, m_arch[wb_stack_ea[3:0]]}
+        : stk_operand_q;
+    assign wb_stack_r_next = (arch_r & 6'b100011) | 6'b000100;
+    assign wb_stack_m_b_en   = (ex_wb_opcode_q == OP_STI) && !wb_sti_t15;
+    assign wb_stack_m_b_addr = wb_stack_ea[3:0];
+    assign wb_stack_m_b_next = wb_a_low;
+
+    assign wb_stack_live = ex_wb_valid_q && ex_wb_supported_q && ex_wb_stack_q;
+    assign wb_stack_busy = wb_stack_live && !stk_done_q;
+    assign stack_id_hold = wb_stack_live;
+
+    always_comb begin
+        wb_stk_do_write = 1'b0;
+        wb_stk_do_read  = 1'b0;
+        wb_stk_last     = 1'b1;
+        wb_stk_addr     = {ADDR_W{1'b0}};
+        wb_stk_wdata    = {WORD_W{1'b0}};
+        if (ex_wb_stack_q) begin
+            unique case (ex_wb_opcode_q)
+                OP_STX: begin
+                    if (stk_step_q == 2'd0) begin
+                        wb_stk_do_write = 1'b1;
+                        wb_stk_addr     = wb_stack_ea;
+                        wb_stk_wdata    = a_o;
+                    end else begin
+                        wb_stk_do_read  = 1'b1;
+                        wb_stk_addr     = wb_m15 -
+                            {{(ADDR_W-1){1'b0}}, 1'b1};
+                    end
+                    wb_stk_last = (stk_step_q != 2'd0);
+                end
+                OP_XTS: begin
+                    if (stk_step_q == 2'd0) begin
+                        wb_stk_do_write = 1'b1;
+                        wb_stk_addr     = wb_m15;
+                        wb_stk_wdata    = a_o;
+                    end else begin
+                        wb_stk_do_read  = 1'b1;
+                        wb_stk_addr     = wb_stack_ea;
+                    end
+                    wb_stk_last = (stk_step_q != 2'd0);
+                end
+                OP_ITS: begin
+                    wb_stk_do_write = 1'b1;
+                    wb_stk_addr     = wb_m15;
+                    wb_stk_wdata    = a_o;
+                    wb_stk_last     = 1'b1;
+                end
+                OP_STI: begin
+                    wb_stk_do_read  = 1'b1;
+                    wb_stk_addr     = wb_sti_load_addr;
+                    wb_stk_last     = 1'b1;
+                end
+                default: begin end
+            endcase
+        end
+    end
+
+    assign wb_stk_fire = wb_stack_busy && !stk_gap_q &&
+                         (wb_stk_do_write || wb_stk_do_read) && data_ready_i;
+
+    assign wb_m_next = wb_stack_live ? wb_stack_m15_next : ex_wb_m_next_q;
+
+    // C installers: UTC stores its effective address, WTC the low 15 bits of
+    // its memory operand.  Both leave C untouched when the new value is zero,
+    // exactly like the golden c_write_en gate.
+    always_comb begin
+        wb_c_value = (ex_wb_opcode_q == OP_WTC)
+            ? wb_operand[ADDR_W-1:0] : ex_wb_ea_q;
+    end
+    assign wb_c_write_actual = ex_wb_valid_q && ex_wb_supported_q &&
+                               ex_wb_write_c_q &&
+                               (wb_c_value != {ADDR_W{1'b0}}) && !fatal_q;
 
     always_comb begin
         wb_a_next = ex_wb_a_next_q;
@@ -1062,6 +1401,11 @@ module besm6_core_pipe #(
             if (ex_wb_opcode_q == OP_XTR)
                 wb_r_next = wb_operand[46:41];
         end
+        if (ex_wb_stack_q) begin
+            wb_a_next = wb_stack_a_next;
+            wb_y_next = arch_y;
+            wb_r_next = wb_stack_r_next;
+        end
     end
 
     // ---------------------------------------------------------------------
@@ -1071,11 +1415,11 @@ module besm6_core_pipe #(
     logic        unsupported_seen_q;
     logic        trap_seen_q;
 
-    wire wb_unsupported_hit = !legacy && ex_wb_valid_q &&
-                              !ex_wb_supported_q;
-    wire wb_commit = !legacy && ex_wb_valid_q && ex_wb_supported_q &&
+    wire wb_unsupported_hit = ex_wb_valid_q && !ex_wb_supported_q;
+    wire wb_commit = ex_wb_valid_q && ex_wb_supported_q &&
                      !fatal_q && !flush_all_i &&
-                     (!ex_wb_store_q || data_ready_i);
+                     (!ex_wb_store_q || data_ready_i) &&
+                     (!ex_wb_stack_q || stk_done_q);
     wire retire = wb_commit;
 
     assign retired_o = retired_q;
@@ -1085,20 +1429,63 @@ module besm6_core_pipe #(
     assign pipe_trap_o        = trap_seen_q;
     assign pipe_halted_o      = 1'b0;
 
-    // Store port arbitration: a committing store owns the single data port.
-    assign data_write_o = wb_store_commit && wb_store_nonzero && !legacy;
-    assign data_req_o   = ex_read_req && !data_write_o && !fatal_q;
-    assign data_addr_o  = data_write_o ? ex_wb_store_addr_q : id_ex_ea_q;
-    assign data_wdata_o = ex_wb_store_data_q;
+    // A committed store (normal ATX or a stack write step) invalidates the
+    // speculative fetch stream.  If any younger instruction is already in
+    // EX/ID or in the FIFO, the whole younger stream is flushed and restarted
+    // from the oldest younger half-word.  This is a conservative but exact
+    // store-to-fetch policy: younger instructions have not committed, so
+    // re-fetching them observes the new memory image.
+    wire wb_stack_write_fire = wb_stack_busy && !stk_gap_q &&
+                               wb_stk_do_write && data_ready_i &&
+                               (wb_stk_addr != {ADDR_W{1'b0}});
+    wire wb_normal_store_fire = wb_store_commit && wb_store_nonzero;
+    assign store_coh_valid = wb_stack_write_fire || wb_normal_store_fire;
+
+    always_comb begin
+        selfmod_redirect    = 1'b0;
+        selfmod_flush_id_ex = 1'b0;
+        selfmod_k           = {ADDR_W{1'b0}};
+        selfmod_h           = 1'b0;
+        if (store_coh_valid) begin
+            if (id_ex_valid_q) begin
+                selfmod_redirect    = 1'b1;
+                selfmod_flush_id_ex = 1'b1;
+                selfmod_k           = id_ex_k_q;
+                selfmod_h           = id_ex_h_q;
+            end else if (if_id_valid_q) begin
+                selfmod_redirect    = 1'b1;
+                selfmod_k           = if_id_k_q;
+                selfmod_h           = if_id_h_q;
+            end else if (!fifo_empty_o) begin
+                selfmod_redirect    = 1'b1;
+                selfmod_k           = fifo_word_addr;
+                selfmod_h           = fifo_half;
+            end
+        end
+    end
+
+    // Store port arbitration: a MEM-WB stack step owns the single data port
+    // while it runs; otherwise a committing store or the EX read owns it.
+    assign data_write_o = wb_stack_busy
+        ? (wb_stk_do_write && !stk_gap_q &&
+           (wb_stk_addr != {ADDR_W{1'b0}}))
+        : (wb_store_commit && wb_store_nonzero);
+    assign data_req_o   = wb_stack_busy
+        ? (wb_stk_do_read && !stk_gap_q)
+        : (ex_read_req && !data_write_o && !fatal_q);
+    assign data_addr_o  = wb_stack_live ? wb_stk_addr
+        : (data_write_o ? ex_wb_store_addr_q : id_ex_ea_q);
+    assign data_wdata_o = wb_stack_live ? wb_stk_wdata : ex_wb_store_data_q;
 
     // A latched trap stops architectural commit (see wb_commit) but keeps
     // the fetch/execute machinery running so a debug flush or redirect can
     // still be observed.  It does not create a silent NOP: no register,
     // memory or retired_o update happens after the trap.
-    assign wb_hold = (wb_store_wait || fatal_q) && !legacy;
-    assign ex_hold = (ex_read_wait || ex_port_conflict || fatal_q) &&
-                     !legacy;
-    assign pipe_hold = ex_hold || wb_hold;
+    assign ex_mem_hold = (ex_read_wait || ex_port_conflict || fatal_q) &&
+                         !wb_stack_live;
+    assign wb_hold     = wb_store_wait || fatal_q;
+    assign ex_hold     = ex_mem_hold || stack_id_hold;
+    assign pipe_hold   = ex_hold || wb_hold;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -1122,6 +1509,34 @@ module besm6_core_pipe #(
         end
     end
 
+    // Commit-time publication.  Stack forms publish A/R, M15 (and STI's
+    // secondary M[EA&15]) from the MEM-WB recomputation; ordinary
+    // instructions keep the EX-computed result path.  C installers write C
+    // only for a nonzero new value, matching the golden c_write_en gate.
+    wire wb_stack_commit = wb_stack_live && stk_done_q;
+    wire [WORD_W-1:0] commit_a_next =
+        wb_stack_commit ? wb_stack_a_next : wb_a_next;
+    wire [WORD_W-1:0] commit_y_next =
+        wb_stack_commit ? arch_y : wb_y_next;
+    wire [5:0] commit_r_next =
+        wb_stack_commit ? wb_stack_r_next : wb_r_next;
+    wire commit_write_a = wb_stack_commit ? 1'b1 : ex_wb_write_a_q;
+    wire commit_write_y = wb_stack_commit ? 1'b0 : ex_wb_write_y_q;
+    wire commit_write_r = wb_stack_commit ? 1'b1 : ex_wb_write_r_q;
+    wire [ADDR_W-1:0] commit_m_next =
+        wb_stack_commit ? wb_stack_m15_next : wb_m_next;
+    wire commit_m_en = wb_stack_commit ? 1'b1 : ex_wb_m_write_en_q;
+    wire [3:0] commit_m_addr =
+        wb_stack_commit ? 4'd15 : ex_wb_m_write_addr_q;
+    wire [ADDR_W-1:0] commit_m_b_next =
+        wb_stack_commit ? wb_stack_m_b_next : ex_wb_m_write_b_next_q;
+    wire [3:0] commit_m_b_addr =
+        wb_stack_commit ? wb_stack_m_b_addr : ex_wb_m_write_b_addr_q;
+    wire commit_m_b_en =
+        wb_stack_commit ? wb_stack_m_b_en : ex_wb_m_write_b_en_q;
+
+    assign wb_c_next = wb_c_value;
+
     besm6_arch_regs u_regs (
         .clk(clk),
         .rst(rst),
@@ -1134,20 +1549,20 @@ module besm6_core_pipe #(
         .w_i(ex_wb_w_q),
         .ea_field_i(ex_wb_ea_field_q),
         .reg_i(ex_wb_reg_q),
-        .a_next_i(wb_a_next),
-        .y_next_i(wb_y_next),
-        .r_next_i(wb_r_next),
-        .c_next_i({ADDR_W{1'b0}}),
-        .m_next_i(wb_m_next),
-        .m_write_addr_i(ex_wb_m_write_addr_q),
-        .m_write_i(ex_wb_m_write_en_q),
-        .m_next_b_i({ADDR_W{1'b0}}),
-        .m_write_addr_b_i(4'd0),
-        .m_write_b_i(1'b0),
-        .write_a_i(ex_wb_write_a_q && ex_wb_supported_q),
-        .write_y_i(ex_wb_write_y_q && ex_wb_supported_q),
-        .write_r_i(ex_wb_write_r_q && ex_wb_supported_q),
-        .write_c_i(1'b0),
+        .a_next_i(commit_a_next),
+        .y_next_i(commit_y_next),
+        .r_next_i(commit_r_next),
+        .c_next_i(wb_c_value),
+        .m_next_i(commit_m_next),
+        .m_write_addr_i(commit_m_addr),
+        .m_write_i(commit_m_en),
+        .m_next_b_i(commit_m_b_next),
+        .m_write_addr_b_i(commit_m_b_addr),
+        .m_write_b_i(commit_m_b_en),
+        .write_a_i(commit_write_a && ex_wb_supported_q),
+        .write_y_i(commit_write_y && ex_wb_supported_q),
+        .write_r_i(commit_write_r && ex_wb_supported_q),
+        .write_c_i(retire && wb_c_write_actual),
         .branch_take_i(ex_wb_branch_take_q && ex_wb_supported_q),
         .branch_addr_i(ex_wb_branch_addr_q),
         .ext_skip_half_i(1'b0),
