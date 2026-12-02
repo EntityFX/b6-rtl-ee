@@ -20,9 +20,19 @@
 //   5: UTC/WTC C/ApplyC, including branch and stack targets;
 //   6: self-modifying ordinary store already in the speculative stream;
 //   7: XTR/NTR/S36 and the remaining branch forms;
-//   9: self-modifying stack (STX) store.
+//   9: self-modifying stack (STX) store;
+//  10: full FPU group with A/Y/R dependencies and zero/edge exponents;
+//  11: extracode E50-E56 plus E57/E64 service, M14 and A/R result use;
+//  12: left-half ext_skip_half vs right-half extracode;
+//  13: S74 halt, 14: reserved E60 trap;
+//  15: service-reported E70 trap, 16: service-reported E71 halt;
+//  17: E20 guest vector transfer (K=0x170/H=0, right half skipped).
 // +PROG=8 loads a sparse $readmemh image from +IMEM=<file>; this is the seeded
 // random path (+SEED only labels the PASS line).
+//
+// The extracode service model below is deterministic and drives *both* cores:
+// E50-E57/E64 return fixed A/R, E70 traps and E71 halts.  A wrapper that never
+// asserts done leaves the request pending, so no local fake success exists.
 //
 // +RETIRES=N stops both cores at a fixed commit count (programs end in a
 // supported self-branch, so no STOP/unsupported instruction is needed).
@@ -91,6 +101,66 @@ module besm6_core_pipe_lockstep_tb;
     wire [47:0] d_fetch_data = dmem[d_fetch_addr];
     wire [47:0] d_data_rdata = dmem[d_data_addr];
 
+    // ------------------------------------------------------------------
+    // Deterministic external extracode service model.  Both cores see the
+    // same fixed A/R answer and the same explicit terminal classifications.
+    // E70 reports "service unsupported" by trapping; E71 by halting.  A
+    // wrapper that never asserts done leaves the core executing forever, so
+    // there is no local fake-success path.
+    // ------------------------------------------------------------------
+    localparam logic [47:0] SVC_A = 48'h0123456789AB;
+    localparam logic [5:0]  SVC_R = 6'b101010;
+
+    function automatic logic svc_terminal(input logic [6:0] op);
+        svc_terminal = (op == OP_S70) || (op == OP_S71);
+    endfunction
+    function automatic logic svc_halt(input logic [6:0] op);
+        svc_halt = (op == OP_S71);
+    endfunction
+    function automatic logic svc_trap(input logic [6:0] op);
+        svc_trap = (op == OP_S70);
+    endfunction
+
+    // Golden service bus.
+    logic        g_ext_req;
+    logic [6:0]  g_ext_op;
+    logic [14:0] g_ext_ea, g_ext_m14;
+    logic [47:0] g_ext_a_abus, g_ext_a_in;
+    logic [5:0]  g_ext_r_in;
+    logic        g_ext_done, g_ext_a_we, g_ext_r_we;
+    logic        g_ext_halt, g_ext_trap, g_ext_vector;
+    logic        g_ext_busy, g_ext_done_o, g_ext_vec_valid, g_ext_super;
+    logic [8:0]  g_ext_vec_addr;
+
+    assign g_ext_done   = g_ext_req;
+    assign g_ext_a_in   = SVC_A;
+    assign g_ext_a_we   = g_ext_req && !svc_terminal(g_ext_op);
+    assign g_ext_r_in   = SVC_R;
+    assign g_ext_r_we   = g_ext_req && !svc_terminal(g_ext_op);
+    assign g_ext_halt   = g_ext_req && svc_halt(g_ext_op);
+    assign g_ext_trap   = g_ext_req && svc_trap(g_ext_op);
+    assign g_ext_vector = 1'b0;
+
+    // DUT service bus.
+    logic        d_ext_req;
+    logic [6:0]  d_ext_op;
+    logic [14:0] d_ext_ea, d_ext_m14;
+    logic [47:0] d_ext_a_abus, d_ext_r_abus, d_ext_a_in;
+    logic [5:0]  d_ext_r_in, d_ext_r_out;
+    logic        d_ext_done, d_ext_a_we, d_ext_r_we;
+    logic        d_ext_halt, d_ext_trap, d_ext_vector;
+    logic        d_ext_busy, d_ext_done_o, d_ext_vec_valid, d_ext_super;
+    logic [8:0]  d_ext_vec_addr;
+
+    assign d_ext_done   = d_ext_req;
+    assign d_ext_a_in   = SVC_A;
+    assign d_ext_a_we   = d_ext_req && !svc_terminal(d_ext_op);
+    assign d_ext_r_in   = SVC_R;
+    assign d_ext_r_we   = d_ext_req && !svc_terminal(d_ext_op);
+    assign d_ext_halt   = d_ext_req && svc_halt(d_ext_op);
+    assign d_ext_trap   = d_ext_req && svc_trap(d_ext_op);
+    assign d_ext_vector = 1'b0;
+
     besm6_core u_golden (
         .clk(clk),
         .rst(rst),
@@ -122,7 +192,25 @@ module besm6_core_pipe_lockstep_tb;
         .m_flat_o(g_m_flat),
         .trap_o(g_trap),
         .unsupported_o(g_unsupported),
-        .halted_o(g_halted)
+        .halted_o(g_halted),
+        .ext_req_o(g_ext_req),
+        .ext_opcode_o(g_ext_op),
+        .ext_ea_o(g_ext_ea),
+        .ext_m14_o(g_ext_m14),
+        .ext_a_o(g_ext_a_abus),
+        .ext_done_i(g_ext_done),
+        .ext_a_i(g_ext_a_in),
+        .ext_a_we_i(g_ext_a_we),
+        .ext_r_i(g_ext_r_in),
+        .ext_r_we_i(g_ext_r_we),
+        .ext_halt_i(g_ext_halt),
+        .ext_trap_i(g_ext_trap),
+        .ext_vector_i(g_ext_vector),
+        .ext_busy_o(g_ext_busy),
+        .ext_done_o(g_ext_done_o),
+        .ext_vector_valid_o(g_ext_vec_valid),
+        .ext_vector_addr_o(g_ext_vec_addr),
+        .ext_supervisor_o(g_ext_super)
     );
 
     besm6_core_pipe u_dut (
@@ -136,6 +224,25 @@ module besm6_core_pipe_lockstep_tb;
         .redirect_k_i(15'd0),
         .redirect_h_i(1'b0),
         .ext_skip_half_i(1'b0),
+        .ext_req_o(d_ext_req),
+        .ext_opcode_o(d_ext_op),
+        .ext_ea_o(d_ext_ea),
+        .ext_m14_o(d_ext_m14),
+        .ext_a_o(d_ext_a_abus),
+        .ext_r_o(d_ext_r_abus),
+        .ext_done_i(d_ext_done),
+        .ext_a_i(d_ext_a_in),
+        .ext_a_we_i(d_ext_a_we),
+        .ext_r_i(d_ext_r_in),
+        .ext_r_we_i(d_ext_r_we),
+        .ext_halt_i(d_ext_halt),
+        .ext_trap_i(d_ext_trap),
+        .ext_vector_i(d_ext_vector),
+        .ext_busy_o(d_ext_busy),
+        .ext_done_o(d_ext_done_o),
+        .ext_vector_valid_o(d_ext_vec_valid),
+        .ext_vector_addr_o(d_ext_vec_addr),
+        .ext_supervisor_o(d_ext_super),
         .fetch_req_o(d_fetch_req),
         .fetch_addr_o(d_fetch_addr),
         .fetch_ready_i(fetch_enable),
@@ -511,6 +618,167 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0103] = 48'h000020000000;
     endtask
 
+    task automatic program_fpu();
+        // Full floating group: A/X memory operands, zero and edge exponents,
+        // and back-to-back A/Y/R dependencies (MEM-WB forwarding).
+        poke(15'h0020, 0, OP_NTR,       0, 15'h0000);  // R = 0
+        poke(15'h0020, 1, OP_XTA,       0, 15'h0200);  // A = 0
+        poke(15'h0021, 0, OP_A_PLUS_X,  0, 15'h0201);
+        poke(15'h0021, 1, OP_A_MINUS_X, 0, 15'h0202);
+        poke(15'h0022, 0, OP_X_MINUS_A, 0, 15'h0203);
+        poke(15'h0022, 1, OP_AMX,       0, 15'h0204);
+        poke(15'h0023, 0, OP_A_MUL_X,   0, 15'h0205);
+        poke(15'h0023, 1, OP_A_DIV_X,   0, 15'h0206);
+        poke(15'h0024, 0, OP_E_PLUS_X,  0, 15'h0207);
+        poke(15'h0024, 1, OP_E_MINUS_X, 0, 15'h0208);
+        poke(15'h0025, 0, OP_E_PLUS_N,  0, 15'h0005);
+        poke(15'h0025, 1, OP_E_MINUS_N, 0, 15'h0003);
+        poke(15'h0026, 0, OP_AVX,       0, 15'h0209);
+        poke(15'h0026, 1, OP_ARX,       0, 15'h020A);
+        poke(15'h0027, 0, OP_APX,       0, 15'h020B);
+        poke(15'h0027, 1, OP_AUX,       0, 15'h020C);
+        poke(15'h0028, 0, OP_ACX,       0, 15'h020D);
+        poke(15'h0028, 1, OP_ANX,       0, 15'h020E);
+        poke(15'h0029, 0, OP_ASX,       0, 15'h020F);
+        poke(15'h0029, 1, OP_ASN,       0, 15'h0007);
+        poke(15'h002A, 0, OP_RTE,       0, 15'h0000);
+        poke(15'h002A, 1, OP_YTA,       0, 15'h0000);
+        // R-mode variation and dependent chain.
+        poke(15'h002B, 0, OP_NTR,       0, 15'h0017);
+        poke(15'h002B, 1, OP_XTA,       0, 15'h0210);
+        poke(15'h002C, 0, OP_A_PLUS_X,  0, 15'h0211);
+        poke(15'h002C, 1, OP_A_MUL_X,   0, 15'h0212);
+        poke(15'h002D, 0, OP_ASX,       0, 15'h0213);  // consumes prev Y
+        poke(15'h002D, 1, OP_U1A,       0, 15'h0020);  // A/R from FPU
+        poke(15'h002E, 0, OP_UJ,        0, 15'h002E);
+
+        imem[15'h0200] = 48'h000000000000;  // +0
+        imem[15'h0201] = 48'h000000000001;  // tiny
+        imem[15'h0202] = 48'h7FFFFFFFFFFFFF; // max exponent
+        imem[15'h0203] = 48'hFEFFFFFFFFFF;  // sat pattern
+        imem[15'h0204] = 48'h3FFFFFFFFFFF;
+        imem[15'h0205] = 48'h400000000000;
+        imem[15'h0206] = 48'h000001000000;
+        imem[15'h0207] = 48'h7F0000000000;
+        imem[15'h0208] = 48'h001000000000;
+        imem[15'h0209] = 48'h800000000001;
+        imem[15'h020A] = 48'h000000000002;
+        imem[15'h020B] = 48'h000000000003;
+        imem[15'h020C] = 48'h000000000004;
+        imem[15'h020D] = 48'h0000000000FF;
+        imem[15'h020E] = 48'h00000000FFFF;
+        imem[15'h020F] = 48'h000000000F0F;
+        imem[15'h0210] = 48'h0123456789AB;
+        imem[15'h0211] = 48'h0FEDCBA98765;
+        imem[15'h0212] = 48'h3F0000000000;
+        imem[15'h0213] = 48'h000000000005;
+    endtask
+
+    task automatic program_extracode();
+        // E50-E56 plus E57/E64 boundary service, M14 = EA, A/R result use and
+        // the logical R close.  Loops so a 160-retire run repeats the chain.
+        poke(15'h0020, 0, OP_VTM, 15, 15'h0300);
+        poke(15'h0020, 1, OP_VTM, 14, 15'h0123);
+        poke(15'h0021, 0, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 1, OP_XTA, 0, 15'h0200);
+        poke(15'h0022, 0, OP_S50, 0, 15'h0210);
+        poke(15'h0022, 1, OP_AAX, 0, 15'h0201);  // A from service
+        poke(15'h0023, 0, OP_S51, 0, 15'h0211);
+        poke(15'h0023, 1, OP_AEX, 0, 15'h0202);
+        poke(15'h0024, 0, OP_S52, 0, 15'h0212);
+        poke(15'h0024, 1, OP_AOX, 0, 15'h0203);
+        poke(15'h0025, 0, OP_S53, 0, 15'h0213);
+        poke(15'h0025, 1, OP_S54, 0, 15'h0214);
+        poke(15'h0026, 0, OP_S55, 0, 15'h0215);
+        poke(15'h0026, 1, OP_S56, 0, 15'h0216);
+        poke(15'h0027, 0, OP_S57, 0, 15'h0217);  // E57 boundary stub
+        poke(15'h0027, 1, OP_S64, 0, 15'h0218);  // E64 boundary stub
+        poke(15'h0028, 0, OP_ITA, 0, 15'h000E);  // A = M14 = EA
+        poke(15'h0028, 1, OP_U1A, 0, 15'h0020);  // use A/R, loop
+        poke(15'h0029, 0, OP_UJ, 0, 15'h0029);
+
+        imem[15'h0200] = 48'h000000000000;
+        imem[15'h0201] = 48'hFFFFFFFFFFFF;
+        imem[15'h0202] = 48'h0000000000FF;
+        imem[15'h0203] = 48'h0000000000F0;
+        imem[15'h0210] = 48'h111111111111;
+        imem[15'h0211] = 48'h222222222222;
+        imem[15'h0212] = 48'h333333333333;
+        imem[15'h0213] = 48'h444444444444;
+        imem[15'h0214] = 48'h555555555555;
+        imem[15'h0215] = 48'h666666666666;
+        imem[15'h0216] = 48'h777777777777;
+        imem[15'h0217] = 48'h888888888888;
+        imem[15'h0218] = 48'h999999999999;
+    endtask
+
+    task automatic program_ext_skip();
+        // A left-half extracode consumes the whole word; the right-half VTM
+        // fillers must never execute.  A right-half extracode does not skip.
+        poke(15'h0030, 0, OP_S50, 0, 15'h0210);  // left: skip 0x30 right
+        poke(15'h0030, 1, OP_VTM, 5, 15'hDEAD);  // skipped
+        poke(15'h0031, 0, OP_VTM, 6, 15'h1234);
+        poke(15'h0031, 1, OP_S51, 0, 15'h0211);  // right: no skip
+        poke(15'h0032, 0, OP_VTM, 7, 15'h5678);
+        poke(15'h0032, 1, OP_AAX, 0, 15'h0201);
+        poke(15'h0033, 0, OP_S52, 0, 15'h0212);  // left: skip 0x33 right
+        poke(15'h0033, 1, OP_VTM, 8, 15'hBEEF);  // skipped
+        poke(15'h0034, 0, OP_UJ, 0, 15'h0030);
+        poke(15'h0034, 1, OP_VTM, 9, 15'h9999);  // killed by branch
+        imem[15'h0201] = 48'h0000000000F0;
+        imem[15'h0210] = 48'h000000000010;
+        imem[15'h0211] = 48'h000000000011;
+        imem[15'h0212] = 48'h000000000012;
+    endtask
+
+    task automatic program_halt();
+        // S74 halts after retiring; M14 = EA and R logical stay observable.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 0, OP_S74, 0, 15'h0123);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h2222);  // never executes
+        poke(15'h0022, 0, OP_VTM, 3, 15'h3333);
+    endtask
+
+    task automatic program_trap();
+        // Reserved E60 traps after retiring; no fake success.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 0, OP_S60, 0, 15'h0123);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h2222);
+        poke(15'h0022, 0, OP_VTM, 3, 15'h3333);
+    endtask
+
+    task automatic program_ext_trap();
+        // E70 is an unimplemented service in the stub: it reports trap.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 0, OP_S70, 0, 15'h0123);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h2222);
+        poke(15'h0022, 0, OP_VTM, 3, 15'h3333);
+    endtask
+
+    task automatic program_ext_halt();
+        // E71 is a service-requested halt in the stub.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 0, OP_S71, 0, 15'h0123);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h2222);
+        poke(15'h0022, 0, OP_VTM, 3, 15'h3333);
+    endtask
+
+    task automatic program_ext_vector();
+        // E20 is a CPU-owned guest vector transfer (0x170), not a service
+        // request.  The retire must set K=0x170/H=0 and skip the right half.
+        // Full supervisor-mode return remains M3b2; the target only loops.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_NTR, 0, 15'h0000);
+        poke(15'h0021, 0, OP_S20, 0, 15'h0123);
+        poke(15'h0021, 1, OP_VTM, 2, 15'h2222);  // skipped by vector
+        poke(15'h0170, 0, OP_VTM, 3, 15'h3333);
+        poke(15'h0171, 0, OP_UJ, 0, 15'h0171);
+    endtask
+
     // ------------------------------------------------------------------
     // Compare helpers.
     // ------------------------------------------------------------------
@@ -655,6 +923,14 @@ module besm6_core_pipe_lockstep_tb;
             6: program_selfmod();
             7: program_misc();
             9: program_stack_selfmod();
+            10: program_fpu();
+            11: program_extracode();
+            12: program_ext_skip();
+            13: program_halt();
+            14: program_trap();
+            15: program_ext_trap();
+            16: program_ext_halt();
+            17: program_ext_vector();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");

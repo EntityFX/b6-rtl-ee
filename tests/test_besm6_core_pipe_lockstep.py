@@ -1,10 +1,10 @@
-"""M3a directed lockstep test for the four-stage pipeline core.
+"""M3b1 directed lockstep test for the four-stage pipeline core.
 
 Compiles sv/tb/besm6_core_pipe_lockstep_tb.sv together with the golden
-besm6_core and the pipeline RTL, then runs the directed programs (ordinary
-ISA, stack forms, C/ApplyC, and both store-to-fetch cases).  The simulator is
-located through tools/rtl_sim.py; when no Icarus Verilog is available the test
-skips cleanly.
+besm6_core and the pipeline RTL, then runs the directed programs: ordinary
+ISA/stack/C/ApplyC/store-to-fetch (M3a), plus the floating-point group, the
+extracode service boundary, ext_skip_half and the halt/trap cases (M3b1).
+The same deterministic external service model is driven into both cores.
 
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
@@ -47,8 +47,18 @@ SOURCES = [
 RETIRES = 160
 # 1: ALU/register, 2: memory, 3: branch/H, 4: stack forms + second M port,
 # 5: C/ApplyC (including branch targets), 6: self-modifying ATX store,
-# 7: remaining ordinary ISA, 9: self-modifying stack store.
-PROGRAMS = (1, 2, 3, 4, 5, 6, 7, 9)
+# 7: remaining ordinary ISA, 9: self-modifying stack store,
+# 10: floating-point group + A/Y/R dependencies,
+# 11: extracode E50-E56/E57/E64 service + M14,
+# 12: left-half ext_skip_half, 13: S74 halt, 14: reserved E60 trap,
+# 15: service-reported E70 trap, 16: service-reported E71 halt,
+# 17: E20 guest vector transfer.
+PROGRAM_RETIRES = {
+    1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
+    10: 160, 11: 160, 12: 160, 17: 160,
+    13: 3, 14: 3, 15: 3, 16: 3,
+}
+PROGRAMS = tuple(PROGRAM_RETIRES)
 
 
 def locate_icarus() -> tuple[Path, Path] | None:
@@ -105,15 +115,16 @@ class LockstepTbTests(unittest.TestCase):
                 compiled.returncode, 0, compiled.stdout + compiled.stderr
             )
             for program in PROGRAMS:
+                retires = PROGRAM_RETIRES[program]
                 run = subprocess.run(
                     [str(vvp), str(out), f"+PROG={program}",
-                     f"+RETIRES={RETIRES}"],
+                     f"+RETIRES={retires}"],
                     cwd=ROOT, capture_output=True, text=True, timeout=60,
                 )
                 output = run.stdout + run.stderr
                 self.assertEqual(run.returncode, 0, output)
                 self.assertIn(
-                    f"PIPE_LOCKSTEP PASS prog={program} retired={RETIRES}",
+                    f"PIPE_LOCKSTEP PASS prog={program} retired={retires}",
                     run.stdout, output,
                 )
                 self.assertNotIn("FIRST_DIVERGENCE", output)

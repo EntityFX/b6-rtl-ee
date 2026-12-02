@@ -1,10 +1,12 @@
-"""Seeded-random lockstep test for the M3a ordinary-instruction pipeline.
+"""Seeded-random lockstep test for the M3b1 pipeline.
 
 The generator emits a deterministic sparse ``$readmemh`` image and the
 lockstep TB runs it against the golden multi-cycle core.  Every sequence is
 64 committed instructions; the test runs 100 different seeds.
 
-The generated program uses only opcodes the M3a pipeline claims to support.
+The generated program uses only opcodes the M3b1 pipeline claims to support,
+including a controlled FPU and extracode service mix.  The TB's deterministic
+external service model answers E50-E57/E64 with fixed A/R for both cores.
 It keeps code and data apart, constrains memory-writing instructions to the
 data window and constrains branch targets to the code window.  Stack forms
 move M15 by at most one per execution; M15 starts near the middle of the data
@@ -54,16 +56,38 @@ DATA_LO = 0x0800
 DATA_HI = 0x0FFF
 M15_INIT = 0x0A00
 
-# Supported ordinary opcodes (extracode, FPU, privileged and STOP excluded).
+# Supported M3b1 opcodes: ordinary M3a, the full FPU group, and the service
+# forms E50-E57/E64.  STOP, supervisor/native dispatch and the halt/trap
+# boundary are directed-only (a random halt would truncate the sequence).
 OP = {
     "ATX": 0,
     "STX": 1,
     "XTS": 3,
+    "A_PLUS_X": 4,
+    "A_MINUS_X": 5,
+    "X_MINUS_A": 6,
+    "AMX": 7,
     "XTA": 8,
     "AAX": 9,
     "AEX": 10,
+    "ARX": 11,
+    "AVX": 12,
     "AOX": 13,
+    "A_DIV_X": 14,
+    "A_MUL_X": 15,
+    "APX": 16,
+    "AUX": 17,
+    "ACX": 18,
+    "ANX": 19,
+    "E_PLUS_X": 20,
+    "E_MINUS_X": 21,
+    "ASX": 22,
     "XTR": 23,
+    "RTE": 24,
+    "YTA": 25,
+    "E_PLUS_N": 28,
+    "E_MINUS_N": 29,
+    "ASN": 30,
     "NTR": 31,
     "ATI": 32,
     "STI": 33,
@@ -71,6 +95,15 @@ OP = {
     "ITS": 35,
     "MTJ": 36,
     "J_PLUS_M": 37,
+    "S50": 40,
+    "S51": 41,
+    "S52": 42,
+    "S53": 43,
+    "S54": 44,
+    "S55": 45,
+    "S56": 46,
+    "S57": 47,
+    "S64": 52,
     "UTC": 66,
     "WTC": 67,
     "VTM": 68,
@@ -84,6 +117,14 @@ OP = {
     "S36": 78,
     "VLM": 79,
 }
+
+FPU_OPS = (
+    "A_PLUS_X", "A_MINUS_X", "X_MINUS_A", "AMX", "ARX", "AVX",
+    "A_DIV_X", "A_MUL_X", "APX", "AUX", "ACX", "ANX",
+    "E_PLUS_X", "E_MINUS_X", "ASX", "RTE", "YTA",
+    "E_PLUS_N", "E_MINUS_N", "ASN",
+)
+EXT_OPS = ("S50", "S51", "S52", "S53", "S54", "S55", "S56", "S57", "S64")
 
 SUPPORTED = frozenset(OP.values())
 BRANCH_OPS = (
@@ -137,8 +178,9 @@ def _choose(
     kinds = [
         "alu", "load", "store", "stack", "stack_atx", "predec",
         "mindex", "vmove", "xtr", "ntr", "ita", "branch", "cwrite",
+        "fpu", "ext",
     ]
-    weights = [10, 8, 6, 4, 2, 3, 6, 6, 5, 4, 5, 10, 5]
+    weights = [10, 8, 6, 4, 2, 3, 6, 6, 5, 4, 5, 10, 5, 12, 8]
     if stack_budget <= 0:
         for index, name in enumerate(kinds):
             if name in ("stack", "stack_atx", "predec"):
@@ -185,6 +227,16 @@ def _choose(
         # reg=0 means M0 (always zero): no M15 side effect, deterministic
         # conditions for the M-based branches, and target == address field.
         return OP[rng.choice(BRANCH_OPS)], 0, _code_target(rng), False, 0
+    if kind == "fpu":
+        # reg 0..14 avoids the stack pre-decrement form; the memory operand
+        # may be any word (random data or code is equally deterministic).
+        return OP[rng.choice(FPU_OPS)], rng.randrange(0, 15), \
+            rng.randrange(0, 0x1000), False, 0
+    if kind == "ext":
+        # Service forms answer with fixed A/R in the lockstep TB; keep EA in
+        # the data window so M14 stays a normal data address.
+        return OP[rng.choice(EXT_OPS)], rng.randrange(0, 15), \
+            _data_addr(rng), False, 0
     # C writer: the next instruction is forced into the C-safe subset above.
     if rng.random() < 0.5:
         return OP["UTC"], 0, rng.randrange(0, 0x1000), True, 0
@@ -315,7 +367,7 @@ class GeneratorTests(unittest.TestCase):
                     else (64 + ((op >> 15) & 0xF))
                 self.assertIn(opcode, SUPPORTED, (word_addr, hex(op)))
 
-    def test_generated_seeds_cover_whole_ordinary_isa(self) -> None:
+    def test_generated_seeds_cover_whole_supported_isa(self) -> None:
         seen: set[int] = set()
         for seed in range(SEQUENCES):
             image = generate_image(seed)
