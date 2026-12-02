@@ -118,6 +118,7 @@ module besm6_machine_tb;
   integer maxret_arg;
   integer trace_arg;
   integer tracefrom_arg;
+  integer tracestride_arg;
   integer tracemem_arg;
   integer tracezero_arg;
   integer print_deferred_arg;
@@ -152,6 +153,20 @@ module besm6_machine_tb;
     if (char_fd != 0) $fclose(char_fd);
   end
 
+  // Trace hooks.  The golden core exposes pvr_o/w_q/retire_o directly; the
+  // pipeline boundary publishes the official commit signal instead, and has no
+  // PVR/W trace.  These are simulation-only diagnostics, never architectural
+  // state, so the pipeline equivalents are a commit pulse and constant zeros.
+`ifdef BESM6_PIPE_CORE
+  wire        trace_pvr_o    = 1'b0;
+  wire [23:0] trace_w        = 24'd0;
+  wire        trace_retire_o = dut.u_cpu.commit_o;
+`else
+  wire        trace_pvr_o    = dut.u_core.pvr_o;
+  wire [23:0] trace_w        = dut.u_core.w_q;
+  wire        trace_retire_o = dut.u_core.retire_o;
+`endif
+
   // Capture the half-word that PVR accepted, before K/H advances.  This is
   // the instruction that RETIRE will publish, not the next fetch address.
   always_ff @(posedge clk) begin
@@ -161,7 +176,7 @@ module besm6_machine_tb;
       trace_w_q <= 24'd0;
       trace_next_k_q <= 15'd0;
       trace_next_h_q <= 1'b0;
-    end else if (dut.u_core.pvr_o) begin
+    end else if (trace_pvr_o) begin
       trace_pc_q <= k;
       trace_h_q <= h;
       trace_w_q <= h ? fetch_data[23:0] : fetch_data[47:24];
@@ -180,7 +195,7 @@ module besm6_machine_tb;
     if (!rst && tracemem_arg != 0 && mem_req && mem_write &&
         (mem_addr == 15'd0 || mem_addr == 15'h1614)) begin
       $display("MEMWR addr=%0o W=%h A=%h K=%0o H=%0d EA=%0o stage=%0d",
-               mem_addr, dut.u_core.w_q, a, k, h, effective_addr, stage);
+               mem_addr, trace_w, a, k, h, effective_addr, stage);
     end
   end
 
@@ -205,8 +220,9 @@ module besm6_machine_tb;
   end
 
   always @(posedge clk) begin
-    if (!rst && trace_arg != 0 && dut.u_core.retire_o &&
-        retired >= tracefrom_arg) begin
+    if (!rst && trace_arg != 0 && trace_retire_o &&
+        retired >= tracefrom_arg &&
+        ((retired - tracefrom_arg) % tracestride_arg == 0)) begin
       // Wait for the register-file publish, then report the post-RETIRE state.
       #1;
       $display("TRACE ret=%0d cycles=%0d PC=%0o H=%0d W=%h nextK=%0o nextH=%0d K=%0o HH=%0d AC=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o M15=%0o MFLAT=%h EA=%0o op=%0o",
@@ -423,6 +439,11 @@ module besm6_machine_tb;
     tracefrom_arg = 0;
     if (!$value$plusargs("TRACEFROM=%d", tracefrom_arg))
       tracefrom_arg = 0;
+    tracestride_arg = 1;
+    if (!$value$plusargs("TRACESTRIDE=%d", tracestride_arg))
+      tracestride_arg = 1;
+    if (tracestride_arg < 1)
+      tracestride_arg = 1;
     tracemem_arg = 0;
     if (!$value$plusargs("TRACEMEM=%d", tracemem_arg))
       tracemem_arg = 0;

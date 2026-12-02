@@ -103,9 +103,19 @@ def main() -> int:
                         help="extra +plusarg passed to vvp (repeatable)")
     parser.add_argument("--iverilog-bin", default=None,
                         help="directory containing iverilog.exe and vvp.exe")
+    parser.add_argument("--pipe-core", action="store_true",
+                        help="compile the machine with -DBESM6_PIPE_CORE "
+                             "(pipeline CPU; default: golden besm6_core)")
+    parser.add_argument("--define", action="append", default=[], metavar="NAME",
+                        help="extra Verilog define (repeatable), e.g. "
+                             "--define BESM6_PIPE_CORE")
     parser.add_argument("--out", default=None,
                         help="compiled .vvp path (default: temp)")
     args = parser.parse_args()
+
+    defines = list(args.define)
+    if args.pipe_core and "BESM6_PIPE_CORE" not in defines:
+        defines.append("BESM6_PIPE_CORE")
 
     sim = locate_simulator(args.iverilog_bin)
     if sim is None:
@@ -126,6 +136,7 @@ def main() -> int:
     top_module = "besm6_machine_tb" if args.top == "besm6_machine" else args.top
     compile_cmd = [
         str(iverilog), "-g2012", "-DBESM6_SIM_PRELOAD",
+        *[f"-D{name}" for name in defines],
         "-s", top_module, "-I", str(RTL),
         "-o", str(out), *map(str, source_files(args.top))
     ]

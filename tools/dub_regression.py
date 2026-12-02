@@ -1186,6 +1186,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "(default: 900)")
     parser.add_argument("--iverilog-bin", default=None,
                         help="directory containing iverilog.exe and vvp.exe")
+    parser.add_argument("--pipe-core", action="store_true",
+                        help="compile the machine with -DBESM6_PIPE_CORE "
+                             "(pipeline CPU; default: golden besm6_core)")
+    parser.add_argument("--define", action="append", default=[], metavar="NAME",
+                        help="extra Verilog define (repeatable), e.g. "
+                             "--define BESM6_PIPE_CORE")
     parser.add_argument("--max-report", type=int, default=10,
                         help="maximum diffs kept per comparison (default: 10)")
     args = parser.parse_args(argv)
@@ -1254,6 +1260,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     run_dir.mkdir()
 
+    defines = list(args.define)
+    if args.pipe_core and "BESM6_PIPE_CORE" not in defines:
+        defines.append("BESM6_PIPE_CORE")
+
     config = {
         "pattern": args.pattern,
         "only": args.only,
@@ -1264,6 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
         "csharpPrefix": csharp_prefix,
         "iverilog": str(iverilog),
         "vvp": str(vvp),
+        "defines": defines,
         "csharpTimeout": args.csharp_timeout,
         "exportTimeout": args.export_timeout,
         "simTimeout": args.sim_timeout,
@@ -1281,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
         vvp_path = run_dir / "besm6_machine_tb.vvp"
         compile_cmd = [
             str(iverilog), "-g2012", "-DBESM6_SIM_PRELOAD",
+            *[f"-D{name}" for name in defines],
             "-s", "besm6_machine_tb", "-I", str(rtl_sim.RTL),
             "-o", str(vvp_path), *map(str, sources),
         ]
