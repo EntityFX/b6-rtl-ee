@@ -55,7 +55,9 @@ cold boot. Синтезируемый `besm6_boot_rom.sv` хранит те же
   список необходимых reference changes — `native-monsys-blocker.md`.
 
 Текущий официальный top — `besm6_soc_complete_top`; inventory и статус —
-[`soc-blocks.md`](soc-blocks.md). Полная регрессия: **226 tests OK, 2 skipped**.
+[`soc-blocks.md`](soc-blocks.md). Полный suite на текущем дереве:
+**348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip — opt-in long
+pipeline `.dub`, не missing fixtures.
 Hosted MONSYS cold start с пустым барабаном: 76 174 retire-границы, память и
 202 символа вывода совпали. Hosted MONSYS с реальным `examples/assem.dub`
 job (drum 1 + MONSYS disk): **880 206 retire-границ**, память и 1302 символа

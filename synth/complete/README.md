@@ -1,7 +1,7 @@
 # Unified SoC: real synthesis / lint / STA attempt
 
 Target top: `besm6_soc_complete_top` in `sv/rtl/besm6_soc_complete_top.sv`.
-Target revision: **HEAD `a02fa64`** (02.12.2026); historical snapshot
+Target revision: **HEAD `e0ec171`** (02.12.2026); historical snapshot
 `75864fb` is retained below.
 
 ## Working-tree follow-up (01–02.12.2026)
@@ -41,8 +41,10 @@ view change eliminates the corresponding Verilator UNOPTFLAT warnings; a
 subsequent strict Yosys/Slang `check -assert` on the updated tree exited 0
 with 0 structural problems. After moving print real-format temporaries to
 combinational logic, the full-top `run_slang_check.ps1` repeat completed with
-**0 errors, 0 frontend warnings and 0 structural problems**. This check is not
-a timing or hardware signoff.
+**0 errors, 1 warning and 0 structural problems**. The single warning is an
+asynchronous load value missing for `p_attach.i` at
+`sv/rtl/besm6_media.sv:1121`; CPU-only Slang is 0 warnings / 0 problems. This
+check is not a timing or hardware signoff.
 AST compilation alone is not a synthesis result. CPU-only Slang lowering and
 `check` do complete; see `synth/cpu/README.md`.
 

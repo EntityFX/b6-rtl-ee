@@ -24,8 +24,9 @@
   UART/timer, peripheral bridge.
 - **Конвейер:** 4-стадийный вариант с lockstep на 80/80 канонических кодах
   декодера. На реальных примерах `assem` даёт CPI 2,916, `b/hello` — 3,025.
-  Все **13/13** pipeline `.dub` прошли exact; ранние 6 примеров — до retimed
-  FPU, последние 3 Dhrystone — уже с ним.
+  Все **13/13** pipeline `.dub` прошли exact, без блокеров; 10 примеров
+  (включая `dhrystone-baseline-ftn`) — до retimed FPU, последние 3 Dhrystone —
+  уже с ним.
 - **Верификация:** directed-тесты блоков, lockstep, seeded-random, formal,
   Verilator lint и generic synthesis.
 - **Документация:** включая препринт [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
@@ -65,7 +66,7 @@ hosted/diagnostic-стенд. MESM-6 остаётся ближайшим ана�
 | Hosted 13 `.dub` | **13/13 PASS exact** |
 | BEMSH | **PASS exact** |
 | MONSYS `*assem` | **PASS exact** |
-| Pipeline `.dub` | **13/13 PASS exact** (6 до retimed FPU, 3 Dhrystone с ним) |
+| Pipeline `.dub` | **13/13 PASS exact** (10 до retimed FPU, 3 Dhrystone с ним) |
 | Formal | **36 задач:** 26 PASS, 2 UNKNOWN, 8 expected FAIL |
 | Verilator lint | **0 warnings** |
 | Generic synthesis | 218 153 cell SoC, 180 831 cell CPU |
@@ -108,8 +109,10 @@ python -X utf8 tools/dub_regression.py `
   --only b/hello --pipe-core
 ```
 
-Полный `unittest discover` требует финального прогона на итоговом дереве;
-отдельные наборы (RTL, media, pipeline, microcode, machine) зелёные.
+Полный `unittest discover` на текущем дереве: **348 ran, 346 OK, 2 skipped,
+0 failures/errors**. Оба skip — opt-in long pipeline `.dub` (`BESM6_PIPE_DUB=1`,
+`BESM6_PIPE_DUB_HELLO=1`), не отсутствующие фикстуры. Clean checkout:
+**345 ran, 337 OK, 8 skipped, 0 failures**; fast CI: **24 ran, 0 skipped**.
 
 ## Как устроен проект
 
@@ -160,13 +163,18 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 ### Конвейер
 
 - 80/80 канонических кодов декодера в lockstep;
-- 28 pipeline-тестов;
+- 30 pipeline-тестов (включая retimed-FPU unit);
+- **13/13** pipeline `.dub` PASS exact; агрегатный CPI 2,776 (2,504–3,172);
+  10 примеров — до retimed FPU, 3 Dhrystone — после. Доказательство — union
+  трёх прогонов (main 6, small 5 с дубликатом `bemsh`, remaining Dhrystone 3),
+  не один `summary.json`;
 - `assem` — CPI 2,916; `b/hello` — CPI 3,025;
-- текущий статус и известные ограничения —
-  [`docs/pipeline-m4b2c.md`](docs/pipeline-m4b2c.md).
+- таблица и run roots — [`docs/example-regression.md`](docs/example-regression.md);
+  история stale-prefetch — [`docs/pipeline-m4b2c.md`](docs/pipeline-m4b2c.md).
 
 Важно: конвейер улучшает архитектурный CPI, но **не ускоряет event-driven
-симуляцию Icarus**. На `assem` wall-clock вырос с 276 до 652 секунд.
+симуляцию Icarus**. На раннем `assem` (до M4b2c) wall-clock вырос с 276 до
+652 секунд; после retimed FPU не перемерялся.
 
 ### Verilator
 
@@ -197,9 +205,11 @@ Full-RTL hierarchical Verilator **работает** и даёт exact на `smo
 
 **Hybrid Verilator:** CPU/шина/MMU/print/math — RTL, `besm6_media` заменена
 C++-моделью через DPI. На `assem` — exact state/32768 memory/output SHA,
-**99 с против 229 с у Icarus (~2,3×)**; сборка ~58 с при пике ~2,1 ГБ.
-Это не full-RTL media signoff и не cycle-accurate: media RTL остаётся
-референсом на Icarus. Детали — [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md).
+**99 с против 229 с у Icarus (~2,3×)**; сборка ~58 с при пике ~2,1 ГБ,
+C++ 20,7 МБ, exe 4,28 МБ. Это не full-RTL media signoff и не cycle-accurate:
+media RTL остаётся референсом на Icarus. Полный hybrid-прогон 13 примеров ещё
+идёт; 13/13 hybrid не заявляется. Детали —
+[`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md).
 
 ### Formal
 
@@ -211,7 +221,9 @@ safety-доказательства, не coverage closure. Детали — [`s
 ### Lint и synthesis
 
 Verilator — **0 warnings**. Yosys+Slang проходит CPU-only и full-top
-structural `check`; получен generic netlist. Mapped synthesis и STA
+structural `check`; full-top даёт **1 warning** (async load `p_attach.i` в
+`besm6_media.sv:1121`), 0 problems; CPU-only — 0 warnings / 0 problems;
+получен generic netlist. Mapped synthesis и STA
 заблокированы отсутствием Liberty, OpenSTA, SDC и mapped netlist. Детали —
 [`synth/complete/README.md`](synth/complete/README.md).
 
@@ -220,7 +232,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - Архитектура и карта памяти — [`docs/memory-map.md`](docs/memory-map.md);
 - блоки SoC — [`docs/soc-blocks.md`](docs/soc-blocks.md);
 - границы RTL/моделей — [`docs/model-vs-hardware.md`](docs/model-vs-hardware.md);
-- соглашение об именовании (`ApplyC` → `c_active`) — [`docs/naming.md`](docs/naming.md);
+- соглашение об именовании (C-active (историческое ApplyC) → `c_active`) — [`docs/naming.md`](docs/naming.md);
 - план и критерии приёмки — [`docs/rtl-100-plan.md`](docs/rtl-100-plan.md);
 - статус примеров — [`docs/example-regression.md`](docs/example-regression.md);
 - план конвейера — [`docs/pipeline-plan.md`](docs/pipeline-plan.md);
@@ -241,9 +253,10 @@ hardwareOsBootProven=false
 timingStatus=unknown
 ```
 
-Функциональная RTL-часть и hosted-сверка закрыты. Дальше — полный pipeline-
-прогон, финальная регрессия, formal pipeline и — только при наличии внешних
-входов — mapped synthesis/STA. FPGA/board и native OS boot остаются вне scope.
+Функциональная RTL-часть, hosted-сверка, pipeline-прогон 13/13 и полная
+регрессия (**348 ran / 346 OK / 2 opt-in skips**) закрыты. Дальше — full
+hybrid 13 (сейчас в процессе) и — только при наличии внешних входов — mapped
+synthesis/STA. FPGA/board и native OS boot остаются вне scope.
 
 ## Лицензия
 

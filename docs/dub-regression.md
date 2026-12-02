@@ -46,7 +46,8 @@ directory; an existing directory is never reused. Job results are written as
 | `TOOL_ERROR` | Build/export/parse/invocation failure, including a missing input image. |
 
 M1..M15 are reported and warned about on mismatch, but they are not part of the
-required `PASS` checks (the harness halt line does not print `ApplyC`, so that
+required `PASS` checks (the harness halt line does not print C-active, historical
+ApplyC / `c_active`, so that
 field is also informational only).
 
 ## Media mapping

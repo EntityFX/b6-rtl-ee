@@ -19,8 +19,8 @@
   `tools/CSharpBridge/`, `tools/besm6tape.py`;
 - `tapes/` и `examples/` — ленты и небольшие задания на разных языках,
   включая Dhrystone;
-- `docs/paper-besm6-chip.md` + `.bib` — статья о разработке (~6 934 слова,
-  12 разделов, 28 ссылок).
+- `docs/paper-besm6-chip.md` + `.bib` — статья о разработке (~7,0 тыс. слов,
+  12 разделов, 36 ссылок).
 
 Python-модели, gate-композиты, harness и старые планы удалены. Не возвращать
 их без явной задачи.
@@ -63,8 +63,9 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 ```
 
 Дифференциальная проверка: `tools/rtl_retire_compare.py` и
-`BESM6_TYPED_TRACE` (см. `README.md`). Сравнивать K/H/A/Y/R/C/ApplyC/M0..M15,
-retired-границы и память 32K×48.
+`BESM6_TYPED_TRACE` (см. `README.md`). Сравнивать K/H/A/Y/R/C-active
+(историческое ApplyC; сигнал `c_active`)/M0..M15, retired-границы и память
+32K×48.
 
 Для ограниченного cold-start MONSYS с пустым барабаном и полным сравнением до
 STOP (нужен C#-эталон и собранный bridge; каталог вывода должен быть новым):
@@ -75,23 +76,27 @@ python -X utf8 tools/monsys_retire_compare.py `
   --count 100000 --max-cycles 1500000 --allow-stop
 ```
 
-Последний известный локальный зелёный счёт — 226 тестов OK, 2 skipped
-(исторический, с локальными `reports/`). Полный suite требует финального
-прогона на итоговом дереве; пропущенные проверки не считать пройденными.
+Полный suite на текущем дереве: **348 ran, 346 OK, 2 skipped, 0 failures/errors**.
+Оба skip — opt-in long pipeline `.dub` (`BESM6_PIPE_DUB=1`,
+`BESM6_PIPE_DUB_HELLO=1`), не отсутствующие фикстуры. Clean checkout:
+**345 ran, 337 OK, 8 skipped, 0 failures**; fast CI: **24 ran, 0 skipped**.
 
 ## Ограничения
 
-- Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`;
-  это не mapped synthesis. Verilator lint текущего дерева — **0 warning'ов**
+- Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`
+  (full-top: 1 warning — async load `p_attach.i` в `besm6_media.sv:1121`,
+  0 problems; CPU-only: 0 warnings / 0 problems); это не mapped synthesis.
+  Verilator lint текущего дерева — **0 warning'ов**
   (`c577dcf`, media width cleanup); исторический счёт 204 не является текущим.
   Остаточные риски — `docs/rtl-quality-backlog.md`.
-- Formal: 26 задач — 18 PASS, 2 UNKNOWN (SMT induction), 6 ожидаемых FAIL;
-  очередь памяти доказана unbounded композиционным PDR, прямой монолитный PDR
-  остаётся UNKNOWN. Это safety, не coverage closure. Детали —
-  `synth/formal/README.md`.
+- Formal: **36 задач — 26 PASS, 2 UNKNOWN (SMT induction), 8 ожидаемых FAIL**
+  (negative controls); контур на `c4da371` — расширение 26-задачного на
+  `4df9292` задачами fetch-FIFO/hazard. Очередь памяти доказана unbounded
+  композиционным PDR, прямой монолитный PDR остаётся UNKNOWN. Это safety, не
+  coverage closure. Детали — `synth/formal/README.md`.
 - Нет mapped netlist, OpenSTA/библиотеки, STA/timing closure и FPGA signoff.
-  Generic netlist: SoC 218 153 ячейки, CPU 180 831 ячейка / 1 238 FF; это не
-  LUT, не µm² и не fmax.
+  Generic netlist: SoC 218 153 ячейки, CPU 180 831 ячейка / 1 238 FF, конвейер
+  с retimed FPU — 106 915 ячеек / 2 986 FF; это не LUT, не µm² и не fmax.
 - Pinout, BOM и PCB вне текущей задачи; без отдельной просьбы их не трогать.
 - `besm6_media` — упрощённая dense-модель, не исторический контроллер.
   E57 ASSIGN использует внешний каталог из трёх томов и точный `tape_id`;
@@ -115,10 +120,18 @@ python -X utf8 tools/monsys_retire_compare.py `
 - Golden hosted `.dub`: **13/13 PASS** exact на `b8b964d` и `97f8a70`,
   0 TIMEOUT/UNSUPPORTED/TOOL_ERROR. Прежние bounded `+MAXC=15000000` TIMEOUT
   на `75864fb` — исторические; `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
-- Конвейер M1–M4b2c закоммичен: 80/80 канонических кодов декодера, 28 pipeline-тестов;
-  `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`;
-  2/13 real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на
-  `assem`: 276.22 s golden против 651.89 s pipeline.
+- Конвейер M1–M4b2c закоммичен: 80/80 канонических кодов декодера, 30 pipeline-тестов;
+  **13/13** real pipeline `.dub` PASS exact (10 до retimed FPU, 3 Dhrystone
+  после), агрегатный CPI 2,776. Доказательство — union трёх прогонов: main
+  6 PASS, small 5 PASS (`bemsh` дублирует main), remaining Dhrystone 3 PASS;
+  это не один `summary.json`. Wall-clock Icarus на раннем `assem`: 276,22 s
+  golden против 651,89 s pipeline — историческая точка до M4b2c; после retimed
+  FPU не перемерялся.
+- Hybrid Verilator (C++ media через DPI): `assem` — exact state/32768
+  memory/output SHA, **99 s против 229 s у Icarus (~2,3×)**; сборка ~58 s при
+  пике ~2,1 ГБ, C++ 20,7 МБ, exe 4,28 МБ. Это не full-RTL media signoff и не
+  cycle-accurate; RTL `besm6_media` на Icarus остаётся референсом. Full hybrid
+  13 — в процессе; 13/13 hybrid не заявляется.
 - Микрокод E64 finish — **NO-GO** (+31.7 % cells, +59.1 % FF); трек остановлен.
 - MONSYS cold boot с реальным `examples/assem.dub` job (drum 1 + MONSYS disk)
   прошёл полностью: 880 206 retire-границ, память и 1302 символа вывода

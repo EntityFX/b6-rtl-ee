@@ -10,7 +10,7 @@
 - `besm6_pkg.sv` — 80 канонических кодов декодера (50 архитектурных команд) и типы управления;
 - `besm6_decoder.sv` — декодер с явными `valid`/`unsupported`/`trap`/`extracode`;
 - `besm6_alu.sv` — 52-битное АЛУ и флаги;
-- `besm6_address_unit.sv` — M0/C/M16/ApplyC и эффективный адрес;
+- `besm6_address_unit.sv` — M0/C/M16/C-active (историческое ApplyC; `c_active`) и эффективный адрес;
 - `besm6_arch_regs.sv` — единственный владелец архитектурных регистров;
 - `besm6_memory_if.sv` — `req/ready`, 8×50 store buffer;
 - `besm6_control.sv` — RPK/PVR/SPOP/IZOP/RETIRE и `retired`;

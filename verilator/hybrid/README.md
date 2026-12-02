@@ -40,6 +40,56 @@ For comparison, the full-RTL hierarchical media build is ~7.5 min and 14.2 GB
 peak. The hybrid excludes `besm6_media.sv` and `besm6_media_mem_sim.sv`; only
 the compact DPI shim and the C++ model are compiled.
 
+## Faster variants (branch `hybrid-fast`)
+
+Two independent levers are exposed by the build script:
+
+```powershell
+# A: current hybrid (golden core, Verilator -O1, default C++ OPT_*)
+...\build_hybrid_machine.ps1 -BuildRoot <A> -Force
+
+# B: pipeline CPU core
+...\build_hybrid_machine.ps1 -BuildRoot <B> -PipeCore -Force
+
+# C: Verilator -O2 plus C++ OPT_FAST/OPT_SLOW/OPT_GLOBAL=-O2
+...\build_hybrid_machine.ps1 -BuildRoot <C> -Opt 2 -CxxOpt -O2 -Force
+
+# D: pipeline + O2
+...\build_hybrid_machine.ps1 -BuildRoot <D> -PipeCore -Opt 2 -CxxOpt -O2 -Force
+```
+
+The same settings can be supplied through the environment:
+`BESM6_PIPE_CORE=1`, `BESM6_OPT_LEVEL=2`, `BESM6_CXX_OPT=-O2`.
+
+When `-CxxOpt` is set the script generates with `--cc --exe --main --timing`
+and then runs the generated makefile itself, because Verilator hard-assigns
+`OPT_FAST`/`OPT_SLOW`/`OPT_GLOBAL`; a plain `-CFLAGS -O2` is overridden by
+`OPT_FAST=-Os` on the compile line.
+
+Measured on `examples/assem.dub` against the existing full-RTL Icarus
+reference (same HEAD `e0ec171`; Icarus ~229 s, not rerun during this
+measurement). Host was also running the separate full hybrid 13 job, so wall
+times are noisy; one run per variant.
+
+| Variant | Build wall | Peak RSS | Exe | `assem` wall | Cycles | Exact |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| A golden, default | 55.9 s | 2022 MB | 4.28 MB | 97.72 s | 3,706,434 | yes |
+| B pipeline | 48.7 s | 2089 MB | 4.28 MB | 52.81 s | 2,600,947 | yes |
+| C golden + O2 | 52.6 s | 2023 MB | 3.98 MB | 37.34 s | 3,706,434 | yes |
+| D pipeline + O2 | 53.6 s | 2065 MB | 3.97 MB | **25.67 s** | 2,600,947 | yes |
+
+"Exact" means state line (ignoring `cycles`), all 32768 RAM words and the
+1302-byte character stream match Icarus; `hello` also matches state, 32768
+words and `2d 42 fe` for every variant. Speedups: B 1.85x, C 2.62x, D 3.81x
+over A; D is ~8.9x faster than the ~229 s Icarus reference. Pipeline hybrid
+cycles are higher than the pure-RTL pipeline figure (2,566,819) because the
+DPI media service is not cycle-accurate; architectural results are unaffected.
+
+Recommended fastest exact variant: **D (pipeline + O2)**. A second `assem`
+run of D gave 25.4 s, so the result is stable. The hybrid is still
+not media signoff and not cycle-accurate; run the full 13 on Icarus for
+signoff.
+
 ## Run
 
 ```powershell

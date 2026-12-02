@@ -1,6 +1,7 @@
 # SystemVerilog RTL
 
-Состав и статус соответствуют HEAD `0fbdab3` (30.11.2026). Это рукописный
+Исторический срез: состав и статус соответствуют HEAD `0fbdab3` (30.11.2026).
+Актуальный инвентарь и текущий статус — [`soc-blocks.md`](soc-blocks.md). Это рукописный
 функциональный RTL и hosted/diagnostic-стенды; не синтез, не hardware boot и не
 полный интегрированный SoC. Собран только первый SoC-срез. Полный инвентарь
 блоков — в [`soc-blocks.md`](soc-blocks.md).
@@ -12,8 +13,8 @@
 | `besm6_pkg.sv` | типы, 80 канонических кодов декодера (50 архитектурных команд), коды АЛУ и режимов |
 | `besm6_decoder.sv` | декодер с `valid/unsupported/trap/extracode` |
 | `besm6_alu.sv` | 52-битное АЛУ и флаги |
-| `besm6_address_unit.sv` | M0=0, C/M16, ApplyC, 15-битный адрес |
-| `besm6_arch_regs.sv` | A/Y/R/K/H/C/ApplyC/M1..M15, RETIRE |
+| `besm6_address_unit.sv` | M0=0, C/M16, C-active (историческое ApplyC; `c_active`), 15-битный адрес |
+| `besm6_arch_regs.sv` | A/Y/R/K/H/C/`c_active`/M1..M15, RETIRE |
 | `besm6_memory_if.sv` | `req/ready`, 8×50 store buffer, нулевой операнд |
 | `besm6_control.sv` | RPK → PVR → SPOP → IZOP → RETIRE |
 | `besm6_core.sv` | соединение CPU-блоков, extracode-граница, реальные `*67` watchpoints и native IRQ entry/return (в рабочем дереве) |
@@ -50,7 +51,7 @@ MMU, IRQ-controller, DRAM, UART/timer, peripheral bridge и hosted-тайлы в
 4. IZOP — АЛУ/FPU, store, extracode.
 5. RETIRE — публикация A/Y/R/C/M, ветвление, `retired`.
 
-`C/ApplyC` применяется к адресному полю до формирования эффективного адреса и
+C-active (историческое ApplyC; `c_active`) применяется к адресному полю до формирования эффективного адреса и
 ветвления. Левый экстракод после RETIRE пропускает правую половину слова
 (`K+1, H=0`). Адрес 0 читается как ноль, запись по нему игнорируется.
 
@@ -67,9 +68,11 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
   --mem sv/tb/fixtures/smoke.mem --expect 2
 ```
 
-На HEAD `0fbdab3` полный набор: **80 tests OK, 2 skipped**; до новых SoC-блоков
-было **65 tests OK, 2 skipped**. Пропуски двух Dhrystone-тестов — нет
-C#-фикстуры/reference trace в окружении. Directed-стенды новых блоков: bus
+Исторически на HEAD `0fbdab3` полный набор: **80 tests OK, 2 skipped**; до новых
+SoC-блоков было **65 tests OK, 2 skipped**. Пропуски двух Dhrystone-тестов — нет
+C#-фикстуры/reference trace в окружении. Текущий полный suite на дереве
+`e0ec171` — **348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip —
+opt-in long pipeline `.dub`. Directed-стенды новых блоков: bus
 **119 checks**, DRAM **60**, boot ROM **271**, UART/timer **24**, peripheral
 bridge **78**, MMU **40**, IRQ/supervisor **18**; первый SoC top —
 **5 тестов** (source/wiring, elaboration и smoke/hello/zero через шину).
@@ -90,7 +93,7 @@ C#-типизированной трассой через `tools/rtl_retire_comp
 `besm6_machine_tb.sv`, не RTL-логику и не обычный/native boot. Настоящие `*67`
 (E67) watchpoints реализованы в `besm6_core` и `besm6_xc_wrapper` и покрыты
 unit-тестами `tests/test_besm6_xc_wrapper.py` (fetch-hit, store-hit с redirect,
-сохранение C/ApplyC). Полный 7M-прогон **без `+DEBUGCONT`** — pending/in
+сохранение C-active (`c_active`)). Полный 7M-прогон **без `+DEBUGCONT`** — pending/in
 progress; исторические числа не следует выдавать за результат чистого path.
 
 ## Чтение GOST-потока `*64`

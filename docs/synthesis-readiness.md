@@ -110,10 +110,11 @@ Results:
 | `run_verilator_lint.ps1` | 0 | historical audit snapshot `a81ba8f`: 180 warnings (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`); current tree is 0 warnings |
 | `run_yosys.ps1` | 1 | `sv/rtl/besm6_decoder.sv:59: ERROR: syntax error, unexpected TOK_IMPORT` |
 
-The single Slang warning is:
+The single full-top Slang warning is (CPU-only Slang is 0 warnings / 0
+problems):
 
 ```text
-sv\rtl\besm6_media.sv:468: Warning: asynchronous load value missing for variable
+sv\rtl\besm6_media.sv:1121: Warning: asynchronous load value missing for variable
   '\u_xc.u_media.p_attach.i'
 ```
 

@@ -65,8 +65,10 @@ The shim does not keep a cycle-accurate view:
 
 This keeps final memory exact while avoiding a 32768-word upload per service.
 On `assem` the DPI path is slightly *fewer* total cycles than the RTL media
-path (3,706,434 vs 3,737,457) and ~2.0-2.2x faster wall-clock (113-129 s vs
-~250 s Icarus on this host).
+path (3,706,434 vs 3,737,457 in the recorded run) and **99 s vs 229 s** for
+Icarus on this host (~2.3x). Build is ~58 s at ~2.1 GB peak; generated C++ is
+20.7 MB and the executable is 4.28 MB. The cycle count is not a signoff metric
+and the shim is not cycle-accurate.
 
 ## E64 print ordering
 
@@ -172,11 +174,12 @@ The full table is in `hybrid/vendor/README.md`. Key points:
    service latency or exact cycle counts must use the RTL media on Icarus.
 2. **Cycle count is not a signoff metric**; final architectural state, memory
    and output are the checks here.
-3. **Fixture coverage**: only `smoke`, `hello` and `assem` were run. The other
-   hosted `.dub` files were not run (no full 13). Some need file catalogs,
-   multiple volumes, writable private mounts or physIo bootstraps; the model
-   supports them, but the hybrid harness must be given the matching images and
-   plusargs.
+3. **Fixture coverage**: `smoke`, `hello` and `assem` are the documented exact
+   fixtures. A full hybrid run of all 13 hosted `.dub` files is still in
+   progress; this is not a 13/13 hybrid result. Some examples need file
+   catalogs, multiple volumes, writable private mounts or physIo bootstraps;
+   the model supports them, but the hybrid harness must be given the matching
+   images and plusargs.
 4. **Plugin/plotter/puncher** and some *57 controls are explicit unsupported
    traps in the model, as in the RTL boundary.
 5. **Maintenance**: `hybrid/vendor/` is a copy. Re-copy it when the standalone

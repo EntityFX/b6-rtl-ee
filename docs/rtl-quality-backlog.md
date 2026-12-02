@@ -115,11 +115,11 @@ present** in the audit log:
 | `synth/cpu/run_yosys.ps1` | **FAIL**: same `import` at `besm6_decoder.sv:59` | Native frontend limitation |
 | `synth/cpu/run_verilator_lint.ps1` | 29 warnings (17 expand, 12 trunc) | CPU-only lint subset; not the complete-top gate |
 
-At this audit snapshot, the Slang pass was **not warning-free**. The log
-contains (historical; the current-tree Verilator count is 0):
+At this audit snapshot, the Slang pass was **not warning-free**. The full-top
+warning is still present (the current-tree Verilator count is 0):
 
 ```text
-sv\rtl\besm6_media.sv:466: Warning: asynchronous load value missing for variable
+sv\rtl\besm6_media.sv:1121: Warning: asynchronous load value missing for variable
   '\u_xc.u_media.p_attach.i'
 Build succeeded: 0 errors, 1 warning
 ...
@@ -128,7 +128,7 @@ Found and reported 0 problems.
 
 The script only checks the process exit code, so its printed `PASS` does not mean
 "0 warnings". The warning is the loop integer `i` inside the asynchronous-reset
-`always_ff` `p_attach` (declared at line 465, reset branch at 466). Without
+`always_ff` `p_attach` (declared at line 1119, warning at 1121). Without
 `BESM6_SIM_PRELOAD` the reset branch does not execute the loop that assigns `i`,
 so Slang treats it as an async-loaded variable without a reset value. This is a
 structural-cleanliness issue, not a proven functional bug.
@@ -290,7 +290,7 @@ restoring divider, then re-check area/timing. This is separate from lint.
 These are real warnings but currently look benign or are dead/defensive code.
 They should be cleaned or explicitly waived only after the P0/P1 items.
 
-- `sv/rtl/besm6_media.sv:464-466` — Slang async-load warning for loop variable
+- `sv/rtl/besm6_media.sv:1119-1121` — Slang async-load warning for loop variable
   `i` inside `p_attach`. Use `for (int i = ...)` in each loop or declare/initialize
   the loop variable outside the clocked process.
 - `sv/rtl/besm6_print.sv:97` — `localparam logic [3:0] LINEW = 128;` truncates
@@ -391,14 +391,16 @@ Exit criteria:
 - `run_verilator_lint.ps1` either reaches an agreed warning budget or
   `-Strict` passes with a short, reviewed waiver list. The current tree reaches
   **0 warnings** (`c577dcf`); keep this as a regression gate.
-- `run_slang_check.ps1` reports 0 errors, **0 warnings**, 0 problems; re-run on
+- `run_slang_check.ps1` reports 0 errors, 0 problems and either 0 warnings or a
+  documented waiver for the known `p_attach.i` async-load warning; re-run on
   the current tree rather than inferring from the audit snapshot.
 - Waivers are documented by class and reason; no blanket `-Wno-WIDTH`.
 
 ### Verification after every batch
 
 1. `run_verilator_lint.ps1` — record total and per-class counts.
-2. `run_slang_check.ps1` — require 0 errors, 0 warnings, `0 problems`.
+2. `run_slang_check.ps1` — require 0 errors and `0 problems`; record warnings
+   (full-top currently has 1 known `p_attach.i` async-load warning).
 3. `run_yosys.ps1` — record the native-frontend `import` limitation if it is
    still present; do not call it mapped synthesis.
 4. `python -X utf8 -m unittest discover -s tests` — full regression.

@@ -30,10 +30,12 @@
 (`sv/rtl/besm6_soc_complete_top.sv`).
 
 Pipeline CPU не является default: golden-путь собирается без флага, pipeline —
-с `-DBESM6_PIPE_CORE`. На нём 80/80 канонических кодов декодера и 28 pipeline-тестов;
-`assem`/`b/hello` прошли точно (CPI 2.916/3.025), но доказаны только 2 из 13
-real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на `assem`
-хуже golden (651.89 s против 276.22 s) при лучшем архитектурном CPI.
+с `-DBESM6_PIPE_CORE`. На нём 80/80 канонических кодов декодера и 30 pipeline-тестов;
+`assem`/`b/hello` прошли точно (CPI 2,916/3,025), а весь набор **13/13** real
+pipeline `.dub` — PASS exact (10 примеров до retimed FPU, 3 Dhrystone после;
+агрегатный CPI 2,776). Wall-clock Icarus на раннем `assem` хуже golden
+(651,89 s против 276,22 s) при лучшем архитектурном CPI; после retimed FPU
+не перемерялся.
 
 ## 2. Functional / hosted models
 

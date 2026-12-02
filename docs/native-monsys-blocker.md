@@ -9,7 +9,7 @@ native MONSYS, а не недоказанный RTL-баг.
   не выбирается.
 - Guest supervisor return ABI:
   - `IJ reg=2` → M26, `IJ reg=3` → M27;
-  - saved H/ApplyC/mode/privilege;
+  - saved H/C-active (историческое ApplyC; `c_active`)/mode/privilege;
   - C не восстанавливается, как в C#.
 - Directed tests: native handler, IRQ, MMU-translated case.
 - Hosted MONSYS cold-boot/job path не изменён и остаётся proven path.

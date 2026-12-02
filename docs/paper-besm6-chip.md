@@ -2,11 +2,11 @@
 
 **Препринт, проект b6-rtl-ee**
 
-Дата: 2 декабря 2026 г. Черновик 2. Базовая точка: `cc1f4dd`; текущий HEAD: `c4da371`; formal-контур — 36 задач на `c4da371`; pipeline-результат M4b2c — `765cebe`. Препринт не проходил рецензирования.
+Дата: 2 декабря 2026 г. Черновик 3. Базовая точка: `cc1f4dd`; текущий HEAD: `e0ec171`; formal-контур — 36 задач на `c4da371`; pipeline-прогон 13/13 — смешанный: 10 примеров до retimed FPU, 3 Dhrystone на дереве с retimed FPU (`c8d90fc`). Препринт не проходил рецензирования.
 
 ## 1. Аннотация
 
-Описывается рукописная RTL-модель БЭСМ-6 на SystemVerilog: 48-битное слово, 15-битная адресация, полуслова, регистры A/Y/R/C/M, экстракоды и виртуальная память. Работа ограничена функциональным RTL и hosted/diagnostic-проверками: это не кристалл, не FPGA и не доказательство загрузки ОС. Основной метод — дифференциальное сравнение с независимым C#-эталоном по конечному состоянию, всем 32 768 словам памяти и выводу. Golden дал 13/13 точных `.dub`-совпадений на двух снимках; hosted MONSYS `*assem` — 880 206 retire-границ и 1302 символа, BEMSH — 1 043 000 инструкций и 2138/2138 символов. Для 13 примеров измерены 48 575 982 инструкции и 203 522 738 тактов (CPI 4,110–4,373). Конвейер прошёл lockstep на 80/80 кодах декодера (64 коротких + 16 длинных; архитектурный набор — 50 команд); 9 из 13 различных примеров доказаны точно (CPI 2,871–3,171), включая `assem` 2,916 против 4,246 и `b/hello` 3,025 против 4,315; четыре Dhrystone-варианта в работе. Wall-clock Icarus на раннем `assem` вырос с 276,22 до 651,89 с (+136 %) при −31,3 % тактов. Формальный контур: 36 задач — 26 PASS, 2 UNKNOWN и 8 ожидаемых FAIL; 10 новых задач покрывают fetch-FIFO и hazard/forwarding, но инвалидация FIFO — только bounded BMC. Generic-оценки: 180 831 ячейка/1 238 FF для CPU, 218 153/5 640 для SoC, 190 925/2 351 для конвейера; это не LUT, µm² или fmax. Отрицательный результат E64: +31,7 % ячеек и +59,1 % FF. Mapped synthesis и STA заблокированы.
+Описывается рукописная RTL-модель БЭСМ-6 на SystemVerilog: 48-битное слово, 15-битная адресация, полуслова, регистры A/Y/R/C/M, экстракоды и виртуальная память. Работа ограничена функциональным RTL и hosted/diagnostic-проверками: это не кристалл, не FPGA и не доказательство загрузки ОС. Основной метод — дифференциальное сравнение с независимым C#-эталоном по конечному состоянию, всем 32 768 словам памяти и выводу. Golden дал 13/13 точных `.dub`-совпадений на двух снимках; hosted MONSYS `*assem` — 880 206 retire-границ и 1302 символа, BEMSH — 1 043 000 инструкций и 2138/2138 символов. Для 13 примеров измерены 48 575 982 инструкции и 203 522 738 тактов (CPI 4,110–4,373). Конвейер прошёл lockstep на 80/80 кодах декодера (64 коротких + 16 длинных; архитектурный набор — 50 команд); **13 из 13** pipeline `.dub` доказаны точно (CPI 2,504–3,172; агрегат 2,776), 10 примеров сняты до retimed FPU, последние 3 Dhrystone — после. Hybrid Verilator с C++ media через DPI даёт на `assem` exact state/32768 memory/output SHA за 99 с против 229 с у Icarus (~2,3×; сборка ~58 с, ~2,1 ГБ), но не является full-RTL media signoff и не cycle-accurate; полный hybrid 13 в процессе. Формальный контур: 36 задач — 26 PASS, 2 UNKNOWN и 8 ожидаемых FAIL. Generic-оценки: 180 831 ячейка/1 238 FF для CPU, 218 153/5 640 для SoC, 106 915/2 986 для конвейера с retimed FPU; это не LUT, µm² или fmax. Отрицательный результат E64: +31,7 % ячеек и +59,1 % FF.
 
 **Ключевые слова:** БЭСМ-6, SystemVerilog, RTL, дифференциальная верификация, MONSYS, Dhrystone, конвейер, экстракоды, формальная верификация, воспроизводимость.
 
@@ -16,13 +16,13 @@
 
 Цель — функциональная RTL-модель, пригодная для воспроизводимого дифференциального тестирования. Границы узкие: это RTL и симуляция, а не кремний (нет STA, FPGA, платы); сценарии hosted/diagnostic, где C#-эталон готовит память и медиа; native MONSYS OS boot не доказан из-за блокера в эталоне [15]; часть периферии — hosted-модели, а не исторические контроллеры [13].
 
-Вклад: (1) RTL-прототип — ядро, MMU, шина, контроллер памяти, boot ROM/copy, IRQ/супервизор, debug, hosted-сервисы и SoC-топ; (2) дифференциальная проверка с C# по retire, памяти 32K×48 и выводу; (3) измерения на 13 примерах, MONSYS и BEMSH; (4) конвейер с lockstep 80/80 кодов декодера и formal-контур 36 задач, включая fetch-FIFO/hazard; (5) отрицательный результат E64.
+Вклад: (1) RTL-прототип — ядро, MMU, шина, контроллер памяти, boot ROM/copy, IRQ/супервизор, debug, hosted-сервисы и SoC-топ; (2) дифференциальная проверка с C# по retire, памяти 32K×48 и выводу; (3) измерения на 13 примерах, MONSYS и BEMSH, а также hybrid Verilator путь с C++ media; (4) конвейер с lockstep 80/80 кодов декодера, 13/13 pipeline `.dub` и formal-контур 36 задач, включая fetch-FIFO/hazard; (5) отрицательный результат E64.
 
 Работа не утверждает, что БЭСМ-6 «повторена полностью». Утверждается проверяемое: на согласованном наборе сценариев RTL совпадает с эталоном по наблюдаемым границам, а расхождения, блокеры и непроверенные области перечислены явно. Разделение «измерено — оценено — заблокировано» — главное методологическое требование ниже.
 
 ### 2.1. Смежные работы и аналоги
 
-Ближайший архитектурный аналог — MESM-6, BESM-6-совместимый процессор на SystemVerilog [29–31]. Проект ориентирован на user-mode: оригинальный компилятор Паскаля, платы Basys 3 (Artix-7) и DE10-Lite (MAX 10), современные SPI/I2C-интерфейсы и среда Arduino IDE; код распространяется под MIT [29–31]. Это FPGA-first работа: её цель — переносимая мягкая модель для платы и учебных ретро-сценариев. b6-rtl-ee решает другую задачу: полная машина с супервизором, MMU, экстракодами, IRQ/debug, точное дифференциальное сравнение с C#-эталоном на реальных `.dub`-программах и формальные safety-доказательства. b6-rtl-ee не является FPGA-first и не заявляет hardware readiness; generic-синтез в нём — только структурный first gate.
+Ближайший архитектурный аналог — MESM-6, BESM-6-совместимый процессор на SystemVerilog [29–31]. Проект ориентирован на user-mode (компилятор Паскаля, платы Basys 3/DE10-Lite, MIT) [29–31]. Это FPGA-first работа: её цель — переносимая soft-модель для платы. b6-rtl-ee — полная машина (супервизор, MMU, экстракоды, IRQ/debug), дифференциальное сравнение с C# на `.dub` и formal safety. b6-rtl-ee не является FPGA-first и не заявляет hardware readiness; generic-синтез в нём — только структурный first gate.
 
 Программная линия также важна. SIMH-эмулятор БЭСМ-6 [32] и C#-эмулятор `besm6.net` [33] задают независимую семантическую базу; в прогонах использован локальный снимок C#-версии [27] как oracle для памяти, retire-трассы и вывода. В отличие от эмуляторов, предмет данной работы — RTL, а не программная модель; в отличие от MESM-6, проверяется не только user-mode, но и supervisor/MMU/IRQ/экстракодный шов, а корректность формулируется как точное совпадение с эталоном плюс formal-свойства с negative controls.
 
@@ -50,7 +50,7 @@
 
 ### 3.3. Регистры и форматы
 
-Регистры: A (48 бит), Y (48), R (6 бит режима), C/M16 (15) и M0–M15 (по 15). M0 — константа нуль, не пишется и не форвардится; M1–M15 — индексы, M15 также в стековых формах. `STI` пишет два M-регистра за commit, отсюда основной и вторичный M-порты. C/ApplyC потребляются следующей инструкцией и финальны только на commit, не в EX; это проверяет hazard-логика.
+Регистры: A (48 бит), Y (48), R (6 бит режима), C/M16 (15) и M0–M15 (по 15). M0 — константа нуль, не пишется и не форвардится; M1–M15 — индексы, M15 также в стековых формах. `STI` пишет два M-регистра за commit, отсюда основной и вторичный M-порты. Флаг C-active (историческое ApplyC; в RTL — `c_active`) потребляется следующей инструкцией и финален только на commit, не в EX; это проверяет hazard-логика.
 
 FPU: 7-битная экспонента `[47:41]`, 41-битная знаковая мантисса `[40:0]`; `fpu_exec` упакован как `[96]=overflow`, `[95:48]=Y`, `[47:0]=A` [23]. Реализованы все 20 FPU-опкодов. Трансцендентных sin/cos/log/exp/sqrt в CPU FPU нет: `ANX` — нормализация, `YTA` — экспонента, `RTE` — упаковка [23].
 
@@ -67,14 +67,14 @@ FPU: 7-битная экспонента `[47:41]`, 41-битная знаков
 | Компонент | Реализация | Статус |
 |---|---|---|
 | Ядро | 80 кодов декодера (64+16), 50 архитектурных команд, RPK→PVR→SPOP→IZOP→RETIRE, A/Y/R/C/M | функциональный RTL |
-| FPU | 20 опкодов, комбинационный `fpu_exec`, 7+41 | функциональный RTL |
+| FPU | 20 опкодов; golden `fpu_exec` комбинационный, pipeline `besm6_fpu_unit` — fast path + multi-cycle DIV/PACK | функциональный RTL |
 | MMU | 32 достижимые записи из 64, защита, fetch+data, без TLB/page walk | функциональный RTL |
 | Шина и память | arbiter, 32K×48, 8-записный store queue, forwarding | функциональный RTL |
 | Boot ROM/copy | 12 loader-слов + 9 table-слов, reset `K=1032/H=0` | функциональный RTL |
 | IRQ/супервизор | 8 level-источников, mask/pending/priority/vector/ack, M23/M26/M27 | функциональный RTL |
 | Media E57/E70 | внешняя media-память, 3 слота каталога, physIo-копия, lazy mount | hosted-модель |
 | Print/math E50–E56, E64 | line buffering, deferred finish, hosted-арифметика | hosted-модель |
-| Конвейер | IF/ID/EX/MEM-WB, 80/80 кодов декодера lockstep, IRQ/debug/fault/STOP | экспериментальный RTL |
+| Конвейер | IF/ID/EX/MEM-WB, 80/80 кодов декодера lockstep, IRQ/debug/fault/STOP, 13/13 pipeline `.dub` | экспериментальный RTL |
 
 Слово «функциональный» здесь означает «проходит симуляцию и directed/differential-проверки», а не «синтезирован и работает в железе» [12, 13].
 
@@ -94,11 +94,11 @@ Generic-ячейки Yosys легко спутать с площадью, а т�
 
 Независимый эталон — C#-реализация `besm6.net` [27]. Мост `tools/CSharpBridge` экспортирует загрузочную фикстуру, типизированную retire-трассу, финальную память и вывод. RTL-прогон получает тот же образ памяти и медиа; сравнение выполняют `tools/rtl_retire_compare.py` и `tools/dub_regression.py` [26].
 
-Для длинных сценариев сравнение идёт по retire-границам: K/H/A/Y/R/C/ApplyC/M0..M15 и полуслово; отдельно — 32 768 слов и вывод. Для 13 `.dub` runner требует STOP, совпадения K/H/A/R/C, памяти и точного вывода; M1..M15 только предупреждают [26]. Это не пошаговая эквивалентность всех M-регистров; для MONSYS/BEMSH сравнение выполнялось отдельно и совпало.
+Для длинных сценариев сравнение идёт по retire-границам: K/H/A/Y/R/C/`c_active`/M0..M15 и полуслово; отдельно — 32 768 слов и вывод. Для 13 `.dub` runner требует STOP, совпадения K/H/A/R/C, памяти и точного вывода; M1..M15 только предупреждают [26]. Это не пошаговая эквивалентность всех M-регистров.
 
 ### 4.3. Hosted MONSYS
 
-MONSYS загружается не «нативно». C#-загрузчик монтирует диск MONSYS на unit 24, отображает drum 17 на disk 24, пишет 12 loader-слов по адресам 1032..1043 и 9 table-слов по 1536..1544, устанавливает `K=1032/H=0` [14]. RTL воспроизводит тот же образ через `besm6_boot_rom`/`besm6_boot_copy` и media-модель. Это проверяет загрузочную проводку и исполнение, но не является аппаратным cold boot и не доказывает полную загрузку ОС.
+MONSYS загружается не «нативно». C#-загрузчик монтирует диск MONSYS на unit 24, отображает drum 17 на disk 24, пишет 12 loader-слов по адресам 1032..1043 и 9 table-слов по 1536..1544, устанавливает `K=1032/H=0` [14]. RTL воспроизводит тот же образ через `besm6_boot_rom`/`besm6_boot_copy` и media-модель. Это проверяет загрузочную проводку и исполнение, но не является аппаратным cold boot.
 
 Формулировки «hosted job path» и «diagnostic» фиксируют, что память и устройства подготовлены программно, а не реальным ПЗУ/контроллером.
 
@@ -108,17 +108,17 @@ MONSYS загружается не «нативно». C#-загрузчик м�
 
 ### 4.5. Formal, lint и generic synthesis
 
-Formal-контур `synth/formal/` на текущем снимке `c4da371` содержит 36 задач: 26 PASS, 2 UNKNOWN (SMT induction) и 8 ожидаемых FAIL (negative controls). Он включает BMC, unbounded PDR, cover и negative controls для шины, арбитра, boot copy, dispatch, памяти, fetch-FIFO и hazard/forwarding [17]. Очередь памяти доказана композиционно: инварианты refinement, затем полный набор с ними как леммами. Для fetch-FIFO unbounded доказаны control/order/slots, но invalidation — только bounded BMC. Свойства — clocked immediate assertions в formal-копиях, потому что SVA не принимается frontend'ами. PDR доказывает safety после reset; liveness/fair progress не доказываются.
+Formal-контур `synth/formal/` на снимке `c4da371` содержит 36 задач: 26 PASS, 2 UNKNOWN (SMT induction) и 8 ожидаемых FAIL (negative controls). Он включает BMC, unbounded PDR, cover и negative controls для шины, арбитра, boot copy, dispatch, памяти, fetch-FIFO и hazard/forwarding [17]. Очередь памяти доказана композиционно: инварианты refinement, затем полный набор с ними как леммами. Для fetch-FIFO unbounded доказаны control/order/slots, но invalidation — только bounded BMC. Свойства — clocked immediate assertions в formal-копиях, потому что SVA не принимается frontend'ами. PDR доказывает safety после reset; liveness/fair progress не доказываются.
 
 Lint — Verilator; структура — Yosys+Slang. Generic synthesis — Yosys `synth` без Liberty, ячейки `$_AND_`, `$_MUX_`, `$_DFF_*`; не LUT, не µm², не fmax [16, 18].
 
 ### 4.6. Ограничения метода
 
-Главная угроза — общий источник истины: C# и RTL могли унаследовать одну ошибку; formal, directed и negative controls снижают, но не устраняют риск. Вторая — выборочность: 13 `.dub` и MONSYS/BEMSH не покрывают все программы и углы E57/E67. Третья — детерминированный TB: заглушка фиксирует A/R, память immediate-ready, media упрощена. Подробнее — разделы 6 и 9.
+Главная угроза — общий источник истины: C# и RTL могли унаследовать одну ошибку; formal, directed и negative controls снижают, но не устраняют риск. Вторая — выборочность: 13 `.dub` и MONSYS/BEMSH не покрывают все программы и углы E57/E67. Третья — детерминированный TB: заглушка фиксирует A/R, память immediate-ready, media упрощена.
 
 ### 4.7. Методология разработки и роль ИИ
 
-RTL и стенды разрабатывались ИИ-агентами под управлением человека: агенты предлагали и вносили изменения, человек задавал ограничения, проверял диффы и принимал решения. Это ускоряет рутину, но не заменяет верификацию и не является аргументом корректности. Поэтому вопрос «откуда известно, что это правильно» — вопрос о методе проверки.
+RTL и стенды разрабатывались ИИ-агентами под управлением человека: агенты предлагали изменения, человек задавал ограничения, проверял диффы и принимал решения. Это ускоряет рутину, но не является аргументом корректности; вопрос «откуда известно, что это правильно» — вопрос о методе проверки.
 
 Ответ — пять опор. (1) Golden differential: RTL против независимого C#-эмулятора по конечному состоянию, 32 768 словам и выводу; для длинных сценариев — по retire-границам. (2) Lockstep: golden-ядро и конвейер по retired-индексу, регистрам, store-трассе и памяти. (3) Directed и seeded-random тесты, включая negative controls, которые должны падать. (4) Формальные свойства с PDR/BMC и negative controls; PASS без контроля не считается доказательством. (5) Lint/Slang и чистый checkout. Ни один уровень не полон: differential наследует риск общей ошибки, formal покрывает блоки, не весь SoC.
 
@@ -170,9 +170,9 @@ Guest MMIO использует `*77` ABI: `EA[3:0]=0` — адрес в рег�
 
 ### 5.9. Четырёхстадийный конвейер
 
-`besm6_core_pipe` — IF/ID/EX/MEM-WB с commit в MEM-WB. Состояние пишет только MEM-WB; IF/ID/EX не меняют A/Y/R/C/M/K/H/ApplyC и память. Спекулятивны fetch, decode, EA, чтение регистров, ALU/FPU, load; store — только на commit. Есть fetch-FIFO 4, hazard/forwarding, 8-слотовый operand store buffer, exact fault/debug/IRQ и pre-advance для векторов/IRQ [19–21].
+`besm6_core_pipe` — IF/ID/EX/MEM-WB с commit в MEM-WB. Состояние пишет только MEM-WB; IF/ID/EX не меняют A/Y/R/C/M/K/H/`c_active` и память. Спекулятивны fetch, decode, EA, чтение регистров, ALU/FPU, load; store — только на commit. Есть fetch-FIFO 4, hazard/forwarding, 8-слотовый operand store buffer, exact fault/debug/IRQ и pre-advance для векторов/IRQ [19–21].
 
-Конвейер не подключён по умолчанию: `besm6_machine` собирается с golden `besm6_core`, pipeline-ветка — `-DBESM6_PIPE_CORE`. Это сохраняет golden-поведение и 13/13-базу. На `assem` CPI 2,916 против 4,246, после stale-prefetch fix `b/hello` — 3,025 против 4,315; точно доказаны 9 из 13 различных pipeline `.dub`, четыре Dhrystone-варианта в работе (раздел 7.2).
+Конвейер не подключён по умолчанию: `besm6_machine` собирается с golden `besm6_core`, pipeline-ветка — `-DBESM6_PIPE_CORE`. Это сохраняет golden-поведение и 13/13-базу. На `assem` CPI 2,916 против 4,246, после stale-prefetch fix `b/hello` — 3,025 против 4,315; точно доказаны 13 из 13 pipeline `.dub` — 10 примеров до retimed FPU и три Dhrystone после (раздел 7.2).
 
 ## 6. Верификация
 
@@ -180,7 +180,7 @@ Guest MMIO использует `*77` ABI: `EA[3:0]=0` — адрес в рег�
 
 Финальная таблица 13 примеров получена на двух снимках: `b8b964d` и `97f8a70` [10]. Оба прогона — `+EXPECT=3`, без `+DEBUGCONT`, с явными лимитами тактов; оба дали **13/13 PASS**, 0 TIMEOUT / UNSUPPORTED / TOOL_ERROR. У всех примеров зафиксированы STOP, совпадение K/H/A/Y/R/C и памяти, точный вывод [10].
 
-Это не пошаговая эквивалентность и не native boot. Это точное совпадение финальных архитектурных границ, всех 32 768 слов и вывода на согласованном наборе hosted-сценариев. Для 13 примеров суммарно измерено 48 575 982 retired и 203 522 738 тактов; агрегатный CPI = 4,190 (производное число).
+Это не пошаговая эквивалентность и не native boot. Это точное совпадение финальных архитектурных границ, всех 32 768 слов и вывода на согласованном наборе hosted-сценариев. Для 13 примеров суммарно измерено 48 575 982 retired и 203 522 738 тактов; агрегатный CPI = 4,190 (производное число). Тот же набор пройден на pipeline-ядре: **13/13 PASS exact** (раздел 7.2).
 
 ### 6.2. MONSYS и BEMSH
 
@@ -194,11 +194,11 @@ Dhrystone `NUMBER=10`: STOP, 7 018 051 retired, 28 843 429 тактов, все 
 
 Directed: bus **119**, DRAM **60**, boot ROM **271**, peripherals **24**, bridge **78**, MMU **40**, IRQ/supervisor **18**; print TB — **58** [8, 12]. `besm6_soc_complete_top`: cold boot 21 словом, hello `2D 42 FE`, MMU remap, IRQ `ack=1 vector=0x141` (10 тестов). Это directed, не OS boot и не coverage.
 
-Полный набор в рабочем дереве — **226 tests OK, 2 skipped**; пропуски — отсутствующие C#-фикстуры/reference trace, не PASS [8, 12]. В `tests/` 50 модулей, в `sv/rtl/` 44 файла, в `sv/tb/` 40. Число тестов не равно покрытию: functional coverage bins не закрывались.
+Полный набор в рабочем дереве — **348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip — opt-in long pipeline `.dub`, не missing fixtures. Clean checkout — **345 ran, 337 OK, 8 skipped, 0 failures**; fast CI — **24 ran, 0 skipped**. Число тестов не равно покрытию: functional coverage bins не закрывались.
 
 ### 6.4. Formal: 36 задач (ранее 26)
 
-Formal-контур в [17] на текущем снимке `c4da371` содержит 36 задач: 26 PASS, 2 UNKNOWN (SMT induction) и 8 ожидаемых FAIL (negative controls). Это расширение 26-задачного контура на `4df9292`: добавлены 10 задач для fetch-FIFO и hazard/forwarding конвейера — `pipe_fifo_control_pdr`, `pipe_fifo_order_pdr`, `pipe_fifo_slots_pdr`, `pipe_hazard_prove_pdr` (unbounded PASS), `pipe_fifo_bmc` (depth 20), `pipe_fifo_cover`, `pipe_hazard_bmc`, `pipe_hazard_cover`, а также negative controls `pipe_fifo_inv_bug` (step 10) и `pipe_hazard_ex_load_bug` (step 8).
+Formal-контур в [17] на снимке `c4da371` содержит 36 задач: 26 PASS, 2 UNKNOWN (SMT induction) и 8 ожидаемых FAIL (negative controls). Это расширение 26-задачного контура на `4df9292`: добавлены 10 задач для fetch-FIFO и hazard/forwarding конвейера — `pipe_fifo_control_pdr`, `pipe_fifo_order_pdr`, `pipe_fifo_slots_pdr`, `pipe_hazard_prove_pdr` (unbounded PASS), `pipe_fifo_bmc` (depth 20), `pipe_fifo_cover`, `pipe_hazard_bmc`, `pipe_hazard_cover`, а также negative controls `pipe_fifo_inv_bug` (step 10) и `pipe_hazard_ex_load_bug` (step 8).
 
 | Группа | Задачи | Результат |
 |---|---|---|
@@ -229,19 +229,19 @@ Formal-контур в [17] на текущем снимке `c4da371` соде�
 
 ### 6.5. Lint, Slang и generic synthesis
 
-На текущем дереве Verilator даёт **0 предупреждений, 0 ошибок**. Исторически было 180 (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`), затем 204 — базы разные, числа не сопоставимы [16]. Yosys+Slang `check -assert`: 0 errors, 1 warning (asynchronous load в `besm6_media.sv`), 0 problems; это word-level проверка, не mapped synthesis и не STA.
+На текущем дереве Verilator даёт **0 предупреждений, 0 ошибок**. Исторически было 180 (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`), затем 204 — базы разные, числа не сопоставимы [16]. Yosys+Slang `check -assert`: 0 errors, 1 warning (asynchronous load `p_attach.i` в `besm6_media.sv:1121`), 0 problems; CPU-only — 0/0; word-level проверка, не synthesis/STA.
 
 Generic synthesis: CPU `besm6_core` — **180 831 ячейка, 1 238 FF**, CMOS proxy ≈1 614 692 (не µm²). SoC с black-box math/print/media — **218 153 ячейки** (218 150 generic + 3 black-box), **5 640 FF**, proxy ≈1 854 452 [18]. Default full-SoC flow падает (SAT stack; lean — exit 3 на 192-битной арифметике), поэтому SoC получен через sv2v с black-box; это first gate, не площадь.
 
 ### 6.6. Чистый checkout и честность регрессии
 
-В чистом worktree на `75864fb` — **130 OK, 3 skipped** (нет локальных отчётов/фикстур) [10]; в текущем дереве — **226 OK, 2 skipped**. Чистая копия после последних изменений не перепроверялась [8], поэтому 226/2 — статус рабочего дерева, не clean-checkout-гарантия.
+В чистом worktree на `75864fb` — исторические **130 OK, 3 skipped** [10]. Сейчас clean checkout — **345 ran, 337 OK, 8 skipped, 0 failures**; рабочее дерево — **348 ran, 346 OK, 2 skipped, 0 failures/errors**. Два skip — opt-in long pipeline `.dub`. Fast CI — **24 ran, 0 skipped**.
 
 ### 6.7. Верификация конвейера
 
-Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по retired-индексу: K/H/A/Y/R/C/ApplyC/M1..M15, trap/unsupported/halted, store-трассу и память. Directed 1–40 покрывают ALU, load-use, store, H-half, ветвления, стек (`STX/XTS/ITS/STI`), `UTC/WTC`, self-modifying code, FPU, extracode, vector, halt/trap, fault, supervisor, IRQ и E67; программа 40 — repro stale-prefetch (`0o7404`/S70), падает до fix и проходит после. Seeded-random: 100×64 retire для обычного набора, IRQ и E67/IRQ, плюс 100×64 с ready-jitter [19–21].
+Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по retired-индексу: K/H/A/Y/R/C/`c_active`/M1..M15, trap/unsupported/halted, store-трассу и память. Directed 1–40 покрывают ALU, load-use, store, H-half, ветвления, стек (`STX/XTS/ITS/STI`), `UTC/WTC`, self-modifying code, FPU, extracode, vector, halt/trap, fault, supervisor, IRQ и E67; программа 40 — repro stale-prefetch (`0o7404`/S70), падает до fix и проходит после. Seeded-random: 100×64 retire для обычного набора, IRQ и E67/IRQ, плюс 100×64 с ready-jitter [19–21].
 
-Канонический sweep: **80/80 кодов декодера** lockstep (64 коротких + 16 длинных, включая reserved/trap/extracode; архитектурный набор — 50 команд), включая E67 (opcode 55); ранее было 79/80 с исключённым E67 [19]. Sweep — по одному образу на код декодера, не 80 реальных инструкций и не исчерпывающая проверка; random дополняет, но не заменяет coverage. Все **28** pipeline-тестов проходят. На pipeline-ядре точно доказаны **9 из 13** различных `.dub`: algol, assem, b/fibonacci, b/hello, bemsh, forex, fortran, ftn, pascal; четыре Dhrystone-варианта ещё в работе [28].
+Канонический sweep: **80/80 кодов декодера** lockstep (64 коротких + 16 длинных, включая reserved/trap/extracode; архитектурный набор — 50 команд), включая E67 (opcode 55); ранее было 79/80 с исключённым E67 [19]. Sweep — по одному образу на код, не 80 инструкций; random дополняет, но не заменяет coverage. Все **30** pipeline-тестов проходят. На pipeline-ядре точно доказаны **13 из 13** `.dub`: 10 примеров до retimed FPU (включая `dhrystone-baseline-ftn`) и три Dhrystone после [10, 28].
 
 ## 7. Результаты
 
@@ -265,29 +265,34 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 | ftn | 1 309 483 | 5 553 184 | 4,241 |
 | pascal | 1 600 097 | 6 867 621 | 4,292 |
 
-Диапазон 4,110–4,373; агрегат 4,190. Разброс — доля memory/stack/extracode и ожиданий памяти; Dhrystone-варианты близки, BEMSH выше из-за I/O/extracode. Это измерение RTL, не исторической БЭСМ-6.
+Диапазон 4,110–4,373; агрегат 4,190. Разброс — доля memory/stack/extracode и ожиданий памяти; Dhrystone-варианты близки, BEMSH выше из-за I/O/extracode.
 
-### 7.2. Конвейер: 80/80 кодов декодера, 9/13 exact, CPI 2,871–3,171 и wall-clock
+### 7.2. Конвейер: 80/80 кодов декодера, 13/13 exact, CPI 2,504–3,172 и wall-clock
 
 На `examples/assem.dub` pipeline-ядро PASS: 880 206 retired, 2 566 819 тактов, CPI 2,916 против golden 4,246; K/H/A/Y/R/C/M1..M15, все 32 768 слов и 1302/1302 символа совпали с C#. Ранний прогон: 2 566 302 такта; +517 (+0,02 %) — заморозка fetch на extracode [28].
 
-На `examples/b/hello.dub` pipeline PASS: 5 735 543 retired, 17 348 234 такта, CPI 3,025 против golden 4,315 (примерно на 30 % меньше тактов); 0/32768, вывод EXACT (2386/2386). Прежний trap на retired 5 143 120 — stale-prefetch: S70 — right-half extracode в `0o7404`, сервис переписывает следующие слова, pipeline выбирал stale `0xB61A6E` (`STI`) и портил M5/M15/C. M4b2c (`765cebe`) делает redirect/flush fetch для любого extracode; directed-программа 40 падает до fix и проходит после. Итого доказаны 9 из 13 различных `.dub`; четыре Dhrystone-варианта в работе [28].
+На `examples/b/hello.dub` pipeline PASS: 5 735 543 retired, 17 348 234 такта, CPI 3,025 против golden 4,315 (примерно на 30 % меньше тактов); 0/32768, вывод EXACT (2386/2386). Прежний trap на retired 5 143 120 — stale-prefetch: S70 в правой половине переписывает следующие слова, pipeline выбирал stale `STI` и портил M5/M15/C. M4b2c (`765cebe`) делает redirect/flush fetch для любого extracode; directed-программа 40 ловит это до fix. Итого доказаны 13 из 13 pipeline `.dub` — объединение трёх прогонов: main 6 PASS, small 5 PASS (`bemsh` дублирует main), remaining Dhrystone 3 PASS; 10 примеров (девять не-Dhrystone и `dhrystone-baseline-ftn`) до retimed FPU, три Dhrystone — после [10, 28].
 
-| Пример | retired | cycles | CPI |
-|---|---:|---:|---:|
-| algol | 787 666 | 2 407 585 | 3,056 |
-| assem | 880 206 | 2 566 819 | 2,916 |
-| b/fibonacci | 7 887 113 | 22 842 539 | 2,896 |
-| b/hello | 5 735 543 | 17 348 234 | 3,025 |
-| bemsh | 1 043 000 | 3 308 079 | 3,171 |
-| forex | 1 326 148 | 3 911 154 | 2,949 |
-| fortran | 1 365 277 | 4 073 469 | 2,984 |
-| ftn | 1 309 483 | 3 785 981 | 2,891 |
-| pascal | 1 600 097 | 4 593 925 | 2,871 |
+| Пример | retired | cycles | CPI | FPU |
+|---|---:|---:|---:|---|
+| algol | 787 666 | 2 407 585 | 3,057 | до retimed |
+| assem | 880 206 | 2 566 819 | 2,916 | до retimed |
+| b/fibonacci | 7 887 113 | 22 842 539 | 2,896 | до retimed |
+| b/hello | 5 735 543 | 17 348 234 | 3,025 | до retimed |
+| bemsh | 1 043 000 | 3 308 079 | 3,172 | до retimed |
+| dhrystone-baseline-ftn | 6 998 824 | 17 526 573 | 2,504 | до retimed |
+| dhrystone-baseline | 5 623 553 | 15 699 599 | 2,792 | retimed |
+| dhrystone-num1-ftn | 7 001 021 | 18 378 756 | 2,625 | retimed |
+| dhrystone-num10-ftn | 7 018 051 | 18 422 964 | 2,625 | retimed |
+| forex | 1 326 148 | 3 911 154 | 2,949 | до retimed |
+| fortran | 1 365 277 | 4 073 469 | 2,984 | до retimed |
+| ftn | 1 309 483 | 3 785 981 | 2,891 | до retimed |
+| pascal | 1 600 097 | 4 593 925 | 2,871 | до retimed |
+| **Итого** | **48 575 982** | **134 865 677** | **2,776** | смешанный |
 
-Диапазон по девяти примерам — 2,871–3,171; агрегат 64 837 785 / 21 934 533 = 2,956 (производное число). Четыре Dhrystone-варианта (`dhrystone-baseline`, `dhrystone-baseline-ftn`, `dhrystone-num1-ftn`, `dhrystone-num10-ftn`) в этот набор не включены, пока прогон не завершён.
+Диапазон по 13 — 2,504–3,172; по девяти не-Dhrystone — 2,871–3,172; агрегат 134 865 677 / 48 575 982 = 2,776 (производное число). Десять примеров (девять не-Dhrystone и `dhrystone-baseline-ftn`) — до retimed FPU; `dhrystone-baseline`, `num1-ftn`, `num10-ftn` — после. Это смешанный снимок, не чистый retimed-результат. Retimed `assem` отдельно: 2 631 970 тактов, CPI 2,990 (+2,5 %); wall-clock не перемерялся.
 
-**Вторичный измеренный результат: wall-clock симуляции.** Он снят на раннем `assem`-прогоне до M4b2c (2 566 302 такта, Icarus 12, чистый `vvp`, без `+TRACE`, логи ~1 КБ): golden 276,22 с, pipeline 651,89 с. Тактов было на 31,3 % меньше (в 1,46 раза), но wall-clock вырос на 136 % (в 2,36 раза); на такт simulation time примерно в 3,4 раза дороже. После M4b2c `assem` даёт 2 566 819 тактов; wall-clock для этой ревизии не перемерялся. Это не артефакт трассировки.
+**Вторичный измеренный результат: wall-clock симуляции.** Он снят на раннем `assem`-прогоне до M4b2c (2 566 302 такта, Icarus 12, без `+TRACE`, логи ~1 КБ): golden 276,22 с, pipeline 651,89 с. Тактов было на 31,3 % меньше (в 1,46 раза), но wall-clock вырос на 136 % (в 2,36 раза); на такт simulation time примерно в 3,4 раза дороже. После M4b2c `assem` даёт 2 566 819 тактов, после retimed FPU — 2 631 970; wall-clock для этих ревизий не перемерялся.
 
 | Режим `assem` (ранний прогон) | cycles | retired | vvp wall-clock, с |
 |---|---:|---:|---:|
@@ -295,7 +300,7 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 | pipeline `BESM6_PIPE_CORE` | 2 566 302 | 880 206 | 651,89 |
 | Δ | −31,3 % | 0 | +136 % |
 
-Причины (по отдельности не измерены): больше состояния (2 351 против 1 238 FF), hazard/store-buffer/backpressure и комбинационный FPU в MEM-WB. Вывод: конвейер улучшает CPI, но **не ускоряет event-driven RTL-симуляцию**; нужен Verilator или перестройка FPU. Это не failure; wall-clock зависит от машины.
+Причины (по отдельности не измерены): больше состояния (2 351 против 1 238 FF; retimed FPU — 2 986 FF), hazard/store-buffer/backpressure и комбинационный FPU в MEM-WB (ранний прогон, до retimed). Вывод: конвейер улучшает CPI, но **не ускоряет event-driven RTL-симуляцию**; нужен Verilator или перестройка FPU.
 
 ### 7.3. Generic-ячейки и FF
 
@@ -303,10 +308,11 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 |---|---:|---:|---|
 | CPU `besm6_core` | 180 831 | 1 238 | Yosys generic, CPU-only |
 | SoC `besm6_soc_complete_top` | 218 153 | 5 640 | generic + 3 black-box сервиса |
-| Pipeline `besm6_core_pipe` (M4a) | 190 925 | 2 351 | generic pre-ABC |
-| Pipeline wrapper `besm6_cpu_top_pipe` | 190 696 | 2 351 | без неподключённых наблюдательных выходов |
+| Pipeline `besm6_core_pipe` (retimed FPU) | 106 915 | 2 986 | текущий pipeline, generic pre-ABC |
+| Pipeline `besm6_core_pipe` (M4a, исторический) | 190 925 | 2 351 | до retimed FPU |
+| Pipeline wrapper `besm6_cpu_top_pipe` (M4a) | 190 696 | 2 351 | без неподключённых наблюдательных выходов |
 
-Это структурные числа, не площадь: не LUT, µm², вентили или fmax. 190 925 → 190 696 — удаление неподключённых наблюдательных выходов [18, 21]. Рост относительно M3a (11 736/1 369) — комбинационный FPU, extracode и pre-ABC mapping; с ABC числа были бы другими [19].
+Это структурные числа, не площадь: не LUT, µm², вентили или fmax. Переход M4a → retimed FPU: **−84 010 ячеек / +635 FF** — длинные DIV/PACK-циклы перестали быть комбинационной логикой, добавилось состояние FSM/результата [34]. 190 925 → 190 696 — удаление неподключённых наблюдательных выходов [18, 21]. Рост относительно M3a (11 736/1 369) — комбинационный FPU, extracode и pre-ABC mapping [19].
 
 Динамика (M1 1 964/405 → M2 8 102/1 277 → M3a 11 736/1 369 → M3b1 190 365/1 625 → M3b2b 188 484/1 789 → M4a 190 925/2 351) показывает: скачок даёт FPU/extracode, не управление [19–21].
 
@@ -320,11 +326,17 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 | `besm6_e64_finish_uc` | 1 939 | 183 | 13 824+ |
 | Δ (uc − ref) | **+467 (+31,7 %)** | **+68 (+59,1 %)** | **+2 648 (≈ +23,7 %)** |
 
-Функционально всё сошлось: 46 кейсов (15 directed, 1 timeout, 30 seeded-random), 0 расхождений. Но задержка выросла: +5 тактов базы и +4..+5 на символ, при backpressure до +73/+76. Секвенсор — 849 ячеек/87 FF (43,8 % ячеек, 47,5 % FF); ROM в 143 ячейки не компенсирует [24].
+Функционально всё сошлось: 46 кейсов (15 directed, 1 timeout, 30 seeded-random), 0 расхождений; задержка +5 тактов базы и +4..+5 на символ, при backpressure до +73/+76. Секвенсор — 849 ячеек/87 FF; ROM в 143 ячейки не компенсирует [24].
 
 Вывод: **NO-GO для этой подцепочки**. Для маленькой FSM секвенсор+ROM дороже hardwired; условный GO возможен для крупного control-пути, но это отдельная гипотеза.
 
-### 7.5. Сводка: измерено, оценено, заблокировано
+### 7.5. Verilator: hybrid media и full-RTL hierarchical
+
+**Hybrid** собирает CPU, шину, MMU, print и math из RTL, а `besm6_media` заменяет C++-моделью через DPI. На `assem` — exact state, 32768/32768 слов и output SHA; **99 с против 229 с у Icarus (~2,3×)**, сборка ~58 с / ~2,1 ГБ, C++ 20,7 МБ, exe 4,28 МБ [35]. `smoke`/`hello` также exact. Границы: **не full-RTL media signoff** (RTL `besm6_media` на Icarus — референс) и **не cycle-accurate**, поэтому такты и латентность сервисов не сравниваются; full hybrid 13 ещё идёт, 13/13 hybrid не заявляется.
+
+**Full-RTL hierarchical** сохраняет `besm6_media.sv`, изолируя её как hierarchical-модуль; exact на `smoke`/`hello`/`assem`, но O0-сборка ~7,5 мин / 14,2 ГБ, а `assem` — 333 с против 243 с у Icarus [36].
+
+### 7.6. Сводка: измерено, оценено, заблокировано
 
 | Утверждение | Категория | Значение / статус |
 |---|---|---|
@@ -334,10 +346,12 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 | Dhrystone `NUMBER=10` | измерено | 7 018 051 retired, 40 636/40 636 символов |
 | CPI 13 примеров | измерено | 4,110–4,373; агрегат 4,190 |
 | Pipeline `assem` / `b/hello` | измерено | 2 566 819 / 17 348 234 cycles; CPI 2,916 / 3,025; 0/32768, output EXACT |
-| Pipeline CPI 9 примеров | измерено | 2,871–3,171; агрегат 2,956 |
-| Pipeline `.dub` exact | измерено (частично) | 9/13 различных (`assem`, `b/hello`, algol, b/fibonacci, bemsh, forex, fortran, ftn, pascal); 4 Dhrystone-варианта в работе |
+| Pipeline CPI 13 примеров | измерено | 2,504–3,172; агрегат 2,776 (смешанный снимок FPU) |
+| Pipeline `.dub` exact | измерено | **13/13** PASS exact; 10 примеров до retimed FPU, 3 Dhrystone после |
 | vvp wall-clock `assem` (ранний прогон) | измерено (вторичное) | 276,22 → 651,89 с; +136 % при −31,3 % cycles |
-| Generic CPU/SoC/pipeline | измерено (generic) | 180 831/1 238; 218 153/5 640; 190 925/2 351 |
+| Generic CPU/SoC/pipeline | измерено (generic) | 180 831/1 238; 218 153/5 640; 106 915/2 986 (retimed); 190 925/2 351 (M4a) |
+| Hybrid Verilator `assem` | измерено | exact state/32768 memory/output SHA; 99 с против 229 с Icarus (~2,3×); не full-RTL signoff, не cycle-accurate; full hybrid 13 в процессе |
+| Full-RTL hierarchical Verilator | измерено | exact `smoke`/`hello`/`assem`; O0 333 с против 243 с Icarus; сборка ~7,5 мин / 14,2 ГБ |
 | Microcode E64 | измерено (generic) | +31,7 % cells, +59,1 % FF; NO-GO |
 | Formal 36 задач | измерено | 26 PASS, 2 UNKNOWN, 8 expected FAIL; `mem_queue` + pipeline FIFO/hazard unbounded PDR; FIFO invalidation bounded BMC |
 | Verilator lint | измерено | **0 warning, 0 error** (текущее дерево; исторически 180/204) |
@@ -352,40 +366,40 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 
 ### 8.1. fmax и площадь: только оценки, и только после STA
 
-В работе нет fmax, slack, power или µm²: без Liberty, OpenSTA и mapped netlist это фикция. `run_sta.ps1` fail-closed: отвергает placeholder SDC, generic `$_*` и отсутствующую Liberty; сейчас exit 127 `RESULT: BLOCKED` [16]. Mapped synthesis/STA — главный внешний блокер.
+В работе нет fmax, slack, power или µm²: без Liberty, OpenSTA и mapped netlist это фикция. `run_sta.ps1` fail-closed: отвергает placeholder SDC, generic `$_*` и отсутствующую Liberty; сейчас exit 127 `RESULT: BLOCKED` [16].
 
-Сценарии 350/180 нм и FPGA требуют Liberty/корнеров или vendor timing/PNR; ни один flow не запускался. `nextpnr-ice40` есть, но bitstream не собирался; generic-ячейки — не LUT и не площадь. Оценки площади — только generic-ячейки и CMOS proxy.
+Сценарии 350/180 нм и FPGA не запускались: нужны Liberty/корнеры или vendor timing/PNR. `nextpnr-ice40` есть, но bitstream не собирался; generic-ячейки — не LUT и не площадь.
 
 ### 8.2. FPU как вероятный fmax-лимитер
 
-Структурный анализ `besm6_fpu_pkg`: это комбинационный автомат — 40-итерационное деление, 48-итерационные pack/unpack, умножение, общий хвост и mux на 20 операций [23]. В конвейере FPU остался в одном MEM-WB такте; регистры вокруг не режут путь, forwarding-мультиплексоры добавляют уровни.
+Структурный анализ `besm6_fpu_pkg`: это комбинационный автомат — 40-итерационное деление, 48-итерационные pack/unpack, умножение, общий хвост и mux на 20 операций [23]. Retimed-вариант вынес DIV и PACK/UNPACK/COUNT/ANX в multi-cycle FSM (41/49 тактов), fast path остаётся комбинационным; STA не запускался [34].
 
-Гипотеза: FPU — главный fmax-лимитер. План даёт `retimed`/`pipe2`/`pipe3` с +1,15–1,40×, +1,35–1,75×, +1,45–1,95× при успешном STA; это не МГц [23]. CPI-модель `pipe2` — 1,464/2,820/2,600; first-order, не реализована.
+Гипотеза: комбинационный fast path FPU — главный fmax-лимитер. План даёт `retimed`/`pipe2`/`pipe3` с +1,15–1,40×, +1,35–1,75×, +1,45–1,95× при успешном STA; это не МГц [23]. CPI-модель `pipe2` — 1,464/2,820/2,600; first-order, не реализована.
 
 ### 8.3. Один порт памяти, store queue и цена «простого» решения
 
 Контроллер: один SRAM-порт, 8-записный posted-write queue и forwarding — дешёвое решение со структурным пределом. Модель сравнивает 1/2 порта: structural floor почти не меняется, выигрыш dual-port 1–2 % для Dhrystone/register/BEMSH и ~6,5 % для memory-heavy [19]; это оценка.
 
-В pipeline — 8-слотовый operand store buffer (shadow committed stores, не очередь контроллера). Queue-full stall, drain ordering, ack и согласованность с DMA не реализованы (M4b hook) [21]. Store-queue semantics не доказана end-to-end; в golden очередь проверена directed, BMC depth 16 и композиционным PDR, прямой PDR — UNKNOWN [17].
+В pipeline — 8-слотовый operand store buffer (shadow committed stores, не очередь контроллера). Queue-full stall, drain ordering, ack и согласованность с DMA не реализованы (M4b hook) [21]. Store-queue semantics не доказана end-to-end; в golden очередь проверена directed, BMC depth 16 и композиционным PDR [17].
 
 ### 8.4. Media как внешняя граница
 
-Media вынесена на порты; RTL не копирует bootstrap-диск в physIo. «Media работает» = модель при подготовленном образе, не контроллер лент: тайминги, электрика, seek и ФС не моделируются; три catalog-слота — граница [11].
+Media вынесена на порты; RTL не копирует bootstrap-диск в physIo. «Media работает» = модель при подготовленном образе, не контроллер: нет таймингов, электрики, seek и ФС; три слота — граница [11].
 
 ### 8.5. Что на самом деле означает CPI 2,916
 
-CPI 2,916 на `assem` — такты TB / retired одной программы; не учитывает fill/drain, SRAM/DRAM, queue-full и не масштабируется на BEMSH/FPU-heavy. Модель плана: 1,45 Dhrystone-like и 2,63 BEMSH-like при одном порте и FIFO 4; это оценка [19]. Поэтому результат — «9 из 13 различных `.dub` (включая assem/b/hello), четыре Dhrystone в работе», не «ускорение в 1,5 раза».
+CPI 2,916 на `assem` — такты TB / retired одной программы; не учитывает fill/drain, SRAM/DRAM, queue-full и не масштабируется на BEMSH/FPU-heavy. Модель плана: 1,45 Dhrystone-like и 2,63 BEMSH-like при одном порте и FIFO 4; это оценка [19]. Поэтому результат — «13 из 13 pipeline `.dub` (10 до retimed FPU, 3 Dhrystone после; агрегат 2,776)», не «ускорение в 1,5 раза».
 
 ## 9. Ограничения и угрозы валидности
 
 1. **Нет mapped synthesis и STA.** Нет Liberty, OpenSTA, mapped netlist и non-placeholder SDC. Следовательно, нет fmax, slack, power, µm² и timing closure. Generic-ячейки и CMOS proxy не заменяют площадь.
 2. **Нет FPGA и hardware.** Нет bitstream, платы, electrical qualification, pinout/BOM. `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` остаются в силе.
 3. **Native MONSYS OS boot вне scope.** Причина — C# reference: native `SupervisorIoController` поддерживает disk 0..15 и drum 0..1, а MONSYS требует disk 24/drum 17; native E70 уходит на guest vector `0o570`, не заполненный. Bridge run для `assem` — `instructions=2`, `K=0o500`, `nativeMonsysCompleted=false` [15]. Это внешний блокер, не RTL-баг; dispatch/ABI покрыт directed.
-4. **Media-модель — не контроллер.** Нет электрики/таймингов, ФС, seek; три catalog-слота; physIo готовит среда. E57 `EA=0` и E71 реализованы, но не все file-операции.
+4. **Media-модель — не контроллер.** Нет электрики/таймингов, ФС и seek; три слота; physIo готовит среда. E57 `EA=0` и E71 реализованы, но не все file-операции.
 5. **E57/E67 edge cases.** E67 при уже armed watch исключён; memory watch на extracode operand read покрыт логикой, но не directed; stack watch на второй транзакции не directed; supervisor `VTM/UTM reg=0` — реальный gap, не PASS [20]. Неподдержанные E57 должны трапать.
 6. **Детерминированные TB.** Заглушка фиксирует A/R, E70 trap, E71 halt; память immediate-ready, DRAM timing не моделируется. PASS — эквивалентность на выбранной модели, не устойчивость к задержкам.
-7. **Coverage и общий эталон.** Directed/random не заменяют coverage; formal покрывает пять блоков, не весь SoC/wrapper/DRAM. C# и RTL могли унаследовать ошибку; negative controls снижают риск.
-8. **Числа на разных снимках.** 13/13 — `b8b964d`/`97f8a70`, текущий HEAD `c4da371`; повтор на `c4da371` не зафиксирован. Pipeline — 9/13 различных, 4 Dhrystone в работе. `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте; на сравнение не влияет, но показывает ценность run roots.
+7. **Coverage и общий эталон.** Directed/random не заменяют coverage; formal не покрывает весь SoC/wrapper/DRAM. C# и RTL могли унаследовать ошибку; negative controls снижают риск.
+8. **Числа на разных снимках.** Golden 13/13 — `b8b964d`/`97f8a70`, текущий HEAD `e0ec171`; повтор golden на `e0ec171` не зафиксирован. Pipeline — 13/13, но смешанный снимок: 10 примеров до retimed FPU, 3 Dhrystone после; агрегат 2,776 не является чистым retimed-результатом. Hybrid — зафиксированы exact `smoke`/`hello`/`assem`; full hybrid 13 в процессе. `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте — не влияет на сравнение, но показывает ценность run roots.
 9. **DMIPS не заявляется.** Нет пары cycles/instruction и fmax [25].
 
 ## 10. Воспроизводимость
@@ -439,29 +453,34 @@ pwsh -NoProfile -File synth/formal/run_formal.ps1
 
 - 13 `.dub`, снимок `b8b964d`: `%TEMP%\opencode\b6-all13-final-20261201\run-20261201-235534-10252`;
 - 13 `.dub`, снимок `97f8a70`: `%TEMP%\opencode\b6-all13-head-20261202\run-20261202-033525-33284`;
-- pipeline 9/13, основной прогон (algol, assem, b/fibonacci, b/hello): `%TEMP%\opencode\b6-all13-pipe-20261202\run-20261202-110758-11400`;
-- pipeline 9/13, малый прогон (bemsh, forex, fortran, ftn, pascal): `%TEMP%\opencode\b6-small-pipe-20261202b\run-20261202-123334-80592`;
+- pipeline 13/13, union трёх прогонов. main (6 PASS: algol, assem, b/fibonacci, b/hello, bemsh, dhrystone-baseline-ftn): `%TEMP%\opencode\b6-all13-pipe-20261202\run-20261202-110758-11400`;
+- pipeline small (5 PASS: bemsh, forex, fortran, ftn, pascal; `bemsh` дублирует main): `%TEMP%\opencode\b6-small-pipe-20261202b\run-20261202-123334-80592`;
+- pipeline remaining Dhrystone (3 PASS, retimed FPU): `%TEMP%\opencode\b6-dhry-remaining-20261202\run-20261202-152153-25252`;
+- retimed `assem` (CPI 2,990): `%TEMP%\opencode\b6-fpu-retimed\assem-retimed`;
 - pipeline `assem` (ранний, до M4b2c, для wall-clock): out-root `%TEMP%\opencode\b6-m4b2b`, run-id `assem-pipe-1`;
 - pipeline `b/hello` (M4b2c): out-root `%TEMP%\opencode\b6-m4b2c-run`, run-id `hello-pipe-2` [28];
+- hybrid `assem`: `%TEMP%\opencode\assem-hybrid\run1` [35];
 - MONSYS `*assem`: `%TEMP%\opencode\monsys-assem` (timestamp-каталог не сохранён);
 - microcode E64: `ref_stat.log`/`uc_stat.log`, ROM-probe — `rom_probe.log` [24];
 - formal: снимок `c4da371`, `synth/formal/logs/` [17].
 
 ### 10.4. Что нельзя воспроизвести из чистого checkout
 
-- 226/2 — рабочее дерево с `reports/`; в чистом checkout часть тестов skip. На `75864fb` — 130 OK, 3 skipped [10]. 13/13 на `c4da371` не перепрогонялся; последний all-13 — `97f8a70`; pipeline — 9/13 различных, 4 Dhrystone в работе.
+- Регрессия: main — **348 ran / 346 OK / 2 skipped**, clean checkout — **345 / 337 / 8**, fast CI — **24 / 0**; два main-skip — opt-in long pipeline `.dub`. Исторические 130/3 на `75864fb` [10]. Golden 13/13 на `e0ec171` не перепрогонялся; последний all-13 — `97f8a70`. Pipeline — 13/13, но смешанный снимок (10 до retimed FPU, 3 Dhrystone после). Hybrid — зафиксированы exact `assem`, `smoke`, `hello`; full hybrid 13 в процессе.
 - MONSYS/BEMSH требуют C#-эталон и `tapes/`.
 - STA/fmax/площадь не воспроизводятся без Liberty/OpenSTA/mapped netlist; formal `mem_queue` — unbounded композиционный PDR и bounded BMC depth 16, прямой PDR — UNKNOWN. Для fetch-FIFO unbounded PDR покрывает control/order/slots, invalidation — только bounded BMC depth 20.
 
 ## 11. Заключение
 
-БЭСМ-6 доведена до функциональной RTL-модели с воспроизводимой дифференциальной проверкой: 13/13 `.dub` на двух снимках, hosted MONSYS `*assem` — 880 206 retire, BEMSH — 1 043 000 инструкций и 2138/2138 символов, Dhrystone `NUMBER=10` — 40 636/40 636. Это hosted/diagnostic, не native OS boot, синтез или hardware sign-off.
+БЭСМ-6 доведена до функциональной RTL-модели с воспроизводимой дифференциальной проверкой: 13/13 `.dub` на двух снимках, hosted MONSYS/BEMSH и Dhrystone exact. Это hosted/diagnostic, не native OS boot, синтез или hardware sign-off.
 
-Измеренная цена базового ядра — CPI 4,110–4,373. Конвейер подтвердил гипотезу о резерве: 80/80 кодов декодера lockstep (64 коротких + 16 длинных; архитектурный набор — 50 команд) и CPI 2,916 на `assem` против 4,246; после исправления stale-prefetch `b/hello` прошёл точно с CPI 3,025 против 4,315. Доказаны 9 из 13 различных pipeline `.dub`; четыре Dhrystone-варианта ещё в работе. При этом wall-clock `vvp` на `assem` вырос на 136 %: архитектурный CPI и скорость event-driven симуляции — разные метрики.
+Измеренная цена базового ядра — CPI 4,110–4,373. Конвейер подтвердил гипотезу о резерве: 80/80 кодов декодера lockstep (64 коротких + 16 длинных; архитектурный набор — 50 команд) и CPI 2,916 на `assem` против 4,246; после исправления stale-prefetch `b/hello` прошёл точно с CPI 3,025 против 4,315. Доказаны **13 из 13** pipeline `.dub` — 10 примеров до retimed FPU и три Dhrystone после; агрегатный CPI 2,776 (смешанный снимок). При этом wall-clock `vvp` на `assem` вырос на 136 %: архитектурный CPI и скорость event-driven симуляции — разные метрики.
+
+Hybrid с C++ media через DPI даёт exact `assem` (state, 32768 слов, output SHA) за 99 с против 229 с у Icarus (~2,3×), но не является full-RTL media signoff и не cycle-accurate; full hybrid 13 в процессе. Full-RTL hierarchical Verilator exact, но на O0 медленнее Icarus (333 против 243 с) при сборке ~7,5 мин / 14,2 ГБ.
 
 Формальный контур из 36 задач дал 26 PASS, 2 UNKNOWN и 8 ожидаемых FAIL; очередь памяти доказана unbounded композиционным PDR, fetch-FIFO control/order/slots и hazard/forwarding — unbounded PDR, но инвалидация FIFO — только bounded BMC. Это safety-результат, а не coverage closure.
 
-Отрицательный результат E64 важен: секвенсор+ROM вместо hardwired-FSM дал +31,7 % generic-ячеек, +59,1 % FF и +4..+5 тактов на символ. Для этой подцепочки старая логика лучше; для крупного control-пути гипотеза открыта.
+Отрицательный результат E64: секвенсор+ROM вместо hardwired-FSM дал +31,7 % generic-ячеек, +59,1 % FF и +4..+5 тактов на символ; для этой подцепочки hardwired лучше.
 
 Главный блокер — отсутствие mapped synthesis/STA и FPGA/hardware. Без Liberty, OpenSTA и netlist fmax/площадь/мощность — только оценки. Итог: **функциональный RTL с сильной differential-базой и воспроизводимыми измерениями; физическая реализация, timing closure и native OS boot не доказаны.** Флаги — `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
@@ -506,3 +525,6 @@ pwsh -NoProfile -File synth/formal/run_formal.ps1
 31. MESM-6: BESM-6-compatible processor in SystemVerilog. GitHub. URL: <https://github.com/besm6/mesm6>.
 32. BESM-6 simulator in SIMH. GitHub. URL: <https://github.com/besm6/simh>.
 33. EntityFX. besm6.net: BESM6 .NET implementation + Dubna OS support. GitHub. URL: <https://github.com/EntityFX/besm6.net>.
+34. [`fpu-retimed.md`](fpu-retimed.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
+35. [`hybrid-media-dpi.md`](hybrid-media-dpi.md) — hybrid Verilator: RTL + C++ media через DPI.
+36. [`verilator-hierarchical-machine.md`](verilator-hierarchical-machine.md) — full-RTL hierarchical Verilator и его цена.

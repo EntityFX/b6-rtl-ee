@@ -1,7 +1,8 @@
 # Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, memory, and pipeline units
 
 Status: **bounded and unbounded proofs completed** (2026-12-02) on the
-checked-in RTL at HEAD `a02fa64`.  Nothing in this directory is synthesizable
+checked-in RTL; current tree HEAD `e0ec171`, formal task-set snapshot `c4da371`.
+Nothing in this directory is synthesizable
 RTL and no existing RTL/TB/SVA file was modified.  The bus/arbiter results
 below were produced earlier on HEAD `0d9899e`; the boot/dispatch blocks were
 added on `b8b964d`; the memory-controller queue has an unbounded

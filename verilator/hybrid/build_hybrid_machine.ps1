@@ -14,11 +14,28 @@ param(
     [string]$BuildRoot = "$env:TEMP\opencode\vlmachine\hybrid",
     [int]$Jobs = 4,
     [string]$Opt = "1",
+    # C++ optimization for the hot/slow/global Verilator objects.  Empty keeps
+    # the Verilator defaults (OPT_FAST=-Os, OPT_SLOW/OPT_GLOBAL empty).
+    [string]$CxxOpt = "",
+    # Select the four-stage pipeline core instead of the golden core.
+    [switch]$PipeCore,
     [switch]$Force,
     [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
+
+# Environment fallbacks, so the same variants can be driven from a shell:
+#   $env:BESM6_OPT_LEVEL = "2"
+#   $env:BESM6_CXX_OPT   = "-O2"
+#   $env:BESM6_PIPE_CORE = "1"
+if (-not $PSBoundParameters.ContainsKey("Opt") -and $env:BESM6_OPT_LEVEL) {
+    $Opt = $env:BESM6_OPT_LEVEL
+}
+if (-not $PSBoundParameters.ContainsKey("CxxOpt") -and $env:BESM6_CXX_OPT) {
+    $CxxOpt = $env:BESM6_CXX_OPT
+}
+$Pipe = $PipeCore -or ($env:BESM6_PIPE_CORE -in @("1", "true", "yes", "on"))
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent (Split-Path -Parent $Here)
@@ -112,16 +129,48 @@ if (-not $SkipBuild -or -not (Test-Path $Exe)) {
         "hybrid\vendor\media_capi.cpp"
     ) | ForEach-Object { (Join-Path $Repo $_).Replace('\', '/') }
 
-    $genArgs = @(
-        "--binary", "--timing", "--build-jobs", "$Jobs",
-        "-Wno-fatal", "-I$RepoFwd/sv/rtl",
-        "-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES",
-        "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
-        "-LDFLAGS", "-static",
-        "-O$Opt",
-        "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
-    ) + $rtl + $tb + $cpp
-    $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")
+    $defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
+    if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
+    "config:     pipe=$Pipe verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' })"
+    if ($CxxOpt) {
+        # Verilator's generated makefile hard-assigns OPT_FAST/OPT_SLOW/
+        # OPT_GLOBAL, so -CFLAGS cannot override them (it appears earlier on the
+        # compile line).  Generate only, then drive make ourselves with the
+        # optimization flags as command-line variable overrides.
+        $genArgs = @(
+            "--cc", "--exe", "--main", "--timing",
+            "-Wno-fatal", "-I$RepoFwd/sv/rtl",
+            "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-LDFLAGS", "-static"
+        ) + $defines + @(
+            "-O$Opt", "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
+        ) + $rtl + $tb + $cpp
+        $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")
+        "generate:   exit=$($r.Exit) sec=$($r.Sec) peakMB=$($r.PeakMB)"
+        if ($r.Exit -eq "KILLED" -or ($null -ne $r.Exit -and $r.Exit -ne 0)) {
+            throw "hybrid generation failed; see $Out\build.log"
+        }
+        $mkArgs = @("-C", $Out, "-f", "Vbesm6_machine_tb.mk",
+            "-j", "$Jobs",
+            "OPT_FAST=$CxxOpt", "OPT_SLOW=$CxxOpt", "OPT_GLOBAL=$CxxOpt")
+        $m = Invoke-Watched $Make $mkArgs (Join-Path $Out "make.log")
+        "make:       exit=$($m.Exit) sec=$($m.Sec) peakMB=$($m.PeakMB)"
+        $r = [pscustomobject]@{
+            Exit   = $m.Exit
+            Sec    = [math]::Round($r.Sec + $m.Sec, 1)
+            PeakMB = [math]::Max($r.PeakMB, $m.PeakMB)
+        }
+    } else {
+        $genArgs = @(
+            "--binary", "--timing", "--build-jobs", "$Jobs",
+            "-Wno-fatal", "-I$RepoFwd/sv/rtl",
+            "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-LDFLAGS", "-static"
+        ) + $defines + @(
+            "-O$Opt", "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
+        ) + $rtl + $tb + $cpp
+        $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")
+    }
     $exitText = if ($null -eq $r.Exit) { "n/a" } else { $r.Exit }
     "build:      exit=$exitText sec=$($r.Sec) peakMB=$($r.PeakMB)"
     $errLog = if (Test-Path "$Out\build.log.err") {
@@ -130,10 +179,14 @@ if (-not $SkipBuild -or -not (Test-Path $Exe)) {
     $outLog = if (Test-Path "$Out\build.log") {
         Get-Content "$Out\build.log" -Raw
     } else { "" }
+    $makeErr = if (Test-Path "$Out\make.log.err") {
+        Get-Content "$Out\make.log.err" -Raw
+    } else { "" }
     if ($r.Exit -eq "KILLED" -or
         ($null -ne $r.Exit -and $r.Exit -ne 0) -or
-        $errLog -match '%Error' -or $outLog -match '%Error') {
-        throw "hybrid build failed; see $Out\build.log"
+        $errLog -match '%Error' -or $outLog -match '%Error' -or
+        $makeErr -match 'error') {
+        throw "hybrid build failed; see $Out\build.log (and make.log)"
     }
     if (-not (Test-Path $Exe)) {
         throw "expected executable missing: $Exe (see $Out\build.log)"
