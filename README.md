@@ -185,6 +185,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - Архитектура и карта памяти — [`docs/memory-map.md`](docs/memory-map.md);
 - блоки SoC — [`docs/soc-blocks.md`](docs/soc-blocks.md);
 - границы RTL/моделей — [`docs/model-vs-hardware.md`](docs/model-vs-hardware.md);
+- соглашение об именовании (`ApplyC` → `c_active`) — [`docs/naming.md`](docs/naming.md);
 - план и критерии приёмки — [`docs/rtl-100-plan.md`](docs/rtl-100-plan.md);
 - статус примеров — [`docs/example-regression.md`](docs/example-regression.md);
 - план конвейера — [`docs/pipeline-plan.md`](docs/pipeline-plan.md);
