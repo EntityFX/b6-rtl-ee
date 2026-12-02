@@ -34,7 +34,7 @@
 //  self-checks (pipeline-only, no golden comparison);
 //  29/30: IRQ entry (H=0 raised before boot / H=1 via delayed S50 service)
 //  and IJ reg=3 return; 31: IRQ blocked at the E67 arm and retried;
-//  32: fetch watch; 33: load watch; 34: store watch; 35: dbg_hold_apply_c;
+//  32: fetch watch; 33: load watch; 34: store watch; 35: dbg_hold_c_active;
 //  36: debug fetch abort over a pending IRQ, then the retried IRQ;
 //  37/38/39: store buffer / ready-delay programs;
 //  40: right-half S70 service that writes the following code words, then a
@@ -188,7 +188,7 @@ module besm6_core_pipe_lockstep_tb;
     logic [47:0] g_a, g_y;
     logic [5:0]  g_r;
     logic [14:0] g_k, g_c;
-    logic        g_h, g_apply_c;
+    logic        g_h, g_c_active;
     logic [224:0] g_m_flat;
     logic        g_trap, g_unsupported, g_halted;
     logic [1:0]  g_sup_mode;
@@ -214,7 +214,7 @@ module besm6_core_pipe_lockstep_tb;
     logic [47:0] d_a, d_y;
     logic [5:0]  d_r;
     logic [14:0] d_k, d_c;
-    logic        d_h, d_apply_c;
+    logic        d_h, d_c_active;
     logic [224:0] d_m_flat;
     logic        d_trap, d_unsupported, d_fatal, d_halted, d_fault;
     logic [1:0]  d_sup_mode;
@@ -422,7 +422,7 @@ module besm6_core_pipe_lockstep_tb;
         .k_o(g_k),
         .h_o(g_h),
         .c_o(g_c),
-        .apply_c_o(g_apply_c),
+        .c_active_o(g_c_active),
         .m_flat_o(g_m_flat),
         .trap_o(g_trap),
         .unsupported_o(g_unsupported),
@@ -535,7 +535,7 @@ module besm6_core_pipe_lockstep_tb;
         .k_o(d_k),
         .h_o(d_h),
         .c_o(d_c),
-        .apply_c_o(d_apply_c),
+        .c_active_o(d_c_active),
         .m_flat_o(d_m_flat),
         .pipe_unsupported_o(d_unsupported),
         .pipe_trap_o(d_trap),
@@ -820,7 +820,7 @@ module besm6_core_pipe_lockstep_tb;
             g_y_s[0]  = g_y;
             g_r_s[0]  = g_r;
             g_c_s[0]  = g_c;
-            g_ac_s[0] = g_apply_c;
+            g_ac_s[0] = g_c_active;
             g_m_s[0]  = g_m_flat;
             g_tr_s[0] = g_trap && !env_fault;
             g_un_s[0] = g_unsupported;
@@ -837,7 +837,7 @@ module besm6_core_pipe_lockstep_tb;
             d_y_s[0]  = d_y;
             d_r_s[0]  = d_r;
             d_c_s[0]  = d_c;
-            d_ac_s[0] = d_apply_c;
+            d_ac_s[0] = d_c_active;
             d_m_s[0]  = d_m_flat;
             d_tr_s[0] = d_trap && !env_fault;
             d_un_s[0] = d_unsupported;
@@ -857,7 +857,7 @@ module besm6_core_pipe_lockstep_tb;
                     g_y_s[g_retired]  <= g_y;
                     g_r_s[g_retired]  <= g_r;
                     g_c_s[g_retired]  <= g_c;
-                    g_ac_s[g_retired] <= g_apply_c;
+                    g_ac_s[g_retired] <= g_c_active;
                     g_m_s[g_retired]  <= g_m_flat;
                     g_tr_s[g_retired] <= g_trap && !env_fault;
                     g_un_s[g_retired] <= g_unsupported;
@@ -879,7 +879,7 @@ module besm6_core_pipe_lockstep_tb;
                     d_y_s[d_retired]  <= d_y;
                     d_r_s[d_retired]  <= d_r;
                     d_c_s[d_retired]  <= d_c;
-                    d_ac_s[d_retired] <= d_apply_c;
+                    d_ac_s[d_retired] <= d_c_active;
                     d_m_s[d_retired]  <= d_m_flat;
                     d_tr_s[d_retired] <= d_trap && !env_fault;
                     d_un_s[d_retired] <= d_unsupported;
@@ -1089,7 +1089,7 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h03FF] = 48'h000000000777;
     endtask
 
-    task automatic program_apply_c();
+    task automatic program_c_active();
         // UTC/WTC, nonzero and zero C, and ApplyC applied to a load, to ITA
         // and to another UTC (so the writer's own address uses the old C).
         poke(15'h0020, 0, OP_VTM, 14, 15'h1234);
@@ -1719,7 +1719,7 @@ module besm6_core_pipe_lockstep_tb;
         poke(15'h0050, 1, OP_UJ,  0, 15'h0050);
     endtask
 
-    task automatic program_dbg_hold_apply_c();
+    task automatic program_dbg_hold_c_active();
         // UTC arms ApplyC=0x40.  E67 must not consume it, so the xfer UJ at
         // 0x30 branches with C applied to 0x70 instead of looping at 0x30.
         poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
@@ -1790,7 +1790,7 @@ module besm6_core_pipe_lockstep_tb;
                 if (g_y_s[r]  != d_y_s[r])  fail_field(r, "y",  g_y_s[r], d_y_s[r]);
                 if (g_r_s[r]  != d_r_s[r])  fail_field(r, "r",  g_r_s[r], d_r_s[r]);
                 if (g_c_s[r]  != d_c_s[r])  fail_field(r, "c",  g_c_s[r], d_c_s[r]);
-                if (g_ac_s[r] != d_ac_s[r]) fail_field(r, "apply_c", g_ac_s[r], d_ac_s[r]);
+                if (g_ac_s[r] != d_ac_s[r]) fail_field(r, "c_active", g_ac_s[r], d_ac_s[r]);
                 if (g_tr_s[r] != d_tr_s[r]) fail_field(r, "trap", g_tr_s[r], d_tr_s[r]);
                 if (g_un_s[r] != d_un_s[r]) fail_field(r, "unsupported", g_un_s[r], d_un_s[r]);
                 if (g_ha_s[r] != d_ha_s[r]) fail_field(r, "halted", g_ha_s[r], d_ha_s[r]);
@@ -2062,7 +2062,7 @@ module besm6_core_pipe_lockstep_tb;
             2: program_memory();
             3: program_branch_half();
             4: program_stack();
-            5: program_apply_c();
+            5: program_c_active();
             6: program_selfmod();
             7: program_misc();
             9: program_stack_selfmod();
@@ -2091,7 +2091,7 @@ module besm6_core_pipe_lockstep_tb;
             32: program_dbg_fetch();
             33: program_dbg_mem_load();
             34: program_dbg_mem_store();
-            35: program_dbg_hold_apply_c();
+            35: program_dbg_hold_c_active();
             36: program_dbg_irq_priority();
             37: program_store_buffer();
             38: program_stack();
@@ -2145,7 +2145,7 @@ module besm6_core_pipe_lockstep_tb;
         g_y_s[0]  = g_y;   d_y_s[0]  = d_y;
         g_r_s[0]  = g_r;   d_r_s[0]  = d_r;
         g_c_s[0]  = g_c;   d_c_s[0]  = d_c;
-        g_ac_s[0] = g_apply_c; d_ac_s[0] = d_apply_c;
+        g_ac_s[0] = g_c_active; d_ac_s[0] = d_c_active;
         g_m_s[0]  = g_m_flat;  d_m_s[0]  = d_m_flat;
         g_tr_s[0] = g_trap && !env_fault;    d_tr_s[0] = d_trap && !env_fault;
         g_un_s[0] = g_unsupported; d_un_s[0] = d_unsupported;

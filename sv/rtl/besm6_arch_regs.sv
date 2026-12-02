@@ -54,7 +54,7 @@ module besm6_arch_regs (
   input  logic [14:0]              dbg_abort_addr_i,
   // E67 arming leaves C and ApplyC untouched (C# ArmDebugWatch does not clear
   // them), and this holds ApplyC across the E67 RETIRE instead of consuming it.
-  input  logic                     dbg_hold_apply_c_i,
+  input  logic                     dbg_hold_c_active_i,
   // Native supervisor entry/return (C# SupervisorControl).
   //   * irq_take_i: EnterExternal/EnterInternal sets K=vector, H=0, clears
   //     ApplyC, saves the next instruction in M27 and full flags in M23.
@@ -83,7 +83,7 @@ module besm6_arch_regs (
   output logic [14:0]              k_o,
   output logic                     h_o,
   output logic [14:0]              c_o,
-  output logic                     apply_c_o,
+  output logic                     c_active_o,
   output logic [14:0]              ea_o,
   output logic [23:0]              w_o,
   output logic [3:0]               reg_observed_o,
@@ -135,13 +135,13 @@ module besm6_arch_regs (
   logic [14:0] sup_capture_flags;
   logic [14:0] sup_ext_flags;
   logic [14:0] sup_ret_k;
-  logic        sup_irq_apply_c;
+  logic        sup_irq_c_active;
 
   // C# EnterExternal runs at the boundary before the next instruction, so the
   // saved ApplyC is the bit that this RETIRE installs for the next
   // instruction (write_c_i), not the retiring instruction's stale ApplyC.
   // E67 arming is the documented exception that preserves the old bit.
-  assign sup_irq_apply_c = dbg_hold_apply_c_i ? apply_c_o : write_c_i;
+  assign sup_irq_c_active = dbg_hold_c_active_i ? c_active_o : write_c_i;
 
   // C# SupervisorControl.CaptureFlags().  H is the pre-RETIRE next-half flag,
   // matching the C# order (the half is advanced before dispatch).  EnterExtracode
@@ -150,7 +150,7 @@ module besm6_arch_regs (
   always_comb begin
     sup_capture_flags = (sup_status_q & SUP_ADDRESS_CONTROLS) |
                         ({13'd0, sup_mode_q} << 2) |
-                        (sup_irq_apply_c ? 15'h0010 : 15'd0) |
+                        (sup_irq_c_active ? 15'h0010 : 15'd0) |
                         (h_o              ? 15'h0100 : 15'd0);
     // EnterExtracode masks the right-half and ApplyC bits (0x100 | 0x30).
     sup_ext_flags = sup_capture_flags & ~(15'h0100 | 15'h0030);
@@ -173,7 +173,7 @@ module besm6_arch_regs (
       k_o <= 15'd0;
       h_o <= 1'b0;
       c_o <= 15'd0;
-      apply_c_o <= 1'b0;
+      c_active_o <= 1'b0;
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
@@ -191,7 +191,7 @@ module besm6_arch_regs (
       k_o <= 15'd0;
       h_o <= 1'b0;
       c_o <= 15'd0;
-      apply_c_o <= 1'b0;
+      c_active_o <= 1'b0;
       ea_o <= 15'd0;
       w_o <= 24'd0;
       reg_observed_o <= 4'd0;
@@ -208,7 +208,7 @@ module besm6_arch_regs (
       k_o <= dbg_abort_addr_i;
       h_o <= 1'b0;
       c_o <= 15'd0;
-      apply_c_o <= 1'b0;
+      c_active_o <= 1'b0;
     end else if (boot_load_i) begin
       // Bootstrap port: set the first K/H without a host write into the CPU.
       k_o <= boot_k_i;
@@ -244,13 +244,13 @@ module besm6_arch_regs (
         // synchronous arithmetic intercept has priority over IRQ entry and
         // clears ApplyC (C# Intercept sets ApplyC=false).
         if (intercept_take_i) begin
-          apply_c_o <= 1'b0;
+          c_active_o <= 1'b0;
         end else if (irq_take_i) begin
-          apply_c_o <= 1'b0;
+          c_active_o <= 1'b0;
         end else if (sup_ret_take_i) begin
-          apply_c_o <= sup_flags_q[4];
-        end else if (!dbg_hold_apply_c_i) begin
-          apply_c_o <= write_c_i;
+          c_active_o <= sup_flags_q[4];
+        end else if (!dbg_hold_c_active_i) begin
+          c_active_o <= write_c_i;
         end
 
         // A branch at RETIRE overrides the sequential K/H advance.  Without a

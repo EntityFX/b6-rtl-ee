@@ -90,7 +90,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
   logic [47:0] g_a, g_y;
   logic [5:0]  g_r;
   logic [14:0] g_k, g_c;
-  logic        g_h, g_apply_c;
+  logic        g_h, g_c_active;
   logic [14:0] g_ea, g_effective_addr;
   logic [224:0] g_m_flat;
 
@@ -130,7 +130,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
   logic [47:0] p_a, p_y;
   logic [5:0]  p_r;
   logic [14:0] p_k, p_c;
-  logic        p_h, p_apply_c;
+  logic        p_h, p_c_active;
   logic [14:0] p_ea, p_effective_addr;
   logic [224:0] p_m_flat;
 
@@ -224,7 +224,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
     .unsupported_o(g_unsupported), .valid_o(g_valid), .hold_o(g_hold),
     .retired_o(g_retired), .opcode_o(g_opcode), .stage_o(g_stage),
     .a_o(g_a), .y_o(g_y), .r_o(g_r), .k_o(g_k), .h_o(g_h), .c_o(g_c),
-    .apply_c_o(g_apply_c), .ea_o(g_ea), .effective_addr_o(g_effective_addr),
+    .c_active_o(g_c_active), .ea_o(g_ea), .effective_addr_o(g_effective_addr),
     .m_flat_o(g_m_flat)
   );
 
@@ -302,7 +302,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
     .unsupported_o(p_unsupported), .valid_o(p_valid), .hold_o(p_hold),
     .retired_o(p_retired), .opcode_o(p_opcode), .stage_o(p_stage),
     .a_o(p_a), .y_o(p_y), .r_o(p_r), .k_o(p_k), .h_o(p_h), .c_o(p_c),
-    .apply_c_o(p_apply_c), .ea_o(p_ea), .effective_addr_o(p_effective_addr),
+    .c_active_o(p_c_active), .ea_o(p_ea), .effective_addr_o(p_effective_addr),
     .m_flat_o(p_m_flat)
   );
 
@@ -515,7 +515,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
     check_scalar("y",           g_y,           p_y);
     check_scalar("r",           {58'd0, g_r},  {58'd0, p_r});
     check_scalar("c",           {49'd0, g_c},  {49'd0, p_c});
-    check_scalar("apply_c",     {63'd0, g_apply_c}, {63'd0, p_apply_c});
+    check_scalar("c_active",    {63'd0, g_c_active}, {63'd0, p_c_active});
     if (g_m_flat !== p_m_flat) begin
       errors = errors + 1;
       $display("CPU_TOP_PIPE_DIVERGE m_flat golden=%h pipe=%h",
@@ -541,7 +541,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
 
     $display("CPU_TOP_PIPE_LOCKSTEP PASS retired=%0d commits=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o ApplyC=%0d M2=%0o MEM200=%h memory_words=%0d halt=%0d trap=%0d unsupported=%0d cycles=%0d",
              p_retired, p_commits, p_k, p_h, p_a, p_y, p_r, p_c,
-             p_apply_c, p_m_flat[15 +: 15], u_p_ram.mem[15'h0200],
+             p_c_active, p_m_flat[15 +: 15], u_p_ram.mem[15'h0200],
              MEM_WORDS, p_halt, p_trap, p_unsupported, cycles);
     $finish;
   end

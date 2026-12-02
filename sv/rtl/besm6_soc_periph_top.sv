@@ -600,7 +600,7 @@ module besm6_soc_periph_top (
     .k_o(cpu_k_o),
     .h_o(cpu_h_o),
     .c_o(),
-    .apply_c_o(),
+    .c_active_o(),
     .ea_o(),
     .effective_addr_o(),
     .m_flat_o()

@@ -148,7 +148,7 @@ module besm6_core (
   output logic [14:0]              k_o,
   output logic                     h_o,
   output logic [14:0]              c_o,
-  output logic                     apply_c_o,
+  output logic                     c_active_o,
   output logic [14:0]              ea_o,
   output logic [14:0]              effective_addr_o,
   output logic [224:0]             m_flat_o
@@ -263,7 +263,7 @@ module besm6_core (
   logic        irq_ack_q;
   logic        irq_active_q;
   logic        irq_return_h_q;
-  logic        irq_return_apply_c_q;
+  logic        irq_return_c_active_q;
   logic [14:0] irq_return_k_q;
   logic        irq_block;
   logic        irq_take;
@@ -357,7 +357,7 @@ module besm6_core (
   logic        dbg_mem_hit;
   logic        dbg_abort;
   logic [14:0] dbg_abort_addr;
-  logic        dbg_hold_apply_c;
+  logic        dbg_hold_c_active;
 
   // The fetch half is live while IDLE; once PVR captures W, all later phases
   // decode the latched instruction even though K/H already points at the next
@@ -379,7 +379,7 @@ module besm6_core (
 
   // C/ApplyC modifies the instruction address field before stack pop and
   // effective-address formation, matching C# BeginFetchedInstruction.
-  assign c_applied_addr = ea_field + (apply_c_o ? c_o : 15'd0);
+  assign c_applied_addr = ea_field + (c_active_o ? c_o : 15'd0);
 
   besm6_decoder u_decoder (
     .opcode_i(opcode),
@@ -435,7 +435,7 @@ module besm6_core (
     .m10_i(m_regs[10]), .m11_i(m_regs[11]), .m12_i(m_regs[12]),
     .m13_i(m_regs[13]), .m14_i(m_regs[14]), .m15_i(m15_au),
     .c_i(c_o),
-    .apply_c_i(apply_c_o),
+    .c_active_i(c_active_o),
     .effective_addr_o(effective_addr_o),
     .selected_m_o(selected_m)
   );
@@ -588,7 +588,7 @@ module besm6_core (
       irq_active_q         <= 1'b0;
       irq_return_k_q       <= 15'd0;
       irq_return_h_q       <= 1'b0;
-      irq_return_apply_c_q <= 1'b0;
+      irq_return_c_active_q <= 1'b0;
     end else if (clear_i) begin
       irq_level_q          <= 1'b0;
       irq_pending_q        <= 1'b0;
@@ -596,7 +596,7 @@ module besm6_core (
       irq_active_q         <= 1'b0;
       irq_return_k_q       <= 15'd0;
       irq_return_h_q       <= 1'b0;
-      irq_return_apply_c_q <= 1'b0;
+      irq_return_c_active_q <= 1'b0;
     end else begin
       // Sticky level capture: only a new 0->1 edge can re-arm a cause.  The
       // external controller clears its own pending bit on irq_ack_o, so a
@@ -610,7 +610,7 @@ module besm6_core (
         irq_active_q         <= 1'b1;
         irq_return_k_q       <= k_o;
         irq_return_h_q       <= h_o;
-        irq_return_apply_c_q <= apply_c_o;
+        irq_return_c_active_q <= c_active_o;
       end
 
       // A fresh edge on the same accepting cycle re-arms the pending bit for
@@ -1108,7 +1108,7 @@ module besm6_core (
   assign ext_skip_half = d_extracode && h_o;
   assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
   // E67 arming keeps C/ApplyC: hold ApplyC across the E67 RETIRE.
-  assign dbg_hold_apply_c = d_extracode && (opcode == OP_S67);
+  assign dbg_hold_c_active = d_extracode && (opcode == OP_S67);
   assign ext_branch = (d_extracode && ext_vector_valid_eff) || dbg_pending_q;
   assign branch_take_final = branch_take || ext_branch;
   assign branch_addr_final = (d_extracode && ext_vector_valid_eff)
@@ -1159,7 +1159,7 @@ module besm6_core (
     .intercept_addr_i(INTERCEPT_ADDR),
     .dbg_abort_i(dbg_abort),
     .dbg_abort_addr_i(dbg_abort_addr),
-    .dbg_hold_apply_c_i(dbg_hold_apply_c),
+    .dbg_hold_c_active_i(dbg_hold_c_active),
     .irq_take_i(irq_take),
     .irq_vector_i(irq_vector_i),
     .sup_ext_entry_i(sup_ext_entry),
@@ -1176,7 +1176,7 @@ module besm6_core (
     .k_o(k_o),
     .h_o(h_o),
     .c_o(c_o),
-    .apply_c_o(apply_c_o),
+    .c_active_o(c_active_o),
     .ea_o(ea_o),
     .w_o(w_q),
     .reg_observed_o(),

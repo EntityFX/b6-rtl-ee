@@ -34,7 +34,7 @@ def core_state(retired: int = 123) -> dict:
         "y_o": 0x0FEDCBA98765,
         "r_o": 0b101010,
         "c_o": 0x1234,
-        "apply_c_o": 1,
+        "c_active_o": 1,
         "m_flat_o": m_flat,
         "trap_latched": 0,
         "unsupported_latched": 0,

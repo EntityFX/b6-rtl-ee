@@ -142,7 +142,7 @@ module besm6_soc_boot_top (
   output logic [14:0] k_o,
   output logic        h_o,
   output logic [14:0] c_o,
-  output logic        apply_c_o,
+  output logic        c_active_o,
   output logic [14:0] ea_o,
   output logic [14:0] effective_addr_o,
   output logic [224:0] m_flat_o
@@ -492,7 +492,7 @@ module besm6_soc_boot_top (
     .k_o(k_o),
     .h_o(h_o),
     .c_o(c_o),
-    .apply_c_o(apply_c_o),
+    .c_active_o(c_active_o),
     .ea_o(ea_o),
     .effective_addr_o(effective_addr_o),
     .m_flat_o(m_flat_o)

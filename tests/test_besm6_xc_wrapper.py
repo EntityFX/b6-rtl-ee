@@ -675,7 +675,7 @@ module besm6_debug_tb;
   logic [47:0] a, y;
   logic [5:0]  r;
   logic [14:0] k, c, ea, effective_addr;
-  logic        h, apply_c;
+  logic        h, c_active;
   logic [224:0] m_flat;
 
   logic [14:0] dbg_prev_abort, dbg_watch_addr, dbg_hit_cont;
@@ -744,14 +744,14 @@ module besm6_debug_tb;
       if (dbg_hit) begin
         hit_count <= hit_count + 1;
         hit_k_q <= k; hit_h_q <= h; hit_c_q <= c;
-        hit_apply_q <= apply_c; hit_a_q <= a; hit_r_q <= r;
+        hit_apply_q <= c_active; hit_a_q <= a; hit_r_q <= r;
         hit_cont_q <= dbg_hit_cont; hit_prev_q <= dbg_prev_abort;
         hit_seen <= 1'b1;
       end
       if (hit_seen) begin
         post_valid <= 1'b1;
         post_k_q <= k; post_h_q <= h; post_c_q <= c;
-        post_apply_q <= apply_c; post_prev_q <= dbg_prev_abort;
+        post_apply_q <= c_active; post_prev_q <= dbg_prev_abort;
         hit_seen <= 1'b0;
       end
       // Capture C/ApplyC at the E67 retire and one cycle later.  With the
@@ -759,12 +759,12 @@ module besm6_debug_tb;
       if (dut.u_core.retire_o && (opcode == 7'd55)) begin
         e67_seen <= 1'b1;
         e67_pre_c <= c;
-        e67_pre_ac <= apply_c;
+        e67_pre_ac <= c_active;
       end
       if (e67_seen) begin
         e67_post_valid <= 1'b1;
         e67_post_c <= c;
-        e67_post_ac <= apply_c;
+        e67_post_ac <= c_active;
         e67_seen <= 1'b0;
       end
     end
@@ -799,7 +799,7 @@ module besm6_debug_tb;
     .xc_unsupported_o(xc_unsup), .xc_busy_o(xc_busy), .ext_req_o(ext_req),
     .retired_o(retired), .opcode_o(opcode), .stage_o(stage),
     .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(h), .c_o(c),
-    .apply_c_o(apply_c), .ea_o(ea), .effective_addr_o(effective_addr),
+    .c_active_o(c_active), .ea_o(ea), .effective_addr_o(effective_addr),
     .dbg_prev_abort_o(dbg_prev_abort),
     .dbg_fetch_armed_o(dbg_fetch_armed),
     .dbg_mem_armed_o(dbg_mem_armed),
@@ -869,7 +869,7 @@ module besm6_debug_tb;
 
     $display("DEBUG_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d RET=%0d K=%0o H=%0d A=%h Y=%h R=%h C=%0o AC=%0d PREV=%0o FARM=%0d MARM=%0d MODE=%0d WADDR=%0o HITS=%0d MEMW=%h CYCLES=%0d",
              scen, halted, trap, unsupported, retired, k, h, a, y, r, c,
-             apply_c, dbg_prev_abort, dbg_fetch_armed, dbg_mem_armed,
+             c_active, dbg_prev_abort, dbg_fetch_armed, dbg_mem_armed,
              dbg_mode, dbg_watch_addr, hit_count, mem[15'o3734], cycles);
     $display("DEBUG_POST valid=%0d K=%0o H=%0d C=%0o AC=%0d PREV=%0o HITK=%0o HITH=%0d HITC=%0o HITAC=%0d HITCONT=%0o HITA=%h HITR=%h",
              post_valid, post_k_q, post_h_q, post_c_q, post_apply_q,
@@ -952,7 +952,7 @@ module besm6_intercept_tb;
   logic [47:0] a, y;
   logic [5:0]  r;
   logic [14:0] k, c, ea, effective_addr;
-  logic        h, apply_c;
+  logic        h, c_active;
   logic [224:0] m_flat;
 
   logic [14:0] dbg_prev_abort, dbg_watch_addr, dbg_hit_cont;
@@ -1010,7 +1010,7 @@ module besm6_intercept_tb;
         sample_post <= 1'b1;
       end
       if (sample_post) begin
-        cap_k <= k; cap_h <= h; cap_c <= c; cap_apply <= apply_c;
+        cap_k <= k; cap_h <= h; cap_c <= c; cap_apply <= c_active;
         cap_a <= a; cap_y <= y;
         sample_post <= 1'b0;
       end
@@ -1046,7 +1046,7 @@ module besm6_intercept_tb;
     .xc_unsupported_o(xc_unsup), .xc_busy_o(xc_busy), .ext_req_o(ext_req),
     .retired_o(retired), .opcode_o(opcode), .stage_o(stage),
     .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(h), .c_o(c),
-    .apply_c_o(apply_c), .ea_o(ea), .effective_addr_o(effective_addr),
+    .c_active_o(c_active), .ea_o(ea), .effective_addr_o(effective_addr),
     .dbg_prev_abort_o(dbg_prev_abort),
     .dbg_fetch_armed_o(dbg_fetch_armed),
     .dbg_mem_armed_o(dbg_mem_armed),
@@ -1107,7 +1107,7 @@ module besm6_intercept_tb;
 
     $display("INTERCEPT_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d INT=%0d PEND=%0d K=%0o H=%0d C=%0o AC=%0d CAPK=%0o CAPH=%0d CAPC=%0o CAPAC=%0d CAPA=%h CAPY=%h M5=%h M16=%h CYCLES=%0d",
              scen, halted, trap, unsupported, intercepts, pending_seen,
-             k, h, c, apply_c, cap_k, cap_h, cap_c, cap_apply,
+             k, h, c, c_active, cap_k, cap_h, cap_c, cap_apply,
              cap_a, cap_y, mem[5], mem[16], cycles);
     $finish;
   end
@@ -1360,7 +1360,7 @@ class TestDebugWatchIcarus(unittest.TestCase):
         # suppression.  R after E67 is (0o53 & 0o43) | 0o04 = 0o47 (hex 27).
         self.assertIn("HITR=000000000027", out)
 
-    def test_e67_arm_keeps_c_and_apply_c(self):
+    def test_e67_arm_keeps_c_and_c_active(self):
         out = self.run_scen(2)
         # UTC sets C=0o1234/ApplyC, then E67 arms without clearing them.
         self.assertIn("DEBUG_SCEN=2 HALT=1", out)

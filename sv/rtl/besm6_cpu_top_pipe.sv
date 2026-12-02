@@ -128,7 +128,7 @@ module besm6_cpu_top_pipe (
   output logic [14:0]              k_o,
   output logic                     h_o,
   output logic [14:0]              c_o,
-  output logic                     apply_c_o,
+  output logic                     c_active_o,
   output logic [14:0]              ea_o,
   output logic [14:0]              effective_addr_o,
   output logic [224:0]             m_flat_o
@@ -265,7 +265,7 @@ module besm6_cpu_top_pipe (
     .k_o(k_o),
     .h_o(h_o),
     .c_o(c_o),
-    .apply_c_o(apply_c_o),
+    .c_active_o(c_active_o),
     .m_flat_o(m_flat_o),
     .pipe_unsupported_o(unsupported_o),
     .pipe_trap_o(trap_o),

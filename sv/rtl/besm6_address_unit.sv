@@ -11,7 +11,7 @@ module besm6_address_unit (
   input  logic [14:0]        m9_i,  m10_i, m11_i, m12_i,
   input  logic [14:0]        m13_i, m14_i, m15_i,
   input  logic [14:0]        c_i,          // C / M16 alias
-  input  logic               apply_c_i,
+  input  logic               c_active_i,
   output logic [14:0]        effective_addr_o,
   output logic [14:0]        selected_m_o
 );
@@ -40,7 +40,7 @@ module besm6_address_unit (
       4'd14: selected_m = m14_i;
       4'd15: selected_m = m15_i;
     endcase
-    deferred = apply_c_i ? c_i : 15'd0;
+    deferred = c_active_i ? c_i : 15'd0;
     effective_addr_o = ea_field_i + selected_m + deferred;
     selected_m_o = selected_m;
   end

@@ -219,7 +219,7 @@ void print_state(const Harness& h, const Options& opt) {
                 static_cast<unsigned long long>(top->y_o) & kMask48,
                 static_cast<unsigned>(top->r_o) & 0x3F,
                 static_cast<unsigned>(top->c_o) & 0x7FFF,
-                static_cast<unsigned>(top->apply_c_o) & 1,
+                static_cast<unsigned>(top->c_active_o) & 1,
                 static_cast<unsigned>(top->pipe_trap_o) & 1,
                 static_cast<unsigned>(top->pipe_unsupported_o) & 1,
                 static_cast<unsigned>(top->pipe_fatal_o) & 1,

@@ -216,7 +216,7 @@ SUPERVISOR_RETURN_TB = r"""module besm6_native_sup_soc_case (
   output logic [14:0] k_o,
   output logic        h_o,
   output logic [14:0] c_o,
-  output logic        apply_c_o
+  output logic        c_active_o
 );
   logic        sram_req_o, sram_write_o;
   logic [14:0] sram_addr_o;
@@ -259,7 +259,7 @@ SUPERVISOR_RETURN_TB = r"""module besm6_native_sup_soc_case (
     .sram_be_o(sram_be_o), .sram_ready_i(sram_ready_i),
     .sram_rdata_i(sram_rdata_i), .sram_error_i(sram_error_i),
     .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
-    .a_o(), .r_o(), .k_o(k_o), .h_o(h_o), .c_o(c_o), .apply_c_o(apply_c_o),
+    .a_o(), .r_o(), .k_o(k_o), .h_o(h_o), .c_o(c_o), .c_active_o(c_active_o),
     .sup_privileged_o(privileged_o),
     .sup_saved_privileged_o(saved_privileged_o),
     .sup_mode_o(mode_o),
@@ -307,7 +307,7 @@ module besm6_native_sup_irq_case (
   output logic [14:0] k_o,
   output logic        h_o,
   output logic [14:0] c_o,
-  output logic        apply_c_o,
+  output logic        c_active_o,
   output logic        priv_eff_o,
   input  logic        irq_i
 );
@@ -435,7 +435,7 @@ module besm6_native_sup_irq_case (
     .unsupported_o(unsupported_o), .valid_o(valid_o), .hold_o(hold_o),
     .retired_o(retired_o), .opcode_o(opcode_o), .stage_o(stage_o),
     .a_o(a_o), .y_o(y_o), .r_o(r_o), .k_o(k_o), .h_o(h_o),
-    .c_o(c_o), .apply_c_o(apply_c_o), .ea_o(ea_o),
+    .c_o(c_o), .c_active_o(c_active_o), .ea_o(ea_o),
     .effective_addr_o(effective_addr_o), .m_flat_o(m_flat_o)
   );
 
@@ -468,7 +468,7 @@ module besm6_native_sup_mmu_case (
   output logic [14:0] k_o,
   output logic        h_o,
   output logic [14:0] c_o,
-  output logic        apply_c_o,
+  output logic        c_active_o,
   output logic [14:0] mmu_fetch_paddr_o,
   output logic [14:0] mmu_data_paddr_o,
   output logic        mmu_fetch_fault_o,
@@ -556,7 +556,7 @@ module besm6_native_sup_mmu_case (
     .sram_be_o(sram_be_o), .sram_ready_i(sram_ready_i),
     .sram_rdata_i(sram_rdata_i), .sram_error_i(sram_error_i),
     .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
-    .a_o(), .r_o(), .k_o(k_o), .h_o(h_o), .c_o(c_o), .apply_c_o(apply_c_o),
+    .a_o(), .r_o(), .k_o(k_o), .h_o(h_o), .c_o(c_o), .c_active_o(c_active_o),
     .sup_privileged_o(privileged_o),
     .sup_saved_privileged_o(saved_privileged_o),
     .sup_mode_o(mode_o),
@@ -621,20 +621,20 @@ module tb_besm6_native_supervisor_return;
     .clk(clk), .rst(rst), .halted_o(h0), .trap_o(t0), .unsupported_o(u0),
     .mode_o(mode0), .saved_flags_o(sf0), .m26_o(m260), .m27_o(m270),
     .status_o(st0), .privileged_o(hp0), .saved_privileged_o(hsp0),
-    .sup_ret_o(ret0), .k_o(k0), .h_o(h0bit), .c_o(c0), .apply_c_o(ap0));
+    .sup_ret_o(ret0), .k_o(k0), .h_o(h0bit), .c_o(c0), .c_active_o(ap0));
 
   besm6_native_sup_irq_case irq (
     .clk(clk), .rst(rst), .halted_o(h1), .trap_o(t1),
     .mode_o(mode1), .saved_flags_o(sf1), .m26_o(m261), .m27_o(m271),
     .status_o(st1), .irq_supervisor_o(irqsup1), .sup_ret_o(ret1),
-    .k_o(k1), .h_o(h1bit), .c_o(c1), .apply_c_o(ap1),
+    .k_o(k1), .h_o(h1bit), .c_o(c1), .c_active_o(ap1),
     .priv_eff_o(pe1), .irq_i(irq_i));
 
   besm6_native_sup_mmu_case mmu (
     .clk(clk), .rst(rst), .halted_o(h2), .trap_o(t2), .unsupported_o(u2),
     .mode_o(mode2), .saved_flags_o(sf2), .m26_o(m262), .m27_o(m272),
     .status_o(st2), .privileged_o(hp2), .saved_privileged_o(hsp2),
-    .sup_ret_o(ret2), .k_o(k2), .h_o(h2bit), .c_o(c2), .apply_c_o(ap2),
+    .sup_ret_o(ret2), .k_o(k2), .h_o(h2bit), .c_o(c2), .c_active_o(ap2),
     .mmu_fetch_paddr_o(mfp2), .mmu_data_paddr_o(mdp2),
     .mmu_fetch_fault_o(mff2), .mmu_data_fault_o(mdf2),
     .mmu_fault_o(mmuf2));
@@ -917,7 +917,7 @@ class NativeSupervisorReturnSourceTests(unittest.TestCase):
             "sup_m27_q    <= k_o;",
             "k_o <= sup_ret_k;",
             "h_o <= sup_flags_q[8];",
-            "apply_c_o <= sup_flags_q[4];",
+            "c_active_o <= sup_flags_q[4];",
             "sup_mode_q   <= sup_flags_q[3:2];",
             "(sup_flags_q & SUP_ADDRESS_CONTROLS)",
         ):

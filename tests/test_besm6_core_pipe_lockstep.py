@@ -6,7 +6,7 @@ ISA/stack/C/ApplyC/store-to-fetch (M3a), the floating-point group, the
 extracode service boundary and halt/trap cases (M3b1), the M3b2a
 STOP/clear/completion/fault, supervisor return, native vector, intercept and
 opcode cases, and the M3b2b IRQ entry/return, blocked IRQ, debug
-fetch/load/store watch, abort-without-retire, dbg_hold_apply_c and
+fetch/load/store watch, abort-without-retire, dbg_hold_c_active and
 debug/IRQ priority cases.  Precise fetch/data faults are checked on the
 pipeline alone because the golden core has no per-instruction fault tag.
 
@@ -79,7 +79,7 @@ RETIRES = 160
 # 27/28: precise fetch/data fault self-checks (pipeline-only).
 # 29: IRQ entry (H=0) + IJ reg=3 return, 30: IRQ entry (H=1) via service
 # barrier, 31: IRQ blocked at the E67 arm and retried, 32: fetch watch,
-# 33: load watch, 34: store watch, 35: dbg_hold_apply_c,
+# 33: load watch, 34: store watch, 35: dbg_hold_c_active,
 # 36: debug abort over pending IRQ + retry.
 # 37: store-buffer forwarding / slot conflicts / zero operand under mixed
 # ready, 38: stack forms under a fixed 5-cycle ready delay,
@@ -132,7 +132,7 @@ def snapshot(retired: int = 17) -> dict:
         "y": 0x0FEDCBA98765,
         "r": 0b100100,
         "c": 0x1234,
-        "apply_c": 0,
+        "c_active": 0,
         "m": [0] + [0x200 + index for index in range(1, 16)],
         "trap": 0,
         "unsupported": 0,
@@ -293,7 +293,7 @@ class NegativeControlTests(unittest.TestCase):
 
     def test_single_field_corruption_each_kind(self) -> None:
         golden = snapshot()
-        for field in ("k", "h", "a", "y", "r", "c", "apply_c"):
+        for field in ("k", "h", "a", "y", "r", "c", "c_active"):
             candidate = dict(golden)
             candidate[field] = golden[field] ^ 1
             diffs = plc.diff_snapshots(golden, candidate)

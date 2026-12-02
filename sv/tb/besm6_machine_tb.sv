@@ -107,7 +107,7 @@ module besm6_machine_tb;
   logic [47:0] a, y;
   logic [5:0]  r;
   logic [14:0] k, c, ea, effective_addr;
-  logic        h, apply_c;
+  logic        h, c_active;
   logic [224:0] m_flat;
 
   integer cycles;
@@ -362,7 +362,7 @@ module besm6_machine_tb;
       #1;
       $display("TRACE ret=%0d cycles=%0d PC=%0o H=%0d W=%h nextK=%0o nextH=%0d K=%0o HH=%0d AC=%0d A=%h Y=%h R=%h C=%0o M1=%0o M14=%0o M15=%0o MFLAT=%h EA=%0o op=%0o",
                retired, cycles, trace_pc_q, trace_h_q, trace_w_q,
-               trace_next_k_q, trace_next_h_q, k, h, apply_c, a, y, r, c,
+               trace_next_k_q, trace_next_h_q, k, h, c_active, a, y, r, c,
                m_flat[0 +: 15], m_flat[195 +: 15], m_flat[210 +: 15],
                m_flat, effective_addr, opcode);
     end
@@ -451,7 +451,7 @@ module besm6_machine_tb;
     .k_o(k),
     .h_o(h),
     .c_o(c),
-    .apply_c_o(apply_c),
+    .c_active_o(c_active),
     .ea_o(ea),
     .effective_addr_o(effective_addr),
     .m_flat_o(m_flat)
