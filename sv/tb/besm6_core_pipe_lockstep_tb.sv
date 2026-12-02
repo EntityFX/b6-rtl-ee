@@ -31,9 +31,20 @@
 //  20: native E63/*20 vectors + return; 21/22: E75-armed div-zero/overflow
 //  intercepts; 23/24: environment fault/completion holds; 25: clear_i;
 //  26: MOD/EXT/*33/*46/*47 entry + return; 27/28: precise fetch/data fault
-//  self-checks (pipeline-only, no golden comparison).
+//  self-checks (pipeline-only, no golden comparison);
+//  29/30: IRQ entry (H=0 raised before boot / H=1 via delayed S50 service)
+//  and IJ reg=3 return; 31: IRQ blocked at the E67 arm and retried;
+//  32: fetch watch; 33: load watch; 34: store watch; 35: dbg_hold_apply_c;
+//  36: debug fetch abort over a pending IRQ, then the retried IRQ.
 // +PROG=8 loads a sparse $readmemh image from +IMEM=<file>; this is the seeded
 // random and opcode-sweep path (+SEED only labels the PASS line).
+//
+// The M3b2b IRQ source is defined per core as "pending after the same retired
+// index" (+IRQ_START_HIGH, or +IRQ_ON_EXT raised on the request edge of a
+// delayed service barrier).  Both cores therefore interrupt the same
+// architectural instruction even though their cycle timing differs.  Debug
+// arm fields are presented to both cores; E67's xfer can mirror its EA
+// (+DBG_XFER_FROM_EA) for the seeded-random stream.
 //
 // The extracode service model below is deterministic and drives *both* cores:
 // E50-E57/E64 return fixed A/R, E70 traps and E71 halts.  A wrapper that never
@@ -76,6 +87,60 @@ module besm6_core_pipe_lockstep_tb;
     logic [31:0]   cycle_count = 32'd0;
     logic          g_arm_seen = 1'b0;
     logic          d_arm_seen = 1'b0;
+    // Declared before the pulse generator: Icarus 14 rejects forward refs.
+    logic          g_int_set;
+    logic          d_int_set;
+
+    // M3b2b stimulus.  Interrupts are expressed per core as "pending after
+    // this core reached retired index N"; both cores therefore interrupt the
+    // same architectural instruction even though their cycle timing differs.
+    int            irq_every = 0;
+    int            irq_start = 0;
+    logic [8:0]    irq_vector = 9'd0;
+    logic          irq_on_ext = 1'b0;
+    int            irq_ext_period = 1;
+    int            irq_ext_skip = 0;
+    logic          irq_start_high = 1'b0;
+    logic          g_ext_req_prev = 1'b0;
+    logic          d_ext_req_prev = 1'b0;
+    int            g_ext_count = 0;
+    int            d_ext_count = 0;
+    logic          g_irq = 1'b0;
+    logic          d_irq = 1'b0;
+    logic [63:0]   g_irq_next = 64'd0;
+    logic [63:0]   d_irq_next = 64'd0;
+    logic          g_irq_ack, d_irq_ack;
+    logic          irq_extra_mode = 1'b0;
+
+    // E67 arm fields are presented by the wrapper.  Defaults are a harmless
+    // fetch watch so an E67 in the opcode sweep still has a deterministic
+    // continuation; directed programs override them with plusargs.
+    logic [14:0]   dbg_xfer = 15'h0070;
+    logic [14:0]   dbg_watch = 15'h7FFE;
+    logic [14:0]   dbg_cont = 15'h0070;
+    logic [1:0]    dbg_mode = 2'd0;
+    logic          dbg_xfer_from_ea = 1'b0;
+    logic          g_dbg_arm_valid, d_dbg_arm_valid;
+    logic [14:0]   g_dbg_xfer, d_dbg_xfer;
+    logic [14:0]   g_dbg_prev, d_dbg_prev;
+    logic          g_dbg_fetch_armed, d_dbg_fetch_armed;
+    logic          g_dbg_mem_armed, d_dbg_mem_armed;
+    logic [1:0]    g_dbg_mode_o, d_dbg_mode_o;
+    logic [14:0]   g_dbg_watch_o, d_dbg_watch_o;
+    logic          g_dbg_hit, d_dbg_hit;
+    logic [14:0]   g_dbg_hit_cont, d_dbg_hit_cont;
+    logic [14:0]   g_irq_ret_k, d_irq_ret_k;
+    logic          g_irq_ret_h, d_irq_ret_h, g_irq_sup, d_irq_sup;
+    int            expect_irq = 0;
+    int            expect_dbg = 0;
+
+    // Run configuration and first-divergence state.  Declared before the
+    // stimulus generators so every tool (including Icarus 14) sees the names
+    // before use.
+    int           n_retire = 48;
+    int           prog = 1;
+    int           seed_arg = 0;
+    int           errors = 0;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst)
@@ -84,37 +149,6 @@ module besm6_core_pipe_lockstep_tb;
             cycle_count <= cycle_count + 32'd1;
     end
 
-    // Periodic environment holds are only enabled by the directed fault /
-    // completion programs; they delay commits, never change architecture.
-    always_comb begin
-        env_fault      = fault_mode && !rst && !env_clear &&
-                         (cycle_count[2:0] == 3'd3);
-        env_completion = completion_mode && !rst && !env_clear &&
-                         (cycle_count[2:0] == 3'd5);
-        // Directed precise-fault paths are DUT-only: the golden core has no
-        // per-instruction fetch/data fault tag, so these programs self-check
-        // the pipeline instead of running the architectural comparison.
-        fetch_fault_inject = (prog == 27) && (d_fetch_addr == 15'h0022);
-        data_fault_inject  = (prog == 28) && d_data_req &&
-                             (d_data_addr == 15'h0100);
-    end
-
-    // E75(16) interception is generated by the wrapper side when the *75
-    // store completes at M14/EA == 16.  Each core gets its own one-cycle
-    // pulse; both requests are deterministic for the same instruction.
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            g_arm_seen <= 1'b0;
-            d_arm_seen <= 1'b0;
-        end else begin
-            if (g_int_set) g_arm_seen <= 1'b1;
-            if (d_int_set) d_arm_seen <= 1'b1;
-        end
-    end
-    assign g_int_set = g_ext_req && (g_ext_op == OP_S75) &&
-                       (g_ext_ea == 15'd16) && !g_arm_seen;
-    assign d_int_set = d_ext_req && (d_ext_op == OP_S75) &&
-                       (d_ext_ea == 15'd16) && !d_arm_seen;
 
     always #5 clk = ~clk;
 
@@ -143,7 +177,6 @@ module besm6_core_pipe_lockstep_tb;
     logic [14:0] g_sup_flags, g_sup_m26, g_sup_m27, g_sup_status;
     logic        g_sup_ret;
     logic        g_int_pending, g_int_taken;
-    logic        g_int_set;
 
     wire [47:0] g_fetch_data = gmem[g_fetch_addr];
     wire [47:0] g_data_rdata = gmem[g_mem_addr];
@@ -165,7 +198,6 @@ module besm6_core_pipe_lockstep_tb;
     logic [14:0] d_sup_flags, d_sup_m26, d_sup_m27, d_sup_status;
     logic        d_sup_ret;
     logic        d_int_pending, d_int_taken;
-    logic        d_int_set;
 
     wire [47:0] d_fetch_data = dmem[d_fetch_addr];
     wire [47:0] d_data_rdata = dmem[d_data_addr];
@@ -200,8 +232,10 @@ module besm6_core_pipe_lockstep_tb;
     logic        g_ext_halt, g_ext_trap, g_ext_vector;
     logic        g_ext_busy, g_ext_done_o, g_ext_vec_valid, g_ext_super;
     logic [8:0]  g_ext_vec_addr;
+    int          g_ext_wait = 0;
+    int          d_ext_wait = 0;
 
-    assign g_ext_done   = g_ext_req;
+    assign g_ext_done   = g_ext_req && (!irq_on_ext || (g_ext_wait >= 2));
     assign g_ext_a_in   = SVC_A;
     assign g_ext_a_we   = g_ext_req && !svc_terminal(g_ext_op);
     assign g_ext_r_in   = SVC_R;
@@ -209,6 +243,8 @@ module besm6_core_pipe_lockstep_tb;
     assign g_ext_halt   = g_ext_req && svc_halt(g_ext_op);
     assign g_ext_trap   = g_ext_req && svc_trap(g_ext_op);
     assign g_ext_vector = ext_vector_mode;
+    assign g_dbg_arm_valid = g_ext_req && (g_ext_op == OP_S67);
+    assign g_dbg_xfer = dbg_xfer_from_ea ? g_ext_ea : dbg_xfer;
 
     // DUT service bus.
     logic        d_ext_req;
@@ -221,7 +257,7 @@ module besm6_core_pipe_lockstep_tb;
     logic        d_ext_busy, d_ext_done_o, d_ext_vec_valid, d_ext_super;
     logic [8:0]  d_ext_vec_addr;
 
-    assign d_ext_done   = d_ext_req;
+    assign d_ext_done   = d_ext_req && (!irq_on_ext || (d_ext_wait >= 2));
     assign d_ext_a_in   = SVC_A;
     assign d_ext_a_we   = d_ext_req && !svc_terminal(d_ext_op);
     assign d_ext_r_in   = SVC_R;
@@ -229,6 +265,24 @@ module besm6_core_pipe_lockstep_tb;
     assign d_ext_halt   = d_ext_req && svc_halt(d_ext_op);
     assign d_ext_trap   = d_ext_req && svc_trap(d_ext_op);
     assign d_ext_vector = ext_vector_mode;
+    assign d_dbg_arm_valid = d_ext_req && (d_ext_op == OP_S67);
+    assign d_dbg_xfer = dbg_xfer_from_ea ? d_ext_ea : dbg_xfer;
+
+    // The service barrier used for IRQ injection deliberately holds done for
+    // a few cycles so the request edge raises the interrupt while the same
+    // architectural instruction is still executing in both cores.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            g_ext_wait <= 0;
+            d_ext_wait <= 0;
+        end else begin
+            if (!g_ext_req) g_ext_wait <= 0;
+            else if (g_ext_wait < 8) g_ext_wait <= g_ext_wait + 1;
+            if (!d_ext_req) d_ext_wait <= 0;
+            else if (d_ext_wait < 8) d_ext_wait <= d_ext_wait + 1;
+        end
+    end
+
 
     besm6_core u_golden (
         .clk(clk),
@@ -288,7 +342,25 @@ module besm6_core_pipe_lockstep_tb;
         .sup_m26_o(g_sup_m26),
         .sup_m27_o(g_sup_m27),
         .sup_status_o(g_sup_status),
-        .sup_ret_o(g_sup_ret)
+        .sup_ret_o(g_sup_ret),
+        .irq_i(g_irq),
+        .irq_vector_i(irq_vector),
+        .irq_ack_o(g_irq_ack),
+        .irq_return_k_o(g_irq_ret_k),
+        .irq_return_h_o(g_irq_ret_h),
+        .irq_supervisor_o(g_irq_sup),
+        .dbg_arm_valid_i(g_dbg_arm_valid),
+        .dbg_arm_xfer_i(g_dbg_xfer),
+        .dbg_arm_mode_i(dbg_mode),
+        .dbg_arm_watch_i(dbg_watch),
+        .dbg_arm_cont_i(dbg_cont),
+        .dbg_prev_abort_o(g_dbg_prev),
+        .dbg_fetch_armed_o(g_dbg_fetch_armed),
+        .dbg_mem_armed_o(g_dbg_mem_armed),
+        .dbg_mode_o(g_dbg_mode_o),
+        .dbg_watch_addr_o(g_dbg_watch_o),
+        .dbg_hit_o(g_dbg_hit),
+        .dbg_hit_cont_o(g_dbg_hit_cont)
     );
 
     besm6_core_pipe u_dut (
@@ -361,8 +433,58 @@ module besm6_core_pipe_lockstep_tb;
         .sup_m26_o(d_sup_m26),
         .sup_m27_o(d_sup_m27),
         .sup_status_o(d_sup_status),
-        .sup_ret_o(d_sup_ret)
+        .sup_ret_o(d_sup_ret),
+        .irq_i(d_irq),
+        .irq_vector_i(irq_vector),
+        .irq_ack_o(d_irq_ack),
+        .irq_return_k_o(d_irq_ret_k),
+        .irq_return_h_o(d_irq_ret_h),
+        .irq_supervisor_o(d_irq_sup),
+        .dbg_arm_valid_i(d_dbg_arm_valid),
+        .dbg_arm_xfer_i(d_dbg_xfer),
+        .dbg_arm_mode_i(dbg_mode),
+        .dbg_arm_watch_i(dbg_watch),
+        .dbg_arm_cont_i(dbg_cont),
+        .dbg_prev_abort_o(d_dbg_prev),
+        .dbg_fetch_armed_o(d_dbg_fetch_armed),
+        .dbg_mem_armed_o(d_dbg_mem_armed),
+        .dbg_mode_o(d_dbg_mode_o),
+        .dbg_watch_addr_o(d_dbg_watch_o),
+        .dbg_hit_o(d_dbg_hit),
+        .dbg_hit_cont_o(d_dbg_hit_cont)
     );
+
+    // Periodic environment holds are only enabled by the directed fault /
+    // completion programs; they delay commits, never change architecture.
+    always_comb begin
+        env_fault      = fault_mode && !rst && !env_clear &&
+                         (cycle_count[2:0] == 3'd3);
+        env_completion = completion_mode && !rst && !env_clear &&
+                         (cycle_count[2:0] == 3'd5);
+        // Directed precise-fault paths are DUT-only: the golden core has no
+        // per-instruction fetch/data fault tag, so these programs self-check
+        // the pipeline instead of running the architectural comparison.
+        fetch_fault_inject = (prog == 27) && (d_fetch_addr == 15'h0022);
+        data_fault_inject  = (prog == 28) && d_data_req &&
+                             (d_data_addr == 15'h0100);
+    end
+
+    // E75(16) interception is generated by the wrapper side when the *75
+    // store completes at M14/EA == 16.  Each core gets its own one-cycle
+    // pulse; both requests are deterministic for the same instruction.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            g_arm_seen <= 1'b0;
+            d_arm_seen <= 1'b0;
+        end else begin
+            if (g_int_set) g_arm_seen <= 1'b1;
+            if (d_int_set) d_arm_seen <= 1'b1;
+        end
+    end
+    assign g_int_set = g_ext_req && (g_ext_op == OP_S75) &&
+                       (g_ext_ea == 15'd16) && !g_arm_seen;
+    assign d_int_set = d_ext_req && (d_ext_op == OP_S75) &&
+                       (d_ext_ea == 15'd16) && !d_arm_seen;
 
     // ------------------------------------------------------------------
     // Memory writes.  The golden core writes in IZOP (one cycle before its
@@ -401,6 +523,109 @@ module besm6_core_pipe_lockstep_tb;
                 d_wr_data[d_wr_count] = d_data_wdata;
                 d_wr_count = d_wr_count + 1;
             end
+        end
+    end
+
+    // ------------------------------------------------------------------
+    // M3b2b IRQ injector.  The source is defined per core as "pending once
+    // this core has retired irq_start instructions, then every irq_every
+    // retires".  Because retired_o is architectural, both cores interrupt the
+    // same instruction; the different pipeline depth only changes wall time.
+    // The level is held until that core acknowledges it.
+    // ------------------------------------------------------------------
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            g_irq <= irq_start_high;
+            d_irq <= irq_start_high;
+            g_ext_req_prev <= 1'b0;
+            d_ext_req_prev <= 1'b0;
+            g_ext_count <= 0;
+            d_ext_count <= 0;
+        end else if (env_clear) begin
+            g_irq <= irq_start_high;
+            d_irq <= irq_start_high;
+            g_irq_next <= irq_start;
+            d_irq_next <= irq_start;
+            g_ext_req_prev <= 1'b0;
+            d_ext_req_prev <= 1'b0;
+            g_ext_count <= 0;
+            d_ext_count <= 0;
+        end else begin
+            g_ext_req_prev <= g_ext_req;
+            d_ext_req_prev <= d_ext_req;
+
+            // Service-barrier mode: the same architectural extracode is
+            // stalled in both cores, so an IRQ raised on its request edge is
+            // pending before that instruction can retire in either pipeline.
+            if (irq_on_ext) begin
+                if (g_ext_req && !g_ext_req_prev) begin
+                    if (((g_ext_count % irq_ext_period) == irq_ext_skip) &&
+                        !g_irq)
+                        g_irq <= 1'b1;
+                    g_ext_count <= g_ext_count + 1;
+                end
+                if (g_irq_ack) g_irq <= 1'b0;
+                if (d_ext_req && !d_ext_req_prev) begin
+                    if (((d_ext_count % irq_ext_period) == irq_ext_skip) &&
+                        !d_irq)
+                        d_irq <= 1'b1;
+                    d_ext_count <= d_ext_count + 1;
+                end
+                if (d_irq_ack) d_irq <= 1'b0;
+            end else if (irq_start_high) begin
+                // Level raised before the first fetch; one entry only (the
+                // edge detector ignores a held level after acknowledge).
+                if (g_irq_ack) g_irq <= 1'b0;
+                if (d_irq_ack) d_irq <= 1'b0;
+            end else begin
+                // Retired-index mode (diagnostic; service-barrier mode is
+                // used where both cores must interrupt one exact instruction).
+                if (!g_irq) begin
+                    if ((irq_every > 0) && (g_retired >= g_irq_next))
+                        g_irq <= 1'b1;
+                end else if (g_irq_ack) begin
+                    g_irq <= 1'b0;
+                    g_irq_next <= g_retired + irq_every;
+                end
+                if (!d_irq) begin
+                    if ((irq_every > 0) && (d_retired >= d_irq_next))
+                        d_irq <= 1'b1;
+                end else if (d_irq_ack) begin
+                    d_irq <= 1'b0;
+                    d_irq_next <= d_retired + irq_every;
+                end
+            end
+        end
+    end
+
+    // Debug observability capture (used by the directed self-checks only).
+    logic        d_dbg_hit_seen = 1'b0;
+    logic [14:0] d_dbg_prev_last = 15'd0;
+    int          g_irq_acks = 0;
+    int          d_irq_acks = 0;
+    int          g_dbg_hits = 0;
+    int          d_dbg_hits = 0;
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            d_dbg_hit_seen  <= 1'b0;
+            d_dbg_prev_last <= 15'd0;
+            g_irq_acks      <= 0;
+            d_irq_acks      <= 0;
+            g_dbg_hits      <= 0;
+            d_dbg_hits      <= 0;
+        end else if (!env_clear) begin
+            if (d_dbg_hit)
+                d_dbg_hit_seen <= 1'b1;
+            if (d_dbg_prev != 15'd0)
+                d_dbg_prev_last <= d_dbg_prev;
+            if (g_irq_ack && (g_retired < n_retire))
+                g_irq_acks  <= g_irq_acks + 1;
+            if (d_irq_ack && (d_retired < n_retire))
+                d_irq_acks  <= d_irq_acks + 1;
+            if (g_dbg_hit && (g_retired < n_retire))
+                g_dbg_hits  <= g_dbg_hits + 1;
+            if (d_dbg_hit && (d_retired < n_retire))
+                d_dbg_hits  <= d_dbg_hits + 1;
         end
     end
 
@@ -1059,6 +1284,110 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0100] = 48'h0123456789AB;
     endtask
 
+    task automatic program_irq_entry_left();
+        // IRQ level raised before the first fetch: the first instruction is
+        // interrupted (H=0, saved H=1) and IJ reg=3 returns to its right half.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_VTM, 2, 15'h2222);
+        poke(15'h0021, 0, OP_VTM, 3, 15'h3333);
+        poke(15'h0021, 1, OP_AAX, 0, 15'h0100);
+        poke(15'h0022, 0, OP_AAX, 0, 15'h0101);
+        poke(15'h0022, 1, OP_UJ,  0, 15'h0020);
+        poke(15'h0180, 0, OP_IJ, 3, 15'h0000);  // M27 return
+        imem[15'h0100] = 48'h000000000001;
+        imem[15'h0101] = 48'h000000000002;
+    endtask
+
+    task automatic program_irq_entry_right();
+        // The S50 service-barrier marker sits in the right half.  IRQ is
+        // raised on its request edge while the service is delayed, so both
+        // cores interrupt this exact instruction (H=1, saved H=0).
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_S50, 0, 15'h0200);
+        poke(15'h0021, 0, OP_VTM, 2, 15'h2222);
+        poke(15'h0021, 1, OP_AAX, 0, 15'h0100);
+        poke(15'h0022, 0, OP_UJ,  0, 15'h0020);
+        poke(15'h0180, 0, OP_IJ, 3, 15'h0000);
+        imem[15'h0200] = 48'h000000000000;
+        imem[15'h0100] = 48'h000000000003;
+    endtask
+
+    task automatic program_irq_blocked_e67();
+        // E67 arms a watch while an IRQ is raised on its service edge.  The
+        // E67 RETIRE is blocked (dbg_pending), so the pending IRQ is retried
+        // at the first instruction of the xfer handler.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_S67, 0, 15'h0000);
+        poke(15'h0021, 0, OP_VTM, 9, 15'h9999);  // skipped by arm branch
+        poke(15'h0030, 0, OP_UJ,  0, 15'h0030);
+        poke(15'h0030, 1, OP_UJ,  0, 15'h0030);
+        poke(15'h0180, 0, OP_IJ, 3, 15'h0000);
+    endtask
+
+    task automatic program_dbg_fetch();
+        // E67 arms a fetch watch on 0x40 and branches to 0x30.  The UJ there
+        // reaches 0x40; its fetch aborts without retire and redirects to cont.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_S67, 0, 15'h0000);
+        poke(15'h0030, 0, OP_UJ,  0, 15'h0040);
+        poke(15'h0040, 0, OP_VTM, 5, 15'hDEAD);  // watched, never retires
+        poke(15'h0041, 0, OP_VTM, 6, 15'hBEEF);  // younger, flushed
+        poke(15'h0050, 0, OP_UJ,  0, 15'h0050);
+        poke(15'h0050, 1, OP_UJ,  0, 15'h0050);
+    endtask
+
+    task automatic program_dbg_mem_load();
+        // Read watch on the XTA operand: the speculative read is suppressed,
+        // no A is published, no retire, redirect to cont.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_S67, 0, 15'h0000);
+        poke(15'h0030, 0, OP_UJ,  0, 15'h0040);
+        poke(15'h0040, 0, OP_XTA, 0, 15'h0105);  // watched load
+        poke(15'h0041, 0, OP_AAX, 0, 15'h0100);  // younger, flushed
+        poke(15'h0050, 0, OP_UJ,  0, 15'h0050);
+        poke(15'h0050, 1, OP_UJ,  0, 15'h0050);
+        imem[15'h0105] = 48'h0123456789AB;
+        imem[15'h0100] = 48'h000000000007;
+    endtask
+
+    task automatic program_dbg_mem_store();
+        // Write watch on the ATX intent: no memory write, no retire.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_S67, 0, 15'h0000);
+        poke(15'h0030, 0, OP_UJ,  0, 15'h0040);
+        poke(15'h0040, 0, OP_ATX, 0, 15'h0205);  // watched store
+        poke(15'h0041, 0, OP_VTM, 7, 15'h7777);
+        poke(15'h0050, 0, OP_UJ,  0, 15'h0050);
+        poke(15'h0050, 1, OP_UJ,  0, 15'h0050);
+    endtask
+
+    task automatic program_dbg_hold_apply_c();
+        // UTC arms ApplyC=0x40.  E67 must not consume it, so the xfer UJ at
+        // 0x30 branches with C applied to 0x70 instead of looping at 0x30.
+        poke(15'h0020, 0, OP_VTM, 1, 15'h1111);
+        poke(15'h0020, 1, OP_UTC, 0, 15'h0040);
+        poke(15'h0021, 0, OP_S67, 0, 15'h0000);
+        poke(15'h0030, 0, OP_UJ,  0, 15'h0030);
+        poke(15'h0040, 0, OP_VTM, 6, 15'hBAD0);
+        poke(15'h0040, 1, OP_UJ,  0, 15'h0040);
+        poke(15'h0070, 0, OP_VTM, 8, 15'hABCD);
+        poke(15'h0070, 1, OP_VTM, 9, 15'h1234);
+        poke(15'h0071, 0, OP_UJ,  0, 15'h0070);
+    endtask
+
+    task automatic program_dbg_irq_priority();
+        // IRQ is pending from boot.  E67 arms a fetch watch and blocks the
+        // IRQ on its own RETIRE; the watched fetch then aborts without retire
+        // (debug wins), and the still-pending IRQ is taken at the cont loop.
+        poke(15'h0020, 0, OP_S67, 0, 15'h0000);
+        poke(15'h0040, 0, OP_VTM, 5, 15'hDEAD);
+        poke(15'h0041, 0, OP_VTM, 6, 15'hBEEF);
+        poke(15'h0050, 0, OP_UJ,  0, 15'h0050);
+        poke(15'h0050, 1, OP_UJ,  0, 15'h0050);
+        poke(15'h0051, 0, OP_UJ,  0, 15'h0050);
+        poke(15'h0180, 0, OP_IJ, 3, 15'h0000);
+    endtask
+
     task automatic program_clear_case();
         // Pre-clear work then clear; word 0 is a self-loop so the post-clear
         // retired=0 run is deterministic.
@@ -1069,10 +1398,6 @@ module besm6_core_pipe_lockstep_tb;
     // ------------------------------------------------------------------
     // Compare helpers.
     // ------------------------------------------------------------------
-    int n_retire = 48;
-    int prog = 1;
-    int seed_arg = 0;
-    int errors = 0;
 
     task automatic fail_field(
         input int r,
@@ -1092,6 +1417,7 @@ module besm6_core_pipe_lockstep_tb;
         int i;
         logic [14:0] gm;
         logic [14:0] dm;
+
 
         for (r = 0; r <= n_retire; r++) begin
             if (!g_seen[r] || !d_seen[r]) begin
@@ -1160,6 +1486,64 @@ module besm6_core_pipe_lockstep_tb;
             end
         end
 
+        // Native interrupt / debug observability must match too.
+        if (g_irq_acks != d_irq_acks) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE irq_ack_count golden=%0d candidate=%0d",
+                         g_irq_acks, d_irq_acks);
+            errors = errors + 1;
+        end
+        if (g_dbg_hits != d_dbg_hits) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE dbg_hit_count golden=%0d candidate=%0d",
+                         g_dbg_hits, d_dbg_hits);
+            errors = errors + 1;
+        end
+        if ((prog != 8) && (g_dbg_prev != d_dbg_prev)) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE dbg_prev_abort golden=0x%0h candidate=0x%0h",
+                         g_dbg_prev, d_dbg_prev);
+            errors = errors + 1;
+        end
+        if ((prog != 8) &&
+            ((g_irq_ret_k != d_irq_ret_k) || (g_irq_ret_h != d_irq_ret_h))) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE irq_return golden=(0x%0h,%0d) candidate=(0x%0h,%0d)",
+                         g_irq_ret_k, g_irq_ret_h, d_irq_ret_k, d_irq_ret_h);
+            errors = errors + 1;
+        end
+        // Directed IRQ/debug self-checks: the events must actually have
+        // happened, not merely matched by being absent on both cores.
+        if ((prog == 29 || prog == 30 || prog == 31 || prog == 36) &&
+            ((g_irq_acks == 0) || (d_irq_acks == 0))) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE irq event missing golden=%0d candidate=%0d",
+                         g_irq_acks, d_irq_acks);
+            errors = errors + 1;
+        end
+        if ((prog == 32 || prog == 33 || prog == 34 || prog == 36) &&
+            (!d_dbg_hit_seen || (d_dbg_prev_last != dbg_cont) ||
+             (d_dbg_hits == 0))) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE debug event missing seen=%0d prev=0x%0h cont=0x%0h hits=%0d",
+                         d_dbg_hit_seen, d_dbg_prev_last, dbg_cont, d_dbg_hits);
+            errors = errors + 1;
+        end
+        // Seeded-random injections must actually have produced the event.
+        if (expect_irq && ((g_irq_acks == 0) || (d_irq_acks == 0))) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE expected IRQ missing golden=%0d candidate=%0d",
+                         g_irq_acks, d_irq_acks);
+            errors = errors + 1;
+        end
+        if (expect_dbg && ((g_dbg_hits == 0) || (d_dbg_hits == 0) ||
+                           (d_dbg_prev_last != dbg_cont))) begin
+            if (errors == 0)
+                $display("FIRST_DIVERGENCE expected debug event missing g=%0d d=%0d prev=0x%0h cont=0x%0h",
+                         g_dbg_hits, d_dbg_hits, d_dbg_prev_last, dbg_cont);
+            errors = errors + 1;
+        end
+
         // Final memory image over the used data window.
         for (i = 0; i < 16'h0600; i++) begin
             if (gmem[i] !== dmem[i]) begin
@@ -1214,6 +1598,27 @@ module besm6_core_pipe_lockstep_tb;
         if (!$value$plusargs("SEED=%d", seed_arg))
             seed_arg = 0;
 
+        // Per-program M3b2b defaults; explicit +IRQ_*/+DBG_* plusargs below
+        // still override these.
+        case (prog)
+            29: begin irq_start_high = 1'b1; irq_vector = 9'h180; end
+            30: begin irq_on_ext = 1'b1; irq_vector = 9'h180; end
+            31: begin irq_on_ext = 1'b1; irq_vector = 9'h180;
+                      dbg_xfer = 15'h0030; end
+            32: begin dbg_xfer = 15'h0030; dbg_watch = 15'h0040;
+                      dbg_cont = 15'h0050; dbg_mode = 2'd0; end
+            33: begin dbg_xfer = 15'h0030; dbg_watch = 15'h0105;
+                      dbg_cont = 15'h0050; dbg_mode = 2'd2; end
+            34: begin dbg_xfer = 15'h0030; dbg_watch = 15'h0205;
+                      dbg_cont = 15'h0050; dbg_mode = 2'd1; end
+            35: begin dbg_xfer = 15'h0030; dbg_watch = 15'h7FFE;
+                      dbg_cont = 15'h0060; dbg_mode = 2'd0; end
+            36: begin irq_start_high = 1'b1; irq_vector = 9'h180;
+                      dbg_xfer = 15'h0040; dbg_watch = 15'h0040;
+                      dbg_cont = 15'h0050; dbg_mode = 2'd0; end
+            default: begin end
+        endcase
+
         // Directed M3b2a stimuli.  Plusargs override the program defaults so
         // the ISA sweep can exercise native vectors and env holds uniformly.
         clear_mode = (prog == 25);
@@ -1226,6 +1631,25 @@ module besm6_core_pipe_lockstep_tb;
         if ($value$plusargs("COMPLETION_MODE=%d", cfg))
             completion_mode = cfg[0];
         else if (prog == 24) completion_mode = 1'b1;
+
+        // M3b2b stimuli.
+        if ($value$plusargs("IRQ_EVERY=%d", cfg)) irq_every = cfg;
+        if ($value$plusargs("IRQ_START=%d", cfg)) irq_start = cfg;
+        if ($value$plusargs("IRQ_VEC=%d", cfg)) irq_vector = cfg[8:0];
+        if ($value$plusargs("IRQ_ON_EXT=%d", cfg)) irq_on_ext = cfg[0];
+        if ($value$plusargs("IRQ_EXT_PERIOD=%d", cfg)) irq_ext_period = cfg;
+        if ($value$plusargs("IRQ_EXT_SKIP=%d", cfg)) irq_ext_skip = cfg;
+        if ($value$plusargs("IRQ_START_HIGH=%d", cfg)) irq_start_high = cfg[0];
+        if ($value$plusargs("DBG_XFER=%d", cfg)) dbg_xfer = cfg[14:0];
+        if ($value$plusargs("DBG_WATCH=%d", cfg)) dbg_watch = cfg[14:0];
+        if ($value$plusargs("DBG_CONT=%d", cfg)) dbg_cont = cfg[14:0];
+        if ($value$plusargs("DBG_MODE=%d", cfg)) dbg_mode = cfg[1:0];
+        if ($value$plusargs("DBG_XFER_FROM_EA=%d", cfg))
+            dbg_xfer_from_ea = cfg[0];
+        if ($value$plusargs("EXPECT_IRQ=%d", cfg)) expect_irq = cfg[0];
+        if ($value$plusargs("EXPECT_DBG=%d", cfg)) expect_dbg = cfg[0];
+        g_irq_next = irq_start;
+        d_irq_next = irq_start;
 
         for (int i = 0; i < MEM_WORDS; i++)
             imem[i] = 48'd0;
@@ -1258,6 +1682,14 @@ module besm6_core_pipe_lockstep_tb;
             26: program_supervisor_all();
             27: program_fetch_fault();
             28: program_data_fault();
+            29: program_irq_entry_left();
+            30: program_irq_entry_right();
+            31: program_irq_blocked_e67();
+            32: program_dbg_fetch();
+            33: program_dbg_mem_load();
+            34: program_dbg_mem_store();
+            35: program_dbg_hold_apply_c();
+            36: program_dbg_irq_priority();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");

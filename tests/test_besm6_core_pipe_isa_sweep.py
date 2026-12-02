@@ -1,4 +1,4 @@
-"""Deterministic opcode sweep for the M3b2a pipeline core.
+"""Deterministic opcode sweep for the M3b2b pipeline core.
 
 Every canonical BESM-6 opcode (0..79) gets a small self-contained image and is
 run through the same golden-vs-pipeline lockstep testbench used by the M3a/M3b1
@@ -6,14 +6,14 @@ directed programs.  The external service model is unchanged: E50-E57/E64/
 E61/E63/E65/E72/E73/E75-E77 return fixed A/R, E60/E62/E66 trap locally, E70
 reports a service trap, E71 a service halt, E74/STOP halt.
 
-E67 (debug-watch arm) is deliberately excluded: debug watchpoints are the
-M3b2b milestone, so claiming a pass here would be a fake success.
+E67 (debug-watch arm) is covered as of M3b2b: the TB presents a harmless watch
+(0x7FFE) and the E67 xfer branch continues at the 0x70 self-loop.  All 80
+canonical opcodes are exercised.
 
-The sweep covers 79/80 canonical opcodes.  The supervisor/native forms enter
-their 0x140+opcode / 0x170 / 0x171 vectors and loop there; ordinary service
-forms use the external model.  Terminal opcodes stop after 7 retires (six
-prefix instructions + the terminal instruction); all others run 16 retires in
-a deterministic self-loop.
+The supervisor/native forms enter their 0x140+opcode / 0x170 / 0x171 vectors
+and loop there; ordinary service forms use the external model.  Terminal
+opcodes stop after 7 retires (six prefix instructions + the terminal
+instruction); all others run 16 retires in a deterministic self-loop.
 """
 from __future__ import annotations
 
@@ -89,8 +89,10 @@ TERMINAL = {OP_S60, OP_S62, OP_S66, OP_S70, OP_S71, OP_S74, OP_STOP}
 TERMINAL_RETIRES = 7
 RUN_RETIRES = 16
 
-# Only E67 is excluded this round (M3b2b debug watch).
-EXCLUDED = {OP_S67}
+# M3b2b covers all canonical opcodes.  E67 (55) is now exercised: it arms a
+# harmless fetch watch (TB default watch 0x7FFE) and takes the xfer branch to
+# the self-loop, with the same arm presented to the golden core.
+EXCLUDED: set[int] = set()
 
 
 def enc(op: int, reg: int, addr: int) -> int:
@@ -245,8 +247,8 @@ class OpcodeSweepTests(unittest.TestCase):
                     self.fail(f"opcode {op} failed:\n{output}")
                 covered.append(op)
 
-        self.assertEqual(len(covered), 79, covered)
-        self.assertEqual(EXCLUDED, {55})
+        self.assertEqual(len(covered), 80, covered)
+        self.assertEqual(EXCLUDED, set())
         print(
             f"ISA_SWEEP PASS opcodes={len(covered)}/80 "
             f"excluded={sorted(EXCLUDED)} retires=16/7"

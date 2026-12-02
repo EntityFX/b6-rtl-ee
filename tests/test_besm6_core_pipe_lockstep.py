@@ -1,12 +1,14 @@
-"""M3b1/M3b2a directed lockstep test for the four-stage pipeline core.
+"""M3b2b directed lockstep test for the four-stage pipeline core.
 
 Compiles sv/tb/besm6_core_pipe_lockstep_tb.sv together with the golden
 besm6_core and the pipeline RTL, then runs the directed programs: ordinary
 ISA/stack/C/ApplyC/store-to-fetch (M3a), the floating-point group, the
-extracode service boundary and halt/trap cases (M3b1), and the M3b2a
+extracode service boundary and halt/trap cases (M3b1), the M3b2a
 STOP/clear/completion/fault, supervisor return, native vector, intercept and
-opcode cases.  Precise fetch/data faults are checked on the pipeline alone
-because the golden core has no per-instruction fault tag.
+opcode cases, and the M3b2b IRQ entry/return, blocked IRQ, debug
+fetch/load/store watch, abort-without-retire, dbg_hold_apply_c and
+debug/IRQ priority cases.  Precise fetch/data faults are checked on the
+pipeline alone because the golden core has no per-instruction fault tag.
 
 A pure-Python negative control corrupts one snapshot field and proves that
 tools/pipeline_lockstep_compare.py rejects it.
@@ -59,12 +61,18 @@ RETIRES = 160
 # 20: native profile E63/*20 vectors and returns,
 # 21: E75-armed div-zero intercept, 22: E75-armed overflow intercept,
 # 23: environment fault hold, 24: completion_held, 25: clear_i,
-# 26: MOD/EXT/S33/S46/S47 entry + return.
+# 26: MOD/EXT/S33/S46/S47 entry + return,
+# 27/28: precise fetch/data fault self-checks (pipeline-only).
+# 29: IRQ entry (H=0) + IJ reg=3 return, 30: IRQ entry (H=1) via service
+# barrier, 31: IRQ blocked at the E67 arm and retried, 32: fetch watch,
+# 33: load watch, 34: store watch, 35: dbg_hold_apply_c,
+# 36: debug abort over pending IRQ + retry.
 PROGRAM_RETIRES = {
     1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
     10: 160, 11: 160, 12: 160, 17: 160, 23: 160, 24: 160,
     13: 3, 14: 3, 15: 3, 16: 3, 18: 3,
     19: 12, 20: 16, 21: 12, 22: 12, 25: 20, 26: 24,
+    29: 20, 30: 20, 31: 20, 32: 20, 33: 20, 34: 20, 35: 20, 36: 20,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 

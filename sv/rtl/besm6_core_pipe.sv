@@ -30,8 +30,13 @@
 // M3b2a adds the real STOP/halt and clear semantics, environment
 // completion_held/fault holds, precise MEM-WB fetch/data fault exceptions,
 // supervisor entry/return (IJ reg=2/3), native/supervisor vector routing and
-// the E75/overflow/div-zero arithmetic intercept.  IRQ entry/return and debug
-// watchpoints remain explicit M3b2b hooks (irq_take_i/dbg_* are tied off).
+// the E75/overflow/div-zero arithmetic intercept.
+//
+// M3b2b adds the native IRQ entry/return path (level edge -> sticky pending,
+// RETIRE-only acceptance, M27/M23 save, ApplyC clear, IJ reg=3 return) and the
+// E67 debug-watch owner (arm/one-shot fetch and memory hit, abort without
+// retire, cont redirect, dbg_hold_apply_c).  IRQ/debug live on the same
+// MEM-WB commit priority as the golden core.
 //
 // This module is still a separate core: it is not listed in
 // sv/rtl/besm6_rtl.f and is not wired into any SoC.
@@ -204,7 +209,33 @@ module besm6_core_pipe #(
     output logic [14:0]            sup_m26_o,
     output logic [14:0]            sup_m27_o,
     output logic [14:0]            sup_status_o,
-    output logic                   sup_ret_o
+    output logic                   sup_ret_o,
+
+    // Native interrupt entry (C# EnterExternal).  The level is edge-detected
+    // into a sticky pending bit and accepted only on a MEM-WB commit.  A
+    // blocked cause keeps the pending bit set for the next RETIRE.
+    input  logic                   irq_i = 1'b0,
+    input  logic [8:0]             irq_vector_i = 9'd0,
+    output logic                   irq_ack_o,
+    output logic [14:0]            irq_return_k_o,
+    output logic                   irq_return_h_o,
+    output logic                   irq_supervisor_o,
+
+    // Debug-watch owner (C# ProcessorDebugWatch / E67).  The external wrapper
+    // decodes the E67 word and presents one arm request.  Hits abort the
+    // watched instruction without a retire and redirect to cont.
+    input  logic                   dbg_arm_valid_i = 1'b0,
+    input  logic [14:0]            dbg_arm_xfer_i = 15'd0,
+    input  logic [1:0]             dbg_arm_mode_i = 2'd0,
+    input  logic [14:0]            dbg_arm_watch_i = 15'd0,
+    input  logic [14:0]            dbg_arm_cont_i = 15'd0,
+    output logic [14:0]            dbg_prev_abort_o,
+    output logic                   dbg_fetch_armed_o,
+    output logic                   dbg_mem_armed_o,
+    output logic [1:0]             dbg_mode_o,
+    output logic [14:0]            dbg_watch_addr_o,
+    output logic                   dbg_hit_o,
+    output logic [14:0]            dbg_hit_cont_o
 );
     import besm6_pkg::*;
     import besm6_fpu_pkg::*;
@@ -415,6 +446,54 @@ module besm6_core_pipe #(
     logic              wb_intercept_cond;
     logic              wb_intercept_take;
 
+    // Native interrupt state, following the golden core exactly.
+    logic              irq_level_q;
+    logic              irq_pending_q;
+    logic              irq_ack_q;
+    logic              irq_active_q;
+    logic              irq_return_h_q;
+    logic [ADDR_W-1:0] irq_return_k_q;
+    logic              irq_block;
+    logic              irq_take;
+
+    // Debug-watch owner (C# ProcessorDebugWatch).  Arm fields arrive with the
+    // E67 completion; one fetch or CPU memory transaction can hit, abort the
+    // watched instruction and redirect to cont.
+    logic              dbg_fetch_armed_q;
+    logic              dbg_mem_armed_q;
+    logic [1:0]        dbg_mem_mode_q;
+    logic [ADDR_W-1:0] dbg_fetch_addr_q;
+    logic [ADDR_W-1:0] dbg_mem_addr_q;
+    logic [ADDR_W-1:0] dbg_fetch_cont_q;
+    logic [ADDR_W-1:0] dbg_mem_cont_q;
+    logic [ADDR_W-1:0] dbg_prev_abort_q;
+    logic              dbg_pending_q;
+    logic [ADDR_W-1:0] dbg_pending_addr_q;
+
+    logic              dbg_fetch_hit;
+    logic              dbg_mem_hit;
+    logic              dbg_stack_hit;
+    logic              dbg_abort_commit;
+    logic [ADDR_W-1:0] dbg_abort_addr;
+    logic              wb_dbg_arm_branch;
+    logic              dbg_hold_apply_c;
+    logic              ex_wb_operand_read_q;
+    logic              id_ex_dbg_read_kill;
+
+    // IRQ is accepted one cycle after a one-cycle K/H pre-advance so that the
+    // besm6_arch_regs save (M27 = k_o, M23[8] = h_o) sees exactly the golden
+    // next-sequential image.  The flag stays set while the instruction is held
+    // in MEM-WB so a pre-advance is never repeated.
+    logic              irq_pre_q;
+    logic              irq_pre_hold;
+    logic              irq_wants;
+    wire [ADDR_W-1:0]  irq_next_k;
+    wire               irq_next_h;
+    wire               wb_sup_ret_candidate;
+    wire               wb_unsupported_hit;
+    wire               wb_data_fault;
+    wire               wb_fault_hit;
+
     // Intentionally unobserved decoder/ALU/arch_regs outputs.  The pipeline
     // uses the architectural state ports, but the submodules also expose
     // observability/status pins that the pipeline does not consume.
@@ -479,23 +558,36 @@ module besm6_core_pipe #(
                                     : (ex_wb_reg_q[2:0] == 3'd3) ? sup_m27
                                     : {ADDR_W{1'b0}};
     wire wb_sup_ret_h = sup_saved_flags[8];
+    // E67 arm branch: the pending xfer (or PreviousDebugAbort/cont fallback)
+    // is taken at the E67 RETIRE, before the sequential half advance.
+    wire wb_dbg_arm_redirect = wb_dbg_arm_branch;
     wire int_redirect      = ex_branch_take || ex_ext_skip_redirect;
+    wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
+    // A debug abort owns the redirect over every other cause (C# DebugFire).
     wire if_redirect       = clear_i || redirect_i || selfmod_redirect ||
-                             int_redirect || wb_ext_vector_redirect ||
+                             dbg_abort_commit || int_redirect ||
+                             irq_redirect ||
+                             wb_ext_vector_redirect || wb_dbg_arm_redirect ||
                              wb_sup_ret || wb_intercept_take;
     wire [ADDR_W-1:0] if_redirect_k = clear_i ? {ADDR_W{1'b0}}
                                      : redirect_i ? redirect_k_i
-                                     : selfmod_redirect ? selfmod_k
+                                     : dbg_abort_commit ? dbg_abort_addr
                                      : wb_intercept_take ? 15'd16
+                                     : irq_redirect ? {6'd0, irq_vector_i}
+                                     : selfmod_redirect ? selfmod_k
                                      : wb_ext_vector_redirect
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
+                                     : wb_dbg_arm_redirect ? dbg_pending_addr_q
                                      : wb_sup_ret ? wb_sup_ret_k
                                      : ex_ext_skip_redirect
                                          ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                                      : ex_branch_addr;
     wire if_redirect_h     = clear_i ? 1'b0
                                      : redirect_i ? redirect_h_i
+                                     : dbg_abort_commit ? 1'b0
+                                     : wb_intercept_take ? 1'b0
+                                     : irq_redirect ? 1'b0
                                      : selfmod_redirect ? selfmod_h
                                      : wb_sup_ret ? wb_sup_ret_h
                                      : 1'b0;
@@ -789,6 +881,7 @@ module besm6_core_pipe #(
         id_supported = if_id_valid_q &&
                        id_stack_fields_ok &&
                        d_valid && !d_unsupported && !d_trap &&
+                       ((id_opcode != OP_STOP) || d_halted) &&
                        ((id_is_ordinary && !d_privileged &&
                          !d_extracode && !d_fp_active) ||
                         (id_is_fpu && d_fp_active && !d_extracode) ||
@@ -995,7 +1088,8 @@ module besm6_core_pipe #(
     wire ex_ext_active = ex_is_ext && !ex_sup_ret_instr;
     // Speculative data-read fault for this instruction.  Store-side faults are
     // checked at MEM-WB where the write actually commits.
-    wire ex_data_fault = ex_need_read && !wb_stack_live && data_fault_i;
+    wire ex_data_fault = ex_need_read && !wb_stack_live &&
+                         !id_ex_dbg_read_kill && data_fault_i;
 
     // ---------------------------------------------------------------------
     // Hazard/forwarding unit.
@@ -1030,8 +1124,9 @@ module besm6_core_pipe #(
         .id_m1_use_i(id_m1_use),
         .id_m1_idx_i(id_m1_idx),
         .branch_i(int_redirect || redirect_i || ext_skip_half_i ||
-                  selfmod_redirect || wb_ext_vector_redirect || wb_sup_ret ||
-                  wb_intercept_take),
+                  selfmod_redirect || wb_ext_vector_redirect ||
+                  wb_dbg_arm_redirect || dbg_abort_commit || irq_take ||
+                  wb_sup_ret || wb_intercept_take),
         .ext_stall_i(ex_stack_multi),
         .commit_flush_i(flush_all_i || clear_i || halt_flush || fault_flush),
         .fwd_a_o(fwd_a_o),
@@ -1074,8 +1169,9 @@ module besm6_core_pipe #(
     // there).  An external redirect has no owning instruction in EX, so it
     // does clear it.  Internal branches only clear IF/ID.
     wire ext_redirect_kill = redirect_i || ext_skip_half_i ||
-                             wb_ext_vector_redirect || wb_sup_ret ||
-                             wb_intercept_take;
+                             wb_ext_vector_redirect || wb_dbg_arm_redirect ||
+                             dbg_abort_commit || irq_take ||
+                             wb_sup_ret || wb_intercept_take;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -1233,13 +1329,24 @@ module besm6_core_pipe #(
     // multi-step stack form issues its own transactions from MEM-WB.
     assign ex_need_read = id_ex_valid_q && id_ex_supported_q &&
                           id_ex_operand_read_q && !ex_ea_zero;
+    // A debug memory watch suppresses the transaction intent before it can
+    // reach memory or start an extracode service.  The instruction is still
+    // killed at MEM-WB, where the golden core would have aborted it; reads
+    // have no architectural side effect, so suppressing the speculative read
+    // is exact.  The E67 instruction that arms the watch is never the target
+    // of its own arm.
+    assign id_ex_dbg_read_kill = id_ex_valid_q && id_ex_supported_q &&
+        !id_ex_stack_multi_q && id_ex_operand_read_q &&
+        dbg_mem_armed_q && (dbg_mem_mode_q == 2'd2) &&
+        (dbg_mem_addr_q == id_ex_ea_q) &&
+        !(id_ex_extracode_q && (id_ex_opcode_q == OP_S67));
     // Stack, FPU and extracode values are final only at commit.
     assign ex_is_load = ex_need_read || ex_stack_multi || ex_is_fpu ||
                         ex_ext_active;
     // A left-half extracode consumes the whole word: its right half must not
     // enter execution.  Redirect at EX (the extracode itself stays in EX).
     assign ex_ext_skip_redirect = ex_ext_active && !id_ex_h_q;
-    assign ex_read_req = ex_need_read && !wb_stack_live;
+    assign ex_read_req = ex_need_read && !wb_stack_live && !id_ex_dbg_read_kill;
     assign ex_is_c_writer = id_ex_valid_q && id_ex_supported_q &&
                             id_ex_write_c_q;
 
@@ -1393,7 +1500,7 @@ module besm6_core_pipe #(
     wire [ADDR_W-1:0] ex_ext_return_k = id_ex_h_q
         ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1}) : id_ex_k_q;
     wire ex_ext_return_h = ~id_ex_h_q;
-    wire ext_start = ex_ext_active && !fatal_q;
+    wire ext_start = ex_ext_active && !fatal_q && !id_ex_dbg_read_kill;
     wire ext_boundary_done = ext_done | ext_halt | ext_trap | ext_unsup;
     assign ex_ext_hold = ex_ext_active &&
                          (!ext_boundary_done || ex_wb_extracode_q);
@@ -1454,6 +1561,7 @@ module besm6_core_pipe #(
             ex_wb_write_r_q        <= 1'b0;
             ex_wb_write_c_q        <= 1'b0;
             ex_wb_stack_q          <= 1'b0;
+            ex_wb_operand_read_q   <= 1'b0;
             ex_wb_m_write_addr_q   <= 4'd0;
             ex_wb_m_write_en_q     <= 1'b0;
             ex_wb_m_write_b_addr_q <= 4'd0;
@@ -1507,6 +1615,7 @@ module besm6_core_pipe #(
             ex_wb_write_r_q        <= 1'b0;
             ex_wb_write_c_q        <= 1'b0;
             ex_wb_stack_q          <= 1'b0;
+            ex_wb_operand_read_q   <= 1'b0;
             ex_wb_m_write_addr_q   <= 4'd0;
             ex_wb_m_write_en_q     <= 1'b0;
             ex_wb_m_write_b_addr_q <= 4'd0;
@@ -1533,7 +1642,8 @@ module besm6_core_pipe #(
             stk_operand_q          <= {WORD_W{1'b0}};
         end else if (flush_all_i || clear_i || hazard_flush_ex_wb_o ||
                      (retire && (wb_ext_vector || wb_intercept_take)) ||
-                     wb_sup_ret) begin
+                     irq_take || wb_sup_ret || dbg_abort_commit ||
+                     wb_dbg_arm_redirect) begin
             ex_wb_valid_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
@@ -1601,6 +1711,7 @@ module besm6_core_pipe #(
                                       : ex_write_r;
             ex_wb_write_c_q        <= id_ex_write_c_q;
             ex_wb_stack_q          <= id_ex_stack_multi_q;
+            ex_wb_operand_read_q   <= id_ex_operand_read_q;
             ex_wb_m_write_addr_q   <= ex_ext_active ? 4'd14 : ex_m_write_addr;
             ex_wb_m_write_en_q     <= ex_ext_active ? ext_m14_we : ex_m_write_en;
             ex_wb_m_write_b_addr_q <= ex_ext_active ? 4'd0 : ex_m_write_b_addr;
@@ -1649,8 +1760,25 @@ module besm6_core_pipe #(
         end
     end
 
-    assign arch_fetch_capture = retire ? !vec_entry_pre_q
-                                       : (vec_entry_wait_q && wb_ext_vector);
+    // IRQ K/H pre-advance flag.  Set for one cycle before the IRQ-retiring
+    // instruction commits; sticky while that instruction is held in MEM-WB so
+    // the advance is never repeated, and cleared when it leaves MEM-WB.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            irq_pre_q <= 1'b0;
+        end else if (clear_i) begin
+            irq_pre_q <= 1'b0;
+        end else if (!ex_wb_valid_q || retire || dbg_abort_commit ||
+                     fault_flush || halt_flush || flush_all_i) begin
+            irq_pre_q <= 1'b0;
+        end else if (irq_wants && !irq_pre_q) begin
+            irq_pre_q <= 1'b1;
+        end
+    end
+
+    assign arch_fetch_capture = retire ? !(vec_entry_pre_q || irq_pre_q)
+                                       : ((vec_entry_wait_q && wb_ext_vector) ||
+                                          (irq_wants && !irq_pre_q));
 
     // ---------------------------------------------------------------------
     // MEM-WB: load-result completion, store commit and single commit point.
@@ -1809,7 +1937,80 @@ module besm6_core_pipe #(
     end
 
     assign wb_stk_fire = wb_stack_busy && !stk_gap_q &&
-                         (wb_stk_do_write || wb_stk_do_read) && data_ready_i;
+                         (wb_stk_do_write || wb_stk_do_read) && data_ready_i &&
+                         !dbg_abort_commit && !irq_pre_hold;
+
+    // ---------------------------------------------------------------------
+    // Debug watch (C# ProcessorDebugWatch / E67).
+    //
+    // Golden timing is RPK for a fetch watch and the transaction intent for a
+    // memory watch.  The pipeline has no speculative architectural side
+    // effects except the operand read itself; the check therefore lives at
+    // MEM-WB on the committing instruction.  Reads are suppressed in EX while
+    // a matching read watch is armed, so no memory/extracode request escapes
+    // from an instruction that would have been aborted at SPOP.
+    // ---------------------------------------------------------------------
+    // The arming E67 instruction was fetched before its own arm took effect;
+    // a watch on the E67 word itself is therefore never a hit (documented
+    // excluded corner in docs/pipeline-m3b2b.md).
+    wire dbg_self_arm = ex_wb_extracode_q && (ex_wb_opcode_q == OP_S67) &&
+                        (dbg_pending_q || dbg_arm_valid_i);
+    assign dbg_fetch_hit = dbg_fetch_armed_q && ex_wb_valid_q &&
+                           ex_wb_supported_q && !ex_wb_h_q &&
+                           (dbg_fetch_addr_q == ex_wb_k_q) && !dbg_self_arm;
+    assign dbg_stack_hit = wb_stack_live && !stk_done_q && !stk_gap_q &&
+        dbg_mem_armed_q && !dbg_self_arm &&
+        ((wb_stk_do_write && (dbg_mem_mode_q == 2'd1) &&
+          (dbg_mem_addr_q == wb_stk_addr)) ||
+         (wb_stk_do_read && (dbg_mem_mode_q == 2'd2) &&
+          (dbg_mem_addr_q == wb_stk_addr)));
+    assign dbg_mem_hit = dbg_stack_hit ||
+        (dbg_mem_armed_q && ex_wb_valid_q && ex_wb_supported_q &&
+         !ex_wb_stack_q && !dbg_self_arm &&
+         (((dbg_mem_mode_q == 2'd2) && ex_wb_operand_read_q &&
+           (dbg_mem_addr_q == ex_wb_ea_q)) ||
+          ((dbg_mem_mode_q == 2'd1) && ex_wb_store_q &&
+           (dbg_mem_addr_q == ex_wb_store_addr_q))));
+    assign dbg_abort_addr = dbg_fetch_hit ? dbg_fetch_cont_q : dbg_mem_cont_q;
+    // Debug abort owns the commit even over a fetch-tagged fault (priority
+    // debug > halt/trap/fault), but an environment fault/completion hold
+    // freezes the owning instruction first, exactly like the golden phases.
+    assign dbg_abort_commit = (dbg_fetch_hit || dbg_mem_hit) &&
+                              ex_wb_valid_q && ex_wb_supported_q &&
+                              !clear_i && !flush_all_i && !fatal_q &&
+                              !halted_q && !fault_q && !fault_i &&
+                              !completion_held_i;
+
+    // ---------------------------------------------------------------------
+    // Native IRQ entry (C# EnterExternal).
+    //
+    // The golden core advances K/H at PVR, so at RETIRE its k_o/h_o already
+    // describe the *next* half-word and arch_regs saves M27 = k_o and
+    // M23[8] = h_o.  The pipeline advances K/H at RETIRE, so an IRQ-retiring
+    // instruction first gets one MEM-WB pre-advance cycle; the save then sees
+    // the same next-sequential image and the ordinary advance is suppressed.
+    // ---------------------------------------------------------------------
+    assign irq_next_k = ex_wb_k_q + {{(ADDR_W-1){1'b0}}, ex_wb_h_q};
+    assign irq_next_h = ~ex_wb_h_q;
+    assign wb_sup_ret_candidate = ex_wb_valid_q && ex_wb_supported_q &&
+                                  (ex_wb_opcode_q == OP_IJ) &&
+                                  (sup_mode != 2'd0) && !ex_wb_extracode_q;
+    // Same block set as the golden core.  A blocked cause keeps irq_pending_q
+    // set and is retried at the next RETIRE.
+    assign irq_block = dbg_abort_commit || dbg_pending_q || fatal_q ||
+                       halted_q || fault_q || fault_i ||
+                       wb_unsupported_hit || wb_fault_hit ||
+                       wb_sup_ret_candidate ||
+                       (ex_wb_opcode_q == OP_STOP) ||
+                       (ex_wb_extracode_q &&
+                        (ex_wb_ext_vector_q || ex_wb_ext_halt_q ||
+                         ex_wb_ext_trap_q || ex_wb_ext_unsup_q));
+    assign irq_wants = irq_pending_q && ex_wb_valid_q && ex_wb_supported_q &&
+                       !irq_block && !clear_i && !flush_all_i &&
+                       !vec_entry_wait_q && !vec_entry_pre_q &&
+                       (!ex_wb_store_q || data_ready_i) &&
+                       (!ex_wb_stack_q || stk_done_q);
+    assign irq_pre_hold = irq_wants && !irq_pre_q;
 
     assign wb_m_next = wb_stack_live ? wb_stack_m15_next : ex_wb_m_next_q;
 
@@ -1865,13 +2066,13 @@ module besm6_core_pipe #(
     logic        unsupported_seen_q;
     logic        trap_seen_q;
 
-    wire wb_unsupported_hit = ex_wb_valid_q && !ex_wb_supported_q;
+    assign wb_unsupported_hit = ex_wb_valid_q && !ex_wb_supported_q;
     // A fetch-tagged fault or a data-side fault on the committing store/stack
     // transaction is a precise MEM-WB exception.  It owns the flush and never
     // publishes any architectural state.
-    wire wb_data_fault = data_fault_i && (ex_wb_store_q || wb_stack_live);
-    wire wb_fault_hit = ex_wb_valid_q && ex_wb_supported_q &&
-                        (ex_wb_fault_q || wb_data_fault);
+    assign wb_data_fault = data_fault_i && (ex_wb_store_q || wb_stack_live);
+    assign wb_fault_hit = ex_wb_valid_q && ex_wb_supported_q &&
+                          (ex_wb_fault_q || wb_data_fault);
     assign fault_flush = wb_fault_hit && !fault_q && !clear_i;
     // completion_held_i/fault_i hold the commit boundary (no flush), exactly
     // like the golden control hold_effect.  A committed STOP or a latched
@@ -1880,6 +2081,7 @@ module besm6_core_pipe #(
                      !fatal_q && !halted_q && !fault_q && !fault_i &&
                      !completion_held_i && !clear_i && !flush_all_i &&
                      !vec_entry_wait_q && !ex_wb_fault_q && !wb_data_fault &&
+                     !dbg_abort_commit && !irq_pre_hold &&
                      (!ex_wb_store_q || data_ready_i) &&
                      (!ex_wb_stack_q || stk_done_q);
     assign retire = wb_commit;
@@ -1893,6 +2095,120 @@ module besm6_core_pipe #(
                         !ex_wb_extracode_q;
     assign sup_ret_take = wb_sup_ret;
     assign wb_intercept_take = wb_commit && wb_intercept_cond;
+    assign wb_dbg_arm_branch = retire && ex_wb_extracode_q &&
+                               (ex_wb_opcode_q == OP_S67) && dbg_pending_q;
+    assign dbg_hold_apply_c = retire && ex_wb_extracode_q &&
+                              (ex_wb_opcode_q == OP_S67);
+    // IRQ acceptance follows the golden priority: a successfully retiring
+    // instruction with no debug/halt/trap/fault/vector/return block.  An
+    // arithmetic intercept may fire on the same RETIRE; arch_regs gives it K
+    // precedence, exactly like the golden core.
+    assign irq_take = irq_pending_q && retire && !irq_block;
+
+    // Native interrupt entry/return state (identical to the golden core).
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            irq_level_q          <= 1'b0;
+            irq_pending_q        <= 1'b0;
+            irq_ack_q            <= 1'b0;
+            irq_active_q         <= 1'b0;
+            irq_return_k_q       <= {ADDR_W{1'b0}};
+            irq_return_h_q       <= 1'b0;
+        end else if (clear_i) begin
+            irq_level_q          <= 1'b0;
+            irq_pending_q        <= 1'b0;
+            irq_ack_q            <= 1'b0;
+            irq_active_q         <= 1'b0;
+            irq_return_k_q       <= {ADDR_W{1'b0}};
+            irq_return_h_q       <= 1'b0;
+        end else begin
+            // Sticky level capture: only a new 0->1 edge can re-arm a cause.
+            irq_level_q <= irq_i;
+            if (irq_take) begin
+                irq_pending_q        <= 1'b0;
+                irq_ack_q            <= 1'b1;
+                irq_active_q         <= 1'b1;
+                irq_return_k_q       <= irq_next_k;
+                irq_return_h_q       <= irq_next_h;
+            end
+            // A fresh edge on the same accepting cycle re-arms the pending bit
+            // for the next RETIRE; it wins over the acknowledgement.
+            if (irq_i && !irq_level_q)
+                irq_pending_q <= 1'b1;
+            if (!irq_take) begin
+                irq_ack_q <= 1'b0;
+                if (sup_ret_take)
+                    irq_active_q <= 1'b0;
+            end
+        end
+    end
+
+    // Debug-watch owner (C# ProcessorDebugWatch / E67).
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            dbg_fetch_armed_q  <= 1'b0;
+            dbg_mem_armed_q    <= 1'b0;
+            dbg_mem_mode_q     <= 2'd0;
+            dbg_fetch_addr_q   <= {ADDR_W{1'b0}};
+            dbg_mem_addr_q     <= {ADDR_W{1'b0}};
+            dbg_fetch_cont_q   <= {ADDR_W{1'b0}};
+            dbg_mem_cont_q     <= {ADDR_W{1'b0}};
+            dbg_prev_abort_q   <= {ADDR_W{1'b0}};
+            dbg_pending_q      <= 1'b0;
+            dbg_pending_addr_q <= {ADDR_W{1'b0}};
+        end else if (clear_i) begin
+            dbg_fetch_armed_q  <= 1'b0;
+            dbg_mem_armed_q    <= 1'b0;
+            dbg_mem_mode_q     <= 2'd0;
+            dbg_fetch_addr_q   <= {ADDR_W{1'b0}};
+            dbg_mem_addr_q     <= {ADDR_W{1'b0}};
+            dbg_fetch_cont_q   <= {ADDR_W{1'b0}};
+            dbg_mem_cont_q     <= {ADDR_W{1'b0}};
+            dbg_prev_abort_q   <= {ADDR_W{1'b0}};
+            dbg_pending_q      <= 1'b0;
+            dbg_pending_addr_q <= {ADDR_W{1'b0}};
+        end else begin
+            // E67 arm.  The xfer target falls back to PreviousDebugAbort and
+            // then cont, exactly like the golden owner.
+            if (dbg_arm_valid_i && !dbg_pending_q) begin
+                dbg_pending_q      <= 1'b1;
+                dbg_pending_addr_q <= (dbg_arm_xfer_i != {ADDR_W{1'b0}})
+                    ? dbg_arm_xfer_i
+                    : (dbg_prev_abort_q != {ADDR_W{1'b0}})
+                        ? dbg_prev_abort_q : dbg_arm_cont_i;
+                if (dbg_arm_mode_i == 2'd0) begin
+                    dbg_fetch_armed_q <= 1'b1;
+                    dbg_fetch_addr_q  <= dbg_arm_watch_i;
+                    dbg_fetch_cont_q  <= dbg_arm_cont_i;
+                end else begin
+                    // Modes 1/2 (store/load); mode 3 is rejected by the
+                    // wrapper and never reaches this owner.
+                    dbg_mem_armed_q <= 1'b1;
+                    dbg_mem_mode_q  <= dbg_arm_mode_i;
+                    dbg_mem_addr_q  <= dbg_arm_watch_i;
+                    dbg_mem_cont_q  <= dbg_arm_cont_i;
+                end
+            end
+
+            // One-shot hit: record the continuation and disarm before the
+            // redirected fetch.  A held instruction is not a hit yet.
+            if (dbg_abort_commit) begin
+                if (dbg_fetch_hit) begin
+                    dbg_fetch_armed_q <= 1'b0;
+                    dbg_prev_abort_q  <= dbg_fetch_cont_q;
+                end
+                if (dbg_mem_hit) begin
+                    dbg_mem_armed_q <= 1'b0;
+                    dbg_prev_abort_q <= dbg_mem_cont_q;
+                end
+            end
+
+            // The E67 branch to xfer is held until the owning instruction
+            // retires, then consumed.
+            if (retire && dbg_pending_q)
+                dbg_pending_q <= 1'b0;
+        end
+    end
     // Intercept/IRQ/debug priority: a synchronous arithmetic intercept owns
     // K/ApplyC when it fires (arch_regs applies this priority internally).
 
@@ -1959,8 +2275,10 @@ module besm6_core_pipe #(
     // re-fetching them observes the new memory image.
     wire wb_stack_write_fire = wb_stack_busy && !stk_gap_q &&
                                wb_stk_do_write && data_ready_i &&
+                               !dbg_abort_commit && !irq_pre_hold &&
                                (wb_stk_addr != {ADDR_W{1'b0}});
-    wire wb_normal_store_fire = wb_store_commit && wb_store_nonzero;
+    wire wb_normal_store_fire = wb_store_commit && wb_store_nonzero &&
+                                !dbg_abort_commit && !irq_pre_hold;
     assign store_coh_valid = wb_stack_write_fire || wb_normal_store_fire;
 
     always_comb begin
@@ -1988,11 +2306,13 @@ module besm6_core_pipe #(
 
     // Store port arbitration: a MEM-WB stack step owns the single data port
     // while it runs; otherwise a committing store or the EX read owns it.
-    assign data_write_o = wb_stack_busy
+    assign data_write_o = (dbg_abort_commit || irq_pre_hold) ? 1'b0
+        : wb_stack_busy
         ? (wb_stk_do_write && !stk_gap_q &&
            (wb_stk_addr != {ADDR_W{1'b0}}))
         : (wb_store_commit && wb_store_nonzero);
-    assign data_req_o   = (clear_i || halted_q || fault_q) ? 1'b0
+    assign data_req_o   = (clear_i || halted_q || fault_q ||
+                           dbg_abort_commit || irq_pre_hold) ? 1'b0
         : wb_stack_busy
             ? (wb_stk_do_read && !stk_gap_q)
             : (ex_read_req && !data_write_o && !fatal_q);
@@ -2007,7 +2327,8 @@ module besm6_core_pipe #(
     assign ex_mem_hold = (ex_read_wait || ex_port_conflict || fatal_q ||
                           halted_q || fault_q) && !wb_stack_live;
     assign wb_hold     = wb_store_wait || fatal_q || halted_q || fault_q ||
-                         completion_held_i || fault_i || vec_entry_wait_q;
+                         completion_held_i || fault_i || vec_entry_wait_q ||
+                         irq_pre_hold;
     assign ex_hold     = ex_mem_hold || stack_id_hold || ex_ext_hold ||
                          wb_hold;
     assign pipe_hold   = ex_hold || wb_hold;
@@ -2094,10 +2415,11 @@ module besm6_core_pipe #(
     wire commit_write_y = wb_stack_commit ? 1'b0 :
                           (ex_wb_write_y_q && !intercept_suppress_ay);
     wire commit_write_r = wb_stack_commit ? 1'b1 : ex_wb_write_r_q;
-    wire commit_branch_take = wb_ext_vector ||
+    wire commit_branch_take = wb_ext_vector || wb_dbg_arm_branch ||
                               (ex_wb_branch_take_q && ex_wb_supported_q);
     wire [ADDR_W-1:0] commit_branch_addr = wb_ext_vector
-        ? {6'd0, ex_wb_ext_vector_addr_q} : ex_wb_branch_addr_q;
+        ? {6'd0, ex_wb_ext_vector_addr_q}
+        : wb_dbg_arm_branch ? dbg_pending_addr_q : ex_wb_branch_addr_q;
     wire [ADDR_W-1:0] commit_m_next =
         wb_stack_commit ? wb_stack_m15_next : wb_m_next;
     wire commit_m_en = wb_stack_commit ? 1'b1 : ex_wb_m_write_en_q;
@@ -2143,13 +2465,12 @@ module besm6_core_pipe #(
         .ext_skip_half_i(wb_ext_skip),
         .intercept_take_i(wb_intercept_take),
         .intercept_addr_i(15'd16),
-        // M3b2b hooks: debug watch abort and IRQ entry/return are not
-        // implemented in this milestone; they stay explicit ties.
-        .dbg_abort_i(1'b0),
-        .dbg_abort_addr_i({ADDR_W{1'b0}}),
-        .dbg_hold_apply_c_i(1'b0),
-        .irq_take_i(1'b0),
-        .irq_vector_i(9'd0),
+        // M3b2b: debug watch abort without retire and native IRQ entry.
+        .dbg_abort_i(dbg_abort_commit),
+        .dbg_abort_addr_i(dbg_abort_addr),
+        .dbg_hold_apply_c_i(dbg_hold_apply_c),
+        .irq_take_i(irq_take),
+        .irq_vector_i(irq_vector_i),
         .sup_ext_entry_i(wb_ext_vector),
         .sup_ret_take_i(sup_ret_take),
         .sup_ret_reg_i(ex_wb_reg_q),
@@ -2193,6 +2514,22 @@ module besm6_core_pipe #(
     assign sup_m27_o         = sup_m27;
     assign sup_status_o      = sup_status;
     assign sup_ret_o         = sup_ret_take;
+
+    // Native interrupt observability.
+    assign irq_ack_o         = irq_ack_q;
+    assign irq_return_k_o    = irq_return_k_q;
+    assign irq_return_h_o    = irq_return_h_q;
+    assign irq_supervisor_o  = irq_active_q;
+
+    // Debug-watch observability (C# ProcessorDebugWatch).
+    assign dbg_prev_abort_o  = dbg_prev_abort_q;
+    assign dbg_fetch_armed_o = dbg_fetch_armed_q;
+    assign dbg_mem_armed_o   = dbg_mem_armed_q;
+    assign dbg_mode_o        = dbg_mem_armed_q ? dbg_mem_mode_q : 2'd0;
+    assign dbg_watch_addr_o  = dbg_mem_armed_q ? dbg_mem_addr_q
+                                               : dbg_fetch_addr_q;
+    assign dbg_hit_o         = dbg_abort_commit;
+    assign dbg_hit_cont_o    = dbg_abort_addr;
 endmodule
 
 `endif  // BESM6_CORE_PIPE_SV

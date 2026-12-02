@@ -1,18 +1,28 @@
-"""Seeded-random lockstep test for the M3b1 pipeline.
+"""Seeded-random lockstep test for the M3b2b pipeline.
 
 The generator emits a deterministic sparse ``$readmemh`` image and the
 lockstep TB runs it against the golden multi-cycle core.  Every sequence is
 64 committed instructions; the test runs 100 different seeds.
 
-The generated program uses only opcodes the M3b1 pipeline claims to support,
-including a controlled FPU and extracode service mix.  The TB's deterministic
-external service model answers E50-E57/E64 with fixed A/R for both cores.
-It keeps code and data apart, constrains memory-writing instructions to the
-data window and constrains branch targets to the code window.  Stack forms
-move M15 by at most one per execution; M15 starts near the middle of the data
-window and at most 64 retires can move it, so stack traffic never reaches the
-code image.  The program always ends in a code word whose left half consumes
-a pending ApplyC and whose right half is a self-branch.
+Two variants are exercised:
+
+  * IRQ injection: the first random half is a normal S50 service barrier and
+    the TB raises a per-core interrupt on its request edge.  The delayed
+    service means both cores accept the interrupt at that exact instruction
+    and return through an IJ reg=3 handler at 0x1C0.
+  * E67 debug + IRQ: the first random half is an E67 that arms a fetch watch
+    on the next word (0x029) with the wrapper mirroring E67's EA into xfer.
+    That fetch aborts without retire to 0x02A while the IRQ raised on the E67
+    request is blocked and then retried; both cores also run the IRQ handler.
+
+The generated program uses only opcodes the pipeline claims to support,
+including a controlled FPU and extracode service mix.  It keeps code and data
+apart, constrains memory-writing instructions to the data window and
+constrains branch targets to the code window.  Stack forms move M15 by at most
+one per execution; M15 starts near the middle of the data window and at most
+64 retires can move it, so stack traffic never reaches the code image.  The
+program always ends in a code word whose left half consumes a pending ApplyC
+and whose right half is a self-branch.
 """
 from __future__ import annotations
 
@@ -55,6 +65,16 @@ TERM_WORD = CODE_LO + CODE_WORDS - 1
 DATA_LO = 0x0800
 DATA_HI = 0x0FFF
 M15_INIT = 0x0A00
+# IRQ vector/handler live outside the random code/data windows; the handler is
+# a single IJ reg=3 (ReturnFromInterrupt via M27).
+IRQ_VECTOR = 0x01C0
+# E67 is injected as the first random half (word 0x28, left half), so the arm
+# is reached on every seed.  It watches the next word and aborts that fetch to
+# cont (the word after it).
+DBG_E67_HALF = 16             # half index (even -> left half of word 0x28)
+DBG_E67_WORD = CODE_LO + DBG_E67_HALF // 2
+DBG_RESUME_WORD = DBG_E67_WORD + 1
+DBG_CONT_WORD = DBG_E67_WORD + 2
 
 # Supported M3b1 opcodes: ordinary M3a, the full FPU group, and the service
 # forms E50-E57/E64.  STOP, supervisor/native dispatch and the halt/trap
@@ -284,6 +304,43 @@ def generate_image(seed: int) -> dict[int, int]:
 
     for addr in range(DATA_LO, DATA_HI + 1):
         image[addr] = rng.getrandbits(48)
+    # IRQ handler: left-half IJ reg=3 returns through M27/H saved on entry.
+    image[IRQ_VECTOR] = (enc(74, 3, 0) << 24) & 0xFFFFFFFFFFFF
+    return image
+
+
+def generate_irq_image(seed: int) -> dict[int, int]:
+    """Generate one seed with a deterministic IRQ barrier.
+
+    The first random half (word 0x28 left) is forced to a normal S50 service
+    request.  The TB delays its done and raises the interrupt on that request,
+    so both cores accept the interrupt at exactly this instruction.
+    """
+    image = generate_image(seed)
+    word = image[DBG_E67_WORD]
+    word = word & 0x0000000000FFFFFF
+    word |= (enc(40, 0, DATA_LO) << 24) & 0xFFFFFFFFFFFF
+    image[DBG_E67_WORD] = word & 0xFFFFFFFFFF000000
+    return image
+
+
+def generate_debug_image(seed: int) -> dict[int, int]:
+    """Generate one seed with a deterministic E67 arm/fetch-watch event.
+
+    The E67 at word 0x28 arms a fetch watch on the next word (0x29) and takes
+    its xfer branch there (the wrapper mirrors E67's EA into xfer).  That fetch
+    aborts without retire and redirects to 0x2A, after which the random stream
+    continues normally.  Both cores see the same arm fields and flow.
+    """
+    image = generate_image(seed)
+    word = image[DBG_E67_WORD]
+    # Force a left-half E67 at 0x28 and a harmless right-half filler.  The
+    # Icarus preamble's last instruction (XTA) has already consumed ApplyC.
+    word = word & 0x0000000000FFFFFF           # clear left half
+    word |= (enc(55, 0, DBG_RESUME_WORD) << 24) & 0xFFFFFFFFFFFF
+    image[DBG_E67_WORD] = word
+    # The right half of the E67 word is skipped by ext_skip_half.
+    image[DBG_E67_WORD] = (image[DBG_E67_WORD] & 0xFFFFFFFFFF000000)
     return image
 
 
@@ -295,6 +352,9 @@ def write_mem(path: Path, image: dict[int, int]) -> None:
     lines.append(f"@{DATA_LO:04X}")
     for addr in range(DATA_LO, DATA_HI + 1):
         lines.append(f"{image[addr]:012X}")
+    # The IRQ handler sits outside the code/data windows.
+    lines.append(f"@{IRQ_VECTOR:04X}")
+    lines.append(f"{image[IRQ_VECTOR]:012X}")
     path.write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
@@ -335,11 +395,14 @@ class RandomLockstepTests(unittest.TestCase):
             for offset in range(SEQUENCES):
                 seed = SEED_BASE + offset
                 image_path = Path(tmp) / f"seed_{seed:04d}.mem"
-                write_mem(image_path, generate_image(seed))
+                write_mem(image_path, generate_irq_image(seed))
                 run = subprocess.run(
                     [str(vvp), str(out), "+PROG=8", f"+SEED={seed}",
                      f"+RETIRES={RETIRES}",
-                     f"+IMEM={image_path.as_posix()}"],
+                     f"+IMEM={image_path.as_posix()}",
+                     "+IRQ_ON_EXT=1", f"+IRQ_VEC={IRQ_VECTOR}",
+                     "+IRQ_EXT_PERIOD=4", "+IRQ_EXT_SKIP=0",
+                     "+EXPECT_IRQ=1"],
                     cwd=ROOT, capture_output=True, text=True, timeout=60,
                 )
                 output = run.stdout + run.stderr
@@ -350,7 +413,59 @@ class RandomLockstepTests(unittest.TestCase):
 
         print(
             f"RANDOM_LOCKSTEP PASS sequences={SEQUENCES} "
-            f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1}"
+            f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1} "
+            f"irq=1"
+        )
+
+    def test_seeded_random_debug_lockstep(self) -> None:
+        """Seeded random with an E67 arm + fetch-watch abort and IRQ events."""
+        if self.sim is None:
+            self.skipTest(
+                "iverilog/vvp not found; install Icarus or set IVERILOG_BIN"
+            )
+        iverilog, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_pipe_dbgrandom_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_lockstep_tb.vvp"
+            compile_cmd = [
+                str(iverilog), "-g2012", "-s", "besm6_core_pipe_lockstep_tb",
+                "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+            ]
+            compiled = subprocess.run(
+                compile_cmd, cwd=ROOT, capture_output=True, text=True,
+                timeout=90,
+            )
+            self.assertEqual(
+                compiled.returncode, 0, compiled.stdout + compiled.stderr
+            )
+
+            for offset in range(SEQUENCES):
+                seed = SEED_BASE + offset
+                image_path = Path(tmp) / f"seed_{seed:04d}.mem"
+                write_mem(image_path, generate_debug_image(seed))
+                run = subprocess.run(
+                    [str(vvp), str(out), "+PROG=8", f"+SEED={seed}",
+                     f"+RETIRES={RETIRES}",
+                     f"+IMEM={image_path.as_posix()}",
+                     "+DBG_XFER_FROM_EA=1", f"+DBG_WATCH={DBG_RESUME_WORD}",
+                     f"+DBG_CONT={DBG_CONT_WORD}", "+DBG_MODE=0",
+                     "+EXPECT_DBG=1",
+                     "+IRQ_ON_EXT=1", f"+IRQ_VEC={IRQ_VECTOR}",
+                     "+IRQ_EXT_PERIOD=4", "+IRQ_EXT_SKIP=0",
+                     "+EXPECT_IRQ=1"],
+                    cwd=ROOT, capture_output=True, text=True, timeout=60,
+                )
+                output = run.stdout + run.stderr
+                if (run.returncode != 0 or "FIRST_DIVERGENCE" in output
+                        or f"PIPE_LOCKSTEP PASS prog=8 seed={seed} "
+                           f"retired={RETIRES}" not in output):
+                    self.fail(
+                        f"debug random seed {seed} failed:\n{output}"
+                    )
+
+        print(
+            f"RANDOM_DEBUG_LOCKSTEP PASS sequences={SEQUENCES} "
+            f"retires={RETIRES} seeds={SEED_BASE}..{SEED_BASE + SEQUENCES - 1} "
+            f"e67_watch=0x{DBG_RESUME_WORD:03X} irq=1"
         )
 
 
