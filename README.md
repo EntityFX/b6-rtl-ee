@@ -146,6 +146,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 | `docs/` | архитектура, память, верификация, план, статья |
 | `synth/` | generic synthesis, formal, readiness |
 | `microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
+| `verilator/` | быстрый C++-harness для `besm6_core_pipe` + Icarus-эталон |
 
 ## Проверки и результаты
 
@@ -166,9 +167,26 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 Важно: конвейер улучшает архитектурный CPI, но **не ускоряет event-driven
 симуляцию Icarus**. На `assem` wall-clock вырос с 276 до 652 секунд.
 
+### Verilator
+
+Для ускорения RTL-регрессии есть отдельный harness для `besm6_core_pipe`:
+C++-модель, память 32K×48, bounded-программы и независимый Icarus-эталон.
+
+Измерено на одной и той же программе (50 000 retire / 100 000 тактов):
+
+```text
+Icarus     18,1 с   ~5 500 тактов/с
+Verilator   0,38 с  ~264 000 тактов/с
+ускорение  ~47,8×
+```
+
+Это **bounded core workload**, а не полная машина и не 13 `.dub`. Icarus
+остаётся для directed/X/debug и финального signoff; Verilator — для быстрых
+итераций и CPI. Сборка и запуск — [`verilator/README.md`](verilator/README.md).
+
 ### Formal
 
-26 задач: 18 PASS, 2 UNKNOWN (SMT induction), 6 expected FAIL
+36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 expected FAIL
 (negative controls). Очередь памяти доказана unbounded композиционным PDR;
 прямой монолитный PDR остаётся UNKNOWN и задокументирован. Это
 safety-доказательства, не coverage closure. Детали — [`synth/formal/README.md`](synth/formal/README.md).
@@ -193,6 +211,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - synthesis readiness — [`docs/synthesis-readiness.md`](docs/synthesis-readiness.md);
 - native boot blocker — [`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md);
 - microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
+- Verilator-harness — [`verilator/README.md`](verilator/README.md);
 - препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
 
 ## Статус
