@@ -17,15 +17,24 @@
   state/memory/output, 2138/2138 символов.
 - **MONSYS `*assem`:** 880 206 retire-границ, `MEMORY_OK words=32768`,
   `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`.
-- **CPU и SoC:** 80 опкодов, FPU E50–E56, extracodes E57/E64/E70/E71,
-  MMU, IRQ, debug/watchpoints, supervisor, boot ROM/copy, bus/arbiter,
-  memory controller, DRAM controller, UART/timer, peripheral bridge.
-- **Конвейер:** 4-стадийный вариант с 80/80 opcode lockstep. На реальных
+- **CPU и SoC:** 50 архитектурных команд; декодер перечисляет 80 кодовых
+  значений (64 коротких + 16 длинных), включая резерв/экстракоды. FPU
+  E50–E56, extracodes E57/E64/E70/E71, MMU, IRQ, debug/watchpoints,
+  supervisor, boot ROM/copy, bus/arbiter, memory controller, DRAM controller,
+  UART/timer, peripheral bridge.
+- **Конвейер:** 4-стадийный вариант с lockstep на 80/80 канонических кодах
+  декодера. На реальных
   примерах `assem` даёт CPI 2,916, `b/hello` — 3,025. Сейчас доказаны 9 из 13
   real pipeline `.dub`; ещё 4 Dhrystone-прогона в процессе.
 - **Верификация:** directed-тесты блоков, lockstep, seeded-random, formal,
   Verilator lint и generic synthesis.
 - **Документация:** включая препринт [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
+
+> **Про «80 опкодов».** Архитектурный набор БЭСМ-6 — **50 команд**. Число
+> **64** — размер 6-битного поля кода операции короткого формата, **16** —
+> размер 4-битного поля длинного формата. Наш декодер перечисляет все **80**
+> кодовых значений (64 + 16), включая резерв и экстракоды; это не 80 разных
+> исторических инструкций.
 
 ## Аналоги и место проекта
 
@@ -148,7 +157,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 
 ### Конвейер
 
-- 80/80 опкодов в lockstep;
+- 80/80 канонических кодов декодера в lockstep;
 - 28 pipeline-тестов;
 - `assem` — CPI 2,916; `b/hello` — CPI 3,025;
 - текущий статус и известные ограничения —

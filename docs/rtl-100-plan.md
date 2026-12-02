@@ -35,7 +35,7 @@
 - Formal (`4df9292`): **26 задач — 18 PASS, 2 UNKNOWN (SMT induction),
   6 ожидаемых FAIL**; очередь памяти доказана unbounded композиционным PDR,
   прямой монолитный PDR остаётся UNKNOWN. Это safety, не coverage closure.
-- Конвейер M1–M4b2c закоммичен: **80/80** opcode lockstep, **28** pipeline-
+- Конвейер M1–M4b2c закоммичен: **80/80** канонических кодов декодера, **28** pipeline-
   тестов; `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`;
   **2 из 13** real pipeline `.dub`, полный прогон в процессе. Wall-clock
   Icarus на `assem`: golden 276.22 s против pipeline 651.89 s.

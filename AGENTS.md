@@ -115,7 +115,7 @@ python -X utf8 tools/monsys_retire_compare.py `
 - Golden hosted `.dub`: **13/13 PASS** exact на `b8b964d` и `97f8a70`,
   0 TIMEOUT/UNSUPPORTED/TOOL_ERROR. Прежние bounded `+MAXC=15000000` TIMEOUT
   на `75864fb` — исторические; `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
-- Конвейер M1–M4b2c закоммичен: 80/80 opcode lockstep, 28 pipeline-тестов;
+- Конвейер M1–M4b2c закоммичен: 80/80 канонических кодов декодера, 28 pipeline-тестов;
   `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`;
   2/13 real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на
   `assem`: 276.22 s golden против 651.89 s pipeline.

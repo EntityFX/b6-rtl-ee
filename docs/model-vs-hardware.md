@@ -30,7 +30,7 @@
 (`sv/rtl/besm6_soc_complete_top.sv`).
 
 Pipeline CPU не является default: golden-путь собирается без флага, pipeline —
-с `-DBESM6_PIPE_CORE`. На нём 80/80 opcode lockstep и 28 pipeline-тестов;
+с `-DBESM6_PIPE_CORE`. На нём 80/80 канонических кодов декодера и 28 pipeline-тестов;
 `assem`/`b/hello` прошли точно (CPI 2.916/3.025), но доказаны только 2 из 13
 real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на `assem`
 хуже golden (651.89 s против 276.22 s) при лучшем архитектурном CPI.

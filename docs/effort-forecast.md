@@ -37,7 +37,7 @@ math/print/media не считаются историческими аппара
   native OS boot. B-примеры (`b/hello`, `b/fibonacci`) входят в golden 13/13;
   прежние bounded 15M-прогоны с TIMEOUT на `75864fb` — исторические. Отчёт о
   `.dub` и границах сравнений — `example-regression.md`.
-- Конвейер M1–M4b2c закоммичен: 80/80 opcode lockstep, 28 pipeline-тестов;
+- Конвейер M1–M4b2c закоммичен: 80/80 канонических кодов декодера, 28 pipeline-тестов;
   `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`; 2/13 real
   pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на `assem`:
   golden 276.22 s против pipeline 651.89 s.

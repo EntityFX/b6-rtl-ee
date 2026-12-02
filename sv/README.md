@@ -7,7 +7,7 @@
 
 ## Что здесь есть
 
-- `besm6_pkg.sv` — 80 opcode-кодов и типы управления;
+- `besm6_pkg.sv` — 80 канонических кодов декодера (50 архитектурных команд) и типы управления;
 - `besm6_decoder.sv` — декодер с явными `valid`/`unsupported`/`trap`/`extracode`;
 - `besm6_alu.sv` — 52-битное АЛУ и флаги;
 - `besm6_address_unit.sv` — M0/C/M16/ApplyC и эффективный адрес;
