@@ -40,7 +40,7 @@ module besm6_pipe_mem_if (
     localparam int SLOTS = 8;
 
     logic [47:0] store_q [0:SLOTS-1];
-    logic [14:0] tag_q   [0:SLOTS-1];
+    logic [11:0] tag_q   [0:SLOTS-1];
     logic        valid_q [0:SLOTS-1];
 
     logic [2:0] slot;
@@ -58,7 +58,7 @@ module besm6_pipe_mem_if (
     assign store_word_o = {2'b00, wdata_i};
 
     assign hit = (addr_i != 15'd0) && valid_q[slot] &&
-                 (tag_q[slot] == addr_i);
+                 (tag_q[slot] == addr_i[14:3]);
 
     // A write returns the slot image exactly like besm6_memory_if.  A read
     // returns the forwarded word when the full address matches; otherwise it
@@ -74,18 +74,18 @@ module besm6_pipe_mem_if (
         if (rst) begin
             for (int i = 0; i < SLOTS; i++) begin
                 store_q[i] <= 48'd0;
-                tag_q[i]   <= 15'd0;
+                tag_q[i]   <= 12'd0;
                 valid_q[i] <= 1'b0;
             end
         end else if (clear_i) begin
             for (int i = 0; i < SLOTS; i++) begin
                 store_q[i] <= 48'd0;
-                tag_q[i]   <= 15'd0;
+                tag_q[i]   <= 12'd0;
                 valid_q[i] <= 1'b0;
             end
         end else if (req_i && write_i && ext_ready_i && (addr_i != 15'd0)) begin
             store_q[slot] <= wdata_i;
-            tag_q[slot]   <= addr_i;
+            tag_q[slot]   <= addr_i[14:3];
             valid_q[slot] <= 1'b1;
         end
     end

@@ -146,14 +146,13 @@ module besm6_fpu_unit (
     logic [47:0] val_q;
     logic [47:0] prev_y_q;
     logic [5:0]  r_q;
-    logic [14:0] imm_q;
-    logic [6:0]  step_q;
+    logic [5:0]  step_q;
 
     // PACK / UNPACK / COUNT / ANX scratch.
     logic [47:0] res48_q;
     logic [47:0] v_q;
-    logic [63:0] m64_q;
-    logic [6:0]  cnt_q;
+    logic [47:0] m64_q;
+    logic [5:0]  cnt_q;
     logic        found_q;
     logic [5:0]  hb_q;
 
@@ -162,7 +161,7 @@ module besm6_fpu_unit (
     logic signed [63:0] div_q;
     logic signed [63:0] quot_q;
     logic [31:0] qe_q;
-    logic [63:0] bitmask_q;
+    logic [39:0] bitmask_q;
     logic        stop_q;
 
     logic [96:0] result_q;
@@ -240,7 +239,7 @@ module besm6_fpu_unit (
             end
             FPU_COUNT: begin
                 slow_final = {1'b0, 48'd0,
-                              fpu_cyclic_add({41'd0, cnt_q}, val_q)};
+                              fpu_cyclic_add({42'd0, cnt_q}, val_q)};
             end
             FPU_ANX: begin
                 if (acc_q != 48'd0) begin
@@ -293,19 +292,18 @@ module besm6_fpu_unit (
             val_q     <= 48'd0;
             prev_y_q  <= 48'd0;
             r_q       <= 6'd0;
-            imm_q     <= 15'd0;
-            step_q    <= 7'd0;
+            step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= 48'd0;
-            m64_q     <= 64'd0;
-            cnt_q     <= 7'd0;
+            m64_q     <= 48'd0;
+            cnt_q     <= 6'd0;
             found_q   <= 1'b0;
             hb_q      <= 6'd0;
             rem_q     <= 64'sd0;
             div_q     <= 64'sd0;
             quot_q    <= 64'sd0;
             qe_q      <= 32'd0;
-            bitmask_q <= 64'd0;
+            bitmask_q <= 40'd0;
             stop_q    <= 1'b0;
             result_q  <= {1'b0, 48'd0, 48'd0};
         end else if (clear_i) begin
@@ -317,7 +315,7 @@ module besm6_fpu_unit (
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
-                    if (step_q < 7'd40) begin
+                    if (step_q < 6'd40) begin
                         if (!stop_q) begin
                             if (rem_q == 64'sd0) begin
                                 stop_q <= 1'b1;
@@ -334,7 +332,7 @@ module besm6_fpu_unit (
                                 bitmask_q <= bitmask_q >> 1;
                             end
                         end
-                        step_q <= step_q + 7'd1;
+                        step_q <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -342,13 +340,13 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_PACK: begin
-                    if (step_q < 7'd48) begin
+                    if (step_q < 6'd48) begin
                         if (val_q[step_q[5:0]]) begin
                             res48_q <= res48_q >> 1;
                             if (acc_q[step_q[5:0]])
                                 res48_q[47] <= 1'b1;
                         end
-                        step_q <= step_q + 7'd1;
+                        step_q <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -356,7 +354,7 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_UNPACK: begin
-                    if (step_q < 7'd48) begin
+                    if (step_q < 6'd48) begin
                         res48_q <= res48_q << 1;
                         if (m64_q[47]) begin
                             if (v_q[47])
@@ -364,7 +362,7 @@ module besm6_fpu_unit (
                             v_q <= v_q << 1;
                         end
                         m64_q  <= m64_q << 1;
-                        step_q <= step_q + 7'd1;
+                        step_q <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -372,10 +370,10 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_COUNT: begin
-                    if (step_q < 7'd48) begin
+                    if (step_q < 6'd48) begin
                         if (acc_q[step_q[5:0]])
-                            cnt_q <= cnt_q + 7'd1;
-                        step_q <= step_q + 7'd1;
+                            cnt_q <= cnt_q + 6'd1;
+                        step_q <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -383,12 +381,12 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_ANX: begin
-                    if (step_q < 7'd48) begin
+                    if (step_q < 6'd48) begin
                         if (acc_q[47 - step_q[5:0]] && !found_q) begin
                             found_q <= 1'b1;
                             hb_q    <= 47 - step_q[5:0];
                         end
-                        step_q <= step_q + 7'd1;
+                        step_q <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -408,19 +406,18 @@ module besm6_fpu_unit (
             val_q     <= val_i;
             prev_y_q  <= prev_y_i;
             r_q       <= r_i;
-            imm_q     <= imm_i;
-            step_q    <= 7'd0;
+            step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= acc_i;
-            m64_q     <= {16'd0, val_i};
-            cnt_q     <= 7'd0;
+            m64_q     <= val_i;
+            cnt_q     <= 6'd0;
             found_q   <= 1'b0;
             hb_q      <= 6'd0;
             qe_q      <= div_qe;
             quot_q    <= div_short ? div_rem : 64'sd0;
             rem_q     <= div_rem;
             div_q     <= div_div;
-            bitmask_q <= div_bitmask;
+            bitmask_q <= div_bitmask[39:0];
             stop_q    <= 1'b0;
 
             if (fpu_is_slow(op_i)) begin
@@ -428,7 +425,7 @@ module besm6_fpu_unit (
                 done_q <= 1'b0;
                 // Exact-divisor DIV is already finished: finalize next cycle.
                 if ((op_i == FPU_DIV) && div_short)
-                    step_q <= 7'd40;
+                    step_q <= 6'd40;
             end else begin
                 busy_q   <= 1'b0;
                 done_q   <= 1'b1;

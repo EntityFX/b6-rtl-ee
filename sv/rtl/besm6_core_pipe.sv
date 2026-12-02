@@ -1365,17 +1365,27 @@ module besm6_core_pipe #(
     // ---------------------------------------------------------------------
     // EX: ALU, store data, branch resolve, load issue.
     // ---------------------------------------------------------------------
-    besm6_alu u_alu_ex (
-        .a_i({4'b0000, id_ex_a_q}),
-        .b_i(52'd0),
-        .carry_in_i(1'b0),
-        .op_i(id_ex_alu_op_q),
-        .result_o({unused_alu_hi_ex, ex_alu_result}),
-        .carry_o(unused_alu_flags_ex[0]),
-        .zero_o(unused_alu_flags_ex[1]),
-        .negative_o(unused_alu_flags_ex[2]),
-        .unsupported_o(unused_alu_flags_ex[3])
+    // The pipeline decoder emits only PASS_A/AND/OR/XOR; ADD/SUB/REVSUB are
+    // never produced.  A logic-only ALU removes two 52-bit adders from the
+    // pipe; the golden core keeps the shared besm6_alu.
+    function automatic logic [ALU_W-1:0] alu_logic_only(
+        input logic [ALU_W-1:0] a,
+        input logic [ALU_W-1:0] b,
+        input logic [2:0]       op
     );
+        case (op)
+            ALU_PASS_A: alu_logic_only = a;
+            ALU_PASS_B: alu_logic_only = b;
+            ALU_AND:    alu_logic_only = a & b;
+            ALU_OR:     alu_logic_only = a | b;
+            ALU_XOR:    alu_logic_only = a ^ b;
+            default:    alu_logic_only = '0;
+        endcase
+    endfunction
+
+    assign {unused_alu_hi_ex, ex_alu_result} =
+        alu_logic_only({4'b0000, id_ex_a_q}, {ALU_W{1'b0}}, id_ex_alu_op_q);
+    assign unused_alu_flags_ex = 4'd0;
 
     wire ex_ea_zero = (id_ex_ea_q == {ADDR_W{1'b0}});
     // A real data read is issued only for a nonzero operand address.  A
@@ -1958,17 +1968,10 @@ module besm6_core_pipe #(
 
     // The WB ALU uses the latched A of the owning instruction, not the
     // architectural A (which is committed on this same edge).
-    besm6_alu u_alu_wb (
-        .a_i({4'b0000, ex_wb_a_q}),
-        .b_i({4'b0000, wb_operand}),
-        .carry_in_i(1'b0),
-        .op_i(ex_wb_alu_op_q),
-        .result_o({unused_alu_hi_wb, wb_alu_result}),
-        .carry_o(unused_alu_flags_wb[0]),
-        .zero_o(unused_alu_flags_wb[1]),
-        .negative_o(unused_alu_flags_wb[2]),
-        .unsupported_o(unused_alu_flags_wb[3])
-    );
+    assign {unused_alu_hi_wb, wb_alu_result} =
+        alu_logic_only({4'b0000, ex_wb_a_q}, {4'b0000, wb_operand},
+                       ex_wb_alu_op_q);
+    assign unused_alu_flags_wb = 4'd0;
 
     // MEM-WB stack forms recompute addresses and publication values from the
     // architectural state.  By definition MEM-WB is the oldest instruction,

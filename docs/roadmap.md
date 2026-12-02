@@ -289,6 +289,7 @@ tool versions, измеряются четыре реперные точки:
 | Изменение | Площадь | Проверка |
 |---|---|---|
 | FPU: объединены 4 вызова `fpu_add` и 4 ветви `fpu_add_exponent` (`besm6_fpu_unit.sv`) | **90 176 → 59 840 cells (−30 336, −33,6 %)** | `test_besm6_fpu_unit` 3844 checks, pipeline lockstep 41–49, `assem` PASS, cycles 2 631 970 без изменений |
+| Pipeline: logic-only ALU, FPU width trims, store-tag 15→12 | ожидается ~−1,4K gates и −66 FF | lockstep/units PASS, `assem` PASS, cycles 2 631 970 без изменений |
 
 ### Release/area config
 

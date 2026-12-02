@@ -8,6 +8,8 @@
 - `rtl-status.md` — границы RTL/моделей, export/elaboration, synthesis
   readiness, lint и KR1554.
 - `pipeline.md` — план, история M1–M4b2c, FPU retimed и 13/13 evidence.
+- `isa.md` — полный ISA reference: регистры, форматы, все 80 кодов,
+  stack/extracode и эффекты на состояние.
 - `verilator.md` — full-RTL hierarchical Verilator и история blocker'а.
 - `hybrid-media-dpi.md` — hybrid C++ media через DPI, `--hybrid-exe`, caveats.
 - `roadmap.md` — Definition of Done, effort, quality backlog и следующий этап
