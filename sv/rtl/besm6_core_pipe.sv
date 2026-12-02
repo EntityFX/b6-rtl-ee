@@ -36,7 +36,7 @@
 // M3b2b adds the native IRQ entry/return path (level edge -> sticky pending,
 // RETIRE-only acceptance, M27/M23 save, ApplyC clear, IJ reg=3 return) and the
 // E67 debug-watch owner (arm/one-shot fetch and memory hit, abort without
-// retire, cont redirect, dbg_hold_apply_c).  IRQ/debug live on the same
+// retire, cont redirect, dbg_hold_c_active).  IRQ/debug live on the same
 // MEM-WB commit priority as the golden core.
 //
 // This module is still a separate core: it is not listed in
@@ -204,7 +204,7 @@ module besm6_core_pipe #(
     output logic [ADDR_W-1:0]      k_o,
     output logic                   h_o,
     output logic [ADDR_W-1:0]      c_o,
-    output logic                   apply_c_o,
+    output logic                   c_active_o,
     output logic [224:0]           m_flat_o,
     output logic                   pipe_unsupported_o,
     output logic                   pipe_trap_o,
@@ -508,7 +508,7 @@ module besm6_core_pipe #(
     logic              dbg_abort_commit;
     logic [ADDR_W-1:0] dbg_abort_addr;
     logic              wb_dbg_arm_branch;
-    logic              dbg_hold_apply_c;
+    logic              dbg_hold_c_active;
     logic              ex_wb_operand_read_q;
     logic              id_ex_dbg_read_kill;
 
@@ -830,7 +830,7 @@ module besm6_core_pipe #(
     logic [WORD_W-1:0]      arch_y;
     logic [5:0]             arch_r;
     logic [ADDR_W-1:0]      arch_c;
-    logic                   arch_apply_c;
+    logic                   arch_c_active;
     logic [224:0]           arch_m_flat;
     logic [ADDR_W-1:0]      m_arch [0:15];
 
@@ -930,12 +930,12 @@ module besm6_core_pipe #(
     // C/ApplyC are commit-time state.  The instruction in ID gets the C value
     // installed by its immediate predecessor and ApplyC exactly when that
     // predecessor writes a nonzero C.  In a contiguous stream the predecessor
-    // is in EX, else in MEM-WB; otherwise apply_c_o already belongs to ID.
-    logic              id_apply_c;
+    // is in EX, else in MEM-WB; otherwise c_active_o already belongs to ID.
+    logic              id_c_active;
     logic [ADDR_W-1:0] id_c_val;
     always_comb begin
-        id_apply_c = id_ex_valid_q ? id_ex_write_c_q :
-                     ex_wb_valid_q ? wb_c_write_actual : arch_apply_c;
+        id_c_active = id_ex_valid_q ? id_ex_write_c_q :
+                     ex_wb_valid_q ? wb_c_write_actual : arch_c_active;
         id_c_val   = (fwd_c_o == FWD_WB) ? wb_c_next : arch_c;
     end
 
@@ -966,7 +966,7 @@ module besm6_core_pipe #(
 
     logic [ADDR_W-1:0] id_c_applied;
     assign id_c_applied = id_ea_field +
-                          (id_apply_c ? id_c_val : {ADDR_W{1'b0}});
+                          (id_c_active ? id_c_val : {ADDR_W{1'b0}});
 
     // Stack pre-decrement for C# STACK_LOAD_OPS: C-applied address field 0 and
     // register field 15.  XTS instead forms its second address with M15+1.
@@ -1023,7 +1023,7 @@ module besm6_core_pipe #(
         .m10_i(m_addr[10]), .m11_i(m_addr[11]), .m12_i(m_addr[12]),
         .m13_i(m_addr[13]), .m14_i(m_addr[14]), .m15_i(m_addr[15]),
         .c_i(id_c_val),
-        .apply_c_i(id_apply_c),
+        .c_active_i(id_c_active),
         .effective_addr_o(id_ea),
         .selected_m_o(id_selected_m)
     );
@@ -1099,7 +1099,7 @@ module besm6_core_pipe #(
                        (((d_write_r == 1'b1) &&
                          (id_opcode != OP_XTR) && (id_opcode != OP_NTR)) ||
                         (id_opcode == OP_UZA) || (id_opcode == OP_U1A));
-            id_use_c = id_apply_c;
+            id_use_c = id_c_active;
         end
     end
 
@@ -1972,7 +1972,7 @@ module besm6_core_pipe #(
 
     // MEM-WB stack forms recompute addresses and publication values from the
     // architectural state.  By definition MEM-WB is the oldest instruction,
-    // so every older instruction has already committed and arch_c/apply_c are
+    // so every older instruction has already committed and arch_c/c_active are
     // exactly this instruction's C context.
     wire [ADDR_W-1:0] wb_m15 = m_arch[15];
     wire [ADDR_W-1:0] wb_a_low = a_o[ADDR_W-1:0];
@@ -1998,7 +1998,7 @@ module besm6_core_pipe #(
     end
 
     assign wb_stack_ea = ex_wb_ea_field_q + wb_sel_m +
-                         (arch_apply_c ? arch_c : {ADDR_W{1'b0}});
+                         (arch_c_active ? arch_c : {ADDR_W{1'b0}});
     assign wb_sti_t15 = (wb_stack_ea[3:0] == 4'd15);
     assign wb_sti_load_addr = wb_sti_t15
         ? wb_a_low : (wb_m15 - {{(ADDR_W-1){1'b0}}, 1'b1});
@@ -2235,7 +2235,7 @@ module besm6_core_pipe #(
     assign wb_intercept_take = wb_commit && wb_intercept_cond;
     assign wb_dbg_arm_branch = retire && ex_wb_extracode_q &&
                                (ex_wb_opcode_q == OP_S67) && dbg_pending_q;
-    assign dbg_hold_apply_c = retire && ex_wb_extracode_q &&
+    assign dbg_hold_c_active = retire && ex_wb_extracode_q &&
                               (ex_wb_opcode_q == OP_S67);
     // IRQ acceptance follows the golden priority: a successfully retiring
     // instruction with no debug/halt/trap/fault/vector/return block.  An
@@ -2616,7 +2616,7 @@ module besm6_core_pipe #(
         // M3b2b: debug watch abort without retire and native IRQ entry.
         .dbg_abort_i(dbg_abort_commit),
         .dbg_abort_addr_i(dbg_abort_addr),
-        .dbg_hold_apply_c_i(dbg_hold_apply_c),
+        .dbg_hold_c_active_i(dbg_hold_c_active),
         .irq_take_i(irq_take),
         .irq_vector_i(irq_vector_i),
         .sup_ext_entry_i(wb_ext_vector),
@@ -2633,7 +2633,7 @@ module besm6_core_pipe #(
         .k_o(k_o),
         .h_o(h_o),
         .c_o(c_o),
-        .apply_c_o(apply_c_o),
+        .c_active_o(c_active_o),
         .ea_o(unused_ea),
         .w_o(unused_w),
         .reg_observed_o(unused_reg_observed),
@@ -2644,7 +2644,7 @@ module besm6_core_pipe #(
     assign arch_y       = y_o;
     assign arch_r       = r_o;
     assign arch_c       = c_o;
-    assign arch_apply_c = apply_c_o;
+    assign arch_c_active = c_active_o;
     assign arch_m_flat  = m_flat_o;
 
     // Extracode observability.

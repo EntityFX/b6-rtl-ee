@@ -205,7 +205,7 @@ module tb_besm6_soc_complete;
   logic [14:0] k_o;
   logic        h_o;
   logic [14:0] c_o;
-  logic        apply_c_o;
+  logic        c_active_o;
   logic [14:0] ea_o;
   logic [14:0] effective_addr_o;
   logic [224:0] m_flat_o;
@@ -426,7 +426,7 @@ module tb_besm6_soc_complete;
     .k_o(k_o),
     .h_o(h_o),
     .c_o(c_o),
-    .apply_c_o(apply_c_o),
+    .c_active_o(c_active_o),
     .ea_o(ea_o),
     .effective_addr_o(effective_addr_o),
     .m_flat_o(m_flat_o)

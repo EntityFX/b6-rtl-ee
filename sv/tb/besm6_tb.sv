@@ -47,7 +47,7 @@ module besm6_tb;
   logic [47:0] a, y;
   logic [5:0]  r;
   logic [14:0] k, c, ea, effective_addr;
-  logic        h, apply_c;
+  logic        h, c_active;
   logic [224:0] m_flat;
   logic [14:0] m [1:15];
   genvar gm;
@@ -105,7 +105,7 @@ module besm6_tb;
     .k_o(k),
     .h_o(h),
     .c_o(c),
-    .apply_c_o(apply_c),
+    .c_active_o(c_active),
     .ea_o(ea),
     .effective_addr_o(effective_addr),
     .m_flat_o(m_flat)

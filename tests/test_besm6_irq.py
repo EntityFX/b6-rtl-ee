@@ -152,7 +152,7 @@ class TestIrqSource(unittest.TestCase):
                 self.assertNotIn(instance, text,
                                  f"policy block instantiates {instance}")
         cpu_ports = ("k_i", "h_i", "a_i", "r_i", "c_i", "m_flat_i",
-                     "apply_c_i", "fetch_data_i", "retired_i")
+                     "c_active_i", "fetch_data_i", "retired_i")
         for port in cpu_ports:
             self.assertIsNone(
                 re.search(rf"\b{port}\b", self.sup),

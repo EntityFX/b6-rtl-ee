@@ -50,7 +50,7 @@ ARCH_FIELDS = (
     "y",
     "r",
     "c",
-    "apply_c",
+    "c_active",
     "trap",
     "unsupported",
     "halted",
@@ -89,7 +89,7 @@ class CoreSnapshot:
     y: int
     r: int
     c: int
-    apply_c: int
+    c_active: int
     m: tuple[int, ...] = field(default_factory=lambda: (0,) * M_COUNT)
     trap: int = 0
     unsupported: int = 0
@@ -117,7 +117,7 @@ class CoreSnapshot:
         for index in range(1, M_COUNT):
             if not 0 <= self.m[index] <= 0x7FFF:
                 raise ValueError(f"M{index} must be 15 bits")
-        for name in ("apply_c", "trap", "unsupported", "halted"):
+        for name in ("c_active", "trap", "unsupported", "halted"):
             if getattr(self, name) not in (0, 1):
                 raise ValueError(f"{name} must be 0 or 1")
 
@@ -154,7 +154,7 @@ class CoreSnapshot:
             y=_as_int(_first(state, "y", "y_o")),
             r=_as_int(_first(state, "r", "r_o")),
             c=_as_int(_first(state, "c", "c_o")),
-            apply_c=_as_int(_first(state, "apply_c", "apply_c_o")),
+            c_active=_as_int(_first(state, "c_active", "c_active_o")),
             m=tuple(m_values),
             trap=_as_int(_first(state, "trap", "trap_latched", "trap_o")),
             unsupported=_as_int(

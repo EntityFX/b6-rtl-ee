@@ -234,7 +234,7 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
   output logic sup_saved_privileged_o,
   output logic sup_ret_o,
   output logic [14:0] c_o,
-  output logic apply_c_o
+  output logic c_active_o
 );
   logic        sram_req_o, sram_write_o;
   logic [14:0] sram_addr_o;
@@ -295,7 +295,7 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
     .sram_rdata_i(sram_rdata_i), .sram_error_i(sram_error_i),
     .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
     .a_o(a_s), .r_o(r_s), .k_o(k_s), .h_o(h_s),
-    .c_o(c_o), .apply_c_o(apply_c_o),
+    .c_o(c_o), .c_active_o(c_active_o),
     .profile_hosted_o(profile_mon), .service_present_o(service_bits_mon),
     .sup_mode_o(sup_mode_o),
     .sup_saved_flags_o(sup_saved_flags_o),
@@ -379,7 +379,7 @@ module tb_besm6_native_handler;
     .sup_mode_o(mode0), .sup_saved_flags_o(sf0),
     .sup_m26_o(m260), .sup_m27_o(m270), .sup_status_o(st0),
     .sup_privileged_o(hp0), .sup_saved_privileged_o(hsp0),
-    .sup_ret_o(ret0), .c_o(cc0), .apply_c_o(ap0));
+    .sup_ret_o(ret0), .c_o(cc0), .c_active_o(ap0));
 
   besm6_monsys_native_case #(.CASE_ID(1), .PROFILE_HOSTED(1'b1),
                        .SERVICES({80{1'b1}})) c1 (

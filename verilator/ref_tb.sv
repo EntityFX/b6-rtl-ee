@@ -36,7 +36,7 @@ module besm6_core_pipe_ref_tb;
     logic [47:0] a, y;
     logic [5:0]  r;
     logic [14:0] k, c;
-    logic        h, apply_c;
+    logic        h, c_active;
     logic [224:0] m_flat;
     logic        trap, unsupported, fatal, halted, fault;
     logic [1:0]  sup_mode;
@@ -120,7 +120,7 @@ module besm6_core_pipe_ref_tb;
         .k_o(k),
         .h_o(h),
         .c_o(c),
-        .apply_c_o(apply_c),
+        .c_active_o(c_active),
         .m_flat_o(m_flat),
         .pipe_unsupported_o(unsupported),
         .pipe_trap_o(trap),
@@ -174,7 +174,7 @@ module besm6_core_pipe_ref_tb;
         integer nonzero;
         logic [14:0] addr15;
         $display("STATE retired=%0d cycles=%0d K=%04h H=%0d A=%012h Y=%012h R=%02h C=%04h AC=%0d trap=%0d unsup=%0d fatal=%0d halted=%0d fault=%0d",
-                 retired, cycles, k, h, a, y, r, c, apply_c,
+                 retired, cycles, k, h, a, y, r, c, c_active,
                  trap, unsupported, fatal, halted, fault);
         for (i = 1; i <= 15; i = i + 1)
             $display("M%02d=%04h", i, m_reg(i));

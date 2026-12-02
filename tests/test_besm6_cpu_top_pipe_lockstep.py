@@ -84,7 +84,7 @@ class CpuTopPipeSourceTests(unittest.TestCase):
             "dbg_watch_addr_o", "dbg_hit_o", "dbg_hit_cont_o",
             "commit_o", "halt_o", "trap_o", "unsupported_o", "valid_o",
             "hold_o", "retired_o", "opcode_o", "stage_o", "a_o", "y_o",
-            "r_o", "k_o", "h_o", "c_o", "apply_c_o", "ea_o",
+            "r_o", "k_o", "h_o", "c_o", "c_active_o", "ea_o",
             "effective_addr_o", "m_flat_o",
         ]
         for name in ports:

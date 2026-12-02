@@ -133,7 +133,7 @@ module besm6_ext_tb;
   logic [47:0] a, y;
   logic [5:0]  r;
   logic [14:0] k, c, ea, effective_addr;
-  logic        h, apply_c;
+  logic        h, c_active;
   logic [224:0] m_flat;
   logic [14:0] m14_obs;
 
@@ -259,7 +259,7 @@ module besm6_ext_tb;
     .k_o(k),
     .h_o(h),
     .c_o(c),
-    .apply_c_o(apply_c),
+    .c_active_o(c_active),
     .ea_o(ea),
     .effective_addr_o(effective_addr),
     .m_flat_o(m_flat)
@@ -447,7 +447,7 @@ class TestBesm6Rtl(unittest.TestCase):
 
         address = self.sources["address"]
         self.assertIn("4'd0:  selected_m = 15'd0;", address)
-        self.assertIn("apply_c_i ? c_i : 15'd0", address)
+        self.assertIn("c_active_i ? c_i : 15'd0", address)
         self.assertIn("ea_field_i + selected_m + deferred", address)
 
         regs = self.sources["regs"]
