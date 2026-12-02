@@ -1,5 +1,11 @@
 # Full-machine Verilator investigation — results (stopped)
 
+> **Update (02.12.2026):** a working full-RTL route was found with
+> `/*verilator hier_block*/` on `besm6_media` plus `-O0`. It is slower than
+> Icarus but builds and passes `smoke`, `hello` and `assem` exactly. See
+> `verilator-hierarchical-machine.md`. The note below remains the record of
+> the flattened-build attempt.
+
 Decision: **do not pursue full-machine Verilator further.**  Use
 `../verilator/` (`besm6_core_pipe`, O1) for CPU/FPU/CPI and Icarus for the
 full `.dub` / media regression.  This directory is kept as a results note only;

@@ -199,8 +199,11 @@ module besm6_machine_tb;
     end
   end
 
+`ifndef BESM6_TB_NO_MEDIA_PROBES
   // Simulation-only E71 control diagnostic.  Hierarchical references keep
-  // this out of the synthesizable RTL.
+  // this out of the synthesizable RTL.  Verilator hierarchical Verilation
+  // cannot read symbols inside a hier_block, so that build disables these
+  // TB-only probes with BESM6_TB_NO_MEDIA_PROBES.
   always @(posedge clk) begin
     if (!rst && e71diag_arg != 0 &&
         dut.u_wrapper.u_media.state_q == 4'd4 && opcode == 7'd57)
@@ -218,6 +221,7 @@ module besm6_machine_tb;
                    ram.mem[(dut.u_wrapper.u_media.e71_start_abs + j) & 15'h7FFF]);
       end
   end
+`endif
 
   always @(posedge clk) begin
     if (!rst && trace_arg != 0 && trace_retire_o &&
@@ -532,6 +536,7 @@ module besm6_machine_tb;
                  cycles, retired, k, h, opcode, effective_addr,
                  block_half, prev_word, m_flat[0 +: 15],
                  trap, unsupported, xc_unsup, stage, xc_busy);
+`ifndef BESM6_TB_NO_MEDIA_PROBES
         if (opcode == 7'd56)
           $display("E70_DIAG ctrl=%012h unit=%0d valid=%0d unsup=%0d present=%0d mounted=%0d disk_unit=%0d writable=%0d mapped=%0d threshold=%0d",
                    dut.u_wrapper.u_media.ctrl_q, dut.u_wrapper.u_media.ctrl_unit,
@@ -549,6 +554,7 @@ module besm6_machine_tb;
                     dut.u_wrapper.u_media.disk_unit_q <= 6'd39),
                    dut.u_wrapper.u_media.tape_id_q,
                    dut.u_wrapper.u_media.writable_q);
+`endif
         if (dumpmem != "")
           $writememh(dumpmem, ram.mem);
         $display("DHRYSTONE_RESULT blocked-no-pass-claim");

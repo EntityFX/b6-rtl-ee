@@ -403,6 +403,7 @@ module besm6_media #(
   // Dense-slot allocation bitmap: bit s is set while a live unit owns slot s.
   output logic [VOLUME_SLOTS-1:0] media_slot_owned_mask_o
 );
+  /*verilator hier_block*/
 
   // -- opcodes (canonical indices from tools/besm6tape.py) -------------------
   localparam logic [6:0] OP_S57 = 7'd47;

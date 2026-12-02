@@ -1319,6 +1319,9 @@ module besm6_xc_wrapper (
     .attach_writable_o(attach_writable_o),
     .attach_kind_o(attach_kind_o),
     .attach_zero_o(attach_zero_o),
+    // Probe observability is unused here; drive the probe unit explicitly
+    // instead of relying on the input-port default.
+    .media_probe_unit_i(6'd24),
     .media_probe_valid_o(),
     .media_probe_writable_o(),
     .media_probe_findable_o(),

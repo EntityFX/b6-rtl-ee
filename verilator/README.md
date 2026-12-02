@@ -18,9 +18,11 @@
 
 - **Core-harness** используется для CPU/FPU/CPI. Сборка по умолчанию:
   `OPT_FAST=OPT_GLOBAL=OPT_SLOW=-O1`.
-- **Full-machine Verilator приостановлен.** `besm6_media` даёт 131,1 МБ из
-  140,9 МБ сгенерированного C++, пик g++ ~12,5 ГБ, сборка ~318 с. Полные
-  `.dub`/media остаются на Icarus.
+- **Full-machine Verilator:** работает через hierarchical Verilation
+  (`../verilator/hier/`), exact на `smoke`/`hello`/`assem`, но на O0 медленнее
+  Icarus (`assem` 333 с против 243 с) и требует ~7,5 мин / 14,2 ГБ на сборку.
+  Это эквивалентностный путь, не ускоритель регрессии; полные `.dub` для
+  скорости остаются на Icarus. Детали — `../docs/verilator-hierarchical-machine.md`.
 - Полные 13 на Verilator **не заявлены**; `assem` на O0 не уложился в 120 с,
   `hello` требует отдельного print-scheduling фикса.
 

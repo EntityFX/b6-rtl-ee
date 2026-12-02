@@ -186,9 +186,13 @@ Verilator — для быстрых итераций CPU/FPU и CPI.
 
 **Промежуточная стратегия:** core-harness собирается с `OPT_*=-O1`
 (build ~15 с, A/B в [`verilator/README.md`](verilator/README.md)); полные
-`.dub` пока идут на Icarus. Full-machine Verilator приостановлен:
-`besm6_media` генерирует 131 МБ C++ из 141 МБ, пик g++ ~12,5 ГБ, сборка
-~318 с — это не оправдано для текущей задачи.
+`.dub` идут на Icarus.
+
+Full-RTL hierarchical Verilator **работает** и даёт exact на `smoke`, `hello`
+и `assem` (1302/1302 output, 32768/32768 memory), но на O0 сборка занимает
+~7,5 мин при пике ~14,2 ГБ, а `assem` идёт **333 с против 243 с у Icarus**.
+Это путь для эквивалентностной проверки, не для ускорения регрессии:
+[`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md).
 
 ### Formal
 
@@ -218,7 +222,7 @@ structural `check`; получен generic netlist. Mapped synthesis и STA
 - native boot blocker — [`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md);
 - microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
 - Verilator-harness — [`verilator/README.md`](verilator/README.md);
-- почему full-machine Verilator остановлен — [`docs/verilator-full-machine-blocker.md`](docs/verilator-full-machine-blocker.md);
+- full-machine Verilator: hierarchical path и его цена — [`docs/verilator-hierarchical-machine.md`](docs/verilator-hierarchical-machine.md);
 - препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
 
 ## Статус

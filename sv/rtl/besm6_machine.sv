@@ -360,6 +360,20 @@ module besm6_machine (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),
+    // Hosted-service policy is fixed at this integration point.  These were
+    // left to the wrapper's input-port defaults; Icarus applies those defaults
+    // but Verilator ties unconnected inputs to 0, which selects the native
+    // dispatch path and silently drops hosted *64/*71.  Drive the same values
+    // explicitly so both simulators elaborate the same machine.
+    .profile_hosted_i(1'b1),
+    .profile_we_i(1'b0),
+    .profile_hosted_rst_i(1'b1),
+    .service_present_i({80{1'b1}}),
+    .service_present_we_i(1'b0),
+    .service_present_rst_i({80{1'b1}}),
+    .xc_supervisor_i(1'b0),
+    .xc_privileged_i(1'b0),
+    .supervisor_ret_i(1'b0),
     .req_i(ext_req),
     .opcode_i(ext_opcode),
     .ea_i(ext_ea),
@@ -442,7 +456,14 @@ module besm6_machine (
     .media_mem_wr_addr_o(media_mem_wr_addr_o),
     .media_mem_wr_wdata_o(media_mem_wr_wdata_o),
     .media_mem_wr_ready_i(media_mem_wr_ready_i),
-    .media_mem_wr_error_i(media_mem_wr_error_i)
+    .media_mem_wr_error_i(media_mem_wr_error_i),
+    // No *77 guest MMIO route exists at this top level.  The wrapper's port
+    // defaults complete such a request immediately with error_i high; state
+    // them explicitly for Verilator, which ties unconnected inputs to 0 and
+    // would otherwise make an unsupported *77 look successful.
+    .mmio_ready_i(1'b1),
+    .mmio_rdata_i(48'd0),
+    .mmio_error_i(1'b1)
   );
 
   // The wrapper's unsupported flag is observable at machine level because the
