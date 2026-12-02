@@ -52,6 +52,10 @@ $ShShort = (& cmd /c "for %A in (`"$Sh`") do @echo %~sA").Trim()
 if (-not $ShShort) { $ShShort = $Sh.Replace("\", "/") }
 
 $Jobs = if ($env:VERILATOR_JOBS) { [int]$env:VERILATOR_JOBS } else { 4 }
+# C++ optimization level for the generated model.  O1 is the best measured
+# build-time/RAM compromise (build ~15 s vs ~25 s at Os/O2; runtime within a
+# few percent of O2).  Override with VERILATOR_OPT=2 or VERILATOR_OPT=s.
+$OptLevel = if ($env:VERILATOR_OPT) { $env:VERILATOR_OPT } else { "1" }
 
 # verilator_bin.exe needs DLLs from <suite>\lib; make needs sh/coreutils.
 $env:PATH = "$MingwBin;$(Split-Path -Parent $Sh);$Suite\bin;$Suite\lib;$Suite\libexec;$env:PATH"
@@ -85,6 +89,7 @@ try {
         "CXX=$($Cxx.Replace('\', '/'))",
         "LINK=$($Cxx.Replace('\', '/'))",
         "SHELL=$ShShort",
+        "OPT_FAST=-O$OptLevel", "OPT_GLOBAL=-O$OptLevel", "OPT_SLOW=-O$OptLevel",
         "-j$Jobs"
     )
     & $Make @MakeArgs

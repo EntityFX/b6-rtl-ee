@@ -181,8 +181,14 @@ Verilator   0,38 с  ~264 000 тактов/с
 ```
 
 Это **bounded core workload**, а не полная машина и не 13 `.dub`. Icarus
-остаётся для directed/X/debug и финального signoff; Verilator — для быстрых
-итераций и CPI. Сборка и запуск — [`verilator/README.md`](verilator/README.md).
+остаётся для directed/X/debug, full-machine `.dub` и финального signoff;
+Verilator — для быстрых итераций CPU/FPU и CPI.
+
+**Промежуточная стратегия:** core-harness собирается с `OPT_*=-O1`
+(build ~15 с, A/B в [`verilator/README.md`](verilator/README.md)); полные
+`.dub` пока идут на Icarus. Full-machine Verilator приостановлен:
+`besm6_media` генерирует 131 МБ C++ из 141 МБ, пик g++ ~12,5 ГБ, сборка
+~318 с — это не оправдано для текущей задачи.
 
 ### Formal
 
