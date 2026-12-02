@@ -238,3 +238,57 @@ This is a **new module**; the existing `besm6_mmu` stays the default for
 - The historical 512×64 page table is **not** reproduced bit-for-bit; the
   chosen model is the 1024-word C#/media-compatible page with fault/swap added.
 - No DRAM timing, seek latency, ECC or physical controller claims.
+
+## 9. Implemented standalone module: `besm6_mmu_paged`
+
+`sv/rtl/besm6_mmu_paged.sv` implements the contract above as a new module.
+The default `besm6_mmu` and `besm6_soc_complete_top` are unchanged.
+
+- Parameters: `PAGE_SIZE=1024`, `VIRT_PAGES=32`,
+  `PHYS_PAGES=32/64/128`, `PHYS_ADDR_W=15/16/17`.
+- PTE (low bits of the 16-bit CSR word):
+  `{present, modified, referenced, supervisor, x, w, r, ppn[PPN_W-1:0]}`,
+  with `PPN_W = $clog2(PHYS_PAGES)`.
+- Translation: `paddr = ppn*PAGE_SIZE + (vaddr % PAGE_SIZE)`.
+- Fault causes: none, not-present, protection, supervisor, ROM-write,
+  bad access. `paddr_o` is zero on a fault; `fault_addr_o` is the virtual
+  address.
+- `protection_blocked_i` skips the r/w/x and RZ checks. `supervisor_i`
+  satisfies the PTE supervisor-only bit but does not by itself bypass
+  r/w/x or RZ. A ROM window over virtual pages rejects writes regardless
+  of supervisor mode and of the PTE w bit.
+- `assignment_blocked_i` is the compatibility mode (`paddr = vaddr`, no
+  PTE lookup, no faults). Its reset default is 1; software initializes the
+  PTEs/RZ and then clears it. PTEs reset to present=0 (all unmapped).
+- `referenced` is set by any successful paged fetch/read/write, `modified`
+  by a successful paged write. Direct compatibility accesses do not change
+  PTEs.
+- PTE CSR: `pte_we_i`/`pte_index_i`/`pte_wdata_i`/`pte_rdata_o`.
+- RP0..RP7: group `g` covers virtual pages `4g..4g+3`; page `4g+j` takes
+  `rp_wdata_i[j*PPN_W +: PPN_W]` (5 bits for 32 pages, 7 bits for 128).
+  RP writes only the PPN; present/permissions are unchanged.
+- RZ0..RZ3: group `g` is `rz_wdata_i[7:0]`, one bit per virtual page;
+  bit `n` protects page `8g+n` for operand reads/writes (fetch unaffected).
+
+Checks: `tests/test_besm6_mmu_paged.py` (Icarus, 32/64/128), plus
+`synth/paging/besm6_paging.f` for standalone Slang/Yosys elaboration.
+
+SoC integration (not done in this branch):
+
+- Replace the two `besm6_mmu` instances in `besm6_soc_mmu_top` /
+  `besm6_soc_complete_top` with `besm6_mmu_paged`, using `PHYS_PAGES` and
+  `PHYS_ADDR_W` from the selected memory profile.
+- Zero-extend `paddr_o` to the 24-bit bus address. The memory controller
+  and SRAM adapter must consume the wider physical address for 64/128K.
+- Drive both instances with the same PTE/RP/RZ write ports and with the
+  SoC CSR `assignment_blocked`/`protection_blocked` bits (M17 bits 0/1).
+  Reset the CSR assignment-blocked bit to 1.
+- Two instances mean two copies of the PTE array. A data-side write sets
+  `modified` only in the data copy; a fetch-side read sets `referenced`
+  only in the fetch copy. Either merge/OR the ref/mod bits on PTE CSR
+  reads (and keep writes broadcast), or refactor to one shared PTE table
+  with two lookup ports. Do not let software observe half the status bits.
+- Latch `fault_o`/`fault_cause_o`/`fault_addr_o` per fetch/data request,
+  answer the faulted request with ready+error (as the current MMU top
+  does), and expose the cause/address to the page-fault/swap handler.
+- Keep `besm6_mmu` as the default for the 13/13 regression.
