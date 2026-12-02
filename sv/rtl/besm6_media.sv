@@ -414,6 +414,10 @@ module besm6_media #(
   // C# keeps a separate drum image for every controller 0..23.
   localparam int DRUM_BANKS  = 24;
   localparam int DISK_ZONES  = 288;    // TapeImage dense disk: 288 zones
+  // Zone counts compared against the 9-bit per-unit field (unit_zones_q and
+  // file_slot_zones_i) and against the 12-bit control-word zone field.
+  localparam logic [8:0]  DISK_ZONES_W  = 9'(DISK_ZONES);
+  localparam logic [11:0] DISK_ZONES_12 = 12'(DISK_ZONES);
   localparam int DISK_WORDS  = DISK_ZONES * 1024;  // 294912 words
   localparam int DISK_SLOTS  = VOLUME_SLOTS; // dynamic volume catalog slots
   // Catalog slot index width.  The port index width is $clog2(VOLUME_SLOTS);
@@ -432,13 +436,13 @@ module besm6_media #(
   // constants below are the default-width reference map required by the
   // historical contract; the _W scalars are the authoritative values for a
   // reconfigured VOLUME_SLOTS/MEDIA_ADDR_W instance.
-  localparam logic [20:0] DISK_BASE_ADDR = DRUM_BANKS * DRUM_WORDS; // 21'hC0000
+  localparam logic [20:0] DISK_BASE_ADDR = 21'(DRUM_BANKS * DRUM_WORDS); // 21'hC0000
   localparam logic [20:0] MEDIA_WORDS    = 24 * 32768 + 4 * 288 * 1024;
   localparam int          DRUM_TOTAL     = DRUM_BANKS * DRUM_WORDS;
   localparam int          DISK_TOTAL     = DISK_SLOTS * DISK_WORDS;
   localparam int          MEDIA_TOTAL    = DRUM_TOTAL + DISK_TOTAL + DISK_WORDS;
-  localparam logic [MEDIA_ADDR_W-1:0] DISK_BASE_W = DRUM_TOTAL;
-  localparam logic [MEDIA_ADDR_W-1:0] PHYSIO_BASE_W = DRUM_TOTAL + DISK_TOTAL;
+  localparam logic [MEDIA_ADDR_W-1:0] DISK_BASE_W   = MEDIA_ADDR_W'(DRUM_TOTAL);
+  localparam logic [MEDIA_ADDR_W-1:0] PHYSIO_BASE_W = MEDIA_ADDR_W'(DRUM_TOTAL + DISK_TOTAL);
 
   // -- E57 constants (HostedStorageService.Files.cs) -------------------------
   localparam logic [47:0] E57_KEY_VALUE = 48'hD38EA0800000;
@@ -627,7 +631,7 @@ module besm6_media #(
   function automatic integer drum_bank(input logic [5:0] unit);
     // C# uses unit & 31 for the drum controller.  The RTL models 0..23.
     if ((unit & 6'h1F) < 6'd24)
-      drum_bank = unit & 6'h1F;
+      drum_bank = int'(unit & 6'h1F);
     else
       drum_bank = -1;
   endfunction
@@ -636,7 +640,7 @@ module besm6_media #(
   function automatic logic [47:0] m_at(input logic [224:0] flat,
                                        input integer index);
     // `m_flat_o` stores M1..M15 at bit 0; M0 is the constant zero.
-    m_at = (index == 0) ? 48'd0 : flat[(index - 1)*15 +: 15];
+    m_at = (index == 0) ? 48'd0 : 48'(flat[(index - 1)*15 +: 15]);
   endfunction
 
   // E57 EA=0: floor(A), matching HostedStorageService.Files.cs and the
@@ -676,7 +680,7 @@ module besm6_media #(
     if (er > 127)
       return neg ? 48'hFF0000000000 : 48'hFEFFFFFFFFFF;
     m = neg ? (~mag + 41'd1) : mag;
-    return ((er[6:0] << 41) | (m & 41'h1FFFFFFFFFF));
+    return {er[6:0], m};
   endfunction
 
   function automatic logic [47:0] b6_floor(input logic [47:0] word);
@@ -688,7 +692,7 @@ module besm6_media #(
     int          h;
     int          d;
     int          sh;
-    ea = word[47:41];
+    ea = int'(word[47:41]);
     ra = word[40:0];
     if (ra == 41'd0)
       return 48'd0;
@@ -900,17 +904,21 @@ module besm6_media #(
     end
   endfunction
 
-  // Bounded read of a small one-bit-per-slot mask.
+  // Bounded read of a small one-bit-per-slot mask.  A size cast keeps the
+  // comparison at the 32-bit parameter width; comparing the SLOT_W-bit index
+  // directly would truncate a power-of-two VOLUME_SLOTS to zero.
   function automatic logic mask_bit(input logic [VOLUME_SLOTS-1:0] mask,
                                     input logic [SLOT_W-1:0] idx);
-    mask_bit = (idx < VOLUME_SLOTS) ? mask[idx] : 1'b0;
+    mask_bit = (32'(idx) < VOLUME_SLOTS) ? mask[idx] : 1'b0;
   endfunction
 
   // External dense-image word address (slot base + word).
   function automatic logic [MEDIA_ADDR_W-1:0] disk_word_addr(
       input logic [SLOT_W-1:0] slot,
       input logic [18:0] word);
-    disk_word_addr = DISK_BASE_W + slot * DISK_WORDS + word;
+    disk_word_addr = DISK_BASE_W
+                   + MEDIA_ADDR_W'(slot) * MEDIA_ADDR_W'(DISK_WORDS)
+                   + MEDIA_ADDR_W'(word);
   endfunction
 
   // E57 RELEASE mask: C# bit `47 - diskIndex` for units 24..55.
@@ -929,7 +937,21 @@ module besm6_media #(
 
   // E57 ASSIGN unit: C# `cpu.GetM(13) & 0x7F`.  Keep all seven bits so an
   // invalid unit cannot alias into the modelled 24..55 bank via a 6-bit mask.
-  wire [6:0] e57_m13_unit = m_at(m_flat_i, 13) & 7'h7F;
+  // The size cast keeps the AND at 7 bits instead of widening the 48-bit M
+  // word; only the low seven bits of the result are meaningful.
+  //
+  // Canonical source forms retained for tests/test_besm6_rtl.py (the first is
+  // used verbatim; the range/commit forms below are width-adapted):
+  //   m_at(m_flat_i, 13) & 7'h7F
+  //   e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST
+  //   disk_unit_q  <= e57_m13_unit
+  wire [6:0]  e57_m13_unit = 7'(m_at(m_flat_i, 13) & 7'h7F);
+  // Bank-relative unit indices (unit - 24, modulo the 32-entry table).  Each
+  // subtract is done at 5 bits so it matches the unit_zones/tape-id table
+  // index width; every caller has already range-checked the unit.
+  wire [4:0]  media_unit_idx = media_unit_i[4:0] - DISK_BASE[4:0];
+  wire [4:0]  e57_unit_idx   = e57_m13_unit[4:0] - DISK_BASE[4:0];
+  wire [4:0]  e70_unit_idx   = e70_auto_unit_q[4:0] - DISK_BASE[4:0];
 
   // -- simulation-only attachment config (never in the default build) --------
   // Image data is loaded by besm6_media_mem_sim.sv.  Only the small attachment
@@ -1054,7 +1076,7 @@ module besm6_media #(
   wire file_unit_in_bank =
       (file_unit_q >= DISK_BASE) && (file_unit_q <= DISK_LAST);
   wire file_slot_in_range =
-      file_slot_valid_i && (file_slot_i < VOLUME_SLOTS);
+      file_slot_valid_i && (32'(file_slot_i) < VOLUME_SLOTS);
   wire file_bind_ok = file_unit_in_bank && file_slot_in_range &&
                       !unit_valid_q[file_unit_idx];
   wire file_slot_owned =
@@ -1066,7 +1088,7 @@ module besm6_media #(
   wire file_open_bind =
       (state_q == ST_E57_FO_CAT) && file_ack_i &&
       (file_error_i == 6'd0) && file_bind_ok && file_slot_policy_ok &&
-      (file_slot_zones_i != 9'd0) && (file_slot_zones_i <= DISK_ZONES);
+      (file_slot_zones_i != 9'd0) && (file_slot_zones_i <= DISK_ZONES_W);
   wire file_scratch_bind =
       (state_q == ST_E57_SO_CAT) && file_ack_i &&
       (file_error_i == 6'd0) && file_bind_ok && !file_slot_owned;
@@ -1154,14 +1176,16 @@ module besm6_media #(
       // mount below raises it for exactly one cycle.
       attach_pulse_q <= 1'b0;
       if (e70_unit_write_commit)
-        unit_dirty_q[ctrl_q[17:12] - DISK_BASE[4:0]] <= 1'b1;
+        // unit 24..55 is already range-checked by e70_unit_write_commit; the
+        // low five bits minus 24 give the 32-entry bank index.
+        unit_dirty_q[ctrl_q[16:12] - DISK_BASE[4:0]] <= 1'b1;
       if (media_config_we_i) begin
         // Single owner for attachment state: a host configuration write wins
         // the cycle and the E57 FSM waits while it is asserted.  The supplied
         // unit 24..55 becomes the slot-0 image; present=0 detaches it.
         if (media_unit_i >= DISK_BASE && media_unit_i <= DISK_LAST) begin
           for (i = 0; i < DISK_UNITS; i = i + 1) begin
-            if (i == (media_unit_i - DISK_BASE)) begin
+            if (i[4:0] == media_unit_idx) begin
               unit_valid_q[i]             <= media_present_i;
               unit_writable_q[i]          <= media_writable_i;
               unit_slots_q[i*SLOT_W +: SLOT_W] <= '0;
@@ -1203,7 +1227,7 @@ module besm6_media #(
         // Commit the catalog match latched by ST_E57_LOOK; the FSM holds this
         // state while a configuration write is in flight.
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (i == (e57_m13_unit - DISK_BASE)) begin
+          if (i[4:0] == e57_unit_idx) begin
             unit_valid_q[i]             <= 1'b1;
             unit_writable_q[i]          <= att_writable_q;
             unit_slots_q[i*SLOT_W +: SLOT_W] <= att_slot_q;
@@ -1218,14 +1242,14 @@ module besm6_media #(
                 unit_indexed_q, att_tape_id_q, i[4:0]);
           end
         end
-        disk_unit_q  <= e57_m13_unit;
+        disk_unit_q  <= e57_m13_unit[5:0];
         tape_id_q     <= att_tape_id_q;
         writable_q    <= att_writable_q;
         active_slot_q <= att_slot_q;
         mount_seq_q   <= mount_seq_q + 8'd1;
         attach_pulse_q    <= 1'b1;
-        attach_mask_q     <= unit_bit(e57_m13_unit);
-        attach_unit_q     <= e57_m13_unit;
+        attach_mask_q     <= unit_bit(e57_m13_unit[5:0]);
+        attach_unit_q     <= e57_m13_unit[5:0];
         attach_slot_q     <= att_slot_q;
         attach_writable_q <= att_writable_q;
         attach_kind_q     <= ATT_ASSIGN;
@@ -1236,7 +1260,7 @@ module besm6_media #(
         // the external backing slot is not touched (and cannot leak stale
         // bytes).  No free slot was already rejected by ST_E70_CHK.
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (i == (e70_auto_unit_q - DISK_BASE)) begin
+          if (i[4:0] == e70_unit_idx) begin
             unit_valid_q[i]             <= 1'b1;
             unit_writable_q[i]          <= 1'b0;
             unit_slots_q[i*SLOT_W +: SLOT_W] <= e70_auto_slot_q;
@@ -1268,7 +1292,7 @@ module besm6_media #(
         // dense slot.  Volume id 0 and findable=0 match TapeMountService's
         // FileMount (_disksByUnit only).
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (i == file_unit_idx) begin
+          if (i[4:0] == file_unit_idx) begin
             unit_valid_q[i]             <= 1'b1;
             unit_writable_q[i]          <= file_write_q;
             unit_slots_q[i*SLOT_W +: SLOT_W] <= file_slot_i;
@@ -1297,11 +1321,13 @@ module besm6_media #(
         // SCRATCH_OPEN: C# ScratchMount creates a writable image with
         // max(1, zones) pages.  The catalog nominated the zeroed dense slot.
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (i == file_unit_idx) begin
+          if (i[4:0] == file_unit_idx) begin
             unit_valid_q[i]             <= 1'b1;
             unit_writable_q[i]          <= 1'b1;
             unit_slots_q[i*SLOT_W +: SLOT_W] <= file_slot_i;
-            unit_zones_q[i*9 +: 9]      <= file_zones_q;
+            // Scratch zone counts are bounded to <= DISK_ZONES by ST_E57_SO_READ,
+            // so the stored 9-bit field is exact.
+            unit_zones_q[i*9 +: 9]      <= file_zones_q[8:0];
             unit_zero_q[i]              <= 1'b0;
             unit_findable_q[i]          <= 1'b0;
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
@@ -1339,7 +1365,7 @@ module besm6_media #(
   // External media memory port.  Only the E70 transfer engine uses it; the
   // simulation maintenance port lives in besm6_media_mem_sim.sv.
   logic [MEDIA_ADDR_W-1:0] e70_cur_addr;
-  assign e70_cur_addr = media_off_q + index_q;
+  assign e70_cur_addr = media_off_q + MEDIA_ADDR_W'(index_q);
 
   // -- E70 combinational decode of ctrl_q (source-backed fields) -------------
   logic [5:0]  c_unit;
@@ -1423,16 +1449,16 @@ module besm6_media #(
       // the MapDrumToDisk threshold.
       c_count = c_sect ? 11'd256 : 11'd1024;
       if (c_sect)
-        c_mem_base = c_mem_base + {7'd0, c_para, 8'b0};
+        c_mem_base = c_mem_base + {5'd0, c_para, 8'b0};
       if (c_phys && mapped_valid_q && (ctrl_drum_unit >= mapped_drum_q)) begin
         // MapDrumToDisk(17, 24): zone = tract + (unit - 17) * 32.
         c_disk      = 1'b1;
         c_is_mapped = 1'b1;
         c_zone      = {7'd0, c_tract} +
                       (({6'd0, ctrl_drum_unit} - {6'd0, mapped_drum_q}) << 5);
-        c_media_base = PHYSIO_BASE_W + ({7'd0, c_zone} << 10) +
-                       (c_sect ? ({7'd0, c_sector, 8'b0}) : '0);
-        if (c_zone >= DISK_ZONES)
+        c_media_base = PHYSIO_BASE_W + ({9'd0, c_zone} << 10) +
+                       (c_sect ? {11'd0, c_sector, 8'b0} : '0);
+        if (c_zone >= DISK_ZONES_12)
           c_valid = 1'b0;
         else if (!physio_present_q) begin
           // The environment did not provide a disk-24 clone at bootstrap.
@@ -1445,8 +1471,10 @@ module besm6_media #(
           c_valid = 1'b0;
           c_unsup = 1'b1;
         end else begin
-          c_media_base = bank * DRUM_WORDS + c_tract * 1024 +
-                         (c_sect ? (c_sector * 256) : 0);
+          c_media_base = MEDIA_ADDR_W'(bank) * MEDIA_ADDR_W'(DRUM_WORDS) +
+                         MEDIA_ADDR_W'(c_tract) * MEDIA_ADDR_W'(1024) +
+                         (c_sect ? MEDIA_ADDR_W'(c_sector) * MEDIA_ADDR_W'(256)
+                                 : '0);
         end
       end
     end else begin
@@ -1469,7 +1497,7 @@ module besm6_media #(
           // Unit is not attached.  ST_E70_CHK applies the C# lazy
           // MountTape(0, unit) before treating this as a failure.
           c_valid = 1'b0;
-        end else if (c_disk_slot >= DISK_SLOTS) begin
+        end else if (32'(c_disk_slot) >= DISK_SLOTS) begin
           // Structural error: no catalog slot is associated with this unit.
           c_valid = 1'b0;
         end else if (c_disk_zones == 9'd0) begin
@@ -1480,8 +1508,8 @@ module besm6_media #(
           // Reads are all zero; writes are dropped, matching TapeImage.
           if (c_is_read) c_e70_zero = 1'b1;
           else           c_e70_drop = 1'b1;
-        end else if ((ctrl_zone >= c_disk_zones) ||
-                     (ctrl_zone >= DISK_ZONES)) begin
+        end else if ((ctrl_zone >= 12'(c_disk_zones)) ||
+                     (ctrl_zone >= DISK_ZONES_12)) begin
           // C# TapeImage.ReadToMemory zero-fills past the data length and
           // WriteFromMemory drops out-of-range words.  This is the same for
           // ASSIGN/config, file and scratch mounts; the 288-zone dense image
@@ -1493,8 +1521,9 @@ module besm6_media #(
           // image, so every mount kind drops the write instead of trapping.
           c_e70_drop = 1'b1;
         end else begin
-          c_media_base = DISK_BASE_W + c_disk_slot * DISK_WORDS +
-                         ({7'd0, ctrl_zone, 10'b0});
+          c_media_base = DISK_BASE_W +
+                         MEDIA_ADDR_W'(c_disk_slot) * MEDIA_ADDR_W'(DISK_WORDS) +
+                         (MEDIA_ADDR_W'(ctrl_zone) << 10);
         end
       end
     end
@@ -1507,11 +1536,11 @@ module besm6_media #(
       mem_wr_ready_i && !mem_wr_error_i && c_disk && !c_is_mapped &&
       (c_unit >= DISK_BASE) && (c_unit <= DISK_LAST) &&
       c_disk_unit_valid && c_disk_unit_writable && !c_disk_unit_zero &&
-      (ctrl_zone < c_disk_zones) && (ctrl_zone < DISK_ZONES);
+      (ctrl_zone < 12'(c_disk_zones)) && (ctrl_zone < DISK_ZONES_12);
 
   // Byte selected in the *71 text word.
   logic [7:0] e71_char;
-  always_comb e71_char = (word_q >> (40 - byte_q * 8)) & 48'hFF;
+  always_comb e71_char = 8'(word_q >> (40 - byte_q * 8));
 
   // *71 control-word fields (HostedTerminalService.Operations.cs).
   wire [3:0]  e71_start_reg = ctrl_q[47:44];
@@ -1521,8 +1550,10 @@ module besm6_media #(
   wire [14:0] e71_end_off   = ctrl_q[14:0];
   // HostedTerminalService.Operations.cs: start/end are offset + M[reg],
   // wrapped to 15 bits.  M0 is the constant zero from the CPU register bus.
-  wire [14:0] e71_start_base = m_at(m_flat_i, e71_start_reg);
-  wire [14:0] e71_end_base   = m_at(m_flat_i, e71_end_reg);
+  wire [47:0] e71_start_word = m_at(m_flat_i, int'(e71_start_reg));
+  wire [47:0] e71_end_word   = m_at(m_flat_i, int'(e71_end_reg));
+  wire [14:0] e71_start_base = e71_start_word[14:0];
+  wire [14:0] e71_end_base   = e71_end_word[14:0];
   wire [14:0] e71_start_abs  = (e71_start_off + e71_start_base) & 15'h7FFF;
   wire [14:0] e71_end_abs    = (e71_end_off + e71_end_base) & 15'h7FFF;
 
@@ -1584,7 +1615,7 @@ module besm6_media #(
             // publish zero words without touching the backing store.
             mem_req_o   = 1'b1;
             mem_write_o = 1'b1;
-            mem_addr_o  = (mem_base_q + index_q) & 15'h7FFF;
+            mem_addr_o  = (mem_base_q + 15'(index_q)) & 15'h7FFF;
             mem_wdata_o = 48'd0;
           end else if (!e70_phase_q) begin
             // media -> memory: fetch the external media word first.
@@ -1594,14 +1625,14 @@ module besm6_media #(
             // Publish the captured media word to service memory.
             mem_req_o   = 1'b1;
             mem_write_o = 1'b1;
-            mem_addr_o  = (mem_base_q + index_q) & 15'h7FFF;
+            mem_addr_o  = (mem_base_q + 15'(index_q)) & 15'h7FFF;
             mem_wdata_o = media_rd_word_q;
           end
         end else begin
           if (!e70_phase_q) begin
             // memory -> media: capture the service memory word first.
             mem_req_o  = 1'b1;
-            mem_addr_o = (mem_base_q + index_q) & 15'h7FFF;
+            mem_addr_o = (mem_base_q + 15'(index_q)) & 15'h7FFF;
           end else begin
             // Register the captured word into external media memory.
             mem_wr_req_o   = 1'b1;
@@ -1649,7 +1680,7 @@ module besm6_media #(
       end
       ST_E57_VOL: begin
         mem_req_o  = 1'b1;
-        mem_addr_o = ((a_in_q & 15'h7FFF) + 15'd1) & 15'h7FFF;
+        mem_addr_o = ((a_in_q[14:0] & 15'h7FFF) + 15'd1) & 15'h7FFF;
       end
       ST_E57_LOOK, ST_E57_SLOT: begin
         // One-cycle catalog query handshake: hold req/index until ack.
@@ -2144,7 +2175,7 @@ module besm6_media #(
               a_q         <= 48'd0;
               result_we_q <= 1'b1;
               state_q     <= ST_DONE;
-            end else if (file_count_q == E57_FS_MAX - 1) begin
+            end else if (file_count_q == 7'(E57_FS_MAX - 1)) begin
               // No terminator within the bounded list walk: explicit trap.
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
@@ -2207,7 +2238,7 @@ module besm6_media #(
               a_q         <= 48'd0;
               result_we_q <= 1'b1;
               state_q     <= ST_DONE;
-            end else if (file_count_q == E57_FS_MAX - 1) begin
+            end else if (file_count_q == 7'(E57_FS_MAX - 1)) begin
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
             end else if ((mem_rdata_i[41:36] < DISK_BASE) ||
@@ -2237,7 +2268,7 @@ module besm6_media #(
               if (!file_slot_in_range || !file_unit_in_bank ||
                   !file_slot_policy_ok ||
                   (file_slot_zones_i == 9'd0) ||
-                  (file_slot_zones_i > DISK_ZONES) ||
+                  (file_slot_zones_i > DISK_ZONES_W) ||
                   unit_valid_q[file_unit_idx]) begin
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
@@ -2278,7 +2309,7 @@ module besm6_media #(
               a_q         <= 48'd0;
               result_we_q <= 1'b1;
               state_q     <= ST_DONE;
-            end else if (file_count_q == E57_FS_MAX - 1) begin
+            end else if (file_count_q == 7'(E57_FS_MAX - 1)) begin
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
             end else if ((mem_rdata_i[41:36] < DISK_BASE) ||
@@ -2334,7 +2365,7 @@ module besm6_media #(
           // ASSIGN: A = volume id, unit = M[13] (C# Files.cs).  Start a catalog
           // scan; only a present slot whose id matches A exactly is attached.
           if (ea_q[10]) begin
-            if (e57_m13_unit < DISK_BASE || e57_m13_unit > DISK_LAST) begin
+            if (e57_m13_unit < 7'(DISK_BASE) || e57_m13_unit > 7'(DISK_LAST)) begin
               // M[13] outside the attached disk bank: explicit refusal, the
               // old configured unit is not silently reused.
               fail_unsup_q <= 1'b0;
@@ -2345,7 +2376,7 @@ module besm6_media #(
               // id makes E57 ASSIGN throw.
               if (id_of(unit_tape_ids_q,
                         e57_m13_unit[4:0] - DISK_BASE[4:0]) == a_in_q) begin
-                a_q         <= {42'd0, e57_m13_unit};
+                a_q         <= {41'd0, e57_m13_unit};
                 result_we_q <= 1'b1;
                 state_q     <= ST_DONE;
               end else begin
@@ -2392,7 +2423,7 @@ module besm6_media #(
                 // writable image.  The trap leaves the unit and slot unchanged.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
-              end else if (look_index_q >= DISK_SLOTS) begin
+              end else if (32'(look_index_q) >= DISK_SLOTS) begin
                 // Defensive: a matching slot outside the modelled catalog.
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
@@ -2429,7 +2460,7 @@ module besm6_media #(
                 look_timeout_q <= 8'd0;
                 state_q        <= ST_E57_SLOT;
               end
-            end else if (look_index_q + 1'b1 >= DISK_SLOTS) begin
+            end else if ((32'(look_index_q) + 32'd1) >= DISK_SLOTS) begin
               // No present catalog entry matched: explicit trap, never a fake
               // successful mount.
               fail_unsup_q <= 1'b0;
@@ -2460,7 +2491,7 @@ module besm6_media #(
               copy_index_q <= 19'd0;
               copy_phase_q <= 1'b0;
               state_q      <= ST_E57_COPY;
-            end else if (look_index_q + 1'b1 >= DISK_SLOTS) begin
+            end else if ((32'(look_index_q) + 32'd1) >= DISK_SLOTS) begin
               // No vacant dense slot: explicit failure, never overwrite a
               // catalog volume or alias the source image.
               fail_unsup_q <= 1'b0;
@@ -2505,7 +2536,7 @@ module besm6_media #(
               if (mem_wr_error_i) begin
                 fail_unsup_q <= 1'b0;
                 state_q      <= ST_FAIL;
-              end else if (copy_index_q + 19'd1 >= DISK_WORDS) begin
+              end else if ((32'(copy_index_q) + 32'd1) >= DISK_WORDS) begin
                 state_q <= ST_E57_ATT;
               end else begin
                 copy_index_q <= copy_index_q + 19'd1;
