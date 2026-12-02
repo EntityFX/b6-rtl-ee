@@ -1,6 +1,6 @@
 # SoC-блоки: текущий инвентарь и статус
 
-Дата: 02.12.2026. Текущий HEAD: `e0ec171`. Полный suite на текущем дереве —
+Дата: 02.12.2026. Текущий HEAD: `41b89c8`. Полный suite на текущем дереве —
 **348 ran, 346 OK, 2 skipped, 0 failures/errors**; clean checkout —
 **345 ran, 337 OK, 8 skipped, 0 failures**; fast CI — **24 ran, 0 skipped**.
 Статус ниже — по исходникам, компиляции Icarus и directed/unit-тестам; это

@@ -1,7 +1,7 @@
 # Unified SoC: real synthesis / lint / STA attempt
 
 Target top: `besm6_soc_complete_top` in `sv/rtl/besm6_soc_complete_top.sv`.
-Target revision: **HEAD `e0ec171`** (02.12.2026); historical snapshot
+Synthesis snapshot: **`e0ec171`** (02.12.2026); historical snapshot
 `75864fb` is retained below.
 
 ## Working-tree follow-up (01–02.12.2026)

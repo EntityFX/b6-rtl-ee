@@ -71,7 +71,7 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 Исторически на HEAD `0fbdab3` полный набор: **80 tests OK, 2 skipped**; до новых
 SoC-блоков было **65 tests OK, 2 skipped**. Пропуски двух Dhrystone-тестов — нет
 C#-фикстуры/reference trace в окружении. Текущий полный suite на дереве
-`e0ec171` — **348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip —
+`41b89c8` — **348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip —
 opt-in long pipeline `.dub`. Directed-стенды новых блоков: bus
 **119 checks**, DRAM **60**, boot ROM **271**, UART/timer **24**, peripheral
 bridge **78**, MMU **40**, IRQ/supervisor **18**; первый SoC top —

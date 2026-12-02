@@ -2,7 +2,7 @@
 
 **Препринт, проект b6-rtl-ee**
 
-Дата: 2 декабря 2026 г. Черновик 3. Базовая точка: `cc1f4dd`; текущий HEAD: `e0ec171`; formal-контур — 36 задач на `c4da371`; pipeline-прогон 13/13 — смешанный: 10 примеров до retimed FPU, 3 Dhrystone на дереве с retimed FPU (`c8d90fc`). Препринт не проходил рецензирования.
+Дата: 2 декабря 2026 г. Черновик 3. Базовая точка: `cc1f4dd`; текущий HEAD: `41b89c8`; formal-контур — 36 задач на `c4da371`; pipeline-прогон 13/13 — смешанный: 10 примеров до retimed FPU, 3 Dhrystone на дереве с retimed FPU (`c8d90fc`). Препринт не проходил рецензирования.
 
 ## 1. Аннотация
 
@@ -399,7 +399,7 @@ CPI 2,916 на `assem` — такты TB / retired одной программы
 5. **E57/E67 edge cases.** E67 при уже armed watch исключён; memory watch на extracode operand read покрыт логикой, но не directed; stack watch на второй транзакции не directed; supervisor `VTM/UTM reg=0` — реальный gap, не PASS [20]. Неподдержанные E57 должны трапать.
 6. **Детерминированные TB.** Заглушка фиксирует A/R, E70 trap, E71 halt; память immediate-ready, DRAM timing не моделируется. PASS — эквивалентность на выбранной модели, не устойчивость к задержкам.
 7. **Coverage и общий эталон.** Directed/random не заменяют coverage; formal не покрывает весь SoC/wrapper/DRAM. C# и RTL могли унаследовать ошибку; negative controls снижают риск.
-8. **Числа на разных снимках.** Golden 13/13 — `b8b964d`/`97f8a70`, текущий HEAD `e0ec171`; повтор golden на `e0ec171` не зафиксирован. Pipeline — 13/13, но смешанный снимок: 10 примеров до retimed FPU, 3 Dhrystone после; агрегат 2,776 не является чистым retimed-результатом. Hybrid — вариант D прошёл все 13/13 hosted `.dub` exact через `--hybrid-exe` (быстрый pre-screen, не media signoff). `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте — не влияет на сравнение, но показывает ценность run roots.
+8. **Числа на разных снимках.** Golden 13/13 — `b8b964d`/`97f8a70`, текущий HEAD `41b89c8`; повтор golden на `e0ec171` не зафиксирован. Pipeline — 13/13, но смешанный снимок: 10 примеров до retimed FPU, 3 Dhrystone после; агрегат 2,776 не является чистым retimed-результатом. Hybrid — вариант D прошёл все 13/13 hosted `.dub` exact через `--hybrid-exe` (быстрый pre-screen, не media signoff). `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте — не влияет на сравнение, но показывает ценность run roots.
 9. **DMIPS не заявляется.** Нет пары cycles/instruction и fmax [25].
 
 ## 10. Воспроизводимость
