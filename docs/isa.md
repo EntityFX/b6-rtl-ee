@@ -61,7 +61,7 @@ BESM-6 is a 48-bit word machine with 15-bit addressing (32 768 words). It has:
 - 6-bit mode register `R` (РАУ);
 - 15-bit base register `C` with `c_active` (historical `ApplyC`);
 - 15-bit instruction counter `K`, half-word selector `H`;
-- 16 index/modifier registers `M[0..15]`, `M[0]≡0`, `M[15]` — stack pointer;
+- 16 index/modifier registers `I[0..15]`, `I[0]≡0`, `I[15]` — stack pointer;
 - supervisor state for interrupts, extracodes and protection.
 
 Instructions are 24-bit half-words; a 48-bit word contains two instructions.
@@ -112,11 +112,11 @@ Long opcode = `0200 + 010*opidx` (`0200, 0210, …, 0370`).
 
 ```text
 base = (addr_field + (c_active ? C : 0)) mod 2^15
-EA   = (base + M[r]) mod 2^15
+EA   = (base + I[r]) mod 2^15
 ```
 
 Special stack behaviour: if `addr_field == 0` and `r == 15`, loads use
-`M[15]-1` (pop), stores use `M[15]+1` (push). Exact micro-order is in the RTL
+`I[15]-1` (pop), stores use `I[15]+1` (push). Exact micro-order is in the RTL
 and C# reference.
 
 ### 1.3. Assembly instruction formats
@@ -131,8 +131,8 @@ EN:   ADD  r, addr       ; mnemonic, index register, address field
 Examples:
 
 ```text
-СЛ   0100, 1            ; A = A + Mem[(0100 + M[1]) & 0x7FFF]
-УИА  0240, 2            ; M[2] = 0240
+СЛ   0100, 1            ; A = A + Mem[(0100 + I[1]) & 0x7FFF]
+УИА  0240, 2            ; I[2] = 0240
 ПБ   0300, 0            ; K = 0300
 ```
 
@@ -144,7 +144,7 @@ mnemonics are aliases.
 | Notation | Meaning |
 |---|---|
 | `Mem[x]` | 48-bit memory word at 15-bit address `x` |
-| `M[r]` | index register `r`; `M[0]=0` |
+| `I[r]` | index register `r`; `I[0]=0` |
 | `A`, `Y` | accumulators/registers |
 | `R.Mode` | `Log`, `Mult` or `Add` |
 | `K`, `H` | instruction counter and half selector |
@@ -184,8 +184,8 @@ duplicated sign bit. Exact normalization/rounding is in `besm6_fpu.sv` and
 | `c_active` | 1 | add `C` to the address field |
 | `K` | 15 | instruction counter |
 | `H` | 1 | 0 = left half, 1 = right half |
-| `M[0..15]` | 16×15 | index/modifier; `M[0]=0`, `M[15]=stack |
-| `M[14]` | 15 | extracode exchange (`M14 = EA`) |
+| `I[0..15]` | 16×15 | index/modifier; `I[0]=0`, `I[15]` = stack |
+| `I[14]` | 15 | extracode exchange (`I[14] = EA`) |
 
 #### 2.1.3. Register R (РАУ)
 
@@ -211,8 +211,8 @@ Instructions that change the mode preserve `NormDisable`, `RoundDisable` and
 
 - 32 768 × 48-bit words.
 - `EA` per 1.2.3.
-- `M[0]` is always 0; writes to `M[0]` are dropped/normalized.
-- `M[15]` is the stack pointer.
+- `I[0]` is always 0; writes to `I[0]` are dropped/normalized.
+- `I[15]` is the stack pointer.
 
 ### 2.2. Instruction overview
 
@@ -243,10 +243,10 @@ store.
 
 ```text
 ATX:
-    EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
+    EA = (addr + (c_active ? C : 0) + I[r]) & 0x7FFF
     Mem[EA] = A
     if (addr == 0 && r == 15)
-        M[15] = (M[15] + 1) & 0x7FFF
+        I[15] = (I[15] + 1) & 0x7FFF
 ```
 
 Exceptions: memory write/protection fault.
@@ -264,10 +264,10 @@ Stores `A` at `EA`, pops the data stack and loads the popped word into `A`.
 
 ```text
 STX:
-    EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
+    EA = (addr + (c_active ? C : 0) + I[r]) & 0x7FFF
     Mem[EA] = A
-    M[15] = (M[15] - 1) & 0x7FFF
-    A = Mem[M[15]]
+    I[15] = (I[15] - 1) & 0x7FFF
+    A = Mem[I[15]]
     R.Mode = Log
 ```
 
@@ -286,9 +286,9 @@ Pushes `A` onto the data stack, then loads the operand.
 
 ```text
 XTS:
-    Mem[M[15]] = A
-    M[15] = (M[15] + 1) & 0x7FFF
-    EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
+    Mem[I[15]] = A
+    I[15] = (I[15] + 1) & 0x7FFF
+    EA = (addr + (c_active ? C : 0) + I[r]) & 0x7FFF
     A = Mem[EA]
     R.Mode = Log
 ```
@@ -306,12 +306,12 @@ XTA   r, addr
 
 ```text
 XTA:
-    EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
+    EA = (addr + (c_active ? C : 0) + I[r]) & 0x7FFF
     A = Mem[EA]
     R.Mode = Log
 ```
 
-Stack form (`addr=0, r=15`) reads from `M[15]-1`. Exceptions: memory read
+Stack form (`addr=0, r=15`) reads from `I[15]-1`. Exceptions: memory read
 fault.
 
 ### 2.4. Arithmetic and logical instructions
@@ -476,24 +476,24 @@ YTA:
 ##### 2.6.1. `ATI`, `ITA` — `040`, `042`
 
 ```text
-ATI:  M[EA & 15] = A[14:0]; M[0] = 0
-ITA:  A = M[EA & 15]; R.Mode = Log
+ATI:  I[EA & 15] = A[14:0]; I[0] = 0
+ITA:  A = I[EA & 15]; R.Mode = Log
 ```
 
 ##### 2.6.2. `STI`, `ITS` — `041`, `043`
 
 ```text
 ITS:
-    Mem[M[15]] = A
-    M[15] = (M[15] + 1) & 0x7FFF
-    A = M[EA & 15]
+    Mem[I[15]] = A
+    I[15] = (I[15] + 1) & 0x7FFF
+    A = I[EA & 15]
     R.Mode = Log
 
 STI:
     target = EA & 15
-    M[target] = A[14:0]
-    load_addr = (target == 15) ? A : ((M[15] - 1) & 0x7FFF)
-    if (target != 15) M[15] = load_addr
+    I[target] = A[14:0]
+    load_addr = (target == 15) ? A : ((I[15] - 1) & 0x7FFF)
+    if (target != 15) I[15] = load_addr
     A = Mem[load_addr]
     publish target register
     R.Mode = Log
@@ -504,8 +504,8 @@ Supervisor form may address 32 modifier registers; user form uses 16.
 ##### 2.6.3. `MTJ`, `J+M` — `044`, `045`
 
 ```text
-MTJ:  M[addr & 15] = M[r]; M[0] = 0
-J+M:  M[addr & 15] = (M[addr & 15] + M[r]) & 0x7FFF; M[0] = 0
+MTJ:  I[addr & 15] = I[r]; I[0] = 0
+J+M:  I[addr & 15] = (I[addr & 15] + I[r]) & 0x7FFF; I[0] = 0
 ```
 
 ### 2.7. Control-transfer instructions
@@ -522,8 +522,8 @@ WTC:  C = Mem[EA] & 0x7FFF
 ##### 2.7.2. `VTM`, `UTM` — `0240`, `0250`
 
 ```text
-VTM:  M[r] = addr_field; M[0] = 0
-UTM:  M[r] = EA;          M[0] = 0
+VTM:  I[r] = addr_field; I[0] = 0
+UTM:  I[r] = EA;          I[0] = 0
 ```
 
 ##### 2.7.3. `UZA`, `U1A` — `0260`, `0270`
@@ -554,8 +554,8 @@ UJ:  K = EA; H = 0
 
 ```text
 VJM:
-    M[r] = (K + (H ? 1 : 0)) & 0x7FFF
-    M[0] = 0
+    I[r] = (K + (H ? 1 : 0)) & 0x7FFF
+    I[0] = 0
     K = addr_field
     H = 0
 ```
@@ -563,8 +563,8 @@ VJM:
 ##### 2.7.6. `VZM`, `V1M`, `S36` — `0340`, `0350`, `0360`
 
 ```text
-VZM: if (M[r] == 0) { K = addr; H = 0 }
-V1M: if (M[r] != 0) { K = addr; H = 0 }
+VZM: if (I[r] == 0) { K = addr; H = 0 }
+V1M: if (I[r] != 0) { K = addr; H = 0 }
 S36: same as VZM
 ```
 
@@ -572,8 +572,8 @@ S36: same as VZM
 
 ```text
 VLM:
-    if (M[r] != 0) {
-        M[r] = (M[r] + 1) & 0x7FFF
+    if (I[r] != 0) {
+        I[r] = (I[r] + 1) & 0x7FFF
         K = addr
         H = 0
     }
@@ -603,8 +603,8 @@ Operation:
 
 ```text
 EXTRACODE:
-    EA = (addr + M[r]) & 0x7FFF
-    M[14] = EA
+    EA = (addr + I[r]) & 0x7FFF
+    I[14] = EA
     save K/H and supervisor state
     enter supervisor
     vector = 0x140 + opcode      ; 050..077
@@ -642,7 +642,7 @@ I/O   r, addr
 
 ```text
 I/O:
-    EA = (addr + (c_active ? C : 0) + M[r]) & 0x7FFF
+    EA = (addr + (c_active ? C : 0) + I[r]) & 0x7FFF
     if (!supervisor) trap
     dispatch to device/controller by EA
     A may be updated by the device
@@ -662,7 +662,7 @@ success.
 | Overflow | FPU overflow; interrupt if `OvfDisable=0` |
 | Fetch/operand memory fault | precise fault; instruction does not commit |
 | Extracode without service | trap/unsupported, no fake `done` |
-| Write to `M[0]` | ignored/normalized to 0 |
+| Write to `I[0]` | ignored/normalized to 0 |
 | Stack underflow/overflow | modulo-`2^15` pointer, no hardware guard |
 
 Interrupt entry and supervisor return are described in
