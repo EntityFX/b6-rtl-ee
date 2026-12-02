@@ -1,7 +1,8 @@
 # SoC-блоки: текущий инвентарь и статус
 
-Дата: 01.12.2026. Закоммиченный baseline: HEAD `aa04645` (набор 156 тестов
-зафиксирован в рабочем дереве; 2 skipped).
+Дата: 02.12.2026. Текущий HEAD: `a02fa64`. Последний известный локальный счёт —
+156 тестов OK, 2 skipped (исторический, рабочее дерево); полный suite требует
+финального прогона на итоговом дереве.
 Статус ниже — по исходникам, компиляции Icarus и directed/unit-тестам; это
 **не** синтез, **не** timing closure и **не** доказательство hardware boot.
 Слова «wired» означают «собран в проверенный top»; официальный SoC top —
@@ -9,11 +10,17 @@
 ([`official-top.md`](official-top.md)).
 
 Текущее рабочее дерево: `python -X utf8 -m unittest discover -s tests` →
-**226 tests OK, 2 skipped**. Ранее полный Dhrystone `NUMBER=1` без
-`+DEBUGCONT` — **PASS**: 28 631 843 такта, 7 001 021 retired, память
-32768 слов, 0 отличий. В рабочем дереве service-fabric тесты и media
+**226 tests OK, 2 skipped** (исторический локальный счёт с `reports/`; полный
+suite требует финального прогона на итоговом дереве). Ранее полный Dhrystone
+`NUMBER=1` без `+DEBUGCONT` — **PASS**: 28 631 843 такта, 7 001 021 retired,
+память 32768 слов, 0 отличий. В рабочем дереве service-fabric тесты и media
 directed-тест с динамическими томами проходят; длительный Dhrystone после
 последних изменений media/E71 отдельно не перепроверялся.
+
+Golden hosted `.dub`: **13/13 PASS** exact на двух независимых полных прогонах
+(`b8b964d`, `97f8a70`), 0 TIMEOUT/UNSUPPORTED/TOOL_ERROR. Verilator lint
+текущего дерева — **0 warning'ов** (`c577dcf`); исторические 180/204 — не
+текущий статус.
 
 ## Инвентарь
 
@@ -27,6 +34,7 @@ directed-тест с динамическими томами проходят; �
 | UART + timer | `besm6_uart.sv`, `besm6_timer.sv` | 8N1 RX/TX с CSR-делителем и frame-error; 64-bit free-running counter, compare и sticky IRQ | directed `tb_besm6_periph`: **24 cases** | реальные UART/timer wired в `besm6_soc_periph_top` и `besm6_soc_complete_top` (окна `0xFF0B00`/`0xFF0C00`) |
 | Boot ROM + copy | `besm6_boot_rom.sv`, `besm6_boot_copy.sv` | 12 loader-слов (1032..1043) + 9 table-слов (1536..1544), reset vector `K=1032, H=0`, overlay read port, copy loader через service-шину | `tb_besm6_boot`: **271 checks**; `tb_besm6_boot_copy` PASS; `tb_besm6_soc_boot` PASS | overlay и copy wired в `besm6_soc_boot_top` и `besm6_soc_complete_top`; 21-словный cold-start, native MONSYS boot ещё не доказан |
 | CPU top | `besm6_cpu_top.sv` | frozen boundary вокруг `besm6_core`: fetch/data req-ready, xc-порт, debug E67, retire/halt/trap, native IRQ entry/return | unit + smoke; `tb_besm6_irq_native` PASS | Step 1: только полные 48-битные слова, упрощённый fetch error path; IRQ закрыт directed-тестом |
+| Pipeline CPU (экспериментальный) | `besm6_core_pipe.sv`, `besm6_cpu_top_pipe.sv`, `besm6_pipe_hazard.sv`, `besm6_pipe_if.sv`, `besm6_pipe_mem_if.sv` | IF/ID/EX/MEM-WB, fetch redirect на всё время extracode, operand store buffer, IRQ/debug/fault/STOP | **28** pipeline-тестов; **80/80** opcode lockstep; `assem` и `b/hello` PASS на `--pipe-core` | экспериментальный, не default (`-DBESM6_PIPE_CORE`); **2/13** real pipeline `.dub`, полный прогон в процессе |
 | SoC top | `besm6_soc_top.sv` | `besm6_cpu_top → besm6_bus → besm6_mem_controller → SRAM`; ROM overlay, IRQ controller, supervisor status, MMU bypass | `tb_besm6_soc`: short fixtures; `tb_besm6_soc_irq` PASS | validation/legacy slice; IRQ/supervisor/MMU-status интегрированы; hosted services, MMU path, полная периферия ещё не в топе |
 | SoC DRAM top | `besm6_soc_dram_top.sv` | `besm6_soc_top` + `besm6_dram_ctrl` + DRAM pins/CSR | `tb_besm6_soc_dram`: smoke через DRAM, refresh, 0 timing violations | validation/legacy slice; functional integration; нет JEDEC/ECC/electrical signoff |
 | Peripheral bridge | `besm6_periph_bridge.sv` | один system-bus slave, 6 CSR window, unmapped error, byte/half enables, request/done к math/print/media/UART/timer | directed `tb_besm6_periph_bridge`: **78 cases** | wired в `besm6_soc_periph_top` и `besm6_soc_complete_top`; guest MMIO — provisional service-fabric ABI |
@@ -53,12 +61,33 @@ disk) прошёл полностью: **880 206 retire-границ**, `MEMORY_
 `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`. Это hosted job path, не native
 OS boot; native dispatch/IRQ/guest handlers ещё не доказаны.
 
+Конвейер M1–M4b2c закоммичен: **80/80** opcode lockstep, **28** pipeline-
+тестов; `examples/assem.dub` PASS CPI **2.916**, `examples/b/hello.dub` PASS
+CPI **3.025** на `--pipe-core`; доказаны **2 из 13** real pipeline `.dub`,
+полный 13-примерный прогон в процессе. Wall-clock Icarus на `assem`: golden
+**276.22 s** против pipeline **651.89 s** (3 737 457 и 2 566 302 такта,
+CPI 4.246 против 2.916). Конвейер улучшает архитектурный CPI, но не
+event-driven wall-clock.
+
+Formal-контур (`4df9292`): **26 задач — 18 PASS, 2 UNKNOWN (SMT induction),
+6 ожидаемых FAIL** (negative controls). Очередь памяти доказана unbounded
+композиционным PDR (`mem_queue_inv_pdr` + `mem_queue_prove_pdr`); прямой
+монолитный PDR остаётся UNKNOWN. Это safety, не coverage closure.
+
+Микрокодовый пилот E64 finish — **NO-GO** (+31.7 % generic-ячеек, +59.1 % FF,
++4..+5 тактов на символ); микрокодовый трек остановлен.
+
 ## Что не доказано
 
-- native MONSYS boot и полный аппаратный cold boot;
+- native MONSYS boot и полный аппаратный cold boot; native MONSYS OS boot
+  официально **вне scope** (решение 01.12.2026);
 - интегрированный CPU + шина + MMU path + DRAM + все peripherals;
 - синтез, STA/timing closure, fmax, площадь, pinout, BOM;
-- electrical qualification и chip/board readiness.
+- electrical qualification и chip/board readiness; FPGA/board исключены,
+  физического ленточного контроллера нет (`besm6_media` — dense-модель);
+- mapped synthesis/STA заблокированы отсутствием Liberty, OpenSTA, SDC и
+  mapped netlist. Generic-числа: SoC 218 153 ячейки, CPU 180 831 ячейка /
+  1 238 FF; это не LUT, не µm² и не fmax.
 
 Флаги остаются: `verified=false`, `hardwareOsBootProven=false`,
 `timingStatus=unknown`.
@@ -74,9 +103,9 @@ OS boot; native dispatch/IRQ/guest handlers ещё не доказаны.
 STOP и 76 174 границы сверены с C# по регистрам, памяти и 202 символам вывода;
 полный OS boot не доказан; `NUMBER=10` в deferred-print режиме совпадает по
 регистрам, памяти и полному тексту; BEMSH с реальным динамическим томом
-совпадает по регистрам/M/памяти/выводу; B-примеры больше не трапают на E57,
-но bounded 15M-прогоны дали TIMEOUT (C# STOP на 5.7M/7.9M инструкций); не все
-`.dub` проходят и нет synthesis/STA/FPGA results. Native boot, timing и
+совпадает по регистрам/M/памяти/выводу. Golden all-`.dub` закрыт **13/13**
+(`b8b964d`, `97f8a70`); остаётся полный 13-примерный pipeline-прогон
+(2/13 доказаны) и нет mapped synthesis/STA/FPGA results. Native boot, timing и
 chip/board readiness не заявляются.
 
 Легаси-метрика `readiness 38.4% → 38.4%` в `systemverilog-export.md` — старый
@@ -86,5 +115,6 @@ chip/board readiness не заявляются.
 
 1. Согласовать provisional guest MMIO и DMA ownership/completion ABI.
 2. Продлить эталонную сверку MONSYS и доказать OS boot или установить blocker.
-3. Повторно прогнать все `.dub` на текущем RTL.
-4. Устранить блокеры синтеза и выполнить STA с библиотекой и netlist.
+3. Golden all-`.dub` закрыт (13/13); завершить полный pipeline-прогон (2/13).
+4. Устранить блокеры синтеза и выполнить STA с библиотекой и netlist; lint
+   текущего дерева уже 0 warning'ов.

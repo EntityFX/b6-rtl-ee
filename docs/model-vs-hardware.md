@@ -1,7 +1,8 @@
 # Model vs hardware: что синтезируется, что hosted, что только simulation
 
-Дата: 30.11.2026. Официальный top — `besm6_soc_complete_top`
-([`official-top.md`](official-top.md)); карта памяти — [`memory-map.md`](memory-map.md).
+Дата: 30.11.2026; обновление: 02.12.2026. Официальный top —
+`besm6_soc_complete_top` ([`official-top.md`](official-top.md)); карта памяти —
+[`memory-map.md`](memory-map.md).
 
 Ниже три явно разделённых слоя. Только первый слой — synthesizable RTL, который
 предполагается в железе. Второй слой — functional/hosted модели семантики.
@@ -13,6 +14,7 @@
 | Блок | Файлы | Что это |
 |---|---|---|
 | CPU / core | `besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_alu.sv`, `besm6_address_unit.sv`, `besm6_arch_regs.sv`, `besm6_memory_if.sv`, `besm6_control.sv`, `besm6_core.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`, `besm6_cpu_top.sv` | конвейерные фазы, АЛУ/FPU, регистры, extracode boundary |
+| Pipeline CPU (экспериментальный) | `besm6_core_pipe.sv`, `besm6_cpu_top_pipe.sv`, `besm6_pipe_hazard.sv`, `besm6_pipe_if.sv`, `besm6_pipe_mem_if.sv` | IF/ID/EX/MEM-WB, fetch redirect на всё время extracode, operand store buffer; выбирается `-DBESM6_PIPE_CORE` |
 | Bus / memory controller | `besm6_bus.sv`, `besm6_mem_controller.sv` | arbiter fetch/data/service/refresh, 32K×48, posted store queue, forwarding |
 | MMU | `besm6_mmu.sv` | page map, protection/supervisor fault, ROM-window write fault |
 | IRQ / supervisor | `besm6_irq_ctrl.sv`, `besm6_supervisor.sv` | 8 level-источников, mask/pending/vector/ack; профиль, privilege, fault log |
@@ -26,6 +28,12 @@
 тоже synthesizable RTL, но его сервисная семантика — hosted (см. слой 2).
 Эти блоки в рабочем дереве относятся к provisional service-fabric ABI
 (`sv/rtl/besm6_soc_complete_top.sv`).
+
+Pipeline CPU не является default: golden-путь собирается без флага, pipeline —
+с `-DBESM6_PIPE_CORE`. На нём 80/80 opcode lockstep и 28 pipeline-тестов;
+`assem`/`b/hello` прошли точно (CPI 2.916/3.025), но доказаны только 2 из 13
+real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на `assem`
+хуже golden (651.89 s против 276.22 s) при лучшем архитектурном CPI.
 
 ## 2. Functional / hosted models
 
@@ -61,6 +69,9 @@ Hosted-модели полезны как oracle и как диагностич�
 
 ## Границы
 
-Разделение слоёв не меняет статус проекта: native MONSYS boot не доказан,
-синтез/STA/fmax/площадь не выполнялись, chip/board readiness не заявлена.
+Разделение слоёв не меняет статус проекта: native MONSYS OS boot официально
+**вне scope** (01.12.2026), FPGA/board также исключены, физического ленточного
+контроллера нет (`besm6_media` — dense-модель). Синтез/STA/fmax/площадь не
+выполнялись; generic-числа (SoC 218 153 ячейки, CPU 180 831 ячейка / 1 238 FF)
+не являются LUT, µm² или fmax. Coverage closure не заявлен.
 Флаги: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.

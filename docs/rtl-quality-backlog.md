@@ -1,9 +1,17 @@
 # RTL quality backlog (read-only audit)
 
-Date: 2026-12-01. Scope: `besm6_soc_complete_top` and the current RTL source set.
-This is a read-only audit; no RTL, testbench, test or existing doc was changed
-by the audit itself. It is **not** a mapped synthesis, STA, CDC/RDC or hardware
-signoff.
+Date: 2026-12-01; current-tree update: 2026-12-02. Scope:
+`besm6_soc_complete_top` and the current RTL source set. This is a read-only
+audit; no RTL, testbench, test or existing doc was changed by the audit itself.
+It is **not** a mapped synthesis, STA, CDC/RDC or hardware signoff.
+
+## Current status (2026-12-02)
+
+The complete-top Verilator lint on the current tree is **0 warnings** after the
+media width cleanup at `c577dcf` (previously 204; the 206/204 tables below are
+pre-fix audit snapshots). This closes the width-warning count, not the P1/P2
+design decisions or coverage: the P1/P2 sections below remain the relevant risk
+list unless separately retested. No coverage closure is claimed.
 
 ## Post-audit status (2026-12-01)
 
@@ -15,9 +23,11 @@ The two P0 findings below were subsequently fixed in `besm6_media.sv`:
   instead of wrapping the exponent; directed test `e57_floor_tiny`.
 - E71 now appends the C#-equivalent LF after terminal output.
 
-A fresh complete-top lint after these fixes and the E57 integration reports
-**204 warnings**, not 206. The remaining P0/P1 backlog entries below are still
-open unless marked otherwise; the count tables are the pre-fix snapshot.
+A fresh complete-top lint after these fixes and the E57 integration reported
+**204 warnings**, not 206. The subsequent media width cleanup at `c577dcf`
+brought the current tree to **0 warnings**. The remaining P0/P1 backlog entries
+below are still open unless marked otherwise; the count tables are the pre-fix
+snapshot.
 
 ## 1. Exact commands run
 
@@ -49,13 +59,14 @@ Logs used:
 - CPU-only Slang: `synth/cpu/logs/slang_check_20261201-131234.log`
 - CPU-only lint: `synth/cpu/logs/verilator_lint_20261201-131309.log`
 
-## 2. Current Verilator baseline
+## 2. Historical Verilator baseline (pre-cleanup; current tree is 0)
 
 Command: `pwsh -NoProfile -File synth/complete/run_verilator_lint.ps1`
 Top: `besm6_soc_complete_top`; `--lint-only -Wall -Wno-fatal` with the
 documented waivers in `synth/complete/run_verilator_lint.ps1`.
 
-**Current total: 206 warnings = 145 WIDTHEXPAND + 61 WIDTHTRUNC.**
+**Historical total at this audit point: 206 warnings = 145 WIDTHEXPAND +
+61 WIDTHTRUNC.** The current tree reports 0 after `c577dcf`.
 
 This is a regression from the last recorded 184-warning baseline
 (128 WIDTHEXPAND + 56 WIDTHTRUNC): **+17 WIDTHEXPAND, +5 WIDTHTRUNC**.
@@ -89,7 +100,7 @@ elaboration; the only failure is the warning policy.
 ### Diagnostic classes
 
 Only `WIDTHEXPAND` and `WIDTHTRUNC` are present. Explicitly checked and **not
-present** in the current log:
+present** in the audit log:
 
 `LATCH`, `BLKSEQ`, `COMBDLY`, `MULTIDRIVEN`, `UNOPTFLAT`, `UNDRIVEN`,
 `CASEINCOMPLETE`, `IMPLICIT`, and any `%Error`.
@@ -104,7 +115,8 @@ present** in the current log:
 | `synth/cpu/run_yosys.ps1` | **FAIL**: same `import` at `besm6_decoder.sv:59` | Native frontend limitation |
 | `synth/cpu/run_verilator_lint.ps1` | 29 warnings (17 expand, 12 trunc) | CPU-only lint subset; not the complete-top gate |
 
-The current Slang pass is **not warning-free**. The log contains:
+At this audit snapshot, the Slang pass was **not warning-free**. The log
+contains (historical; the current-tree Verilator count is 0):
 
 ```text
 sv\rtl\besm6_media.sv:466: Warning: asynchronous load value missing for variable
@@ -377,8 +389,10 @@ fpu/print truncation style.
 Exit criteria:
 
 - `run_verilator_lint.ps1` either reaches an agreed warning budget or
-  `-Strict` passes with a short, reviewed waiver list.
-- `run_slang_check.ps1` reports 0 errors, **0 warnings**, 0 problems.
+  `-Strict` passes with a short, reviewed waiver list. The current tree reaches
+  **0 warnings** (`c577dcf`); keep this as a regression gate.
+- `run_slang_check.ps1` reports 0 errors, **0 warnings**, 0 problems; re-run on
+  the current tree rather than inferring from the audit snapshot.
 - Waivers are documented by class and reason; no blanket `-Wno-WIDTH`.
 
 ### Verification after every batch
@@ -407,15 +421,12 @@ The P2 range is wide because a waiver-based closure can be much faster than
 removing every warning. The subtotal excludes any new functional media scope,
 native MONSYS OS boot and board work. It is not a calendar estimate.
 
-## 10. Documentation drift to resolve separately
+## 10. Documentation drift (resolved in the 2026-12-02 sync)
 
-These files still state the older baseline and should be updated by their owners,
-not by this audit:
-
-- `docs/effort-forecast.md:34-36` says full-top frontend 0 warnings and
-  Verilator 184; current is 1 Slang warning and 206 lint warnings.
-- `synth/complete/README.md:7-21` describes the 184-warning working tree.
-- `README.md:126-130` repeats the 184-warning statement.
-- `AGENTS.md:80-81` repeats 184 warnings.
-
-No existing doc was modified by this audit. The new report is this file only.
+The drift listed in the original audit is now resolved in the status documents:
+the current-tree Verilator count is **0** (`c577dcf`); older 180/184/204/206
+figures are retained only as labelled historical snapshots. `README.md`,
+`AGENTS.md`, `docs/effort-forecast.md` and `synth/complete/README.md` were
+updated accordingly. Test totals are likewise marked historical where they were
+measured with local `reports/`; no new total is invented. The original audit
+log/count tables remain pre-fix evidence.

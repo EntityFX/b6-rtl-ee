@@ -1,13 +1,20 @@
 # План до 100% RTL
 
-Дата: 01.12.2026. Базовая точка: `9cf0ca1`. Это план приёмки, а не обещание
+Дата: 02.12.2026. Базовая точка: `a02fa64`. Это план приёмки, а не обещание
 даты. «100% RTL» имеет смысл только после фиксации Definition of Done:
 функциональное поведение, синтезируемость, timing и hardware/FPGA-проверка —
 разные уровни с разными зависимостями.
 
 ## Текущая подтверждённая база
 
-- Полная регрессия: **226 tests OK, 2 skipped**; пропуски не считаются PASS.
+- Полная регрессия: полный suite требует финального прогона на итоговом
+  дереве; последний известный локальный зелёный счёт — **226 tests OK,
+  2 skipped** (исторический, рабочее дерево с `reports/`); пропуски не
+  считаются PASS.
+- Golden hosted `.dub`: **13/13 PASS** exact на двух независимых полных
+  прогонах — `b8b964d` и `97f8a70` (`+EXPECT=3`, без `+DEBUGCONT`,
+  0 TIMEOUT/UNSUPPORTED/TOOL_ERROR, state/memory/output exact). E57
+  private-slot policy и lint-правки результатов не изменили.
 - MONSYS empty-drum cold start: `RETIRE_OK=76174`, `MEMORY_OK=32768`,
   `OUTPUT_OK=202`. MONSYS с реальным `*assem` job: 880 206 retire-границ,
   память и 1302 символа вывода совпали. Это hosted job path; native OS boot
@@ -18,14 +25,22 @@
   независимый physIo clone; отсутствие тома — trap.
 - Directed media-тест покрывает dynamic attach, missing volume, несколько
   unit'ов, read-only, physIo, E57 `EA=0` (floor) и register-relative E71.
-- B-примеры прошли прежний E57-blocker; bounded 15M-прогоны дали TIMEOUT
-  без trap, C# доходит до STOP на 5.7M/7.9M инструкций. MONSYS job с
-  `b-hello` подтверждён на первых 200 000 retire-границах через catalog slot 1;
-  полный STOP и all-`.dub` таблица ещё не закрыты.
+- B-примеры (`b/hello`, `b/fibonacci`) входят в golden 13/13; прежние
+  bounded 15M-прогоны с TIMEOUT на `75864fb` — исторические.
 - `NUMBER=10` на текущем RTL подтверждён: STOP, 7 018 051 retired, 0/32768
   отличий памяти и 40 636/40 636 символов вывода совпали с C#.
-- Verilator lint: 204 warnings; Slang full-top structural check проходит, но это
-  не mapped synthesis и не STA.
+- Verilator lint текущего дерева — **0 warnings** (`c577dcf`, media width
+  cleanup); исторические 180/204 — не текущий статус. Slang full-top
+  structural check проходит, но это не mapped synthesis и не STA.
+- Formal (`4df9292`): **26 задач — 18 PASS, 2 UNKNOWN (SMT induction),
+  6 ожидаемых FAIL**; очередь памяти доказана unbounded композиционным PDR,
+  прямой монолитный PDR остаётся UNKNOWN. Это safety, не coverage closure.
+- Конвейер M1–M4b2c закоммичен: **80/80** opcode lockstep, **28** pipeline-
+  тестов; `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`;
+  **2 из 13** real pipeline `.dub`, полный прогон в процессе. Wall-clock
+  Icarus на `assem`: golden 276.22 s против pipeline 651.89 s.
+- Микрокодовый E64 finish — **NO-GO** (+31.7 % generic-ячеек, +59.1 % FF);
+  микрокодовый трек остановлен.
 
 ## Definition of Done (все пункты обязательны для «100% RTL»)
 
@@ -36,7 +51,8 @@
    acceptance — hosted boot/job, печать и правильный счёт.
 2. Media/E57 обеспечивает заявленный набор томов, unit'ов, файловых операций и
    режимов записи; неподдержанное явно трапает, без ложного успеха.
-3. RTL проходит lint без ошибок; width/CDC/initialization waivers оформлены.
+3. RTL проходит lint без ошибок; текущий Verilator lint — **0 warning'ов**
+   (`c577dcf`), width/CDC/initialization waivers оформлены.
 4. Есть mapped netlist на выбранной библиотеке и STA без violations на целевой
    частоте; сохранены tool versions и отчёты.
 5. Directed + differential + assertions + coverage закрывают согласованный
@@ -72,14 +88,17 @@ RTL и проверки развиваются вместе; нельзя отк
 
 ### F — Functional hosted closure
 
-- Завершить bounded `b-hello`, `b-fibonacci`; сравнить с C# на общей границе.
-- Прогнать все `examples/**/*.dub` на текущем RTL с реальными media-томами.
-- Для каждого примера: PASS / точный blocker / officially unsupported.
-- Закрыть следующие blockers: E71 puncher/input, E57 filesystem, E70 geometry,
-  недостающие extracodes — только если они входят в acceptance.
+- Golden all-`.dub` закрыт: **13/13 PASS** exact на `b8b964d` и `97f8a70`,
+  включая `b-hello` и `b-fibonacci`.
+- Завершить полный 13-примерный прогон на pipeline-ядре; сейчас доказаны
+  **2 из 13** (`assem`, `b/hello`), остальные в процессе.
+- Для каждого pipeline-примера: PASS / точный blocker / officially unsupported.
+- Закрыть оставшиеся E57 filesystem/media-state и E70 geometry риски — только
+  если они входят в acceptance.
 - Повторить `NUMBER=10` exact-output и MONSYS.
 
-**Gate F:** таблица всех примеров без «неизвестно»; BEMSH и Dhrystone exact.
+**Gate F:** golden-таблица всех примеров закрыта; pipeline-таблица без
+«неизвестно»; BEMSH и Dhrystone exact.
 
 ### N — Native MONSYS OS job
 
@@ -115,8 +134,9 @@ dispatch/ABI покрыт directed tests. Full native MONSYS OS boot не тре
 - Добавить CI: быстрый smoke, полный differential, nightly long jobs; не
   считать skipped/TIMEOUT прохождением.
 - Добавлены randomized flow scoreboard, SVA-файл и formal SBY harness:
-  bus/arbiter BMC/PDR/cover PASS, negative controls FAIL; SMT induction
-  остаётся UNKNOWN.
+  **26 задач — 18 PASS, 2 UNKNOWN (SMT induction), 6 ожидаемых FAIL**
+  (negative controls); очередь памяти доказана unbounded композиционным PDR,
+  прямой монолитный PDR остаётся UNKNOWN. Это safety, не coverage closure.
 - Прогнать регрессию в чистом checkout без локальных reports.
 
 **Gate Q:** lint/assertions/coverage gates; воспроизводимая регрессия.
@@ -171,12 +191,14 @@ functional-приёмки. H зависит от S и платы.
 
 ## Ближайшие шаги
 
-1. Завершить all-`.dub` differential и полный STOP для B-примеров.
+1. Golden all-`.dub` закрыт (13/13); завершить полный pipeline-прогон
+   (2/13 доказаны) и зафиксировать таблицу.
 2. Закрыть E57 filesystem/media-state в объёме acceptance.
 3. Native MONSYS: оставить dispatch/ABI directed proof; full OS boot вне scope,
-   C# reference не менять.
+   C# reference не менять; FPGA/board исключены.
 4. Добавить randomized valid/ready/backpressure scoreboard, SVA и coverage.
-5. Закрыть оставшийся lint/width backlog.
+5. Lint текущего дерева уже 0 warning'ов; закрыть оставшиеся P1/P2 quality-
+   решения и подтвердить Slang после любых RTL-изменений.
 6. Выбрать synthesis target и библиотеку, запустить mapped synthesis и
    frequency sweep — без этого gate S недостижим.
 

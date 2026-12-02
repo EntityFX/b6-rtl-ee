@@ -210,7 +210,7 @@ Formal-контур в [17] (`4df9292`) содержит 26 задач: 18 PASS,
 
 ### 6.5. Lint, Slang и generic synthesis
 
-На рабочем дереве Verilator даёт **204 предупреждения, 0 ошибок** [8, 12]. На снимке `a81ba8f` было **180 предупреждений** (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`), 0 `%Error`; числа не сопоставимы напрямую, потому что базы разные [16]. Yosys+Slang на `a81ba8f` прошёл full-top structural `check -assert`: 0 errors, 1 warning (asynchronous load value в `besm6_media.sv`), 0 problems. Это word-level структурная проверка, а не mapped synthesis и не STA.
+На текущем дереве Verilator даёт **0 предупреждений, 0 ошибок** (media width cleanup, `c577dcf`). Исторически на снимке `a81ba8f` было **180 предупреждений** (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`), 0 `%Error`; более поздний снимок давал 204 — числа не сопоставимы напрямую, потому что базы разные [16]. Yosys+Slang на `a81ba8f` прошёл full-top structural `check -assert`: 0 errors, 1 warning (asynchronous load value в `besm6_media.sv`), 0 problems. Это word-level структурная проверка, а не mapped synthesis и не STA.
 
 Generic synthesis: CPU-only `besm6_core` — **180 831 ячейка, 1 238 FF**, `stat -tech cmos` ≈ 1 614 692 транзистора (не µm²). Full SoC с black-box `besm6_math`/`besm6_print`/`besm6_media` — **218 153 ячейки** (218 150 generic + 3 black-box instance), **5 640 FF**, transistor proxy ≈ 1 854 452 [18]. Full-SoC default Yosys+Slang flow падает (SAT share stack overflow; lean — exit 3 в techmap на 192-битной арифметике `besm6_math`), поэтому полный SoC получен через sv2v с black-box сервисами. Это bounded first gate, а не полная площадь.
 
@@ -307,7 +307,7 @@ Lockstep-стенд сравнивает golden `besm6_core` и `besm6_core_pipe
 | Generic CPU/SoC/pipeline | измерено (generic) | 180 831/1 238; 218 153/5 640; 190 925/2 351 |
 | Microcode E64 | измерено (generic) | +31,7 % cells, +59,1 % FF; NO-GO |
 | Formal 26 задач | измерено | 18 PASS, 2 UNKNOWN, 6 expected FAIL; `mem_queue` unbounded PDR |
-| Verilator lint | измерено | 204 warning, 0 error (рабочее дерево) |
+| Verilator lint | измерено | **0 warning, 0 error** (текущее дерево; исторически 180/204) |
 | fmax, slack, power, µm² | заблокировано | нет Liberty/OpenSTA/mapped netlist |
 | FPGA/hardware boot | заблокировано | нет сборки и платы |
 | Native MONSYS OS boot | заблокировано | внешний C# media/bootstrap blocker |

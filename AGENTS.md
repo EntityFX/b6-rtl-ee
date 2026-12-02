@@ -18,7 +18,9 @@
   `tools/rtl_retire_compare.py`, `tools/monsys_retire_compare.py`,
   `tools/CSharpBridge/`, `tools/besm6tape.py`;
 - `tapes/` и `examples/` — ленты и небольшие задания на разных языках,
-  включая Dhrystone.
+  включая Dhrystone;
+- `docs/paper-besm6-chip.md` + `.bib` — статья о разработке (~6 934 слова,
+  12 разделов, 28 ссылок).
 
 Python-модели, gate-композиты, harness и старые планы удалены. Не возвращать
 их без явной задачи.
@@ -73,16 +75,23 @@ python -X utf8 tools/monsys_retire_compare.py `
   --count 100000 --max-cycles 1500000 --allow-stop
 ```
 
-Локально с сохранёнными `reports/`: 226 тестов OK, 2 skipped. Чистая копия
-после последних изменений не перепроверялась; пропущенные проверки не считать
-пройденными.
+Последний известный локальный зелёный счёт — 226 тестов OK, 2 skipped
+(исторический, с локальными `reports/`). Полный suite требует финального
+прогона на итоговом дереве; пропущенные проверки не считать пройденными.
 
 ## Ограничения
 
 - Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`;
-  это не mapped synthesis. Verilator показывает 204 предупреждения разрядности;
-  backlog — `docs/rtl-quality-backlog.md`.
+  это не mapped synthesis. Verilator lint текущего дерева — **0 warning'ов**
+  (`c577dcf`, media width cleanup); исторический счёт 204 не является текущим.
+  Остаточные риски — `docs/rtl-quality-backlog.md`.
+- Formal: 26 задач — 18 PASS, 2 UNKNOWN (SMT induction), 6 ожидаемых FAIL;
+  очередь памяти доказана unbounded композиционным PDR, прямой монолитный PDR
+  остаётся UNKNOWN. Это safety, не coverage closure. Детали —
+  `synth/formal/README.md`.
 - Нет mapped netlist, OpenSTA/библиотеки, STA/timing closure и FPGA signoff.
+  Generic netlist: SoC 218 153 ячейки, CPU 180 831 ячейка / 1 238 FF; это не
+  LUT, не µm² и не fmax.
 - Pinout, BOM и PCB вне текущей задачи; без отдельной просьбы их не трогать.
 - `besm6_media` — упрощённая dense-модель, не исторический контроллер.
   E57 ASSIGN использует внешний каталог из трёх томов и точный `tape_id`;
@@ -103,13 +112,19 @@ python -X utf8 tools/monsys_retire_compare.py `
   вне текущего scope и blocked в C# reference media/bootstrap path — см.
   `docs/native-monsys-blocker.md`. Acceptance native-направления — dispatch/ABI
   tests; functional acceptance — hosted MONSYS/примеры (boot/печать/счёт).
-- B-примеры больше не падают на E57 ASSIGN, но bounded `+MAXC=15000000`
-  даёт TIMEOUT без trap; C# доходит до STOP на 5.7M/7.9M инструкций. Нужен
-  больший лимит и полная сверка. `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
+- Golden hosted `.dub`: **13/13 PASS** exact на `b8b964d` и `97f8a70`,
+  0 TIMEOUT/UNSUPPORTED/TOOL_ERROR. Прежние bounded `+MAXC=15000000` TIMEOUT
+  на `75864fb` — исторические; `*71` выдаёт KOI7/ASCII, а не GOST `*64`.
+- Конвейер M1–M4b2c закоммичен: 80/80 opcode lockstep, 28 pipeline-тестов;
+  `assem` PASS CPI 2.916, `b/hello` PASS CPI 3.025 на `--pipe-core`;
+  2/13 real pipeline `.dub`, полный прогон в процессе. Wall-clock Icarus на
+  `assem`: 276.22 s golden против 651.89 s pipeline.
+- Микрокод E64 finish — **NO-GO** (+31.7 % cells, +59.1 % FF); трек остановлен.
 - MONSYS cold boot с реальным `examples/assem.dub` job (drum 1 + MONSYS disk)
   прошёл полностью: 880 206 retire-границ, память и 1302 символа вывода
   совпали. Это hosted job path, не native OS boot.
-- Нет реальной DRAM с RAS/CAS/refresh/арбитражем.
+- Нет реальной DRAM-микросхемы/электрической модели; `besm6_dram_ctrl` —
+  функциональный CSR-контроллер, не JEDEC/electrical signoff.
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Git

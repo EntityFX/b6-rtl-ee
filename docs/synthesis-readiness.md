@@ -1,19 +1,23 @@
 # Synthesis / STA readiness
 
-Date: 2026-12-01. Scope: `besm6_soc_complete_top` and the current RTL source
-set. This is a readiness audit and a fail-closed scaffold, **not** a synthesis,
-STA, area, fmax, CDC/RDC or hardware-signoff result.
+Date: 2026-12-01; current-tree update: 2026-12-02. Scope:
+`besm6_soc_complete_top` and the current RTL source set. This is a readiness
+audit and a fail-closed scaffold, **not** a synthesis, STA, area, fmax, CDC/RDC
+or hardware-signoff result. The audit tables remain the `a81ba8f` snapshot;
+current-tree facts are marked separately.
 
 ## Status at a glance
 
 | Item | Status |
 | --- | --- |
-| Full-top Slang structural check | **PASS**: 0 errors, 1 warning, 0 problems |
-| Verilator full-top lint | **180 warnings** (audit snapshot `a81ba8f`; current tree is 204), 0 `%Error` |
+| Full-top Slang structural check | **PASS** on the audit snapshot: 0 errors, 1 warning, 0 problems |
+| Verilator full-top lint | **0 warnings** on the current tree (`c577dcf`, media width cleanup), 0 `%Error`; historical 180 at audit `a81ba8f`, 204 before cleanup |
 | Native Yosys frontend | **FAIL**: `import` at `sv/rtl/besm6_decoder.sv:59` |
 | OpenSTA (`sta`) | **MISSING** |
 | Timing liberty | **MISSING** |
 | Mapped gate-level netlist | **MISSING** |
+| Generic SoC netlist (Yosys/ABC) | **218,153 generic cells** (not a mapped netlist, not µm²/fmax) |
+| Generic CPU netlist (Yosys/ABC) | **180,831 generic cells / 1,238 FF** (not a mapped netlist) |
 | Non-placeholder target SDC | **MISSING** (only the old placeholder SDC) |
 | **STA actually run** | **No** |
 | **Timing/area/fmax claim** | **None** |
@@ -23,6 +27,12 @@ The structural numbers above were produced from a pristine
 audit (it reached `91c286c`, then `8198e4f`, with uncommitted RTL edits).
 Do not attribute the current live-tree logs to `a81ba8f`. Re-run after the
 tree settles.
+
+The current tree's Verilator count is **0**, after the media width cleanup at
+`c577dcf`. The 180/204 warning figures retained in the audit sections are
+historical snapshots, not the current status. The generic cell/FF counts above
+come from a word-level Yosys/ABC attempt; they are not LUTs, µm² or fmax and do
+not produce a mapped-netlist or STA result.
 
 ## Tool audit
 
@@ -97,7 +107,7 @@ Results:
 | Command | Exit | Evidence |
 | --- | --- | --- |
 | `run_slang_check.ps1` | 0 | `Build succeeded: 0 errors, 1 warning`; `check -assert` found `0 problems` |
-| `run_verilator_lint.ps1` | 0 | 180 warnings: 125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`; 0 errors |
+| `run_verilator_lint.ps1` | 0 | historical audit snapshot `a81ba8f`: 180 warnings (125 `WIDTHEXPAND`, 55 `WIDTHTRUNC`); current tree is 0 warnings |
 | `run_yosys.ps1` | 1 | `sv/rtl/besm6_decoder.sv:59: ERROR: syntax error, unexpected TOK_IMPORT` |
 
 The single Slang warning is:
@@ -294,15 +304,21 @@ vendor place-and-route report is a different claim.
 
 ## Explicit non-claims
 
-- No synthesis, technology mapping, area, cell count or fmax result exists.
+- No mapped synthesis, technology mapping, area, µm² or fmax result exists.
+  The 218,153-cell SoC and 180,831-cell/1,238-FF CPU figures are generic
+  Yosys/ABC counts, not mapped area.
 - No OpenSTA run has been performed; `timingStatus=unknown`.
 - The Slang `check -assert` pass is word-level structural evidence only.
   It does not prove timing, reset-domain correctness or synthesizability.
-- The 180 Verilator warnings are not waived as correct; they are an open
-  quality backlog (`docs/rtl-quality-backlog.md`).
+- The historical 180/204 Verilator warning counts are not current; the current
+  tree reports 0 warnings (`c577dcf`). This is a lint result, not coverage or
+  timing closure; residual P1/P2 design risks remain in
+  `docs/rtl-quality-backlog.md`.
 - The native Yosys failure at `besm6_decoder.sv:59` is a frontend limitation,
   not proof that the design is unmappable. The Slang plugin path is the
   current way past it.
+- Native MONSYS OS boot is out of scope; FPGA/board bring-up and a physical
+  tape controller are also excluded.
 - Nothing here is a hardware boot, board bring-up or silicon signoff result.
 
 ## Files added by this readiness work

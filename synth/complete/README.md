@@ -1,24 +1,30 @@
 # Unified SoC: real synthesis / lint / STA attempt
 
 Target top: `besm6_soc_complete_top` in `sv/rtl/besm6_soc_complete_top.sv`.
-Target revision: **HEAD `aa04645`** (working tree, 01.12.2026).
+Target revision: **HEAD `a02fa64`** (02.12.2026); historical snapshot
+`75864fb` is retained below.
 
-## Working-tree follow-up (01.12.2026)
+## Working-tree follow-up (01–02.12.2026)
 
 On the later working tree, the peripheral bridge declaration-order errors were
-fixed. Default complete-top Verilator lint now exits with **204 warnings**:
-144 WIDTHEXPAND and 60 WIDTHTRUNC. The detailed backlog and P0/P1 priorities are
-in `../rtl-quality-backlog.md`. Explicit defaults eliminate the previously
-reported math latches; scratch variables are scoped locally and no BLKSEQ
-warning remains.
+fixed. Default complete-top Verilator lint on the current tree now exits with
+**0 warnings** after the media width cleanup at `c577dcf`; the earlier
+204-warning snapshot (144 WIDTHEXPAND and 60 WIDTHTRUNC) is historical. The
+detailed backlog and remaining P1/P2 risks are in `../rtl-quality-backlog.md`.
+Explicit defaults eliminate the previously reported math latches; scratch
+variables are scoped locally and no BLKSEQ warning remains.
 Media attachment state now has a single process owner; the three previous
 MULTIDRIVEN warnings are gone. Separate fetch/data ROM views also eliminate the
-three UNOPTFLAT warnings. `-Wno-fatal` is enabled, so this is not clean
-lint. Following the FPU early-return rewrite, Yosys gets past the package and
-fails parsing `import` at `besm6_decoder.sv:59`; OpenSTA remains
-blocked by the missing executable, liberty and mapped netlist. These are
-working-tree results, not results for the historical snapshot below. No
-synthesis, area or timing claim follows from them.
+three UNOPTFLAT warnings. `-Wno-fatal` remains in the script, but the current
+count is 0. Following the FPU early-return rewrite, Yosys gets past the package
+and fails parsing `import` at `besm6_decoder.sv:59`; OpenSTA remains blocked by
+the missing executable, liberty and mapped netlist. These are working-tree
+results, not results for the historical snapshot below. No mapped synthesis,
+area or timing claim follows from them.
+
+Generic word-level Yosys/ABC results are **218,153 cells** for the SoC and
+**180,831 cells / 1,238 FF** for the CPU. These are generic cells, not LUTs,
+µm² or fmax, and they do not replace a mapped netlist or STA.
 
 The Yosys Slang plugin compiles the complete-top AST, but its normal Windows
 binary exited with `0xC00000FD` (stack overflow) while lowering the full design.
@@ -305,5 +311,6 @@ claimed.
 5. **Tooling:** install OpenSTA + a real cell library, map with Yosys
    `abc -liberty`, then run `run_opensta.ps1` and replace the placeholder SDC.
 
-Do not claim synthesis, area or timing until steps 1-5 produce real tool
-output.
+Do not claim mapped synthesis, area, µm² or timing until steps 1-5 produce real
+tool output. The 218,153/180,831 generic cell counts above are not area or fmax
+results; the current Verilator count is 0, but that is a lint result only.

@@ -51,8 +51,10 @@ python -X utf8 tools/rtl_sim.py --top besm6_machine `
 ```
 
 Полный набор на закоммиченном baseline — `python -X utf8 -m unittest discover
--s tests -v` (**133 tests OK, 2 skipped** на `75864fb`). Для состояния,
-описываемого ниже: **226 tests OK, 2 skipped**.
+-s tests -v` (**133 tests OK, 2 skipped** на `75864fb`; исторический счётчик).
+Последний известный локальный зелёный счёт — **226 tests OK, 2 skipped**
+(рабочее дерево с локальными `reports/`; исторический, не итоговое дерево).
+Полный suite требует финального прогона на итоговом дереве.
 
 ## Сверка с C#
 
@@ -98,19 +100,25 @@ python -X utf8 tools/monsys_retire_compare.py `
 Это сравнение границ исполнения и памяти с hosted C#-эталоном, не доказательство
 загрузки всей ОС.
 
-## Статус (база aa04645, проверка 01.12.2026)
+## Статус (HEAD a02fa64, проверки 02.12.2026)
 
 Это функциональная RTL-симуляция и hosted/diagnostic-проверки. Не показаны:
 native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot через
 `besm6_soc_complete_top`, синтез и timing closure, площадь/fmax/pinout/BOM,
 готовность кристалла или платы.
 
-- RTL компилируется и проходит Icarus-симуляцию. Проверенный набор
-  полный `unittest discover`: **226 tests OK, 2 skipped** (пропуски —
-  отсутствующие C#-фикстуры/reference trace).
+- RTL компилируется и проходит Icarus-симуляцию. Полный suite требует
+  финального прогона на итоговом дереве; последний известный зелёный счёт —
+  **226 tests OK, 2 skipped** (исторический, рабочее дерево с локальными
+  `reports/`; пропуски — отсутствующие C#-фикстуры/reference trace).
 - Directed-проверки блоков: bus **119 checks**, DRAM **60**, boot ROM **271**,
   peripherals **24**, peripheral bridge **78**, MMU **40**,
   IRQ/supervisor **18**. Инвентарь — в [`docs/soc-blocks.md`](docs/soc-blocks.md).
+- Golden hosted `.dub`: **13/13 PASS** exact на двух независимых полных
+  прогонах — `b8b964d` и `97f8a70` (оба `+EXPECT=3`, без `+DEBUGCONT`,
+  0 TIMEOUT/UNSUPPORTED/TOOL_ERROR, state/memory/output exact). E57
+  private-slot policy и lint-правки результатов не изменили. Детали —
+  [`docs/example-regression.md`](docs/example-regression.md).
 - `besm6_soc_complete_top` — официальный интеграционный top: CPU + MMU
   fetch/data + bus/MC + boot ROM/copy + hosted wrapper/media + IRQ/supervisor +
   bridge/UART/timer. Directed TB проверяет cold boot 21 словом, hello
@@ -138,15 +146,35 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
   тома или write на read-only — явный trap.
 - Checkers bus/MMU/IRQ/boot проходят directed-сценарии и отрицательные
   контроли (`tests/test_besm6_assertions.py`); это не полное coverage.
-- Verilator lint для текущего рабочего дерева завершается с 204 предупреждениями;
-  приоритетный backlog —
-  [`docs/rtl-quality-backlog.md`](docs/rtl-quality-backlog.md);
-  Yosys останавливается на `import` в `besm6_decoder.sv:59`. STA заблокирован:
+- Verilator lint текущего дерева — **0 предупреждений** (media width cleanup,
+  `c577dcf`). Исторические снимки 180 (`a81ba8f`) и 204 (рабочее дерево до
+  cleanup) не являются текущим статусом. Остаточные quality-риски —
+  [`docs/rtl-quality-backlog.md`](docs/rtl-quality-backlog.md); Yosys
+  останавливается на `import` в `besm6_decoder.sv:59`. STA заблокирован:
   отсутствуют OpenSTA, библиотека ячеек и отображённый netlist. Подробности —
   [`synth/complete/README.md`](synth/complete/README.md).
 - Yosys со Slang проходит CPU-only hierarchy/opt/check; full-top
-  `check -assert` завершился с кодом 0, без ошибок и предупреждений frontend.
-  Это word-level netlist, не технологически отображённый синтез.
+  `check -assert` завершился с кодом 0, без ошибок frontend. Generic
+  word-level netlist: SoC **218 153** ячейки, CPU **180 831** ячейка /
+  **1 238** FF. Это не LUT, не µm² и не fmax; это не технологически
+  отображённый синтез.
+- Formal-контур (`synth/formal/`, снимок `4df9292`): **26 задач — 18 PASS,
+  2 UNKNOWN (SMT induction), 6 ожидаемых FAIL** (negative controls). Очередь
+  памяти доказана unbounded композиционным PDR (`mem_queue_inv_pdr` +
+  `mem_queue_prove_pdr`); прямой монолитный PDR остаётся UNKNOWN и
+  задокументирован. Это safety-доказательства, не coverage closure. Детали —
+  [`synth/formal/README.md`](synth/formal/README.md).
+- Конвейер: M1–M4b2c закоммичены; **80/80** опкодов lockstep, **28**
+  pipeline-тестов проходят. На `--pipe-core` `examples/assem.dub` — PASS,
+  CPI **2.916**; `examples/b/hello.dub` — PASS, CPI **3.025**. Доказаны
+  **2 из 13** real pipeline `.dub`; полный 13-примерный pipeline-прогон в
+  процессе. Детали — [`docs/pipeline-m4b2c.md`](docs/pipeline-m4b2c.md).
+- Wall-clock Icarus на `assem` (ранний замер): golden **276.22 s** против
+  pipeline **651.89 s** при 3 737 457 и 2 566 302 тактах (CPI 4.246 против
+  2.916). Конвейер улучшает архитектурный CPI, но не event-driven wall-clock.
+- Микрокодовый пилот E64 finish — **NO-GO**: +31.7 % generic-ячеек,
+  +59.1 % FF и +4..+5 тактов на символ. Микрокодовый трек остановлен; отчёт —
+  [`microcode/phase1-report.md`](microcode/phase1-report.md).
 - Срезы Dhrystone 500 000 и 1 000 000 инструкций сверены с C# по
   K/H/A/Y/R/C/ApplyC/M0..M15 и памяти без расхождений.
 - **Полный Dhrystone STOP ранее подтверждён без `+DEBUGCONT`**: `NUMBER=1`,
@@ -165,6 +193,9 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
 - Настоящие `*67`/E67 watchpoints **реализованы** в `besm6_core` и
   `besm6_xc_wrapper` и **покрыты unit-тестами**; чистый прогон подтверждает
   реальный redirect на `K=0o11530`, без тестового `+DEBUGCONT`.
+- Статья о разработке: [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md)
+  и [`docs/paper-besm6-chip.bib`](docs/paper-besm6-chip.bib) (~6 934 слова,
+  12 разделов, 28 ссылок).
 - Остаток работ и допущения — в [`docs/effort-forecast.md`](docs/effort-forecast.md).
   Прежние проценты не являются измерением и не перенесены на текущий scope.
   Native boot, timing и hardware readiness не заявлены.
@@ -175,15 +206,22 @@ native MONSYS boot, аппаратный cold boot, полный MONSYS OS boot 
 Не доказаны: native MONSYS boot и полный аппаратный cold boot; полный MONSYS
 OS boot через complete top; синтез, STA/timing closure, fmax, площадь, pinout,
 BOM; electrical qualification и chip/board readiness. Native RTL dispatch/ABI
-реализованы, но full native MONSYS blocked в C# reference media/bootstrap path
-([`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md)). Флаги
-остаются `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
+реализованы, но full native MONSYS OS boot официально **вне scope** (решение
+01.12.2026) и blocked в C# reference media/bootstrap path
+([`docs/native-monsys-blocker.md`](docs/native-monsys-blocker.md)); FPGA/board
+также исключены, физического ленточного контроллера нет (`besm6_media` —
+упрощённая dense-модель). Mapped synthesis/STA заблокированы отсутствием
+Liberty, OpenSTA, SDC и mapped netlist; generic-числа ячеек не дают fmax,
+площади или µm². Флаги остаются `verified=false`,
+`hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Следующие gate-и
 
 1. Проверить и согласовать provisional guest MMIO/external DMA ABI.
 2. Продлить эталонную сверку MONSYS и установить следующий blocker либо
    доказать полный OS boot.
-3. Повторно прогнать все `.dub`-примеры на текущем RTL.
-4. Устранить блокеры синтеза, разобраться с lint-предупреждениями и выполнить
-   STA с реальной библиотекой; только после этого обсуждать fmax/площадь.
+3. Golden all-`.dub` закрыт (**13/13**); остаётся завершить полный
+   13-примерный pipeline-прогон (сейчас доказаны **2/13**).
+4. Устранить блокеры синтеза и выполнить STA с реальной библиотекой; lint
+   текущего дерева уже **0 warning'ов**, но mapped netlist/STA отсутствуют.
+   Только после этого обсуждать fmax/площадь.
