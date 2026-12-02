@@ -284,6 +284,22 @@ tool versions, измеряются четыре реперные точки:
 - Golden оставить только эталоном сравнения; не оптимизировать под его
   внутренние адреса, порядок или тайминги.
 
+### Release/area config
+
+В `besm6_xc_wrapper.sv` добавлен `BESM6_EXTERNAL_SERVICES`: при нём
+`besm6_math`, `besm6_print` и `besm6_media` не инстанцируются, их выходы
+tie-off, а dispatcher трапает сервисные extracodes. Default (без define)
+остаётся точной RTL-конфигурацией для 13/13.
+
+| Конфигурация | Defines | Назначение |
+|---|---|---|
+| default/signoff | — (или `BESM6_PIPE_CORE`) | 13/13 exact, реальные math/print/media |
+| area/release | `BESM6_PIPE_CORE` + `BESM6_EXTERNAL_SERVICES` | CPU + dispatch без сервисных блоков |
+
+Площадь area-конфига измеряется generic-синтезом (`synth -noabc -noshare`,
+cells/FF), **не** LUT/fmax. Dense media (1 966 080 слов ≈ 94,4 Mb) в любом
+случае остаётся external/host; на кристалле её нет.
+
 ### Жёсткое правило
 
 **Любое изменение, которое увеличивает CPI/cycles хотя бы на одном из

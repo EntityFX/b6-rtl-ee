@@ -1174,6 +1174,104 @@ module besm6_xc_wrapper (
   // -------------------------------------------------------------------------
   // Service instances.
   // -------------------------------------------------------------------------
+`ifdef BESM6_EXTERNAL_SERVICES
+  // Area/release config: math/print/media are external or absent.  The
+  // dispatcher still classifies opcodes and traps; no service logic is
+  // synthesized.  The default (no define) keeps the exact RTL services.
+  assign math_busy = 1'b0;
+  assign math_done = 1'b0;
+  assign math_a = 48'd0;
+  assign math_a_we = 1'b0;
+  assign math_y = 48'd0;
+  assign math_y_we = 1'b0;
+  assign math_r = 6'd0;
+  assign math_r_we = 1'b0;
+  assign math_m14 = 15'd0;
+  assign math_m14_we = 1'b0;
+  assign math_halt = 1'b0;
+  assign math_trap = 1'b1;
+  assign math_unsup = 1'b1;
+  assign math_char = 8'd0;
+  assign math_char_we = 1'b0;
+  assign math_mem_req = 1'b0;
+  assign math_mem_write = 1'b0;
+  assign math_mem_addr = 15'd0;
+  assign math_mem_wdata = 48'd0;
+
+  assign print_busy = 1'b0;
+  assign print_done = 1'b0;
+  assign print_a = 48'd0;
+  assign print_a_we = 1'b0;
+  assign print_y = 48'd0;
+  assign print_y_we = 1'b0;
+  assign print_r = 6'd0;
+  assign print_r_we = 1'b0;
+  assign print_m14 = 15'd0;
+  assign print_m14_we = 1'b0;
+  assign print_halt = 1'b0;
+  assign print_trap = 1'b1;
+  assign print_unsup = 1'b1;
+  assign print_char = 8'd0;
+  assign print_char_we = 1'b0;
+  assign print_mem_req = 1'b0;
+  assign print_mem_write = 1'b0;
+  assign print_mem_addr = 15'd0;
+  assign print_mem_wdata = 48'd0;
+  assign print_finished_o = 1'b1;
+
+  assign media_busy = 1'b0;
+  assign media_done = 1'b0;
+  assign media_a = 48'd0;
+  assign media_a_we = 1'b0;
+  assign media_y = 48'd0;
+  assign media_y_we = 1'b0;
+  assign media_r = 6'd0;
+  assign media_r_we = 1'b0;
+  assign media_m14 = 15'd0;
+  assign media_m14_we = 1'b0;
+  assign media_halt = 1'b0;
+  assign media_trap = 1'b1;
+  assign media_unsup = 1'b1;
+  assign media_char = 8'd0;
+  assign media_char_we = 1'b0;
+  assign media_mem_req = 1'b0;
+  assign media_mem_write = 1'b0;
+  assign media_mem_addr = 15'd0;
+  assign media_mem_wdata = 48'd0;
+
+  // Service-side external interfaces are quiescent in the area config.
+  assign volume_query_req_o = 1'b0;
+  assign volume_query_index_o = '0;
+  assign volume_attach_index_o = '0;
+  assign volume_attach_unit_o = '0;
+  assign volume_attach_writable_o = 1'b0;
+  assign file_req_o = 1'b0;
+  assign file_op_o = '0;
+  assign file_disc_o = '0;
+  assign file_name_o = '0;
+  assign file_unit_o = '0;
+  assign file_index_o = '0;
+  assign file_zones_o = '0;
+  assign file_write_o = 1'b0;
+  assign release_pulse_o = 1'b0;
+  assign release_mask_o = '0;
+  assign attach_pulse_o = 1'b0;
+  assign attach_mask_o = '0;
+  assign attach_unit_o = '0;
+  assign attach_slot_o = '0;
+  assign attach_writable_o = 1'b0;
+  assign attach_kind_o = '0;
+  assign attach_zero_o = 1'b0;
+  assign media_valid_mask_o = '0;
+  assign media_writable_mask_o = '0;
+  assign media_findable_mask_o = '0;
+  assign media_slot_owned_mask_o = '0;
+  assign media_mem_rd_req_o = 1'b0;
+  assign media_mem_rd_addr_o = '0;
+  assign media_mem_wr_req_o = 1'b0;
+  assign media_mem_wr_addr_o = '0;
+  assign media_mem_wr_wdata_o = '0;
+`else
   besm6_math u_math (
     .clk(clk),
     .rst(rst),
@@ -1350,6 +1448,7 @@ module besm6_xc_wrapper (
     .mem_wr_ready_i(media_mem_wr_ready_i),
     .mem_wr_error_i(media_mem_wr_error_i)
   );
+`endif  // BESM6_EXTERNAL_SERVICES
 
 endmodule
 
