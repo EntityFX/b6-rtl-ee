@@ -1,0 +1,11 @@
+[options]
+mode bmc
+depth 18
+[engines]
+smtbmc yices
+[script]
+read_verilog -formal -sv besm6_mem_controller_occ_bug.sv besm6_mem_controller_queue_fv_top.sv
+prep -top besm6_mem_controller_queue_fv_top
+[files]
+negative/besm6_mem_controller_occ_bug.sv
+besm6_mem_controller_queue_fv_top.sv

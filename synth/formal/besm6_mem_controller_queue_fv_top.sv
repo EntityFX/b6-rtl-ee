@@ -16,10 +16,29 @@
 //
 // Data forwarding and full 48-bit payload integrity are checked separately in
 // besm6_mem_controller_data_fv_top.sv; keeping the wide data out of this model
-// is what makes the unbounded queue proof tractable.
+// keeps the queue proof small.  The unbounded proof is compositional: the
+// *_inv_pdr task proves the shadow-vs-DUT refinement invariants, then the
+// *_prove_pdr task proves the public properties with those invariants as
+// lemmas.
 `default_nettype none
 `ifndef BESM6_MEM_CONTROLLER_QUEUE_FV_TOP_SV
 `define BESM6_MEM_CONTROLLER_QUEUE_FV_TOP_SV
+
+// Property groups.  With no defines the harness checks everything (the
+// original mixed BMC/cover task).  Defining MEM_QUEUE_SPLIT selects groups
+// explicitly with MEM_QUEUE_ON_OCC / MEM_QUEUE_ON_PROTO / MEM_QUEUE_ON_HOOK /
+// MEM_QUEUE_ON_ORDER.  MEM_QUEUE_ON_INV turns the white-box refinement
+// invariants into assertions; MEM_QUEUE_ASSUME_INV turns the same expressions
+// into assumptions after the invariant task has proven them.  Splitting only
+// removes assertions or adds already-proven lemmas; the DUT and the
+// environment assumptions are unchanged.
+`ifndef MEM_QUEUE_SPLIT
+  `define MEM_QUEUE_ON_OCC
+  `define MEM_QUEUE_ON_PROTO
+  `define MEM_QUEUE_ON_HOOK
+  `define MEM_QUEUE_ON_ORDER
+  `define MEM_QUEUE_ON_COVERS
+`endif
 
 module besm6_mem_controller_queue_fv_top (
   input logic        clk,
@@ -146,10 +165,66 @@ module besm6_mem_controller_queue_fv_top (
     end
   end
 
+  // Optional reduced-alphabet environment abstraction.  It confines the data
+  // and fetch addresses to eight distinct values (address bits 14:3 zero) and
+  // the byte enables to four values, while leaving the queue full/order
+  // behaviour, forwarding, wrap-around and the store/drain race intact.  This
+  // is an environment restriction, not a design change; the mixed BMC task
+  // still exercises the unrestricted 24-bit address space.
+`ifdef MEM_QUEUE_REDUCED_ENV
   always_ff @(posedge clk) begin
-    if (rst) begin
-    end else begin
+    if (!rst) begin
+      assume (data_addr_i[23:3]  == 21'd0);
+      assume (fetch_addr_i[23:3] == 21'd0);
+      assume (data_be_i[5:2]     == 4'd0);
+    end
+  end
+`endif
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+`ifdef MEM_QUEUE_ON_INV
+  `define MEM_QUEUE_INV_CHK assert
+`endif
+`ifdef MEM_QUEUE_ASSUME_INV
+  `define MEM_QUEUE_INV_CHK assume
+`endif
+`ifdef MEM_QUEUE_INV_CHK
+      // White-box refinement invariants: the shadow pointers and slot contents
+      // track the DUT queue exactly.  They are asserted in the *_inv_pdr task
+      // (proven from reset) and assumed in the *_prove_pdr task, which is a
+      // sound assume-guarantee composition rather than a weakening of the
+      // queue-order property.
+      `MEM_QUEUE_INV_CHK (sh_count == dut.count);
+      `MEM_QUEUE_INV_CHK (sh_head  == dut.head);
+      // Explicit per-slot compares: Yosys read_verilog does not resolve
+      // hierarchical references, so the invariant tasks use read_slang.
+      `MEM_QUEUE_INV_CHK (sh_addr[0] == dut.q_addr[0]);
+      `MEM_QUEUE_INV_CHK (sh_be[0]   == dut.q_be[0]);
+      `MEM_QUEUE_INV_CHK (sh_addr[1] == dut.q_addr[1]);
+      `MEM_QUEUE_INV_CHK (sh_be[1]   == dut.q_be[1]);
+      `MEM_QUEUE_INV_CHK (sh_addr[2] == dut.q_addr[2]);
+      `MEM_QUEUE_INV_CHK (sh_be[2]   == dut.q_be[2]);
+      `MEM_QUEUE_INV_CHK (sh_addr[3] == dut.q_addr[3]);
+      `MEM_QUEUE_INV_CHK (sh_be[3]   == dut.q_be[3]);
+      `MEM_QUEUE_INV_CHK (sh_addr[4] == dut.q_addr[4]);
+      `MEM_QUEUE_INV_CHK (sh_be[4]   == dut.q_be[4]);
+      `MEM_QUEUE_INV_CHK (sh_addr[5] == dut.q_addr[5]);
+      `MEM_QUEUE_INV_CHK (sh_be[5]   == dut.q_be[5]);
+      `MEM_QUEUE_INV_CHK (sh_addr[6] == dut.q_addr[6]);
+      `MEM_QUEUE_INV_CHK (sh_be[6]   == dut.q_be[6]);
+      `MEM_QUEUE_INV_CHK (sh_addr[7] == dut.q_addr[7]);
+      `MEM_QUEUE_INV_CHK (sh_be[7]   == dut.q_be[7]);
+  `undef MEM_QUEUE_INV_CHK
+`endif
+
+`ifdef MEM_QUEUE_ON_OCC
       assert (sh_count <= 4'd8);
+      if (store_accept)
+        assert (sh_count < 4'd8);
+`endif
+
+`ifdef MEM_QUEUE_ON_PROTO
       assert (!mem_write_o || mem_req_o);
       assert (!data_error_o || data_ready_o);
       assert (!fetch_error_o || fetch_ready_o);
@@ -166,16 +241,19 @@ module besm6_mem_controller_queue_fv_top (
         assert (mem_wdata_o == $past(mem_wdata_o));
         assert (mem_be_o    == $past(mem_be_o));
       end
+`endif
 
-      // Overflow and FIFO order.
-      if (store_accept)
-        assert (sh_count < 4'd8);
+`ifdef MEM_QUEUE_ON_ORDER
+      // FIFO order: at every drain the SRAM port must present the address and
+      // byte-enable of the oldest accepted store (the shadow FIFO head).
       if (pop) begin
         assert (sh_count != 4'd0);
         assert (mem_addr_o == sh_addr[sh_head]);
         assert (mem_be_o   == sh_be[sh_head]);
       end
+`endif
 
+`ifdef MEM_QUEUE_ON_HOOK
       if (data_error_o && data_write_i) begin
         assert (data_req_i && page_write_protect_i);
         assert (data_addr_i[23:15] != 9'd0);
@@ -189,8 +267,10 @@ module besm6_mem_controller_queue_fv_top (
         assert (write_error_o);
       if (past_valid && $past(refresh_busy_i && !mem_req_o))
         assert (!mem_req_o);
+`endif
     end
 
+`ifdef MEM_QUEUE_ON_COVERS
     cover (store_accept);
     cover (store_accept && pop);
     cover (pop);
@@ -204,6 +284,7 @@ module besm6_mem_controller_queue_fv_top (
     cover (write_error_o);
     cover (refresh_busy_i && !mem_req_o);
     cover (mem_req_o && !mem_ready_i);
+`endif
   end
 endmodule
 

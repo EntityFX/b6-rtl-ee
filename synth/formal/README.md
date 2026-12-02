@@ -1,10 +1,13 @@
 # Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, and memory
 
 Status: **bounded and unbounded proofs completed** (2026-12-02) on the
-checked-in RTL at HEAD `b8b964d`.  Nothing in this directory is synthesizable
+checked-in RTL at HEAD `cc1f4dd`.  Nothing in this directory is synthesizable
 RTL and no existing RTL/TB/SVA file was modified.  The bus/arbiter results
-below were produced earlier on HEAD `0d9899e`; the new blocks were added on
-`b8b964d`.
+below were produced earlier on HEAD `0d9899e`; the boot/dispatch blocks were
+added on `b8b964d`; the memory-controller queue now has an unbounded
+compositional `abc pdr` proof on `cc1f4dd` (see the memory-queue sections).
+The direct one-shot PDR run on the mixed queue property set is still the one
+intractable experiment; its exact blocker is recorded under Limitations.
 
 This directory is new and self-contained:
 
@@ -27,8 +30,14 @@ This directory is new and self-contained:
 | `negative/besm6_boot_copy_addr_bug.sv` | Copy of `besm6_boot_copy` with `service_addr_o` offset by one. **Not real RTL.** |
 | `besm6_xc_dispatch_fv_top.sv` | Dispatch-boundary wrapper: `besm6_service_dispatch`/`besm6_supervisor` routing, fault-log, and privilege checks. |
 | `xc_dispatch_bmc.sby`, `xc_dispatch_prove_pdr.sby`, `xc_dispatch_cover.sby` | Dispatch BMC depth 40, unbounded `abc pdr`, cover depth 50. |
-| `besm6_mem_controller_queue_fv_top.sv` | Memory-controller queue/ordering wrapper with a shadow address/be FIFO; free environment. |
-| `mem_queue_bmc.sby`, `mem_queue_cover.sby` | Bounded queue safety BMC depth 16 and cover depth 30. |
+| `besm6_mem_controller_queue_fv_top.sv` | Memory-controller queue/ordering wrapper with a shadow address/be FIFO; free environment. Supports build-time property-group split and refinement-invariant assert/assume modes. |
+| `mem_queue_bmc.sby`, `mem_queue_cover.sby` | Bounded queue safety BMC depth 16 and cover depth 30 (full mixed property set). |
+| `mem_queue_inv_pdr.sby` | Unbounded `abc pdr` proof of the white-box refinement invariants (shadow head/count and all eight address/be slots match the DUT queue). Uses `read_slang` for hierarchical references. |
+| `mem_queue_prove_pdr.sby` | Unbounded `abc pdr` proof of the full queue property set, using the separately proven refinement invariants as lemmas. |
+| `mem_queue_order_bug.sby`, `mem_queue_occ_bug.sby` | Negative controls (BMC) against injected queue-order and queue-overflow RTL copies. |
+| `mem_queue_order_bug_pdr.sby` | Same queue-order bug under `abc pdr` with the proven invariants assumed; shows the assume-guarantee proof still catches the bug. |
+| `negative/besm6_mem_controller_order_bug.sv` | Copy of `besm6_mem_controller` that drains the slot after `head`. **Not real RTL.** |
+| `negative/besm6_mem_controller_occ_bug.sv` | Copy of `besm6_mem_controller` that accepts stores when the queue is full. **Not real RTL.** |
 | `besm6_mem_controller_data_fv_top.sv` | Directed data/forwarding scenario through the real controller (fixed self-checking sequence). |
 | `mem_data_bmc.sby`, `mem_data_cover.sby` | Directed data BMC depth 60 and cover depth 60. |
 | `run_formal.ps1` | Locates the OSS CAD Suite, runs every task, writes logs, checks expected statuses. |
@@ -72,6 +81,11 @@ sby -f -d "$env:TEMP\opencode\b6_formal\xc_dispatch_prove_pdr" xc_dispatch_prove
 sby -f -d "$env:TEMP\opencode\b6_formal\xc_dispatch_cover" xc_dispatch_cover.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_bmc" mem_queue_bmc.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_cover" mem_queue_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_inv_pdr" mem_queue_inv_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_prove_pdr" mem_queue_prove_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_order_bug" mem_queue_order_bug.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_order_bug_pdr" mem_queue_order_bug_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_occ_bug" mem_queue_occ_bug.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_bmc" mem_data_bmc.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_cover" mem_data_cover.sby
 ```
@@ -99,8 +113,13 @@ sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_cover" mem_data_cover.sby
 | `xc_dispatch_bmc` | `smtbmc yices`, depth 40 | **PASS** | no assertion failure at steps 0..39 |
 | `xc_dispatch_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.46 s"; slowest output frame 5, rest converged |
 | `xc_dispatch_cover` | `smtbmc yices`, depth 50 | **PASS** | 13/13 covers reached (steps 1..17) |
-| `mem_queue_bmc` | `smtbmc yices`, depth 16 | **PASS (bounded)** | no assertion failure at steps 0..15; deeper BMC and PDR did not converge (see limitations) |
+| `mem_queue_bmc` | `smtbmc yices`, depth 16 | **PASS (bounded)** | no assertion failure at steps 0..15 on the full mixed property set |
 | `mem_queue_cover` | `smtbmc yices`, depth 30 | **PASS** | 13/13 covers reached (steps 1..11) |
+| `mem_queue_inv_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 1.76 s"; refinement invariants proved by frame 10, all outputs converged |
+| `mem_queue_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 13.46 s"; full property set under the proven invariants, slowest outputs at frame 12 |
+| `mem_queue_order_bug` | `smtbmc yices`, depth 20 | **FAIL (expected)** | injected drain-from-next-slot bug detected at step 10 (address-order assert) |
+| `mem_queue_order_bug_pdr` | `abc pdr` | **FAIL (expected)** | same bug asserted in frame 10 (2.35 s) even with the proven invariants assumed |
+| `mem_queue_occ_bug` | `smtbmc yices`, depth 18 | **FAIL (expected)** | injected full-queue-store bug detected at step 16 (`sh_count <= 8`) |
 | `mem_data_bmc` | `smtbmc yices`, depth 60 | **PASS** | full directed store/forward/load/fetch/fill/drain sequence checked |
 | `mem_data_cover` | `smtbmc yices`, depth 60 | **PASS** | 10/10 covers reached (steps 1..24) |
 
@@ -191,6 +210,14 @@ used by `besm6_xc_wrapper`):
 
 Memory controller (`besm6_mem_controller`):
 
+The queue properties below are now proven **unbounded** by `abc pdr`, in two
+compositional steps.  `mem_queue_inv_pdr` proves the refinement invariants
+from reset: the shadow head/count equal the DUT `head`/`count`, and for every
+one of the eight slots the shadow address/be equal the DUT `q_addr`/`q_be`.
+`mem_queue_prove_pdr` then proves the full property set with those invariants
+as assumptions (assume-guarantee).  The invariants are ordinary assertions in
+the first task, not assumptions, so nothing circular is assumed.
+
 * Queue occupancy never exceeds 8, and a store is not accepted when full.
 * Drain order matches the shadow FIFO: address and byte-enable of each
   accepted store appear on the SRAM port in the same order.
@@ -204,6 +231,11 @@ Memory controller (`besm6_mem_controller`):
   the **newest** matching queued word (A/D1 then A/D2 forwards D2), a
   non-queued load and a fetch from SRAM, all eight slots filling, rejection
   of the ninth store, and FIFO drain of E0..E7 with exact address/data/be.
+* Negative controls now cover both queue classes: draining the slot after
+  `head` makes `mem_queue_order_bug` fail at step 10 (and the same bug is
+  caught by `mem_queue_order_bug_pdr` in frame 10 with the proven invariants
+  assumed), and accepting a store when the queue is full makes
+  `mem_queue_occ_bug` fail at step 16.
 
 ## Environment assumptions (explicit)
 
@@ -245,6 +277,12 @@ New harnesses:
 * **Memory queue**: the documented master contract is assumed (request held
   until ready, payload stable while waiting); `mem_ready_i`, the refresh hook,
   protection hook and errors are otherwise free.  `clear_i` is tied low.
+  The unbounded tasks add no environment restriction: `mem_queue_inv_pdr`
+  uses `read_slang` only so the monitor can reference the DUT's internal
+  `head`/`count`/`q_addr`/`q_be`; `mem_queue_prove_pdr` assumes the
+  invariants that the first task proves.  The build-time
+  `MEM_QUEUE_ON_*`/`MEM_QUEUE_ASSUME_INV` selects are property-set/monitor
+  controls, not RTL or input assumptions.
 * **Memory directed data**: no external inputs beyond `clk`; the stimulus is a
   fixed self-checking sequence, so the result is a directed proof rather than
   a universal free-environment proof.
@@ -311,14 +349,33 @@ property is represented:
   (their image is shared with the copy stream, but the ports are tied off).
   A copy error leaves the ROM mid-walk; the harness models the documented
   retry-the-interrupted-word behaviour rather than a clean ROM restart.
-* The generic memory queue proof is **bounded at depth 16**.  Unbounded
-  `abc pdr` and deeper BMC did not converge: `abc pdr` reached frame ~14 with
-  ~2.5k clauses after ~60 s and kept timing out on an output in frame 21, while
-  BMC beyond depth 16 grew to minutes per step.  The exact blocker is the
-  8-entry queue combined with the store-to-load forwarding scan over eight
-  entries under a free address/data/ready environment.  The queue cover still
-  reaches the full/overflow/drain bins, and the directed data scenario at
-  depth 60 checks the full 48-bit payload path for its fixed sequence.
+* The **manual, direct, one-shot** `abc pdr` proof of the mixed queue property
+  set is still intractable and is not used by the unbounded result.  It was run
+  on the same model by invoking `abc pdr` directly (no separate `.sby` task is
+  kept, so the runner stays fast).  On the 22-output
+  model, PDR proves 20 outputs (occupancy, protocol, error/refresh hooks, and
+  the `pop -> sh_count != 0` check).  The two remaining outputs are exactly
+  `mem_addr_o == sh_addr[sh_head]` and `mem_be_o == sh_be[sh_head]` at a drain
+  (`besm6_mem_controller_queue_fv_top.sv:246/247`).  With `abc pdr -T 60` the
+  run reached frame 13 with ~2024 clauses after 73 s and reported a per-output
+  timeout; the earlier longer run reached frame 17 with ~2516 clauses after
+  ~147 s, still with 20/22 proved and no counterexample.  The blocker is the
+  8-entry, 15-bit address shadow plus 6-bit be shadow refinement under a free
+  24-bit address environment: PDR must discover the whole 8-slot relational
+  invariant, and the forwarding equality scan feeds control, so it cannot be
+  dropped as irrelevant data.  A reduced-alphabet experiment (addresses
+  confined to eight values, be to four; `MEM_QUEUE_REDUCED_ENV`) got to frame
+  23 with ~1068 clauses in 26 s but still timed out per output.  The final
+  proof avoids the monolithic search by proving the refinement invariants
+  first (~2 s) and then the public properties under them (~14 s).
+* The unbounded queue result is **compositional**: it relies on `read_slang`
+  resolving the DUT's internal signals for the invariant monitor, and on the
+  two-task assume-guarantee split.  Re-run both tasks together after any RTL
+  or tool change; `mem_queue_bmc`/`mem_queue_cover` remain the independent
+  bounded evidence.
+* Deeper BMC of the mixed queue is not part of the runner; depth 16 is kept as
+  the independent bounded check.  The directed data scenario at depth 60
+  checks the full 48-bit payload path for its fixed sequence.
 * The directed memory data scenario is a single deterministic sequence, not a
   free-environment proof; it shows specific forwarding/queue behaviour rather
   than all input combinations.
@@ -334,14 +391,18 @@ property is represented:
 * Proofs start from the harness reset state, not from an arbitrary state.
   PDR proves the safety properties for all reachable states after that reset;
   bounded BMC/cover results apply only through their stated depth.
-* The negative controls are two injected bug classes (bus duplicate
-  completion, boot address offset); they are evidence of non-vacuity, not a
-  mutation campaign.
+* The negative controls are four injected bug classes (bus duplicate
+  completion, boot address offset, queue drain order, queue overflow); they are
+  evidence of non-vacuity, not a mutation campaign.
 
 ## No commit
 
-This work was produced without committing.  This task only added files under
-`synth/formal/` (new wrappers, `*.sby` tasks, one negative RTL copy under
-`negative/`) and updated `synth/formal/README.md` and
-`synth/formal/run_formal.ps1`.  Unrelated working-tree changes made by other
-tasks/agents were left untouched.
+This work was produced without committing.  This task only added/changed files
+under `synth/formal/`: the queue wrapper, new `*.sby` tasks
+(`mem_queue_inv_pdr.sby`, `mem_queue_prove_pdr.sby`,
+`mem_queue_order_bug.sby`, `mem_queue_order_bug_pdr.sby`,
+`mem_queue_occ_bug.sby`), two negative RTL copies
+under `negative/`, and updates to `synth/formal/README.md` and
+`synth/formal/run_formal.ps1`.
+Unrelated working-tree changes made by other tasks/agents were left untouched.
+No RTL/TB/test/doc/filelist/CI file outside `synth/formal/` was modified.

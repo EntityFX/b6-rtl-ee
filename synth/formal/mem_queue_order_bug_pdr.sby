@@ -1,0 +1,11 @@
+[options]
+mode prove
+depth 40
+[engines]
+abc pdr
+[script]
+read_slang --std 1800-2017 -D MEM_QUEUE_SPLIT -D MEM_QUEUE_ON_OCC -D MEM_QUEUE_ON_PROTO -D MEM_QUEUE_ON_HOOK -D MEM_QUEUE_ON_ORDER -D MEM_QUEUE_ASSUME_INV besm6_mem_controller_order_bug.sv besm6_mem_controller_queue_fv_top.sv
+prep -top besm6_mem_controller_queue_fv_top
+[files]
+negative/besm6_mem_controller_order_bug.sv
+besm6_mem_controller_queue_fv_top.sv

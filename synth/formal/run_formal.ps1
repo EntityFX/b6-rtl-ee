@@ -89,6 +89,11 @@ $tasks = @(
   @{ Name = 'xc_dispatch_cover';        Expect = 'PASS';    Kind = 'dispatch boundary cover depth 50' },
   @{ Name = 'mem_queue_bmc';            Expect = 'PASS';    Kind = 'mem-controller queue safety-bmc depth 16 (bounded)' },
   @{ Name = 'mem_queue_cover';          Expect = 'PASS';    Kind = 'mem-controller queue cover depth 30' },
+  @{ Name = 'mem_queue_inv_pdr';        Expect = 'PASS';    Kind = 'mem-controller queue refinement invariants unbounded prove' },
+  @{ Name = 'mem_queue_prove_pdr';      Expect = 'PASS';    Kind = 'mem-controller queue unbounded prove (invariants as lemmas)' },
+  @{ Name = 'mem_queue_order_bug';      Expect = 'FAIL';    Kind = 'negative control (queue order bug, bmc)' },
+  @{ Name = 'mem_queue_order_bug_pdr';  Expect = 'FAIL';    Kind = 'negative control (queue order bug, abc pdr under proven invariants)' },
+  @{ Name = 'mem_queue_occ_bug';        Expect = 'FAIL';    Kind = 'negative control (queue occupancy bug, bmc)' },
   @{ Name = 'mem_data_bmc';             Expect = 'PASS';    Kind = 'mem-controller directed data/forward bmc depth 60' },
   @{ Name = 'mem_data_cover';           Expect = 'PASS';    Kind = 'mem-controller directed data cover depth 60' }
 )
