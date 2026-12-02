@@ -21,11 +21,33 @@
   MMU, IRQ, debug/watchpoints, supervisor, boot ROM/copy, bus/arbiter,
   memory controller, DRAM controller, UART/timer, peripheral bridge.
 - **Конвейер:** 4-стадийный вариант с 80/80 opcode lockstep. На реальных
-  примерах `assem` даёт CPI 2,916, `b/hello` — 3,025. Сейчас доказаны 2 из 13
-  real pipeline `.dub`; полный 13-примерный прогон идёт.
+  примерах `assem` даёт CPI 2,916, `b/hello` — 3,025. Сейчас доказаны 9 из 13
+  real pipeline `.dub`; ещё 4 Dhrystone-прогона в процессе.
 - **Верификация:** directed-тесты блоков, lockstep, seeded-random, formal,
   Verilator lint и generic synthesis.
 - **Документация:** включая препринт [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
+
+## Аналоги и место проекта
+
+**MESM-6 — ближайший аналог:** совместимый с БЭСМ-6 процессор на
+Verilog/SystemVerilog. Реализован пользовательский режим, есть компилятор
+Pascal и демонстрации на Basys 3 и DE10-Lite; проект изначально FPGA-first.
+Ссылки: [статья на Хабре](https://habr.com/ru/post/450502),
+[Hackaday](https://hackaday.com/2019/05/03/add-a-bit-of-soviet-era-super-computing-to-your-fpga),
+[исходники](https://github.com/besm6/mesm6).
+
+Эмуляторная линия — [SIMH-эмулятор БЭСМ-6](https://github.com/besm6/simh) и
+независимый C#-эталон [`besm6.net`](https://github.com/EntityFX/besm6.net);
+последний используется здесь как oracle для сверки.
+
+**Чем отличается b6-rtl-ee.** Реализована полная машина, а не только
+пользовательский режим: supervisor, MMU, экстракоды, IRQ и debug/watchpoints.
+Hosted-сверка с C#-эталоном дифференциальная и точная на 13 программах `.dub` —
+состояние, все 32 768 слов памяти и декодированный вывод. Добавлены формальные
+safety-доказательства (не coverage closure). При этом b6-rtl-ee **не FPGA-first**
+и не заявляет аппаратную готовность: это функциональная RTL-симуляция и
+hosted/diagnostic-стенд. MESM-6 остаётся ближайшим аналогом; отличие — в
+полноте машины и способе доказательства соответствия эталону.
 
 ## Чего пока нет
 
@@ -34,8 +56,8 @@
 | Hosted 13 `.dub` | **13/13 PASS exact** |
 | BEMSH | **PASS exact** |
 | MONSYS `*assem` | **PASS exact** |
-| Pipeline `.dub` | **2/13 доказаны**, полный прогон в процессе |
-| Formal | **26 задач:** 18 PASS, 2 UNKNOWN, 6 expected FAIL |
+| Pipeline `.dub` | **9/13 доказаны**, 4 Dhrystone в процессе |
+| Formal | **36 задач:** 26 PASS, 2 UNKNOWN, 8 expected FAIL |
 | Verilator lint | **0 warnings** |
 | Generic synthesis | 218 153 cell SoC, 180 831 cell CPU |
 | Mapped synthesis / STA | **заблокировано** — нет Liberty/OpenSTA/SDC |
@@ -174,3 +196,7 @@ timingStatus=unknown
 Функциональная RTL-часть и hosted-сверка закрыты. Дальше — полный pipeline-
 прогон, финальная регрессия, formal pipeline и — только при наличии внешних
 входов — mapped synthesis/STA. FPGA/board и native OS boot остаются вне scope.
+
+## Лицензия
+
+Проект распространяется по лицензии [MIT](LICENSE).
