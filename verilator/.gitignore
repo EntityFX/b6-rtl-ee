@@ -1,2 +1,6 @@
 build/
 build_*/
+
+*.make.err
+*.make.log
+*.gen.log
