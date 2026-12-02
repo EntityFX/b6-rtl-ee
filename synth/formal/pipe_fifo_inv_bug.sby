@@ -1,0 +1,11 @@
+[options]
+mode bmc
+depth 16
+[engines]
+smtbmc yices
+[script]
+read_slang --std 1800-2017 besm6_pipe_fetch_fifo_inv_bug.sv besm6_pipe_fetch_fifo_fv_top.sv
+prep -top besm6_pipe_fetch_fifo_fv_top
+[files]
+negative/besm6_pipe_fetch_fifo_inv_bug.sv
+besm6_pipe_fetch_fifo_fv_top.sv

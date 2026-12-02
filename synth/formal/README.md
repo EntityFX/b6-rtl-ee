@@ -1,13 +1,15 @@
-# Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, and memory
+# Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, memory, and pipeline units
 
 Status: **bounded and unbounded proofs completed** (2026-12-02) on the
-checked-in RTL at HEAD `cc1f4dd`.  Nothing in this directory is synthesizable
+checked-in RTL at HEAD `a02fa64`.  Nothing in this directory is synthesizable
 RTL and no existing RTL/TB/SVA file was modified.  The bus/arbiter results
 below were produced earlier on HEAD `0d9899e`; the boot/dispatch blocks were
-added on `b8b964d`; the memory-controller queue now has an unbounded
-compositional `abc pdr` proof on `cc1f4dd` (see the memory-queue sections).
-The direct one-shot PDR run on the mixed queue property set is still the one
-intractable experiment; its exact blocker is recorded under Limitations.
+added on `b8b964d`; the memory-controller queue has an unbounded
+compositional `abc pdr` proof from `cc1f4dd`; the pipeline track below is new
+on `a02fa64` and covers the fetch FIFO and hazard/forwarding units only, not
+the full `besm6_core_pipe` commit/IRQ/debug path.  The direct one-shot PDR run
+on the mixed memory-queue property set is still intractable; its exact blocker
+is recorded under Limitations.
 
 This directory is new and self-contained:
 
@@ -40,6 +42,15 @@ This directory is new and self-contained:
 | `negative/besm6_mem_controller_occ_bug.sv` | Copy of `besm6_mem_controller` that accepts stores when the queue is full. **Not real RTL.** |
 | `besm6_mem_controller_data_fv_top.sv` | Directed data/forwarding scenario through the real controller (fixed self-checking sequence). |
 | `mem_data_bmc.sby`, `mem_data_cover.sby` | Directed data BMC depth 60 and cover depth 60. |
+| `besm6_pipe_fetch_fifo_fv_top.sv` | Pipeline fetch-FIFO wrapper: real `besm6_fetch_fifo`, free environment, count/flag/flush/push/pop/invalidate/order properties. Supports `PIPE_FIFO_ON_*` property-group selects. |
+| `pipe_fifo_bmc.sby`, `pipe_fifo_cover.sby` | Full fetch-FIFO property set BMC depth 20 and cover depth 30. |
+| `pipe_fifo_control_pdr.sby`, `pipe_fifo_order_pdr.sby`, `pipe_fifo_slots_pdr.sby` | Split unbounded `abc pdr` proofs: occupancy/flags/count transitions, head/push/pop order, and cleared-slot/empty-head invariants. |
+| `pipe_fifo_inv_bug.sby` | Negative control against an injected FIFO invalidation-comparator bug (BMC). |
+| `negative/besm6_pipe_fetch_fifo_inv_bug.sv` | Copy of `besm6_fetch_fifo` whose invalidation compares `invalidate_addr_i ^ 1`. **Not real RTL.** |
+| `besm6_pipe_hazard_fv_top.sv` | Pipeline hazard/forwarding wrapper: real `besm6_pipe_hazard`, free environment, EX-vs-WB priority, load-use/C stall, branch/commit flush policy. |
+| `pipe_hazard_bmc.sby`, `pipe_hazard_prove_pdr.sby`, `pipe_hazard_cover.sby` | Hazard BMC depth 12, unbounded `abc pdr`, cover depth 16. |
+| `pipe_hazard_ex_load_bug.sby` | Negative control against an injected load-like EX stale-WB forwarding bug (BMC). |
+| `negative/besm6_pipe_hazard_ex_load_bug.sv` | Copy of `besm6_pipe_hazard` that forwards the older MEM-WB A value when a load-like EX producer hits. **Not real RTL.** |
 | `run_formal.ps1` | Locates the OSS CAD Suite, runs every task, writes logs, checks expected statuses. |
 | `logs/` | Generated run logs (root `.gitignore` ignores `*.log`; the runner regenerates them). |
 
@@ -88,6 +99,16 @@ sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_order_bug_pdr" mem_queue_order
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_queue_occ_bug" mem_queue_occ_bug.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_bmc" mem_data_bmc.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_cover" mem_data_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_bmc" pipe_fifo_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_control_pdr" pipe_fifo_control_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_order_pdr" pipe_fifo_order_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_slots_pdr" pipe_fifo_slots_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_cover" pipe_fifo_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_fifo_inv_bug" pipe_fifo_inv_bug.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_bmc" pipe_hazard_bmc.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_prove_pdr" pipe_hazard_prove_pdr.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_cover" pipe_hazard_cover.sby
+sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_ex_load_bug" pipe_hazard_ex_load_bug.sby
 ```
 
 `run_formal.ps1` exits 0 only when every task returns its expected status.
@@ -122,6 +143,16 @@ sby -f -d "$env:TEMP\opencode\b6_formal\mem_data_cover" mem_data_cover.sby
 | `mem_queue_occ_bug` | `smtbmc yices`, depth 18 | **FAIL (expected)** | injected full-queue-store bug detected at step 16 (`sh_count <= 8`) |
 | `mem_data_bmc` | `smtbmc yices`, depth 60 | **PASS** | full directed store/forward/load/fetch/fill/drain sequence checked |
 | `mem_data_cover` | `smtbmc yices`, depth 60 | **PASS** | 10/10 covers reached (steps 1..24) |
+| `pipe_fifo_bmc` | `smtbmc yices`, depth 20 | **PASS (bounded)** | no assertion failure at steps 0..19 on the full FIFO property set |
+| `pipe_fifo_control_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.08 s"; occupancy/flags/count outputs proved by frame 8 |
+| `pipe_fifo_order_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.87 s"; head/push/pop order outputs proved by frame 7 |
+| `pipe_fifo_slots_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.47 s"; cleared-slot/empty-head outputs proved by frame 6 |
+| `pipe_fifo_cover` | `smtbmc yices`, depth 30 | **PASS** | 10/10 covers reached (steps 8..12) |
+| `pipe_fifo_inv_bug` | `smtbmc yices`, depth 16 | **FAIL (expected)** | injected invalidation-comparator bug detected at step 10 (`p_invalidate_count`) |
+| `pipe_hazard_bmc` | `smtbmc yices`, depth 12 | **PASS (bounded)** | no assertion failure at steps 0..11 |
+| `pipe_hazard_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.03 s"; all 37 outputs proved by frame 2 |
+| `pipe_hazard_cover` | `smtbmc yices`, depth 16 | **PASS** | 10/10 covers reached (step 8) |
+| `pipe_hazard_ex_load_bug` | `smtbmc yices`, depth 14 | **FAIL (expected)** | injected stale-WB bug detected at step 8 (`p_fwd_a_load_no_wb`, `p_fwd_a_wb_requires_older`) |
 
 The SMT induction failure is not a design failure: induction starts from an
 arbitrary (unreachable) state where the checker `done_q` mirror is inconsistent
@@ -237,6 +268,52 @@ the first task, not assumptions, so nothing circular is assumed.
   assumed), and accepting a store when the queue is full makes
   `mem_queue_occ_bug` fail at step 16.
 
+Pipeline fetch FIFO (`besm6_fetch_fifo`, the unit instantiated by
+`besm6_core_pipe`), under a completely free environment:
+
+* Occupancy never exceeds `DEPTH` (4).  `full_o`/`empty_o` agree with the
+  count; every slot at or above the count is cleared, and `entry_o` is zero
+  when empty.
+* A push while full is ignored (no overflow), a push with room adds exactly one
+  entry, a pop removes exactly one, and a same-cycle push+pop leaves the count
+  unchanged.
+* Flush empties the queue on the next edge and takes priority over every
+  other operation.
+* A push into an empty queue becomes the head, including a same-cycle
+  invalidate (the appended entry survives, matching the documented ordering).
+  A pop advances the head to the former second slot; an idle queue keeps its
+  head.
+* Invalidation drops every live entry whose word address matches (checked on
+  the internal compacted slot array), reduces the count by exactly the number
+  of matches, and never leaves a matching survivor.  The invalidation
+  properties are **bounded BMC only** (depth 20): the full-set PDR attempt on
+  this unit did not converge in a useful time, so the PDR result is split into
+  control, order, and cleared-slot tasks that exclude the 15-bit address
+  invalidation equality scan.
+* Negative control: comparing the invalidated address to `addr ^ 1` makes
+  `pipe_fifo_inv_bug` fail at step 10.
+
+Pipeline hazard/forwarding (`besm6_pipe_hazard`, combinational), under a
+completely free environment:
+
+* EX has priority over MEM-WB for A/Y/R/M0/M1.  A ready EX hit selects EX; a
+  load-like EX hit selects nothing and never falls through to the older MEM-WB
+  value, which is the stale-value hazard.
+* C is commit-time state: an EX C writer never selects EX and falls back to
+  nothing; a MEM-WB C writer forwards normally.
+* A load-use or C-writer raw hit inserts a one-cycle stall (`stall_id_o` and
+  `stall_if_o`, no flush) when no higher-priority control applies.
+* A taken branch flushes IF/ID only (the branch itself is in ID/EX and must
+  still reach MEM-WB); `commit_flush_i` flushes all three stages; `ext_stall_i`
+  freezes ID and IF without flushing.  No stall or flush is produced without
+  the matching cause.
+* Negative control: making a load-like EX A producer fall back to the WB value
+  makes `pipe_hazard_ex_load_bug` fail at step 8.
+
+These are unit-level proofs for two of the core's sub-units.  Commit/retire
+ordering, branch-kill of a specific instruction, IRQ/debug priority, and the
+full `besm6_core_pipe` datapath are **not** covered here; see Limitations.
+
 ## Environment assumptions (explicit)
 
 The original bus/arbiter assumptions are listed first; the new harnesses add
@@ -286,6 +363,13 @@ New harnesses:
 * **Memory directed data**: no external inputs beyond `clk`; the stimulus is a
   fixed self-checking sequence, so the result is a directed proof rather than
   a universal free-environment proof.
+* **Pipeline fetch FIFO and hazard**: every DUT input is free; there is no
+  master/handshake assumption and no input-abstraction define.  A local reset
+  counter holds the unit in reset for the first seven sampled edges, then
+  releases it.  The `PIPE_FIFO_ON_*` defines only select property groups; they
+  do not change the DUT or constrain inputs.  The FIFO wrapper uses
+  `read_slang` to read the internal compacted `entry_q` for the cleared-slot
+  and invalidation-survivor checks.
 
 The cover runs use the same assumptions, reach all listed bins, and therefore
 show the assumption set is satisfiable and non-vacuous.
@@ -339,9 +423,24 @@ property is represented:
 * Covered blocks: `besm6_bus`, `besm6_service_arbiter`, the
   `besm6_boot_rom`/`besm6_boot_copy` copy path, the
   `besm6_service_dispatch`/`besm6_supervisor` seam used by
-  `besm6_xc_wrapper`, and `besm6_mem_controller`.  The integrated SoC tops,
-  the full `besm6_xc_wrapper` service container, and `besm6_dram_ctrl` timing
-  are **not** covered.
+  `besm6_xc_wrapper`, `besm6_mem_controller`, and the pipeline
+  `besm6_fetch_fifo`/`besm6_pipe_hazard` units.  The integrated SoC tops,
+  the full `besm6_xc_wrapper` service container, the full
+  `besm6_core_pipe` datapath, and `besm6_dram_ctrl` timing are **not**
+  covered.
+* The pipeline track is deliberately unit-level.  It does **not** prove
+  commit/retire (one commit per cycle, killed instructions never committing,
+  commit order), IRQ/debug/STOP/fault priority, the IF PC redirect semantics,
+  or the ID/EX bubble insertion in the surrounding core.  Those properties
+  need a core-level harness and are left as future work; no full-pipeline
+  coverage is claimed.
+* The fetch-FIFO invalidation properties are bounded BMC (depth 20) and are
+  exercised by the negative control; the full mixed FIFO property set was not
+  tractable for a single `abc pdr` run.  The three split PDR tasks intentionally
+  omit the invalidation equality scan and the wide payload interactions they
+  do not assert; re-run the full BMC after any FIFO RTL change.
+* The hazard proof is combinational-unit safety only.  It proves the
+  decision function, not the registered stage behaviour that consumes it.
 * The dispatch proof covers routing/fault-log/privilege policy at the seam; it
   does not prove any individual math/print/media service implementation.
 * The boot proof covers the loader copy stream only; the synchronous read port
@@ -391,18 +490,18 @@ property is represented:
 * Proofs start from the harness reset state, not from an arbitrary state.
   PDR proves the safety properties for all reachable states after that reset;
   bounded BMC/cover results apply only through their stated depth.
-* The negative controls are four injected bug classes (bus duplicate
-  completion, boot address offset, queue drain order, queue overflow); they are
+* The negative controls are six injected bug classes (bus duplicate
+  completion, boot address offset, queue drain order, queue overflow, FIFO
+  invalidation comparator, load-like EX stale-WB forwarding); they are
   evidence of non-vacuity, not a mutation campaign.
 
 ## No commit
 
-This work was produced without committing.  This task only added/changed files
-under `synth/formal/`: the queue wrapper, new `*.sby` tasks
-(`mem_queue_inv_pdr.sby`, `mem_queue_prove_pdr.sby`,
-`mem_queue_order_bug.sby`, `mem_queue_order_bug_pdr.sby`,
-`mem_queue_occ_bug.sby`), two negative RTL copies
-under `negative/`, and updates to `synth/formal/README.md` and
-`synth/formal/run_formal.ps1`.
+This work was produced without committing.  The pipeline task added only files
+under `synth/formal/`: `besm6_pipe_fetch_fifo_fv_top.sv`,
+`besm6_pipe_hazard_fv_top.sv`, the new `pipe_fifo_*`/`pipe_hazard_*` `.sby`
+tasks, two negative RTL copies under `negative/`, and updates to
+`synth/formal/README.md` and `synth/formal/run_formal.ps1`.
+Earlier tasks in this directory added the memory-queue wrapper and its tasks.
 Unrelated working-tree changes made by other tasks/agents were left untouched.
 No RTL/TB/test/doc/filelist/CI file outside `synth/formal/` was modified.

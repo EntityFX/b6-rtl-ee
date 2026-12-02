@@ -1,0 +1,11 @@
+[options]
+mode bmc
+depth 14
+[engines]
+smtbmc yices
+[script]
+read_slang --std 1800-2017 besm6_pipe_hazard_ex_load_bug.sv besm6_pipe_hazard_fv_top.sv
+prep -top besm6_pipe_hazard_fv_top
+[files]
+negative/besm6_pipe_hazard_ex_load_bug.sv
+besm6_pipe_hazard_fv_top.sv

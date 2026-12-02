@@ -1,5 +1,5 @@
-# Reproducible runner for the bus / arbiter / boot-copy / dispatch / memory
-# formal harnesses.
+# Reproducible runner for the bus / arbiter / boot-copy / dispatch / memory /
+# pipeline-unit formal harnesses.
 #
 # Usage (from anywhere):
 #   pwsh -File synth/formal/run_formal.ps1
@@ -95,7 +95,17 @@ $tasks = @(
   @{ Name = 'mem_queue_order_bug_pdr';  Expect = 'FAIL';    Kind = 'negative control (queue order bug, abc pdr under proven invariants)' },
   @{ Name = 'mem_queue_occ_bug';        Expect = 'FAIL';    Kind = 'negative control (queue occupancy bug, bmc)' },
   @{ Name = 'mem_data_bmc';             Expect = 'PASS';    Kind = 'mem-controller directed data/forward bmc depth 60' },
-  @{ Name = 'mem_data_cover';           Expect = 'PASS';    Kind = 'mem-controller directed data cover depth 60' }
+  @{ Name = 'mem_data_cover';           Expect = 'PASS';    Kind = 'mem-controller directed data cover depth 60' },
+  @{ Name = 'pipe_fifo_bmc';            Expect = 'PASS';    Kind = 'pipeline fetch FIFO full-property safety-bmc depth 20' },
+  @{ Name = 'pipe_fifo_control_pdr';    Expect = 'PASS';    Kind = 'pipeline fetch FIFO control unbounded prove (abc pdr)' },
+  @{ Name = 'pipe_fifo_order_pdr';      Expect = 'PASS';    Kind = 'pipeline fetch FIFO head/order unbounded prove (abc pdr)' },
+  @{ Name = 'pipe_fifo_slots_pdr';      Expect = 'PASS';    Kind = 'pipeline fetch FIFO cleared-slot unbounded prove (abc pdr)' },
+  @{ Name = 'pipe_fifo_cover';          Expect = 'PASS';    Kind = 'pipeline fetch FIFO cover depth 30' },
+  @{ Name = 'pipe_fifo_inv_bug';        Expect = 'FAIL';    Kind = 'negative control (FIFO invalidate comparator bug, bmc)' },
+  @{ Name = 'pipe_hazard_bmc';          Expect = 'PASS';    Kind = 'pipeline hazard/forwarding safety-bmc depth 12' },
+  @{ Name = 'pipe_hazard_prove_pdr';    Expect = 'PASS';    Kind = 'pipeline hazard/forwarding unbounded prove (abc pdr)' },
+  @{ Name = 'pipe_hazard_cover';        Expect = 'PASS';    Kind = 'pipeline hazard/forwarding cover depth 16' },
+  @{ Name = 'pipe_hazard_ex_load_bug';  Expect = 'FAIL';    Kind = 'negative control (load-like EX forwards stale WB, bmc)' }
 )
 
 $summary = @()
