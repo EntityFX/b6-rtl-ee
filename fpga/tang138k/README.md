@@ -1,0 +1,206 @@
+# BESM-6 on Sipeed Tang Mega 138K Dock
+
+Board: **Sipeed Tang Mega 138K Dock**, Gowin **GW5AST-LV138PG484A** (22 nm).
+Target resources: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 blocks),
+298 DSP 18x18, 1 GB DDR3 on the SOM, a hard **RISC-V AE350** core, and a
+1-bit SDIO/MMC or SPI SD slot.
+
+This directory adds the board profile **without changing the default 32K
+direct/identity behavior** of the BESM-6 SoC.  It is a source/elaboration
+deliverable only: Gowin EDA is not installed in this environment, so there is
+no fit, fmax, timing, DDR3 calibration or bitstream claim.
+
+## 1. PS/PL split
+
+### PL (implemented here)
+
+`besm6_tang138k_top` contains the complete BESM-6 SoC on the FPGA fabric:
+
+- `besm6_soc_complete_top`: CPU, MMU pair, bus, boot ROM/copy, IRQ,
+  supervisor, hosted math/print/media services, UART and timer;
+- one of the three physical memory backends;
+- the pure-RTL SD SPI block device and the 6144-byte media page cache;
+- a startup CSR writer that programs the real UART baud divider;
+- reset synchroniser and LED/debug observability.
+
+### PS-like hard core (optional, not instantiated)
+
+The GW5AST hard **RISC-V AE350** can own SD/FAT and swap policy the way a PS
+owns storage.  That path is deliberately **not** instantiated in this PL-only
+build.  The SD SPI backend below keeps the design self-contained and makes the
+media service simulatable.  A future AE350 variant can share the same raw
+sector contract (512-byte block read/write) and take over the E70 swap policy.
+
+## 2. Memory profiles
+
+`besm6_soc_complete_top` is parametrized by `MEM_WORDS` and `PHYS_ADDR_W`.
+The CPU virtual address remains 15 bits; the MMU page map composes the wider
+physical address.  The Tang top selects:
+
+| `MEM_PROFILE` | Words | Size | `PHYS_ADDR_W` | Backend |
+|---|---:|---:|---:|---|
+| `0` | 32 768 | 1.5 Mb | 15 | on-chip B-SRAM (`besm6_mem_bsram`) |
+| `1` | 65 536 | 3.0 Mb | 16 | on-chip B-SRAM (`besm6_mem_bsram`) |
+| `2` | 131 072 | 6.29 Mb | 17 | off-chip: external SRAM default, DDR3 seam optional |
+
+- 32K and 64K fit the 6.12 Mb B-SRAM budget with room for the rest of the
+  design.
+- **128K x 48 = 6.29 Mb does not fit the 6.12 Mb B-SRAM.**  The top never
+  selects an inferred 131072 x 48 on-chip array.  `MEM_PROFILE=2` uses
+  `besm6_mem_extsram` (fully RTL, external 1M x 48-class SRAM daughterboard)
+  when `MEM_128K_BACKEND=1`, or the DDR3 seam when `MEM_128K_BACKEND=0`.
+- The DDR3 seam (`besm6_mem_ddr3` + `besm6_gowin_ddr3_word_bridge`) exposes
+  the SOM DDR3 pins and a 48-bit word port.  The checked-in bridge is an
+  **explicit non-functional placeholder**: it never asserts ready and reports
+  an error.  A real build must generate the Gowin DDR3 Memory Controller IP
+  and implement the word <-> AXI/native burst adapter there.  It is not
+  acceptable to replace it with an inferred on-chip array.
+- 32K/64K use one-cycle registered B-SRAM reads; the 128K external-SRAM
+  adapter uses a one-cycle asynchronous access at 33 MHz.
+
+The memory controller (`besm6_mem_controller #(.ADDR_W(...))`), the MMU
+(`besm6_mmu #(.PADDR_W(...))` / `besm6_mmu_paged`) and the SRAM adapter all
+carry the selected physical width.  The bus address is zero-extended to 24
+bits, so 15/16/17-bit physical addresses remain word addresses.
+
+## 3. Paging and swap integration
+
+The Tang top instantiates the merged `besm6_mmu_paged` pair
+(`PAGED_MMU=1`).  `besm6_soc_complete_top` keeps `PAGED_MMU=0` as its default
+so the original 13/13 direct path is unchanged; the Tang profile opts in.
+
+- `paging_enable_i=0` **or** `mmu_bypass_i=1` selects the paged MMU's
+  `assignment_blocked` compatibility mode: direct physical addressing, no PTE
+  lookup, no faults.  This is the board default.
+- Software first initializes PTEs/RZ, then sets `paging_enable_i=1` and
+  `mmu_bypass_i=0`.  M17 bit 1 is exposed as `protection_blocked_i`.
+- PTE CSR: 16-bit data, 5-bit index.  The PTE layout is
+  `{present, modified, referenced, supervisor, x, w, r, ppn[PPN_W-1:0]}`.
+  The SoC exposes the decoded PTE/RP/RZ write strobes directly: PTE
+  `pte_we_i`/`pte_index_i[4:0]`/`pte_wdata_i[15:0]`, RP
+  `rp_we_i`/`rp_group_i[2:0]`/`rp_wdata_i[47:0]`, RZ
+  `rz_we_i`/`rz_group_i[1:0]`/`rz_wdata_i[47:0]`.  A host/AE350 can decode its
+  own MMIO window onto these pins.  The legacy 13-bit `mmu_csr_*` window is
+  only used by the `PAGED_MMU=0` direct-MMU path.
+- RP0..RP7 and RZ0..RZ3 import ports are exposed.  RP writes only the PPN;
+  RZ bit `n` protects virtual page `8g+n` for operand accesses.
+- Two paged MMU copies share the broadcast PTE/RP/RZ write port.  PTE reads
+  are OR-combined, so the fetch copy's `referenced` bit and the data copy's
+  `modified` bit are both visible; software never observes half the status.
+- `mmu_page_fault_o` is a sticky latch (cleared by `clear_i`) with
+  `mmu_page_fault_cause_o[2:0]` and `mmu_page_fault_addr_o[14:0]` for a swap
+  handler.  Causes: 0 none, 1 not-present, 2 protection, 3 supervisor,
+  4 ROM write, 5 bad access.
+- The page/swap format is 1024 words/page = 6144 B = **12 SD sectors**;
+  an E70 sector is 256 words = 1536 B = **3 SD sectors**.  Dirty write-back is
+  a policy decision made by the OS/AE350; the SD store only performs raw
+  page/sector movement and a dirty-sector write-back on cache eviction.
+
+The reserved hook ports are board-level, so the paging branch can be integrated
+without changing the CST again.  See `docs/paging-swap.md` for the model.
+
+## 4. SD/media backend
+
+`besm6_media` already externalizes storage through its 21-bit word port.  The
+Tang top backs that port with:
+
+- `besm6_sd_spi`: SPI-mode SD/MMC block device.  CMD0, CMD8, CMD55/ACMD41,
+  CMD58, CMD16, CMD17 and CMD24; 400 kHz init then the fast divider.
+- `besm6_media_sd_store`: 6 bytes per BESM word, 1024-word page cache (12
+  sectors), one-cycle cache hits, dirty write-back on page change.  Page load
+  is twelve CMD17 reads; write-back is one CMD24 per dirty sector.
+
+Image format: word `w` occupies bytes `6*w .. 6*w+5`; a page is
+`1024` words / `6144` bytes / `12` sectors.  No FAT layer is required for raw
+media; the AE350 alternative may add FAT on top of the same block device.
+
+Simulation cannot access a real card.  Compile the top with
+`-DBESM6_SIM` to replace the SD store with `sv/tb/besm6_media_stub.sv`
+(a small word memory that reports init done immediately).
+
+### SD wiring (SPI mode)
+
+| Top port | SD card pin | Notes |
+|---|---|---|
+| `sd_sclk_o` | CLK | SPI clock |
+| `sd_mosi_o` | CMD / DI | host -> card |
+| `sd_miso_i` | DAT0 / DO | card -> host |
+| `sd_cs_n_o` | DAT3 / CS | active low |
+| `sd_cd_n_i` | card detect | active low, board option |
+| `sd_wp_i` | write protect | active high, board option |
+
+The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
+
+## 5. Clock, reset and startup
+
+- `clk_33m_i`: 33 MHz board clock.  `tang138k.sdc` uses a 30.303 ns period.
+- `rst_btn_i`: asynchronous active-high reset; synchronised and stretched
+  on-chip.
+- After reset the startup FSM writes the real UART divider at `0xFF0B00`
+  (offset 0) so the default 115200 baud matches 33 MHz.  Change `UART_BAUD`
+  or `CLK_HZ` if the board clock differs.
+- The SD card receives an init pulse after reset; `media_present` is gated by
+  `sd_init_done`.
+
+## 6. Files
+
+| File | Purpose |
+|---|---|
+| `sv/rtl/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
+| `sv/rtl/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
+| `sv/rtl/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
+| `sv/rtl/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
+| `sv/rtl/besm6_gowin_ddr3_word_bridge.sv` | explicit DDR3 integration placeholder |
+| `sv/rtl/besm6_sd_spi.sv` | SPI SD block device |
+| `sv/rtl/besm6_media_sd_store.sv` | word/page cache over the SD device |
+| `sv/tb/besm6_media_stub.sv` | simulation-only SD stub |
+| `sv/tb/tb_besm6_tang138k.sv` | boot smoke |
+| `sv/tb/tb_besm6_tang138k_paging.sv` | paged-MMU integration test |
+| `besm6_tang138k.f` | synthesis filelist |
+| `check_wrappers.sv` | profile wrappers for static checks |
+| `tang138k.gowin.tcl` | Gowin project template |
+| `tang138k_placeholder.cst` | placeholder pin constraints |
+| `tang138k.sdc` | clock/timing template |
+| `run_checks.ps1` | Icarus + optional Yosys/Slang checks |
+
+## 7. Checks
+
+Run from the repository root:
+
+```powershell
+. C:\tools\b6-toolchain\env.ps1
+pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
+# optional word-level Slang/Yosys per profile (slow):
+pwsh -NoProfile -File fpga/tang138k/run_checks.ps1 -Yosys -YosysProfiles 32k,64k,128k-sram,128k-ddr3
+```
+
+The Icarus checks compile `besm6_tang138k_top` and the 64K/128K wrappers,
+run the `BESM6_SIM` boot smoke, and run the forced paged-MMU integration test.
+The Yosys/Slang pass reads `besm6_tang138k.f`, runs `hierarchy -check` and
+`stat` with `--no-proc`; it is word-level elaboration only and produces no
+area/fmax claim.  A full `proc`/`check -assert` pass over the whole board top
+(hosted services + media + SD + memory) is extremely memory-hungry in this
+environment; the core SoC's `check -assert` remains in `synth/complete`.
+
+The checked run for this profile is logged under
+`fpga/tang138k/logs/` (ignored by git): Icarus 32K/64K/128K-SRAM/128K-DDR3
+elaboration, boot smoke, paging integration, and Yosys/Slang
+`read_slang --no-proc; hierarchy -check; stat` for all four profile selections
+all exited 0.
+
+Default regression remains `besm6_soc_complete_top` with `PAGED_MMU=0`:
+the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
+
+## 8. Caveats / blockers
+
+- **No Gowin EDA, no fit, no fmax, no timing closure, no bitstream.**
+- **DDR3 is a seam, not a working controller.**  The Gowin DDR3 Memory
+  Controller IP and the word/burst bridge are not present.  The external-SRAM
+  backend is the fully implemented 128K RTL path.
+- The external-SRAM backend is not on the Dock; it needs a 48-bit SRAM
+  daughterboard and a real pinout.  The CST pins here are placeholders.
+- A real SD card is not available to the simulator; the smoke/regression use
+  the stub.  SPI electrical timing, card compatibility and hot-plug are not
+  verified.
+- No AE350 PS-side software, FAT driver or E70 swap policy is included.
+- No native OS boot, ECC, DDR3 calibration or hardware media signoff claim.

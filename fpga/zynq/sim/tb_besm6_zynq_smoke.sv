@@ -100,10 +100,17 @@ module tb_besm6_zynq_smoke;
   logic                  pl_irq;
 
   logic                  ext_ce_n, ext_we_n, ext_oe_n;
+  logic                  ext_dq_oe;
+  logic [5:0]            ext_be_n;
   logic [14:0]           ext_addr;
   logic [47:0]           ext_wdata;
   logic [47:0]           ext_rdata = 48'd0;
-  logic                  ext_ready = 1'b1;
+
+`ifdef BESM6_SMOKE_PAGED
+  localparam bit DUT_PAGED = 1'b1;
+`else
+  localparam bit DUT_PAGED = 1'b0;
+`endif
 
   // Reserved paged-MMU seam (not exercised by the direct 32K profile).
   logic                  pg_enable, pg_assign, pg_prot;
@@ -131,7 +138,8 @@ module tb_besm6_zynq_smoke;
   besm6_zynq_top #(
     .MEM_WORDS(32768),
     .PHYS_ADDR_W(15),
-    .EXTERNAL_SRAM(1'b0)
+    .EXTERNAL_SRAM(1'b0),
+    .PAGED_MMU(DUT_PAGED)
   ) dut (
     .pl_clk(clk),
     .pl_resetn(pl_resetn),
@@ -174,13 +182,14 @@ module tb_besm6_zynq_smoke;
     .m_axi_media_rvalid(m_rvalid),
     .m_axi_media_rready(m_rready),
 
-    .ext_sram_ce_n(ext_ce_n),
-    .ext_sram_we_n(ext_we_n),
-    .ext_sram_oe_n(ext_oe_n),
     .ext_sram_addr(ext_addr),
-    .ext_sram_wdata(ext_wdata),
-    .ext_sram_rdata(ext_rdata),
-    .ext_sram_ready(ext_ready),
+    .ext_sram_dq_o(ext_wdata),
+    .ext_sram_dq_i(ext_rdata),
+    .ext_sram_dq_oe(ext_dq_oe),
+    .ext_sram_be_n(ext_be_n),
+    .ext_sram_cs_n(ext_ce_n),
+    .ext_sram_oe_n(ext_oe_n),
+    .ext_sram_we_n(ext_we_n),
 
     .paged_enable(pg_enable),
     .paged_assignment_blocked(pg_assign),

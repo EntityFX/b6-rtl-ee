@@ -3,12 +3,23 @@
 // Split of responsibilities:
 //
 //   PL (this top)
-//     BESM-6 CPU/SoC, main memory, MMU, print/math/media controller,
-//     peripheral bridge, UART, and the AXI plumbing.
+//     BESM-6 CPU/SoC, main memory, MMU (direct or paged), print/math/media
+//     controller, peripheral bridge, UART, AXI plumbing and the PS control
+//     register block.
 //
 //   PS (ARM, fpga/zynq/ps/)
-//     SD card, FAT, file catalogue, media image store (drums/disks), and the
-//     service daemon that answers the PL control/mailbox/doorbell registers.
+//     SD card, FAT, file catalogue, media image store (drums/disks), page
+//     swap policy and the service daemon that answers the PL registers.
+//
+// Reused shared layer (merged from main):
+//   * besm6_soc_complete_top with MEM_WORDS/PHYS_ADDR_W/PAGED_MMU;
+//   * besm6_mem_bsram (32K/64K) and besm6_mem_extsram (128K);
+//   * besm6_mmu (PADDR_W) and besm6_mmu_paged (present/modified/referenced,
+//     page faults, RP/RZ import).
+// Zynq-specific additions:
+//   * besm6_zynq_mem: second (PS) word port and arbiter over the shared store;
+//   * besm6_zynq_axil_ctrl: PS control/catalog/mailbox/swap register block;
+//   * besm6_zynq_media_axi: media store AXI-Lite master to PS DDR.
 //
 // Memory configurations (MEM_WORDS / PHYS_ADDR_W):
 //
@@ -16,21 +27,16 @@
 //   64K x 48  (3.0 Mib)  MEM_WORDS=65536  PHYS_ADDR_W=16  BRAM
 //   128K x 48 (6.0 Mib)  MEM_WORDS=131072 PHYS_ADDR_W=17  EXTERNAL SRAM
 //
-// The 7020 has about 4.9 Mb of BRAM, so 128K x 48 cannot fit on chip; that
-// profile sets EXTERNAL_SRAM=1 and exposes the word-SRAM handshake pins.  The
-// 32K and 64K profiles keep an inferred BRAM array.  The CPU reaches the extra
-// words through the existing MMU page frame (sys_addr[PHYS_ADDR_W-1:0]); with
-// MMU bypass on (the reset default) only the low 32K window is addressed, so
-// the historical 32K behaviour is unchanged.
+// 32K and 64K fit the 7020 4.9 Mb BRAM array budget on paper (the 64K array
+// alone is ~61%); 128K is 6.0 Mb and cannot fit, so it uses the external-SRAM
+// backend (or, alternatively, a PS DDR service).  These are configuration
+// choices, not fit or timing claims.
 //
-// AXI:
-//   s_axi_*        PS master -> PL AXI4-Lite control/status/catalog/mailbox.
-//   m_axi_media_*  PL master -> PS memory, backing store for besm6_media and
-//                  for the PS MEDIA_DATA window.  One 48-bit word per 64-bit
-//                  beat at byte address {word_addr, 3'b000}.
-//
-// This is synthesisable structural RTL.  No technology mapping, timing, pin
-// assignment, bitstream or PS boot image is claimed by the repository.
+// Paging is opt-in: PAGED_MMU=0 keeps the historical direct MMU and the
+// default 32K behaviour.  PAGED_MMU=1 selects besm6_mmu_paged; the PS sets
+// paging_enable_i/assignment_blocked_i and the PTE/RP/RZ table through the
+// control block.  The MMU bypass bit resets to 1 and paging_enable resets to
+// 0, so a cold boot is still direct.
 `ifndef BESM6_ZYNQ_TOP_SV
 `define BESM6_ZYNQ_TOP_SV
 
@@ -39,6 +45,7 @@ module besm6_zynq_top #(
   parameter int unsigned PHYS_ADDR_W   = (MEM_WORDS <= 32768) ? 15 :
                                          (MEM_WORDS <= 65536) ? 16 : 17,
   parameter bit          EXTERNAL_SRAM = (MEM_WORDS > 65536),
+  parameter bit          PAGED_MMU     = 1'b0,
   parameter int unsigned AXI_ADDR_W    = 12,
   parameter int unsigned AXI_DATA_W    = 64
 ) (
@@ -87,19 +94,19 @@ module besm6_zynq_top #(
   input  logic                       m_axi_media_rvalid,
   output logic                       m_axi_media_rready,
 
-  // External 48-bit word SRAM (used when EXTERNAL_SRAM=1).
-  output logic                       ext_sram_ce_n,
-  output logic                       ext_sram_we_n,
-  output logic                       ext_sram_oe_n,
+  // External 48-bit word SRAM (besm6_mem_extsram pin set; used when
+  // EXTERNAL_SRAM=1).  The board top drives the physical inout DQ bus.
   output logic [PHYS_ADDR_W-1:0]     ext_sram_addr,
-  output logic [47:0]                ext_sram_wdata,
-  input  logic [47:0]                ext_sram_rdata,
-  input  logic                       ext_sram_ready,
+  output logic [47:0]                ext_sram_dq_o,
+  input  logic [47:0]                ext_sram_dq_i,
+  output logic                       ext_sram_dq_oe,
+  output logic [5:0]                 ext_sram_be_n,
+  output logic                       ext_sram_cs_n,
+  output logic                       ext_sram_oe_n,
+  output logic                       ext_sram_we_n,
 
-  // Reserved paged-MMU / swap seam.  The paged translator (besm6_mmu_paged,
-  // branch `paging`) is not duplicated here; these ports are the exact CSR
-  // and fault interface it will consume after the merge.  The default 32K
-  // profile leaves paged_enable=0 and uses the existing direct MMU.
+  // Paged-MMU / swap seam (CSRs are in the control block; the fault/status
+  // outputs come from besm6_soc_complete_top's paged integration).
   output logic                       paged_enable,
   output logic                       paged_assignment_blocked,
   output logic                       paged_protection_blocked,
@@ -163,18 +170,10 @@ module besm6_zynq_top #(
   logic [2:0]  sock_irq_index;
   logic        sock_irq_valid;
 
-  // Observation of the existing direct MMU fault (until the paged MMU is
-  // merged this is what drives the swap doorbell/status).
+  // Existing direct/paged MMU fault observation.
   logic        sock_mmu_fault;
   logic [2:0]  sock_mmu_fault_code;
-  logic [14:0] sock_mmu_data_paddr;
-  logic [14:0] sock_mmu_fetch_paddr;
-
-  // Paged-MMU fault observation (zero in the default direct profile).
-  logic [2:0]  sock_paged_fetch_cause;
-  logic [14:0] sock_paged_fetch_addr;
-  logic [2:0]  sock_paged_data_cause;
-  logic [14:0] sock_paged_data_addr;
+  logic [PHYS_ADDR_W-1:0] sock_mmu_data_paddr;
 
   logic [7:0]  char_data;
   logic        char_we;
@@ -268,10 +267,12 @@ module besm6_zynq_top #(
   logic        mw_error;
 
   // ---------------------------------------------------------------------
-  // Main SoC.
+  // Main SoC (shared parameterized top).
   // ---------------------------------------------------------------------
   besm6_soc_complete_top #(
-    .MEM_ADDR_W(PHYS_ADDR_W)
+    .MEM_WORDS(MEM_WORDS),
+    .PHYS_ADDR_W(PHYS_ADDR_W),
+    .PAGED_MMU(PAGED_MMU)
   ) u_soc (
     .clk(pl_clk),
     .rst(rst),
@@ -293,8 +294,6 @@ module besm6_zynq_top #(
     .boot_ov_rdata_o(),
     .service_boot_mode_o(sock_service_boot_mode),
 
-    // No external service/DMA master in the Zynq profile; the PS memory
-    // window uses the dedicated host port of besm6_zynq_mem.
     .ext_service_req(1'b0),
     .ext_service_write(1'b0),
     .ext_service_addr(24'd0),
@@ -380,7 +379,7 @@ module besm6_zynq_top #(
     .mmu_rom_en_i(mmu_rom_en),
     .mmu_rom_base_i(mmu_rom_base),
     .mmu_rom_end_i(mmu_rom_end),
-    .mmu_fetch_paddr_o(sock_mmu_fetch_paddr),
+    .mmu_fetch_paddr_o(),
     .mmu_fetch_sys_addr_o(),
     .mmu_fetch_fault_o(),
     .mmu_fetch_fault_code_o(),
@@ -396,22 +395,22 @@ module besm6_zynq_top #(
     .mmu_data_active_o(),
     .mmu_active_o(),
 
-    .paged_pte_we_i(paged_pte_we),
-    .paged_pte_index_i(paged_pte_index),
-    .paged_pte_wdata_i(paged_pte_wdata),
-    .paged_pte_rdata_o(paged_pte_rdata),
-    .paged_rp_we_i(paged_rp_we),
-    .paged_rp_group_i(paged_rp_group),
-    .paged_rp_wdata_i(paged_rp_wdata),
-    .paged_rz_we_i(paged_rz_we),
-    .paged_rz_group_i(paged_rz_group),
-    .paged_rz_wdata_i(paged_rz_wdata),
-    .paged_assignment_blocked_i(mmu_bypass | paged_assignment_blocked),
-    .paged_protection_blocked_i(paged_protection_blocked),
-    .paged_fetch_fault_cause_o(sock_paged_fetch_cause),
-    .paged_fetch_fault_addr_o(sock_paged_fetch_addr),
-    .paged_data_fault_cause_o(sock_paged_data_cause),
-    .paged_data_fault_addr_o(sock_paged_data_addr),
+    .paging_enable_i(paged_enable),
+    .assignment_blocked_i(paged_assignment_blocked),
+    .protection_blocked_i(paged_protection_blocked),
+    .pte_we_i(paged_pte_we),
+    .pte_index_i(paged_pte_index),
+    .pte_wdata_i(paged_pte_wdata),
+    .pte_rdata_o(paged_pte_rdata),
+    .rp_we_i(paged_rp_we),
+    .rp_group_i(paged_rp_group),
+    .rp_wdata_i(paged_rp_wdata),
+    .rz_we_i(paged_rz_we),
+    .rz_group_i(paged_rz_group),
+    .rz_wdata_i(paged_rz_wdata),
+    .mmu_page_fault_o(paged_page_fault),
+    .mmu_page_fault_cause_o(paged_fault_cause),
+    .mmu_page_fault_addr_o(paged_fault_addr),
 
     .profile_hosted_i(1'b1),
     .service_present_i({80{1'b1}}),
@@ -523,30 +522,18 @@ module besm6_zynq_top #(
     .m_flat_o()
   );
 
-  // ---------------------------------------------------------------------
-  // Paged-MMU / swap observation.  In the default direct profile the
-  // existing MMU fault is reported; with BESM6_PAGED_MMU the paged cause and
-  // virtual fault address come from the two besm6_mmu_paged copies.  A PTE
-  // `modified` clear after write-back is a PS/software operation; the PL
-  // exposes dirty as a future hardware status bit and leaves it 0 here.
-  // ---------------------------------------------------------------------
-`ifdef BESM6_PAGED_MMU
-  assign paged_page_fault = sock_mmu_fault;
-  assign paged_fault_cause = sock_mmu_fault_code;
-  assign paged_fault_addr  = sock_paged_data_addr | sock_paged_fetch_addr;
-`else
-  assign paged_page_fault = sock_mmu_fault;
-  assign paged_fault_cause = sock_mmu_fault_code;
-  assign paged_fault_addr  = sock_mmu_data_paddr;
-`endif
+  // Swap/status view.  In paged mode `mmu_page_fault_o` is the present/PTE
+  // fault; in direct mode it is inactive and the direct MMU fault is used for
+  // observability.  The dirty bit is a PS/software concern after write-back;
+  // the PL exposes 0 until the swap engine owns it.
   assign paged_dirty = 1'b0;
 
   // ---------------------------------------------------------------------
-  // PL main memory.
+  // PL main memory: shared backend plus the PS host window.
   // ---------------------------------------------------------------------
   besm6_zynq_mem #(
     .MEM_WORDS(MEM_WORDS),
-    .ADDR_W(PHYS_ADDR_W),
+    .PHYS_ADDR_W(PHYS_ADDR_W),
     .EXTERNAL_SRAM(EXTERNAL_SRAM)
   ) u_mem (
     .clk(pl_clk),
@@ -570,13 +557,14 @@ module besm6_zynq_top #(
     .host_rdata(mem_win_rdata),
     .host_error(mem_win_error),
 
-    .ext_sram_ce_n(ext_sram_ce_n),
-    .ext_sram_we_n(ext_sram_we_n),
-    .ext_sram_oe_n(ext_sram_oe_n),
     .ext_sram_addr(ext_sram_addr),
-    .ext_sram_wdata(ext_sram_wdata),
-    .ext_sram_rdata(ext_sram_rdata),
-    .ext_sram_ready(ext_sram_ready)
+    .ext_sram_dq_o(ext_sram_dq_o),
+    .ext_sram_dq_i(ext_sram_dq_i),
+    .ext_sram_dq_oe(ext_sram_dq_oe),
+    .ext_sram_be_n(ext_sram_be_n),
+    .ext_sram_cs_n(ext_sram_cs_n),
+    .ext_sram_oe_n(ext_sram_oe_n),
+    .ext_sram_we_n(ext_sram_we_n)
   );
 
   // ---------------------------------------------------------------------
@@ -696,9 +684,11 @@ module besm6_zynq_top #(
     .paged_rz_group(paged_rz_group),
     .paged_rz_wdata(paged_rz_wdata),
 
-    .fault_in(paged_page_fault),
-    .fault_cause_in(paged_fault_cause),
-    .fault_addr_in(paged_fault_addr),
+    .fault_in(paged_page_fault | sock_mmu_fault),
+    .fault_cause_in(paged_page_fault ? paged_fault_cause
+                                     : sock_mmu_fault_code),
+    .fault_addr_in(paged_page_fault ? paged_fault_addr
+                                    : sock_mmu_data_paddr[14:0]),
     .pte_present_in(1'b0),
     .pte_modified_in(paged_dirty),
     .pte_referenced_in(1'b0),

@@ -1,4 +1,7 @@
-// 32K x 48 word memory controller for the BESM-6 SoC split.
+// Parameterized 48-bit word memory controller for the BESM-6 SoC split.
+// ADDR_W defaults to 15 (the historical 32K-word interface); 16 and 17 expose
+// the 64K/128K memory profiles without changing the default state machine,
+// queue policy or timing.
 //
 // One CPU operand (data) port, one instruction fetch port and one single-port
 // SRAM adapter.  Stores are posted into an 8-entry write queue: the data port
@@ -31,12 +34,9 @@
 `define BESM6_MEM_CONTROLLER_SV
 
 module besm6_mem_controller #(
-  // Physical word-address width presented to the SRAM adapter.  The BESM-6
-  // virtual address is 15 bits and the historical default is therefore 15
-  // (32K x 48).  SoC profiles with MMU-expanded or external memory widen this
-  // to 16/17 (64K/128K) without changing the datapath; the complete top must
-  // pass the same value to its sram_addr_o port.
-  parameter int unsigned ADDR_W = 15
+  // Physical word-address width.  The default preserves the original 15-bit
+  // SRAM adapter; the Tang 64K/128K profiles use 16/17.
+  parameter int ADDR_W = 15
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -93,7 +93,7 @@ module besm6_mem_controller #(
 
   // Write queue storage.  q_valid is kept alongside count so that a drained
   // slot can never be mistaken for a live entry.
-  logic [ADDR_W-1:0] q_addr [0:QUEUE_DEPTH-1];
+  logic [ADDR_W-1:0] q_addr  [0:QUEUE_DEPTH-1];
   logic [47:0] q_data  [0:QUEUE_DEPTH-1];
   logic [5:0]  q_be    [0:QUEUE_DEPTH-1];
   logic        q_valid [0:QUEUE_DEPTH-1];
@@ -189,7 +189,7 @@ module besm6_mem_controller #(
       page_fault_o <= 1'b0;
       write_error_o <= 1'b0;
       for (int i = 0; i < QUEUE_DEPTH; i = i + 1) begin
-        q_addr[i]  <= 15'd0;
+        q_addr[i]  <= {ADDR_W{1'b0}};
         q_data[i]  <= 48'd0;
         q_be[i]    <= 6'd0;
         q_valid[i] <= 1'b0;

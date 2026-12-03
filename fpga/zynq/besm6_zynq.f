@@ -40,6 +40,10 @@ sv/rtl/besm6_uart.sv
 sv/rtl/besm6_timer.sv
 sv/rtl/besm6_soc_complete_top.sv
 
+// Shared memory backends (Tang profile layer, reused by Zynq).
+sv/rtl/besm6_mem_bsram.sv
+sv/rtl/besm6_mem_extsram.sv
+
 // Zynq profile.
 fpga/zynq/rtl/besm6_zynq_mem.sv
 fpga/zynq/rtl/besm6_zynq_media_axi.sv
