@@ -240,6 +240,7 @@ structural `check`; full-top даёт **1 warning** (async load `p_attach.i` в
 - план конвейера — [`docs/pipeline.md`](docs/pipeline.md);
 - микроархитектура CPU/SoC — [`docs/microarchitecture.md`](docs/microarchitecture.md);
 - подкачка/выкачка и page-fault — [`docs/paging-swap.md`](docs/paging-swap.md);
+- FPGA-профили A200T/Zynq/Tang — [`docs/fpga-profiles.md`](docs/fpga-profiles.md);
 - система команд (ISA reference) — [`docs/isa.md`](docs/isa.md);
 - formal — [`synth/formal/README.md`](synth/formal/README.md);
 - synthesis readiness — [`docs/rtl-status.md`](docs/rtl-status.md);

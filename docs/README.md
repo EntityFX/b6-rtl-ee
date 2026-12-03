@@ -12,6 +12,8 @@
   supervisor/IRQ/debug и измеренные CPI/area.
 - `paging-swap.md` — историческая подкачка/выкачка, модель `besm6.net`,
   page-fault/PTE/RP-RZ и SD-свопинг.
+- `fpga-profiles.md` — A200T/Zynq-7020/Tang 138K, общий memory/SD/paging слой,
+  32/64/128K и границы доказанного.
 - `isa.md` — полный ISA reference: регистры, форматы, все 80 кодов,
   stack/extracode и эффекты на состояние.
 - `verilator.md` — full-RTL hierarchical Verilator и история blocker'а.

@@ -1,0 +1,117 @@
+# FPGA-профили: A200T, Zynq-7020, Tang 138K
+
+Документ фиксирует три board-профиля BESM-6 SoC, общий параметризуемый слой
+и границы доказанного. Все три профиля **аддитивны**: default-путь 32K
+direct/identity не меняется, 13/13 hosted `.dub` остаётся функциональным
+гейтом.
+
+## 1. Общий слой
+
+Профили переиспользуют один и тот же RTL из `sv/rtl/`, а не дублируют его:
+
+| Блок | Файл | Параметр/роль |
+|---|---|---|
+| SoC top | `besm6_soc_complete_top.sv` | `MEM_WORDS`, `PHYS_ADDR_W`, `PAGED_MMU` |
+| MMU (legacy) | `besm6_mmu.sv` | `PADDR_W` = 15/16/17 |
+| Paged MMU | `besm6_mmu_paged.sv` | PTE/RP/RZ, page-fault, `PHYS_PAGES` |
+| Memory controller | `besm6_mem_controller.sv` | `ADDR_W` = 15/16/17 |
+| B-SRAM 32/64K | `besm6_mem_bsram.sv` | on-chip block RAM |
+| external SRAM | `besm6_mem_extsram.sv` | 128K через дочернюю плату |
+| DDR3 seam | `besm6_mem_ddr3.sv` | placeholder, требует vendor IP |
+| SD SPI | `besm6_sd_spi.sv` | CMD0/8/55+ACMD41/58/16/17/24 |
+| Media SD store | `besm6_media_sd_store.sv` | 6 байт/слово, page cache |
+
+Ассоциативная память исторической БЭСМ-6 — это data cache, а не TLB; TLB в
+профилях не строится.
+
+## 2. Профили
+
+| Профиль | Плата / кристалл | 32K | 64K | 128K | Paging | SD |
+|---|---|---|---|---|---|---|
+| **A200T** | Artix-7 XC7A200T (13.1 Mb B-SRAM) | B-SRAM | B-SRAM | B-SRAM | opt-in | PL SPI |
+| **Zynq-7020** | Zynq XC7Z020 (~4.9 Mb BRAM) + ARM | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
+| **Tang 138K** | GW5AST-LV138PG484A (6.12 Mb B-SRAM) | B-SRAM | B-SRAM | external SRAM / DDR3 seam | opt-in | PL SPI или AE350 |
+
+Ключевые ограничения ёмкости:
+
+- **A200T:** 128К×48 = 6.29 Mb, все три профиля влезают в 13.1 Mb B-SRAM.
+- **Zynq:** 128К×48 = 6.29 Mb > 4.9 Mb BRAM, поэтому 128K — external SRAM
+  (PS DDR — альтернативный backend).
+- **Tang:** 128К×48 = 6.29 Mb > 6.12 Mb B-SRAM, поэтому 128K никогда не
+  выбирает on-chip массив; используется external SRAM или DDR3 seam.
+
+Во всех профилях CPU-адрес остаётся 15-битным; MMU формирует физический
+адрес 15/16/17 бит. `besm6_mem_controller` и SRAM-адаптер несут выбранную
+ширину, шина zero-extend до 24 бит.
+
+## 3. Память и media
+
+- Main memory: 32/64/128К слов × 48 бит.
+- Media (ленты/барабаны/диски) — на SD, не в main memory.
+- Формат: **6 байт/слово**, page = 1024 слова = **12 SD-секторов**,
+  E70 sector = 256 слов = **3 SD-сектора**.
+- Dirty write-back по смене страницы или `flush`.
+- `besm6_media` владеет семантикой устройств; SD-backend заменяет только
+  внешнюю память (`mem_rd_*`/`mem_wr_*`), не эмуляцию контроллеров.
+
+## 4. Paging / swap
+
+- Default: `PAGED_MMU=0`, `paging_enable_i=0`, `mmu_bypass_i=1` — direct
+  physical, без PTE и fault'ов.
+- Opt-in `PAGED_MMU=1`: `besm6_mmu_paged` ×2 (fetch/data), PTE 16 бит,
+  `{present, modified, referenced, supervisor, x, w, r, ppn}`.
+- PTE reads OR-merge между fetch/data копиями: `referenced` и `modified`
+  видны вместе; записи идут в обе копии.
+- Page-fault — sticky latch (`fault_cause_o`, `fault_addr_o`) до `clear_i`.
+- Swap: page = 12 SD-секторов, sector = 3 SD-сектора; write-back только при
+  `modified`, затем сброс бита.
+- Политика swap — guest/host software: A200T — будущий контроллер, Zynq —
+  ARM, Tang — AE350 (не инстанцирован). Механизм без политики.
+
+## 5. Board-обвязка
+
+| Профиль | Top | Каталог | Ограничения |
+|---|---|---|---|
+| A200T | `fpga/a200t/besm6_a200t_top.sv` | `fpga/a200t/` | XDC placeholders, Vivado Tcl не запускался |
+| Zynq | `fpga/zynq/rtl/besm6_zynq_top.sv` | `fpga/zynq/` | XDC/BD recipe, PS AXI-Lite |
+| Tang | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | CST placeholders, Gowin Tcl не запускался |
+
+Zynq PS-интерфейс: AXI4-Lite control `0x43C00000` (boot/status, FIFO,
+каталог, `FILE_*` mailbox, memory window, PTE/RP/RZ, swap doorbell) и
+AXI4-Lite media master в зарезервированную PS DDR.
+
+## 6. Что доказано, а что нет
+
+**Доказано (RTL/симуляция):**
+
+- Все три профиля: Slang/Icarus elaboration, directed smoke, paged-remap;
+- Zynq: Yosys `hierarchy -check` для 32K/64K/128K; `check -assert` на
+  AXI-Lite блоках;
+- A200T: directed paging TB, 64K/128K wrappers;
+- Tang: 4 конфигурации elaboration, boot и paging TB;
+- shared paged MMU: 147 checks; unit/suite тесты зелёные.
+
+**Измеренная частота:** только ECP5-85F (block-level OOC harness) —
+**7,65 МГц** post-route, WNS −100,3 нс, критический путь FPU. Для
+A200T/Zynq/Tang, ASIC и 33/77 МГц измерений нет.
+
+**Не доказано:**
+
+- Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
+  bitstream для A200T/Zynq/Tang.
+- Tang DDR3 — явный non-functional seam; нужен Gowin DDR3 IP + word/burst
+  bridge.
+- 128K external SRAM требует дочернюю плату и реальный pinout.
+- SD SPI проверен только в симуляции; реальная карта, электрика, hot-plug
+  не проверены.
+- XDC/CST — placeholders.
+- Нет native OS swap handler и end-to-end E70 swap; нет native MONSYS boot.
+
+## 7. Связанные документы
+
+- [`paging-swap.md`](paging-swap.md) — модель paging/swap и PTE.
+- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
+  CPI/area.
+- [`chip-economics.md`](chip-economics.md) — платы, частота, ECP5/Sky130.
+- `fpga/a200t/README.md`, `fpga/zynq/README.md`, `fpga/tang138k/README.md` —
+  board-специфика.
