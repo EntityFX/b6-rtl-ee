@@ -13,8 +13,11 @@
 //     result-ready cycle.
 //   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
 //     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
-//     and the 48-iteration bit loops are evaluated one iteration per clock
-//     instead of being unrolled into one long combinational path.
+//     runs two iterations per clock (radix-4 grouping, same `stop`/2^39
+//     shortcut); PACK/UNPACK consume 8 bits per clock; COUNT and ANX are
+//     fully parallel popcount / leading-one operators.  The grouped helpers
+//     below replay the package loops bit-for-bit, so the architectural result
+//     is unchanged while the slow-op latency drops from 42/50 cycles.
 //
 // The architectural result is bit-identical to the package-level `fpu_exec`:
 // the same intermediate representation, the same early-stop divider, the same
@@ -65,6 +68,201 @@ module besm6_fpu_unit (
         fpu_is_slow = (op == FPU_DIV) || (op == FPU_PACK) ||
                       (op == FPU_UNPACK) || (op == FPU_COUNT) ||
                       (op == FPU_ANX);
+    endfunction
+
+    // ------------------------------------------------------------------
+    // Exact grouped replicas of the package slow-path loops.
+    //
+    // The architecture is defined by the bit-serial loops in
+    // besm6_fpu_pkg / fpu_exec.  The helpers below evaluate several loop
+    // iterations per clock but keep the exact per-iteration data flow, so
+    // the result is bit-identical to the package oracle:
+    //
+    //   * DIV: the non-restoring `nr_div` step is applied
+    //     DIV_STEPS_PER_CYCLE times per clock with the same early `stop`
+    //     and 2^39 shortcut.  Only exponent/quotient are architecturally
+    //     visible, so the extra zero-weight steps used when 40 is not a
+    //     multiple of the group size cannot change the result.
+    //   * PACK / UNPACK: the 48-bit conditional-shift loops are applied in
+    //     six 8-bit groups (ascending for PACK, descending for UNPACK),
+    //     preserving the original mask/val consumption order.  One shared
+    //     group datapath per operation keeps the area near the bit-serial
+    //     baseline.
+    //   * COUNT / ANX: parallel popcount / leading-one encoder replaces the
+    //     48-iteration loops.
+    // ------------------------------------------------------------------
+    localparam int DIV_STEPS_PER_CYCLE = 2;
+    localparam int DIV_ITERATIONS =
+        (40 + DIV_STEPS_PER_CYCLE - 1) / DIV_STEPS_PER_CYCLE;
+    localparam logic [5:0] DIV_ITERATIONS_Q = DIV_ITERATIONS;
+    localparam logic [5:0] PACK_GROUPS = 6'd6;
+
+    typedef struct packed {
+        logic signed [63:0] rem;
+        logic signed [63:0] quot;
+        logic [39:0]        bitmask;
+        logic               stop;
+    } div_state_t;
+
+    typedef struct packed {
+        logic [47:0] res;
+        logic [47:0] v;
+    } unpack_state_t;
+
+    // One `nr_div` loop body.  This is a literal copy of the body in
+    // besm6_fpu_pkg::nr_div (same unsigned tmp compare, same signed xor
+    // sign test, same quotient/remainder updates).
+    function automatic div_state_t fpu_div_one_step(
+        input div_state_t s,
+        input logic signed [63:0] d
+    );
+        div_state_t n;
+        logic [63:0] tmp;
+        begin
+            n = s;
+            if (!n.stop) begin
+                if (n.rem == 64'sd0) begin
+                    n.stop = 1'b1;
+                end else begin
+                    tmp = n.rem + BIT40 - 64'd1;
+                    if (tmp < (64'd2 * BIT40 - 64'd1)) begin
+                        n.rem = n.rem * 2;
+                    end else if ($signed(n.rem ^ d) >= 0) begin
+                        n.quot = n.quot + n.bitmask;
+                        n.rem  = n.rem * 2 - d;
+                    end else begin
+                        n.quot = n.quot - n.bitmask;
+                        n.rem  = n.rem * 2 + d;
+                    end
+                    n.bitmask = n.bitmask >> 1;
+                end
+            end
+            fpu_div_one_step = n;
+        end
+    endfunction
+
+    function automatic div_state_t fpu_div_group_step(
+        input div_state_t s,
+        input logic signed [63:0] d
+    );
+        div_state_t n;
+        begin
+            n = s;
+            for (int i = 0; i < DIV_STEPS_PER_CYCLE; i = i + 1)
+                n = fpu_div_one_step(n, d);
+            fpu_div_group_step = n;
+        end
+    endfunction
+
+    // PACK loop, 8 ascending iterations.  mask bit selects; data bit is
+    // inserted at bit 47 after the conditional right shift.
+    function automatic logic [47:0] fpu_pack_group8(
+        input logic [47:0] res,
+        input logic [7:0] data,
+        input logic [7:0] mask
+    );
+        logic [47:0] t;
+        begin
+            t = res;
+            for (int j = 0; j < 8; j = j + 1) begin
+                if (mask[j]) begin
+                    t = t >> 1;
+                    t[47] = data[j];
+                end
+            end
+            fpu_pack_group8 = t;
+        end
+    endfunction
+
+    // UNPACK loop, 8 descending iterations (mask MSB first).  Result shifts
+    // every bit; a set mask bit consumes the current top bit of v.
+    function automatic unpack_state_t fpu_unpack_group8(
+        input logic [47:0] res,
+        input logic [47:0] v,
+        input logic [7:0] mask
+    );
+        unpack_state_t s;
+        begin
+            s.res = res;
+            s.v = v;
+            for (int j = 0; j < 8; j = j + 1) begin
+                s.res = s.res << 1;
+                if (mask[7 - j]) begin
+                    s.res[0] = s.v[47];
+                    s.v = s.v << 1;
+                end
+            end
+            fpu_unpack_group8 = s;
+        end
+    endfunction
+
+    // Popcount of one byte with a small balanced adder tree.
+    function automatic logic [3:0] fpu_pop8(input logic [7:0] w);
+        logic [1:0] a, b, c, d;
+        logic [2:0] e, f;
+        begin
+            a = {1'b0, w[0]} + {1'b0, w[1]};
+            b = {1'b0, w[2]} + {1'b0, w[3]};
+            c = {1'b0, w[4]} + {1'b0, w[5]};
+            d = {1'b0, w[6]} + {1'b0, w[7]};
+            e = a + b;
+            f = c + d;
+            fpu_pop8 = e + f;
+        end
+    endfunction
+
+    function automatic logic [5:0] fpu_popcount48(input logic [47:0] w);
+        logic [3:0] p0, p1, p2, p3, p4, p5;
+        logic [4:0] q0, q1, q2;
+        logic [5:0] r0;
+        begin
+            p0 = fpu_pop8(w[7:0]);
+            p1 = fpu_pop8(w[15:8]);
+            p2 = fpu_pop8(w[23:16]);
+            p3 = fpu_pop8(w[31:24]);
+            p4 = fpu_pop8(w[39:32]);
+            p5 = fpu_pop8(w[47:40]);
+            q0 = p0 + p1;
+            q1 = p2 + p3;
+            q2 = p4 + p5;
+            r0 = q0 + q1;
+            fpu_popcount48 = r0 + q2;
+        end
+    endfunction
+
+    // Highest set-bit index (0 = LSB), or 48 for zero.  Six 8-bit
+    // priority encoders selected high-to-low; shorter than a 48-deep chain.
+    function automatic logic [3:0] fpu_msb8(input logic [7:0] w);
+        begin
+            if (w[7]) fpu_msb8 = 4'd7;
+            else if (w[6]) fpu_msb8 = 4'd6;
+            else if (w[5]) fpu_msb8 = 4'd5;
+            else if (w[4]) fpu_msb8 = 4'd4;
+            else if (w[3]) fpu_msb8 = 4'd3;
+            else if (w[2]) fpu_msb8 = 4'd2;
+            else if (w[1]) fpu_msb8 = 4'd1;
+            else if (w[0]) fpu_msb8 = 4'd0;
+            else fpu_msb8 = 4'd8;
+        end
+    endfunction
+
+    function automatic logic [5:0] fpu_msb48(input logic [47:0] w);
+        logic [3:0] h5, h4, h3, h2, h1, h0;
+        begin
+            h5 = fpu_msb8(w[47:40]);
+            h4 = fpu_msb8(w[39:32]);
+            h3 = fpu_msb8(w[31:24]);
+            h2 = fpu_msb8(w[23:16]);
+            h1 = fpu_msb8(w[15:8]);
+            h0 = fpu_msb8(w[7:0]);
+            if (h5 != 4'd8)      fpu_msb48 = 6'd40 + h5;
+            else if (h4 != 4'd8) fpu_msb48 = 6'd32 + h4;
+            else if (h3 != 4'd8) fpu_msb48 = 6'd24 + h3;
+            else if (h2 != 4'd8) fpu_msb48 = 6'd16 + h2;
+            else if (h1 != 4'd8) fpu_msb48 = 6'd8 + h1;
+            else if (h0 != 4'd8) fpu_msb48 = h0;
+            else                 fpu_msb48 = 6'd48;
+        end
     endfunction
 
     // Two-cycle fast path.  Stage 1 produces exactly the (exponent, mantissa,
@@ -303,13 +501,9 @@ module besm6_fpu_unit (
     logic [5:0]  r_q;
     logic [5:0]  step_q;
 
-    // PACK / UNPACK / COUNT / ANX scratch.
+    // PACK / UNPACK scratch.
     logic [47:0] res48_q;
     logic [47:0] v_q;
-    logic [47:0] m64_q;
-    logic [5:0]  cnt_q;
-    logic        found_q;
-    logic [5:0]  hb_q;
 
     // DIV scratch (same names/roles as nr_div).
     logic signed [63:0] rem_q;
@@ -369,13 +563,45 @@ module besm6_fpu_unit (
         end
     end
 
-    logic [63:0] div_tmp;
-    assign div_tmp = rem_q + BIT40 - 64'd1;
+    // Registered slow-path next state.  The grouped DIV step and the
+    // PACK/UNPACK group muxes are combinational functions of the current
+    // registers; result capture happens one cycle after the last group.
+    div_state_t    div_next_c;
+    unpack_state_t unpack_next_c;
+    logic [47:0]   pack_next_c;
+    logic [5:0]    pack_base;
+    logic [5:0]    unpack_base;
+
+    always_comb begin
+        div_state_t cur;
+        cur.rem     = rem_q;
+        cur.quot    = quot_q;
+        cur.bitmask = bitmask_q;
+        cur.stop    = stop_q;
+        div_next_c  = fpu_div_group_step(cur, div_q);
+    end
+
+    // One shared 8-bit group datapath per operation; step_q selects the
+    // 8-bit slice instead of instantiating six copies of the group loop.
+    always_comb begin
+        pack_base   = (step_q < PACK_GROUPS) ? {step_q[2:0], 3'b000} : 6'd0;
+        pack_next_c = fpu_pack_group8(res48_q,
+                                      acc_q[pack_base +: 8],
+                                      val_q[pack_base +: 8]);
+    end
+
+    always_comb begin
+        unpack_base   = (step_q < PACK_GROUPS)
+                        ? (6'd40 - {step_q[2:0], 3'b000}) : 6'd40;
+        unpack_next_c = fpu_unpack_group8(res48_q, v_q,
+                                          val_q[unpack_base +: 8]);
+    end
 
     logic [96:0] slow_final;
     logic [63:0] div_zero_test;
     logic [95:0] anx_shift;
     logic [5:0]  anx_hb;
+    logic [5:0]  anx_msb;
     int          anx_nbits;
 
     always_comb begin
@@ -383,6 +609,7 @@ module besm6_fpu_unit (
         div_zero_test = {16'd0, val_q} ^ ({16'd0, val_q} << 1);
         anx_shift     = 96'd0;
         anx_hb        = 6'd48;
+        anx_msb       = 6'd48;
         anx_nbits     = 0;
 
         case (op_q)
@@ -393,13 +620,16 @@ module besm6_fpu_unit (
                 slow_final = {1'b0, 48'd0, res48_q};
             end
             FPU_COUNT: begin
+                // fpu_count_ones(acc) -> 48-bit value -> cyclic add.
                 slow_final = {1'b0, 48'd0,
-                              fpu_cyclic_add({42'd0, cnt_q}, val_q)};
+                              fpu_cyclic_add({42'd0, fpu_popcount48(acc_q)},
+                                             val_q)};
             end
             FPU_ANX: begin
                 if (acc_q != 48'd0) begin
-                    anx_hb    = found_q ? (6'd48 - hb_q) : 6'd48;
-                    anx_nbits = 48 - int'(anx_hb);
+                    anx_msb   = fpu_msb48(acc_q);        // msb index 0..47
+                    anx_hb    = 6'd48 - anx_msb;         // fpu_highest_bit
+                    anx_nbits = anx_msb;                 // nbits = 48 - hb
                     anx_shift = fpu_shift(acc_q, prev_y_q, anx_nbits);
                     slow_final = {1'b0, anx_shift[47:0],
                                   fpu_cyclic_add({42'd0, anx_hb}, val_q)};
@@ -456,10 +686,6 @@ module besm6_fpu_unit (
             step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= 48'd0;
-            m64_q     <= 48'd0;
-            cnt_q     <= 6'd0;
-            found_q   <= 1'b0;
-            hb_q      <= 6'd0;
             rem_q     <= 64'sd0;
             div_q     <= 64'sd0;
             quot_q    <= 64'sd0;
@@ -478,24 +704,17 @@ module besm6_fpu_unit (
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
-                    if (step_q < 6'd40) begin
-                        if (!stop_q) begin
-                            if (rem_q == 64'sd0) begin
-                                stop_q <= 1'b1;
-                            end else begin
-                                if (div_tmp < (64'd2 * BIT40 - 64'd1)) begin
-                                    rem_q <= rem_q * 2;
-                                end else if ($signed(rem_q ^ div_q) >= 0) begin
-                                    quot_q <= quot_q + bitmask_q;
-                                    rem_q  <= rem_q * 2 - div_q;
-                                end else begin
-                                    quot_q <= quot_q - bitmask_q;
-                                    rem_q  <= rem_q * 2 + div_q;
-                                end
-                                bitmask_q <= bitmask_q >> 1;
-                            end
-                        end
-                        step_q <= step_q + 6'd1;
+                    // Apply DIV_STEPS_PER_CYCLE non-restoring iterations per
+                    // clock.  Once the early `stop` fires every remaining
+                    // quotient bit is zero, so finalize on the next edge.
+                    if (step_q < DIV_ITERATIONS_Q) begin
+                        rem_q     <= div_next_c.rem;
+                        quot_q    <= div_next_c.quot;
+                        bitmask_q <= div_next_c.bitmask;
+                        stop_q    <= div_next_c.stop;
+                        step_q    <= div_next_c.stop
+                                     ? DIV_ITERATIONS_Q
+                                     : (step_q + 6'd1);
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -503,13 +722,10 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_PACK: begin
-                    if (step_q < 6'd48) begin
-                        if (val_q[step_q[5:0]]) begin
-                            res48_q <= res48_q >> 1;
-                            if (acc_q[step_q[5:0]])
-                                res48_q[47] <= 1'b1;
-                        end
-                        step_q <= step_q + 6'd1;
+                    // Six 8-bit groups (ascending), then finalize.
+                    if (step_q < PACK_GROUPS) begin
+                        res48_q <= pack_next_c;
+                        step_q  <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
@@ -517,44 +733,23 @@ module besm6_fpu_unit (
                     end
                 end
                 FPU_UNPACK: begin
-                    if (step_q < 6'd48) begin
-                        res48_q <= res48_q << 1;
-                        if (m64_q[47]) begin
-                            if (v_q[47])
-                                res48_q[0] <= 1'b1;
-                            v_q <= v_q << 1;
-                        end
-                        m64_q  <= m64_q << 1;
-                        step_q <= step_q + 6'd1;
+                    // Six 8-bit groups (descending), then finalize.
+                    if (step_q < PACK_GROUPS) begin
+                        res48_q <= unpack_next_c.res;
+                        v_q     <= unpack_next_c.v;
+                        step_q  <= step_q + 6'd1;
                     end else begin
                         result_q <= slow_final;
                         done_q   <= 1'b1;
                         busy_q   <= 1'b0;
                     end
                 end
-                FPU_COUNT: begin
-                    if (step_q < 6'd48) begin
-                        if (acc_q[step_q[5:0]])
-                            cnt_q <= cnt_q + 6'd1;
-                        step_q <= step_q + 6'd1;
-                    end else begin
-                        result_q <= slow_final;
-                        done_q   <= 1'b1;
-                        busy_q   <= 1'b0;
-                    end
-                end
-                FPU_ANX: begin
-                    if (step_q < 6'd48) begin
-                        if (acc_q[47 - step_q[5:0]] && !found_q) begin
-                            found_q <= 1'b1;
-                            hb_q    <= 47 - step_q[5:0];
-                        end
-                        step_q <= step_q + 6'd1;
-                    end else begin
-                        result_q <= slow_final;
-                        done_q   <= 1'b1;
-                        busy_q   <= 1'b0;
-                    end
+                FPU_COUNT, FPU_ANX: begin
+                    // Fully parallel popcount / leading-one + shift; the
+                    // result is captured on the first cycle after issue.
+                    result_q <= slow_final;
+                    done_q   <= 1'b1;
+                    busy_q   <= 1'b0;
                 end
                 default: begin
                     // Defensive: only slow ops enter busy_q.
@@ -578,10 +773,6 @@ module besm6_fpu_unit (
             step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= acc_i;
-            m64_q     <= val_i;
-            cnt_q     <= 6'd0;
-            found_q   <= 1'b0;
-            hb_q      <= 6'd0;
             qe_q      <= div_qe;
             quot_q    <= div_short ? div_rem : 64'sd0;
             rem_q     <= div_rem;
@@ -595,7 +786,7 @@ module besm6_fpu_unit (
                 fast_pend_q <= 1'b0;
                 // Exact-divisor DIV is already finished: finalize next cycle.
                 if ((op_i == FPU_DIV) && div_short)
-                    step_q <= 6'd40;
+                    step_q <= DIV_ITERATIONS_Q;
             end else begin
                 // Capture stage 1; stage 2 lands next cycle.
                 fast_pre_q  <= fast_pre_c;

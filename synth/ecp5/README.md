@@ -144,6 +144,49 @@ Artifacts:
 | `%TEMP%\opencode\ecp5-fetch3\core_ooc_abc.json` | nextpnr input netlist |
 | `%TEMP%\opencode\ecp5-fetch3\pnr_33.log`, `report_33.json` | 2-stage FPU + index-order FIFO P&R / timing |
 
+## Grouped slow FPU path (2026-12-03, branch `fpu-div-pack`)
+
+This is the next measurement after the 21.65 MHz index-order-FIFO record; the
+7.65, 18.37 and 21.65 MHz records above are kept unchanged. Only the
+multi-cycle slow path of `besm6_fpu_unit.sv` changed: DIV runs two
+non-restoring steps per clock (radix-4 with the same early `stop`/2^39
+shortcut), PACK/UNPACK consume 8 bits per clock through one shared group
+datapath, and COUNT/ANX use parallel popcount/leading-one logic. The fast path
+and the pipeline/FIFO control are untouched.
+
+A first attempt with 16-bit PACK/UNPACK groups measured **19.89 MHz** (seed 1)
+and **20.16 MHz** (seed 2) with **+4,972 LUT4**; it was rejected. The 8-bit
+shared-datapath variant below is the kept result.
+
+| Metric | Value |
+|---|---:|
+| Post-route fmax (seed 1) | **22.77 MHz** (43.92 ns) |
+| WNS vs 33 MHz (seed 1) | **−13.62 ns** |
+| Critical path | `u_core.id_ex_a_q` → ID/EX branch/EA → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` CE |
+| Critical path composition | **43.92 ns** (13.57 ns logic + 30.36 ns routing) |
+| Critical path is FPU? | **No** |
+| LUT4 / CCU2C / FF (mapped) | 14,242 / 1,651 / 4,484 |
+| `TRELLIS_COMB` | 17,986 / 83,640 (21.5 %) |
+| MULT18X18D / DP16KD | 14 / 0 |
+
+Area/timing delta vs the 21.65 MHz baseline: **+977 LUT4 (+7.4 %)**,
+**+147 CCU2C (+9.8 %)**, **−61 FF**, `TRELLIS_COMB` +1,275 (+7.6 %). The added
+logic is the grouped PACK/UNPACK datapath and the second non-restoring DIV
+step; the post-route critical path remains the fetch/hazard cone, so slow-op
+latency improved (DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 commit cycles)
+without an fmax regression. Seeds 2–3 were started on the same netlist but did
+not finish within this session (the host was shared with other gates); the
+seed-1 non-regression result is the recorded one.
+
+Artifacts:
+
+| Path | Contents |
+|---|---|
+| `%TEMP%\opencode\ecp5-divpack-g8\synth_ooc_abc.log` | 8-bit grouped slow path synthesis (legacy ABC) |
+| `%TEMP%\opencode\ecp5-divpack-g8\core_ooc_abc.json` | nextpnr input netlist |
+| `%TEMP%\opencode\ecp5-divpack-g8\pnr_33_seed1.log`, `report_33_seed1.json` | seed-1 P&R / timing |
+| `%TEMP%\opencode\ecp5-divpack\...` | rejected 16-bit-group experiment (19.89/20.16 MHz) |
+
 ## Why a wrapper is used
 
 `besm6_core_pipe` is an internal block, not a pin-level FPGA top. Its 127 ports
