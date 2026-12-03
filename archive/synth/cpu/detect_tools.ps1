@@ -1,8 +1,8 @@
 # Detect the EDA tools used by the CPU-only synthesis/lint baseline.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/cpu/detect_tools.ps1
-#   pwsh -NoProfile -File synth/cpu/detect_tools.ps1 -Json
+#   pwsh -NoProfile -File archive/synth/cpu/detect_tools.ps1
+#   pwsh -NoProfile -File archive/synth/cpu/detect_tools.ps1 -Json
 #
 # This script only looks for existing installations.  It never installs or
 # downloads anything.

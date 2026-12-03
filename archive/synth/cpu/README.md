@@ -20,7 +20,7 @@ tree, `run_verilator_lint.ps1` completed with **29 width warnings**
 `run_yosys.ps1` gets past the FPU package but Yosys 0.71+140 fails on `import`
 at `besm6_decoder.sv:59`, before hierarchy/check/stat. With the Yosys `slang`
 plugin and explicit asynchronous reset/synchronous clear, the reproducible
-`pwsh -NoProfile -File synth/cpu/run_slang_check.ps1` completes CPU
+`pwsh -NoProfile -File archive/synth/cpu/run_slang_check.ps1` completes CPU
 hierarchy/opt/check/stat with **0 check problems**. This is word-level
 elaboration, not mapped synthesis or timing closure. The tool status and
 results below describe the earlier run, not the current environment.
@@ -30,7 +30,7 @@ results below describe the earlier run, not the current environment.
 Detection command:
 
 ```powershell
-pwsh -NoProfile -File synth/cpu/detect_tools.ps1
+pwsh -NoProfile -File archive/synth/cpu/detect_tools.ps1
 ```
 
 | Tool | Status | Version / path |
@@ -68,44 +68,44 @@ Run from the repository root.
 ### Icarus: parse + elaboration (available today)
 
 ```powershell
-pwsh -NoProfile -File synth/cpu/run_iverilog_elab.ps1
+pwsh -NoProfile -File archive/synth/cpu/run_iverilog_elab.ps1
 ```
 
 POSIX equivalent:
 
 ```bash
 iverilog -g2012 -Wall -I sv/rtl -s besm6_core -o /tmp/besm6_cpu.vvp \
-  $(grep -E '^sv/' synth/cpu/besm6_cpu.f)
+  $(grep -E '^sv/' archive/synth/cpu/besm6_cpu.f)
 ```
 
 ### Yosys: elaboration + `check` + generic `stat`
 
 ```powershell
-pwsh -NoProfile -File synth/cpu/run_yosys.ps1
+pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1
 # or, if yosys is not on PATH:
-pwsh -NoProfile -File synth/cpu/run_yosys.ps1 -Yosys C:\tools\oss-cad-suite\bin\yosys.exe
+pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1 -Yosys C:\tools\oss-cad-suite\bin\yosys.exe
 ```
 
 Direct invocation:
 
 ```bash
-mkdir -p synth/cpu/logs
-yosys -l synth/cpu/logs/yosys_cpu.log -s synth/cpu/yosys_cpu.ys
+mkdir -p archive/synth/cpu/logs
+yosys -l archive/synth/cpu/logs/yosys_cpu.log -s archive/synth/cpu/yosys_cpu.ys
 ```
 
 ### Verilator: lint only
 
 ```powershell
-pwsh -NoProfile -File synth/cpu/run_verilator_lint.ps1
+pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1
 # strict mode: warnings become a non-zero exit code
-pwsh -NoProfile -File synth/cpu/run_verilator_lint.ps1 -Strict
+pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1 -Strict
 ```
 
 Direct invocation (default `-Wno-fatal` so all findings are collected):
 
 ```bash
 verilator --lint-only -Wall --top-module besm6_core \
-  -f synth/cpu/besm6_cpu.f --Mdir synth/cpu/logs/verilator_obj \
+  -f archive/synth/cpu/besm6_cpu.f --Mdir archive/synth/cpu/logs/verilator_obj \
   -Wno-fatal \
   -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY
 ```
@@ -203,9 +203,9 @@ timing or area.
 
 ## Notes
 
-- `synth/cpu/logs/` is local build output; `synth/cpu/logs/.gitignore` keeps
+- `archive/synth/cpu/logs/` is local build output; `archive/synth/cpu/logs/.gitignore` keeps
   generated logs, `.vvp` files and Verilator build dirs untracked.
 - The Yosys script and the `.f` list must be edited together.
   `run_yosys.ps1` refuses to run if their source sets differ.
-- `synth/cpu` deliberately contains no machine wrapper, `xc_wrapper`,
+- `archive/synth/cpu` deliberately contains no machine wrapper, `xc_wrapper`,
   math/print/media, RAM or testbench sources.

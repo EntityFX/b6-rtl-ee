@@ -27,7 +27,7 @@ Icarus elaboration is the currently available baseline:
 
 ```powershell
 $env:IVERILOG_BIN = Join-Path $env:TEMP 'iverilog-portable\app\bin'
-pwsh -NoProfile -File synth/soc/run_iverilog_elab.ps1
+pwsh -NoProfile -File archive/synth/soc/run_iverilog_elab.ps1
 ```
 
 Yosys and Verilator are not installed in the current environment. Do not claim

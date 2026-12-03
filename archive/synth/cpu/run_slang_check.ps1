@@ -24,7 +24,7 @@ if (Test-Path -LiteralPath (Join-Path $suiteRoot 'environment.ps1')) {
 $logDir = Join-Path $PSScriptRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir "slang_check_$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
-$script = 'read_slang --single-unit -f synth/cpu/besm6_cpu.f --top besm6_core; hierarchy -check -top besm6_core; opt; check -assert; stat'
+$script = 'read_slang --single-unit -f archive/synth/cpu/besm6_cpu.f --top besm6_core; hierarchy -check -top besm6_core; opt; check -assert; stat'
 Write-Host "Yosys: $Yosys"
 Write-Host "Log: $log"
 & $Yosys -Q -m slang -l $log -p $script 2>&1 | Out-Null

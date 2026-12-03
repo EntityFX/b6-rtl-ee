@@ -46,7 +46,7 @@ asynchronous load value missing for `p_attach.i` at
 `sv/rtl/besm6_media.sv:1121`; CPU-only Slang is 0 warnings / 0 problems. This
 check is not a timing or hardware signoff.
 AST compilation alone is not a synthesis result. CPU-only Slang lowering and
-`check` do complete; see `synth/cpu/README.md`.
+`check` do complete; see `archive/synth/cpu/README.md`.
 
 For a fail-closed repeat, `run_slang_check.ps1` invokes the plugin with
 `check -assert` and an explicit unroll limit. On the tested Windows build the
@@ -114,7 +114,7 @@ All commands are run from the snapshot root.
 | 2b | sv2v → Yosys diagnostic | `sv2v` then Yosys on the converted file | **BLOCKED** (two further blockers) |
 | 3 | Icarus RTL elaboration | `pwsh -NoProfile -File synth/complete/run_iverilog_elab.ps1` | **PASS** |
 | 4 | Icarus directed testbench | `pwsh -NoProfile -File synth/complete/run_iverilog_tb.ps1` | **PASS** (91 cases, 474 cycles) |
-| 5 | Existing SoC elaboration | `pwsh -NoProfile -File synth/soc/run_iverilog_elab.ps1` | **FAIL** (stale `.f`, see below) |
+| 5 | Existing SoC elaboration | `pwsh -NoProfile -File archive/synth/soc/run_iverilog_elab.ps1` | **FAIL** (stale `.f`, see below) |
 | 5b | Existing SoC unit test | `python -m unittest tests.test_besm6_soc -v` | **PASS** (6 tests) |
 | 6 | OpenSTA | `pwsh -NoProfile -File synth/complete/run_opensta.ps1` | **BLOCKED** |
 
@@ -291,12 +291,12 @@ claimed.
   - `COMPLETE_HELLO chars=3 2d 42 fe K=1001 H=1 retired=2`
   - `COMPLETE_MMU A=112233445566 MEM[C00]=112233445566 active=1 fault=0`
   - `COMPLETE_IRQ ack=1 vector=141 K=501 ret=1000 sup=1`
-- Existing `synth/soc/run_iverilog_elab.ps1`: **FAIL** because
-  `synth/soc/besm6_soc.f` is stale — it omits `besm6_mmu.sv`,
+- Existing `archive/synth/soc/run_iverilog_elab.ps1`: **FAIL** because
+  `archive/synth/soc/besm6_soc.f` is stale — it omits `besm6_mmu.sv`,
   `besm6_irq_ctrl.sv`, `besm6_supervisor.sv`, which `besm6_soc_top` now
   instantiates (`Unknown module type`, 4 errors). The unit test
   `tests.test_besm6_soc` uses its own correct list and **PASSES** (6 tests).
-  Fix if desired: add those three files to `synth/soc/besm6_soc.f`.
+  Fix if desired: add those three files to `archive/synth/soc/besm6_soc.f`.
 
 ## Ordered next actions
 

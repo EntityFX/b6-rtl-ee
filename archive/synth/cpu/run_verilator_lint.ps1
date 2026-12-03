@@ -1,9 +1,9 @@
 # Verilator lint-only baseline for the CPU-only source set.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/cpu/run_verilator_lint.ps1
-#   pwsh -NoProfile -File synth/cpu/run_verilator_lint.ps1 -Strict
-#   pwsh -NoProfile -File synth/cpu/run_verilator_lint.ps1 -Verilator C:\path\verilator.exe
+#   pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1
+#   pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1 -Strict
+#   pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1 -Verilator C:\path\verilator.exe
 #
 # Default mode keeps -Wno-fatal so every diagnostic is collected in one run;
 # -Strict removes it (warnings become a non-zero exit) for CI gating.
@@ -94,7 +94,7 @@ $verilatorArgs = @(
   '--lint-only',
   '-Wall',
   '--top-module', 'besm6_core',
-  '-f', 'synth/cpu/besm6_cpu.f',
+  '-f', 'archive/synth/cpu/besm6_cpu.f',
   '--Mdir', $objDir
 )
 if (-not $Strict) { $verilatorArgs += '-Wno-fatal' }

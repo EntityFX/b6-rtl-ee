@@ -5,8 +5,8 @@
 # cell counts or timing.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/soc/run_iverilog_elab.ps1
-#   pwsh -NoProfile -File synth/soc/run_iverilog_elab.ps1 -Iverilog C:\path\iverilog.exe
+#   pwsh -NoProfile -File archive/synth/soc/run_iverilog_elab.ps1
+#   pwsh -NoProfile -File archive/synth/soc/run_iverilog_elab.ps1 -Iverilog C:\path\iverilog.exe
 
 [CmdletBinding()]
 param(
@@ -77,7 +77,7 @@ $iverilogArgs = @(
 ) + $sources
 
 Write-Host "Icarus: $exe"
-Write-Host "Sources: $($sources.Count) files from synth/soc/besm6_soc.f"
+Write-Host "Sources: $($sources.Count) files from archive/synth/soc/besm6_soc.f"
 Write-Host "Command: iverilog $($iverilogArgs -join ' ')"
 
 if ($NoLog) {

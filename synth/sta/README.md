@@ -55,7 +55,7 @@ so it was stopped here. That is the remaining blocker for real timing.
   - 12,800,135 bytes, SHA-256
     `EC0E1067A35C8BF20B11E58D1E8AC53326067E4DAC84A125CC1B917A3518D0D9`
   - 428 `cell (...)` groups; area values are in um^2.
-- Yosys frontend: `read_slang` (the same frontend used by `synth/area/`),
+- Yosys frontend: `read_slang` (the same frontend used by `synth/stat/`),
   because the RTL uses SystemVerilog constructs the Verilog frontend rejects.
 
 ### Flow

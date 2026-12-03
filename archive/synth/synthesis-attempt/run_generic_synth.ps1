@@ -1,7 +1,7 @@
 # Generic (technology-independent) gate-level synthesis attempt.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/complete/synthesis-attempt/run_generic_synth.ps1 `
+#   pwsh -NoProfile -File archive/synth/synthesis-attempt/run_generic_synth.ps1 `
 #     -Snapshot C:\path\to\frozen\snapshot
 #
 #   # optional: also write the generic netlist into the output directory

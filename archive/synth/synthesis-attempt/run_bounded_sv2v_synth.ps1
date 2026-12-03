@@ -1,7 +1,7 @@
 # Bounded generic synthesis via sv2v + native Yosys (NO technology library).
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/complete/synthesis-attempt/run_bounded_sv2v_synth.ps1 `
+#   pwsh -NoProfile -File archive/synth/synthesis-attempt/run_bounded_sv2v_synth.ps1 `
 #     -Snapshot C:\path\to\frozen\snapshot
 #
 # This reproduces the bounded artifact in artifacts/:

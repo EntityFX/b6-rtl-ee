@@ -89,7 +89,7 @@ MMU, boot ROM/copy, IRQ/supervisor, UART, timer and the dense `besm6_media`
 model, and it uses the golden core. Since the smaller services configuration
 already terminates at 27 min without a netlist/stat, the complete top does not
 fit the "finishes reasonably" condition for this run. The repository's earlier
-attempts (`synth/complete/synthesis-attempt/README.md`) document the same class
+attempts (`archive/synth/synthesis-attempt/README.md`) document the same class
 of failure: SAT-share stack overflow after ~2 h 50 min for the default full-SoC
 flow, and exit 3 in `techmap` for the lean flow on the 192-bit math. No number
 is claimed here.
@@ -216,7 +216,8 @@ yosys -l "$env:TEMP\opencode\stat\machine_services_synth.log" -p `
 ```
 
 `besm6_media_dpi.sv` cannot be lowered by Slang (DPI-C call lowering fails at
-its line 423), so it is passed as a blackbox exactly as in `synth/area`. Its own
+its line 423), so it is passed as a blackbox exactly as in the earlier area
+measurement. Its own
 small control FSM is therefore not counted; the published services area would
 be a lower bound if that run completed. The dense `besm6_media` array is not
 instantiated under `BESM6_HYBRID_MEDIA`.

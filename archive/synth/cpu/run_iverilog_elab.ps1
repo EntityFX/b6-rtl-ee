@@ -5,10 +5,10 @@
 # latches, multiple drivers, unconstrained nets, cell counts or timing.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/cpu/run_iverilog_elab.ps1
-#   pwsh -NoProfile -File synth/cpu/run_iverilog_elab.ps1 -Iverilog C:\path\iverilog.exe
+#   pwsh -NoProfile -File archive/synth/cpu/run_iverilog_elab.ps1
+#   pwsh -NoProfile -File archive/synth/cpu/run_iverilog_elab.ps1 -Iverilog C:\path\iverilog.exe
 #
-# Logs and the elaboration .vvp are written to synth/cpu/logs/.
+# Logs and the elaboration .vvp are written to archive/synth/cpu/logs/.
 
 [CmdletBinding()]
 param(
@@ -85,7 +85,7 @@ $iverilogArgs = @(
 ) + $sources
 
 Write-Host "Icarus: $exe"
-Write-Host "Sources: $($sources.Count) files from synth/cpu/besm6_cpu.f"
+Write-Host "Sources: $($sources.Count) files from archive/synth/cpu/besm6_cpu.f"
 Write-Host "Command: iverilog $($iverilogArgs -join ' ')"
 
 if ($NoLog) {

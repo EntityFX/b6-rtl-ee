@@ -9,7 +9,7 @@ technology-mapped netlist and has no timing, area (um²) or fmax meaning.
 - Frozen snapshot: `git archive 3c3fb19` extracted to
   `%TEMP%\opencode\b6-synth-3c3fb19` (no working-tree edits used)
 - Scope: this attempt only added new files under
-  `synth/complete/synthesis-attempt/`; it did not edit RTL/tests/docs/tools and
+  `archive/synth/synthesis-attempt/`; it did not edit RTL/tests/docs/tools and
   did not commit. (Other agents' working-tree edits were not used: the snapshot
   is `git archive 3c3fb19`.)
 
@@ -68,7 +68,7 @@ Run from the snapshot root:
 
 ```powershell
 yosys -Q -m slang -l cpu_generic_lean.log -p `
- "read_slang -j 1 --unroll-limit 16000 --single-unit -f synth/cpu/besm6_cpu.f --top besm6_core; hierarchy -check -top besm6_core; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos; write_verilog -noexpr -noattr besm6_cpu_generic_gates.v"
+ "read_slang -j 1 --unroll-limit 16000 --single-unit -f archive/synth/cpu/besm6_cpu.f --top besm6_core; hierarchy -check -top besm6_core; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos; write_verilog -noexpr -noattr besm6_cpu_generic_gates.v"
 ```
 
 Result: exit 0; `check` reported 0 problems.
@@ -181,7 +181,7 @@ The generic netlist is explicitly rejected by the STA gate:
 ```powershell
 pwsh -NoProfile -File synth/complete/run_sta.ps1 -AllowUnrecordedPolicy `
   -PreflightOnly -NoLog `
-  -Netlist synth/complete/synthesis-attempt/artifacts/besm6_soc_complete_generic_bb_gates.v
+  -Netlist archive/synth/synthesis-attempt/artifacts/besm6_soc_complete_generic_bb_gates.v
 # RESULT: BLOCKED; exit 127
 # MISSING: OpenSTA (sta.exe)
 # MISSING: timing liberty file (-Liberty <cells.lib>)

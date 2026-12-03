@@ -1,16 +1,16 @@
 # Yosys CPU-only elaboration / RTL-check / generic-stat flow.
 #
 # Usage (from anywhere):
-#   pwsh -NoProfile -File synth/cpu/run_yosys.ps1
-#   pwsh -NoProfile -File synth/cpu/run_yosys.ps1 -Yosys C:\path\yosys.exe
+#   pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1
+#   pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1 -Yosys C:\path\yosys.exe
 #
-# This runs synth/cpu/yosys_cpu.ys:
+# This runs archive/synth/cpu/yosys_cpu.ys:
 #   read_verilog -sv -> hierarchy -check -top besm6_core -> proc -> opt ->
 #   check -> stat
 # It is not a technology-mapped synthesis run: no area, cell-count or fmax
 # claim can be made from its output.
 #
-# Logs are written to synth/cpu/logs/ (ignored by the repo's *.log rule).
+# Logs are written to archive/synth/cpu/logs/ (ignored by the repo's *.log rule).
 
 [CmdletBinding()]
 param(
@@ -82,7 +82,7 @@ $ysSources = [regex]::Matches($ysText, 'sv/rtl/[A-Za-z0-9_./-]+\.sv') |
 
 $drift = Compare-Object -ReferenceObject $fSources -DifferenceObject $ysSources
 if ($drift) {
-  Write-Host 'ERROR: synth/cpu/besm6_cpu.f and synth/cpu/yosys_cpu.ys list different sources.'
+  Write-Host 'ERROR: archive/synth/cpu/besm6_cpu.f and archive/synth/cpu/yosys_cpu.ys list different sources.'
   $drift | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
   exit 2
 }
@@ -94,10 +94,10 @@ $log = Join-Path $logDir "yosys_cpu_$stamp.log"
 
 $yosysArgs = @()
 if (-not $NoLog) { $yosysArgs += @('-l', $log) }
-$yosysArgs += @('-s', 'synth/cpu/yosys_cpu.ys')
+$yosysArgs += @('-s', 'archive/synth/cpu/yosys_cpu.ys')
 
 Write-Host "Yosys: $exe"
-Write-Host "Sources: $($fSources.Count) files from synth/cpu/besm6_cpu.f"
+Write-Host "Sources: $($fSources.Count) files from archive/synth/cpu/besm6_cpu.f"
 Write-Host "Command: yosys $($yosysArgs -join ' ')"
 
 & $exe @yosysArgs 2>&1 | ForEach-Object { Write-Host $_ }

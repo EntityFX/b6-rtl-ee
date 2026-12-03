@@ -95,7 +95,7 @@ job — 880 206 retire-границ; BEMSH — 1 043 000 retired) доказыв
 
 ### 2.1. Состав RTL
 
-Source list CPU — `synth/cpu/besm6_cpu.f`; полного top —
+Source list CPU — `archive/synth/cpu/besm6_cpu.f`; полного top —
 `synth/complete/besm6_complete.f`. Группы файлов:
 
 - **CPU/core:** `besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_alu.sv`,
@@ -140,7 +140,7 @@ C-active (историческое ApplyC) применяется к адрес�
 доказательство невозможности mapping. Slang-путь обходит его.
 
 ```powershell
-# CPU-only: -f synth/cpu/besm6_cpu.f --top besm6_core -> besm6_cpu_generic_gates.v
+# CPU-only: -f archive/synth/cpu/besm6_cpu.f --top besm6_core -> besm6_cpu_generic_gates.v
 # Full top: -f synth/complete/besm6_complete.f --top besm6_soc_complete_top
 yosys -Q -m slang -p "read_slang -j 1 --unroll-limit 16000 --single-unit -f <source-list>; hierarchy -check -top <top>; proc; opt -full; memory_map; opt; techmap; opt; check; stat; write_verilog -noexpr -noattr <out>.v"
 ```
