@@ -30,7 +30,7 @@ module besm6_mem_bsram #(
   output logic [47:0]          rdata_o,
   output logic                 error_o
 );
-  logic [47:0] mem [0:WORDS-1];
+  (* ram_style = "block" *) logic [47:0] mem [0:WORDS-1];
   logic        ready_q;
   logic [47:0] rdata_q;
 

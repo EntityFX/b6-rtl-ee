@@ -152,6 +152,7 @@ module besm6_media_sd_store #(
   localparam logic [4:0] ST_ERROR      = 5'd10;
 
   logic [4:0] state;
+  integer     wb_sel;
 
   // 6-byte byte offset inside the 6144-byte page.
   function automatic logic [13:0] word_byte_off(input logic [9:0] word);
@@ -255,15 +256,14 @@ module besm6_media_sd_store #(
               state      <= ST_LOAD_REQ;
             end
           end else begin
-            // Index of lowest set dirty bit.  A small priority loop is
-            // clearer than a variable rotate for the synthesizer.
-            work_idx_q <= '0;
+            // Index of the lowest set dirty bit.  A fixed loop with a
+            // sentinel avoids a `break`, which Icarus 12 does not support.
+            wb_sel = -1;
             for (int b = 0; b < PAGE_SECTORS; b = b + 1) begin
-              if (cache_dirty_q[b]) begin
-                work_idx_q <= SEC_IDX_W'(b);
-                break;
-              end
+              if (cache_dirty_q[b] && (wb_sel < 0))
+                wb_sel = b;
             end
+            work_idx_q <= SEC_IDX_W'(wb_sel);
             state <= ST_WB_BUILD;
           end
         end
