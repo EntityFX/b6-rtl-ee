@@ -26,9 +26,13 @@
 
 module besm6_zynq_media_axi #(
   parameter int unsigned MEDIA_ADDR_W = 21,
-  parameter int unsigned AXI_ADDR_W   = 24,
+  parameter int unsigned AXI_ADDR_W   = 32,
   parameter int unsigned AXI_DATA_W   = 64,
-  parameter int unsigned WIN_STARVE   = 16
+  parameter int unsigned WIN_STARVE   = 16,
+  // Byte offset added to every media word address.  On Zynq this is the
+  // physical DDR base reserved for the media image (set by the block design
+  // / device tree); 0 is convenient for bare-metal and simulation.
+  parameter logic [AXI_ADDR_W-1:0] BASE_ADDR = '0
 ) (
   input  logic                          clk,
   input  logic                          rst,
@@ -136,14 +140,14 @@ module besm6_zynq_media_axi #(
   assign br_hs = m_axi_bready  && m_axi_bvalid;
   assign rr_hs = m_axi_rready  && m_axi_rvalid;
 
-  assign m_axi_awaddr  = AXI_ADDR_W'(addr_q) << 3;
+  assign m_axi_awaddr  = BASE_ADDR + (AXI_ADDR_W'(addr_q) << 3);
   assign m_axi_awvalid = (state == A_WRITE) && !aw_done;
   assign m_axi_wdata   = {{(AXI_DATA_W-48){1'b0}}, wdata_q};
   assign m_axi_wstrb   = 8'h3F;
   assign m_axi_wvalid  = (state == A_WRITE) && !w_done;
   assign m_axi_bready  = (state == A_BRESP);
 
-  assign m_axi_araddr  = AXI_ADDR_W'(addr_q) << 3;
+  assign m_axi_araddr  = BASE_ADDR + (AXI_ADDR_W'(addr_q) << 3);
   assign m_axi_arvalid = (state == A_READ);
 
   assign m_axi_rready  = (state == A_RRESP);

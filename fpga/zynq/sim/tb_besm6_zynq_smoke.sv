@@ -19,6 +19,26 @@ module tb_besm6_zynq_smoke;
   localparam int unsigned AXI_ADDR_W = 12;
   localparam int unsigned AXI_DATA_W = 64;
 
+  // Profile selection mirrors the build switches (run_smoke.ps1).
+`ifdef BESM6_SMOKE_128K
+  localparam int  DUT_WORDS  = 131072;
+  localparam int  DUT_ADDR_W = 17;
+  localparam bit  DUT_EXT    = 1'b1;
+`elsif BESM6_SMOKE_64K
+  localparam int  DUT_WORDS  = 65536;
+  localparam int  DUT_ADDR_W = 16;
+  localparam bit  DUT_EXT    = 1'b0;
+`else
+  localparam int  DUT_WORDS  = 32768;
+  localparam int  DUT_ADDR_W = 15;
+  localparam bit  DUT_EXT    = 1'b0;
+`endif
+`ifdef BESM6_SMOKE_PAGED
+  localparam bit  DUT_PAGED  = 1'b1;
+`else
+  localparam bit  DUT_PAGED  = 1'b0;
+`endif
+
   // hello.mem, word addresses 0x200..0x204.
   logic [47:0] hello [0:4];
   initial begin
@@ -77,7 +97,7 @@ module tb_besm6_zynq_smoke;
   logic                  s_axi_rready;
 
   // AXI-Lite media master (PL) to stub slave (PS).
-  logic [23:0]           m_awaddr;
+  logic [31:0]           m_awaddr;
   logic                  m_awvalid;
   logic                  m_awready;
   logic [AXI_DATA_W-1:0] m_wdata;
@@ -87,7 +107,7 @@ module tb_besm6_zynq_smoke;
   logic [1:0]            m_bresp;
   logic                  m_bvalid;
   logic                  m_bready;
-  logic [23:0]           m_araddr;
+  logic [31:0]           m_araddr;
   logic                  m_arvalid;
   logic                  m_arready;
   logic [AXI_DATA_W-1:0] m_rdata;
@@ -102,15 +122,9 @@ module tb_besm6_zynq_smoke;
   logic                  ext_ce_n, ext_we_n, ext_oe_n;
   logic                  ext_dq_oe;
   logic [5:0]            ext_be_n;
-  logic [14:0]           ext_addr;
+  logic [DUT_ADDR_W-1:0] ext_addr;
   logic [47:0]           ext_wdata;
-  logic [47:0]           ext_rdata = 48'd0;
-
-`ifdef BESM6_SMOKE_PAGED
-  localparam bit DUT_PAGED = 1'b1;
-`else
-  localparam bit DUT_PAGED = 1'b0;
-`endif
+  logic [47:0]           ext_rdata;
 
   // Reserved paged-MMU seam (not exercised by the direct 32K profile).
   logic                  pg_enable, pg_assign, pg_prot;
@@ -136,9 +150,9 @@ module tb_besm6_zynq_smoke;
   // DUT.
   // ---------------------------------------------------------------------
   besm6_zynq_top #(
-    .MEM_WORDS(32768),
-    .PHYS_ADDR_W(15),
-    .EXTERNAL_SRAM(1'b0),
+    .MEM_WORDS(DUT_WORDS),
+    .PHYS_ADDR_W(DUT_ADDR_W),
+    .EXTERNAL_SRAM(DUT_EXT),
     .PAGED_MMU(DUT_PAGED)
   ) dut (
     .pl_clk(clk),
@@ -214,7 +228,7 @@ module tb_besm6_zynq_smoke;
 
   // PS-side media stub.
   besm6_zynq_media_stub #(
-    .AXI_ADDR_W(24),
+    .AXI_ADDR_W(32),
     .AXI_DATA_W(64),
     .WORDS(65536)
   ) u_media_stub (
@@ -238,6 +252,20 @@ module tb_besm6_zynq_smoke;
     .s_axi_rvalid(m_rvalid),
     .s_axi_rready(m_rready)
   );
+
+  // ---------------------------------------------------------------------
+  // External SRAM model for the 128K profile.  Unused for 32K/64K BRAM.
+  // ---------------------------------------------------------------------
+  logic [47:0] ext_mem [0:DUT_WORDS-1];
+
+  always_comb begin
+    ext_rdata = DUT_EXT ? ext_mem[ext_addr] : 48'd0;
+  end
+
+  always_ff @(posedge clk) begin
+    if (DUT_EXT && !ext_ce_n && !ext_we_n)
+      ext_mem[ext_addr] <= ext_wdata;
+  end
 
   // ---------------------------------------------------------------------
   // AXI-Lite master helpers.
@@ -384,11 +412,11 @@ module tb_besm6_zynq_smoke;
     check(rd[13:0] == 14'd288, "volume zones");
 
     axil_write(R_PTE_ADDR, 64'h2);
-    axil_write(R_PTE_DATA, 64'h8C05);   // present/ref/r/x/sup + ppn 5
+    axil_write(R_PTE_DATA, 64'h0C05);   // present/mod + ppn 5 (PPN_W=5)
     axil_write(R_PTE_APPLY, 64'h1);
     axil_write(R_PTE_ADDR, 64'h2);
     axil_read(R_PTE_DATA, rd);
-    check(rd[15:0] == 16'h8C05, "PTE shadow round-trip");
+    check(rd[11:0] == 12'hC05, "PTE shadow/live readback round-trip");
 
     axil_read(R_SWAP_STATUS, rd);
     check(rd[0] == 1'b0, "no spurious page fault");

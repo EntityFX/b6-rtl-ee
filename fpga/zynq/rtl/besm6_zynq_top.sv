@@ -47,7 +47,9 @@ module besm6_zynq_top #(
   parameter bit          EXTERNAL_SRAM = (MEM_WORDS > 65536),
   parameter bit          PAGED_MMU     = 1'b0,
   parameter int unsigned AXI_ADDR_W    = 12,
-  parameter int unsigned AXI_DATA_W    = 64
+  parameter int unsigned AXI_DATA_W    = 64,
+  // Reserved PS DDR byte base for the media image (see block design).
+  parameter logic [31:0] MEDIA_AXI_BASE = 32'h0000_0000
 ) (
   input  logic                       pl_clk,
   input  logic                       pl_resetn,      // active-low PS reset
@@ -76,7 +78,7 @@ module besm6_zynq_top #(
   input  logic                       s_axi_rready,
 
   // PL -> PS AXI4-Lite media master.
-  output logic [23:0]                m_axi_media_awaddr,
+  output logic [31:0]                m_axi_media_awaddr,
   output logic                       m_axi_media_awvalid,
   input  logic                       m_axi_media_awready,
   output logic [AXI_DATA_W-1:0]      m_axi_media_wdata,
@@ -86,7 +88,7 @@ module besm6_zynq_top #(
   input  logic [1:0]                 m_axi_media_bresp,
   input  logic                       m_axi_media_bvalid,
   output logic                       m_axi_media_bready,
-  output logic [23:0]                m_axi_media_araddr,
+  output logic [31:0]                m_axi_media_araddr,
   output logic                       m_axi_media_arvalid,
   input  logic                       m_axi_media_arready,
   input  logic [AXI_DATA_W-1:0]      m_axi_media_rdata,
@@ -574,7 +576,8 @@ module besm6_zynq_top #(
     .AXI_ADDR_W(AXI_ADDR_W),
     .AXI_DATA_W(AXI_DATA_W),
     .PHYS_ADDR_W(PHYS_ADDR_W),
-    .VOL_SLOTS(4)
+    .VOL_SLOTS(4),
+    .PAGED(PAGED_MMU)
   ) u_ctrl (
     .clk(pl_clk),
     .rst(rst),
@@ -683,6 +686,7 @@ module besm6_zynq_top #(
     .paged_rz_we(paged_rz_we),
     .paged_rz_group(paged_rz_group),
     .paged_rz_wdata(paged_rz_wdata),
+    .pte_rdata_i(paged_pte_rdata),
 
     .fault_in(paged_page_fault | sock_mmu_fault),
     .fault_cause_in(paged_page_fault ? paged_fault_cause
@@ -716,8 +720,9 @@ module besm6_zynq_top #(
   // ---------------------------------------------------------------------
   besm6_zynq_media_axi #(
     .MEDIA_ADDR_W(21),
-    .AXI_ADDR_W(24),
-    .AXI_DATA_W(AXI_DATA_W)
+    .AXI_ADDR_W(32),
+    .AXI_DATA_W(AXI_DATA_W),
+    .BASE_ADDR(MEDIA_AXI_BASE)
   ) u_media_axi (
     .clk(pl_clk),
     .rst(rst),

@@ -66,6 +66,26 @@
 //   0x110 FILE_RESP_OFF   RW  [28:0] offset
 //   0x118 FILE_STATUS     RO  [0] pending, [1] ack_pulse, [2] overflow
 //   0x130 HEARTBEAT       RO  [31:0] free-running counter (liveness)
+//   0x140 PAGED_CTRL      RW  [0] paging_enable, [1] assignment_blocked (M17.0),
+//                             [2] protection_blocked (M17.1)
+//   0x148 PTE_ADDR        RW  [4:0] virtual page index
+//   0x150 PTE_DATA        RW  [15:0] {present,modified,referenced,sup,x,w,r,
+//                             ppn[PHYS_PAGES]}
+//   0x158 PTE_APPLY       W1P write the PTE (broadcast to both MMU copies)
+//   0x160 RP_GROUP        RW  [2:0] RP0..RP7
+//   0x168 RP_DATA         RW  [47:0] four PPN fields (PPN_W each)
+//   0x170 RP_APPLY        W1P import the RP group
+//   0x178 RZ_GROUP        RW  [1:0] RZ0..RZ3
+//   0x180 RZ_DATA         RW  [47:0] eight protection bits
+//   0x188 RZ_APPLY        W1P import the RZ group
+//   0x190 SWAP_DOORBELL   W1C [0] clear, [1] test-raise
+//   0x198 SWAP_STATUS     RO  [0] fault, [3:1] cause, [18:4] vaddr,
+//                             [19] pte_present, [20] pte_modified,
+//                             [21] pte_referenced, [22] swap_doorbell
+//   0x1A0 SWAP_CMD        RW  [0] start, [1] sector (0=page), [2] writeback,
+//                             [3] clear_modified
+//   0x1A8 SWAP_PAGE       RW  [14:0] virtual page / page number
+//   0x1B0 FAULT_COUNT     RO  [31:0] saturating fault/doorbell count
 //   0x200 + 0x20*slot     volume catalog slot 0..3:
 //          +0x00 ID_LO    RW  [31:0]
 //          +0x08 ID_HI    RW  [47:32]
@@ -81,7 +101,8 @@ module besm6_zynq_axil_ctrl #(
   parameter int unsigned AXI_ADDR_W    = 12,
   parameter int unsigned AXI_DATA_W    = 64,
   parameter int unsigned PHYS_ADDR_W   = 15,
-  parameter int unsigned VOL_SLOTS     = 4
+  parameter int unsigned VOL_SLOTS     = 4,
+  parameter bit          PAGED         = 1'b0
 ) (
   input  logic                       clk,
   input  logic                       rst,
@@ -202,6 +223,7 @@ module besm6_zynq_axil_ctrl #(
   output logic                       paged_rz_we,
   output logic [1:0]                 paged_rz_group,
   output logic [47:0]                paged_rz_wdata,
+  input  logic [15:0]                pte_rdata_i = 16'd0,
 
   // Fault/swap observation.  Until the paged MMU is merged these come from
   // the existing direct MMU (observability only); a present/PTE fault from
@@ -460,13 +482,14 @@ module besm6_zynq_axil_ctrl #(
       R_HEARTBEAT:      v = {32'd0, heartbeat_q};
       R_PAGED_CTRL:     v = paged_ctrl_q;
       R_PTE_ADDR:       v = {59'd0, pte_addr_q};
-      R_PTE_DATA:       v = {48'd0, pte_shadow[pte_addr_q]};
+      R_PTE_DATA:       v = PAGED ? {48'd0, pte_rdata_i}
+                                  : {48'd0, pte_shadow[pte_addr_q]};
       R_RP_GROUP:       v = {61'd0, rp_group_q};
       R_RP_DATA:        v = rp_shadow[rp_group_q];
       R_RZ_GROUP:       v = {62'd0, rz_group_q};
       R_RZ_DATA:        v = rz_shadow[rz_group_q];
       R_SWAP_STATUS:    v = {
-                          42'd0,
+                          41'd0,
                           swap_doorbell_q,
                           pte_referenced_in,
                           pte_modified_in,
