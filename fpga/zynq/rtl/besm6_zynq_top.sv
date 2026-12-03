@@ -106,17 +106,17 @@ module besm6_zynq_top #(
   output logic                       paged_pte_we,
   output logic [4:0]                 paged_pte_index,
   output logic [15:0]                paged_pte_wdata,
-  input  logic [15:0]                paged_pte_rdata      = 16'd0,
+  output logic [15:0]                paged_pte_rdata,
   output logic                       paged_rp_we,
   output logic [2:0]                 paged_rp_group,
   output logic [47:0]                paged_rp_wdata,
   output logic                       paged_rz_we,
   output logic [1:0]                 paged_rz_group,
   output logic [47:0]                paged_rz_wdata,
-  input  logic                       paged_page_fault     = 1'b0,
-  input  logic [1:0]                 paged_fault_cause    = 2'd0,
-  input  logic [14:0]                paged_fault_addr     = 15'd0,
-  input  logic                       paged_dirty          = 1'b0,
+  output logic                       paged_page_fault,
+  output logic [2:0]                 paged_fault_cause,
+  output logic [14:0]                paged_fault_addr,
+  output logic                       paged_dirty,
 
   // Interrupt to the PS (level; file mailbox, E57/E70/E71 doorbell or swap).
   output logic                       pl_irq
@@ -169,6 +169,12 @@ module besm6_zynq_top #(
   logic [2:0]  sock_mmu_fault_code;
   logic [14:0] sock_mmu_data_paddr;
   logic [14:0] sock_mmu_fetch_paddr;
+
+  // Paged-MMU fault observation (zero in the default direct profile).
+  logic [2:0]  sock_paged_fetch_cause;
+  logic [14:0] sock_paged_fetch_addr;
+  logic [2:0]  sock_paged_data_cause;
+  logic [14:0] sock_paged_data_addr;
 
   logic [7:0]  char_data;
   logic        char_we;
@@ -390,6 +396,23 @@ module besm6_zynq_top #(
     .mmu_data_active_o(),
     .mmu_active_o(),
 
+    .paged_pte_we_i(paged_pte_we),
+    .paged_pte_index_i(paged_pte_index),
+    .paged_pte_wdata_i(paged_pte_wdata),
+    .paged_pte_rdata_o(paged_pte_rdata),
+    .paged_rp_we_i(paged_rp_we),
+    .paged_rp_group_i(paged_rp_group),
+    .paged_rp_wdata_i(paged_rp_wdata),
+    .paged_rz_we_i(paged_rz_we),
+    .paged_rz_group_i(paged_rz_group),
+    .paged_rz_wdata_i(paged_rz_wdata),
+    .paged_assignment_blocked_i(mmu_bypass | paged_assignment_blocked),
+    .paged_protection_blocked_i(paged_protection_blocked),
+    .paged_fetch_fault_cause_o(sock_paged_fetch_cause),
+    .paged_fetch_fault_addr_o(sock_paged_fetch_addr),
+    .paged_data_fault_cause_o(sock_paged_data_cause),
+    .paged_data_fault_addr_o(sock_paged_data_addr),
+
     .profile_hosted_i(1'b1),
     .service_present_i({80{1'b1}}),
 
@@ -499,6 +522,24 @@ module besm6_zynq_top #(
     .effective_addr_o(),
     .m_flat_o()
   );
+
+  // ---------------------------------------------------------------------
+  // Paged-MMU / swap observation.  In the default direct profile the
+  // existing MMU fault is reported; with BESM6_PAGED_MMU the paged cause and
+  // virtual fault address come from the two besm6_mmu_paged copies.  A PTE
+  // `modified` clear after write-back is a PS/software operation; the PL
+  // exposes dirty as a future hardware status bit and leaves it 0 here.
+  // ---------------------------------------------------------------------
+`ifdef BESM6_PAGED_MMU
+  assign paged_page_fault = sock_mmu_fault;
+  assign paged_fault_cause = sock_mmu_fault_code;
+  assign paged_fault_addr  = sock_paged_data_addr | sock_paged_fetch_addr;
+`else
+  assign paged_page_fault = sock_mmu_fault;
+  assign paged_fault_cause = sock_mmu_fault_code;
+  assign paged_fault_addr  = sock_mmu_data_paddr;
+`endif
+  assign paged_dirty = 1'b0;
 
   // ---------------------------------------------------------------------
   // PL main memory.
@@ -655,11 +696,9 @@ module besm6_zynq_top #(
     .paged_rz_group(paged_rz_group),
     .paged_rz_wdata(paged_rz_wdata),
 
-    .fault_in(paged_page_fault | sock_mmu_fault),
-    .fault_cause_in(paged_page_fault ? {1'b0, paged_fault_cause}
-                                     : sock_mmu_fault_code),
-    .fault_addr_in(paged_page_fault ? paged_fault_addr
-                                    : sock_mmu_data_paddr),
+    .fault_in(paged_page_fault),
+    .fault_cause_in(paged_fault_cause),
+    .fault_addr_in(paged_fault_addr),
     .pte_present_in(1'b0),
     .pte_modified_in(paged_dirty),
     .pte_referenced_in(1'b0),

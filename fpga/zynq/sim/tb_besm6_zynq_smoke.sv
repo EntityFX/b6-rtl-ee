@@ -20,13 +20,14 @@ module tb_besm6_zynq_smoke;
   localparam int unsigned AXI_DATA_W = 64;
 
   // hello.mem, word addresses 0x200..0x204.
-  localparam logic [47:0] HELLO [0:4] = '{
-    48'h034202000000,
-    48'h0D8000000000,
-    48'h000204000000,
-    48'h000000800000,
-    48'h2D427A000000
-  };
+  logic [47:0] hello [0:4];
+  initial begin
+    hello[0] = 48'h034202000000;
+    hello[1] = 48'h0D8000000000;
+    hello[2] = 48'h000204000000;
+    hello[3] = 48'h000000800000;
+    hello[4] = 48'h2D427A000000;
+  end
 
   // Control register offsets (keep in sync with besm6_zynq_axil_ctrl.sv).
   localparam logic [11:0] R_SYS_CTRL      = 12'h000;
@@ -99,7 +100,7 @@ module tb_besm6_zynq_smoke;
   logic                  pl_irq;
 
   logic                  ext_ce_n, ext_we_n, ext_oe_n;
-  logic [16:0]           ext_addr;
+  logic [14:0]           ext_addr;
   logic [47:0]           ext_wdata;
   logic [47:0]           ext_rdata = 48'd0;
   logic                  ext_ready = 1'b1;
@@ -113,6 +114,11 @@ module tb_besm6_zynq_smoke;
   logic [47:0]           pg_rp_wdata;
   logic [1:0]            pg_rz_group;
   logic [47:0]           pg_rz_wdata;
+  logic [15:0]           pg_pte_rdata;
+  logic                  pg_page_fault;
+  logic [2:0]            pg_fault_cause;
+  logic [14:0]           pg_fault_addr;
+  logic                  pg_dirty;
 
   int errors = 0;
   int chars [0:15];
@@ -182,17 +188,17 @@ module tb_besm6_zynq_smoke;
     .paged_pte_we(pg_pte_we),
     .paged_pte_index(pg_pte_index),
     .paged_pte_wdata(pg_pte_wdata),
-    .paged_pte_rdata(16'd0),
+    .paged_pte_rdata(pg_pte_rdata),
     .paged_rp_we(pg_rp_we),
     .paged_rp_group(pg_rp_group),
     .paged_rp_wdata(pg_rp_wdata),
     .paged_rz_we(pg_rz_we),
     .paged_rz_group(pg_rz_group),
     .paged_rz_wdata(pg_rz_wdata),
-    .paged_page_fault(1'b0),
-    .paged_fault_cause(2'd0),
-    .paged_fault_addr(15'd0),
-    .paged_dirty(1'b0),
+    .paged_page_fault(pg_page_fault),
+    .paged_fault_cause(pg_fault_cause),
+    .paged_fault_addr(pg_fault_addr),
+    .paged_dirty(pg_dirty),
 
     .pl_irq(pl_irq)
   );
@@ -296,7 +302,7 @@ module tb_besm6_zynq_smoke;
     // 2. Preload hello.mem through the PS main-memory window.
     for (int i = 0; i < 5; i++) begin
       axil_write(R_MEM_ADDR, 64'h200 + i);
-      axil_write(R_MEM_DATA, {16'd0, HELLO[i]});
+      axil_write(R_MEM_DATA, {16'd0, hello[i]});
     end
 
     // 3. Boot at K=0o1000/H=0.

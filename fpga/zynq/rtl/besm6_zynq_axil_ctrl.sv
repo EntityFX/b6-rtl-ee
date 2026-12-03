@@ -432,9 +432,11 @@ module besm6_zynq_axil_ctrl #(
       R_BOOT_K:         v = {49'd0, boot_k_q};
       R_BOOT_H:         v = {63'd0, boot_h_q};
       R_CHAR_DATA:      v = {56'd0, char_fifo[char_rd]};
-      R_CHAR_STATUS:    v = {59'd0, char_count == 5'd0,
-                                    char_count == 5'd16,
-                                    char_overflow_q};
+      R_CHAR_STATUS:    v = {56'd0,
+                                    char_overflow_q,
+                                    (char_count == 5'd16),
+                                    (char_count == 5'd0),
+                                    char_count};
       R_CMD_STATUS:     v = cmd_status_q;
       R_CMD_A:          v = cmd_a_q;
       R_CMD_COUNT:      v = {32'd0, cmd_count_q};

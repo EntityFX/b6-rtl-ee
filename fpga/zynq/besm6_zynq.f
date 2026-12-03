@@ -29,6 +29,8 @@ sv/rtl/besm6_mem_controller.sv
 sv/rtl/besm6_irq_ctrl.sv
 sv/rtl/besm6_supervisor.sv
 sv/rtl/besm6_mmu.sv
+// Opt-in paged MMU (selected by +define+BESM6_PAGED_MMU).
+sv/rtl/besm6_mmu_paged.sv
 sv/rtl/besm6_math.sv
 sv/rtl/besm6_print.sv
 sv/rtl/besm6_media.sv
