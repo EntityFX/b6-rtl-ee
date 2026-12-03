@@ -1,4 +1,4 @@
-"""Icarus run of microcode/tb/besm6_microsequencer_tb.sv.
+"""Icarus run of archive/microcode/tb/besm6_microsequencer_tb.sv.
 
 The test skips cleanly when Icarus is absent.  It checks the exact scenario
 cycle counts and the self-checking PASS lines: linear sequence, conditional
@@ -15,8 +15,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEQ_RTL = ROOT / "microcode" / "rtl" / "besm6_microsequencer.sv"
-SEQ_TB = ROOT / "microcode" / "tb" / "besm6_microsequencer_tb.sv"
+SEQ_RTL = ROOT / "archive" / "microcode" / "rtl" / "besm6_microsequencer.sv"
+SEQ_TB = ROOT / "archive" / "microcode" / "tb" / "besm6_microsequencer_tb.sv"
 
 # Existing simulator helpers.  tools/rtl_sim.py owns the canonical search;
 # tests/test_besm6_service_fabric.py is the other committed find_iverilog.

@@ -1,4 +1,4 @@
-"""Pure-Python tests for microcode/asm/microcode_asm.py.
+"""Pure-Python tests for archive/microcode/asm/microcode_asm.py.
 
 No Icarus or C# dependency.  These tests pin the Phase 0 instruction
 encoding, the E64 example, label handling and the user-facing error cases.
@@ -16,8 +16,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASM_PATH = ROOT / "microcode" / "asm" / "microcode_asm.py"
-EXAMPLE = ROOT / "microcode" / "examples" / "e64_print.micro"
+ASM_PATH = ROOT / "archive" / "microcode" / "asm" / "microcode_asm.py"
+EXAMPLE = ROOT / "archive" / "microcode" / "examples" / "e64_print.micro"
 
 
 def load_assembler():

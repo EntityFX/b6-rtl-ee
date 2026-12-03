@@ -34,7 +34,7 @@ def verify(manifest, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory containing tape images")
-    parser.add_argument("--manifest", type=Path, default=ROOT / "manifest.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "tapes" / "manifest.json")
     args = parser.parse_args()
     records = verify(json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.directory)
     print(json.dumps({"tapes": records}, ensure_ascii=False, indent=2))

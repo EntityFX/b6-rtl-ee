@@ -1,4 +1,4 @@
-// Self-checking Icarus testbench for microcode/rtl/besm6_microsequencer.sv.
+// Self-checking Icarus testbench for archive/microcode/rtl/besm6_microsequencer.sv.
 //
 // Scenarios:
 //   1. linear sequence                  (MOVE, ALU, HALT)

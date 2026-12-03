@@ -32,14 +32,14 @@
 
 ## Что сделано в Phase 0
 
-- `microcode/isa.md` — формат 64-битной микрокоманды, opcode/condition,
+- `archive/microcode/isa.md` — формат 64-битной микрокоманды, opcode/condition,
   семантика 12-битного micro-PC, стека вызовов и WAIT.
-- `microcode/rtl/besm6_microsequencer.sv` — синтезируемый секвенсор:
+- `archive/microcode/rtl/besm6_microsequencer.sv` — синтезируемый секвенсор:
   12-битный PC, стек глубиной 4, `start`/`done`/`fault`, внешний ROM-порт,
   ограниченное ожидание.
-- `microcode/tb/besm6_microsequencer_tb.sv` — self-checking Icarus TB.
-- `microcode/asm/microcode_asm.py` — автономный ассемблер без зависимостей.
-- `microcode/examples/e64_print.micro` — иллюстративный control E64.
+- `archive/microcode/tb/besm6_microsequencer_tb.sv` — self-checking Icarus TB.
+- `archive/microcode/asm/microcode_asm.py` — автономный ассемблер без зависимостей.
+- `archive/microcode/examples/e64_print.micro` — иллюстративный control E64.
 - `tests/test_microcode_asm.py`, `tests/test_microcode_sequencer.py`.
 
 Non-goals Phase 0:
@@ -55,8 +55,8 @@ Non-goals Phase 0:
 Собрать пример:
 
 ```powershell
-python -X utf8 microcode/asm/microcode_asm.py `
-  microcode/examples/e64_print.micro `
+python -X utf8 archive/microcode/asm/microcode_asm.py `
+  archive/microcode/examples/e64_print.micro `
   -o $env:TEMP\e64_print.hex --symbols $env:TEMP\e64_print.json
 ```
 

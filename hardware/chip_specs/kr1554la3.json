@@ -152,7 +152,7 @@
     "https://www.texnic.ru/data/ims1554/ (secondary; unconditioned 8.5 ns conflict; not merged)",
     "https://lib.qrz.ru/book/export/html/5476 (secondary series reference; power rule and output drive)",
     "https://riostat.ru/spravochnik/ttl_2-6.php (secondary series reference; power rule and output drive)",
-    "chips/specs/kr1554la3.md and chips/specs/kr1554-series.md (project notes derived from the same secondary sources)"
+    "hardware/chips/specs/kr1554la3.md and hardware/chips/specs/kr1554-series.md (project notes derived from the same secondary sources)"
   ],
   "confidence": "provisional",
   "status": "provisional-secondary",

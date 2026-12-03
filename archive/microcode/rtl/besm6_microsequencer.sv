@@ -2,7 +2,7 @@
 //
 // This module is deliberately NOT instantiated in the SoC.  It implements
 // only the control part of the 64-bit microinstruction ISA documented in
-// microcode/isa.md:
+// archive/microcode/isa.md:
 //   * 12-bit micro-PC and a 4-deep 12-bit call stack;
 //   * idle/run/wait state, level start, done/fault pulses;
 //   * a combinational external ROM port (rom_addr_o/rom_data_i), so the
@@ -11,7 +11,7 @@
 //
 // One micro-op executes per clock.  A synchronous ROM with one-cycle latency
 // would need an extra fetch state; Phase 0 intentionally keeps the port
-// combinational and documents that trade-off in microcode/README.md.
+// combinational and documents that trade-off in archive/microcode/README.md.
 `ifndef BESM6_MICROSEQUENCER_SV
 `define BESM6_MICROSEQUENCER_SV
 
@@ -59,7 +59,7 @@ module besm6_microsequencer #(
   output logic [63:0] insn_o
 );
 
-  // Opcodes (must match microcode/isa.md and microcode_asm.py).
+  // Opcodes (must match archive/microcode/isa.md and microcode_asm.py).
   localparam logic [3:0] OP_NOP      = 4'd0;
   localparam logic [3:0] OP_MOVE     = 4'd1;
   localparam logic [3:0] OP_ALU      = 4'd2;

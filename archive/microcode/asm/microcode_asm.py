@@ -2,7 +2,7 @@
 """Standalone assembler for the BESM-6 64-bit microinstruction ISA.
 
 No third-party dependencies.  The canonical syntax and field layout live in
-``microcode/isa.md``; this file is intentionally self-contained so the
+``archive/microcode/isa.md``; this file is intentionally self-contained so the
 example and unit tests can use it without importing the RTL build.
 
 CLI:
@@ -20,8 +20,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Field positions, LSB = 0.  Keep in sync with microcode/isa.md and
-# microcode/rtl/besm6_microsequencer.sv.
+# Field positions, LSB = 0.  Keep in sync with archive/microcode/isa.md and
+# archive/microcode/rtl/besm6_microsequencer.sv.
 OP_SHIFT = 60
 COND_SHIFT = 57
 NEXT_SHIFT = 45

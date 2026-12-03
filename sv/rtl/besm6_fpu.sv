@@ -1,7 +1,7 @@
 // BESM-6 CPU floating-point combinational block.
 //
 // This package is a direct port of the normative Python oracle
-// `chips/floating.py` (itself a port of the C# mantissa/exponent path used by
+// `hardware/chips/floating.py` (itself a port of the C# mantissa/exponent path used by
 // MachineCore).  It is CPU arithmetic only: it contains no extracode, math
 // service, print or media semantics.
 //
@@ -18,7 +18,7 @@
 
 package besm6_fpu_pkg;
 
-  // Bit masks exactly as in chips/floating.py.
+  // Bit masks exactly as in hardware/chips/floating.py.
   localparam logic [63:0] M48  = 64'hFFFFFFFFFFFF;   // 2^48 - 1
   localparam logic [63:0] B40  = 64'hFFFFFFFFFF;     // 2^40 - 1
   localparam logic [63:0] B41  = 64'h1FFFFFFFFFF;    // 2^41 - 1

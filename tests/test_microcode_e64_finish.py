@@ -1,8 +1,8 @@
 """Phase 1 pilot: assemble and A/B-test the E64 finish/flush microcode.
 
 Checks that the committed .hex/.json are exactly what the Phase 0 assembler
-produces for microcode/programs/e64_finish.micro, then compiles and runs
-microcode/tb/besm6_e64_finish_ab_tb.sv against the hardwired reference
+produces for archive/microcode/programs/e64_finish.micro, then compiles and runs
+archive/microcode/tb/besm6_e64_finish_ab_tb.sv against the hardwired reference
 (besm6_e64_finish_ref) and the microcoded implementation
 (besm6_e64_finish_uc, sequencer + adapter + ROM).
 
@@ -23,14 +23,14 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASM_PATH = ROOT / "microcode" / "asm" / "microcode_asm.py"
-PROG = ROOT / "microcode" / "programs" / "e64_finish.micro"
-HEX = ROOT / "microcode" / "programs" / "e64_finish.hex"
-SYMBOLS = ROOT / "microcode" / "programs" / "e64_finish.json"
-SEQ_RTL = ROOT / "microcode" / "rtl" / "besm6_microsequencer.sv"
-REF_RTL = ROOT / "microcode" / "rtl" / "besm6_e64_finish_ref.sv"
-UC_RTL = ROOT / "microcode" / "rtl" / "besm6_e64_finish_uc.sv"
-TB = ROOT / "microcode" / "tb" / "besm6_e64_finish_ab_tb.sv"
+ASM_PATH = ROOT / "archive" / "microcode" / "asm" / "microcode_asm.py"
+PROG = ROOT / "archive" / "microcode" / "programs" / "e64_finish.micro"
+HEX = ROOT / "archive" / "microcode" / "programs" / "e64_finish.hex"
+SYMBOLS = ROOT / "archive" / "microcode" / "programs" / "e64_finish.json"
+SEQ_RTL = ROOT / "archive" / "microcode" / "rtl" / "besm6_microsequencer.sv"
+REF_RTL = ROOT / "archive" / "microcode" / "rtl" / "besm6_e64_finish_ref.sv"
+UC_RTL = ROOT / "archive" / "microcode" / "rtl" / "besm6_e64_finish_uc.sv"
+TB = ROOT / "archive" / "microcode" / "tb" / "besm6_e64_finish_ab_tb.sv"
 
 try:
     from tools.rtl_sim import locate_simulator

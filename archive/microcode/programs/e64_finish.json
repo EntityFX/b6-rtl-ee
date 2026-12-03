@@ -1,7 +1,7 @@
 {
   "entry": "start",
   "entry_pc": 0,
-  "source": "microcode/programs/e64_finish.micro",
+  "source": "archive/microcode/programs/e64_finish.micro",
   "symbols": {
     "debt": 27,
     "emit_fd": 11,

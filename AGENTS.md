@@ -12,7 +12,7 @@
 - `sv/rtl/` — RTL: CPU, память, экстракоды, сервисы, верхний уровень;
 - `sv/tb/` — тестбенчи, RAM, фикстуры;
 - `tests/` — RTL-тесты;
-- `chip_specs/`, `chips/specs/`, `chips/MICROCIRCUITS-AND-PRIMITIVES.md` —
+- `hardware/chip_specs/`, `hardware/chips/specs/`, `hardware/chips/MICROCIRCUITS-AND-PRIMITIVES.md` —
   спецификации микросхем;
 - `tools/rtl_sim.py`, `tools/export_rtl_fixture.py`,
   `tools/rtl_retire_compare.py`, `tools/monsys_retire_compare.py`,

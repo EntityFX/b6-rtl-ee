@@ -420,7 +420,7 @@ module besm6_xc_wrapper (
   assign dbg_arm_cont_o  = d_arm_cont_q;
 
   // -------------------------------------------------------------------------
-  // *63 / *65 subcommand tables (chips/block_io.py _system_extracode).
+  // *63 / *65 subcommand tables (hardware/chips/block_io.py _system_extracode).
   // Encoding: [49:48] = 0 invalid, 1 changed (write value), 2 unchanged.
   // -------------------------------------------------------------------------
   function automatic logic [49:0] sys63(input logic [14:0] sub);

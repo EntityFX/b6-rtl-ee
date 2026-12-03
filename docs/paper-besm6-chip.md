@@ -515,7 +515,7 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 21. [`pipeline.md`](pipeline.md) — memory-interface semantics.
 22. [`pipeline.md`](pipeline.md) — `.dub` на pipeline-машине.
 23. [`pipeline.md`](pipeline.md) — план FPU pipelining и retimed FPU.
-24. [`../microcode/phase1-report.md`](../microcode/phase1-report.md) — E64 на микрокоде.
+24. [`../archive/microcode/phase1-report.md`](../archive/microcode/phase1-report.md) — E64 на микрокоде.
 25. [`regression.md`](regression.md) — Dhrystone/DMIPS.
 26. [`regression.md`](regression.md) — runner всех `.dub`.
 27. `C:\projects\besm6.net` — локальный снимок C#-эталона [33], использованный как oracle; в b6-rtl-ee не входит.

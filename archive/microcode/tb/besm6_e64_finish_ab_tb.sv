@@ -94,7 +94,7 @@ module besm6_e64_finish_ab_tb;
         .WAIT_LIMIT(WAIT_LIMIT),
         .ROM_WORDS (ROM_WORDS),
         .ROM_DEPTH (ROM_WORDS),
-        .ROM_FILE  ("microcode/programs/e64_finish.hex"),
+        .ROM_FILE  ("archive/microcode/programs/e64_finish.hex"),
         .ENTRY_PC  (12'd0)
     ) uc_dut (
         .clk            (clk),

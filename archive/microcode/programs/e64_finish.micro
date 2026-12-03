@@ -2,7 +2,7 @@
 # skip_lines/separator debt -> done.
 #
 # Phase 1 pilot.  This program is NOT wired into the SoC; it is executed by
-# microcode/rtl/besm6_e64_finish_uc.sv, a small adapter around the Phase 0
+# archive/microcode/rtl/besm6_e64_finish_uc.sv, a small adapter around the Phase 0
 # besm6_microsequencer.  The datapath (line buffer, counters) stays hardwired.
 #
 # Micro-op convention used by the adapter (see besm6_e64_finish_uc.sv):

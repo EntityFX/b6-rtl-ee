@@ -9,11 +9,18 @@ reports/
 scans/
 *.log
 *.bin
-besm6_disk.bin
-besm6_drum.bin
+tapes/local/
+*.vvp
+*.vcd
+*.fst
+*.ghw
 ec_trace.log
 punch.out
 stdarray.out
+*.egg-info/
+
+# Node helpers for diagram rendering.
+docs/diagrams/node_modules/
 
 tools/CSharpBridge/bin/
 tools/CSharpBridge/obj/

@@ -1,7 +1,7 @@
 // besm6_e64_finish_uc -- microcoded E64 *_finishPrint() finish/flush tail.
 //
 // Same interface and observable datapath state as besm6_e64_finish_ref.  The
-// control is a 64-bit microprogram (microcode/programs/e64_finish.micro)
+// control is a 64-bit microprogram (archive/microcode/programs/e64_finish.micro)
 // executed by the Phase 0 besm6_microsequencer; this module is the small
 // adapter that maps micro-op fields to finish control signals and owns the
 // hardwired datapath counters.
@@ -35,7 +35,7 @@ module besm6_e64_finish_uc #(
     // ROM mux has no undriven inputs.
     parameter int unsigned ROM_WORDS  = 33,
     parameter int unsigned ROM_DEPTH  = 64,
-    parameter              ROM_FILE   = "microcode/programs/e64_finish.hex",
+    parameter              ROM_FILE   = "archive/microcode/programs/e64_finish.hex",
     parameter logic [11:0] ENTRY_PC   = 12'd0
 ) (
     input  logic               clk,
@@ -67,7 +67,7 @@ module besm6_e64_finish_uc #(
     output logic [3:0]         fault_code_o
 );
 
-    // Opcodes/conditions from microcode/isa.md.
+    // Opcodes/conditions from archive/microcode/isa.md.
     localparam logic [3:0] OP_SERVICE = 4'd5;
     localparam logic [3:0] OP_HALT    = 4'd10;
 

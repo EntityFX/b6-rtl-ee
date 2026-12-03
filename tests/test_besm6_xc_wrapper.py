@@ -1168,7 +1168,7 @@ class TestWrapperSource(unittest.TestCase):
         self.assertIn("CPU-owned vector boundary", self.wrapper)
 
     def test_system_tables_match_block_io(self):
-        # Values copied from chips/block_io.py _system_extracode.
+        # Values copied from hardware/chips/block_io.py _system_extracode.
         for text in ("48'h6A4F4B43456C", "48'h4F4320645962", "48'h82828F5C28F6",
                      "48'h000800000600", "48'h000000053977",
                      "15'd12273", "15'd448", "15'd496"):

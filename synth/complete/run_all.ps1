@@ -49,7 +49,7 @@ $results['iverilog_tb'] = $LASTEXITCODE
 
 Write-Host ''
 Write-Host '=== Stage 5: OpenSTA (first attempt) ==='
-$lib = Get-ChildItem -Path synth,chips,chip_specs -Recurse -Include *.lib,*.liberty -File -ErrorAction SilentlyContinue |
+$lib = Get-ChildItem -Path synth,hardware -Recurse -Include *.lib,*.liberty -File -ErrorAction SilentlyContinue |
   Select-Object -First 1
 $netlist = Get-ChildItem -Path synth -Recurse -Include *netlist*.v -File -ErrorAction SilentlyContinue |
   Select-Object -First 1

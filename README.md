@@ -111,11 +111,12 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 | `tests/` | unit/directed/lockstep/formal-обвязка |
 | `tools/` | Icarus-обвязка, C#-мост, regression-runner, компараторы |
 | `examples/` | Dhrystone, Fortran, Pascal, Algol, BESM-shell, FOREX |
-| `tapes/` | образы MONSYS и библиотек |
+| `tapes/` | образы MONSYS и библиотек + `manifest.json`; локальные `*.bin` — в `tapes/local/` |
 | `docs/` | архитектура, статус, верификация, платы, статья |
 | `synth/` | generic synthesis, formal, ECP5, Sky130, readiness |
 | `fpga/` | A200T, Zynq-7020, Tang 138K: top, filelist, constraints, README |
-| `microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
+| `hardware/` | chip specs (КР1531/КР1554 и др.) и справочные заметки |
+| `archive/microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
 | `verilator/` | быстрый C++-harness для `besm6_core_pipe` |
 | `hybrid/` | C++ media-модель и DPI-шим для hybrid Verilator |
 

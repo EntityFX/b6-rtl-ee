@@ -1,5 +1,5 @@
 // Four-phase control: RPK -> PVR -> SPOP -> IZOP -> RETIRE.  Stage transitions
-// mirror chips/gate_microsequence.py: clear dominates, hold suppresses
+// mirror hardware/chips/gate_microsequence.py: clear dominates, hold suppresses
 // issue/completion, and only RETIRE increments the retired counter.
 //
 // SPOP waits for the operand read handshake and IZOP waits for the store

@@ -127,7 +127,7 @@ if ($yosys.status -eq 'available') {
 $searchRoots = @(
   (Join-Path $root 'synth'),
   (Join-Path $root 'chips'),
-  (Join-Path $root 'chip_specs'),
+  (Join-Path $root 'hardware'),
   (Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite\share'),
   'C:\tools'
 ) | Where-Object { Test-Path -LiteralPath $_ }

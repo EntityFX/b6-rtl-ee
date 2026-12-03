@@ -357,7 +357,7 @@ baseline) и `14.0 (devel)` (suite), SBY `v0.71-7-gb21f778`, nextpnr-ice40
 `0.11.1-134-ge8cf7979`, ABC `1.01` (2026-11-28).
 
 **MISSING:** OpenSTA (не входит в Windows OSS CAD Suite 20261130), Liberty
-(нет `.lib`/`.liberty` в `synth/`, `chips/`, `chip_specs/`, suite `share/`),
+(нет `.lib`/`.liberty` в `synth/`, `hardware/chips/`, `hardware/chip_specs/`, suite `share/`),
 mapped netlist (нет под `synth/`), Vivado, Quartus, WSL/Docker (нет fallback
 Linux OpenSTA path). Suite: `oss-cad-suite-windows-x64-20261130.tgz`.
 

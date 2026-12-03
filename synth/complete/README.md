@@ -76,7 +76,7 @@ Portable, user-scoped installs only; no system-wide settings were changed.
 | sv2v | available | 0.0.13 | `%TEMP%\opencode\sv2v\sv2v-Windows\sv2v.exe` |
 | nextpnr | available | 0.11.1-134 | OSS CAD Suite |
 | OpenSTA (`sta`) | **MISSING** | — | not shipped in the Windows OSS CAD Suite 20261130 build |
-| Timing library | **MISSING** | — | no `.lib`/`.liberty` anywhere under `synth/`, `chips/`, `chip_specs/` |
+| Timing library | **MISSING** | — | no `.lib`/`.liberty` anywhere under `synth/`, `hardware/chips/`, `hardware/chip_specs/` |
 
 OSS CAD Suite source:
 `https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-30/oss-cad-suite-windows-x64-20261130.tgz`

@@ -8,7 +8,7 @@
 //
 // Implemented (simplified, explicitly bounded):
 //   *70  drum/dense disk word transfer.  Control-word fields are taken from
-//        HostedStorageService.Transfers.cs / chips/uvu_block.py:
+//        HostedStorageService.Transfers.cs / hardware/chips/uvu_block.py:
 //        bit 39 read, bit 38 physIo, bit 47 sectIo, bit 35 rawSect,
 //        unit [17:12], tract [4:0], sector [7:6], paragraph [25:24],
 //        page [34:30], disk zone [11:0]. Disk seek is a hosted no-op like C#;

@@ -16,25 +16,25 @@ S_FINAL_NL -> S_DONE`. В SoC ничего не интегрировано, ст
 
 | Файл | Назначение |
 |---|---|
-| `microcode/programs/e64_finish.micro` | 33-микрокомандная программа finish/flush |
-| `microcode/programs/e64_finish.hex` | образ `$readmemh`, 33 строки по 16 hex-цифр |
-| `microcode/programs/e64_finish.json` | карта символов (`entry_pc=0`, 8 меток) |
-| `microcode/rtl/besm6_e64_finish_ref.sv` | hardwired эталон, извлечённый из `besm6_print.sv` |
-| `microcode/rtl/besm6_e64_finish_uc.sv` | `besm6_microsequencer` + адаптер + ROM |
-| `microcode/tb/besm6_e64_finish_ab_tb.sv` | self-checking A/B TB |
+| `archive/microcode/programs/e64_finish.micro` | 33-микрокомандная программа finish/flush |
+| `archive/microcode/programs/e64_finish.hex` | образ `$readmemh`, 33 строки по 16 hex-цифр |
+| `archive/microcode/programs/e64_finish.json` | карта символов (`entry_pc=0`, 8 меток) |
+| `archive/microcode/rtl/besm6_e64_finish_ref.sv` | hardwired эталон, извлечённый из `besm6_print.sv` |
+| `archive/microcode/rtl/besm6_e64_finish_uc.sv` | `besm6_microsequencer` + адаптер + ROM |
+| `archive/microcode/tb/besm6_e64_finish_ab_tb.sv` | self-checking A/B TB |
 | `tests/test_microcode_e64_finish.py` | ассемблер + Icarus-прогон TB |
 
 Артефакты собраны Phase 0-ассемблером:
 
 ```powershell
-python -X utf8 microcode/asm/microcode_asm.py `
-  microcode/programs/e64_finish.micro `
-  -o microcode/programs/e64_finish.hex `
-  --symbols microcode/programs/e64_finish.json
+python -X utf8 archive/microcode/asm/microcode_asm.py `
+  archive/microcode/programs/e64_finish.micro `
+  -o archive/microcode/programs/e64_finish.hex `
+  --symbols archive/microcode/programs/e64_finish.json
 ```
 
 В `.json` поле `source` сохранено в переносимом виде
-`microcode/programs/e64_finish.micro` (без обратных слэшей Windows).
+`archive/microcode/programs/e64_finish.micro` (без обратных слэшей Windows).
 
 ## 2. Что именно извлечено из `besm6_print.sv`
 
@@ -133,7 +133,7 @@ ROM: **33 используемых слова × 64 бита = 2112 бит**. В
 
 ## 5. Покрытие TB
 
-`microcode/tb/besm6_e64_finish_ab_tb.sv` содержит независимую golden-модель
+`archive/microcode/tb/besm6_e64_finish_ab_tb.sv` содержит независимую golden-модель
 и сравнивает `ref == golden`, `uc == golden` (следовательно `ref == uc`) по
 потоку символов, финальным `skip_lines`/`line_count`/`line_dirty`,
 наличию `done`/`finished` и фатальному таймауту.
@@ -199,11 +199,11 @@ $env:PATH = "$root\bin;$root\lib;$env:PATH"
 
 # ref
 & "$root\bin\yosys.exe" -Q -l ref_stat.log -p `
- "read_verilog -sv microcode/rtl/besm6_e64_finish_ref.sv; hierarchy -check -top besm6_e64_finish_ref; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos"
+ "read_verilog -sv archive/microcode/rtl/besm6_e64_finish_ref.sv; hierarchy -check -top besm6_e64_finish_ref; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos"
 
 # uc (ROM как $readmemh-массив)
 & "$root\bin\yosys.exe" -Q -l uc_stat.log -p `
- "read_verilog -sv microcode/rtl/besm6_microsequencer.sv microcode/rtl/besm6_e64_finish_uc.sv; hierarchy -check -top besm6_e64_finish_uc; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos"
+ "read_verilog -sv archive/microcode/rtl/besm6_microsequencer.sv archive/microcode/rtl/besm6_e64_finish_uc.sv; hierarchy -check -top besm6_e64_finish_uc; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos"
 ```
 
 Обе команды завершились с `check: 0 problems`. Это generic-структуры, **не**
@@ -231,7 +231,7 @@ ROM-probe (временный модуль, не входит в deliverables; �
 ```verilog
 module e64_finish_rom_probe #(
     parameter ROM_DEPTH = 64,
-    parameter ROM_FILE  = "microcode/programs/e64_finish.hex"
+    parameter ROM_FILE  = "archive/microcode/programs/e64_finish.hex"
 ) (input [11:0] a, output [63:0] d);
     logic [63:0] rom [0:ROM_DEPTH-1];
     initial $readmemh(ROM_FILE, rom);
