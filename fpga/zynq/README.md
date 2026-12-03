@@ -203,9 +203,32 @@ Commands were run with the local toolchain (Yosys 0.71/slang 12.1, Icarus 14).
   128K paged; `check -assert` PASS on `besm6_zynq_axil_ctrl` and
   `besm6_zynq_media_axi`. Warnings are the pre-existing async-load notes in
   `besm6_media`/`besm6_mem_bsram`, not new errors.
-- Smoke: PASS for 32K, 64K, 128K (external-SRAM model) and 32K paged. Each
-  run preloads hello.mem through the PS memory window, boots direct at
-  K=0o1000, checks the output stream `2D 42 FE`, K=0o1001/H=1, retired=2, A=0,
-  a media-word round-trip, the catalog readback and a PTE shadow write/read.
+- Smoke: PASS for 32K, 64K, 128K (external-SRAM model) and 32K/128K paged.
+  Each direct run preloads hello.mem through the PS memory window, boots
+  direct at K=0o1000, checks the output stream `2D 42 FE`, K=0o1001/H=1,
+  retired=2, A=0, a media-word round-trip and the catalog readback. The paged
+  run then clears the CPU, maps virtual page 0 to physical page 2, preloads
+  hello at the translated physical address 0xA00, boots at virtual K=0o1000
+  and requires the same output/retire state plus PTE `present`/`referenced`
+  set. This exercises the shared `besm6_mmu_paged` in the Zynq top, not just
+  the standalone MMU test.
+
+Local default-path unit tests run on this tree:
+
+```text
+python -m unittest tests.test_besm6_mmu_paged tests.test_besm6_soc_complete \
+                   tests.test_besm6_bus tests.test_besm6_a200t
+Ran 24 tests ... OK
+python -m unittest tests.test_besm6_rtl
+Ran 12 tests ... OK
+```
+
+The full hosted golden `.dub` 13/13 run is not re-executed in this worktree:
+it needs the C# bridge and long simulations. The shared RTL under `sv/rtl/`
+is **byte-identical to master** (`git diff master -- sv/rtl` is empty); this
+profile adds only `fpga/zynq/` files and opt-in parameters, so the default
+32K direct path is unchanged. A bounded single-job `hello.dub` attempt hit an
+imposed 2M-cycle cap (not a state/output mismatch) and is not used as
+regression evidence.
 
 No mapped synthesis, timing, pinout, bitstream or hardware boot is claimed.

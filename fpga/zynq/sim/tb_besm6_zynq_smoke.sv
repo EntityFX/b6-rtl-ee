@@ -38,6 +38,8 @@ module tb_besm6_zynq_smoke;
 `else
   localparam bit  DUT_PAGED  = 1'b0;
 `endif
+  localparam int  PPN_W = (DUT_ADDR_W == 17) ? 7 :
+                          (DUT_ADDR_W == 16) ? 6 : 5;
 
   // hello.mem, word addresses 0x200..0x204.
   logic [47:0] hello [0:4];
@@ -64,6 +66,8 @@ module tb_besm6_zynq_smoke;
   localparam logic [11:0] R_MEDIA_DATA    = 12'h0C8;
   localparam logic [11:0] R_MEM_ADDR      = 12'h0D8;
   localparam logic [11:0] R_MEM_DATA      = 12'h0E0;
+  localparam logic [11:0] R_MMU_CTRL      = 12'h0A0;
+  localparam logic [11:0] R_PAGED_CTRL    = 12'h140;
   localparam logic [11:0] R_PTE_ADDR      = 12'h148;
   localparam logic [11:0] R_PTE_DATA      = 12'h150;
   localparam logic [11:0] R_PTE_APPLY     = 12'h158;
@@ -417,6 +421,80 @@ module tb_besm6_zynq_smoke;
     axil_write(R_PTE_ADDR, 64'h2);
     axil_read(R_PTE_DATA, rd);
     check(rd[11:0] == 12'hC05, "PTE shadow/live readback round-trip");
+
+    // 9. Paged translation integration (paged builds only).  Clear the CPU
+    //    (which also clears the PTE table), reload hello at physical page 2
+    //    (word 0x800), map virtual page 0 to ppn=2, enable paging, and boot
+    //    again at virtual K=0o1000.  The fetch/output must be identical.
+    if (DUT_PAGED) begin
+      logic [63:0] st2, ch2;
+      logic [63:0] pte_val;
+      int n2, guard2;
+      logic [63:0] pte_word;
+
+      axil_write(R_SYS_CTRL, 64'h1);      // clear CPU + paged MMU tables
+      axil_write(R_SYS_CTRL, 64'h0);
+      // Virtual page 0 maps to physical page 2; the image's page offset is
+      // 0x200, so the fetch lands at 0x800 + 0x200 = 0xA00.
+      for (int i = 0; i < 5; i++) begin
+        axil_write(R_MEM_ADDR, 64'hA00 + i);
+        axil_write(R_MEM_DATA, {16'd0, hello[i]});
+      end
+
+      // PTE[0] = present,r,w,x + ppn 2.
+      pte_word = (64'd1 << (PPN_W + 6)) |
+                 (64'd1 << (PPN_W + 2)) |
+                 (64'd1 << (PPN_W + 1)) |
+                 (64'd1 << (PPN_W + 0)) | 64'd2;
+      axil_write(R_PTE_ADDR, 64'h0);
+      axil_write(R_PTE_DATA, pte_word);
+      axil_write(R_PTE_APPLY, 64'h1);
+
+      axil_write(R_MMU_CTRL, 64'h0);      // clear bypass
+      axil_write(R_PAGED_CTRL, 64'h1);    // paging_enable=1
+
+      axil_write(R_BOOT_K, 64'(15'o1000));
+      axil_write(R_BOOT_H, 64'h0);
+      axil_write(R_BOOT_LOAD, 64'h1);
+
+      guard2 = 0;
+      st2 = 64'd0;
+      while (!st2[2] && guard2 < 4000) begin
+        repeat (10) @(posedge clk);
+        axil_read(R_SYS_STATUS, st2);
+        guard2 = guard2 + 1;
+      end
+      check(st2[2], "paged CPU did not reach HALT");
+
+      n2 = 0;
+      guard2 = 0;
+      axil_read(R_CHAR_STATUS, st2);
+      while (!st2[5] && guard2 < 64) begin
+        axil_read(R_CHAR_DATA, ch2);
+        if (n2 < 16) chars[n2] = ch2[7:0];
+        n2 = n2 + 1;
+        axil_read(R_CHAR_STATUS, st2);
+        guard2 = guard2 + 1;
+      end
+      check(n2 == 3, "paged hello character count");
+      check((n2 > 0) && (chars[0] == 8'h2D), "paged char0 = 2D");
+      check((n2 > 1) && (chars[1] == 8'h42), "paged char1 = 42");
+      check((n2 > 2) && (chars[2] == 8'hFE), "paged char2 = FE");
+
+      axil_read(R_RETIRED, rd);
+      check(rd == 64'd2, "paged retired == 2");
+      axil_read(R_CPU_KH, rd);
+      check(rd[14:0] == 15'o1001, "paged K == 0o1001");
+      check(rd[15] == 1'b1, "paged H == 1");
+      axil_read(R_CPU_A, rd);
+      check(rd[47:0] == 48'd0, "paged A == 0");
+
+      // The live PTE must show present and referenced after the run.
+      axil_write(R_PTE_ADDR, 64'h0);
+      axil_read(R_PTE_DATA, pte_val);
+      check(pte_val[PPN_W + 6] == 1'b1, "paged PTE present");
+      check(pte_val[PPN_W + 4] == 1'b1, "paged PTE referenced");
+    end
 
     axil_read(R_SWAP_STATUS, rd);
     check(rd[0] == 1'b0, "no spurious page fault");
