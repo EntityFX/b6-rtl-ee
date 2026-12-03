@@ -7,7 +7,8 @@ RTL и доказать совпадение состояния, памяти и
 
 Это **функциональная RTL-симуляция и hosted/diagnostic-стенд**. Это не нативная
 загрузка ОС, не подписанный кремний и не готовая плата: FPGA-профили
-поставляются как RTL-исходники без fit/timing/bitstream.
+поставляются как RTL-исходники без fit/bitstream; timing измерен только для
+ECP5-85F, Sky130 — только площадь.
 
 ## Архитектура
 
@@ -21,17 +22,18 @@ RTL и доказать совпадение состояния, памяти и
 | Направление | Статус |
 |---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
-| Pipeline `.dub` | **13/13 PASS exact** |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **7/13** на ветке 21,65 МГц |
 | Paged MMU | 147 checks + directed FPGA smoke |
 | FPGA-профили | A200T / Zynq-7020 / Tang 138K (RTL) |
-| ECP5-85F timing | **7,65 МГц** baseline; **18,37 МГц** с 2-stage FPU¹ |
+| ECP5-85F timing | **7,65 МГц** baseline; **18,37 МГц** с 2-stage FPU; **21,65 МГц** с index-order FIFO¹ |
 | Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
 | Native OS boot | **не доказан, вне scope** |
 
-¹ ветка `fpu-pipeline`, block-level OOC harness; не Xilinx/Tang и не ASIC.
-Полная матрица «доказано / измерено / не заявляется» —
-[`docs/status.md`](docs/status.md).
+¹ ветка `fpu-pipeline` (`3e2cd4c`), block-level OOC harness; не Xilinx/Tang и не ASIC.
+На этой ветке подтверждены 7/13 hosted `.dub` (13/13 — на pre-FPU-split baseline),
+поэтому 13/13 для 21,65 МГц не заявляется. Полная матрица
+«доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
 
 ## Что реализовано
 
@@ -132,14 +134,17 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 
 ### Производительность
 
-| Ядро | CPI (13 примеров) | MIPS при 18,37 МГц | MIPS при 33 МГц |
+| Ядро | CPI (13 примеров) | MIPS при 21,65 МГц | MIPS при 33 МГц |
 |---|---:|---:|---:|
-| Golden | 4,190 | ~4,4 | ~7,9 |
-| Pipeline | 2,776 | ~6,6 | ~11,9 |
+| Golden | 4,190 | ~5,2 | ~7,9 |
+| Pipeline (pre-FPU-split) | 2,776 | ~7,8 | ~11,9 |
 
 `MIPS = f / CPI` — guest-time при immediate-ready памяти; внешняя SRAM/DDR
-и wait states снизят реальный throughput. FPU-pipelining добавляет +1 цикл
-на fast FPU-операцию; точная дельта — в `docs/microarchitecture.md`.
+и wait states снизят реальный throughput. Для 21,65 МГц pipeline-колонка —
+композитная оценка: частота измерена на ветке `fpu-pipeline` (`3e2cd4c`),
+CPI 2,776 — на pre-FPU-split baseline; CPI новой ветки на всех 13 примерах
+не измерен. FPU-pipelining добавляет +1 цикл на fast FPU-операцию; точная
+дельта — в `docs/microarchitecture.md`.
 
 ### Схемы и paging
 
@@ -153,12 +158,14 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 |---|---|---|
 | ECP5-85F, baseline FPU | 7,65 МГц post-route | measured |
 | ECP5-85F, 2-stage FPU | 18,37 МГц post-route¹ | measured |
+| ECP5-85F, index-order FIFO | **21,65 МГц** post-route¹ | measured |
 | Sky130 HD, `besm6_core_pipe` | 0,507 мм², 88 609 cells | measured (area) |
 | Artix-7 / Zynq PL / Tang | — | not claimed |
 
-¹ block-level OOC harness, legacy ABC без ECP5 delay model; 33 МГц не
-достигнуты, критический путь после 2-stage FPU — fetch FIFO.
-Детали — `synth/ecp5/README.md`, `synth/sta/README.md`.
+¹ block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
+достигнуты, критический путь после index-order FIFO — EX hazard/flush/redirect.
+На ветке 21,65 МГц — 7/13 hosted `.dub`, не 13/13. Детали —
+`synth/ecp5/README.md`, `synth/sta/README.md`.
 
 ### Formal и lint
 
@@ -198,7 +205,8 @@ Default везде — **32K direct/identity**. Paging включается оп
 - [`docs/verilator.md`](docs/verilator.md) — full-machine Verilator.
 - [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
 - [`docs/roadmap.md`](docs/roadmap.md) — Definition of Done и backlog.
-- [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — препринт.
+- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — канонический FPGA-препринт: RTL, три профиля, paged MMU, SD, ECP5/Sky130, CPI/IPS.
+- [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — общий RTL/verification companion.
 
 ## Аналоги и место проекта
 

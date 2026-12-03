@@ -42,9 +42,10 @@
 | [`chip-economics.md`](chip-economics.md) | платы, ASIC-процесс, транзисторный бюджет, ECP5/Sky130 |
 | [`roadmap.md`](roadmap.md) | Definition of Done, effort, quality backlog, следующий этап |
 
-## Препринт
+## Препринты
 
-- [`paper-besm6-chip.md`](paper-besm6-chip.md) — препринт.
+- [`paper-fpga-besm6.md`](paper-fpga-besm6.md) — канонический препринт по FPGA-ветви: RTL-архитектура, три профиля, paged MMU, SD, верификация, ECP5/Sky130, CPI/IPS и сравнение с оригиналом.
+- [`paper-besm6-chip.md`](paper-besm6-chip.md) — общий RTL/verification companion: дифференциальная методика, MONSYS/BEMSH, hybrid Verilator, formal, микрокод E64.
 
 ## Уровни доказательств
 
@@ -57,9 +58,11 @@
 
 ## Правила
 
-- `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
+- `verified=false`, `hardwareOsBootProven=false`; `timingStatus`: ECP5/Sky130 —
+  measured, Xilinx/Tang/ASIC — unknown.
 - Generic cells и AIG — не LUT, не µm² и не fmax.
 - Hybrid — быстрый pre-screen, не full-RTL media signoff и не cycle-accurate.
 - Native MONSYS OS boot — вне scope; физического ленточного контроллера нет.
-- FPGA-профили — RTL-исходники; fit/bitstream/fmax не заявляются без
-  Vivado/Gowin EDA.
+- FPGA-профили A200T/Zynq/Tang — RTL-исходники; их fit/bitstream/fmax не
+  заявляются без Vivado/Gowin EDA. ECP5-85F timing измерен отдельно
+  (block-level OOC), Sky130 — только area.
