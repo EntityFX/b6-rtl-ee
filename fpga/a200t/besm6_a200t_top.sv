@@ -1,11 +1,10 @@
 // besm6_a200t_top - pure-FPGA Artix-7 XC7A200T profile for the BESM-6 SoC.
 //
 // This top is the board-facing integration of:
-//   * besm6_soc_complete_top (CPU, paged MMU pair, bus, boot ROM, hosted
-//     services, interrupts, supervisor, peripheral bridge, UART/timer CSRs);
-//     the paging PTE/RP/RZ CSR is mapped at 0xFF0800 and resets direct;
-//   * besm6_a200t_mem (single-port 48-bit block RAM);
-//   * besm6_sd_spi + besm6_sd_zone_store (external media on an SD card);
+//   * besm6_soc_complete_top (shared CPU/MMU/bus/boot/hosted/peripheral top;
+//     MEM_WORDS, PHYS_ADDR_W and PAGED_MMU select the profile);
+//   * besm6_mem_bsram (shared inferred 48-bit block RAM);
+//   * besm6_media_sd_store + shared besm6_sd_spi (external media on SD);
 //   * besm6_sd_catalog (static three-slot E57 volume catalog);
 //   * a small character FIFO and console UART for the hosted *64/*71 stream.
 //
@@ -29,16 +28,19 @@ module besm6_a200t_top #(
   parameter int MEM_WORDS    = 32768,
   parameter int PHYS_ADDR_W  = 15,
 
-  // Paged MMU integration.  The paging CSR defaults to assignment_blocked=1,
-  // so the board still boots direct/identity; software clears that bit through
-  // the 0xFF0800 math window after programming PTEs.  Set to 0 to keep the
-  // legacy besm6_mmu pair (the historical 32K direct profile).
-  parameter bit PAGED_MMU    = 1'b1,
+  // Paged MMU integration is opt-in.  PAGED_MMU=0 keeps the shared historical
+  // besm6_mmu pair and the default direct/identity path.  PAGED_MMU=1 selects
+  // the shared besm6_mmu_paged pair; the board paging bundle below is then
+  // authoritative.
+  parameter bit PAGED_MMU    = 1'b0,
 
-  // SD card media map.  Zone 0 starts at this card LBA; 1 MiB is reserved.
-  parameter int SD_BASE_LBA  = 2048,
+  // SD card media map.  The shared besm6_media_sd_store maps page 0 to LBA 0.
   parameter int VOLUME_SLOTS = 3,
   parameter int SD_CD_INVERT = 0,
+
+  // Startup UART divider (SoC CSR UART at 0xFF0B00).
+  parameter int CLK_HZ       = 33_000_000,
+  parameter int UART_BAUD    = 115200,
 
   // Static E57 volume catalog.  Slot 0 is the bootstrap disk.
   parameter logic [47:0] VOL0_ID = 48'd0,
@@ -64,18 +66,44 @@ module besm6_a200t_top #(
   input  logic        uart_rx_i,
   output logic        console_tx_o,
 
-  // SD card in SPI mode.
-  output logic        sd_cs_o,
-  output logic        sd_clk_o,
+  // SD card in SPI mode (shared besm6_sd_spi names).
+  output logic        sd_cs_n_o,
+  output logic        sd_sclk_o,
   output logic        sd_mosi_o,
   input  logic        sd_miso_i,
   input  logic        sd_cd_i,
+
+  // Reserved paged-MMU / RP-RZ / swap CSR bundle.  These follow the shared
+  // besm6_soc_complete_top ports (same contract as the Tang profile).  They
+  // default to the direct/identity profile; PTE/RP/RZ writes are opt-in.
+  // The XDC leaves this bundle to a future board/debug header.
+  input  logic        paging_enable_i = 1'b0,
+  input  logic        mmu_bypass_i = 1'b1,
+  input  logic        assignment_blocked_i = 1'b0,
+  input  logic        protection_blocked_i = 1'b0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [4:0]  mmu_rom_base_i = 5'd0,
+  input  logic [4:0]  mmu_rom_end_i = 5'd0,
+  input  logic        pte_we_i = 1'b0,
+  input  logic [4:0]  pte_index_i = 5'd0,
+  input  logic [15:0] pte_wdata_i = 16'd0,
+  output logic [15:0] pte_rdata_o,
+  input  logic        rp_we_i = 1'b0,
+  input  logic [2:0]  rp_group_i = 3'd0,
+  input  logic [47:0] rp_wdata_i = 48'd0,
+  input  logic        rz_we_i = 1'b0,
+  input  logic [1:0]  rz_group_i = 2'd0,
+  input  logic [47:0] rz_wdata_i = 48'd0,
+  output logic        mmu_page_fault_o,
+  output logic [2:0]  mmu_page_fault_cause_o,
+  output logic [14:0] mmu_page_fault_addr_o,
 
   // Status LEDs.
   output logic [3:0]  led_o
 );
   localparam int SD_MEDIA_ADDR_W = 21;
-  localparam int PHYS_PAGES     = (1 << (PHYS_ADDR_W - 10));
+  localparam int UART_DIV = (CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD)) < 1
+                            ? 1 : (CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD));
 
   // ---------------------------------------------------------------------
   // Reset and simple input synchronization.
@@ -176,19 +204,15 @@ module besm6_a200t_top #(
   logic        sup_fault_overflow_o;
   logic [3:0]  sup_fault_last_code_o;
 
-  logic        mmu_bypass_i;
   logic        mmu_supervisor_i;
   logic        mmu_csr_we_i;
   logic [5:0]  mmu_csr_addr_i;
   logic [12:0] mmu_csr_wdata_i;
-  logic        mmu_rom_en_i;
-  logic [5:0]  mmu_rom_base_i;
-  logic [5:0]  mmu_rom_end_i;
-  logic [14:0] mmu_fetch_paddr_o;
+  logic [PHYS_ADDR_W-1:0] mmu_fetch_paddr_o;
   logic [23:0] mmu_fetch_sys_addr_o;
   logic        mmu_fetch_fault_o;
   logic [2:0]  mmu_fetch_fault_code_o;
-  logic [14:0] mmu_data_paddr_o;
+  logic [PHYS_ADDR_W-1:0] mmu_data_paddr_o;
   logic [23:0] mmu_data_sys_addr_o;
   logic        mmu_data_fault_o;
   logic [2:0]  mmu_data_fault_code_o;
@@ -199,9 +223,6 @@ module besm6_a200t_top #(
   logic        mmu_fetch_active_o;
   logic        mmu_data_active_o;
   logic        mmu_active_o;
-  logic        paging_fault_valid;
-  logic [2:0]  paging_fault_cause;
-  logic [14:0] paging_fault_addr;
 
   logic        print_deferred_i;
   logic        print_finish_now_i;
@@ -263,9 +284,9 @@ module besm6_a200t_top #(
   // ---------------------------------------------------------------------
   // Main memory.
   // ---------------------------------------------------------------------
-  besm6_a200t_mem #(
-    .ADDR_W(PHYS_ADDR_W),
-    .WORDS(MEM_WORDS)
+  besm6_mem_bsram #(
+    .WORDS(MEM_WORDS),
+    .ADDR_W(PHYS_ADDR_W)
   ) u_mem (
     .clk(clk),
     .rst(rst),
@@ -273,70 +294,53 @@ module besm6_a200t_top #(
     .write_i(sram_write_o),
     .addr_i(sram_addr_o),
     .wdata_i(sram_wdata_o),
-    .be_i(sram_be_o),
     .ready_o(sram_ready_i),
     .rdata_o(sram_rdata_i),
     .error_o(sram_error_i)
   );
 
   // ---------------------------------------------------------------------
-  // SD block device and media zone store.
+  // Shared SD media backend: besm6_media_sd_store owns besm6_sd_spi and the
+  // 12-sector (1024-word) page cache.  Page 0 maps to card sector 0.
   // ---------------------------------------------------------------------
-  logic        sd_ready;
-  logic        sd_error;
-  logic        sd_busy;
-  logic        sd_rd_req;
-  logic [31:0] sd_rd_lba;
-  logic        sd_rd_ready;
-  logic [4095:0] sd_rd_data;
-  logic        sd_rd_error;
-  logic        sd_wr_req;
-  logic [31:0] sd_wr_lba;
-  logic [4095:0] sd_wr_data;
-  logic        sd_wr_ready;
-  logic        sd_wr_error;
   logic        card_present;
-  logic        store_flush_busy;
-  logic        store_flush_done;
-  logic        store_dirty;
+  logic        sd_start_q;
+  logic        sd_started_q;
+  logic [9:0]  sd_start_cnt_q;
+  logic        sd_init_done;
+  logic        sd_init_error;
   logic        store_busy;
-  logic        store_error;
+  logic        store_flush_done;
 
   assign card_present = SD_CD_INVERT ? ~sd_cd_i : sd_cd_i;
 
-  besm6_sd_spi #(
-    .DIV_INIT(80),
-    .DIV_DATA(4)
-  ) u_sd (
-    .clk(clk),
-    .rst(rst),
-    .sd_cs_o(sd_cs_o),
-    .sd_clk_o(sd_clk_o),
-    .sd_mosi_o(sd_mosi_o),
-    .sd_miso_i(sd_miso_i),
-    .card_present_i(card_present),
-    .ready_o(sd_ready),
-    .error_o(sd_error),
-    .busy_o(sd_busy),
-    .blk_rd_req_i(sd_rd_req),
-    .blk_rd_lba_i(sd_rd_lba),
-    .blk_rd_ready_o(sd_rd_ready),
-    .blk_rd_data_o(sd_rd_data),
-    .blk_rd_error_o(sd_rd_error),
-    .blk_wr_req_i(sd_wr_req),
-    .blk_wr_lba_i(sd_wr_lba),
-    .blk_wr_data_i(sd_wr_data),
-    .blk_wr_ready_o(sd_wr_ready),
-    .blk_wr_error_o(sd_wr_error)
-  );
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      sd_start_cnt_q <= 10'd0;
+      sd_start_q     <= 1'b0;
+      sd_started_q   <= 1'b0;
+    end else begin
+      sd_start_q <= 1'b0;
+      if (!sd_started_q && card_present) begin
+        if (sd_start_cnt_q == 10'd1023) begin
+          sd_start_q   <= 1'b1;
+          sd_started_q <= 1'b1;
+        end else begin
+          sd_start_cnt_q <= sd_start_cnt_q + 10'd1;
+        end
+      end
+    end
+  end
 
-  besm6_sd_zone_store #(
-    .MEDIA_ADDR_W(SD_MEDIA_ADDR_W),
-    .BASE_LBA(SD_BASE_LBA),
-    .VOLUME_SLOTS(VOLUME_SLOTS)
-  ) u_store (
+  besm6_media_sd_store #(
+    .MEDIA_ADDR_W(SD_MEDIA_ADDR_W)
+  ) u_media_store (
     .clk(clk),
     .rst(rst),
+    .init_start_i(sd_start_q),
+    .init_done_o(sd_init_done),
+    .init_error_o(sd_init_error),
+    .busy_o(store_busy),
     .rd_req_i(media_mem_rd_req_o),
     .rd_addr_i(media_mem_rd_addr_o),
     .rd_ready_o(media_mem_rd_ready_i),
@@ -347,23 +351,12 @@ module besm6_a200t_top #(
     .wr_wdata_i(media_mem_wr_wdata_o),
     .wr_ready_o(media_mem_wr_ready_i),
     .wr_error_o(media_mem_wr_error_i),
-    .dev_error_i(sd_error),
-    .blk_rd_req_o(sd_rd_req),
-    .blk_rd_lba_o(sd_rd_lba),
-    .blk_rd_ready_i(sd_rd_ready),
-    .blk_rd_data_i(sd_rd_data),
-    .blk_rd_error_i(sd_rd_error),
-    .blk_wr_req_o(sd_wr_req),
-    .blk_wr_lba_o(sd_wr_lba),
-    .blk_wr_data_o(sd_wr_data),
-    .blk_wr_ready_i(sd_wr_ready),
-    .blk_wr_error_i(sd_wr_error),
-    .flush_req_i(flush_sync),
-    .flush_busy_o(store_flush_busy),
+    .flush_i(flush_sync),
     .flush_done_o(store_flush_done),
-    .dirty_o(store_dirty),
-    .busy_o(store_busy),
-    .error_o(store_error)
+    .sd_sclk_o(sd_sclk_o),
+    .sd_mosi_o(sd_mosi_o),
+    .sd_miso_i(sd_miso_i),
+    .sd_cs_n_o(sd_cs_n_o)
   );
 
   // ---------------------------------------------------------------------
@@ -443,31 +436,64 @@ module besm6_a200t_top #(
   assign boot_h_i           = 1'b0;
   assign refresh_req_i      = 1'b0;
   assign dram_refresh_busy_i= 1'b0;
-  assign sys_req_i          = 1'b0;
-  assign sys_write_i        = 1'b0;
-  assign sys_addr_i         = 24'd0;
-  assign sys_wdata_i        = 48'd0;
   assign sys_be_i           = 6'h3F;
   assign sys_size_i         = 2'd0;
   assign irq_mask_i         = 8'hFF;
-  // Paged mode resets through the CSR's assignment_blocked=1 (direct); the
-  // legacy mode needs the old bypass strap high.
-  assign mmu_bypass_i       = PAGED_MMU ? 1'b0 : 1'b1;
   assign mmu_supervisor_i   = 1'b0;
   assign mmu_csr_we_i       = 1'b0;
   assign mmu_csr_addr_i     = 6'd0;
   assign mmu_csr_wdata_i    = 13'd0;
-  assign mmu_rom_en_i       = 1'b0;
-  assign mmu_rom_base_i     = 6'd0;
-  assign mmu_rom_end_i      = 6'd0;
   assign print_deferred_i   = 1'b0;
   assign print_finish_now_i = 1'b0;
 
+  // Startup CSR master: program the real UART baud divider once (0xFF0B00).
+  localparam logic [1:0] CFG_DELAY = 2'd0;
+  localparam logic [1:0] CFG_REQ   = 2'd1;
+  localparam logic [1:0] CFG_WAIT  = 2'd2;
+  localparam logic [1:0] CFG_DONE  = 2'd3;
+  logic [1:0] cfg_state_q;
+  logic [9:0] cfg_delay_q;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      cfg_state_q <= CFG_DELAY;
+      cfg_delay_q <= 10'd0;
+      sys_req_i   <= 1'b0;
+      sys_write_i <= 1'b0;
+      sys_addr_i  <= 24'd0;
+      sys_wdata_i <= 48'd0;
+    end else begin
+      case (cfg_state_q)
+        CFG_DELAY: begin
+          sys_req_i <= 1'b0;
+          if (cfg_delay_q == 10'd255)
+            cfg_state_q <= CFG_REQ;
+          else
+            cfg_delay_q <= cfg_delay_q + 10'd1;
+        end
+        CFG_REQ: begin
+          sys_req_i   <= 1'b1;
+          sys_write_i <= 1'b1;
+          sys_addr_i  <= 24'hFF0B00;
+          sys_wdata_i <= {32'd0, UART_DIV[15:0]};
+          cfg_state_q <= CFG_WAIT;
+        end
+        CFG_WAIT: begin
+          if (sys_ready_o) begin
+            sys_req_i   <= 1'b0;
+            sys_write_i <= 1'b0;
+            cfg_state_q <= CFG_DONE;
+          end
+        end
+        default: sys_req_i <= 1'b0;
+      endcase
+    end
+  end
+
   besm6_soc_complete_top #(
-    .MEM_ADDR_W(PHYS_ADDR_W),
-    .PAGED_MMU(PAGED_MMU),
-    .PHYS_PAGES(PHYS_PAGES),
-    .MMU_PHYS_ADDR_W(PHYS_ADDR_W)
+    .MEM_WORDS(MEM_WORDS),
+    .PHYS_ADDR_W(PHYS_ADDR_W),
+    .PAGED_MMU(PAGED_MMU)
   ) u_soc (
     .clk(clk),
     .rst(rst),
@@ -553,14 +579,13 @@ module besm6_a200t_top #(
     .sup_fault_last_code_o(sup_fault_last_code_o),
 
     .mmu_bypass_i(mmu_bypass_i),
-    .mmu_protection_blocked_i(1'b0),
     .mmu_supervisor_i(mmu_supervisor_i),
     .mmu_csr_we_i(mmu_csr_we_i),
     .mmu_csr_addr_i(mmu_csr_addr_i),
     .mmu_csr_wdata_i(mmu_csr_wdata_i),
     .mmu_rom_en_i(mmu_rom_en_i),
-    .mmu_rom_base_i(mmu_rom_base_i),
-    .mmu_rom_end_i(mmu_rom_end_i),
+    .mmu_rom_base_i({1'b0, mmu_rom_base_i}),
+    .mmu_rom_end_i({1'b0, mmu_rom_end_i}),
     .mmu_fetch_paddr_o(mmu_fetch_paddr_o),
     .mmu_fetch_sys_addr_o(mmu_fetch_sys_addr_o),
     .mmu_fetch_fault_o(mmu_fetch_fault_o),
@@ -576,9 +601,24 @@ module besm6_a200t_top #(
     .mmu_fetch_active_o(mmu_fetch_active_o),
     .mmu_data_active_o(mmu_data_active_o),
     .mmu_active_o(mmu_active_o),
-    .paging_fault_valid_o(paging_fault_valid),
-    .paging_fault_cause_o(paging_fault_cause),
-    .paging_fault_addr_o(paging_fault_addr),
+
+    // Paged-MMU / swap hooks (shared bundle; reset direct/identity).
+    .paging_enable_i(paging_enable_i),
+    .assignment_blocked_i(assignment_blocked_i),
+    .protection_blocked_i(protection_blocked_i),
+    .pte_we_i(pte_we_i),
+    .pte_index_i(pte_index_i),
+    .pte_wdata_i(pte_wdata_i),
+    .pte_rdata_o(pte_rdata_o),
+    .rp_we_i(rp_we_i),
+    .rp_group_i(rp_group_i),
+    .rp_wdata_i(rp_wdata_i),
+    .rz_we_i(rz_we_i),
+    .rz_group_i(rz_group_i),
+    .rz_wdata_i(rz_wdata_i),
+    .mmu_page_fault_o(mmu_page_fault_o),
+    .mmu_page_fault_cause_o(mmu_page_fault_cause_o),
+    .mmu_page_fault_addr_o(mmu_page_fault_addr_o),
 
     .profile_hosted_i(1'b1),
     .service_present_i({80{1'b1}}),
@@ -711,9 +751,10 @@ module besm6_a200t_top #(
   // ---------------------------------------------------------------------
   always_comb begin
     led_o[0] = boot_done_o;
-    led_o[1] = sd_ready;
-    led_o[2] = sd_error | store_error | boot_error_o | paging_fault_valid;
-    led_o[3] = store_dirty;
+    led_o[1] = sd_init_done & card_present;
+    led_o[2] = sd_init_error | boot_error_o | page_fault_o |
+               mmu_page_fault_o;
+    led_o[3] = store_busy;
   end
 
 endmodule

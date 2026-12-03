@@ -1,7 +1,8 @@
 // Synthesizable source list for besm6_a200t_top.
 //
-// Paths are relative to the repository root.  The list is additive: it reuses
-// the complete SoC RTL and adds the A200T BRAM, SD SPI and SD media store.
+// Paths are relative to the repository root.  This is the shared Tang/SoC RTL
+// plus the shared B-SRAM and SD media layer; the A200T-specific files are only
+// the board top and the static E57 catalog.
 // `besm6_fpu.sv` is included by besm6_pkg.sv and `besm6_extracode.sv` by
 // besm6_core.sv; both have include guards, so +incdir+sv/rtl must stay.
 +incdir+sv/rtl
@@ -31,12 +32,13 @@ sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv
 sv/rtl/besm6_timer.sv
 sv/rtl/besm6_mmu_paged.sv
-sv/rtl/besm6_paging_csr.sv
 sv/rtl/besm6_soc_complete_top.sv
 
-// A200T profile additions.
-sv/rtl/besm6_a200t_mem.sv
+// Shared memory and media layer (same files as the Tang profile).
+sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_sd_spi.sv
-sv/rtl/besm6_sd_zone_store.sv
+sv/rtl/besm6_media_sd_store.sv
+
+// A200T-specific board wrapper and static catalog.
 sv/rtl/besm6_sd_catalog.sv
 fpga/a200t/besm6_a200t_top.sv

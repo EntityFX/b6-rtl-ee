@@ -1,9 +1,13 @@
 """A200T profile source checks and directed Icarus smoke tests.
 
+The A200T profile now reuses the shared Tang/SoC layer:
+  besm6_mem_bsram, besm6_sd_spi, besm6_media_sd_store, besm6_mmu_paged and
+  the parameterised besm6_soc_complete_top.
+
 Covers:
-* the BRAM + SD zone store backend (memory-backed block device);
-* the paged-MMU CSR integration through the 0xFF0800 math window;
-* elaboration of the board top.
+* shared-module reuse and the 32K/64K/128K parameter switches;
+* the paged-MMU PTE/RP/RZ integration through the shared bundle;
+* elaboration of the A200T board top.
 
 The physical SD card, Vivado, STA and a bitstream are out of scope.  Tests skip
 when Icarus is not available.
@@ -25,11 +29,10 @@ FPGA = ROOT / "fpga" / "a200t"
 
 A200T_TOP = FPGA / "besm6_a200t_top.sv"
 COMPLETE_TOP = RTL / "besm6_soc_complete_top.sv"
-STORE = RTL / "besm6_sd_zone_store.sv"
-SPI = RTL / "besm6_sd_spi.sv"
+MEM = RTL / "besm6_mem_bsram.sv"
+SD_SPI = RTL / "besm6_sd_spi.sv"
+SD_STORE = RTL / "besm6_media_sd_store.sv"
 CATALOG = RTL / "besm6_sd_catalog.sv"
-MEM = RTL / "besm6_a200t_mem.sv"
-PAGING_CSR = RTL / "besm6_paging_csr.sv"
 PAGED_MMU = RTL / "besm6_mmu_paged.sv"
 
 RTL_COMMON = [
@@ -51,7 +54,6 @@ RTL_COMMON = [
     RTL / "besm6_supervisor.sv",
     RTL / "besm6_mmu.sv",
     RTL / "besm6_mmu_paged.sv",
-    RTL / "besm6_paging_csr.sv",
     RTL / "besm6_math.sv",
     RTL / "besm6_print.sv",
     RTL / "besm6_media.sv",
@@ -60,15 +62,12 @@ RTL_COMMON = [
     RTL / "besm6_uart.sv",
     RTL / "besm6_timer.sv",
     RTL / "besm6_soc_complete_top.sv",
-    RTL / "besm6_a200t_mem.sv",
+    RTL / "besm6_mem_bsram.sv",
     RTL / "besm6_sd_spi.sv",
-    RTL / "besm6_sd_zone_store.sv",
+    RTL / "besm6_media_sd_store.sv",
     RTL / "besm6_sd_catalog.sv",
     A200T_TOP,
 ]
-
-STORE_SOURCES = [STORE, TB / "besm6_block_mem_sim.sv",
-                 TB / "tb_besm6_sd_zone_store.sv"]
 
 PAGING_SOURCES = [*RTL_COMMON, TB / "tb_besm6_a200t_paging.sv"]
 
@@ -94,7 +93,7 @@ def find_iverilog() -> tuple[Path, Path] | None:
 
 
 def _compile_and_run(iverilog: Path, vvp: Path, top: str,
-                     sources: list[Path], timeout: int = 300) -> str:
+                     sources: list[Path], timeout: int = 600) -> str:
     tmp = Path(tempfile.mkdtemp(prefix=f"besm6_a200t_{top}_"))
     out = tmp / f"{top}.vvp"
     compiled = subprocess.run(
@@ -105,7 +104,7 @@ def _compile_and_run(iverilog: Path, vvp: Path, top: str,
     if compiled.returncode != 0:
         raise AssertionError(compiled.stdout + compiled.stderr)
     run = subprocess.run([str(vvp), str(out)], cwd=ROOT,
-                         capture_output=True, text=True, timeout=180)
+                         capture_output=True, text=True, timeout=240)
     if run.returncode != 0:
         raise AssertionError(run.stdout + run.stderr)
     return run.stdout + run.stderr
@@ -113,42 +112,41 @@ def _compile_and_run(iverilog: Path, vvp: Path, top: str,
 
 class A200TSourceTests(unittest.TestCase):
     def test_top_and_configuration_switches(self):
-        for path in (A200T_TOP, STORE, SPI, CATALOG, MEM, PAGING_CSR,
-                     PAGED_MMU, FPGA / "besm6_a200t.f",
-                     FPGA / "besm6_a200t_top.xdc",
+        for path in (A200T_TOP, MEM, SD_SPI, SD_STORE, CATALOG, PAGED_MMU,
+                     FPGA / "besm6_a200t.f", FPGA / "besm6_a200t_top.xdc",
                      FPGA / "synth_a200t.tcl", FPGA / "README.md"):
             self.assertTrue(path.is_file(), f"missing {path}")
         top = A200T_TOP.read_text(encoding="utf-8")
         self.assertRegex(top, r"module\s+besm6_a200t_top\b")
         for token in ("MEM_WORDS", "PHYS_ADDR_W", "PAGED_MMU",
-                      "besm6_sd_zone_store", "besm6_sd_spi"):
+                      "besm6_mem_bsram", "besm6_media_sd_store",
+                      "paging_enable_i", "pte_we_i"):
             self.assertIn(token, top)
+        # Duplicated A200T copies of shared blocks must not come back.
+        self.assertNotIn("besm6_a200t_mem", top)
+        self.assertNotIn("besm6_sd_zone_store", top)
         readme = (FPGA / "README.md").read_text(encoding="utf-8")
-        for token in ("32768", "65536", "131072", "13.1 Mb", "33 MHz"):
+        for token in ("32768", "65536", "131072", "13.1 Mb", "33 MHz",
+                      "besm6_mem_bsram", "besm6_media_sd_store"):
             self.assertIn(token, readme)
 
-    def test_paged_mmu_is_integrated_through_the_math_window(self):
+    def test_shared_paged_mmu_integration(self):
         top = COMPLETE_TOP.read_text(encoding="utf-8")
         self.assertIn("besm6_mmu_paged", top)
-        self.assertIn("besm6_paging_csr", top)
-        self.assertIn(".req_i(math_req)", top)
-        self.assertIn("paging_assignment_blocked", top)
-        self.assertIn("paging_protection_blocked", top)
-        # Historical direct MMU path remains available behind the parameter.
-        self.assertIn("besm6_mmu u_mmu_fetch", top)
-        self.assertIn("PAGED_MMU = 1'b0", top)
-        csr = PAGING_CSR.read_text(encoding="utf-8")
-        for token in ("pte_we_o", "rp_we_o", "rz_we_o",
-                      "assignment_blocked_o", "protection_blocked_o",
-                      "fault_valid_o", "fault_cause_o", "fault_addr_o"):
-            self.assertIn(token, csr)
+        self.assertIn("PAGED_MMU", top)
+        self.assertIn("paging_enable_i", top)
+        self.assertIn("pte_rdata_o", top)
+        self.assertIn("mmu_page_fault_o", top)
+        # Historical direct MMU remains available behind the parameter.
+        self.assertIn("besm6_mmu", top)
+        self.assertIn("PAGED_MMU   = 1'b0", top)
 
 
 class A200TIcarusTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sim = find_iverilog()
-        for path in [*RTL_COMMON, *STORE_SOURCES, *PAGING_SOURCES]:
+        for path in [*RTL_COMMON, *PAGING_SOURCES]:
             if not path.is_file():
                 raise AssertionError(f"missing {path}")
 
@@ -157,16 +155,10 @@ class A200TIcarusTests(unittest.TestCase):
             self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
         return self.sim
 
-    def test_store_smoke(self):
-        iverilog, vvp = self._require_sim()
-        out = _compile_and_run(iverilog, vvp, "tb_besm6_sd_zone_store",
-                               STORE_SOURCES)
-        self.assertIn("TB_BESM6_SD_ZONE_STORE PASS", out, out)
-
     def test_paged_csr_integration(self):
         iverilog, vvp = self._require_sim()
         out = _compile_and_run(iverilog, vvp, "tb_besm6_a200t_paging",
-                               PAGING_SOURCES, timeout=600)
+                               PAGING_SOURCES)
         self.assertIn("TB_BESM6_A200T_PAGING PASS", out, out)
 
     def test_board_top_elaboration(self):

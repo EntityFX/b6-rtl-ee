@@ -8,7 +8,7 @@
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 65536 16
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 131072 17
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 32768 15 0
-#     (the optional third argument selects PAGED_MMU; default 1)
+#     (the optional third argument selects PAGED_MMU; default 0)
 #
 # Or set BESM6_MEM_WORDS / BESM6_PHYS_ADDR_W in the environment.  The two
 # values must agree:
@@ -24,7 +24,7 @@ cd $repo_root
 
 set mem_words   32768
 set phys_addr_w 15
-set paged_mmu   1
+set paged_mmu   0
 if {[info exists ::env(BESM6_MEM_WORDS)]} {
     set mem_words $::env(BESM6_MEM_WORDS)
 }

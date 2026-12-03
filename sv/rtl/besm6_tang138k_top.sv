@@ -1,0 +1,580 @@
+// BESM-6 Tang Mega 138K Dock board top (GW5AST-LV138PG484A).
+//
+// PL side: besm6_soc_complete_top (CPU, MMU, bus, boot, hosted services,
+// peripherals) + one of three physical memory profiles:
+//
+//   MEM_PROFILE = 0  32768 x 48   1.5 Mb   on-chip B-SRAM
+//   MEM_PROFILE = 1  65536 x 48   3.0 Mb   on-chip B-SRAM
+//   MEM_PROFILE = 2 131072 x 48   6.29 Mb  off-chip (external SRAM or DDR3)
+//
+// The 32/64K profiles use inferred B-SRAM (besm6_mem_bsram).  The 128K profile
+// cannot fit the 6.12 Mb B-SRAM budget; it selects either the fully-RTL
+// external-SRAM adapter (default backend 1) or the DDR3 seam (backend 0).
+// The DDR3 seam requires the Gowin DDR3 Memory Controller IP and a word/burst
+// bridge; it is deliberately a non-functional placeholder in this repository.
+// No fit, fmax or bitstream claim follows from either choice.
+//
+// Clocking: a 33 MHz board clock is assumed.  The startup sequencer programs
+// the real UART divider (0xFF0B00 + 0x00) to the requested baud before the
+// guest can use it; the reset input is synchronised and stretched.
+//
+// Media: besm6_media's external mem_rd_*/mem_wr_* word port is backed by
+// besm6_media_sd_store, a pure-RTL SPI SD card block device with a 12-sector
+// (1024-word / 6144-byte) page cache.  This matches the paging/swap format:
+// page = 12 SD sectors, E70 sector = 3 SD sectors.  The alternative hard
+// RISC-V AE350 service (SD/FAT/swap policy on the PS-like core) is not
+// instantiated here; see fpga/tang138k/README.md.
+//
+// Paging: the SoC is built with PAGED_MMU=1 and the merged besm6_mmu_paged
+// pair.  assignment_blocked is forced by paging_enable_i=0 or mmu_bypass_i=1,
+// so the default board mode is still direct/identity.  The board top exposes
+// the PTE/RP/RZ CSR bundle, the M17 assignment/protection bits, the ROM window
+// and a sticky page-fault cause/address latch for a future AE350 swap handler.
+// Do not duplicate besm6_mmu_paged in this file.
+//
+// This top is structural RTL and contains no vendor primitive, no simulation
+// task and no initial block.  The BESM6_SIM stub replaces only the SD backend
+// for simulation; it is not part of a synthesis build.
+`ifndef BESM6_TANG138K_TOP_SV
+`define BESM6_TANG138K_TOP_SV
+
+module besm6_tang138k_top #(
+  parameter int MEM_PROFILE       = 0,   // 0=32K, 1=64K, 2=128K
+  parameter int MEM_128K_BACKEND  = 1,   // 0=DDR3 seam, 1=external SRAM
+  parameter int CLK_HZ            = 33_000_000,
+  parameter int UART_BAUD         = 115200,
+  parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
+  parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
+  parameter bit          MEDIA_PRESENT  = 1'b1,
+  parameter bit          MEDIA_WRITABLE = 1'b1
+) (
+  // Board clock and reset (active-high pushbutton/RC reset).
+  input  logic        clk_33m_i,
+  input  logic        rst_btn_i,
+
+  // UART.
+  input  logic        uart_rx_i,
+  output logic        uart_tx_o,
+
+  // SD card in SPI mode (CLK/CMD/DAT0/DAT3).  cd_n and wp are active-low /
+  // active-high board signals; they are observable only in this profile.
+  output logic        sd_sclk_o,
+  output logic        sd_mosi_o,
+  input  logic        sd_miso_i,
+  output logic        sd_cs_n_o,
+  input  logic        sd_cd_n_i,
+  input  logic        sd_wp_i,
+
+  // User LEDs.
+  output logic [7:0]  led_o,
+
+  // 1 GB DDR3 on the SOM (raw pins; used only by MEM_PROFILE=2 backend 0).
+  output logic [13:0] ddr3_a,
+  output logic [2:0]  ddr3_ba,
+  output logic        ddr3_cas_n,
+  output logic        ddr3_cke,
+  output logic        ddr3_ck_p,
+  output logic        ddr3_ck_n,
+  output logic        ddr3_cs_n,
+  output logic        ddr3_ras_n,
+  output logic        ddr3_reset_n,
+  output logic        ddr3_we_n,
+  output logic        ddr3_odt,
+  inout  wire  [15:0] ddr3_dq,
+  inout  wire  [1:0]  ddr3_dqs_p,
+  inout  wire  [1:0]  ddr3_dqs_n,
+  output logic [1:0]  ddr3_dm,
+
+  // External 48-bit SRAM daughterboard (used only by MEM_PROFILE=2 backend 1).
+  output logic [16:0] ext_sram_addr_o,
+  inout  wire  [47:0] ext_sram_dq_io,
+  output logic [5:0]  ext_sram_be_n_o,
+  output logic        ext_sram_cs_n_o,
+  output logic        ext_sram_oe_n_o,
+  output logic        ext_sram_we_n_o,
+
+  // Reserved paged-MMU / RP-RZ / swap CSR hooks.  See docs/paging-swap.md §5.
+  // These are board-level ports so the paging branch can be integrated without
+  // changing the Tang constraints again.
+  input  logic        paging_enable_i = 1'b0,
+  input  logic        mmu_bypass_i = 1'b1,
+  input  logic        assignment_blocked_i = 1'b0,
+  input  logic        protection_blocked_i = 1'b0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [4:0]  mmu_rom_base_i = 5'd0,
+  input  logic [4:0]  mmu_rom_end_i = 5'd0,
+  input  logic        pte_we_i = 1'b0,
+  input  logic [4:0]  pte_index_i = 5'd0,
+  input  logic [15:0] pte_wdata_i = 16'd0,
+  output logic [15:0] pte_rdata_o,
+  input  logic        rp_we_i = 1'b0,
+  input  logic [2:0]  rp_group_i = 3'd0,
+  input  logic [47:0] rp_wdata_i = 48'd0,
+  input  logic        rz_we_i = 1'b0,
+  input  logic [1:0]  rz_group_i = 2'd0,
+  input  logic [47:0] rz_wdata_i = 48'd0,
+  output logic        page_fault_o,
+  output logic [2:0]  page_fault_cause_o,
+  output logic [14:0] page_fault_addr_o,
+
+  // Debug/observability.
+  output logic        boot_done_o,
+  output logic        boot_error_o,
+  output logic        soc_halt_o,
+  output logic        soc_trap_o,
+  output logic        sd_init_done_o,
+  output logic        sd_init_error_o
+);
+  localparam int MEM_WORDS = (MEM_PROFILE == 0) ? 32768 :
+                             (MEM_PROFILE == 1) ? 65536 : 131072;
+  localparam int PHYS_ADDR_W = (MEM_PROFILE == 0) ? 15 :
+                               (MEM_PROFILE == 1) ? 16 : 17;
+
+  // ---------------------------------------------------------------------
+  // Reset synchroniser + power-on stretch.
+  // ---------------------------------------------------------------------
+  logic [1:0] rst_sync_q;
+  logic [3:0] por_cnt_q;
+  logic       rst;
+  always_ff @(posedge clk_33m_i or posedge rst_btn_i) begin
+    if (rst_btn_i) begin
+      rst_sync_q <= 2'b11;
+      por_cnt_q  <= 4'd0;
+    end else begin
+      rst_sync_q <= {rst_sync_q[0], 1'b0};
+      if (!(&por_cnt_q))
+        por_cnt_q <= por_cnt_q + 4'd1;
+    end
+  end
+  assign rst = rst_sync_q[1] | ~(&por_cnt_q);
+
+  // ---------------------------------------------------------------------
+  // SoC core and memory profile.
+  // ---------------------------------------------------------------------
+  logic                    sram_req;
+  logic                    sram_write;
+  logic [PHYS_ADDR_W-1:0]  sram_addr;
+  logic [47:0]             sram_wdata;
+  logic [5:0]              sram_be;
+  logic                    sram_ready;
+  logic [47:0]             sram_rdata;
+  logic                    sram_error;
+
+  logic                    uart_tx;
+
+  logic                    media_rd_req;
+  logic [20:0]             media_rd_addr;
+  logic                    media_rd_ready;
+  logic [47:0]             media_rd_rdata;
+  logic                    media_rd_error;
+  logic                    media_wr_req;
+  logic [20:0]             media_wr_addr;
+  logic [47:0]             media_wr_wdata;
+  logic                    media_wr_ready;
+  logic                    media_wr_error;
+
+  logic                    boot_done;
+  logic                    boot_error;
+  logic                    halt;
+  logic                    trap;
+  logic                    mmu_data_fault;
+
+  // Startup CSR master: programs the UART baud divider once.
+  logic        sys_req;
+  logic        sys_write;
+  logic [23:0] sys_addr;
+  logic [47:0] sys_wdata;
+  logic        sys_ready;
+  logic [47:0] sys_rdata;
+  logic        sys_error;
+
+  localparam int UART_DIV = (CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD)) < 1
+                              ? 1 : (CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD));
+
+  localparam logic [2:0] CFG_DELAY = 3'd0;
+  localparam logic [2:0] CFG_REQ   = 3'd1;
+  localparam logic [2:0] CFG_WAIT  = 3'd2;
+  localparam logic [2:0] CFG_DONE  = 3'd3;
+  logic [2:0]  cfg_state;
+  logic [9:0]  cfg_delay_q;
+
+  always_ff @(posedge clk_33m_i or posedge rst) begin
+    if (rst) begin
+      cfg_state   <= CFG_DELAY;
+      cfg_delay_q <= 10'd0;
+      sys_req     <= 1'b0;
+      sys_write   <= 1'b0;
+      sys_addr    <= 24'd0;
+      sys_wdata   <= 48'd0;
+    end else begin
+      case (cfg_state)
+        CFG_DELAY: begin
+          sys_req <= 1'b0;
+          if (cfg_delay_q == 10'd255)
+            cfg_state <= CFG_REQ;
+          else
+            cfg_delay_q <= cfg_delay_q + 10'd1;
+        end
+        CFG_REQ: begin
+          sys_req   <= 1'b1;
+          sys_write <= 1'b1;
+          sys_addr  <= 24'hFF0B00;      // real UART CSR window
+          sys_wdata <= {32'd0, UART_DIV[15:0]}; // baud divider, offset 0
+          cfg_state <= CFG_WAIT;
+        end
+        CFG_WAIT: begin
+          if (sys_ready) begin
+            sys_req   <= 1'b0;
+            sys_write <= 1'b0;
+            cfg_state <= CFG_DONE;
+          end
+        end
+        CFG_DONE: begin
+          sys_req <= 1'b0;
+        end
+        default: cfg_state <= CFG_DONE;
+      endcase
+    end
+  end
+
+  // SD card initialisation one-shot and media attachment.
+  logic [9:0] sd_start_cnt_q;
+  logic       sd_start_q;
+  logic       sd_started_q;
+  logic       sd_init_done;
+  logic       sd_init_error;
+  logic       sd_init_done_d;
+  logic       media_config_we;
+  logic       media_present;
+  logic       media_store_busy;
+  logic       media_flush_done;
+
+  always_ff @(posedge clk_33m_i or posedge rst) begin
+    if (rst) begin
+      sd_start_cnt_q <= 10'd0;
+      sd_start_q     <= 1'b0;
+      sd_started_q   <= 1'b0;
+      sd_init_done_d <= 1'b0;
+    end else begin
+      sd_start_q <= 1'b0;
+      sd_init_done_d <= sd_init_done;
+      if (!sd_started_q) begin
+        if (sd_start_cnt_q == 10'd1023) begin
+          sd_start_q   <= 1'b1;
+          sd_started_q <= 1'b1;
+        end else begin
+          sd_start_cnt_q <= sd_start_cnt_q + 10'd1;
+        end
+      end
+    end
+  end
+
+  assign media_present    = MEDIA_PRESENT && sd_init_done;
+  assign media_config_we  = sd_init_done & ~sd_init_done_d;
+
+  besm6_soc_complete_top #(
+    .MEM_WORDS(MEM_WORDS),
+    .PHYS_ADDR_W(PHYS_ADDR_W),
+    // The Tang profile is the integration target for the paged MMU.  With
+    // paging_enable_i=0 or mmu_bypass_i=1 the paged MMU's assignment_blocked
+    // compatibility mode keeps the default direct/identity behavior.
+    .PAGED_MMU(1'b1)
+  ) u_soc (
+    .clk(clk_33m_i),
+    .rst(rst),
+    .clear_i(1'b0),
+    .privileged_i(1'b1),
+
+    .boot_enable_i(1'b1),
+    .boot_done_o(boot_done),
+    .boot_error_o(boot_error),
+
+    .refresh_req_i(1'b0),
+
+    .sram_req_o(sram_req),
+    .sram_write_o(sram_write),
+    .sram_addr_o(sram_addr),
+    .sram_wdata_o(sram_wdata),
+    .sram_be_o(sram_be),
+    .sram_ready_i(sram_ready),
+    .sram_rdata_i(sram_rdata),
+    .sram_error_i(sram_error),
+
+    .uart_tx_o(uart_tx),
+    .uart_rx_i(uart_rx_i),
+
+    .sys_req_i(sys_req),
+    .sys_write_i(sys_write),
+    .sys_addr_i(sys_addr),
+    .sys_wdata_i(sys_wdata),
+    .sys_be_i(6'h3F),
+    .sys_size_i(2'd0),
+    .sys_ready_o(sys_ready),
+    .sys_rdata_o(sys_rdata),
+    .sys_error_o(sys_error),
+
+    .media_config_we_i(media_config_we),
+    .media_unit_i(MEDIA_UNIT),
+    .media_tape_id_i(MEDIA_TAPE_ID),
+    .media_present_i(media_present),
+    .media_writable_i(MEDIA_WRITABLE),
+
+    .media_mem_rd_req_o(media_rd_req),
+    .media_mem_rd_addr_o(media_rd_addr),
+    .media_mem_rd_ready_i(media_rd_ready),
+    .media_mem_rd_rdata_i(media_rd_rdata),
+    .media_mem_rd_error_i(media_rd_error),
+    .media_mem_wr_req_o(media_wr_req),
+    .media_mem_wr_addr_o(media_wr_addr),
+    .media_mem_wr_wdata_o(media_wr_wdata),
+    .media_mem_wr_ready_i(media_wr_ready),
+    .media_mem_wr_error_i(media_wr_error),
+
+    .halt_o(halt),
+    .trap_o(trap),
+    .mmu_data_fault_o(mmu_data_fault),
+
+    // Paged-MMU / swap CSR hooks.
+    .paging_enable_i(paging_enable_i),
+    .mmu_bypass_i(mmu_bypass_i),
+    .assignment_blocked_i(assignment_blocked_i),
+    .protection_blocked_i(protection_blocked_i),
+    .mmu_rom_en_i(mmu_rom_en_i),
+    .mmu_rom_base_i({1'b0, mmu_rom_base_i}),
+    .mmu_rom_end_i({1'b0, mmu_rom_end_i}),
+    .pte_we_i(pte_we_i),
+    .pte_index_i(pte_index_i),
+    .pte_wdata_i(pte_wdata_i),
+    .pte_rdata_o(pte_rdata_o),
+    .rp_we_i(rp_we_i),
+    .rp_group_i(rp_group_i),
+    .rp_wdata_i(rp_wdata_i),
+    .rz_we_i(rz_we_i),
+    .rz_group_i(rz_group_i),
+    .rz_wdata_i(rz_wdata_i),
+    .mmu_page_fault_o(page_fault_o),
+    .mmu_page_fault_cause_o(page_fault_cause_o),
+    .mmu_page_fault_addr_o(page_fault_addr_o)
+  );
+
+  assign uart_tx_o = uart_tx;
+
+  // ---------------------------------------------------------------------
+  // Physical memory profile.
+  // ---------------------------------------------------------------------
+  logic [47:0] ext_dq_o;
+  logic        ext_dq_oe;
+  logic [47:0] ext_dq_i;
+
+  generate
+    if (MEM_PROFILE < 2) begin : g_bsram
+      besm6_mem_bsram #(
+        .WORDS(MEM_WORDS),
+        .ADDR_W(PHYS_ADDR_W)
+      ) u_mem (
+        .clk(clk_33m_i),
+        .rst(rst),
+        .req_i(sram_req),
+        .write_i(sram_write),
+        .addr_i(sram_addr),
+        .wdata_i(sram_wdata),
+        .ready_o(sram_ready),
+        .rdata_o(sram_rdata),
+        .error_o(sram_error)
+      );
+
+      assign ddr3_a       = 14'd0;
+      assign ddr3_ba      = 3'd0;
+      assign ddr3_cas_n   = 1'b1;
+      assign ddr3_cke     = 1'b0;
+      assign ddr3_ck_p    = 1'b0;
+      assign ddr3_ck_n    = 1'b1;
+      assign ddr3_cs_n    = 1'b1;
+      assign ddr3_ras_n   = 1'b1;
+      assign ddr3_reset_n = 1'b0;
+      assign ddr3_we_n    = 1'b1;
+      assign ddr3_odt     = 1'b0;
+      assign ddr3_dm      = 2'b00;
+      assign ddr3_dq      = 16'bz;
+      assign ddr3_dqs_p   = 2'bz;
+      assign ddr3_dqs_n   = 2'bz;
+
+      assign ext_sram_addr_o = 17'd0;
+      assign ext_sram_dq_io  = 48'bz;
+      assign ext_sram_be_n_o = 6'h3F;
+      assign ext_sram_cs_n_o = 1'b1;
+      assign ext_sram_oe_n_o = 1'b1;
+      assign ext_sram_we_n_o = 1'b1;
+    end else if (MEM_128K_BACKEND == 0) begin : g_ddr3
+      besm6_mem_ddr3 #(
+        .WORDS(MEM_WORDS),
+        .ADDR_W(PHYS_ADDR_W)
+      ) u_mem (
+        .clk(clk_33m_i),
+        .rst(rst),
+        .req_i(sram_req),
+        .write_i(sram_write),
+        .addr_i(sram_addr),
+        .wdata_i(sram_wdata),
+        .ready_o(sram_ready),
+        .rdata_o(sram_rdata),
+        .error_o(sram_error),
+        .ddr3_a(ddr3_a),
+        .ddr3_ba(ddr3_ba),
+        .ddr3_cas_n(ddr3_cas_n),
+        .ddr3_cke(ddr3_cke),
+        .ddr3_ck_p(ddr3_ck_p),
+        .ddr3_ck_n(ddr3_ck_n),
+        .ddr3_cs_n(ddr3_cs_n),
+        .ddr3_ras_n(ddr3_ras_n),
+        .ddr3_reset_n(ddr3_reset_n),
+        .ddr3_we_n(ddr3_we_n),
+        .ddr3_odt(ddr3_odt),
+        .ddr3_dq(ddr3_dq),
+        .ddr3_dqs_p(ddr3_dqs_p),
+        .ddr3_dqs_n(ddr3_dqs_n),
+        .ddr3_dm(ddr3_dm)
+      );
+
+      assign ext_sram_addr_o = 17'd0;
+      assign ext_sram_dq_io  = 48'bz;
+      assign ext_sram_be_n_o = 6'h3F;
+      assign ext_sram_cs_n_o = 1'b1;
+      assign ext_sram_oe_n_o = 1'b1;
+      assign ext_sram_we_n_o = 1'b1;
+    end else begin : g_extsram
+      besm6_mem_extsram #(
+        .WORDS(MEM_WORDS),
+        .ADDR_W(PHYS_ADDR_W)
+      ) u_mem (
+        .clk(clk_33m_i),
+        .rst(rst),
+        .req_i(sram_req),
+        .write_i(sram_write),
+        .addr_i(sram_addr),
+        .wdata_i(sram_wdata),
+        .ready_o(sram_ready),
+        .rdata_o(sram_rdata),
+        .error_o(sram_error),
+        .sram_addr_o(ext_sram_addr_o),
+        .sram_dq_o(ext_dq_o),
+        .sram_dq_i(ext_dq_i),
+        .sram_dq_oe_o(ext_dq_oe),
+        .sram_be_n_o(ext_sram_be_n_o),
+        .sram_cs_n_o(ext_sram_cs_n_o),
+        .sram_oe_n_o(ext_sram_oe_n_o),
+        .sram_we_n_o(ext_sram_we_n_o)
+      );
+      assign ext_dq_i       = ext_sram_dq_io;
+      assign ext_sram_dq_io = ext_dq_oe ? ext_dq_o : 48'bz;
+
+      assign ddr3_a       = 14'd0;
+      assign ddr3_ba      = 3'd0;
+      assign ddr3_cas_n   = 1'b1;
+      assign ddr3_cke     = 1'b0;
+      assign ddr3_ck_p    = 1'b0;
+      assign ddr3_ck_n    = 1'b1;
+      assign ddr3_cs_n    = 1'b1;
+      assign ddr3_ras_n   = 1'b1;
+      assign ddr3_reset_n = 1'b0;
+      assign ddr3_we_n    = 1'b1;
+      assign ddr3_odt     = 1'b0;
+      assign ddr3_dm      = 2'b00;
+      assign ddr3_dq      = 16'bz;
+      assign ddr3_dqs_p   = 2'bz;
+      assign ddr3_dqs_n   = 2'bz;
+    end
+  endgenerate
+
+  // ---------------------------------------------------------------------
+  // Media: SD SPI backend (or simulation stub).
+  // ---------------------------------------------------------------------
+`ifdef BESM6_SIM
+  besm6_media_stub u_media_store (
+    .clk(clk_33m_i),
+    .rst(rst),
+    .init_start_i(sd_start_q),
+    .init_done_o(sd_init_done),
+    .init_error_o(sd_init_error),
+    .busy_o(media_store_busy),
+    .rd_req_i(media_rd_req),
+    .rd_addr_i(media_rd_addr),
+    .rd_ready_o(media_rd_ready),
+    .rd_rdata_o(media_rd_rdata),
+    .rd_error_o(media_rd_error),
+    .wr_req_i(media_wr_req),
+    .wr_addr_i(media_wr_addr),
+    .wr_wdata_i(media_wr_wdata),
+    .wr_ready_o(media_wr_ready),
+    .wr_error_o(media_wr_error),
+    .flush_i(1'b0),
+    .flush_done_o(media_flush_done),
+    .sd_sclk_o(sd_sclk_o),
+    .sd_mosi_o(sd_mosi_o),
+    .sd_miso_i(sd_miso_i),
+    .sd_cs_n_o(sd_cs_n_o)
+  );
+`else
+  besm6_media_sd_store #(
+    .MEDIA_ADDR_W(21)
+  ) u_media_store (
+    .clk(clk_33m_i),
+    .rst(rst),
+    .init_start_i(sd_start_q),
+    .init_done_o(sd_init_done),
+    .init_error_o(sd_init_error),
+    .busy_o(media_store_busy),
+    .rd_req_i(media_rd_req),
+    .rd_addr_i(media_rd_addr),
+    .rd_ready_o(media_rd_ready),
+    .rd_rdata_o(media_rd_rdata),
+    .rd_error_o(media_rd_error),
+    .wr_req_i(media_wr_req),
+    .wr_addr_i(media_wr_addr),
+    .wr_wdata_i(media_wr_wdata),
+    .wr_ready_o(media_wr_ready),
+    .wr_error_o(media_wr_error),
+    .flush_i(1'b0),
+    .flush_done_o(media_flush_done),
+    .sd_sclk_o(sd_sclk_o),
+    .sd_mosi_o(sd_mosi_o),
+    .sd_miso_i(sd_miso_i),
+    .sd_cs_n_o(sd_cs_n_o)
+  );
+`endif
+
+  assign sd_init_done_o  = sd_init_done;
+  assign sd_init_error_o = sd_init_error;
+
+  // ---------------------------------------------------------------------
+  // LEDs / observability.
+  // ---------------------------------------------------------------------
+  logic [26:0] heartbeat_q;
+  always_ff @(posedge clk_33m_i or posedge rst) begin
+    if (rst)
+      heartbeat_q <= 27'd0;
+    else
+      heartbeat_q <= heartbeat_q + 27'd1;
+  end
+
+  assign boot_done_o = boot_done;
+  assign boot_error_o = boot_error;
+  assign soc_halt_o = halt;
+  assign soc_trap_o = trap;
+
+  assign led_o[0] = boot_done;
+  assign led_o[1] = boot_error;
+  assign led_o[2] = heartbeat_q[26];
+  assign led_o[3] = sd_init_done;
+  assign led_o[4] = sd_init_error;
+  assign led_o[5] = media_store_busy;
+  assign led_o[6] = halt | trap;
+  assign led_o[7] = mmu_data_fault;
+
+  // Card-detect/write-protect are board observability only in this profile;
+  // media_present already gates the attach.  Keep them referenced.
+  logic unused_board;
+  assign unused_board = sd_cd_n_i ^ sd_wp_i;
+endmodule
+
+`endif  // BESM6_TANG138K_TOP_SV

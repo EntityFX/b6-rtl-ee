@@ -1,748 +1,691 @@
-// besm6_sd_spi - SD card SPI-mode block device adapter.
+// Pure-RTL SPI-mode SD/MMC block device for the BESM-6 Tang 138K media path.
 //
-// This is a synthesizable SPI master for a standard SD/SDHC card in SPI mode.
-// It exposes a simple 512-byte-sector block interface used by the A200T media
-// store:
+// This module owns the SD card pins and implements the SPI-mode command set
+// needed by besm6_media_sd_store:
 //
-//   * one outstanding read or write request at a time;
-//   * req is held by the client until a one-cycle ready pulse;
-//   * read data is valid together with blk_rd_ready_o;
-//   * blk_*_error_o is set for a failed/unacknowledged operation.
+//   CMD0  GO_IDLE_STATE
+//   CMD8  SEND_IF_COND          (SD v2 probe)
+//   CMD55 + ACMD41              (initialisation)
+//   CMD58 READ_OCR              (CCS / high-capacity flag)
+//   CMD16 SET_BLOCKLEN 512
+//   CMD17 READ_SINGLE_BLOCK
+//   CMD24 WRITE_SINGLE_BLOCK
 //
-// Initialisation performs the SPI power-up clocks, CMD0, CMD8 (if answered),
-// the CMD55/ACMD41 init loop, CMD58 (to learn CCS/SDHC) and CMD16 (512-byte
-// block length).  CMD17 is a single-block read and CMD24 a single-block write.
-// SDSC cards are addressed in bytes (LBA * 512); SDHC/SDXC cards in blocks.
+// The init sequence starts at <=400 kHz and switches to the fast divider only
+// after ACMD41 completes.  CRC is generated for CMD0/CMD8 and fixed 0x01 for
+// the other commands (SPI mode ignores it after init).  There is no FAT or
+// filesystem knowledge here: sectors are raw 512-byte blocks.  The media word
+// mapping (6 bytes/word, 12 sectors/zone) lives in besm6_media_sd_store.
 //
-// The SPI clock is derived from clk by DIV_INIT (slow, init/commands) and
-// DIV_DATA (fast, data payload) half-period counters.  DIV_* are the number of
-// clk cycles per SPI half period, so the SPI clock is clk / (2*DIV).
+// Pin mapping matches the common SD SPI header:
+//   sd_sclk_o -> CLK
+//   sd_mosi_o -> CMD / DI
+//   sd_miso_i <- DAT0 / DO
+//   sd_cs_n_o -> DAT3 / CS
+// This is SPI mode only; the 1-bit SDIO/MMC native mode is not implemented.
 //
-// There is no card model or file I/O here.  The module cannot be verified
-// against a physical card in this repository; the media store is exercised
-// with a memory-backed block model instead.
+// The block ports are level-handshake interfaces: assert *_req_i until the
+// matching *_ready_o pulse.  Read data is valid when rd_ready_o is high and
+// holds until the next request.  Errors are reported with the same pulse.
+// This block contains no simulation-only code and no vendor primitive.
 `ifndef BESM6_SD_SPI_SV
 `define BESM6_SD_SPI_SV
 
 module besm6_sd_spi #(
-  parameter int DIV_INIT = 80,   // ~200 kHz at 33 MHz
-  parameter int DIV_DATA = 4,    // ~4 MHz at 33 MHz
-  parameter int TOKEN_TIMEOUT = 16'd60000,
-  parameter int BUSY_TIMEOUT  = 16'd60000,
-  parameter int ACMD_TIMEOUT  = 12'd2000
+  // Half-period dividers in clk cycles.  33 MHz / (2*41) = 402 kHz init and
+  // 33 MHz / (2*2) = 8.25 MHz fast.  Both are clamped to >= 1.
+  parameter int DIV_INIT_HALF = 41,
+  parameter int DIV_FAST_HALF = 2,
+  // Per-byte wait limit.  A slow byte takes 8*2*41 = 656 cycles, so 8192 is a
+  // generous no-card / stuck-bus timeout.
+  parameter int BYTE_TIMEOUT  = 8192,
+  // ACMD41 retry count (spec allows up to 1 s; retries are byte-level here).
+  parameter int ACMD41_RETRIES = 1024
 ) (
-  input  logic        clk,
-  input  logic        rst,
+  input  logic          clk,
+  input  logic          rst,
 
-  // Physical SPI pins.
-  output logic        sd_cs_o,
-  output logic        sd_clk_o,
-  output logic        sd_mosi_o,
-  input  logic        sd_miso_i,
-  input  logic        card_present_i = 1'b1,
+  // Initialisation control.
+  input  logic          start_i,       // one-cycle pulse
+  output logic          ready_o,       // init complete
+  output logic          init_error_o,  // sticky init failure
+  output logic          busy_o,
+  output logic [7:0]    status_o,
 
-  // Status.
-  output logic        ready_o,
-  output logic        error_o,
-  output logic        busy_o,
+  // Raw sector read port.
+  input  logic          rd_req_i,
+  input  logic [31:0]   rd_sector_i,
+  output logic          rd_ready_o,
+  output logic [4095:0] rd_data_o,
+  output logic          rd_error_o,
 
-  // 512-byte block read.
-  input  logic        blk_rd_req_i,
-  input  logic [31:0] blk_rd_lba_i,
-  output logic        blk_rd_ready_o,
-  output logic [4095:0] blk_rd_data_o,
-  output logic        blk_rd_error_o,
+  // Raw sector write port.
+  input  logic          wr_req_i,
+  input  logic [31:0]   wr_sector_i,
+  input  logic [4095:0] wr_data_i,
+  output logic          wr_ready_o,
+  output logic          wr_error_o,
 
-  // 512-byte block write.
-  input  logic        blk_wr_req_i,
-  input  logic [31:0] blk_wr_lba_i,
-  input  logic [4095:0] blk_wr_data_i,
-  output logic        blk_wr_ready_o,
-  output logic        blk_wr_error_o
+  // SD SPI pins.
+  output logic          sd_sclk_o,
+  output logic          sd_mosi_o,
+  input  logic          sd_miso_i,
+  output logic          sd_cs_n_o
 );
-  // ---------------------------------------------------------------------
-  // Command constants (byte 0 includes start bit 0x40; last byte is CRC).
-  // CRC is the fixed 0x01 placeholder for commands where the card has CRC
-  // checking disabled after CMD0/CMD8.
-  // ---------------------------------------------------------------------
-  localparam logic [47:0] CMD0   = {8'h40, 8'h00, 8'h00, 8'h00, 8'h00, 8'h95};
-  localparam logic [47:0] CMD8   = {8'h48, 8'h00, 8'h00, 8'h01, 8'hAA, 8'h87};
-  localparam logic [47:0] CMD16  = {8'h50, 8'h00, 8'h00, 8'h02, 8'h00, 8'h01};
-  localparam logic [47:0] CMD55  = {8'h77, 8'h00, 8'h00, 8'h00, 8'h00, 8'h01};
-  localparam logic [47:0] ACMD41 = {8'h69, 8'h40, 8'h00, 8'h00, 8'h00, 8'h01};
-  localparam logic [47:0] CMD58  = {8'h7A, 8'h00, 8'h00, 8'h00, 8'h00, 8'h01};
+  localparam int DIV_I = (DIV_INIT_HALF < 1) ? 1 : DIV_INIT_HALF;
+  localparam int DIV_F = (DIV_FAST_HALF < 1) ? 1 : DIV_FAST_HALF;
+
+  logic        sb_start;
+  logic [7:0]  sb_tx_in;
 
   // ---------------------------------------------------------------------
-  // FSM states.
+  // SPI byte engine.  Mode 0: idle low, sample on rising edge, shift on
+  // falling edge.  CS is owned by the command sequencer.
   // ---------------------------------------------------------------------
-  localparam logic [5:0] S_WAIT_CARD     = 6'd0;
-  localparam logic [5:0] S_POWER_INIT    = 6'd1;
-  localparam logic [5:0] S_POWER_WAIT    = 6'd2;
-  localparam logic [5:0] S_INIT_CMD0     = 6'd3;
-  localparam logic [5:0] S_AFTER_CMD0    = 6'd4;
-  localparam logic [5:0] S_INIT_CMD8     = 6'd5;
-  localparam logic [5:0] S_AFTER_CMD8    = 6'd6;
-  localparam logic [5:0] S_INIT_CMD55    = 6'd7;
-  localparam logic [5:0] S_AFTER_55      = 6'd8;
-  localparam logic [5:0] S_INIT_ACMD41   = 6'd9;
-  localparam logic [5:0] S_AFTER_41      = 6'd10;
-  localparam logic [5:0] S_INIT_CMD58    = 6'd11;
-  localparam logic [5:0] S_AFTER_58      = 6'd12;
-  localparam logic [5:0] S_INIT_CMD16    = 6'd13;
-  localparam logic [5:0] S_AFTER_16      = 6'd14;
-  localparam logic [5:0] S_BETWEEN_START = 6'd15;
-  localparam logic [5:0] S_BETWEEN_WAIT  = 6'd16;
-  localparam logic [5:0] S_CMD_START     = 6'd17;
-  localparam logic [5:0] S_CMD_SEND      = 6'd18;
-  localparam logic [5:0] S_WAIT_R1       = 6'd19;
-  localparam logic [5:0] S_CMD_EXTRA     = 6'd20;
-  localparam logic [5:0] S_READY         = 6'd21;
-  localparam logic [5:0] S_INIT_ERROR    = 6'd22;
-  localparam logic [5:0] S_RD_AFTER_CMD  = 6'd23;
-  localparam logic [5:0] S_RD_TOKEN_START= 6'd24;
-  localparam logic [5:0] S_RD_TOKEN      = 6'd25;
-  localparam logic [5:0] S_RD_DATA       = 6'd26;
-  localparam logic [5:0] S_RD_CRC        = 6'd27;
-  localparam logic [5:0] S_RD_END        = 6'd28;
-  localparam logic [5:0] S_RD_DONE       = 6'd29;
-  localparam logic [5:0] S_RD_ABORT      = 6'd30;
-  localparam logic [5:0] S_RD_ERR_DONE   = 6'd31;
-  localparam logic [5:0] S_WR_AFTER_CMD  = 6'd32;
-  localparam logic [5:0] S_WR_TOKEN_START= 6'd33;
-  localparam logic [5:0] S_WR_TOKEN      = 6'd34;
-  localparam logic [5:0] S_WR_DATA       = 6'd35;
-  localparam logic [5:0] S_WR_RESP       = 6'd36;
-  localparam logic [5:0] S_WR_BUSY_START = 6'd37;
-  localparam logic [5:0] S_WR_BUSY       = 6'd38;
-  localparam logic [5:0] S_WR_END        = 6'd39;
-  localparam logic [5:0] S_WR_DONE       = 6'd40;
-  localparam logic [5:0] S_WR_ABORT      = 6'd41;
-  localparam logic [5:0] S_WR_ERR_DONE   = 6'd42;
+  localparam logic [2:0] SB_IDLE  = 3'd0;
+  localparam logic [2:0] SB_DRIVE = 3'd1;
+  localparam logic [2:0] SB_RISE  = 3'd2;
+  localparam logic [2:0] SB_FALL  = 3'd3;
+  localparam logic [2:0] SB_DONE  = 3'd4;
 
-  logic [5:0]  state_q;
-  logic [5:0]  after_state_q;
+  logic [2:0]  sb_state;
+  logic [7:0]  sb_tx;
+  logic [7:0]  sb_rx;
+  logic [2:0]  sb_bit;
+  logic [15:0] sb_cnt;
+  logic        sb_sclk;
+  logic        sb_mosi;
+  logic        sb_done;
+  logic        sb_busy;
+  logic [15:0] sb_div;
+  logic        init_done_q;
 
-  // Byte engine.
-  localparam int DIVMAX = (DIV_INIT > DIV_DATA) ? DIV_INIT : DIV_DATA;
-  localparam int DIVW   = $clog2(DIVMAX + 1);
+  assign sb_div  = init_done_q ? DIV_F[15:0] : DIV_I[15:0];
+  assign sb_busy = (sb_state != SB_IDLE);
+  assign sb_done = (sb_state == SB_DONE);
 
-  logic                start_pulse;
-  logic [7:0]          tx_byte_q;
-  logic                slow_q;
-  logic                byte_done_q;
-  logic [7:0]          rx_byte_q;
-
-  logic                be_busy;
-  logic [2:0]          be_bit;
-  logic                be_phase;
-  logic [7:0]          be_tx_sr;
-  logic [7:0]          be_rx_sr;
-  logic [DIVW-1:0]     div_cnt;
-  logic [DIVW-1:0]     div_target;
-
-  assign div_target = slow_q ? DIVW'(DIV_INIT) : DIVW'(DIV_DATA);
-
-  // ---------------------------------------------------------------------
-  // SPI byte engine: mode 0 (clock idles low, sample on rising edge, shift
-  // MOSI on falling edge).  One byte takes 8 full SPI periods.
-  // ---------------------------------------------------------------------
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
-      be_busy     <= 1'b0;
-      be_bit      <= 3'd0;
-      be_phase    <= 1'b0;
-      be_tx_sr    <= 8'hFF;
-      be_rx_sr    <= 8'h00;
-      div_cnt     <= '0;
-      sd_clk_o    <= 1'b0;
-      sd_mosi_o   <= 1'b1;
-      byte_done_q <= 1'b0;
-      rx_byte_q   <= 8'hFF;
+      sb_state <= SB_IDLE;
+      sb_tx    <= 8'd0;
+      sb_rx    <= 8'd0;
+      sb_bit   <= 3'd0;
+      sb_cnt   <= 16'd0;
+      sb_sclk  <= 1'b0;
+      sb_mosi  <= 1'b0;
     end else begin
-      byte_done_q <= 1'b0;
-
-      if (!be_busy) begin
-        if (start_pulse) begin
-          be_busy   <= 1'b1;
-          be_bit    <= 3'd7;
-          be_phase  <= 1'b0;
-          be_tx_sr  <= tx_byte_q;
-          be_rx_sr  <= 8'h00;
-          div_cnt   <= '0;
-          sd_clk_o  <= 1'b0;
-          sd_mosi_o <= tx_byte_q[7];
+      case (sb_state)
+        SB_IDLE: begin
+          sb_sclk <= 1'b0;
+          if (sb_start) begin
+            sb_tx    <= sb_tx_in;
+            sb_bit   <= 3'd7;
+            sb_cnt   <= 16'd0;
+            sb_mosi  <= sb_tx_in[7];
+            sb_state <= SB_DRIVE;
+          end
         end
-      end else begin
-        if (div_cnt == (div_target - 1'b1)) begin
-          div_cnt <= '0;
-          if (!be_phase) begin
-            // Rising edge: sample MISO.
-            sd_clk_o <= 1'b1;
-            be_rx_sr[be_bit] <= sd_miso_i;
-            be_phase <= 1'b1;
+        SB_DRIVE: begin
+          if (sb_cnt == sb_div - 16'd1) begin
+            sb_cnt   <= 16'd0;
+            sb_sclk  <= 1'b1;
+            sb_state <= SB_RISE;
           end else begin
-            // Falling edge: shift out the next bit or finish the byte.
-            sd_clk_o <= 1'b0;
-            if (be_bit == 3'd0) begin
-              be_busy     <= 1'b0;
-              byte_done_q <= 1'b1;
-              rx_byte_q   <= be_rx_sr;
-            end else begin
-              be_bit    <= be_bit - 3'd1;
-              be_phase  <= 1'b0;
-              sd_mosi_o <= be_tx_sr[be_bit - 3'd1];
+            sb_cnt <= sb_cnt + 16'd1;
+          end
+        end
+        SB_RISE: begin
+          if (sb_cnt == sb_div - 16'd1) begin
+            sb_cnt   <= 16'd0;
+            sb_rx    <= {sb_rx[6:0], sd_miso_i};
+            sb_sclk  <= 1'b0;
+            sb_state <= SB_FALL;
+          end else begin
+            sb_cnt <= sb_cnt + 16'd1;
+          end
+        end
+        SB_FALL: begin
+          if (sb_bit == 3'd0) begin
+            sb_state <= SB_DONE;
+            sb_mosi  <= 1'b0;
+          end else begin
+            sb_bit   <= sb_bit - 3'd1;
+            sb_mosi  <= sb_tx[sb_bit-3'd1];
+            sb_state <= SB_DRIVE;
+          end
+        end
+        SB_DONE: begin
+          sb_state <= SB_IDLE;
+        end
+        default: sb_state <= SB_IDLE;
+      endcase
+    end
+  end
+
+  assign sd_sclk_o = sb_sclk;
+  assign sd_mosi_o = sb_mosi;
+
+  // ---------------------------------------------------------------------
+  // Command sequencer.
+  // ---------------------------------------------------------------------
+  localparam logic [4:0] S_RESET      = 5'd0;
+  localparam logic [4:0] S_POWER      = 5'd1;
+  localparam logic [4:0] S_CMD_SEND   = 5'd2;
+  localparam logic [4:0] S_CMD_RESP   = 5'd3;
+  localparam logic [4:0] S_RESP_EXTRA = 5'd4;
+  localparam logic [4:0] S_CHK_CMD0   = 5'd5;
+  localparam logic [4:0] S_CHK_CMD8   = 5'd6;
+  localparam logic [4:0] S_SEND_ACMD  = 5'd7;
+  localparam logic [4:0] S_CHK_ACMD41 = 5'd8;
+  localparam logic [4:0] S_CHK_CMD58  = 5'd9;
+  localparam logic [4:0] S_CHK_CMD16  = 5'd10;
+  localparam logic [4:0] S_IDLE       = 5'd11;
+  localparam logic [4:0] S_READ_CMD   = 5'd12;
+  localparam logic [4:0] S_READ_TOKEN = 5'd13;
+  localparam logic [4:0] S_READ_DATA  = 5'd14;
+  localparam logic [4:0] S_READ_CRC   = 5'd15;
+  localparam logic [4:0] S_WRITE_CMD  = 5'd16;
+  localparam logic [4:0] S_WRITE_TOK  = 5'd17;
+  localparam logic [4:0] S_WRITE_DATA = 5'd18;
+  localparam logic [4:0] S_WRITE_CRC  = 5'd19;
+  localparam logic [4:0] S_WRITE_DR   = 5'd20;
+  localparam logic [4:0] S_WRITE_BUSY = 5'd21;
+  localparam logic [4:0] S_ERROR      = 5'd22;
+
+  logic [4:0]   state;
+  logic [47:0]  cmd_buf;
+  logic [4:0]   cmd_next;
+  logic [2:0]   cmd_idx;
+  logic [3:0]   resp_cnt;
+  logic [2:0]   extra_cnt;
+  logic [7:0]   r1;
+  logic [31:0]  r7;
+  logic [15:0]  retry_cnt;
+  logic [15:0]  byte_wait;
+  logic [12:0]  data_idx;
+  logic [31:0]  sector_arg;
+  logic         high_capacity_q;
+  logic [4095:0] rd_buf;
+  logic [4095:0] wr_buf;
+  logic          rd_ready_q;
+  logic          wr_ready_q;
+  logic          rd_error_q;
+  logic          wr_error_q;
+  logic          init_error_q;
+
+  logic          sb_start_c;
+  logic [7:0]    sb_tx_c;
+
+  assign sb_start  = sb_start_c;
+  assign sb_tx_in  = sb_tx_c;
+
+  function automatic logic [47:0] make_cmd(
+    input logic [5:0]  cmd,
+    input logic [31:0] arg,
+    input logic [7:0]  crc
+  );
+    make_cmd = {2'b01, cmd, arg, crc};
+  endfunction
+
+  // Sector argument: SDHC/SDXC uses block numbers, SDSC uses byte offsets.
+  function automatic logic [31:0] block_arg(input logic [31:0] sector);
+    block_arg = high_capacity_q ? sector : (sector << 9);
+  endfunction
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      state            <= S_RESET;
+      cmd_buf          <= 48'd0;
+      cmd_next         <= S_IDLE;
+      cmd_idx          <= 3'd0;
+      resp_cnt         <= 4'd0;
+      extra_cnt        <= 3'd0;
+      r1               <= 8'hFF;
+      r7               <= 32'd0;
+      retry_cnt        <= 16'd0;
+      byte_wait        <= 16'd0;
+      data_idx         <= 13'd0;
+      sector_arg       <= 32'd0;
+      high_capacity_q  <= 1'b0;
+      rd_buf           <= 4096'd0;
+      wr_buf           <= 4096'd0;
+      rd_ready_q       <= 1'b0;
+      wr_ready_q       <= 1'b0;
+      rd_error_q       <= 1'b0;
+      wr_error_q       <= 1'b0;
+      init_error_q     <= 1'b0;
+      init_done_q      <= 1'b0;
+      sb_start_c       <= 1'b0;
+      sb_tx_c          <= 8'hFF;
+      sd_cs_n_o        <= 1'b1;
+    end else begin
+      // Defaults: one-cycle pulses.
+      sb_start_c   <= 1'b0;
+      rd_ready_q   <= 1'b0;
+      wr_ready_q   <= 1'b0;
+      rd_error_q   <= 1'b0;
+      wr_error_q   <= 1'b0;
+
+      if (start_i) begin
+        state           <= S_RESET;
+        init_done_q     <= 1'b0;
+        init_error_q    <= 1'b0;
+        high_capacity_q <= 1'b0;
+        retry_cnt       <= 16'd0;
+        sd_cs_n_o       <= 1'b1;
+      end else begin
+        case (state)
+          // ---------------------------------------------------------------
+          S_RESET: begin
+            sd_cs_n_o <= 1'b1;
+            byte_wait <= 16'd0;
+            retry_cnt <= 16'd0;
+            state     <= S_POWER;
+          end
+
+          // 80 clocks with CS high (10 bytes of 0xFF).
+          S_POWER: begin
+            if (retry_cnt == 16'd10) begin
+              retry_cnt <= 16'd0;
+              sd_cs_n_o <= 1'b0;
+              cmd_buf   <= make_cmd(6'd0, 32'd0, 8'h95);
+              cmd_next  <= S_CHK_CMD0;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+              retry_cnt  <= retry_cnt + 16'd1;
             end
           end
-        end else begin
-          div_cnt <= div_cnt + 1'b1;
-        end
+
+          // Generic 6-byte command send.
+          S_CMD_SEND: begin
+            sd_cs_n_o <= 1'b0;
+            if (!sb_busy && !sb_start_c) begin
+              case (cmd_idx)
+                3'd0: sb_tx_c <= cmd_buf[47:40];
+                3'd1: sb_tx_c <= cmd_buf[39:32];
+                3'd2: sb_tx_c <= cmd_buf[31:24];
+                3'd3: sb_tx_c <= cmd_buf[23:16];
+                3'd4: sb_tx_c <= cmd_buf[15:8];
+                default: sb_tx_c <= cmd_buf[7:0];
+              endcase
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              if (cmd_idx == 3'd5) begin
+                cmd_idx   <= 3'd0;
+                resp_cnt  <= 4'd0;
+                byte_wait <= 16'd0;
+                state     <= S_CMD_RESP;
+              end else begin
+                cmd_idx <= cmd_idx + 3'd1;
+              end
+            end
+          end
+
+          // Read R1 (and optional R3/R7 extra bytes).
+          S_CMD_RESP: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+              byte_wait  <= byte_wait + 16'd1;
+            end
+            if (byte_wait >= BYTE_TIMEOUT[15:0]) begin
+              init_error_q <= !init_done_q;
+              rd_error_q   <= (!init_done_q) ? 1'b0 : rd_req_i;
+              wr_error_q   <= (!init_done_q) ? 1'b0 : wr_req_i;
+              state        <= S_ERROR;
+            end else if (sb_done) begin
+              byte_wait <= 16'd0;
+              if (sb_rx != 8'hFF) begin
+                r1 <= sb_rx;
+                if (sb_rx[7] == 1'b0) begin
+                  if (extra_cnt != 3'd0) begin
+                    cmd_idx <= 3'd0;
+                    state   <= S_RESP_EXTRA;
+                  end else begin
+                    state <= cmd_next;
+                  end
+                end
+              end else begin
+                resp_cnt <= resp_cnt + 4'd1;
+                if (resp_cnt >= 4'd15) begin
+                  init_error_q <= !init_done_q;
+                  state        <= S_ERROR;
+                end
+              end
+            end
+          end
+
+          S_RESP_EXTRA: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              r7 <= {r7[23:0], sb_rx};
+              if (cmd_idx + 3'd1 == extra_cnt) begin
+                cmd_idx <= 3'd0;
+                state   <= cmd_next;
+              end else begin
+                cmd_idx <= cmd_idx + 3'd1;
+              end
+            end
+          end
+
+          S_CHK_CMD0: begin
+            if (r1 == 8'h01 || r1 == 8'h00) begin
+              cmd_buf   <= make_cmd(6'd8, 32'h000001AA, 8'h87);
+              cmd_next  <= S_CHK_CMD8;
+              extra_cnt <= 3'd4;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else if (retry_cnt < 16'd16) begin
+              retry_cnt <= retry_cnt + 16'd1;
+              cmd_buf   <= make_cmd(6'd0, 32'd0, 8'h95);
+              cmd_next  <= S_CHK_CMD0;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else begin
+              init_error_q <= 1'b1;
+              state        <= S_ERROR;
+            end
+          end
+
+          S_CHK_CMD8: begin
+            // 0x05 is the legal "illegal command" answer for an SD v1 card;
+            // otherwise the R7 echo must be 0x1AA.
+            if ((r1 == 8'h01) && (r7 == 32'h000001AA)) begin
+              cmd_buf   <= make_cmd(6'd55, 32'd0, 8'h01);
+              cmd_next  <= S_SEND_ACMD;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else if (r1[2] == 1'b1) begin
+              // SD v1: no CMD8 support, continue with ACMD41.
+              cmd_buf   <= make_cmd(6'd55, 32'd0, 8'h01);
+              cmd_next  <= S_SEND_ACMD;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else begin
+              init_error_q <= 1'b1;
+              state        <= S_ERROR;
+            end
+          end
+
+          S_SEND_ACMD: begin
+            cmd_buf   <= make_cmd(6'd41, 32'h40000000, 8'h01);
+            cmd_next  <= S_CHK_ACMD41;
+            extra_cnt <= 3'd0;
+            cmd_idx   <= 3'd0;
+            state     <= S_CMD_SEND;
+          end
+
+          S_CHK_ACMD41: begin
+            if (r1 == 8'h00) begin
+              cmd_buf   <= make_cmd(6'd58, 32'd0, 8'h01);
+              cmd_next  <= S_CHK_CMD58;
+              extra_cnt <= 3'd4;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else if (retry_cnt < ACMD41_RETRIES[15:0]) begin
+              retry_cnt <= retry_cnt + 16'd1;
+              cmd_buf   <= make_cmd(6'd55, 32'd0, 8'h01);
+              cmd_next  <= S_SEND_ACMD;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else begin
+              init_error_q <= 1'b1;
+              state        <= S_ERROR;
+            end
+          end
+
+          S_CHK_CMD58: begin
+            if (r1 == 8'h00) begin
+              high_capacity_q <= r7[30];
+              cmd_buf   <= make_cmd(6'd16, 32'd512, 8'h01);
+              cmd_next  <= S_CHK_CMD16;
+              extra_cnt <= 3'd0;
+              cmd_idx   <= 3'd0;
+              state     <= S_CMD_SEND;
+            end else begin
+              init_error_q <= 1'b1;
+              state        <= S_ERROR;
+            end
+          end
+
+          S_CHK_CMD16: begin
+            // A few SDHC cards return "illegal command" for CMD16; the
+            // block length is already 512, so accept either answer.
+            init_done_q  <= 1'b1;
+            init_error_q <= 1'b0;
+            sd_cs_n_o    <= 1'b1;
+            state        <= S_IDLE;
+          end
+
+          // ---------------------------------------------------------------
+          S_IDLE: begin
+            sd_cs_n_o <= 1'b1;
+            if (rd_req_i && init_done_q) begin
+              sector_arg <= rd_sector_i;
+              cmd_buf    <= make_cmd(6'd17, block_arg(rd_sector_i), 8'h01);
+              cmd_next   <= S_READ_CMD;
+              extra_cnt  <= 3'd0;
+              cmd_idx    <= 3'd0;
+              byte_wait  <= 16'd0;
+              state      <= S_CMD_SEND;
+            end else if (wr_req_i && init_done_q) begin
+              sector_arg <= wr_sector_i;
+              wr_buf     <= wr_data_i;
+              cmd_buf    <= make_cmd(6'd24, block_arg(wr_sector_i), 8'h01);
+              cmd_next   <= S_WRITE_CMD;
+              extra_cnt  <= 3'd0;
+              cmd_idx    <= 3'd0;
+              byte_wait  <= 16'd0;
+              state      <= S_CMD_SEND;
+            end else if ((rd_req_i || wr_req_i) && !init_done_q) begin
+              // No card / init not done: fail immediately.
+              rd_error_q <= rd_req_i;
+              wr_error_q <= wr_req_i;
+              rd_ready_q <= rd_req_i;
+              wr_ready_q <= wr_req_i;
+            end
+          end
+
+          // Read command response check, then data token.
+          S_READ_CMD: begin
+            if (r1 == 8'h00) begin
+              byte_wait <= 16'd0;
+              data_idx  <= 13'd0;
+              state     <= S_READ_TOKEN;
+            end else begin
+              rd_error_q <= 1'b1;
+              rd_ready_q <= 1'b1;
+              sd_cs_n_o  <= 1'b1;
+              state      <= S_IDLE;
+            end
+          end
+
+          S_READ_TOKEN: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+              byte_wait  <= byte_wait + 16'd1;
+            end
+            if (byte_wait >= BYTE_TIMEOUT[15:0]) begin
+              rd_error_q <= 1'b1;
+              rd_ready_q <= 1'b1;
+              sd_cs_n_o  <= 1'b1;
+              state      <= S_IDLE;
+            end else if (sb_done) begin
+              byte_wait <= 16'd0;
+              if (sb_rx == 8'hFE)
+                state <= S_READ_DATA;
+            end
+          end
+
+          S_READ_DATA: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              rd_buf[data_idx[8:0]*8 +: 8] <= sb_rx;
+              if (data_idx == 13'd511) begin
+                data_idx <= 13'd0;
+                state    <= S_READ_CRC;
+              end else begin
+                data_idx <= data_idx + 13'd1;
+              end
+            end
+          end
+
+          S_READ_CRC: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              if (data_idx == 13'd1) begin
+                rd_ready_q <= 1'b1;
+                sd_cs_n_o  <= 1'b1;
+                state      <= S_IDLE;
+              end else begin
+                data_idx <= data_idx + 13'd1;
+              end
+            end
+          end
+
+          // WRITE path.
+          S_WRITE_CMD: begin
+            if (r1 == 8'h00) begin
+              // Data token 0xFE.
+              if (!sb_busy && !sb_start_c) begin
+                sb_tx_c    <= 8'hFE;
+                sb_start_c <= 1'b1;
+              end
+              if (sb_done) begin
+                data_idx <= 13'd0;
+                state    <= S_WRITE_DATA;
+              end
+            end else begin
+              wr_error_q <= 1'b1;
+              wr_ready_q <= 1'b1;
+              sd_cs_n_o  <= 1'b1;
+              state      <= S_IDLE;
+            end
+          end
+
+          S_WRITE_DATA: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= wr_buf[data_idx[8:0]*8 +: 8];
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              if (data_idx == 13'd511) begin
+                data_idx <= 13'd0;
+                state    <= S_WRITE_CRC;
+              end else begin
+                data_idx <= data_idx + 13'd1;
+              end
+            end
+          end
+
+          S_WRITE_CRC: begin
+            // Two CRC bytes (ignored by the card in SPI mode).
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              if (data_idx == 13'd1) begin
+                byte_wait <= 16'd0;
+                state     <= S_WRITE_DR;
+              end else begin
+                data_idx <= data_idx + 13'd1;
+              end
+            end
+          end
+
+          S_WRITE_DR: begin
+            // Data response: xxxx0ppp, ppp=010 accepted.
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+            end
+            if (sb_done) begin
+              if (sb_rx[4:0] == 5'b00101) begin
+                byte_wait <= 16'd0;
+                state     <= S_WRITE_BUSY;
+              end else begin
+                wr_error_q <= 1'b1;
+                wr_ready_q <= 1'b1;
+                sd_cs_n_o  <= 1'b1;
+                state      <= S_IDLE;
+              end
+            end
+          end
+
+          S_WRITE_BUSY: begin
+            if (!sb_busy && !sb_start_c) begin
+              sb_tx_c    <= 8'hFF;
+              sb_start_c <= 1'b1;
+              byte_wait  <= byte_wait + 16'd1;
+            end
+            if (byte_wait >= BYTE_TIMEOUT[15:0]) begin
+              wr_error_q <= 1'b1;
+              wr_ready_q <= 1'b1;
+              sd_cs_n_o  <= 1'b1;
+              state      <= S_IDLE;
+            end else if (sb_done && sb_rx == 8'hFF) begin
+              wr_ready_q <= 1'b1;
+              sd_cs_n_o  <= 1'b1;
+              state      <= S_IDLE;
+            end
+          end
+
+          // ---------------------------------------------------------------
+          S_ERROR: begin
+            sd_cs_n_o    <= 1'b1;
+            init_error_q <= init_error_q || !init_done_q;
+            // Fail any outstanding read/write so a higher layer cannot hang.
+            rd_error_q <= rd_req_i;
+            wr_error_q <= wr_req_i;
+            rd_ready_q <= rd_req_i;
+            wr_ready_q <= wr_req_i;
+            state      <= S_IDLE;
+          end
+
+          default: state <= S_IDLE;
+        endcase
       end
     end
   end
 
   // ---------------------------------------------------------------------
-  // Command/response and block FSM.
+  // Outputs / status.
   // ---------------------------------------------------------------------
-  logic [47:0] cmd_q;
-  logic [47:0] cmd_shift_q;
-  logic [2:0]  cmd_left_q;
-  logic [2:0]  cmd_extra_q;
-  logic [2:0]  extra_left_q;
-  logic [31:0] extra_shift_q;   // OCR / R7 payload, MSB first
-  logic [31:0] op_addr_q;
-  logic [31:0] latched_lba_q;
-  logic [7:0]  r1_q;
-  logic [4:0]  r1_retry_q;
-  logic        cmd_timeout_q;
-  logic        sdhc_q;
-  logic [3:0]  pwr_cnt_q;
-  logic [11:0] acmd_cnt_q;
+  assign ready_o      = init_done_q;
+  assign init_error_o = init_error_q;
+  assign busy_o       = (state != S_IDLE) || sb_busy;
 
-  logic        rd_hold_q;
-  logic        wr_hold_q;
-  logic [8:0]  rd_idx_q;
-  logic [8:0]  wr_idx_q;
-  logic [1:0]  crc_left_q;
-  logic [15:0] token_timer_q;
-  logic [15:0] busy_timer_q;
-  logic [4095:0] rd_data_q;
-  logic [4095:0] wr_data_q;
-  logic [4095:0] wr_shift_q;
+  assign rd_ready_o   = rd_ready_q;
+  assign rd_data_o    = rd_buf;
+  assign rd_error_o   = rd_error_q;
+  assign wr_ready_o   = wr_ready_q;
+  assign wr_error_o   = wr_error_q;
 
-  assign busy_o = (state_q != S_READY);
+  assign status_o = {2'b00, init_done_q, init_error_q,
+                     high_capacity_q, busy_o, 2'b00};
 
-  always_ff @(posedge clk or posedge rst) begin
-    if (rst) begin
-      state_q          <= S_WAIT_CARD;
-      after_state_q    <= S_INIT_CMD0;
-      start_pulse      <= 1'b0;
-      tx_byte_q        <= 8'hFF;
-      slow_q           <= 1'b1;
-      sd_cs_o          <= 1'b1;
-      ready_o          <= 1'b0;
-      error_o          <= 1'b0;
-      blk_rd_ready_o   <= 1'b0;
-      blk_rd_error_o   <= 1'b0;
-      blk_rd_data_o    <= 4096'd0;
-      blk_wr_ready_o   <= 1'b0;
-      blk_wr_error_o   <= 1'b0;
-      cmd_q            <= CMD0;
-      cmd_shift_q      <= 48'd0;
-      cmd_left_q       <= 3'd0;
-      cmd_extra_q      <= 3'd0;
-      extra_left_q     <= 3'd0;
-      extra_shift_q    <= 32'd0;
-      op_addr_q        <= 32'd0;
-      latched_lba_q    <= 32'd0;
-      r1_q             <= 8'hFF;
-      r1_retry_q       <= 5'd0;
-      cmd_timeout_q    <= 1'b0;
-      sdhc_q           <= 1'b0;
-      pwr_cnt_q        <= 4'd0;
-      acmd_cnt_q       <= 12'd0;
-      rd_hold_q        <= 1'b0;
-      wr_hold_q        <= 1'b0;
-      rd_idx_q         <= 9'd0;
-      wr_idx_q         <= 9'd0;
-      crc_left_q       <= 2'd0;
-      token_timer_q    <= 16'd0;
-      busy_timer_q     <= 16'd0;
-      rd_data_q        <= 4096'd0;
-      wr_data_q        <= 4096'd0;
-      wr_shift_q       <= 4096'd0;
-    end else begin
-      start_pulse    <= 1'b0;
-      blk_rd_ready_o <= 1'b0;
-      blk_wr_ready_o <= 1'b0;
-
-      // Request hold-off: a held request is not completed twice.
-      if (!blk_rd_req_i)
-        rd_hold_q <= 1'b0;
-      if (!blk_wr_req_i)
-        wr_hold_q <= 1'b0;
-
-      case (state_q)
-        // ---------------------------------------------------------------
-        S_WAIT_CARD: begin
-          sd_cs_o <= 1'b1;
-          if (card_present_i) begin
-            error_o     <= 1'b0;
-            pwr_cnt_q   <= 4'd0;
-            slow_q      <= 1'b1;
-            tx_byte_q   <= 8'hFF;
-            start_pulse <= 1'b1;
-            state_q     <= S_POWER_WAIT;
-          end else begin
-            // No card: fail media requests explicitly instead of stalling.
-            error_o <= 1'b1;
-          end
-        end
-
-        // 10 bytes of 0xFF with CS high = at least 74 power-up clocks.
-        S_POWER_WAIT: begin
-          if (byte_done_q) begin
-            if (pwr_cnt_q == 4'd9) begin
-              state_q <= S_INIT_CMD0;
-            end else begin
-              pwr_cnt_q <= pwr_cnt_q + 4'd1;
-              tx_byte_q <= 8'hFF;
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        // ---------------------------------------------------------------
-        // Init command sequence.
-        // ---------------------------------------------------------------
-        S_INIT_CMD0: begin
-          cmd_q        <= CMD0;
-          cmd_extra_q  <= 3'd0;
-          after_state_q<= S_AFTER_CMD0;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_CMD0: begin
-          // CMD0 response is R1=0x01 in SPI mode (or 0x00 on some cards).
-          if (!cmd_timeout_q && ((r1_q == 8'h01) || (r1_q == 8'h00))) begin
-            after_state_q <= S_INIT_CMD8;
-            state_q       <= S_BETWEEN_START;
-          end else if (acmd_cnt_q == 12'd20) begin
-            state_q <= S_INIT_ERROR;
-          end else begin
-            acmd_cnt_q <= acmd_cnt_q + 12'd1;
-            state_q    <= S_INIT_CMD0;
-          end
-        end
-
-        S_INIT_CMD8: begin
-          cmd_q        <= CMD8;
-          cmd_extra_q  <= 3'd4;
-          after_state_q<= S_AFTER_CMD8;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_CMD8: begin
-          // A v1 card may not answer CMD8 (R1=0xFF/timeout); that is not
-          // fatal: ACMD41 below decides whether the card initialises.
-          after_state_q <= S_INIT_CMD55;
-          state_q       <= S_BETWEEN_START;
-        end
-
-        S_INIT_CMD55: begin
-          cmd_q        <= CMD55;
-          cmd_extra_q  <= 3'd0;
-          after_state_q<= S_AFTER_55;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_55: begin
-          // Issue ACMD41 immediately (CS already low).
-          state_q <= S_INIT_ACMD41;
-        end
-
-        S_INIT_ACMD41: begin
-          cmd_q        <= ACMD41;
-          cmd_extra_q  <= 3'd0;
-          after_state_q<= S_AFTER_41;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_41: begin
-          if (!cmd_timeout_q && (r1_q == 8'h00)) begin
-            acmd_cnt_q    <= 12'd0;
-            after_state_q <= S_INIT_CMD58;
-            state_q       <= S_BETWEEN_START;
-          end else if (acmd_cnt_q == ACMD_TIMEOUT) begin
-            state_q <= S_INIT_ERROR;
-          end else begin
-            acmd_cnt_q    <= acmd_cnt_q + 12'd1;
-            after_state_q <= S_INIT_CMD55;
-            state_q       <= S_BETWEEN_START;
-          end
-        end
-
-        S_INIT_CMD58: begin
-          cmd_q        <= CMD58;
-          cmd_extra_q  <= 3'd4;
-          after_state_q<= S_AFTER_58;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_58: begin
-          // OCR bit 30 CCS: 1 = block-addressed (SDHC/SDXC).
-          sdhc_q        <= extra_shift_q[30];
-          after_state_q <= S_INIT_CMD16;
-          state_q       <= S_BETWEEN_START;
-        end
-
-        S_INIT_CMD16: begin
-          cmd_q        <= CMD16;
-          cmd_extra_q  <= 3'd0;
-          after_state_q<= S_AFTER_16;
-          state_q      <= S_CMD_START;
-        end
-
-        S_AFTER_16: begin
-          if (!cmd_timeout_q && (r1_q == 8'h00)) begin
-            ready_o <= 1'b1;
-            error_o <= 1'b0;
-            state_q <= S_READY;
-          end else begin
-            state_q <= S_INIT_ERROR;
-          end
-        end
-
-        S_INIT_ERROR: begin
-          sd_cs_o <= 1'b1;
-          ready_o <= 1'b0;
-          error_o <= 1'b1;
-        end
-
-        // ---------------------------------------------------------------
-        // CS-high inter-command gap: one 0xFF byte = 8 clocks.
-        // ---------------------------------------------------------------
-        S_BETWEEN_START: begin
-          sd_cs_o    <= 1'b1;
-          slow_q     <= 1'b1;
-          tx_byte_q  <= 8'hFF;
-          start_pulse<= 1'b1;
-          state_q    <= S_BETWEEN_WAIT;
-        end
-
-        S_BETWEEN_WAIT: begin
-          if (byte_done_q)
-            state_q <= after_state_q;
-        end
-
-        // ---------------------------------------------------------------
-        // Generic 6-byte command, R1 wait and optional extra bytes.
-        // ---------------------------------------------------------------
-        S_CMD_START: begin
-          sd_cs_o       <= 1'b0;
-          slow_q        <= 1'b1;
-          cmd_shift_q   <= cmd_q;
-          cmd_left_q    <= 3'd6;
-          r1_retry_q    <= 5'd0;
-          cmd_timeout_q <= 1'b0;
-          tx_byte_q     <= cmd_q[47:40];
-          start_pulse   <= 1'b1;
-          state_q       <= S_CMD_SEND;
-        end
-
-        S_CMD_SEND: begin
-          if (byte_done_q) begin
-            if (cmd_left_q == 3'd1) begin
-              // Command sent; send 0xFF until a response byte arrives.
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-              state_q     <= S_WAIT_R1;
-            end else begin
-              cmd_shift_q <= {cmd_shift_q[39:0], 8'h00};
-              cmd_left_q  <= cmd_left_q - 3'd1;
-              tx_byte_q   <= cmd_shift_q[39:32];
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        S_WAIT_R1: begin
-          if (byte_done_q) begin
-            if (!rx_byte_q[7]) begin
-              r1_q <= rx_byte_q;
-              if (cmd_extra_q == 3'd0) begin
-                state_q <= after_state_q;
-              end else begin
-                extra_left_q  <= cmd_extra_q;
-                extra_shift_q <= 32'd0;
-                tx_byte_q     <= 8'hFF;
-                start_pulse   <= 1'b1;
-                state_q       <= S_CMD_EXTRA;
-              end
-            end else if (r1_retry_q == 5'd15) begin
-              r1_q          <= 8'hFF;
-              cmd_timeout_q <= 1'b1;
-              state_q       <= after_state_q;
-            end else begin
-              r1_retry_q  <= r1_retry_q + 5'd1;
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        S_CMD_EXTRA: begin
-          if (byte_done_q) begin
-            extra_shift_q <= {extra_shift_q[23:0], rx_byte_q};
-            if (extra_left_q == 3'd1) begin
-              state_q <= after_state_q;
-            end else begin
-              extra_left_q <= extra_left_q - 3'd1;
-              tx_byte_q    <= 8'hFF;
-              start_pulse  <= 1'b1;
-            end
-          end
-        end
-
-        // ---------------------------------------------------------------
-        // Ready for a block request.  Read has priority over write; a write
-        // request remains asserted and is served after the read.
-        // ---------------------------------------------------------------
-        S_READY: begin
-          if (blk_rd_req_i && !rd_hold_q) begin
-            latched_lba_q <= blk_rd_lba_i;
-            op_addr_q     <= sdhc_q ? blk_rd_lba_i : (blk_rd_lba_i << 9);
-            cmd_q         <= {8'h51, (sdhc_q ? blk_rd_lba_i :
-                                      (blk_rd_lba_i << 9)), 8'h01};
-            cmd_extra_q   <= 3'd0;
-            after_state_q <= S_RD_AFTER_CMD;
-            state_q       <= S_CMD_START;
-          end else if (blk_wr_req_i && !wr_hold_q) begin
-            latched_lba_q <= blk_wr_lba_i;
-            wr_data_q     <= blk_wr_data_i;
-            op_addr_q     <= sdhc_q ? blk_wr_lba_i : (blk_wr_lba_i << 9);
-            cmd_q         <= {8'h58, (sdhc_q ? blk_wr_lba_i :
-                                      (blk_wr_lba_i << 9)), 8'h01};
-            cmd_extra_q   <= 3'd0;
-            after_state_q <= S_WR_AFTER_CMD;
-            state_q       <= S_CMD_START;
-          end
-        end
-
-        // ---------------------------------------------------------------
-        // Single-block read: CMD17, data token, 512 data bytes, 2 CRC bytes.
-        // ---------------------------------------------------------------
-        S_RD_AFTER_CMD: begin
-          if (!cmd_timeout_q && (r1_q == 8'h00)) begin
-            state_q <= S_RD_TOKEN_START;
-          end else begin
-            state_q <= S_RD_ABORT;
-          end
-        end
-
-        S_RD_TOKEN_START: begin
-          token_timer_q <= 16'd0;
-          tx_byte_q     <= 8'hFF;
-          start_pulse   <= 1'b1;
-          state_q       <= S_RD_TOKEN;
-        end
-
-        S_RD_TOKEN: begin
-          if (byte_done_q) begin
-            if (rx_byte_q == 8'hFE) begin
-              rd_idx_q    <= 9'd0;
-              rd_data_q   <= 4096'd0;
-              slow_q      <= 1'b0;
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-              state_q     <= S_RD_DATA;
-            end else if (token_timer_q >= TOKEN_TIMEOUT - 1) begin
-              state_q <= S_RD_ABORT;
-            end else begin
-              token_timer_q <= token_timer_q + 16'd1;
-              tx_byte_q     <= 8'hFF;
-              start_pulse   <= 1'b1;
-            end
-          end
-        end
-
-        S_RD_DATA: begin
-          if (byte_done_q) begin
-            // First byte lands in [4095:4088] after 512 left shifts.
-            rd_data_q <= {rd_data_q[4087:0], rx_byte_q};
-            if (rd_idx_q == 9'd511) begin
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-              crc_left_q  <= 2'd2;
-              state_q     <= S_RD_CRC;
-            end else begin
-              rd_idx_q    <= rd_idx_q + 9'd1;
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        S_RD_CRC: begin
-          if (byte_done_q) begin
-            if (crc_left_q == 2'd1) begin
-              state_q <= S_RD_END;
-            end else begin
-              crc_left_q  <= crc_left_q - 2'd1;
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        S_RD_END: begin
-          sd_cs_o     <= 1'b1;
-          slow_q      <= 1'b1;
-          tx_byte_q   <= 8'hFF;
-          start_pulse <= 1'b1;
-          state_q     <= S_RD_DONE;
-        end
-
-        S_RD_DONE: begin
-          if (byte_done_q) begin
-            blk_rd_data_o  <= rd_data_q;
-            blk_rd_ready_o <= 1'b1;
-            blk_rd_error_o <= 1'b0;
-            rd_hold_q      <= 1'b1;
-            state_q        <= S_READY;
-          end
-        end
-
-        S_RD_ABORT: begin
-          sd_cs_o     <= 1'b1;
-          slow_q      <= 1'b1;
-          tx_byte_q   <= 8'hFF;
-          start_pulse <= 1'b1;
-          state_q     <= S_RD_ERR_DONE;
-        end
-
-        S_RD_ERR_DONE: begin
-          if (byte_done_q) begin
-            blk_rd_ready_o <= 1'b1;
-            blk_rd_error_o <= 1'b1;
-            rd_hold_q      <= 1'b1;
-            state_q        <= S_READY;
-          end
-        end
-
-        // ---------------------------------------------------------------
-        // Single-block write: CMD24, token, 512 data bytes, data response,
-        // then wait for the card's busy signal to release.
-        // ---------------------------------------------------------------
-        S_WR_AFTER_CMD: begin
-          if (!cmd_timeout_q && (r1_q == 8'h00)) begin
-            state_q <= S_WR_TOKEN_START;
-          end else begin
-            state_q <= S_WR_ABORT;
-          end
-        end
-
-        S_WR_TOKEN_START: begin
-          tx_byte_q   <= 8'hFE;
-          start_pulse <= 1'b1;
-          state_q     <= S_WR_TOKEN;
-        end
-
-        S_WR_TOKEN: begin
-          if (byte_done_q) begin
-            wr_idx_q    <= 9'd0;
-            wr_shift_q  <= wr_data_q;
-            slow_q      <= 1'b0;
-            tx_byte_q   <= wr_data_q[4095:4088];
-            start_pulse <= 1'b1;
-            state_q     <= S_WR_DATA;
-          end
-        end
-
-        S_WR_DATA: begin
-          if (byte_done_q) begin
-            if (wr_idx_q == 9'd511) begin
-              tx_byte_q   <= 8'hFF;
-              start_pulse <= 1'b1;
-              state_q     <= S_WR_RESP;
-            end else begin
-              wr_idx_q    <= wr_idx_q + 9'd1;
-              tx_byte_q   <= wr_shift_q[4087:4080];
-              wr_shift_q  <= {wr_shift_q[4087:0], 8'h00};
-              start_pulse <= 1'b1;
-            end
-          end
-        end
-
-        S_WR_RESP: begin
-          if (byte_done_q) begin
-            if ((rx_byte_q[4:0] == 5'h05)) begin
-              state_q <= S_WR_BUSY_START;
-            end else begin
-              state_q <= S_WR_ABORT;
-            end
-          end
-        end
-
-        S_WR_BUSY_START: begin
-          busy_timer_q <= 16'd0;
-          tx_byte_q    <= 8'hFF;
-          start_pulse  <= 1'b1;
-          state_q      <= S_WR_BUSY;
-        end
-
-        S_WR_BUSY: begin
-          if (byte_done_q) begin
-            if (rx_byte_q == 8'hFF) begin
-              state_q <= S_WR_END;
-            end else if (busy_timer_q >= BUSY_TIMEOUT - 1) begin
-              state_q <= S_WR_ABORT;
-            end else begin
-              busy_timer_q <= busy_timer_q + 16'd1;
-              tx_byte_q    <= 8'hFF;
-              start_pulse  <= 1'b1;
-            end
-          end
-        end
-
-        S_WR_END: begin
-          sd_cs_o     <= 1'b1;
-          slow_q      <= 1'b1;
-          tx_byte_q   <= 8'hFF;
-          start_pulse <= 1'b1;
-          state_q     <= S_WR_DONE;
-        end
-
-        S_WR_DONE: begin
-          if (byte_done_q) begin
-            blk_wr_ready_o <= 1'b1;
-            blk_wr_error_o <= 1'b0;
-            wr_hold_q      <= 1'b1;
-            state_q        <= S_READY;
-          end
-        end
-
-        S_WR_ABORT: begin
-          sd_cs_o     <= 1'b1;
-          slow_q      <= 1'b1;
-          tx_byte_q   <= 8'hFF;
-          start_pulse <= 1'b1;
-          state_q     <= S_WR_ERR_DONE;
-        end
-
-        S_WR_ERR_DONE: begin
-          if (byte_done_q) begin
-            blk_wr_ready_o <= 1'b1;
-            blk_wr_error_o <= 1'b1;
-            wr_hold_q      <= 1'b1;
-            state_q        <= S_READY;
-          end
-        end
-
-        default: state_q <= S_WAIT_CARD;
-      endcase
-    end
-  end
-
+  logic unused_sector;
+  assign unused_sector = ^sector_arg;
 endmodule
 
 `endif  // BESM6_SD_SPI_SV

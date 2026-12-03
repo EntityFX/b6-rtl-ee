@@ -54,7 +54,12 @@
 `ifndef BESM6_MMU_SV
 `define BESM6_MMU_SV
 
-module besm6_mmu (
+module besm6_mmu #(
+  // Physical word-address width presented at paddr_o.  The default 15 keeps
+  // the original 32K-word SoC interface; 16/17 select the 64K/128K memory
+  // profiles of the parameterized memory controller.
+  parameter int PADDR_W = 15
+) (
   input  logic        clk,
   input  logic        rst,
   input  logic        clear_i,        // soft clear, same effect as rst for the map
@@ -78,18 +83,21 @@ module besm6_mmu (
   input  logic [5:0]  rom_base_i,
   input  logic [5:0]  rom_end_i,
 
-  // Result.  paddr_o is the low 15 bits of the 19-bit page-frame address;
-  // sys_addr_o is the zero-extended 24-bit system address.
-  output logic [14:0] paddr_o,
+  // Result.  paddr_o is the low PADDR_W bits of the 19-bit page-frame address
+  // (PADDR_W defaults to the historical 15 bits); sys_addr_o is the
+  // zero-extended 24-bit system address.  A larger PADDR_W exposes more
+  // physical word-address bits to a wider memory controller without changing
+  // the 15-bit virtual address or the default module geometry.
+  output logic [PADDR_W-1:0] paddr_o,
   output logic [23:0] sys_addr_o,
   output logic        fault_o,
   output logic [2:0]  fault_code_o
 );
 
-  localparam int PAGE_COUNT = 64;
-  localparam int PPN_W      = 9;
-  localparam int OFFSET_W   = 10;
-  localparam int PADDR_W    = PPN_W + OFFSET_W;  // 19
+  localparam int PAGE_COUNT   = 64;
+  localparam int PPN_W        = 9;
+  localparam int OFFSET_W     = 10;
+  localparam int FULL_PADDR_W = PPN_W + OFFSET_W;  // 19-bit page-frame address
 
   localparam logic [1:0] AK_FETCH = 2'd0;
   localparam logic [1:0] AK_READ  = 2'd1;
@@ -115,9 +123,9 @@ module besm6_mmu (
 
   logic [5:0]          page_sel;
   logic [12:0]         entry;
-  logic [OFFSET_W-1:0] offset;
-  logic [PADDR_W-1:0]  full_addr;
-  logic [14:0]         paddr_low;
+  logic [OFFSET_W-1:0]      offset;
+  logic [FULL_PADDR_W-1:0]  full_addr;
+  logic [PADDR_W-1:0]       paddr_low;
   logic [23:0]         sys_full;
   logic                entry_sup;
   logic                entry_x;
@@ -133,8 +141,8 @@ module besm6_mmu (
   assign entry    = page_q[page_sel];
   assign offset   = vaddr_i[9:0];
   assign full_addr = {entry[PPN_W-1:0], offset};
-  assign paddr_low = full_addr[14:0];
-  assign sys_full  = {5'd0, full_addr};
+  assign paddr_low = full_addr[PADDR_W-1:0];
+  assign sys_full  = {{(24-FULL_PADDR_W){1'b0}}, full_addr};
 
   assign entry_sup = entry[E_SUP];
   assign entry_x   = entry[E_X];
@@ -173,23 +181,23 @@ module besm6_mmu (
     end else if (!mapped) begin
       fault_o      = 1'b1;
       fault_code_o = FC_UNMAPPED;
-      paddr_o      = 15'd0;
+      paddr_o      = {PADDR_W{1'b0}};
       sys_addr_o   = 24'd0;
     end else if (!supervisor_i && entry_sup) begin
       fault_o      = 1'b1;
       fault_code_o = FC_SUPERVISOR;
-      paddr_o      = 15'd0;
+      paddr_o      = {PADDR_W{1'b0}};
       sys_addr_o   = 24'd0;
     end else if (access_i > AK_WRITE) begin
       // Reserved access encoding never succeeds, even in supervisor mode.
       fault_o      = 1'b1;
       fault_code_o = FC_BAD_ACCESS;
-      paddr_o      = 15'd0;
+      paddr_o      = {PADDR_W{1'b0}};
       sys_addr_o   = 24'd0;
     end else if (access_i == AK_WRITE && in_rom_window) begin
       fault_o      = 1'b1;
       fault_code_o = FC_ROM_WRITE;
-      paddr_o      = 15'd0;
+      paddr_o      = {PADDR_W{1'b0}};
       sys_addr_o   = 24'd0;
     end else begin
       if (!supervisor_i) begin
@@ -220,7 +228,7 @@ module besm6_mmu (
       end
 
       if (fault_o) begin
-        paddr_o    = 15'd0;
+        paddr_o    = {PADDR_W{1'b0}};
         sys_addr_o = 24'd0;
       end
     end

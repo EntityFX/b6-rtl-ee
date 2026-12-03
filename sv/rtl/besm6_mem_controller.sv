@@ -1,9 +1,7 @@
-// Parameterized 32K/64K/128K x 48 memory controller for the BESM-6 SoC.
-//
-// The default ADDR_W = 15 keeps the historical 32K x 48 behaviour and port
-// widths.  A top may instantiate the controller with ADDR_W = 16 or 17 to
-// address 64K or 128K words; the 24-bit bus request address is truncated to
-// the configured physical width only at the SRAM adapter boundary.
+// Parameterized 48-bit word memory controller for the BESM-6 SoC split.
+// ADDR_W defaults to 15 (the historical 32K-word interface); 16 and 17 expose
+// the 64K/128K memory profiles without changing the default state machine,
+// queue policy or timing.
 //
 // One CPU operand (data) port, one instruction fetch port and one single-port
 // SRAM adapter.  Stores are posted into an 8-entry write queue: the data port
@@ -36,7 +34,8 @@
 `define BESM6_MEM_CONTROLLER_SV
 
 module besm6_mem_controller #(
-  // Physical word-address width.  15 => 32K, 16 => 64K, 17 => 128K.
+  // Physical word-address width.  The default preserves the original 15-bit
+  // SRAM adapter; the Tang 64K/128K profiles use 16/17.
   parameter int ADDR_W = 15
 ) (
   input  logic        clk,
@@ -94,7 +93,7 @@ module besm6_mem_controller #(
 
   // Write queue storage.  q_valid is kept alongside count so that a drained
   // slot can never be mistaken for a live entry.
-  logic [ADDR_W-1:0] q_addr [0:QUEUE_DEPTH-1];
+  logic [ADDR_W-1:0] q_addr  [0:QUEUE_DEPTH-1];
   logic [47:0] q_data  [0:QUEUE_DEPTH-1];
   logic [5:0]  q_be    [0:QUEUE_DEPTH-1];
   logic        q_valid [0:QUEUE_DEPTH-1];
@@ -190,7 +189,7 @@ module besm6_mem_controller #(
       page_fault_o <= 1'b0;
       write_error_o <= 1'b0;
       for (int i = 0; i < QUEUE_DEPTH; i = i + 1) begin
-        q_addr[i]  <= '0;
+        q_addr[i]  <= {ADDR_W{1'b0}};
         q_data[i]  <= 48'd0;
         q_be[i]    <= 6'd0;
         q_valid[i] <= 1'b0;

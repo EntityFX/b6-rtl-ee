@@ -55,6 +55,7 @@ SOURCES = [
     RTL / "besm6_irq_ctrl.sv",
     RTL / "besm6_supervisor.sv",
     RTL / "besm6_mmu.sv",
+    RTL / "besm6_mmu_paged.sv",
     RTL / "besm6_math.sv",
     RTL / "besm6_print.sv",
     RTL / "besm6_media.sv",
@@ -62,8 +63,6 @@ SOURCES = [
     RTL / "besm6_periph_bridge.sv",
     RTL / "besm6_uart.sv",
     RTL / "besm6_timer.sv",
-    RTL / "besm6_mmu_paged.sv",
-    RTL / "besm6_paging_csr.sv",
     TOP,
     TB / "besm6_media_mem_sim.sv",
     TB_TOP,
@@ -101,13 +100,16 @@ class CompleteSocSourceTests(unittest.TestCase):
         cls.tb = TB_TOP.read_text(encoding="utf-8")
 
     def test_all_four_subsystems_are_instantiated(self):
-        self.assertRegex(self.top, r"module\s+besm6_soc_complete_top\s*\(")
+        # The SoC top is additively parameterized for the 32K/64K/128K memory
+        # profiles, so the declaration may carry a #( ... ) parameter list.
+        self.assertRegex(self.top,
+                         r"module\s+besm6_soc_complete_top\s*(#\s*\(|\()")
         for block in (
             "besm6_cpu_top u_cpu",
             "besm6_bus u_bus",
-            "besm6_mem_controller u_mc",
-            "besm6_mmu u_mmu_fetch",
-            "besm6_mmu u_mmu_data",
+            "besm6_mem_controller #(.ADDR_W(PHYS_ADDR_W)) u_mc",
+            "besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_fetch",
+            "besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_data",
             "besm6_boot_rom u_boot",
             "besm6_boot_copy u_copy",
             "besm6_xc_wrapper u_xc",

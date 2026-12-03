@@ -1,6 +1,7 @@
-// Paged-MMU CSR integration smoke-test file list.
+// Paged-MMU integration smoke-test file list for the A200T profile.
 //
-// Full A200T SoC RTL plus the directed sys_* -> 0xFF0800 PTE/RP/RZ testbench.
+// Uses the shared Tang/SoC RTL and the A200T board wrapper; the testbench
+// drives the paging bundle directly (no SD card).
 // iverilog -g2012 -s tb_besm6_a200t_paging -f fpga/a200t/besm6_a200t_paging_sim.f
 +incdir+sv/rtl
 
@@ -22,7 +23,6 @@ sv/rtl/besm6_irq_ctrl.sv
 sv/rtl/besm6_supervisor.sv
 sv/rtl/besm6_mmu.sv
 sv/rtl/besm6_mmu_paged.sv
-sv/rtl/besm6_paging_csr.sv
 sv/rtl/besm6_math.sv
 sv/rtl/besm6_print.sv
 sv/rtl/besm6_media.sv
@@ -31,9 +31,9 @@ sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv
 sv/rtl/besm6_timer.sv
 sv/rtl/besm6_soc_complete_top.sv
-sv/rtl/besm6_a200t_mem.sv
+sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_sd_spi.sv
-sv/rtl/besm6_sd_zone_store.sv
+sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_sd_catalog.sv
 fpga/a200t/besm6_a200t_top.sv
 sv/tb/tb_besm6_a200t_paging.sv
