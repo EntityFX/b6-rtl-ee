@@ -1,0 +1,83 @@
+// PLACEHOLDER physical constraints for the Tang Mega 138K Dock.
+//
+// Pin numbers below are deliberately fake.  They exist so a Gowin project has
+// a syntactically complete CST to edit; they are NOT a pinout and must not be
+// used for a board build.  Replace them from the Dock schematic and the
+// GW5AST-LV138PG484A pinout.
+//
+// Only the board-level control/debug pins are shown.  The DDR3 and external
+// SRAM buses are listed as comments at the end; choose one backend and
+// constrain it only after the memory hardware/DDR3 IP is available.
+
+IO_LOC "clk_33m_i" 1;
+IO_PORT "clk_33m_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+
+IO_LOC "rst_btn_i" 2;
+IO_PORT "rst_btn_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+
+IO_LOC "uart_rx_i" 3;
+IO_PORT "uart_rx_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "uart_tx_o" 4;
+IO_PORT "uart_tx_o" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+
+// SD SPI header: CLK, CMD/DI, DAT0/DO, DAT3/CS, card detect, write protect.
+IO_LOC "sd_sclk_o" 5;
+IO_PORT "sd_sclk_o" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "sd_mosi_o" 6;
+IO_PORT "sd_mosi_o" IO_TYPE=LVCMOS33 DRIVE=8 PULL_MODE=UP BANK=0;
+IO_LOC "sd_miso_i" 7;
+IO_PORT "sd_miso_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "sd_cs_n_o" 8;
+IO_PORT "sd_cs_n_o" IO_TYPE=LVCMOS33 DRIVE=8 PULL_MODE=UP BANK=0;
+IO_LOC "sd_cd_n_i" 9;
+IO_PORT "sd_cd_n_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "sd_wp_i" 10;
+IO_PORT "sd_wp_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+
+IO_LOC "led_o[0]" 11;
+IO_PORT "led_o[0]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[1]" 12;
+IO_PORT "led_o[1]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[2]" 13;
+IO_PORT "led_o[2]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[3]" 14;
+IO_PORT "led_o[3]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[4]" 15;
+IO_PORT "led_o[4]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[5]" 16;
+IO_PORT "led_o[5]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[6]" 17;
+IO_PORT "led_o[6]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+IO_LOC "led_o[7]" 18;
+IO_PORT "led_o[7]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
+
+// Optional board-level paged-MMU/swap controls (safe to leave unconstrained
+// when tied to constants by the wrapper):
+//   paging_enable_i, mmu_bypass_i, assignment_blocked_i,
+//   protection_blocked_i, mmu_rom_en_i, mmu_rom_base_i[4:0],
+//   mmu_rom_end_i[4:0], pte_we_i, pte_index_i[4:0], pte_wdata_i[15:0],
+//   rp_we_i, rp_group_i[2:0], rp_wdata_i[47:0],
+//   rz_we_i, rz_group_i[1:0], rz_wdata_i[47:0]
+// and the observability pins page_fault_o, page_fault_cause_o[2:0],
+// page_fault_addr_o[14:0], boot_done_o, boot_error_o, soc_halt_o, soc_trap_o,
+// sd_init_done_o, sd_init_error_o.
+
+// ---------------------------------------------------------------------------
+// DDR3 SOM (MEM_PROFILE=2, MEM_128K_BACKEND=0): constrain only after the Gowin
+// DDR3 IP pin plan is generated.  DDR3 is a 1 GB x16 device; all pins need the
+// correct bank/IO_TYPE/timing constraints.
+//
+// IO_LOC "ddr3_a[0]"  ...
+// IO_LOC "ddr3_dq[0]" ...
+// IO_LOC "ddr3_dqs_p[0]" ...
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// External 48-bit SRAM daughterboard (MEM_PROFILE=2, MEM_128K_BACKEND=1):
+// 17 address, 48 data, 6 byte-enable, CS/OE/WE.  This is not on the Dock and
+// requires a carrier board; constrain only with the actual daughterboard
+// pinout.
+//
+// IO_LOC "ext_sram_addr_o[0]" ...
+// IO_LOC "ext_sram_dq_io[0]"  ...
+// ---------------------------------------------------------------------------

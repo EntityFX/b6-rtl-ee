@@ -25,10 +25,12 @@
 // RISC-V AE350 service (SD/FAT/swap policy on the PS-like core) is not
 // instantiated here; see fpga/tang138k/README.md.
 //
-// Paging hooks: the board top exposes the planned besm6_mmu_paged/swap CSR
-// bundle (PTE/RP/RZ, page fault cause/address, assignment/protection blocked).
-// This branch still uses the direct/identity MMU; the hooks are tied inactive
-// until the `paging` branch is merged.  Do not duplicate besm6_mmu_paged here.
+// Paging: the SoC is built with PAGED_MMU=1 and the merged besm6_mmu_paged
+// pair.  assignment_blocked is forced by paging_enable_i=0 or mmu_bypass_i=1,
+// so the default board mode is still direct/identity.  The board top exposes
+// the PTE/RP/RZ CSR bundle, the M17 assignment/protection bits, the ROM window
+// and a sticky page-fault cause/address latch for a future AE350 swap handler.
+// Do not duplicate besm6_mmu_paged in this file.
 //
 // This top is structural RTL and contains no vendor primitive, no simulation
 // task and no initial block.  The BESM6_SIM stub replaces only the SD backend
@@ -95,8 +97,12 @@ module besm6_tang138k_top #(
   // These are board-level ports so the paging branch can be integrated without
   // changing the Tang constraints again.
   input  logic        paging_enable_i = 1'b0,
+  input  logic        mmu_bypass_i = 1'b1,
   input  logic        assignment_blocked_i = 1'b0,
   input  logic        protection_blocked_i = 1'b0,
+  input  logic        mmu_rom_en_i = 1'b0,
+  input  logic [4:0]  mmu_rom_base_i = 5'd0,
+  input  logic [4:0]  mmu_rom_end_i = 5'd0,
   input  logic        pte_we_i = 1'b0,
   input  logic [4:0]  pte_index_i = 5'd0,
   input  logic [15:0] pte_wdata_i = 16'd0,
@@ -108,7 +114,7 @@ module besm6_tang138k_top #(
   input  logic [1:0]  rz_group_i = 2'd0,
   input  logic [47:0] rz_wdata_i = 48'd0,
   output logic        page_fault_o,
-  output logic [1:0]  page_fault_cause_o,
+  output logic [2:0]  page_fault_cause_o,
   output logic [14:0] page_fault_addr_o,
 
   // Debug/observability.
@@ -268,7 +274,11 @@ module besm6_tang138k_top #(
 
   besm6_soc_complete_top #(
     .MEM_WORDS(MEM_WORDS),
-    .PHYS_ADDR_W(PHYS_ADDR_W)
+    .PHYS_ADDR_W(PHYS_ADDR_W),
+    // The Tang profile is the integration target for the paged MMU.  With
+    // paging_enable_i=0 or mmu_bypass_i=1 the paged MMU's assignment_blocked
+    // compatibility mode keeps the default direct/identity behavior.
+    .PAGED_MMU(1'b1)
   ) u_soc (
     .clk(clk_33m_i),
     .rst(rst),
@@ -324,10 +334,14 @@ module besm6_tang138k_top #(
     .trap_o(trap),
     .mmu_data_fault_o(mmu_data_fault),
 
-    // Paged-MMU hooks (inactive until the paging branch is merged).
+    // Paged-MMU / swap CSR hooks.
     .paging_enable_i(paging_enable_i),
+    .mmu_bypass_i(mmu_bypass_i),
     .assignment_blocked_i(assignment_blocked_i),
     .protection_blocked_i(protection_blocked_i),
+    .mmu_rom_en_i(mmu_rom_en_i),
+    .mmu_rom_base_i({1'b0, mmu_rom_base_i}),
+    .mmu_rom_end_i({1'b0, mmu_rom_end_i}),
     .pte_we_i(pte_we_i),
     .pte_index_i(pte_index_i),
     .pte_wdata_i(pte_wdata_i),

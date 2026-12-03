@@ -55,6 +55,7 @@ SOURCES = [
     RTL / "besm6_irq_ctrl.sv",
     RTL / "besm6_supervisor.sv",
     RTL / "besm6_mmu.sv",
+    RTL / "besm6_mmu_paged.sv",
     RTL / "besm6_math.sv",
     RTL / "besm6_print.sv",
     RTL / "besm6_media.sv",

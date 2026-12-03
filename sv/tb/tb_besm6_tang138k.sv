@@ -34,7 +34,7 @@ module tb_besm6_tang138k;
   logic sd_init_done, sd_init_error;
   logic [15:0] pte_rdata;
   logic page_fault;
-  logic [1:0] page_fault_cause;
+  logic [2:0] page_fault_cause;
   logic [14:0] page_fault_addr;
 
   // 33 MHz board clock.
@@ -118,7 +118,7 @@ module tb_besm6_tang138k;
     check(!sd_init_error, "media stub did not report an init error");
     check(pte_rdata == 16'd0, "reserved PTE read data is tied zero");
     check(!page_fault, "reserved page fault is tied inactive");
-    check(page_fault_cause == 2'd0, "reserved page fault cause is zero");
+    check(page_fault_cause == 3'd0, "reserved page fault cause is zero");
     check(page_fault_addr == 15'd0, "reserved page fault address is zero");
     check(ddr3_cs_n == 1'b1, "DDR3 pins idle in 32K BSRAM profile");
     check(ext_cs_n == 1'b1, "external SRAM pins idle in 32K BSRAM profile");
