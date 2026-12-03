@@ -1,0 +1,211 @@
+# ECP5-85F timing estimate for `besm6_core_pipe`
+
+Status: 2026-12-03. Toolchain: OSS CAD Suite (Yosys 0.71+140,
+nextpnr-ecp5 0.11.1-134). Target: **Lattice ECP5 `LFE5U-85F`, CABGA381**
+(ULX3S board class). This is **ECP5-85F FPGA** timing only: it is not an
+Artix-7 XC7A35T/XC7A100T result, and it is not an ASIC result.
+
+## Result summary
+
+| Metric | Value |
+|---|---|
+| Bare `besm6_core_pipe` P&R | **fails at I/O placement**: 127 ports / 1,672 port bits, package has 205 user I/O |
+| Harnessed core P&R (`besm6_core_pipe_ooc`) | **placed and routed** (0 routing warnings) |
+| LUT4 sites (nextpnr pre-pack, harness) | **20,606 / 83,640 (24.6%)** = 16,882 logic + 3,724 carry |
+| Packed logic tiles (`TRELLIS_COMB`) | **21,182 / 83,640 (25.3%)** |
+| Flip-flops | **4,270 / 83,640 (5.1%)** (2,966 core + ≈1,304 harness) |
+| DP16KD block RAM | **0 / 208 (0%)** |
+| MULT18X18D DSP | **14 / 156 (9.0%)** |
+| User I/O (harness) | 2 / 205 (clk, rst) |
+| Target clock | 33.00 MHz (30.303 ns) |
+| **Achieved fmax (post-route, seed 1)** | **7.65 MHz (130.65 ns)** |
+| **WNS** | **-100.343 ns** |
+| **TNS** | **≈ -46.8 µs** (estimated from nextpnr's slack histogram; see note) |
+| Seed-2 repeat (same netlist) | 7.60 MHz (131.61 ns), WNS -101.302 ns, TNS ≈ -49.2 µs |
+| Failing endpoints | ≈2,641 endpoints in negative-slack histogram bins (seed 1); ≈2,715 (seed 2) |
+| Critical-path start | `u_core.ex_wb_opcode_q_TRELLIS_FF_Q_2.Q` @ (9,40) |
+| Critical-path end | `u_core.u_fpu.result_q_TRELLIS_FF_Q_11.DI` @ (34,47) |
+| Critical path composition | 194 logic elements (LUT4/CCU2), 31.10 ns logic + 0.525 ns clk-to-q + 99.02 ns routing |
+
+Core-only mapped cells before packing (Yosys `stat`, legacy ABC): **17,017
+LUT4, 1,862 CCU2C (2,966 FF, 14 MULT18X18D, 0 DP16KD)**. That is 20.3% of the
+83,640 LUT4 sites, 3.5% of the FFs, 9.0% of the DSPs and 0% of the block RAMs
+before nextpnr packs CCU2Cs into two carry-LUT4 sites each (hence the 20,606
+packed count above). The bare-core run aborted during I/O placement, before
+logic packing, so there is no separate post-pack utilisation figure for it.
+
+The critical path is in the **FPU**: the opcode/instruction register feeds the
+combinational arithmetic/normalization cone that ends at
+`u_core.u_fpu.result_q` (the RTL has unrolled normalization loops and a
+combinational fast path). Its logic delay alone (31.10 ns; 31.63 ns including
+clk-to-q) is already longer than the 30.303 ns period of 33 MHz, so this
+mapped netlist cannot meet 33 MHz even with zero interconnect delay.
+
+### WNS/TNS note
+
+WNS is exact: 30.303 ns required - 130.646 ns path = **-100.343 ns**, matching
+nextpnr's first slack-histogram bin boundary. nextpnr 0.11.1 does **not** emit
+a TNS field in its JSON report. TNS was therefore estimated by multiplying
+each negative slack-histogram bin's endpoint count by its midpoint
+(~2,641 failing endpoints, `*`=38 endpoints, `+`=1..37): **≈ -46.8 µs**.
+Treat TNS as an estimate; WNS and the critical path are exact tool output.
+
+## Why a wrapper is used
+
+`besm6_core_pipe` is an internal block, not a pin-level FPGA top. Its 127 ports
+are 1,672 bits (48-bit FPU/data buses, monitoring buses, etc.), while CABGA381
+has 205 user I/O. Placing the bare core fails exactly with:
+
+```
+Info: Device utilisation:
+Info:             TRELLIS_IO:    1672/    205   815%
+Info: Placed 2 cells based on constraints.
+ERROR: Unable to place cell 'ex_wb_w_o[6]$tr_io', no BELs remaining to
+       implement cell type 'TRELLIS_IO'
+```
+
+`synth/ecp5/besm6_core_pipe_ooc.sv` is an auto-generated harness
+(`synth/ecp5/gen_ooc_wrapper.ps1`) that leaves the core RTL untouched:
+
+* only `clk`/`rst` are top-level pins, so the clock is promoted to a global net;
+* all 274 non-clock core input bits are driven by a free-running 64-bit LFSR,
+  so no core logic is constant-folded away;
+* all 1,396 core output bits are captured in `(* keep *)` registers, so output
+  cones survive synthesis.
+
+This measures **block-internal register-to-register timing**, not board I/O
+timing. The harness adds 1,460 nominal FFs (64 LFSR + 1,396 capture; 1,304
+after Yosys FF merging) and no BRAM/DSP. Its placement is unconstrained except
+for the clock/reset pins, so absolute fmax is placement-seed dependent (seed 2
+is recorded below).
+
+## Synthesis flow (legacy ABC, not ABC9)
+
+This Yosys release's `synth_ecp5` uses **ABC9** inside its `map_luts` stage.
+ABC9 was excluded per the task. The flow therefore runs `synth_ecp5`
+up to `map_luts`, substitutes the legacy `abc -lut 4`, then resumes
+`synth_ecp5` at `map_cells`. The Yosys SystemVerilog frontend also rejects
+`import` (`sv/rtl/besm6_decoder.sv:59`), so the `slang` plugin is used.
+
+Environment (both `bin` and `lib` are required on Windows; with only `bin`,
+`yosys.exe` exits with 0xC0000135 / DLL not found):
+
+```powershell
+$suite = "$env:TEMP\opencode\oss-cad\oss-cad-suite"
+$env:YOSYSHQ_ROOT = $suite
+$env:PATH = "$suite\bin;$suite\lib;$env:PATH"
+```
+
+Harness synthesis (this is the netlist that was placed and routed):
+
+```powershell
+$out = "$env:TEMP\opencode\ecp5"
+yosys -l "$out\synth_ooc_abc.log" -p @"
+plugin -i slang
+read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/besm6_core_pipe.sv
+synth_ecp5 -top besm6_core_pipe_ooc -run begin:map_luts
+abc -lut 4
+clean
+synth_ecp5 -top besm6_core_pipe_ooc -run map_cells: -json $out\core_ooc_abc.json
+"@
+```
+
+Core-only mapped statistics (same flow, no wrapper, no JSON):
+
+```powershell
+yosys -l "$env:TEMP\opencode\ecp5\synth_core_abc.log" -p @"
+plugin -i slang
+read_slang -I sv/rtl --top besm6_core_pipe sv/rtl/besm6_core_pipe.sv
+synth_ecp5 -top besm6_core_pipe -run begin:map_luts
+abc -lut 4
+clean
+synth_ecp5 -top besm6_core_pipe -run map_cells:
+"@
+```
+
+## Place and route
+
+```powershell
+nextpnr-ecp5 --85k --package CABGA381 `
+  --json "$env:TEMP\opencode\ecp5\core_ooc_abc.json" `
+  --freq 33 --threads 8 --seed 1 `
+  --report "$env:TEMP\opencode\ecp5\report_33.json" `
+  --log "$env:TEMP\opencode\ecp5\pnr_33.log"
+```
+
+`--freq 33` enables timing-driven place and route; timing analysis is always
+on. Do **not** pass `--timing`: nextpnr-ecp5 0.11.1 rejects it with
+`unrecognised option '--timing'` (exit 125).
+
+The 33 MHz run completes placement and routing, then exits 1 with:
+
+```
+ERROR: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 7.65 MHz (FAIL at 33.00 MHz)
+```
+
+The report JSON is still written. Per the task, the 77 MHz repeat was **not**
+run because the 33 MHz target did not succeed.
+
+Seed-2 repeat (same netlist, `--seed 2 --timing-allow-fail`):
+
+```powershell
+nextpnr-ecp5 --85k --package CABGA381 `
+  --json "$env:TEMP\opencode\ecp5\core_ooc_abc.json" `
+  --freq 33 --threads 8 --seed 2 --timing-allow-fail `
+  --report "$env:TEMP\opencode\ecp5\report_33_seed2.json" `
+  --log "$env:TEMP\opencode\ecp5\pnr_33_seed2.log"
+```
+
+Seed 2 placed and routed successfully with the same netlist and the same
+33 MHz constraint:
+
+* fmax **7.60 MHz** (131.61 ns), WNS **-101.302 ns**, TNS **≈ -49.2 µs**;
+* critical path `u_core.ex_wb_w_q_TRELLIS_FF_Q.Q` @ (9,49) →
+  `u_core.u_fpu.result_q_TRELLIS_FF_Q_7.DI` @ (50,50);
+* 180 logic elements, 31.04 ns logic + 0.525 ns clk-to-q + 100.05 ns routing.
+
+Both seeds land within 0.7% of each other (7.65 vs 7.60 MHz), so the result is
+not a single-placement outlier.
+
+The report was written despite the timing failure because seed 2 used
+`--timing-allow-fail` (exit 0). Seed 1 exits 1 on the same timing failure but
+still writes its report.
+
+## Logs and artifacts
+
+All logs are outside the repository, under `%TEMP%\opencode\ecp5`:
+
+| File | Contents |
+|---|---|
+| `synth_ooc_abc.log` | harness synthesis, legacy-ABC flow, ends with JSON backend |
+| `core_ooc_abc.json` | harness netlist handed to nextpnr (≈29 MB) |
+| `pnr_33.log` | seed-1 place/route log, critical path, slack histogram |
+| `report_33.json` | seed-1 nextpnr JSON report (fmax, utilisation, critical path) |
+| `pnr_33_seed2.log`, `report_33_seed2.json` | seed-2 repeat |
+| `synth_core_abc.log` | core-only Yosys cell statistics (17,017 LUT4, 2,966 FF) |
+| `pnr_33_ooc.log`, `report_33_ooc.json` | exploratory `--out-of-context` run on the bare core; **not used** (predates the legacy-ABC netlist and OOC disables global clock promotion/routing) |
+
+Build products in this directory:
+
+| File | Purpose |
+|---|---|
+| `besm6_core_pipe_ooc.sv` | generated timing harness (core unchanged) |
+| `gen_ooc_wrapper.ps1` | regenerates the harness from `sv/rtl/besm6_core_pipe.sv` |
+
+## Caveats
+
+1. **ECP5-85F only.** Do not present these numbers as XC7A35T/XC7A100T or
+   ASIC timing. ECP5 has 4-input LUTs; a 6-input-LUT Xilinx flow would map the
+   FPU path differently.
+2. **Legacy ABC, area-oriented mapping.** ABC9 and `synth_xilinx` were excluded.
+   The legacy `abc -lut 4` run has no ECP5 delay model and is not
+   timing-driven, so the 194-element FPU path may be pessimistic versus a
+   timing-driven commercial flow. It is still the real post-route result of
+   this open-source flow.
+3. **Block-level harness.** Inputs are LFSR-driven and outputs captured
+   internally; there are no board I/O timing constraints. The measured fmax is
+   a core-internal reg-to-reg estimate, not a board-level system fmax.
+4. **Placement seed.** Only two seeds were measured; fmax can move with
+   placement. Both runs are reported instead of cherry-picking.
+5. **No BRAM inferred.** The pipe core keeps its state in flip-flops, so the
+   0/208 DP16KD result is expected for this block, not a missing-memory bug.

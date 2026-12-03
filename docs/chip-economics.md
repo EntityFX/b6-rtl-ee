@@ -62,6 +62,27 @@ fit нужен Vivado/Quartus/Gowin и реальный mapped netlist.
 - **Open flow:** ULX3S ECP5-85F — но LUT4 и 3,7 Mb BRAM впритык.
 - **77 МГц:** Artix-7 **-1** не стоит; нужен **-2/-3** или Kintex-7 -2/-3.
 
+### Измеренный FPGA timing (ECP5-85F)
+
+Post-route `nextpnr-ecp5` для `besm6_core_pipe` (block-level OOC harness,
+LFE5U-85F, CABGA381):
+
+| Метрика | Значение |
+|---|---:|
+| LUT4 sites | 20 606 / 83 640 (24,6 %) |
+| FF | 4 270 / 83 640 (5,1 %) |
+| DSP | 14 / 156 (9,0 %) |
+| BRAM | 0 |
+| fmax post-route | **7,65 МГц** (seed 1), 7,60 МГц (seed 2) |
+| WNS | **−100,3 нс** |
+| Критический путь | FPU: `ex_wb_opcode_q` → `u_fpu.result_q`, 194 элемента, 31,1 нс logic + 99 нс routing |
+
+Логика влезает с запасом (25 % LUT), но **33 МГц не достигаются**: только
+логическая задержка FPU (31,1 нс) больше периода 30,3 нс. Это ECP5-85F,
+legacy ABC без ECP5 delay model, block-level; не Xilinx и не ASIC. Вывод:
+для 33 МГц нужен **pipelining/retiming FPU**, а 77 МГц — существенно дальше.
+Для Xilinx-оценки всё ещё нужен Vivado.
+
 ## 4. ASIC на дешёвом процессе
 
 Дешёвый процесс — это **MPW-шаттл** (общая маска), не полный mask set.
@@ -144,7 +165,9 @@ Pipeline CPI 2,776; 13 примеров = 134 865 677 cycles.
 
 ## 7. Ограничения
 
-- Нет mapped LUT/fmax: ABC9 не сошёлся; Vivado/Quartus нет.
+- **ECP5-85F post-route:** 7,65 МГц, WNS −100,3 нс; 33 МГц не достигнуты,
+  критический путь — FPU. Для Xilinx/A200T нужен Vivado, для ASIC — OpenLane/OpenSTA.
+- Нет mapped Xilinx LUT/fmax: ABC9 не сошёлся; Vivado/Quartus нет.
 - Нет Liberty/OpenSTA/SDC/mapped netlist — 77 МГц остаётся оценкой.
 - Площадь/транзисторы — оценки по generic/AIG, не по кремнию.
 - Цены плат и MPW — ориентиры, не коммерческое предложение.
