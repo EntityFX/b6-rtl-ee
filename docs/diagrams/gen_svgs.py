@@ -477,6 +477,124 @@ def processor():
     c.save("06-processor")
 
 
+# =====================================================================
+# 7. Pipeline structure (hand-placed)
+# =====================================================================
+def pipeline():
+    c = Canvas(1900, 820, "БЭСМ-6: конвейер IF / ID / EX / MEM-WB",
+               "4 стадии · forwarding · 2-stage FPU · fetch FIFO 4 · точный commit")
+
+    def stage(x, y, w, h, title):
+        c.group(x, y, w, h, title)
+
+    def reg(x, y, w, h, label):
+        c.rect(x, y, w, h, fill="#e8eef6", stroke=BLUE_STROKE, sw=1.4, rx=2)
+        c.vlabel(x + w / 2, y + h / 2, label, size=9, fill="#1f2d3d")
+
+    # stages
+    stage(40, 160, 360, 260, "IF — instruction fetch")
+    c.box(60, 210, 140, 50, "K / H PC", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(60, 280, 140, 50, "MMU fetch", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(220, 210, 160, 120, "fetch FIFO 4", ["65-bit entry", "invalidate"], fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+
+    reg(410, 180, 50, 220, "IF/ID")
+
+    stage(470, 160, 340, 260, "ID — decode / operands")
+    c.box(490, 210, 140, 50, "decoder W", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(490, 280, 140, 50, "A/Y/R/C/M", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(650, 210, 140, 120, "address unit", ["EA = C + I[r]"], fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+
+    reg(820, 180, 50, 220, "ID/EX")
+
+    stage(880, 160, 340, 260, "EX — execute")
+    c.box(900, 210, 140, 50, "ALU 48-bit", fill=GREEN, stroke="#6f8f3f", tcol="#ffffff")
+    c.box(900, 280, 140, 50, "FPU S1", fill=GREEN_L, stroke="#8faa5a", tcol="#33421c")
+    c.box(1060, 210, 140, 50, "branch resolve", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(1060, 280, 140, 50, "load / store", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+
+    reg(1230, 180, 60, 220, "EX/MEM-WB")
+
+    stage(1300, 160, 360, 260, "MEM-WB — commit")
+    c.box(1320, 210, 150, 50, "memory wait", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(1320, 280, 150, 50, "FPU S2", fill=GREEN_L, stroke="#8faa5a", tcol="#33421c")
+    c.box(1490, 210, 150, 50, "commit / retired++", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+    c.box(1490, 280, 150, 50, "redirect", fill=BLUE_FILL, stroke=BLUE_STROKE, tcol="#1f2d3d")
+
+    c.box(1700, 240, 160, 120, "arch regs / SRAM", ["A/Y/R/C/M", "memory"], fill="#ffffff", stroke=INK, tcol=INK)
+
+    # control blocks
+    c.group(40, 540, 360, 140, "branch / flush")
+    c.text(220, 590, "resolve in EX", size=11.5, fill=BODY)
+    c.text(220, 610, "flush IF + FIFO", size=11.5, fill=BODY)
+    c.text(220, 630, "redirect K/H", size=11.5, fill=BODY)
+
+    c.group(470, 540, 400, 140, "hazard / forwarding")
+    c.text(670, 590, "RAW: EX→EX, WB→EX", size=11.5, fill=BODY)
+    c.text(670, 610, "load-use stall", size=11.5, fill=BODY)
+    c.text(670, 630, "C/ApplyC stall", size=11.5, fill=BODY)
+
+    c.group(900, 540, 260, 140, "FPU slow FSM")
+    c.text(1030, 590, "DIV 42", size=11.5, fill=BODY)
+    c.text(1030, 610, "PACK/COUNT/ANX 50", size=11.5, fill=BODY)
+    c.text(1030, 630, "busy / result_valid", size=11.5, fill=BODY)
+
+    c.group(1200, 540, 300, 140, "memory")
+    c.text(1350, 590, "SRAM 1-cycle", size=11.5, fill=BODY)
+    c.text(1350, 610, "posted writes", size=11.5, fill=BODY)
+    c.text(1350, 630, "store→load fwd", size=11.5, fill=BODY)
+
+    # main stage flow (through stage registers)
+    c.bus([(400, 300), (410, 300)])
+    c.bus([(460, 300), (470, 300)])
+    c.bus([(810, 300), (820, 300)])
+    c.bus([(870, 300), (880, 300)])
+    c.bus([(1220, 300), (1230, 300)])
+    c.bus([(1290, 300), (1300, 300)])
+    c.bus([(1660, 300), (1700, 300)])
+
+    # FPU two stages
+    c.poly([(1040, 330), (1040, 345), (1395, 345), (1395, 330)], color=GREEN, width=3, dash="5 3")
+    c.label(1210, 362, "FPU S1 → S2", size=11, fill="#4a6b2a")
+
+    # FPU slow result
+    c.poly([(1030, 680), (1030, 720), (1520, 720), (1520, 420)], color=GREEN, width=2.2, dash="5 3")
+    c.label(1270, 710, "result_valid", size=11, fill="#4a6b2a")
+
+    # memory wait / store
+    c.poly([(1350, 540), (1350, 420)], color=BLUE, width=3)
+    c.label(1350, 480, "wait / store", size=11, fill=BLUE)
+
+    # branch / flush
+    c.poly([(220, 540), (220, 420)], color=RED, width=2.4, dash="6 4")
+    c.label(220, 480, "flush / redirect", size=11, fill=RED)
+    c.poly([(1060, 420), (1060, 540)], color=LINE, width=1.8)
+    c.label(1060, 480, "branch", size=11)
+
+    # hazard / forwarding
+    c.poly([(600, 540), (600, 420)], color=LINE, width=1.8)
+    c.poly([(700, 540), (700, 430)], color=LINE, width=1.8)
+    c.label(650, 480, "stall / forward", size=11)
+
+    # commit to arch/memory
+    c.bus([(1640, 235), (1700, 235)])
+
+    # legend
+    c.rect(40, 748, 26, 14, fill=BLUE_FILL, stroke=BLUE_STROKE, sw=1.2)
+    c.text(74, 760, "стадия / данные", size=11, anchor="start")
+    c.rect(220, 748, 26, 14, fill=GREEN, stroke="#6f8f3f", sw=1.2)
+    c.text(254, 760, "исполнение / FPU", size=11, anchor="start")
+    c.parts.append(f'<polyline points="440,755 480,755" fill="none" stroke="{BLUE}" stroke-width="6"/>')
+    c.text(490, 760, "data", size=11, anchor="start")
+    c.parts.append(f'<polyline points="600,755 640,755" fill="none" stroke="{RED}" stroke-width="2.4" stroke-dasharray="6 4"/>')
+    c.text(650, 760, "flush", size=11, anchor="start")
+    c.parts.append(f'<polyline points="760,755 800,755" fill="none" stroke="{LINE}" stroke-width="1.8"/>')
+    c.text(810, 760, "stall / branch", size=11, anchor="start")
+    c.rect(940, 748, 22, 14, fill="#e8eef6", stroke=BLUE_STROKE, sw=1.2)
+    c.text(972, 760, "stage register", size=11, anchor="start")
+
+    c.save("07-pipeline")
+
+
 if __name__ == "__main__":
     general()
     paging()
@@ -484,3 +602,4 @@ if __name__ == "__main__":
     zynq()
     tang()
     processor()
+    pipeline()

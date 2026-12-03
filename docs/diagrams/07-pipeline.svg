@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="820" viewBox="0 0 1900 820">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1a1a1a"/></marker><marker id="arrowBlue" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L12,5 L0,10 z" fill="#4a7ebb"/></marker></defs>
+<rect x="0" y="0" width="1900" height="820" fill="#ffffff"/>
+<rect x="40" y="160" width="360" height="260" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="52" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">IF — instruction fetch</text>
+<rect x="60" y="210" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="130.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">K / H PC</text>
+<rect x="60" y="280" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="130.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">MMU fetch</text>
+<rect x="220" y="210" width="160" height="120" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="300.0" y="258.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">fetch FIFO 4</text>
+<text x="300.0" y="275.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">65-bit entry</text>
+<text x="300.0" y="290.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">invalidate</text>
+<rect x="410" y="180" width="50" height="220" rx="2" fill="#e8eef6" stroke="#5b7fa6" stroke-width="1.4"/>
+<text x="435.0" y="290.0" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="bold" fill="#1f2d3d" text-anchor="middle" transform="rotate(-90 435.0 290.0)">IF/ID</text>
+<rect x="470" y="160" width="340" height="260" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="482" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">ID — decode / operands</text>
+<rect x="490" y="210" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="560.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">decoder W</text>
+<rect x="490" y="280" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="560.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">A/Y/R/C/M</text>
+<rect x="650" y="210" width="140" height="120" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="720.0" y="266.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">address unit</text>
+<text x="720.0" y="283.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">EA = C + I[r]</text>
+<rect x="820" y="180" width="50" height="220" rx="2" fill="#e8eef6" stroke="#5b7fa6" stroke-width="1.4"/>
+<text x="845.0" y="290.0" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="bold" fill="#1f2d3d" text-anchor="middle" transform="rotate(-90 845.0 290.0)">ID/EX</text>
+<rect x="880" y="160" width="340" height="260" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="892" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">EX — execute</text>
+<rect x="900" y="210" width="140" height="50" rx="2" fill="#9bbb59" stroke="#6f8f3f" stroke-width="1.8"/>
+<text x="970.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle">ALU 48-bit</text>
+<rect x="900" y="280" width="140" height="50" rx="2" fill="#d6e3bc" stroke="#8faa5a" stroke-width="1.8"/>
+<text x="970.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#33421c" text-anchor="middle">FPU S1</text>
+<rect x="1060" y="210" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1130.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">branch resolve</text>
+<rect x="1060" y="280" width="140" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1130.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">load / store</text>
+<rect x="1230" y="180" width="60" height="220" rx="2" fill="#e8eef6" stroke="#5b7fa6" stroke-width="1.4"/>
+<text x="1260.0" y="290.0" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="bold" fill="#1f2d3d" text-anchor="middle" transform="rotate(-90 1260.0 290.0)">EX/MEM-WB</text>
+<rect x="1300" y="160" width="360" height="260" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="1312" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">MEM-WB — commit</text>
+<rect x="1320" y="210" width="150" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1395.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">memory wait</text>
+<rect x="1320" y="280" width="150" height="50" rx="2" fill="#d6e3bc" stroke="#8faa5a" stroke-width="1.8"/>
+<text x="1395.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#33421c" text-anchor="middle">FPU S2</text>
+<rect x="1490" y="210" width="150" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1565.0" y="240.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">commit / retired++</text>
+<rect x="1490" y="280" width="150" height="50" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1565.0" y="310.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">redirect</text>
+<rect x="1700" y="240" width="160" height="120" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1780.0" y="288.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">arch regs / SRAM</text>
+<text x="1780.0" y="305.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">A/Y/R/C/M</text>
+<text x="1780.0" y="320.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">memory</text>
+<rect x="40" y="540" width="360" height="140" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="52" y="560" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">branch / flush</text>
+<text x="220" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">resolve in EX</text>
+<text x="220" y="610" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">flush IF + FIFO</text>
+<text x="220" y="630" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">redirect K/H</text>
+<rect x="470" y="540" width="400" height="140" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="482" y="560" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">hazard / forwarding</text>
+<text x="670" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">RAW: EX→EX, WB→EX</text>
+<text x="670" y="610" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">load-use stall</text>
+<text x="670" y="630" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">C/ApplyC stall</text>
+<rect x="900" y="540" width="260" height="140" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="912" y="560" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">FPU slow FSM</text>
+<text x="1030" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">DIV 42</text>
+<text x="1030" y="610" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">PACK/COUNT/ANX 50</text>
+<text x="1030" y="630" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">busy / result_valid</text>
+<rect x="1200" y="540" width="300" height="140" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
+<text x="1212" y="560" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">memory</text>
+<text x="1350" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">SRAM 1-cycle</text>
+<text x="1350" y="610" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">posted writes</text>
+<text x="1350" y="630" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">store→load fwd</text>
+<polyline points="400,300 410,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="460,300 470,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="810,300 820,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="870,300 880,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1220,300 1230,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1290,300 1300,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1660,300 1700,300" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1040,330 1040,345 1395,345 1395,330" fill="none" stroke="#9bbb59" stroke-width="3" stroke-linejoin="miter" stroke-dasharray="5 3" marker-end="url(#arrow)"/>
+<rect x="1170.7" y="351" width="78.6" height="16" fill="#ffffff" stroke="none"/>
+<text x="1210" y="362" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#4a6b2a" text-anchor="middle">FPU S1 → S2</text>
+<polyline points="1030,680 1030,720 1520,720 1520,420" fill="none" stroke="#9bbb59" stroke-width="2.2" stroke-linejoin="miter" stroke-dasharray="5 3" marker-end="url(#arrow)"/>
+<rect x="1227.4" y="699" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
+<text x="1270" y="710" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#4a6b2a" text-anchor="middle">result_valid</text>
+<polyline points="1350,540 1350,420" fill="none" stroke="#4a7ebb" stroke-width="3" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1307.4" y="469" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
+<text x="1350" y="480" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#4a7ebb" text-anchor="middle">wait / store</text>
+<polyline points="220,540 220,420" fill="none" stroke="#c0392b" stroke-width="2.4" stroke-linejoin="miter" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<rect x="164.2" y="469" width="111.6" height="16" fill="#ffffff" stroke="none"/>
+<text x="220" y="480" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#c0392b" text-anchor="middle">flush / redirect</text>
+<polyline points="1060,420 1060,540" fill="none" stroke="#1a1a1a" stroke-width="1.8" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1037.2" y="469" width="45.599999999999994" height="16" fill="#ffffff" stroke="none"/>
+<text x="1060" y="480" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="middle">branch</text>
+<polyline points="600,540 600,420" fill="none" stroke="#1a1a1a" stroke-width="1.8" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="700,540 700,430" fill="none" stroke="#1a1a1a" stroke-width="1.8" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="597.5" y="469" width="105.0" height="16" fill="#ffffff" stroke="none"/>
+<text x="650" y="480" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="middle">stall / forward</text>
+<polyline points="1640,235 1700,235" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<rect x="40" y="748" width="26" height="14" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.2"/>
+<text x="74" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">стадия / данные</text>
+<rect x="220" y="748" width="26" height="14" rx="2" fill="#9bbb59" stroke="#6f8f3f" stroke-width="1.2"/>
+<text x="254" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">исполнение / FPU</text>
+<polyline points="440,755 480,755" fill="none" stroke="#4a7ebb" stroke-width="6"/>
+<text x="490" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">data</text>
+<polyline points="600,755 640,755" fill="none" stroke="#c0392b" stroke-width="2.4" stroke-dasharray="6 4"/>
+<text x="650" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">flush</text>
+<polyline points="760,755 800,755" fill="none" stroke="#1a1a1a" stroke-width="1.8"/>
+<text x="810" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">stall / branch</text>
+<rect x="940" y="748" width="22" height="14" rx="2" fill="#e8eef6" stroke="#5b7fa6" stroke-width="1.2"/>
+<text x="972" y="760" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">stage register</text>
+<text x="30" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="bold" fill="#111111" text-anchor="start">БЭСМ-6: конвейер IF / ID / EX / MEM-WB</text>
+<text x="30" y="66" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#666666" text-anchor="start">4 стадии · forwarding · 2-stage FPU · fetch FIFO 4 · точный commit</text>
+<text x="1876" y="804" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
+</svg>

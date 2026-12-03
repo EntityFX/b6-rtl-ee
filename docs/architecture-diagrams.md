@@ -7,7 +7,8 @@ RTL (`besm6_soc_complete_top`, `besm6_core`, board-топы) и свёрстан
 ## Стиль и обозначения
 
 Оформление следует методичке по структурным схемам (Э1): плоские блоки,
-жирные заголовки, минимум цвета, векторный формат.
+жирные заголовки, минимум цвета, векторный формат. Правила дизайн-системы —
+[`diagrams/DESIGN.md`](diagrams/DESIGN.md).
 
 | Обозначение | Значение |
 |---|---|
@@ -104,7 +105,18 @@ RTL (`besm6_soc_complete_top`, `besm6_core`, board-топы) и свёрстан
 - AE350 (SD/FAT/swap) описан, но в текущем PL-build не инстанцирован
   (пунктирная рамка).
 
-## 7. Что важно помнить
+## 7. Конвейер IF / ID / EX / MEM-WB
+
+![Конвейер БЭСМ-6: стадии, stage-регистры, forwarding/stall, 2-stage FPU, fetch FIFO и flush/redirect.](diagrams/07-pipeline.png)
+
+*Рис. 7. Конвейер: IF/ID/EX/MEM-WB, stage-регистры, hazard/forwarding, FPU S1/S2 и slow FSM, branch/flush. Исходник: `diagrams/07-pipeline.svg`.*
+
+- Stage-регистры — вертикальные полосы между стадиями; commit — только в MEM-WB.
+- FPU fast path — два каскада S1→S2; slow DIV/PACK/COUNT/ANX — FSM с `busy/result_valid`.
+- Fetch FIFO 4; branch resolve в EX; flush/redirect в IF/FIFO.
+- Hazard/forwarding: RAW EX→EX и WB→EX, load-use stall, C/ApplyC stall.
+
+## 8. Что важно помнить
 
 - Default-путь везде — **32K direct/identity**, paging opt-in.
 - Сервисный/DMA-путь идёт в обход MMU (физические адреса).
