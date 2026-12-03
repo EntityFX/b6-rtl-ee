@@ -2,21 +2,23 @@
 
 **Препринт, проект b6-rtl-ee**
 
-Дата: 2 декабря 2026 г. Черновик 3. Базовая точка: `cc1f4dd`; текущий HEAD: `41b89c8`; formal-контур — 36 задач на `c4da371`; pipeline-прогон 13/13 — смешанный: 10 примеров до retimed FPU, 3 Dhrystone на дереве с retimed FPU (`c8d90fc`). Препринт не проходил рецензирования.
+Дата: 3 декабря 2026 г. Черновик 4. Базовая точка: `18bf77c` (реструктуризация репозитория); formal-контур — 36 задач на `c4da371`; pipeline-прогон 13/13 — смешанный: 10 примеров до retimed FPU, 3 Dhrystone на дереве с retimed FPU (`c8d90fc`); FPGA-профили — A200T/Zynq-7020/Tang 138K; ECP5-85F post-route — 7,65/18,37/21,65 МГц; Sky130 HD area — 0,507 мм². Препринт не проходил рецензирования.
 
 ## 1. Аннотация
 
 Описывается рукописная RTL-модель БЭСМ-6 на SystemVerilog: 48-битное слово, 15-битная адресация, полуслова, регистры A/Y/R/C/M, экстракоды и виртуальная память. Работа ограничена функциональным RTL и hosted/diagnostic-проверками: это не кристалл, не FPGA и не доказательство загрузки ОС. Основной метод — дифференциальное сравнение с независимым C#-эталоном по конечному состоянию, всем 32 768 словам памяти и выводу. Golden дал 13/13 точных `.dub`-совпадений на двух снимках; hosted MONSYS `*assem` — 880 206 retire-границ и 1302 символа, BEMSH — 1 043 000 инструкций и 2138/2138 символов. Для 13 примеров измерены 48 575 982 инструкции и 203 522 738 тактов (CPI 4,110–4,373). Конвейер прошёл lockstep на 80/80 кодах декодера (64 коротких + 16 длинных; архитектурный набор — 50 команд); **13 из 13** pipeline `.dub` доказаны точно (CPI 2,504–3,172; агрегат 2,776), 10 примеров сняты до retimed FPU, последние 3 Dhrystone — после. Hybrid Verilator с C++ media через DPI (вариант D: pipeline core + O2) даёт на `assem` exact state/32768 memory/output SHA за 24,4 с против 220,3 с у Icarus (~9,0×) и все 13/13 hosted `.dub` exact за 1284,5 с против 11 717,2 с (~9,1×; сборка ~54–73 с, ~2,0–2,1 ГБ), но не является full-RTL media signoff и не cycle-accurate; это быстрый pre-screen. Формальный контур: 36 задач — 26 PASS, 2 UNKNOWN и 8 ожидаемых FAIL. Generic-оценки: 180 831 ячейка/1 238 FF для CPU, 218 153/5 640 для SoC, 106 915/2 986 для конвейера с retimed FPU; это не LUT, µm² или fmax. Отрицательный результат E64: +31,7 % ячеек и +59,1 % FF.
 
-**Ключевые слова:** БЭСМ-6, SystemVerilog, RTL, дифференциальная верификация, MONSYS, Dhrystone, конвейер, экстракоды, формальная верификация, воспроизводимость.
+**FPGA-расширение (черновик 4).** Добавлены paged MMU (1024-словные страницы, PTE `present/modified/referenced`, RP/RZ, page-fault; opt-in), FPGA-профили A200T/Zynq-7020/Tang 138K (32/64/128K, SD media) и физические измерения: ECP5-85F post-route — 7,65 → 18,37 → 21,65 МГц; Sky130 HD mapped area — 88 609 ячеек, 2 960 FF, 0,507 мм² (без timing). 25/33 МГц не закрыты; после FPU-сплита критический путь — EX hazard/flush/redirect-конус. Задержки инструкций сопоставлены с оригинальной БЭСМ-6 по данным `besm6.net` (`Besm6Timing.cs`, 100 нс/такт; историческая таблица — 110 нс, УУ/АУ min/avg/max). Fit, bitstream и board-level fmax не заявляются.
+
+**Ключевые слова:** БЭСМ-6, SystemVerilog, RTL, дифференциальная верификация, MONSYS, Dhrystone, конвейер, экстракоды, формальная верификация, FPGA, ECP5, Sky130, paged MMU, воспроизводимость.
 
 ## 2. Введение
 
 БЭСМ-6 — одна из наиболее значимых советских ЭВМ второго поколения (1968–1987) [1, 2]. Её 48-битное слово, две 24-битные команды, 15-битная адресация, экстракоды, супервизор и виртуальная память образуют необычный набор компромиссов. Перенос в RTL — инженерная реконструкция, а не механическая транскрипция.
 
-Цель — функциональная RTL-модель, пригодная для воспроизводимого дифференциального тестирования. Границы узкие: это RTL и симуляция, а не кремний (нет STA, FPGA, платы); сценарии hosted/diagnostic, где C#-эталон готовит память и медиа; native MONSYS OS boot не доказан из-за блокера в эталоне [15]; часть периферии — hosted-модели, а не исторические контроллеры [13].
+Цель — функциональная RTL-модель, пригодная для воспроизводимого дифференциального тестирования. Границы: это RTL и симуляция; FPGA-профили добавлены как RTL, но fit/bitstream/платы нет; STA частично (ECP5 post-route timing, Sky130 HD area), ASIC timing нет; сценарии hosted/diagnostic, где C#-эталон готовит память и медиа; native MONSYS OS boot не доказан из-за блокера в эталоне [15]; часть периферии — hosted-модели, а не исторические контроллеры [13].
 
-Вклад: (1) RTL-прототип — ядро, MMU, шина, контроллер памяти, boot ROM/copy, IRQ/супервизор, debug, hosted-сервисы и SoC-топ; (2) дифференциальная проверка с C# по retire, памяти 32K×48 и выводу; (3) измерения на 13 примерах, MONSYS и BEMSH, а также hybrid Verilator путь с C++ media; (4) конвейер с lockstep 80/80 кодов декодера, 13/13 pipeline `.dub` и formal-контур 36 задач, включая fetch-FIFO/hazard; (5) отрицательный результат E64.
+Вклад: (1) RTL-прототип — ядро, MMU, шина, контроллер памяти, boot ROM/copy, IRQ/супервизор, debug, hosted-сервисы и SoC-топ; (2) дифференциальная проверка с C# по retire, памяти 32K×48 и выводу; (3) измерения на 13 примерах, MONSYS и BEMSH, а также hybrid Verilator путь с C++ media; (4) конвейер с lockstep 80/80 кодов декодера, 13/13 pipeline `.dub` и formal-контур 36 задач, включая fetch-FIFO/hazard; (5) отрицательный результат E64; (6) paged MMU с PTE/RP/RZ и page-fault; (7) FPGA-профили A200T/Zynq/Tang с общим memory/SD/paging-слоем; (8) измеренные ECP5 timing и Sky130 area; (9) сравнение задержек инструкций с оригинальной БЭСМ-6.
 
 Работа не утверждает, что БЭСМ-6 «повторена полностью». Утверждается проверяемое: на согласованном наборе сценариев RTL совпадает с эталоном по наблюдаемым границам, а расхождения, блокеры и непроверенные области перечислены явно. Разделение «измерено — оценено — заблокировано» — главное методологическое требование ниже.
 
@@ -86,7 +88,7 @@ FPU: 7-битная экспонента `[47:41]`, 41-битная знаков
 
 - **Измерено** — прогон инструмента на зафиксированном снимке: retire, такты, символы, generic-ячейки, статус formal-задачи, lint-предупреждения.
 - **Оценено** — модель или структурная экстраполяция: CPI-прогнозы, рост fmax в сценариях FPU, доли площади, трудоёмкость.
-- **Заблокировано** — нужен внешний ресурс: mapped synthesis, STA, fmax, µm², мощность, FPGA/hardware boot, native OS boot.
+- **Заблокировано** — нужен внешний ресурс: Xilinx/Tang fit/bitstream, ASIC STA/power, board-level hardware boot, native OS boot. ECP5 timing и Sky130 area уже измерены (раздел 7.7).
 
 Generic-ячейки Yosys легко спутать с площадью, а такты симулятора — с производительностью кристалла.
 
@@ -126,17 +128,27 @@ RTL и стенды разрабатывались ИИ-агентами под 
 
 ## 5. RTL-архитектура
 
+![Рис. 1. Общая архитектура SoC: CPU, MMU, шина, память, boot, сервисы и периферия.](diagrams/01-general-soc.png)
+
+*Рис. 1. Общая архитектура SoC. Исходник: `diagrams/01-general-soc.svg`.*
+
 ### 5.1. Ядро
 
 Базовое ядро `besm6_core` — явная четырёхфазная машина `RPK → PVR → SPOP → IZOP → RETIRE`. RPK выбирает половину слова и выдаёт fetch, PVR захватывает W и сдвигает K/H, SPOP читает операнд, IZOP выполняет ALU/FPU/стековую форму/экстракод, RETIRE публикует A/Y/R/C/M/K/H и инкрементирует `retired_o`. Минимум — один такт на фазу, поэтому даже register-only инструкция стоит около четырёх тактов; отсюда измеренный CPI 4,11–4,37 [19].
 
 Такое управление прозрачно и упрощает differential-отладку, но ограничивает производительность; резерв — в самой четырёхфазной модели, а не в «редких stall» (раздел 5.9).
 
-### 5.2. MMU
+### 5.2. MMU и paged MMU
 
 MMU встроена в fetch/data официального SoC-топа: page remap, read/write/execute-защита, supervisor-бит, ROM-write fault. Lookup комбинационный; при fault `paddr_o`/`sys_addr_o` = 0. Две MMU получают одну CSR-запись. В `besm6_soc_complete_top` MMU в реальном address path; directed проверяет remap/protection [12].
 
-Page walk и TLB отсутствуют, физическая память — 32K слов; это осознанный срез, не полная реконструкция исторической виртуальной памяти.
+`besm6_mmu_paged` — opt-in расширение для FPGA-профилей. Страница — **1024 слова** (C#/media-совместимо), PTE `{present, modified, referenced, supervisor, x, w, r, ppn}`, `ppn` 5/6/7 бит для 32/64/128K; page-fault с cause/address; RP0..RP7 и RZ0..RZ3 import; `assignment_blocked`/`protection_blocked` — M17-биты. Две копии fetch/data получают общие PTE/RP/RZ записи, чтения PTE OR-merge (`referenced` и `modified` видны вместе). Default остаётся `PAGED_MMU=0` (direct/identity); проверка — 147 checks в TB плюс directed smoke в A200T/Zynq/Tang.
+
+Page walk и TLB отсутствуют; физическая память — 32K слов в default, 32/64/128K в FPGA-профилях. Это осознанный срез, не побитовая реконструкция исторической виртуальной памяти.
+
+![Рис. 2. Тракт виртуального адреса и paging: PTE, page-fault, direct/identity.](diagrams/02-address-paging.png)
+
+*Рис. 2. Тракт адреса и paging. Исходник: `diagrams/02-address-paging.svg`.*
 
 ### 5.3. Шина, арбитр и контроллер памяти
 
@@ -173,6 +185,10 @@ Guest MMIO использует `*77` ABI: `EA[3:0]=0` — адрес в рег�
 `besm6_core_pipe` — IF/ID/EX/MEM-WB с commit в MEM-WB. Состояние пишет только MEM-WB; IF/ID/EX не меняют A/Y/R/C/M/K/H/`c_active` и память. Спекулятивны fetch, decode, EA, чтение регистров, ALU/FPU, load; store — только на commit. Есть fetch-FIFO 4, hazard/forwarding, 8-слотовый operand store buffer, exact fault/debug/IRQ и pre-advance для векторов/IRQ [19–21].
 
 Конвейер не подключён по умолчанию: `besm6_machine` собирается с golden `besm6_core`, pipeline-ветка — `-DBESM6_PIPE_CORE`. Это сохраняет golden-поведение и 13/13-базу. На `assem` CPI 2,916 против 4,246, после stale-prefetch fix `b/hello` — 3,025 против 4,315; точно доказаны 13 из 13 pipeline `.dub` — 10 примеров до retimed FPU и три Dhrystone после (раздел 7.2).
+
+![Рис. 3. Структура процессора: I/A/D-шины, M[1..15], ALU и FPU.](diagrams/06-processor.png)
+
+*Рис. 3. Структура процессора: fetch/decode, address unit, индексные регистры, ALU, FPU, extracode. Исходник: `diagrams/06-processor.svg`.*
 
 ## 6. Верификация
 
@@ -355,26 +371,81 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 | Microcode E64 | измерено (generic) | +31,7 % cells, +59,1 % FF; NO-GO |
 | Formal 36 задач | измерено | 26 PASS, 2 UNKNOWN, 8 expected FAIL; `mem_queue` + pipeline FIFO/hazard unbounded PDR; FIFO invalidation bounded BMC |
 | Verilator lint | измерено | **0 warning, 0 error** (текущее дерево; исторически 180/204) |
-| fmax, slack, power, µm² | заблокировано | нет Liberty/OpenSTA/mapped netlist |
-| FPGA/hardware boot | заблокировано | нет сборки и платы |
+| ECP5-85F fmax | измерено | 7,65/18,37/21,65 МГц; WNS −15,9 нс vs 33 МГц |
+| Sky130 HD area | измерено | 88 609 cells / 2 960 FF / 0,507 мм²; без timing |
+| Xilinx/Tang fmax, ASIC STA, power | заблокировано | нет Vivado/Gowin/OpenSTA |
+| FPGA fit/bitstream/board boot | заблокировано | RTL-профили и smoke; нет bitstream/платы |
 | Native MONSYS OS boot | заблокировано | внешний C# media/bootstrap blocker |
 | Pipeline CPI 1,45–2,63 | оценено моделью | не gate и не измерение |
 | FPU fmax +1,15–1,95× | оценено (сценарий) | только при условии STA; не МГц |
 | DMIPS | не заявляется | нет сопоставимой пары cycles/частота |
 
+### 7.7. FPGA-профили, ECP5 timing и Sky130 area
+
+**Профили.** A200T (XC7A200T) — 32/64/128K×48 в B-SRAM, SD SPI, paged MMU opt-in. Zynq-7020 — 32/64K BRAM, 128K external SRAM; PS/ARM владеет SD/FAT и политикой swap. Tang 138K — 32/64K B-SRAM, 128K external SRAM или DDR3 seam (placeholder); AE350 описан, но не инстанцирован. Общий слой: `besm6_mem_bsram`/`besm6_mem_extsram`/`besm6_mem_ddr3`, `besm6_sd_spi`, `besm6_media_sd_store` (6 байт/слово, page = 12 секторов), параметры `MEM_WORDS`/`PHYS_ADDR_W`/`PAGED_MMU`. Default везде — 32K direct/identity. Проверены Slang/Icarus elaboration, directed paging smoke и boot; **fit, bitstream и board-level fmax не заявляются** — нет Vivado/Gowin EDA.
+
+![Рис. 4. A200T: board-обвязка, SoC, 32/64/128K B-SRAM, SD media.](diagrams/03-a200t.png)
+
+*Рис. 4. A200T. Исходник: `diagrams/03-a200t.svg`.*
+
+![Рис. 5. Zynq-7020: PS (ARM) + PL, AXI-Lite, PS DDR и external SRAM.](diagrams/04-zynq7020.png)
+
+*Рис. 5. Zynq-7020. Исходник: `diagrams/04-zynq7020.svg`.*
+
+![Рис. 6. Tang 138K: B-SRAM 32/64K, external SRAM / DDR3 seam для 128K.](diagrams/05-tang138k.png)
+
+*Рис. 6. Tang 138K. Исходник: `diagrams/05-tang138k.svg`.*
+
+**ECP5-85F post-route.** Block-level OOC harness, `nextpnr-ecp5` 0.11.1, legacy ABC без ECP5 delay model; измерение — core-internal reg-to-reg, не board I/O.
+
+| Конфигурация | fmax | WNS vs 33 МГц | Критический путь |
+|---|---:|---:|---|
+| baseline FPU (1-stage) | **7,65 МГц** | −100,3 нс | FPU (`ex_wb_opcode_q` → `u_fpu.result_q`) |
+| 2-stage FPU fast path | **18,37 МГц** | −24,1 нс | fetch FIFO compaction |
+| + index-order fetch FIFO | **21,65 МГц** | −15,9 нс | EX hazard/flush/redirect → FIFO push/pop |
+| 3-stage FPU (cross-check) | 17,92 МГц | −25,5 нс | fetch FIFO; не оставлен |
+
+Логика влезает с запасом: 13 647 LUT4 + 1 523 CCU2C, 4 541 FF с harness, 14 DSP, 0 BRAM; `TRELLIS_COMB` 17 141/83 640 (20,5 %). Рост 7,65 → 21,65 МГц — **2,83×**. Ни 25, ни 33 МГц не закрыты: после FPU-сплита лимитер — EX hazard/flush/redirect-конус, а не FPU и не компакция. Index-order retime — timing-only: не добавляет тактов и не меняет retired/state/memory/output. 2-stage FPU добавляет +1 такт на fast FPU-операцию; на FPU-heavy примерах CPI растёт на 0,059–0,081 (агрегат подмножества 3,004 → 3,072).
+
+**Sky130 HD mapped area.** `besm6_core_pipe`: **88 609 ячеек, 2 960 FF, 507 197,69 µm² = 0,507 мм²**; sequential 74 093,56 µm² (14,6 %). Это только area: без timing, slack, placement, wire loads и CTS; ABC без area recovery — консервативный mapping, не PPA.
+
+**IPS.** При CPI 2,776 (до FPU-сплита; после — ≈2,8) и 21,65 МГц: **≈7,7 MIPS**; 18,37 МГц — ≈6,6; 7,65 МГц — ≈2,8; 33 МГц — ≈11,8. Golden при CPI 4,190 и 21,65 МГц — ≈5,2 MIPS (частота golden на ECP5 не измерялась). Ориентир оригинала — ≈1 MIPS.
+
+### 7.8. Сравнение задержек с оригинальной БЭСМ-6
+
+В `besm6.net` есть два набора задержек [37]. **Модель симулятора** `src/Besm6.Runtime/Profiling/Besm6Timing.cs`: такт **100 нс**, один счётчик на опкод (DIV 12, MUL 7, PACK 2, COUNT 4, ANX 4, branch 2). **Историческая таблица** `docs/articles/besm6-performance/real-article.md`: такт **110 нс**, отдельно УУ и АУ с min/avg/max (ADD 5/11/280, MUL 15/18/162, DIV 47/50/174, PACK 53, COUNT 54/56/78, ANX 7/32/78). Это разные модели: первая — детерминированная стоимость для профайлера, вторая — источник по учебнику.
+
+| Операция | `Besm6Timing`, циклов | История avg, циклов | Наши циклы | Наше время @21,65 МГц | vs модель | vs история |
+|---|---:|---:|---:|---:|---:|---:|
+| Load/store | 2 | 2,5 | ~2 | 92 нс | 2,2× | 3,0× |
+| ADD/SUB | 2 | 11 | 2 | 92 нс | 2,2× | **13×** |
+| MUL | 7 | 18 | 2 | 92 нс | **7,6×** | **21×** |
+| DIV | 12 | 50 | 42 | 1940 нс | 0,62× | **2,8×** |
+| Exponent | 4 | 5 | 2 | 92 нс | 4,3× | 5,4× |
+| Logic | 1 | 4 | 1 | 46 нс | 2,2× | 8,7× |
+| PACK/UNPACK | 2 | 53 | 50 | 2310 нс | 0,087× | **2,5×** |
+| COUNT | 4 | 56 | 50 | 2310 нс | 0,17× | **2,7×** |
+| ANX | 4 | 32 | 50 | 2310 нс | 0,17× | 1,5× |
+| Index | 1 | 3 | 1 | 46 нс | 2,2× | 6,5× |
+| Branch | 2 | 15 | 1 penalty | 46 нс | 4,3× | **~36×** |
+
+Вывод: современный pipelined ALU/умножитель резко быстрее итеративной нормализации оригинала — ADD/MUL выигрывают 13–21× по исторической таблице. Итеративные DIV/PACK/COUNT остаются дорогими (42/50 тактов), но по исторической таблице всё равно быстрее в 2,5–2,8×; по упрощённой модели `Besm6Timing` они выглядят медленнее, потому что модель использует 2–12 тактов вместо реальных 50–56. ANX — единственный случай, где мы близки к историческому avg (1,5×) и хуже исторического min. Общий throughput — ≈7,7 MIPS против ≈1 MIPS, то есть ≈7,7×, но это разные нагрузки: наши CPI и задержки — RTL-модель, исторические — документированные оценки.
+
+Оговорки: `Besm6Timing` — модель профайлера, не полная историческая таблица; наши 42/50 — RTL/FSM-оценки, не STA; 21,65 МГц — ветка `fpu-pipeline` на ECP5-85F; golden fmax не измерялся; 1 MIPS — ориентир, не общий benchmark.
+
 ## 8. Обсуждение
 
-### 8.1. fmax и площадь: только оценки, и только после STA
+### 8.1. fmax и площадь: что измерено, а что нет
 
-В работе нет fmax, slack, power или µm²: без Liberty, OpenSTA и mapped netlist это фикция. `run_sta.ps1` fail-closed: отвергает placeholder SDC, generic `$_*` и отсутствующую Liberty; сейчас exit 127 `RESULT: BLOCKED` [16].
+Теперь измерены две точки. **ECP5-85F**: post-route 7,65 МГц (baseline FPU), 18,37 МГц (2-stage FPU) и 21,65 МГц (index-order fetch FIFO); это block-level OOC harness, core-internal reg-to-reg, не board I/O. **Sky130 HD**: 88 609 ячеек, 2 960 FF, 0,507 мм² — только area, без timing, placement и CTS. Обе цифры — вывод инструмента, не оценка [38, 39].
 
-Сценарии 350/180 нм и FPGA не запускались: нужны Liberty/корнеры или vendor timing/PNR. `nextpnr-ice40` есть, но bitstream не собирался; generic-ячейки — не LUT и не площадь.
+По-прежнему **нет**: Xilinx/Tang fmax (нет Vivado/Gowin EDA), ASIC timing/slack/power (нет OpenSTA/OpenLane), board-level fmax и bitstream. `run_sta.ps1` остаётся fail-closed для ASIC-потока: без Liberty/SDC/mapped netlist он не выдаёт число. Generic-ячейки — не LUT и не площадь.
 
-### 8.2. FPU как вероятный fmax-лимитер
+### 8.2. FPU-лимитер: гипотеза подтверждена и снята
 
-Структурный анализ `besm6_fpu_pkg`: это комбинационный автомат — 40-итерационное деление, 48-итерационные pack/unpack, умножение, общий хвост и mux на 20 операций [23]. Retimed-вариант вынес DIV и PACK/UNPACK/COUNT/ANX в multi-cycle FSM (41/49 тактов), fast path остаётся комбинационным; STA не запускался [34].
+Структурный анализ `besm6_fpu_pkg` предсказывал, что комбинационный fast path FPU — главный fmax-лимитер: 40-итерационное деление, 48-итерационные pack/unpack, умножение и общий хвост [23]. ECP5-85F это подтвердил: baseline 7,65 МГц, критический путь `ex_wb_opcode_q → u_fpu.result_q`. После 2-stage FPU fast path (S1 prologue → S2 `fpu_norm`) fmax вырос до 18,37 МГц, а лимитер сместился на fetch FIFO; index-order переделка FIFO дала 21,65 МГц, после чего лимитером стал EX hazard/flush/redirect-конус. Третья стадия FPU не помогла (17,92 МГц) и не оставлена.
 
-Гипотеза: комбинационный fast path FPU — главный fmax-лимитер. План даёт `retimed`/`pipe2`/`pipe3` с +1,15–1,40×, +1,35–1,75×, +1,45–1,95× при успешном STA; это не МГц [23]. CPI-модель `pipe2` — 1,464/2,820/2,600; first-order, не реализована.
+Итог: **FPU больше не fmax-лимитер**, но 25 и 33 МГц не закрыты. Следующий шаг к 25–33 — регистровая стадия branch/flush/fetch-control (+1 такт на taken branch/redirect), то есть уже CPI-трейд-офф. 77 МГц на ECP5-85F не реалистичны для этой микроархитектуры. Все числа — ECP5-85F, block-level, legacy ABC; не Xilinx/Tang и не ASIC.
 
 ### 8.3. Один порт памяти, store queue и цена «простого» решения
 
@@ -384,7 +455,7 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 
 ### 8.4. Media как внешняя граница
 
-Media вынесена на порты; RTL не копирует bootstrap-диск в physIo. «Media работает» = модель при подготовленном образе, не контроллер: нет таймингов, электрики, seek и ФС; три слота — граница [11].
+Media вынесена на порты; RTL не копирует bootstrap-диск в physIo. В FPGA-профилях её внешняя память заменена SD-backend: `besm6_sd_spi` (CMD0/8/55+ACMD41/58/16/17/24) и `besm6_media_sd_store` (6 байт/слово, page = 1024 слова = 12 SD-секторов, E70 sector = 3 сектора, dirty write-back). Это RTL и симуляция: реальная SD-карта, электрика, hot-plug и файловая система не проверены. «Media работает» = модель при подготовленном образе, не контроллер; три слота — граница [11, 40].
 
 ### 8.5. Что на самом деле означает CPI 2,916
 
@@ -392,14 +463,14 @@ CPI 2,916 на `assem` — такты TB / retired одной программы
 
 ## 9. Ограничения и угрозы валидности
 
-1. **Нет mapped synthesis и STA.** Нет Liberty, OpenSTA, mapped netlist и non-placeholder SDC. Следовательно, нет fmax, slack, power, µm² и timing closure. Generic-ячейки и CMOS proxy не заменяют площадь.
-2. **Нет FPGA и hardware.** Нет bitstream, платы, electrical qualification, pinout/BOM. `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` остаются в силе.
+1. **Mapped synthesis/STA — частично.** ECP5-85F post-route timing и Sky130 HD mapped area измерены; ASIC timing/slack/power, Xilinx/Tang fmax и timing closure — нет. Generic-ячейки и CMOS proxy не заменяют площадь.
+2. **FPGA — RTL-профили, не hardware.** Для A200T/Zynq/Tang есть top, filelist, constraints и directed smoke; fit, bitstream, платы, electrical qualification, pinout/BOM отсутствуют. `verified=false`, `hardwareOsBootProven=false`; для ECP5/Sky130 есть измеренные числа, для Xilinx/Tang/ASIC `timingStatus=unknown`.
 3. **Native MONSYS OS boot вне scope.** Причина — C# reference: native `SupervisorIoController` поддерживает disk 0..15 и drum 0..1, а MONSYS требует disk 24/drum 17; native E70 уходит на guest vector `0o570`, не заполненный. Bridge run для `assem` — `instructions=2`, `K=0o500`, `nativeMonsysCompleted=false` [15]. Это внешний блокер, не RTL-баг; dispatch/ABI покрыт directed.
 4. **Media-модель — не контроллер.** Нет электрики/таймингов, ФС и seek; три слота; physIo готовит среда. E57 `EA=0` и E71 реализованы, но не все file-операции.
 5. **E57/E67 edge cases.** E67 при уже armed watch исключён; memory watch на extracode operand read покрыт логикой, но не directed; stack watch на второй транзакции не directed; supervisor `VTM/UTM reg=0` — реальный gap, не PASS [20]. Неподдержанные E57 должны трапать.
 6. **Детерминированные TB.** Заглушка фиксирует A/R, E70 trap, E71 halt; память immediate-ready, DRAM timing не моделируется. PASS — эквивалентность на выбранной модели, не устойчивость к задержкам.
 7. **Coverage и общий эталон.** Directed/random не заменяют coverage; formal не покрывает весь SoC/wrapper/DRAM. C# и RTL могли унаследовать ошибку; negative controls снижают риск.
-8. **Числа на разных снимках.** Golden 13/13 — `b8b964d`/`97f8a70`, текущий HEAD `41b89c8`; повтор golden на `e0ec171` не зафиксирован. Pipeline — 13/13, но смешанный снимок: 10 примеров до retimed FPU, 3 Dhrystone после; агрегат 2,776 не является чистым retimed-результатом. Hybrid — вариант D прошёл все 13/13 hosted `.dub` exact через `--hybrid-exe` (быстрый pre-screen, не media signoff). `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте — не влияет на сравнение, но показывает ценность run roots.
+8. **Числа на разных снимках.** Golden 13/13 — `b8b964d`/`97f8a70`; текущий повторный gate 03.12.2026 на слитом main (`3f7c59d`) дал 13/13 и агрегат 203 522 738 cycles / CPI 4,190; HEAD документации — `18bf77c`. ECP5-измерения — ветка `fpu-pipeline` (`f5f96c7`), не main. Pipeline — 13/13, но смешанный снимок: 10 примеров до retimed FPU, 3 Dhrystone после; агрегат 2,776 не является чистым retimed-результатом. Hybrid — вариант D прошёл все 13/13 hosted `.dub` exact через `--hybrid-exe` (быстрый pre-screen, не media signoff). `NUMBER=1` и `NUMBER=10` — разные ревизии/режимы, не вычитаются. BEMSH: 4 560 559 vs 4 560 561 в отчёте — не влияет на сравнение, но показывает ценность run roots.
 9. **DMIPS не заявляется.** Нет пары cycles/instruction и fmax [25].
 
 ## 10. Воспроизводимость
@@ -409,7 +480,8 @@ CPI 2,916 на `assem` — такты TB / retired одной программы
 - Python 3 и .NET 8;
 - Icarus Verilog **12.0 (devel)** — базовый; в OSS CAD Suite также 14.0; тесты используют 12.0 [16];
 - Yosys **0.71+140** (git `0aea618d4`), Slang **12.1.0+42710c788**, SBY **v0.71-7-gb21f778**, Verilator **5.055 devel** (`v5.054-449-g0697660a6`), sv2v **0.0.13** [16, 17];
-- OpenSTA/Liberty/mapped netlist **отсутствуют**; STA нечем запускать [16].
+- `nextpnr-ecp5` **0.11.1-134** — ECP5-85F post-route; Sky130 HD Liberty `sky130_fd_sc_hd__tt_025C_1v80.lib` (SHA-256 `EC0E1067…D0D9`) — mapped area;
+- OpenSTA/ASIC timing и Xilinx/Tang EDA **отсутствуют**; ASIC STA не выполнена, ECP5/Sky130 измерены.
 
 Пути инструментов локальны; нужны те же версии и `IVERILOG_BIN`/`PATH`.
 
@@ -445,6 +517,16 @@ python -X utf8 -m unittest -v `
 
 # formal (36 задач)
 pwsh -NoProfile -File synth/formal/run_formal.ps1
+
+# Sky130 HD mapped area (Yosys + Liberty)
+pwsh -NoProfile -File synth/sta/run_liberty_area.ps1
+
+# FPGA directed smoke
+pwsh -NoProfile -File fpga/zynq/run_smoke.ps1
+pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
+python -X utf8 -m unittest tests.test_besm6_a200t -v
+
+# ECP5-85F post-route: точные команды — synth/ecp5/README.md
 ```
 
 `dub_regression.py` требует свежий `--out-root`, собранный `CSharpBridge`/`dotnet`, C#-репозиторий с `tapes/` и Icarus [26]. `monsys_retire_compare.py` ищет эталон в `C:/projects/besm6.net`; каталог вывода — новый.
@@ -462,17 +544,20 @@ pwsh -NoProfile -File synth/formal/run_formal.ps1
 - hybrid `assem`: `%TEMP%\opencode\assem-hybrid\run1` [35];
 - MONSYS `*assem`: `%TEMP%\opencode\monsys-assem` (timestamp-каталог не сохранён);
 - microcode E64: `ref_stat.log`/`uc_stat.log`, ROM-probe — `rom_probe.log` [24];
-- formal: снимок `c4da371`, `synth/formal/logs/` [17].
+- formal: снимок `c4da371`, `synth/formal/logs/` [17];
+- ECP5-85F: baseline `%TEMP%\opencode\ecp5\report_33.json`; 2-stage FPU `%TEMP%\opencode\ecp5-fastpipe\report_33.json`; index-order FIFO `%TEMP%\opencode\ecp5-fetch3\report_33.json` [38];
+- Sky130 HD: `synth/sta/results.txt`; полный лог `%TEMP%\opencode\sta\work\liberty_area_*.log` [39];
+- текущий gate 13/13 (03.12.2026): `%TEMP%\dub-gate-a`, `-b`, `-c`; paged MMU — `TB_BESM6_MMU_PAGED PASS checks=147` [41].
 
 ### 10.4. Что нельзя воспроизвести из чистого checkout
 
-- Регрессия: main — **348 ran / 346 OK / 2 skipped**, clean checkout — **345 / 337 / 8**, fast CI — **24 / 0**; два main-skip — opt-in long pipeline `.dub`. Исторические 130/3 на `75864fb` [10]. Golden 13/13 на `e0ec171` не перепрогонялся; последний all-13 — `97f8a70`. Pipeline — 13/13, но смешанный снимок (10 до retimed FPU, 3 Dhrystone после). Hybrid — вариант D: 13/13 hosted `.dub` exact через `--hybrid-exe`; это быстрый pre-screen, не media signoff.
+- Регрессия: main — **359 ran, OK, 6 skipped** (03.12.2026, `unittest discover`, 417 с); fast CI — **PASS**. Два исторических skip — opt-in long pipeline `.dub`; clean checkout — **345 / 337 / 8**. Исторические 130/3 на `75864fb` [10]. Текущий golden-gate 13/13 — 03.12.2026 на слитом main (`3f7c59d`); последний исторический all-13 до этого — `97f8a70`. Pipeline — 13/13, но смешанный снимок (10 до retimed FPU, 3 Dhrystone после). Hybrid — вариант D: 13/13 hosted `.dub` exact через `--hybrid-exe`; это быстрый pre-screen, не media signoff.
 - MONSYS/BEMSH требуют C#-эталон и `tapes/`.
-- STA/fmax/площадь не воспроизводятся без Liberty/OpenSTA/mapped netlist; formal `mem_queue` — unbounded композиционный PDR и bounded BMC depth 16, прямой PDR — UNKNOWN. Для fetch-FIFO unbounded PDR покрывает control/order/slots, invalidation — только bounded BMC depth 20.
+- ECP5/Sky130 воспроизводятся `synth/ecp5` и `synth/sta` (nextpnr, Yosys+Liberty); ASIC timing/Xilinx/Tang — нет. Formal `mem_queue` — unbounded композиционный PDR и bounded BMC depth 16, прямой PDR — UNKNOWN. Для fetch-FIFO unbounded PDR покрывает control/order/slots, invalidation — только bounded BMC depth 20.
 
 ## 11. Заключение
 
-БЭСМ-6 доведена до функциональной RTL-модели с воспроизводимой дифференциальной проверкой: 13/13 `.dub` на двух снимках, hosted MONSYS/BEMSH и Dhrystone exact. Это hosted/diagnostic, не native OS boot, синтез или hardware sign-off.
+БЭСМ-6 доведена до функциональной RTL-модели с воспроизводимой дифференциальной проверкой: 13/13 `.dub` (включая повторный gate 03.12.2026), hosted MONSYS/BEMSH и Dhrystone exact. Это hosted/diagnostic, не native OS boot и не hardware sign-off; FPGA-профили и ECP5/Sky130-измерения добавлены отдельно.
 
 Измеренная цена базового ядра — CPI 4,110–4,373. Конвейер подтвердил гипотезу о резерве: 80/80 кодов декодера lockstep (64 коротких + 16 длинных; архитектурный набор — 50 команд) и CPI 2,916 на `assem` против 4,246; после исправления stale-prefetch `b/hello` прошёл точно с CPI 3,025 против 4,315. Доказаны **13 из 13** pipeline `.dub` — 10 примеров до retimed FPU и три Dhrystone после; агрегатный CPI 2,776 (смешанный снимок). При этом wall-clock `vvp` на `assem` вырос на 136 %: архитектурный CPI и скорость event-driven симуляции — разные метрики.
 
@@ -482,7 +567,9 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 
 Отрицательный результат E64: секвенсор+ROM вместо hardwired-FSM дал +31,7 % generic-ячеек, +59,1 % FF и +4..+5 тактов на символ; для этой подцепочки hardwired лучше.
 
-Главный блокер — отсутствие mapped synthesis/STA и FPGA/hardware. Без Liberty, OpenSTA и netlist fmax/площадь/мощность — только оценки. Итог: **функциональный RTL с сильной differential-базой и воспроизводимыми измерениями; физическая реализация, timing closure и native OS boot не доказаны.** Флаги — `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
+**FPGA-часть.** Paged MMU (1024-словные страницы, 147 checks) интегрирован в три профиля. A200T/Zynq-7020/Tang 138K — RTL + directed smoke, 32/64/128K, SD, paged MMU opt-in; fit/bitstream нет. ECP5-85F post-route: 7,65 → 18,37 → 21,65 МГц (2,83×); Sky130 HD area — 88 609 ячеек / 0,507 мм². 25/33 МГц не закрыты: после FPU-сплита лимитер — EX hazard/flush/redirect-конус, а не FPU. Сравнение задержек с оригиналом: ADD/MUL быстрее исторического avg в 13–21×, DIV/PACK/COUNT — в 2,5–2,8×, ANX — в 1,5×; throughput ≈7,7 MIPS против ≈1 MIPS, но это разные нагрузки.
+
+Остающиеся блокеры: fit/bitstream/board-level fmax для A200T/Zynq/Tang (нет Vivado/Gowin EDA); ASIC timing (нет OpenSTA/OpenLane); реальная SD-карта и электрика; native MONSYS OS boot. Итог: **функциональный RTL с сильной differential-базой, paged MMU и FPGA-профилями; физическая реализация закрыта частично — ECP5 timing и Sky130 area измерены, но fit/bitstream/ASIC timing не доказаны.** Флаги: `verified=false`, `hardwareOsBootProven=false`; `timingStatus`: ECP5/Sky130 — measured, Xilinx/Tang/ASIC — unknown.
 
 ### Примечание
 
@@ -509,7 +596,7 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 15. [`monsys.md`](monsys.md) — внешний native blocker.
 16. [`rtl-status.md`](rtl-status.md) — готовность к STA.
 17. [`../synth/formal/README.md`](../synth/formal/README.md) — formal-контур.
-18. [`../synth/complete/synthesis-attempt/README.md`](../synth/complete/synthesis-attempt/README.md) — generic synthesis.
+18. [`../archive/synth/synthesis-attempt/README.md`](../archive/synth/synthesis-attempt/README.md) — generic synthesis.
 19. [`pipeline.md`](pipeline.md) — план конвейера.
 20. [`pipeline.md`](pipeline.md) — IRQ/debug/commit priority.
 21. [`pipeline.md`](pipeline.md) — memory-interface semantics.
@@ -528,3 +615,9 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 34. [`pipeline.md`](pipeline.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
 35. [`hybrid-media-dpi.md`](hybrid-media-dpi.md) — hybrid Verilator: RTL + C++ media через DPI.
 36. [`verilator.md`](verilator.md) — full-RTL hierarchical Verilator и его цена.
+37. `besm6.net`: `src/Besm6.Runtime/Profiling/Besm6Timing.cs` (100 нс/такт, per-opcode) и `docs/articles/besm6-performance/real-article.md` (110 нс, УУ/АУ min/avg/max). URL: <https://github.com/EntityFX/besm6.net> (обращение 03.12.2026).
+38. [`../synth/ecp5/README.md`](../synth/ecp5/README.md) — ECP5-85F post-route timing.
+39. [`../synth/sta/README.md`](../synth/sta/README.md) — Sky130 HD mapped area.
+40. [`fpga-profiles.md`](fpga-profiles.md) — A200T/Zynq-7020/Tang 138K, 32/64/128K, SD, paging.
+41. [`status.md`](status.md) — матрица verified/measured/estimate/not claimed.
+42. [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC, процессора и плат.
