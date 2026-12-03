@@ -44,7 +44,8 @@
 
 ## Препринты
 
-- [`paper-fpga-besm6.md`](paper-fpga-besm6.md) — канонический препринт по FPGA-ветви: RTL-архитектура, три профиля, paged MMU, SD, верификация, ECP5/Sky130, CPI/IPS и сравнение с оригиналом.
+- [`paper-fpga-besm6.md`](paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, три профиля, paged MMU, SD, верификация, ECP5/Sky130, CPI/IPS и сравнение с оригиналом.
+- [`paper-fpga-besm6-response.md`](paper-fpga-besm6-response.md) — point-by-point ответ на рецензию (M1–M12, S1–S10).
 - [`paper-besm6-chip.md`](paper-besm6-chip.md) — общий RTL/verification companion: дифференциальная методика, MONSYS/BEMSH, hybrid Verilator, formal, микрокод E64.
 
 ## Уровни доказательств

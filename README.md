@@ -205,7 +205,8 @@ Default везде — **32K direct/identity**. Paging включается оп
 - [`docs/verilator.md`](docs/verilator.md) — full-machine Verilator.
 - [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
 - [`docs/roadmap.md`](docs/roadmap.md) — Definition of Done и backlog.
-- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — канонический FPGA-препринт: RTL, три профиля, paged MMU, SD, ECP5/Sky130, CPI/IPS.
+- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, три профиля, paged MMU, SD, ECP5/Sky130, CPI/IPS.
+- [`docs/paper-fpga-besm6-response.md`](docs/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
 - [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — общий RTL/verification companion.
 
 ## Аналоги и место проекта
