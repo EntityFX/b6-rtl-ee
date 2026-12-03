@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1a1a1a"/></marker><marker id="arrowBlue" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L12,5 L0,10 z" fill="#4a7ebb"/></marker></defs>
+<rect x="0" y="0" width="1600" height="920" fill="#ffffff"/>
+<polyline points="100,790 100,150" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<text x="78" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#4a7ebb" text-anchor="middle" transform="rotate(-90 78 470)">I BUS (fetch)</text>
+<polyline points="900,600 900,160" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<text x="878" y="380" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#4a7ebb" text-anchor="middle" transform="rotate(-90 878 380)">A BUS</text>
+<polyline points="1240,680 1240,160" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<text x="1262" y="420" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#4a7ebb" text-anchor="middle" transform="rotate(-90 1262 420)">D BUS (48-bit)</text>
+<rect x="40" y="800" width="200" height="75" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="140.0" y="833.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">K counter</text>
+<text x="140.0" y="850.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">15-bit · program counter</text>
+<rect x="40" y="782" width="26" height="18" rx="2" fill="#7aa23f"/>
+<text x="53" y="795" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">+1</text>
+<rect x="160" y="180" width="200" height="80" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="260.0" y="216.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">INSTR FIFO</text>
+<text x="260.0" y="233.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">fetch queue</text>
+<rect x="160" y="305" width="200" height="80" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="260.0" y="341.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">INSTR DECODER</text>
+<text x="260.0" y="358.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">opcode · fields</text>
+<rect x="160" y="430" width="200" height="85" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="260.0" y="468.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">CONTROL / HAZARD</text>
+<text x="260.0" y="485.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">FSM · stalls · flush</text>
+<rect x="440" y="305" width="200" height="90" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="540.0" y="346.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">ADDRESS UNIT</text>
+<text x="540.0" y="363.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">EA · M[] indexing</text>
+<rect x="440" y="440" width="200" height="90" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="540.0" y="481.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">M[1..15]</text>
+<text x="540.0" y="498.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">15-bit index registers</text>
+<rect x="440" y="422" width="26" height="18" rx="2" fill="#7aa23f"/>
+<text x="453" y="435" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">±</text>
+<rect x="440" y="620" width="200" height="100" rx="2" fill="#9bbb59" stroke="#6f8f3f" stroke-width="1.8"/>
+<text x="540.0" y="666.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle">LOGIC</text>
+<text x="540.0" y="683.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#ffffff" text-anchor="middle">48-bit ALU</text>
+<rect x="680" y="620" width="180" height="100" rx="2" fill="#d6e3bc" stroke="#8faa5a" stroke-width="1.8"/>
+<text x="770.0" y="666.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#33421c" text-anchor="middle">FPU</text>
+<text x="770.0" y="683.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#33421c" text-anchor="middle">E50-E56</text>
+<rect x="680" y="430" width="180" height="90" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="770.0" y="471.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">supervisor / IRQ</text>
+<text x="770.0" y="488.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">M17 · modes</text>
+<rect x="960" y="180" width="220" height="100" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1070.0" y="226.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">MEMORY IF</text>
+<text x="1070.0" y="243.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">data RAM 32/64/128K</text>
+<rect x="960" y="320" width="220" height="80" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1070.0" y="356.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">C / FLAGS</text>
+<text x="1070.0" y="373.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">carry · overflow</text>
+<rect x="960" y="440" width="220" height="90" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1070.0" y="481.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">A / Y registers</text>
+<text x="1070.0" y="498.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">48-bit accumulator</text>
+<rect x="960" y="580" width="220" height="90" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="1070.0" y="621.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">EXTRACODE</text>
+<text x="1070.0" y="638.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#1f2d3d" text-anchor="middle">E57 · E64 · E70 · E71</text>
+<polyline points="140,800 140,790 100,790" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="100,220 160,220" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="260,260 260,305" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="260,385 260,430" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="360,465 400,465 400,350 440,350" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="360,490 410,490 410,485 440,485" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="360,505 410,505 410,670 440,670" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="360,445 380,445 380,145 960,145 960,180" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="623.9" y="124" width="52.199999999999996" height="16" fill="#ffffff" stroke="none"/>
+<text x="650" y="135" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">mem req</text>
+<polyline points="640,350 900,350" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="900,220 960,220" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1180,220 1240,220" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="1240,485 1180,485" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="540,395 540,440" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="540,530 540,620" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="640,670 680,670" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="540,720 540,760 1200,760 1200,530 1180,530" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="770,720 770,760" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<polyline points="540,620 540,600 920,600 920,400 960,400" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="780.5" y="579" width="39.0" height="16" fill="#ffffff" stroke="none"/>
+<text x="800" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">flags</text>
+<polyline points="770,430 770,410 360,410 360,430" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="1180,625 1240,625" fill="none" stroke="#4a7ebb" stroke-width="7" stroke-linejoin="miter" marker-end="url(#arrowBlue)"/>
+<rect x="40" y="98" width="26" height="14" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.2"/>
+<text x="74" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">блок данных</text>
+<rect x="200" y="98" width="26" height="14" rx="2" fill="#9bbb59" stroke="#6f8f3f" stroke-width="1.2"/>
+<text x="234" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">исполнение</text>
+<polyline points="360,105 400,105" fill="none" stroke="#4a7ebb" stroke-width="7"/>
+<text x="410" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">шина</text>
+<polyline points="500,105 540,105" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>
+<text x="550" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333333" text-anchor="start">управление</text>
+<text x="30" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="bold" fill="#111111" text-anchor="start">БЭСМ-6: структура процессора</text>
+<text x="30" y="66" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#666666" text-anchor="start">4 стадии IF/ID/EX/WB · 48-bit · M[1..15] · FPU E50-E56 · толстая линия = шина</text>
+<text x="1576" y="904" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
+</svg>
