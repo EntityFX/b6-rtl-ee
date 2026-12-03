@@ -338,12 +338,14 @@ vs Icarus, но не cycle-accurate.
 |---|---:|---:|
 | baseline FPU (1-stage) | 7,65 МГц | −100,3 нс |
 | 2-stage FPU fast path | **18,37 МГц** | −24,1 нс |
+| + index-order fetch FIFO | **21,65 МГц** | −15,9 нс |
 | 3-stage (cross-check) | 17,92 МГц | −25,5 нс |
 
-Block-level OOC harness, legacy ABC без ECP5 delay model; 33 МГц не
+Block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
 достигнуты. После 2-stage FPU критический путь — fetch FIFO
-(`u_fetch_fifo`), не FPU. Xilinx/Tang fmax не измерен. Детали —
-`synth/ecp5/README.md`.
+(`u_fetch_fifo`), после index-order FIFO — EX hazard/flush/redirect-конус.
+21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней 7/13 hosted `.dub`,
+не 13/13. Xilinx/Tang fmax не измерен. Детали — `synth/ecp5/README.md`.
 
 ## 10. Проверка
 
