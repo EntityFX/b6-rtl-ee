@@ -31,6 +31,8 @@ read_verilog -sv -I sv/rtl \
   sv/rtl/besm6_periph_bridge.sv \
   sv/rtl/besm6_uart.sv \
   sv/rtl/besm6_timer.sv \
+  sv/rtl/besm6_mmu_paged.sv \
+  sv/rtl/besm6_paging_csr.sv \
   sv/rtl/besm6_soc_complete_top.sv
 
 hierarchy -check -top besm6_soc_complete_top

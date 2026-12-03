@@ -30,6 +30,8 @@ sv/rtl/besm6_xc_wrapper.sv
 sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv
 sv/rtl/besm6_timer.sv
+sv/rtl/besm6_mmu_paged.sv
+sv/rtl/besm6_paging_csr.sv
 sv/rtl/besm6_soc_complete_top.sv
 
 // A200T profile additions.

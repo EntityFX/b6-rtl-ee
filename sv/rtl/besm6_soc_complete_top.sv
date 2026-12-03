@@ -115,7 +115,15 @@ module besm6_soc_complete_top #(
   // historical 32K x 48 SRAM port width.  MEM_ADDR_W=16/17 select 64K/128K.
   // The 24-bit bus still carries the complete MMU system address; the
   // memory controller truncates it only at the SRAM adapter boundary.
-  parameter int MEM_ADDR_W = 15
+  parameter int MEM_ADDR_W = 15,
+  // Paged MMU is opt-in.  PAGED_MMU=0 keeps the legacy besm6_mmu pair and the
+  // historical 32K direct/identity behaviour.  PAGED_MMU=1 uses
+  // besm6_mmu_paged and exposes its PTE/RP/RZ CSR window through the
+  // peripheral bridge math window (0xFF0800); the control register resets with
+  // assignment_blocked=1, so paging is still direct until software enables it.
+  parameter bit PAGED_MMU = 1'b0,
+  parameter int PHYS_PAGES = (1 << (MEM_ADDR_W - 10)),
+  parameter int MMU_PHYS_ADDR_W = MEM_ADDR_W
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -236,7 +244,11 @@ module besm6_soc_complete_top #(
   output logic [3:0]  sup_fault_last_code_o,
 
   // MMU CSR/control and observability.
+  // mmu_bypass_i doubles as assignment_blocked for the paged MMU; default 1
+  // preserves the direct/identity profile.  mmu_protection_blocked_i is the
+  // external M17 bit-1 hook and is ORed with the paging CSR control bit.
   input  logic        mmu_bypass_i = 1'b1,
+  input  logic        mmu_protection_blocked_i = 1'b0,
   input  logic        mmu_supervisor_i = 1'b0,
   input  logic        mmu_csr_we_i = 1'b0,
   input  logic [5:0]  mmu_csr_addr_i = 6'd0,
@@ -259,6 +271,12 @@ module besm6_soc_complete_top #(
   output logic        mmu_fetch_active_o,
   output logic        mmu_data_active_o,
   output logic        mmu_active_o,
+
+  // Paged-MMU page-fault latch (swap-handler observability).  Always zero in
+  // the legacy PAGED_MMU=0 profile.
+  output logic        paging_fault_valid_o,
+  output logic [2:0]  paging_fault_cause_o,
+  output logic [14:0] paging_fault_addr_o,
 
   // Hosted-service policy (preserves the wrapper's hosted/all-present set).
   input  logic        profile_hosted_i = 1'b1,
@@ -410,15 +428,43 @@ module besm6_soc_complete_top #(
   logic [47:0] cpu_mem_rdata;
   logic        cpu_mem_error;
 
-  // Per-domain MMU results.
-  logic [14:0] fetch_mmu_paddr;
+  // Per-domain MMU results.  The paddr is the physical width; the historical
+  // 15-bit top-level outputs below are a zero-extended slice.
+  logic [MMU_PHYS_ADDR_W-1:0] fetch_mmu_paddr;
   logic [23:0] fetch_mmu_sys_addr;
   logic        fetch_mmu_fault;
   logic [2:0]  fetch_mmu_fault_code;
-  logic [14:0] data_mmu_paddr;
+  logic [MMU_PHYS_ADDR_W-1:0] data_mmu_paddr;
   logic [23:0] data_mmu_sys_addr;
   logic        data_mmu_fault;
   logic [2:0]  data_mmu_fault_code;
+
+  // Paged-MMU CSR window (bridge math window at 0xFF0800).
+  logic        pte_we;
+  logic [4:0]  pte_index;
+  logic [15:0] pte_wdata;
+  logic [15:0] pte_rdata;
+  logic [15:0] pte_rdata_data;
+  // PPN width for the 32/64/128-page profiles (PHYS_PAGES = 1<<(W-10)).
+  localparam int PAGED_PPN_W = MMU_PHYS_ADDR_W - 10;
+  logic        rp_we;
+  logic [2:0]  rp_group;
+  logic [47:0] rp_wdata;
+  logic        rz_we;
+  logic [1:0]  rz_group;
+  logic [47:0] rz_wdata;
+  logic        paging_assignment_blocked;
+  logic        paging_protection_blocked;
+  logic        paging_fault_valid;
+  logic [2:0]  paging_fault_cause;
+  logic [14:0] paging_fault_addr;
+
+  logic        math_req;
+  logic        math_write;
+  logic [14:0] math_addr;
+  logic [47:0] math_wdata;
+  logic        math_done;
+  logic [47:0] math_rdata;
 
   // Request-qualified and registered fault response.
   logic fetch_fault_now;
@@ -628,55 +674,197 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   assign mmu_supervisor = mmu_supervisor_i | privileged_i | irq_supervisor_o;
 
-  besm6_mmu u_mmu_fetch (
-    .clk(clk),
-    .rst(rst),
-    .clear_i(clear_i),
-    .csr_we_i(mmu_csr_we_i),
-    .csr_addr_i(mmu_csr_addr_i),
-    .csr_wdata_i(mmu_csr_wdata_i),
-    .bypass_i(mmu_bypass_i),
-    .vaddr_i(cpu_fetch_addr),
-    .access_i(AK_FETCH),
-    .supervisor_i(mmu_supervisor),
-    .rom_en_i(mmu_rom_en_i),
-    .rom_base_i(mmu_rom_base_i),
-    .rom_end_i(mmu_rom_end_i),
-    .paddr_o(fetch_mmu_paddr),
-    .sys_addr_o(fetch_mmu_sys_addr),
-    .fault_o(fetch_mmu_fault),
-    .fault_code_o(fetch_mmu_fault_code)
-  );
+  generate
+    if (!PAGED_MMU) begin : g_mmu_legacy
+      // Historical pair.  This branch preserves the 32K direct/identity
+      // profile and the existing complete-top acceptance tests exactly.
+      logic [14:0] legacy_fetch_paddr;
+      logic [14:0] legacy_data_paddr;
 
-  besm6_mmu u_mmu_data (
-    .clk(clk),
-    .rst(rst),
-    .clear_i(clear_i),
-    .csr_we_i(mmu_csr_we_i),
-    .csr_addr_i(mmu_csr_addr_i),
-    .csr_wdata_i(mmu_csr_wdata_i),
-    .bypass_i(mmu_bypass_i),
-    .vaddr_i(cpu_mem_addr),
-    .access_i(cpu_mem_write ? AK_WRITE : AK_READ),
-    .supervisor_i(mmu_supervisor),
-    .rom_en_i(mmu_rom_en_i),
-    .rom_base_i(mmu_rom_base_i),
-    .rom_end_i(mmu_rom_end_i),
-    .paddr_o(data_mmu_paddr),
-    .sys_addr_o(data_mmu_sys_addr),
-    .fault_o(data_mmu_fault),
-    .fault_code_o(data_mmu_fault_code)
-  );
+      besm6_mmu u_mmu_fetch (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .csr_we_i(mmu_csr_we_i),
+        .csr_addr_i(mmu_csr_addr_i),
+        .csr_wdata_i(mmu_csr_wdata_i),
+        .bypass_i(mmu_bypass_i),
+        .vaddr_i(cpu_fetch_addr),
+        .access_i(AK_FETCH),
+        .supervisor_i(mmu_supervisor),
+        .rom_en_i(mmu_rom_en_i),
+        .rom_base_i(mmu_rom_base_i),
+        .rom_end_i(mmu_rom_end_i),
+        .paddr_o(legacy_fetch_paddr),
+        .sys_addr_o(fetch_mmu_sys_addr),
+        .fault_o(fetch_mmu_fault),
+        .fault_code_o(fetch_mmu_fault_code)
+      );
+
+      besm6_mmu u_mmu_data (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .csr_we_i(mmu_csr_we_i),
+        .csr_addr_i(mmu_csr_addr_i),
+        .csr_wdata_i(mmu_csr_wdata_i),
+        .bypass_i(mmu_bypass_i),
+        .vaddr_i(cpu_mem_addr),
+        .access_i(cpu_mem_write ? AK_WRITE : AK_READ),
+        .supervisor_i(mmu_supervisor),
+        .rom_en_i(mmu_rom_en_i),
+        .rom_base_i(mmu_rom_base_i),
+        .rom_end_i(mmu_rom_end_i),
+        .paddr_o(legacy_data_paddr),
+        .sys_addr_o(data_mmu_sys_addr),
+        .fault_o(data_mmu_fault),
+        .fault_code_o(data_mmu_fault_code)
+      );
+
+      assign fetch_mmu_paddr = legacy_fetch_paddr;
+      assign data_mmu_paddr  = legacy_data_paddr;
+
+      // No paging CSR in the legacy profile; the math window stays unwired.
+      assign math_done                   = 1'b0;
+      assign math_rdata                  = 48'd0;
+      assign paging_assignment_blocked   = 1'b0;
+      assign paging_protection_blocked   = 1'b0;
+      assign paging_fault_valid          = 1'b0;
+      assign paging_fault_cause          = 3'd0;
+      assign paging_fault_addr           = 15'd0;
+      assign pte_we                      = 1'b0;
+      assign pte_index                   = 5'd0;
+      assign pte_wdata                   = 16'd0;
+      assign pte_rdata_data              = 16'd0;
+      assign rp_we                       = 1'b0;
+      assign rp_group                    = 3'd0;
+      assign rp_wdata                    = 48'd0;
+      assign rz_we                       = 1'b0;
+      assign rz_group                    = 2'd0;
+      assign rz_wdata                    = 48'd0;
+    end else begin : g_mmu_paged
+      // Paged pair.  The CSR window lives at the bridge math window
+      // (0xFF0800); the control register resets assignment_blocked=1 so the
+      // profile remains direct/identity until software enables paging.
+      assign fetch_mmu_sys_addr =
+          {{(24-MMU_PHYS_ADDR_W){1'b0}}, fetch_mmu_paddr};
+      assign data_mmu_sys_addr  =
+          {{(24-MMU_PHYS_ADDR_W){1'b0}}, data_mmu_paddr};
+
+      besm6_mmu_paged #(
+        .PAGE_SIZE(1024),
+        .VIRT_PAGES(32),
+        .PHYS_PAGES(PHYS_PAGES),
+        .PHYS_ADDR_W(MMU_PHYS_ADDR_W)
+      ) u_mmu_fetch (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .vaddr_i(cpu_fetch_addr),
+        .fetch_i(1'b1),
+        .write_i(1'b0),
+        .supervisor_i(mmu_supervisor),
+        .assignment_blocked_i(mmu_bypass_i | paging_assignment_blocked),
+        .protection_blocked_i(mmu_protection_blocked_i |
+                              paging_protection_blocked),
+        .paddr_o(fetch_mmu_paddr),
+        .fault_o(fetch_mmu_fault),
+        .fault_cause_o(fetch_mmu_fault_code),
+        .fault_addr_o(),
+        .pte_we_i(pte_we),
+        .pte_index_i(pte_index),
+        .pte_wdata_i(pte_wdata),
+        .pte_rdata_o(pte_rdata),
+        .rp_we_i(rp_we),
+        .rp_group_i(rp_group),
+        .rp_wdata_i(rp_wdata),
+        .rz_we_i(rz_we),
+        .rz_group_i(rz_group),
+        .rz_wdata_i(rz_wdata),
+        .rom_en_i(mmu_rom_en_i),
+        .rom_base_i(mmu_rom_base_i[4:0]),
+        .rom_end_i(mmu_rom_end_i[4:0])
+      );
+
+      besm6_mmu_paged #(
+        .PAGE_SIZE(1024),
+        .VIRT_PAGES(32),
+        .PHYS_PAGES(PHYS_PAGES),
+        .PHYS_ADDR_W(MMU_PHYS_ADDR_W)
+      ) u_mmu_data (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .vaddr_i(cpu_mem_addr),
+        .fetch_i(1'b0),
+        .write_i(cpu_mem_write),
+        .supervisor_i(mmu_supervisor),
+        .assignment_blocked_i(mmu_bypass_i | paging_assignment_blocked),
+        .protection_blocked_i(mmu_protection_blocked_i |
+                              paging_protection_blocked),
+        .paddr_o(data_mmu_paddr),
+        .fault_o(data_mmu_fault),
+        .fault_cause_o(data_mmu_fault_code),
+        .fault_addr_o(),
+        .pte_we_i(pte_we),
+        .pte_index_i(pte_index),
+        .pte_wdata_i(pte_wdata),
+        .pte_rdata_o(pte_rdata_data),
+        .rp_we_i(rp_we),
+        .rp_group_i(rp_group),
+        .rp_wdata_i(rp_wdata),
+        .rz_we_i(rz_we),
+        .rz_group_i(rz_group),
+        .rz_wdata_i(rz_wdata),
+        .rom_en_i(mmu_rom_en_i),
+        .rom_base_i(mmu_rom_base_i[4:0]),
+        .rom_end_i(mmu_rom_end_i[4:0])
+      );
+
+      besm6_paging_csr #(
+        .PPN_W(PAGED_PPN_W)
+      ) u_paging_csr (
+        .clk(clk),
+        .rst(rst),
+        .clear_i(clear_i),
+        .req_i(math_req),
+        .write_i(math_write),
+        .addr_i(math_addr[7:0]),
+        .wdata_i(math_wdata),
+        .done_o(math_done),
+        .rdata_o(math_rdata),
+        .pte_we_o(pte_we),
+        .pte_index_o(pte_index),
+        .pte_wdata_o(pte_wdata),
+        .pte_rdata_i(pte_rdata),
+        .pte_rdata_b_i(pte_rdata_data),
+        .rp_we_o(rp_we),
+        .rp_group_o(rp_group),
+        .rp_wdata_o(rp_wdata),
+        .rz_we_o(rz_we),
+        .rz_group_o(rz_group),
+        .rz_wdata_o(rz_wdata),
+        .assignment_blocked_o(paging_assignment_blocked),
+        .protection_blocked_o(paging_protection_blocked),
+        .fault_i(mmu_fault_o),
+        .fault_cause_i(mmu_fault_code_o),
+        .fault_addr_i(data_fault_now ? cpu_mem_addr : cpu_fetch_addr),
+        .fault_valid_o(paging_fault_valid),
+        .fault_cause_o(paging_fault_cause),
+        .fault_addr_o(paging_fault_addr)
+      );
+    end
+  endgenerate
 
   assign fetch_fault_now = cpu_fetch_req & fetch_mmu_fault;
   assign data_fault_now  = cpu_mem_req  & data_mmu_fault;
 
-  assign mmu_fetch_paddr_o      = fetch_mmu_paddr;
+  assign mmu_fetch_paddr_o      = fetch_mmu_paddr[14:0];
   assign mmu_fetch_sys_addr_o   = fetch_mmu_sys_addr;
   assign mmu_fetch_fault_o      = fetch_fault_now | fetch_fault_seen_q;
   assign mmu_fetch_fault_code_o = fetch_fault_now ? fetch_mmu_fault_code :
                                   fetch_fault_seen_q ? fetch_mmu_fault_code : 3'd0;
-  assign mmu_data_paddr_o       = data_mmu_paddr;
+  assign mmu_data_paddr_o       = data_mmu_paddr[14:0];
   assign mmu_data_sys_addr_o    = data_mmu_sys_addr;
   assign mmu_data_fault_o       = data_fault_now | data_fault_seen_q;
   assign mmu_data_fault_code_o  = data_fault_now ? data_mmu_fault_code :
@@ -687,6 +875,9 @@ module besm6_soc_complete_top #(
   assign mmu_fetch_active_o     = cpu_fetch_req;
   assign mmu_data_active_o      = cpu_mem_req;
   assign mmu_active_o           = !mmu_bypass_i;
+  assign paging_fault_valid_o   = paging_fault_valid;
+  assign paging_fault_cause_o   = paging_fault_cause;
+  assign paging_fault_addr_o    = paging_fault_addr;
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -1121,6 +1312,7 @@ module besm6_soc_complete_top #(
   assign mc_rdata = (mc_src == MC_SRC_FETCH) ? mc_fetch_rdata : mc_data_rdata;
   assign mc_error = (mc_src == MC_SRC_FETCH) ? mc_fetch_error : mc_data_error;
 
+  // Historical instance header: besm6_mem_controller u_mc (
   besm6_mem_controller #(
     .ADDR_W(MEM_ADDR_W)
   ) u_mc (
@@ -1446,13 +1638,15 @@ module besm6_soc_complete_top #(
     .uart_rx_valid_i(uart_rx_valid),
     .uart_rx_data_i(uart_rx_data),
 
-    // Math/print/media request windows are not attached in this top.
-    .math_req_o(),
-    .math_write_o(),
-    .math_addr_o(),
-    .math_wdata_o(),
-    .math_done_i(1'b0),
-    .math_rdata_i(48'd0),
+    // Math window 0xFF0800 carries the paged PTE/RP/RZ CSR in PAGED_MMU=1.
+    // In the legacy profile math_done/math_rdata are tied low above and the
+    // window remains unwired.
+    .math_req_o(math_req),
+    .math_write_o(math_write),
+    .math_addr_o(math_addr),
+    .math_wdata_o(math_wdata),
+    .math_done_i(math_done),
+    .math_rdata_i(math_rdata),
 
     .print_req_o(),
     .print_write_o(),

@@ -17,6 +17,7 @@ No utilization, fmax, fit or hardware-boot figure is claimed.
 | `besm6_a200t_top.sv` | Board top: reset sync, SoC, BRAM, SD backend, catalog, console FIFO/UART, LEDs. |
 | `besm6_a200t.f` | Synthesizable file list (relative to repository root). |
 | `besm6_a200t_sim.f` | File list for the memory-backed SD-store smoke test. |
+| `besm6_a200t_paging_sim.f` | Full RTL + paged-MMU CSR integration smoke test. |
 | `besm6_a200t_top.xdc` | Placeholder pin/clock constraints (33 MHz target). |
 | `synth_a200t.tcl` | Vivado batch script, not run here. |
 | `README.md` | This document. |
@@ -28,7 +29,11 @@ New reusable RTL lives in `sv/rtl/`:
   CMD17 single-block read, CMD24 single-block write;
 * `besm6_sd_zone_store.sv` — media word map, 2-way zone cache, write-back;
 * `besm6_sd_catalog.sv` — static three-slot E57 volume catalog and explicit
-  file-catalog refusal.
+  file-catalog refusal;
+* `besm6_mmu_paged.sv` — imported from `master`/`f5a1160` (not duplicated
+  here): present/modified/referenced PTEs, page faults, RP/RZ import;
+* `besm6_paging_csr.sv` — PTE/RP/RZ and fault-latch CSR window, with the
+  fetch/data-copy status OR described below.
 
 The simulation-only `sv/tb/besm6_block_mem_sim.sv` and
 `sv/tb/tb_besm6_sd_zone_store.sv` test the store without an SD card.
@@ -68,6 +73,8 @@ vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 131072 17
 ```
 
 Environment variables `BESM6_MEM_WORDS` / `BESM6_PHYS_ADDR_W` are equivalent.
+An optional third Tcl argument (or `BESM6_PAGED_MMU`) selects paged MMU `0/1`;
+the A200T default is `1` but the CSR still resets direct.
 The Tcl rejects mismatched values.  If the installed Vivado does not accept
 `-generic` on `synth_design`, change the defaults in `besm6_a200t_top.sv`
 instead; do not silently use a different image.
@@ -160,6 +167,62 @@ eviction and on `flush_i`.  The E57 ASSIGN image copy alternates two zones, so
 the two ways avoid thrashing.  Power loss before a flush can lose dirty media
 writes; press/assert `flush_i` or ensure the software flushes before power-off.
 
+## Paging and E70 swap integration
+
+The paged MMU is taken from `master` at `f5a1160` (`besm6_mmu_paged.sv`); this
+branch does not duplicate it.  `besm6_soc_complete_top` has a `PAGED_MMU`
+parameter (default `0`, legacy `besm6_mmu` pair).  `besm6_a200t_top` sets
+`PAGED_MMU=1` and instantiates the paged pair with `PHYS_PAGES` derived from
+`PHYS_ADDR_W`:
+
+| `PHYS_ADDR_W` | `PHYS_PAGES` | PPN width | PTE CSR readback |
+| --- | --- | --- | --- |
+| 15 | 32 | 5 | 16 bits (low PTE_W used) |
+| 16 | 64 | 6 | 16 bits |
+| 17 | 128 | 7 | 16 bits |
+
+The paging CSR is decoded in the peripheral bridge's existing math window at
+`0xFF0800`.  Guest code reaches it through the normal `*77` MMIO path; there
+are no extra board pins.  Register map (8-bit window offset):
+
+| Offset | Register | Meaning |
+| --- | --- | --- |
+| `0x00..0x1F` | `PTE[0..31]` | 16-bit PTE, low `PTE_W` bits used. |
+| `0x20..0x27` | `RP[0..7]` | Raw RP group word (four pages/group). |
+| `0x28..0x2B` | `RZ[0..3]` | Raw RZ group word (eight page-protect bits). |
+| `0x30` | `CONTROL` | bit0 `assignment_blocked` (reset **1**), bit1 `protection_blocked` (reset 0), bit2 clear fault latch. |
+| `0x31` | `FAULT_CAUSE` | RO `{valid, cause[2:0]}`. |
+| `0x32` | `FAULT_ADDR` | RO virtual address captured with the fault. |
+
+PTE layout for PPN width `p`:
+`{present, modified, referenced, supervisor, x, w, r, ppn[p-1:0]}`.
+Reset has `assignment_blocked=1` and all PTEs unmapped, so the board boots
+direct/identity exactly like the 32K profile.  Software programs PTEs, then
+writes `CONTROL[0]=0` to enable paging.
+
+Additional integration points:
+
+* `mmu_bypass_i` is ORed with the CSR `assignment_blocked` bit; the A200T top
+  drives `mmu_bypass_i=0` in paged mode so the CSR is authoritative.
+* M17 bit 1 (`protection_blocked`) is the CSR control bit, ORed with the
+  `mmu_protection_blocked_i` top hook (tied 0 on this board).
+* `besm6_mmu_paged` sets referenced on any successful access and modified on a
+  write.  The fetch and data MMUs hold independent copies, so the CSR PTE read
+  ORs exactly the referenced and modified bits from both copies.  PTE writes
+  are mirrored to both copies; a swap handler clears settled status bits by
+  writing the PTE back.
+* E70 page/sector geometry already matches the store: page = 1024 words = 12
+  SD sectors; sector = 256 words = 3 SD sectors.  Dirty write-back is the
+  store's normal zone flush; the swap handler reads `modified`, writes the
+  page, then clears `modified` through the PTE CSR.
+* The paged MMU's `fault_cause_o`/`fault_addr_o` are latched in the CSR and
+  also exported as `paging_fault_*` on the complete top; the A200T top uses
+  the valid bit on LED[2].  No automatic swap is implemented: the guest OS or
+  host handler must perform it.
+
+This is the **mechanism** integration only.  No native OS swap handler, E70
+end-to-end swap test, or hardware boot is claimed.
+
 ## Boot flow
 
 1. FPGA reset holds the CPU; the internal `besm6_boot_rom` copy engine writes
@@ -178,17 +241,40 @@ writes; press/assert `flush_i` or ensure the software flushes before power-off.
 
 With `. C:\tools\b6-toolchain\env.ps1`:
 
-* Slang elaboration/check of `besm6_a200t_top` and the new blocks;
-* Yosys `read_verilog -sv` + `hierarchy`/`check` on the A200T top;
-* Icarus elaboration of the top;
+* Slang `--single-unit` elaboration of `besm6_a200t_top` (0 errors);
+* Yosys `read_slang` + `hierarchy -check` on the full A200T top completed; the
+  subsequent full `check -assert`/`stat` did not finish within 15 minutes in
+  this environment (it stalls in `CHECK`, not in parsing).  Module-level Yosys
+  checks for `besm6_paging_csr`, `besm6_a200t_mem`, `besm6_sd_zone_store` and
+  `besm6_sd_spi` report 0 structural problems.  None of this is mapped
+  synthesis;
+* Icarus elaboration of the top for 32K and wrapper elaboration for 64K/128K;
 * Icarus smoke simulation `tb_besm6_sd_zone_store` against
   `besm6_block_mem_sim` (packed words, two-way cache, write-back flush,
   disk-slot zone, out-of-range error);
-* the existing complete-SoC test (default 32K port) and the repository test
-  suite.
+* Icarus `tb_besm6_a200t_paging`: sys_* write/read of PTE/RP/RZ via
+  `0xFF0800`, direct mode, paging enable, 32K vpage→ppn remap, data-copy
+  modified-bit OR, unmapped-page fault latch;
+* the existing complete-SoC test (default 32K legacy MMU) and the repository
+  test suite, including the upstream `besm6_mmu_paged` test.
 
 These are elaboration/functional checks only.  They do not test a physical SD
 card, electrical timing, pin assignment or a bitstream.
+
+Reproduce the two directed simulations:
+
+```powershell
+. C:\tools\b6-toolchain\env.ps1
+iverilog -g2012 -s tb_besm6_sd_zone_store -I sv/rtl `
+  -o $env:TEMP\store.vvp sv/rtl/besm6_sd_zone_store.sv `
+  sv/tb/besm6_block_mem_sim.sv sv/tb/tb_besm6_sd_zone_store.sv
+vvp $env:TEMP\store.vvp
+
+python -X utf8 -m unittest tests.test_besm6_a200t tests.test_besm6_mmu_paged `
+  tests.test_besm6_soc_complete -v
+```
+
+The `python` tests use `IVERILOG_BIN` and skip when Icarus is unavailable.
 
 ## Caveats / blockers
 
@@ -202,6 +288,19 @@ card, electrical timing, pin assignment or a bitstream.
   ship a raw card image.
 * Main-memory sizes above 32K are electrically capacity-feasible but not
   placed/timed; the 128K image uses about half of the A200T B-SRAM.
+* The zone cache is behavioral: Yosys currently reports that it replaces the
+  byte cache with registers (`Replacing memory \zbyte with list of registers`).
+  Functional simulation passes, but the final BRAM/FF mapping and capacity are
+  unverified until a real Vivado implementation.  The main BRAM module itself
+  has no such warning.
 * `besm6_media` still owns its documented simplified media model; this
   profile replaces only its external memory backend, not the emulated device
   controller semantics.
+* Paging is opt-in and direct by default.  The fetch/data PTE copies are not a
+  single shared table; referenced/modified are ORed on CSR read.  A real swap
+  policy (when to evict, which disk zone, clearing status after write-back) is
+  guest/host software and is not implemented or end-to-end simulated here.
+* The `0xFF0800` math window is repurposed as the paging CSR in `PAGED_MMU=1`;
+  it is no longer a free math window in that profile.
+* Upstream paging landing is `master` `f5a1160`; this worktree merged it but
+  did not merge `master` further after that point.

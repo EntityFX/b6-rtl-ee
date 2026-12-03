@@ -13,7 +13,10 @@
 `define BESM6_A200T_MEM_SV
 
 module besm6_a200t_mem #(
-  parameter int ADDR_W = 15
+  parameter int ADDR_W = 15,
+  // Actual depth.  Normally WORDS == 1<<ADDR_W; the A200T top passes its
+  // MEM_WORDS switch here while ADDR_W comes from PHYS_ADDR_W.
+  parameter int WORDS  = (1 << ADDR_W)
 ) (
   input  logic                clk,
   input  logic                rst,
@@ -26,8 +29,6 @@ module besm6_a200t_mem #(
   output logic [47:0]         rdata_o,
   output logic                error_o
 );
-  localparam int WORDS = (1 << ADDR_W);
-
   (* ram_style = "block" *) logic [47:0] mem [0:WORDS-1];
 
   logic                req_q;

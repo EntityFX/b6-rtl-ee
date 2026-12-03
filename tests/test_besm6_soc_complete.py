@@ -62,6 +62,8 @@ SOURCES = [
     RTL / "besm6_periph_bridge.sv",
     RTL / "besm6_uart.sv",
     RTL / "besm6_timer.sv",
+    RTL / "besm6_mmu_paged.sv",
+    RTL / "besm6_paging_csr.sv",
     TOP,
     TB / "besm6_media_mem_sim.sv",
     TB_TOP,

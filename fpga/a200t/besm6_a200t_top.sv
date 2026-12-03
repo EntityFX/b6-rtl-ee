@@ -1,8 +1,9 @@
 // besm6_a200t_top - pure-FPGA Artix-7 XC7A200T profile for the BESM-6 SoC.
 //
 // This top is the board-facing integration of:
-//   * besm6_soc_complete_top (CPU, MMU, bus, boot ROM, hosted services,
-//     interrupts, supervisor, peripheral bridge, UART/timer CSRs);
+//   * besm6_soc_complete_top (CPU, paged MMU pair, bus, boot ROM, hosted
+//     services, interrupts, supervisor, peripheral bridge, UART/timer CSRs);
+//     the paging PTE/RP/RZ CSR is mapped at 0xFF0800 and resets direct;
 //   * besm6_a200t_mem (single-port 48-bit block RAM);
 //   * besm6_sd_spi + besm6_sd_zone_store (external media on an SD card);
 //   * besm6_sd_catalog (static three-slot E57 volume catalog);
@@ -27,6 +28,12 @@ module besm6_a200t_top #(
   // Main memory configuration (see table above).
   parameter int MEM_WORDS    = 32768,
   parameter int PHYS_ADDR_W  = 15,
+
+  // Paged MMU integration.  The paging CSR defaults to assignment_blocked=1,
+  // so the board still boots direct/identity; software clears that bit through
+  // the 0xFF0800 math window after programming PTEs.  Set to 0 to keep the
+  // legacy besm6_mmu pair (the historical 32K direct profile).
+  parameter bit PAGED_MMU    = 1'b1,
 
   // SD card media map.  Zone 0 starts at this card LBA; 1 MiB is reserved.
   parameter int SD_BASE_LBA  = 2048,
@@ -68,6 +75,7 @@ module besm6_a200t_top #(
   output logic [3:0]  led_o
 );
   localparam int SD_MEDIA_ADDR_W = 21;
+  localparam int PHYS_PAGES     = (1 << (PHYS_ADDR_W - 10));
 
   // ---------------------------------------------------------------------
   // Reset and simple input synchronization.
@@ -191,6 +199,9 @@ module besm6_a200t_top #(
   logic        mmu_fetch_active_o;
   logic        mmu_data_active_o;
   logic        mmu_active_o;
+  logic        paging_fault_valid;
+  logic [2:0]  paging_fault_cause;
+  logic [14:0] paging_fault_addr;
 
   logic        print_deferred_i;
   logic        print_finish_now_i;
@@ -253,7 +264,8 @@ module besm6_a200t_top #(
   // Main memory.
   // ---------------------------------------------------------------------
   besm6_a200t_mem #(
-    .ADDR_W(PHYS_ADDR_W)
+    .ADDR_W(PHYS_ADDR_W),
+    .WORDS(MEM_WORDS)
   ) u_mem (
     .clk(clk),
     .rst(rst),
@@ -438,7 +450,9 @@ module besm6_a200t_top #(
   assign sys_be_i           = 6'h3F;
   assign sys_size_i         = 2'd0;
   assign irq_mask_i         = 8'hFF;
-  assign mmu_bypass_i       = 1'b1;
+  // Paged mode resets through the CSR's assignment_blocked=1 (direct); the
+  // legacy mode needs the old bypass strap high.
+  assign mmu_bypass_i       = PAGED_MMU ? 1'b0 : 1'b1;
   assign mmu_supervisor_i   = 1'b0;
   assign mmu_csr_we_i       = 1'b0;
   assign mmu_csr_addr_i     = 6'd0;
@@ -450,7 +464,10 @@ module besm6_a200t_top #(
   assign print_finish_now_i = 1'b0;
 
   besm6_soc_complete_top #(
-    .MEM_ADDR_W(PHYS_ADDR_W)
+    .MEM_ADDR_W(PHYS_ADDR_W),
+    .PAGED_MMU(PAGED_MMU),
+    .PHYS_PAGES(PHYS_PAGES),
+    .MMU_PHYS_ADDR_W(PHYS_ADDR_W)
   ) u_soc (
     .clk(clk),
     .rst(rst),
@@ -536,6 +553,7 @@ module besm6_a200t_top #(
     .sup_fault_last_code_o(sup_fault_last_code_o),
 
     .mmu_bypass_i(mmu_bypass_i),
+    .mmu_protection_blocked_i(1'b0),
     .mmu_supervisor_i(mmu_supervisor_i),
     .mmu_csr_we_i(mmu_csr_we_i),
     .mmu_csr_addr_i(mmu_csr_addr_i),
@@ -558,6 +576,9 @@ module besm6_a200t_top #(
     .mmu_fetch_active_o(mmu_fetch_active_o),
     .mmu_data_active_o(mmu_data_active_o),
     .mmu_active_o(mmu_active_o),
+    .paging_fault_valid_o(paging_fault_valid),
+    .paging_fault_cause_o(paging_fault_cause),
+    .paging_fault_addr_o(paging_fault_addr),
 
     .profile_hosted_i(1'b1),
     .service_present_i({80{1'b1}}),
@@ -691,7 +712,7 @@ module besm6_a200t_top #(
   always_comb begin
     led_o[0] = boot_done_o;
     led_o[1] = sd_ready;
-    led_o[2] = sd_error | store_error | boot_error_o;
+    led_o[2] = sd_error | store_error | boot_error_o | paging_fault_valid;
     led_o[3] = store_dirty;
   end
 

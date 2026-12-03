@@ -7,6 +7,8 @@
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 65536 16
 #   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 131072 17
+#   vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 32768 15 0
+#     (the optional third argument selects PAGED_MMU; default 1)
 #
 # Or set BESM6_MEM_WORDS / BESM6_PHYS_ADDR_W in the environment.  The two
 # values must agree:
@@ -22,14 +24,21 @@ cd $repo_root
 
 set mem_words   32768
 set phys_addr_w 15
+set paged_mmu   1
 if {[info exists ::env(BESM6_MEM_WORDS)]} {
     set mem_words $::env(BESM6_MEM_WORDS)
 }
 if {[info exists ::env(BESM6_PHYS_ADDR_W)]} {
     set phys_addr_w $::env(BESM6_PHYS_ADDR_W)
 }
+if {[info exists ::env(BESM6_PAGED_MMU)]} {
+    set paged_mmu $::env(BESM6_PAGED_MMU)
+}
 if {[llength $argv] >= 2} {
     lassign $argv mem_words phys_addr_w
+}
+if {[llength $argv] >= 3} {
+    set paged_mmu [lindex $argv 2]
 }
 if {$mem_words != (1 << $phys_addr_w)} {
     error "MEM_WORDS ($mem_words) must equal 1 << PHYS_ADDR_W ($phys_addr_w)"
@@ -37,11 +46,14 @@ if {$mem_words != (1 << $phys_addr_w)} {
 if {$phys_addr_w < 15 || $phys_addr_w > 17} {
     error "PHYS_ADDR_W must be 15, 16 or 17 (got $phys_addr_w)"
 }
+if {$paged_mmu != 0 && $paged_mmu != 1} {
+    error "PAGED_MMU must be 0 or 1 (got $paged_mmu)"
+}
 
 set part xc7a200tfbg676-2
 set top  besm6_a200t_top
 
-puts "BESM6 A200T: top=$top part=$part MEM_WORDS=$mem_words PHYS_ADDR_W=$phys_addr_w"
+puts "BESM6 A200T: top=$top part=$part MEM_WORDS=$mem_words PHYS_ADDR_W=$phys_addr_w PAGED_MMU=$paged_mmu"
 puts "BESM6 A200T: XDC pins are placeholders; verify board pinout first."
 
 # Read the source list (paths relative to the repository root).
@@ -66,7 +78,8 @@ read_xdc [file join $script_dir besm6_a200t_top.xdc]
 # accept these -generic options, edit the defaults in
 # fpga/a200t/besm6_a200t_top.sv instead; the RTL values must still agree.
 synth_design -top $top -part $part \
-    -generic MEM_WORDS=$mem_words -generic PHYS_ADDR_W=$phys_addr_w
+    -generic MEM_WORDS=$mem_words -generic PHYS_ADDR_W=$phys_addr_w \
+    -generic PAGED_MMU=$paged_mmu
 
 write_checkpoint -force [file join $script_dir post_synth.dcp]
 report_utilization -file [file join $script_dir post_synth_utilization.rpt]
