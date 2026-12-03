@@ -320,8 +320,131 @@
 }
 
 @misc{b6Diagrams,
-  title        = {Архитектурные схемы: SoC, процессор, paging и три {FPGA}-профиля},
+  title        = {Архитектурные схемы: SoC, процессор, конвейер, paging и три {FPGA}-профиля},
   howpublished = {Репозиторий b6-rtl-ee},
-  note         = {Файл: docs/architecture-diagrams.md; SVG + PNG},
+  note         = {Файл: docs/architecture-diagrams.md; SVG + PNG; конвейер — diagrams/07-pipeline},
+  language     = {russian}
+}
+
+% ── Additions for docs/paper-fpga-besm6.md ──────────────────────────────────
+
+@misc{b6PaperFpga,
+  title        = {Проектирование {БЭСМ-6} на {ПЛИС}: {RTL}-архитектура, {FPGA}-профили, страничная {MMU} и измеренные результаты},
+  howpublished = {Репозиторий b6-rtl-ee, препринт/проектный отчёт},
+  note         = {Файл: docs/paper-fpga-besm6.md; дата 03.12.2026; не рецензировался, DOI нет},
+  language     = {russian}
+}
+
+@misc{b6PrevPaper,
+  title        = {Разработка {RTL}-реализации {ЭВМ} {БЭСМ-6}: архитектура, дифференциальная верификация и инженерные результаты},
+  howpublished = {Репозиторий b6-rtl-ee, препринт/проектный отчёт},
+  note         = {Файл: docs/paper-besm6-chip.md; общий RTL/verification companion},
+  language     = {russian}
+}
+
+@misc{b6FpuPipelineTiming,
+  title        = {{ECP5-85F} timing for the {fpu-pipeline} branch: 18.37 and 21.65 {MHz}},
+  howpublished = {Репозиторий b6-rtl-ee, ветка fpu-pipeline},
+  note         = {Файл: synth/ecp5/README.md; снимок 3e2cd4c; block-level OOC, legacy ABC; 21.65 МГц, WNS -15.880 нс; на ветке 7/13 hosted .dub, не 13/13},
+  language     = {russian}
+}
+
+@misc{b6PagingSwap,
+  title        = {Paging and swapping: historical {BESM-6}, {besm6.net} and this {RTL}},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/paging-swap.md; 1024-словные страницы, PTE/RP/RZ, SD-swap},
+  language     = {russian}
+}
+
+@misc{b6Microarchitecture,
+  title        = {{BESM-6} microarchitecture: стадии, hazard/forwarding, {FPU}, память/шина/{MMU}, {CPI}/area},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/microarchitecture.md},
+  language     = {russian}
+}
+
+@misc{b6Pipeline,
+  title        = {Pipeline: план, история, {FPU} и два снимка 13/13 и 7/13},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/pipeline.md; pre-FPU-split baseline 13/13; ветка 3e2cd4c — 7/13 hosted .dub, 30 тестов},
+  language     = {russian}
+}
+
+@misc{b6Isa,
+  title        = {{BESM-6} reference manual, volume 1: basic architecture},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/isa.md; 50 архитектурных команд, 80 кодов декодера},
+  language     = {english}
+}
+
+@misc{b6Soc,
+  title        = {{SoC} top: память, {MMU}, boot {ROM}, media, {MMIO}, {IRQ} и {DMA}},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/soc.md},
+  language     = {russian}
+}
+
+@misc{b6ChipEconomics,
+  title        = {Chip economics: платы, процесс, транзисторы и 33 {МГц}},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/chip-economics.md; оценки, не fit и не {ASIC} timing},
+  language     = {russian}
+}
+
+@misc{b6Regression,
+  title        = {{RTL} regression: .dub, {Dhrystone} и {DMIPS}},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: docs/regression.md; дата 03.12.2026; 13/13 golden, 359 ran OK/6 skipped},
+  language     = {russian}
+}
+
+@misc{b6FpgaA200t,
+  title        = {{BESM-6} on Artix-7 {XC7A200T}: pure {FPGA} profile},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: fpga/a200t/README.md; 32/64/128K, SD SPI, paged MMU; fit/bitstream не заявляются},
+  language     = {english}
+}
+
+@misc{b6FpgaZynq,
+  title        = {{BESM-6} on {Zynq-7020}: {PS} + {PL} profile},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: fpga/zynq/README.md; 32/64K BRAM, 128K external SRAM; smoke},
+  language     = {english}
+}
+
+@misc{b6FpgaTang,
+  title        = {{BESM-6} on {Sipeed Tang Mega 138K Dock} ({GW5AST})},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: fpga/tang138k/README.md; 32/64K B-SRAM, 128K external SRAM / DDR3 seam},
+  language     = {english}
+}
+
+@misc{b6Formal36,
+  title        = {Formal harnesses for bus, arbiter, boot copy, dispatch, memory and pipeline units: 36 задач},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: synth/formal/README.md; снимок c4da371; 26 PASS, 2 UNKNOWN, 8 expected FAIL},
+  language     = {english}
+}
+
+@misc{b6StatGeneric,
+  title        = {Generic stat table: cells and flip-flops for the current tree},
+  howpublished = {Репозиторий b6-rtl-ee},
+  note         = {Файл: synth/stat/README.md; 76 212 cells / 2 960 FF для besm6_core_pipe; generic, не LUT/µm²},
+  language     = {english}
+}
+
+@misc{b6Besm6TimingModel,
+  title        = {{Besm6Timing.cs}: per-opcode timing model, 100 ns per cycle},
+  howpublished = {Репозиторий besm6.net, файл src/Besm6.Runtime/Profiling/Besm6Timing.cs},
+  url          = {https://github.com/EntityFX/besm6.net},
+  note         = {Модель профайлера, не историческая таблица; DIV 12, MUL 7, PACK 2, COUNT 4, ANX 4; обращение 03.12.2026},
+  language     = {russian}
+}
+
+@misc{b6Besm6HistoricalTiming,
+  title        = {Историческая таблица времён команд {БЭСМ-6}: 110 ns, {УУ}/{АУ} min/avg/max},
+  howpublished = {Репозиторий besm6.net, файл docs/articles/besm6-performance/real-article.md},
+  url          = {https://github.com/EntityFX/besm6.net},
+  note         = {ADD 5/11/280, MUL 15/18/162, DIV 47/50/174, PACK 53, COUNT 54/56/78, ANX 7/32/78; обращение 03.12.2026},
   language     = {russian}
 }
