@@ -381,15 +381,73 @@ FPU (18.37 MHz вариант). Пять длинных job'ов (`b/fibonacci`,
 `%TEMP%\opencode\ecp5-fastpipe` (FPU 2-stage, 18.37 MHz), `ecp5-fetch3`
 (index-order FIFO, 21.65 MHz).
 
-### 5.7. Что осталось по FPU/fetch
+### 5.7. Групповой slow path FPU: DIV/PACK/UNPACK/COUNT/ANX (2026-12-03, `fpu-div-pack`)
+
+Медленный путь `besm6_fpu_unit` переведён с «одна итерация на такт» на
+групповую обработку. Архитектурный результат не изменился: групповые функции
+— дословная развёртка циклов `besm6_fpu_pkg` (`nr_div`, `fpu_pack`,
+`fpu_unpack`), а COUNT/ANX используют параллельные popcount/leading-one
+вместо пошаговых циклов.
+
+| Операция | Было result-valid/commit | Стало | Техника |
+|---|---:|---:|---|
+| DIV | 41 / 42 | **21 / 22** (при early `stop` — меньше) | 2 non-restoring итерации за такт (radix-4), тот же `stop`, 2^39 shortcut |
+| PACK / UNPACK | 49 / 50 | **7 / 8** | 6 групп по 8 бит, один общий group-datapath на операцию |
+| COUNT | 49 / 50 | **1 / 2** | параллельный popcount (дерево) |
+| ANX | 49 / 50 | **1 / 2** | параллельный leading-one (6 × 8-бит) + `fpu_shift` |
+
+Early `stop` в DIV теперь останавливает FSM сразу (оставшиеся биты частного
+нулевые); 2^39 exact-divisor shortcut завершается за 1 такт. Fast path
+(add/mul/exp/misc) не менялся: 1 такт до `result_valid`, commit +1.
+
+Промежуточный вариант с 16-битными группами PACK/UNPACK дал 4/5 такта, но
++4 972 LUT4 (+37.5 %) и fmax **19.89 / 20.16 MHz** (seed 1/2) — ниже baseline
+21.65 MHz, поэтому отвергнут. Итоговый 8-битный вариант с общим datapath:
+
+- ECP5 OOC harness (legacy ABC, `--freq 33`), **seed 1: 22.77 MHz** (43.92 ns),
+  WNS **−13.62 ns**; критический путь — по-прежнему
+  `id_ex_a_q` → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` CE
+  (43.92 ns = 13.57 ns logic + 30.36 ns routing), **не FPU**. Baseline был
+  21.65 MHz / 46.18 ns, поэтому регрессии нет (fmax выше на 5.2 %).
+- Area: **14 242 LUT4 + 1 651 CCU2C + 4 484 FF** (`TRELLIS_COMB` 17 986)
+  против baseline 13 265 + 1 504 + 4 545 (`TRELLIS_COMB` 16 711):
+  **+977 LUT4 (+7.4 %), +147 CCU2C (+9.8 %), −61 FF**. Рост — групповые
+  PACK/UNPACK и второй non-restoring шаг DIV; fast path и результат не
+  затронуты.
+- Seeds 2–3 на том же netlist поставлены, но в этой сессии не завершились
+  (машина занята параллельными gate'ами); seed 1 — обязательный
+  non-regression результат.
+
+Точность: `FPU_UNIT_TB` — 21 opcode, **23 844** проверки против `fpu_exec`,
+включая zero/all-ones/SAT/max exponent/negative mantissa/rounding ties/2^39/
+zero/tiny divisor и явную проверку latency (DIV ≤ 21, PACK/UNPACK = 7,
+COUNT/ANX/fast = 1); `RETIMED_FPU_LOCKSTEP` programs 41–49; `ISA_SWEEP`
+80/80; random 3 × 100 × 64 (IRQ/E67/ready-jitter). Все PASS.
+
+`.dub` pipeline-core, Icarus (real RTL, не hybrid):
+
+| Job | cycles / retired | CPI | baseline CPI | Δ cycles |
+|---|---:|---:|---:|---:|
+| `assem` | 2 673 469 / 880 206 | **3.037** | 3.050 | **−10 772** (−0.40 %) |
+| `bemsh` | 3 498 439 / 1 043 000 | **3.354** | 3.596 | **−251 904** (−6.72 %) |
+
+Оба — PASS exact (STOP + state/memory/output). Hybrid-пре-скрин
+(Verilator, pipeline core, C++ media): PASS для `algol`, `assem`, `b/hello`,
+`bemsh`, `dhrystone-baseline-ftn` (**5/13**); остальные job'ы ещё шли на конец
+сессии. Полный Icarus-набор 13/13 в этой сессии **не прогонялся** (≈0.5–1.5 ч
+на job при загруженном хосте), поэтому 13/13 здесь **не заявляется**; точный
+прогнанный поднабор — две строки таблицы выше плюс 5 hybrid PASS.
+
+### 5.8. Что осталось по FPU/fetch
 
 **pipe2 + FIFO:** сделано (2 каскада FPU, index-order FIFO). **25/33 MHz:**
 упирается в EX hazard/flush/redirect-конус, а не в FPU и не в компакцию
 FIFO; следующий шаг — зарегистрированный branch/flush + fetch-стадия
-(принимая +1 такт на taken branch/redirect) и повторный STA. **DIV latency:**
-завершать FSM по early `stop` и/или radix-4 вместо 40 итераций. **Калибровка:**
-заменить структурные L/II в `tools/fpu_latency_model.py` на измеренные
-(fast 3 после pipeline, DIV 42, pack 50).
+(принимая +1 такт на taken branch/redirect) и повторный STA. **Slow FPU:**
+сделано в §5.7 — DIV radix-4 (21/22, early `stop`), PACK/UNPACK 8 бит/такт
+(7/8), COUNT/ANX параллельные (1/2). **Калибровка:**
+`tools/fpu_latency_model.py` всё ещё хранит плановые L/II; измеренные
+RTL-значения — в §5.7, а не в модели.
 
 ## 6. Воспроизведение
 

@@ -181,7 +181,10 @@ ECP5 block-level OOC harness (seed 1): **21.65 MHz** post-route, WNS
 `u_fetch_fifo.count_q`/`entry_q` write-enable, 46.18 ns (12.51 ns logic +
 33.15 ns routing). Старый FPU-путь `ex_wb_opcode_q` → `u_fpu.result_q`
 (7.65 MHz, 130.65 ns) и путь компакции fetch FIFO (18.37 MHz, 54.44 ns)
-ушли из критического пути. Подробности и логи — `synth/ecp5/README.md`.
+ушли из критического пути. После группового slow path (§5.2) — **22.77 MHz**
+(43.92 ns, WNS −13.62 ns), 14 242 LUT4 + 1 651 CCU2C + 4 484 FF; критический
+путь остался hazard/fetch-FIFO, не FPU. Подробности и логи —
+`synth/ecp5/README.md`.
 
 ### 5.2. Slow path
 
@@ -191,10 +194,19 @@ Multi-cycle, `busy_o`/`result_valid_o`/`ack_i`:
 DIV, PACK, UNPACK, COUNT, ANX
 ```
 
-- DIV — 40-итерационный non-restoring делитель (с early stop);
-- PACK/UNPACK — 48-битные циклы;
-- COUNT/ANX — 48-битные циклы;
+- DIV — 40 итераций non-restoring, **2 итерации за такт** (radix-4
+  группировка), тот же early `stop` и 2^39 shortcut; early `stop` завершает
+  FSM сразу, поэтому result-valid 1..21 такт (обычно 21), commit +1;
+- PACK/UNPACK — 48-битные циклы по **8 бит за такт** (6 групп), один общий
+  group-datapath на операцию; result-valid 7, commit 8;
+- COUNT — параллельный popcount (дерево), ANX — параллельный leading-one
+  (6 × 8-битных приоритетных шифраторов) + `fpu_shift`; result-valid 1,
+  commit 2 (как fast path);
 - результат удерживается до `ack_i`; `clear_i` отменяет без частичного результата.
+
+Групповые функции — дословная развёртка битовых итераций `besm6_fpu_pkg`
+(`nr_div`, `fpu_pack`, `fpu_unpack`): архитектурный результат бит-идентичен
+`fpu_exec`. Подробности и before/after — `docs/pipeline.md` §5.7.
 
 ### 5.3. Площадь после оптимизации
 

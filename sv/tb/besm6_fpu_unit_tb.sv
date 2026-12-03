@@ -38,6 +38,21 @@ module besm6_fpu_unit_tb;
     int errors = 0;
     int checks = 0;
 
+    // Result-valid latency in clocks from the issue edge.  lat_max[op] tracks
+    // the worst case seen, so a regression of the grouped/parallel slow path
+    // (DIV > 21, PACK/UNPACK > 7, COUNT/ANX/fast > 1) fails the TB.
+    int lat = 0;
+    int lat_max [0:19];
+    int lat_last [0:19];
+
+    function automatic int expected_lat(input logic [4:0] o);
+        case (o)
+            FPU_PACK, FPU_UNPACK: expected_lat = 7;
+            FPU_DIV:              expected_lat = -1;  // 1..21 (early stop)
+            default:              expected_lat = 1;
+        endcase
+    endfunction
+
     logic [47:0] ra, rv, rp;
     logic [5:0]  rr;
     logic [14:0] ri;
@@ -122,6 +137,20 @@ module besm6_fpu_unit_tb;
             #1;
             guard = guard + 1;
         end
+        lat = guard;
+        if (op_in < 5'd20) begin
+            lat_last[op_in] = lat;
+            if (lat > lat_max[op_in])
+                lat_max[op_in] = lat;
+            if (op_in == FPU_DIV) begin
+                if ((lat < 1) || (lat > 21))
+                    fail($sformatf("DIV latency %0d outside 1..21", lat));
+            end else if (lat != expected_lat(op_in)) begin
+                fail($sformatf("op=%0d latency=%0d expected=%0d",
+                               op_in, lat, expected_lat(op_in)));
+            end
+        end
+
         if (!result_valid) begin
             fail($sformatf("no result op=%0d", op_in));
         end else begin
@@ -207,6 +236,11 @@ module besm6_fpu_unit_tb;
         imm_vec[0] = 15'd0;
         imm_vec[1] = 15'd5;
 
+        for (int o = 0; o < 20; o = o + 1) begin
+            lat_max[o]  = 0;
+            lat_last[o] = 0;
+        end
+
         do_reset();
         checks = 0;
 
@@ -233,7 +267,7 @@ module besm6_fpu_unit_tb;
         // the 2^39 exact-divisor / tiny-divisor patterns.
         begin : rand_sweep
             for (int o = 0; o < 20; o = o + 1) begin
-                for (int k = 0; k < 200; k = k + 1) begin
+                for (int k = 0; k < 1000; k = k + 1) begin
                     ra = {$urandom, $urandom};
                     rv = {$urandom, $urandom};
                     rp = {$urandom, $urandom};
@@ -277,6 +311,12 @@ module besm6_fpu_unit_tb;
         // Recovery after clear: one fast op and one slow DIV.
         run_one(FPU_ADD, acc_vec[1], val_vec[1], py_vec[0], 6'd0, 15'd0);
         run_one(FPU_DIV, acc_vec[1], val_vec[1], py_vec[0], 6'd0, 15'd0);
+
+        // Result-valid latency table (clocks from issue edge).
+        $display("FPU_UNIT_TB LATENCY DIV=%0d PACK=%0d UNPACK=%0d COUNT=%0d ANX=%0d fast ADD=%0d MUL=%0d",
+                 lat_max[FPU_DIV], lat_max[FPU_PACK], lat_max[FPU_UNPACK],
+                 lat_max[FPU_COUNT], lat_max[FPU_ANX],
+                 lat_max[FPU_ADD], lat_max[FPU_MUL]);
 
         if (errors == 0)
             $display("FPU_UNIT_TB PASS ops=21 checks=%0d", checks);
