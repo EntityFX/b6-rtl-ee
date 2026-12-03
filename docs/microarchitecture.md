@@ -157,12 +157,29 @@ Flush/stall:
 
 ### 5.1. Fast path
 
-Один такт, комбинационно:
+Два регистровых каскада (было — один комбинационный такт):
 
 ```text
-ADD, SUB, REVSUB, AMX, MUL, E+X, E-X, E+N, E-N,
-CHSIGN, ASX, ASN, CYCLIC, YTA, RTE
+S1: fpu_add / fpu_multiply / fpu_add_exponent / fpu_change_sign prologue
+    -> защёлкиваются {ex, man, y, rflag} либо готовый bypass-результат
+S2: неизменённый fpu_norm + round / overflow / SAT
 ```
+
+Покрытие: `ADD, SUB, REVSUB, AMX, MUL, E+X, E-X, E+N, E-N,
+CHSIGN, ASX, ASN, CYCLIC, YTA, RTE`.
+
+S1 повторяет ровно те вычисления, которые `besm6_fpu_pkg` делает до вызова
+`fpu_norm`; S2 вызывает тот же `fpu_norm`. Архитектурный результат
+бит-идентичен `fpu_exec`. Одна операция в полёте: `issue_ready_o` удерживается
+низким на время S2, `busy_o` остаётся низким (это не итерация медленного
+FSM). Относительно прежней retimed-версии fast-операция стоит **+1 такт** до
+`result_valid_o` и **+1 такт** до commit.
+
+ECP5 block-level OOC harness (seed 1): **18.37 MHz** post-route, WNS
+**−24.14 ns**. Критический путь теперь **не в FPU**: `id_ex_a_q` →
+`u_fetch_fifo.entry_q`, 54.44 ns (19.67 ns logic + 35.24 ns routing).
+Старый FPU-путь `ex_wb_opcode_q` → `u_fpu.result_q` (7.65 MHz, 130.65 ns)
+ушёл из критического пути; подробности и логи — `synth/ecp5/README.md`.
 
 ### 5.2. Slow path
 
@@ -178,6 +195,9 @@ DIV, PACK, UNPACK, COUNT, ANX
 - результат удерживается до `ack_i`; `clear_i` отменяет без частичного результата.
 
 ### 5.3. Площадь после оптимизации
+
+Исторические generic-cell числа (до 2-каскадного fast path; mapped ECP5 —
+`synth/ecp5/README.md`):
 
 | Блок | Cells | CMOS-proxy |
 |---|---:|---:|
@@ -320,6 +340,10 @@ Pipeline быстрее golden по CPI в ~1,5×; hybrid Verilator D — ~9,1×
 vs Icarus, но не cycle-accurate.
 
 ### 9.2. Площадь (generic, текущий flow)
+
+Исторические generic-cell числа до 2-каскадного fast path; mapped ECP5/FF/LUT
+для нового netlist — в `synth/ecp5/README.md` (13,647 LUT4 + 1,523 CCU2C +
+4,541 FF в harness).
 
 | Блок | Cells | FF | CMOS-proxy |
 |---|---:|---:|---:|

@@ -252,10 +252,14 @@ top-3 и ≥25% задержки — go), 1 — retimed, 2 — pipe2, 3 — pipe
 `imm_i[14:0]`, `ack_i`, `result_valid_o`, `busy_o`, `result_o[96:0]`.
 `issue_ready_o = !busy && !result_valid`; `result_valid_o` — held level до
 `ack_i`/`clear_i`, `result_o` стабилен; `busy_o` высок только на медленной
-операции; `clear_i` отменяет её без частичного результата. Fast path — локальный
-`fpu_fast_exec`, зеркало не-медленных ветвей `fpu_exec`; комбинационный
+операции; `clear_i` отменяет её без частичного результата. Fast path —
+**два регистровых каскада** (`fpu_fast_pre` → `fpu_fast_finish`): S1 повторяет
+prologue `fpu_add`/`fpu_multiply`/`fpu_add_exponent`/`fpu_change_sign` и
+защёлкивает точный `{ex, man, y, rflag}` (или bypass-слово), S2 вызывает
+неизменённый `fpu_norm` и делает round/overflow/SAT. Комбинационный
 `fpu_exec` намеренно не инстанциируется, чтобы синтез не оставил unrolled
-divider/битовые циклы в fast path.
+divider/битовые циклы в fast path. На время S2 `issue_ready_o` низкий:
+по-прежнему одна операция в полёте, без потери/дублирования результата.
 
 Медленный путь — FSM, одна итерация на такт: DIV — 40-итерационный
 non-restoring `nr_div` с тем же early `stop` и 2^39 shortcut, затем
@@ -273,25 +277,28 @@ dbg_abort_commit || wb_fault_hit` отменяет unit; IRQ pre-advance тре�
 retiring-инструкции и `fpu_result_valid`; `wb_fpu_ready` даёт stall в ID вместо
 форварда stale WB.
 
-Latency (из RTL FSM, issue edge → `result_valid` → commit):
+Latency (из RTL FSM, issue edge → `result_valid` → commit). Fast-путь теперь
+на один регистр длиннее прежней retimed-версии; slow-путь не менялся:
 
 | Класс | Операции | Result-valid | Commit | Примечание |
 |---|---|---:|---:|---|
-| `fp_add` | ADD/SUB/REVSUB/AMX | 0 | 1 | fast path; 2 цикла MEM-WB против 1 baseline |
-| `fp_mul` | MUL | 0 | 1 | fast path |
-| `fp_exp` | EXP_*, YTA | 0 | 1 | fast path |
-| `fp_misc` | CHSIGN/SHIFT_*/CYCLIC/RTE | 0 | 1 | fast path |
+| `fp_add` | ADD/SUB/REVSUB/AMX | +1 | +1 | fast path, S1→S2; 3 цикла MEM-WB против 1 baseline |
+| `fp_mul` | MUL | +1 | +1 | fast path, S1→S2 |
+| `fp_exp` | EXP_*, YTA | +1 | +1 | fast path, S1→S2 |
+| `fp_misc` | CHSIGN/SHIFT_*/CYCLIC/RTE | +1 | +1 | fast path, S1→S2 |
 | `fp_div` | DIV | 41 | 42 | 40 итераций + finalize + register; 2^39 — 1 цикл |
 | `fp_pack` | PACK/UNPACK/COUNT/ANX | 49 | 50 | 48 итераций + finalize + register |
 
-Fast path — одна комбинационная оценка + result register; это стоит один
-дополнительный MEM-WB hold на каждую FPU-инструкцию, но делает
-completion/fault hold после issue безопасным без второго result buffer.
+Fast path — одна комбинационная оценка prologue + result register (S1) и
+`fpu_norm` + result register (S2); это стоит ещё один дополнительный MEM-WB
+hold на каждую FPU-инструкцию (плюс уже существовавший hold retimed-версии),
+но делает completion/fault hold после issue безопасным без второго result
+buffer.
 
 ### 5.4. Верификация retimed FPU
 
 **30 tests OK**. Ключевые строки: `RETIMED_FPU_LOCKSTEP PASS programs=41..49`,
-`FPU_UNIT_TB PASS ops=21 checks=3844`, random IRQ/E67/ready 3×100×64,
+`FPU_UNIT_TB PASS ops=21 checks=7844`, random IRQ/E67/ready 3×100×64,
 `ISA_SWEEP PASS opcodes=80/80`. Positive control `u_dut.u_fpu.busy_o` падает,
 если multi-cycle путь не задействован.
 
@@ -299,10 +306,12 @@ Directed 41–49: back-to-back DIV→PACK→UNPACK→COUNT→ANX→DIV; кажд
 результат потреблён следующей FPU; DIV busy с ATX/XTA/STX/XTS/ITS/STI; IRQ на
 первой slow DIV; E67 watch + slow DIV; periodic `fault_i`/`completion_held_i`;
 `clear_i` во время DIV; 2^39, div-zero, overflow, маски 0/all-ones, COUNT
-all-ones, ANX zero/nonzero. Unit TB: 21 opcode (0..19 + default), **3844
+all-ones, ANX zero/nonzero. Unit TB: 21 opcode (0..19 + default), **7844
 checks**, exact equality с `fpu_exec`; zero/all-ones/SAT/max exponent/negative
 mantissa; 2^39; zero/tiny divisor; result-held-until-ack; clear busy DIV без
-частичного результата и recovery.
+частичного результата и recovery. Свип расширен детерминированными
+random/edge векторами (4000 операций: оба нулевых операнда, граничные
+экспоненты, отрицательные мантиссы, rounding-ties, SAT, exact/tiny divisor).
 
 Verilator: 8 образов (2 старых + 6 FPU-heavy) совпали с Icarus line-for-line на
 500 retires (`ALL COMPARISONS PASS`), FPU-образы — и на 2000. C++ harness не
@@ -322,16 +331,49 @@ unrolled combinational logic; +635 FF — FSM/result state, выше оценк�
 stress-образы (cycles/retire, не representative mix): div 23.4, pack 30.7,
 count 29.9, back2back 39.3, dependent 24.5, busy 10.0.
 
-### 5.6. Что осталось по FPU
+### 5.6. Pipelined fast path: ECP5 и CPI (2026-12-03)
 
-**pipe2:** разрезать fast path на два регистровых каскада (unpack/align →
-compute/normalize) + result-valid/scoreboard, затем STA (ABC + target/SDC, top
-paths, slack, frequency); сейчас fmax не заявлен. **DIV latency:** завершать FSM
-по early `stop` и/или radix-4 вместо 40 итераций; опционально коммитить fast ops
+Fast path разрезан на два регистровых каскада (S1 prologue → S2 `fpu_norm`
++ round/SAT), архитектурный результат не изменился. ECP5 block-level OOC
+harness (seed 1, legacy ABC): **18.37 MHz** post-route, WNS **−24.14 ns**.
+Критический путь ушёл из FPU в `besm6_fetch_fifo`:
+`id_ex_a_q` → `entry_q`, **54.44 ns** (19.67 ns logic + 35.24 ns routing,
+277 элементов). Это в **2.4×** выше старого 7.65 MHz, но **33 MHz не
+закрывается**: следующий лимитер — compaction/`next_q` в fetch FIFO, не FPU.
+
+Новый netlist: **13,647 LUT4 + 1,523 CCU2C + 4,541 FF** в harness
+(ядро ≈3,237 FF; 1,304 FF — harness), `TRELLIS_COMB` 17,141/83,640 (20.5 %),
+MULT18X18D 14/156, DP16KD 0/208. Для сравнения, старый netlist: 17,017 LUT4 +
+1,862 CCU2C + 4,270 FF harness. 3-каскадный вариант (S1 pre-norm → S2
+normalize-decision → S3 shift/round/SAT) измерен на 17.92 MHz при том же
+fetch-FIFO лимитере, поэтому оставлен 2-каскадный: тот же эффект по fmax при
+меньшем CPI-штрафе.
+
+CPI на `--pipe-core` .dub (Icarus, same fixtures, baseline = HEAD до изменения;
+retired не меняется, Δ — это ровно +1 такт на каждую fast FPU-операцию):
+
+| Пример | retired | baseline cycles | baseline CPI | post cycles | post CPI | Δ cycles | Δ CPI |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `assem` | 880 206 | 2 631 970 | 2.990 | 2 684 241 | 3.050 | +52 271 | +0.059 |
+| `fortran` | 1 365 277 | 4 195 347 | 3.073 | 4 282 917 | 3.137 | +87 570 | +0.064 |
+| `ftn` | 1 309 483 | 3 910 775 | 2.987 | 4 016 901 | 3.068 | +106 126 | +0.081 |
+| `pascal` | 1 600 097 | 4 745 352 | 2.966 | 4 852 761 | 3.033 | +107 409 | +0.067 |
+
+Δ cycles = ровно число fast FPU-операций: каждая добавляет один такт. Ниже —
+фактические Icarus-прогоны, успевшие в бюджет; полный список статусов job'ов —
+в отчёте задачи. Логи ECP5: `%TEMP%\opencode\ecp5-fastpipe` (2-stage) и
+`ecp5-fastpipe3` (3-stage cross-check).
+
+### 5.7. Что осталось по FPU
+
+**pipe2:** сделано (2 каскада). **33 MHz:** упирается в `besm6_fetch_fifo`
+(compaction/`next_q`), а не в FPU; следующий шаг — регистровая граница или
+более компактная очередь fetch. **DIV latency:** завершать FSM по early
+`stop` и/или radix-4 вместо 40 итераций; опционально коммитить fast ops
 в issue-цикле. **Калибровка/Verilator:** заменить структурные L/II в
-`tools/fpu_latency_model.py` на измеренные (fast 2, DIV 42, pack 50); расширить
-`verilator/sim_main.cpp`/plusargs для clear/IRQ/debug/fault во время FPU;
-machine-level Verilator не готов, `hello` после retimed не прогонялся.
+`tools/fpu_latency_model.py` на измеренные (fast 3 после pipeline, DIV 42,
+pack 50); расширить `verilator/sim_main.cpp`/plusargs для clear/IRQ/debug/fault
+во время FPU; machine-level Verilator не готов.
 
 ## 6. Воспроизведение
 
@@ -354,7 +396,7 @@ python -X utf8 -m unittest -v `
 ```
 
 Ожидаемо: 30 tests OK, `ISA_SWEEP 80/80`, три random PASS, `FPU_UNIT_TB PASS
-ops=21 checks=3844`.
+ops=21 checks=7844`.
 
 `13/13` через pipeline-машину:
 
