@@ -50,6 +50,100 @@ each negative slack-histogram bin's endpoint count by its midpoint
 (~2,641 failing endpoints, `*`=38 endpoints, `+`=1..37): **≈ -46.8 µs**.
 Treat TNS as an estimate; WNS and the critical path are exact tool output.
 
+## Pipelined FPU fast path (2026-12-03, branch `fpu-pipeline`)
+
+This is a **new measurement**, added after the 7.65 MHz record above; the old
+result is kept unchanged as the pre-pipeline baseline. The pipelined FPU unit
+(`sv/rtl/besm6_fpu_unit.sv`, pipeline core only) splits the former one-cycle
+combinational fast path into two registered stages: stage 1 reproduces the
+`fpu_add`/`fpu_multiply`/exponent/sign prologue and registers the exact
+`{ex, man, y, rflag}` tuple; stage 2 runs the unchanged `fpu_norm` plus
+round/overflow/SAT. One outstanding operation, `result_valid_o` held until
+`ack_i`, one extra fast-path cycle.
+
+Same flow as above (legacy ABC, `--freq 33`, seed 1, block-level OOC harness):
+
+| Metric | 2-stage fast path (kept) | 3-stage cross-check |
+|---|---:|---:|
+| Post-route fmax | **18.37 MHz** (54.44 ns) | 17.92 MHz (55.81 ns) |
+| WNS vs 33 MHz | **−24.140 ns** | −25.506 ns |
+| Critical-path start | `u_core.id_ex_a_q` | `u_core.ex_wb_opcode_q` |
+| Critical-path end | `u_core.u_fetch_fifo.entry_q` | `u_core.u_fetch_fifo.entry_q` |
+| Critical path | **54.44 ns** (19.67 logic + 35.24 routing) | 55.81 ns (19.20 + 36.61) |
+| Critical path is FPU? | **No — fetch FIFO** | **No — fetch FIFO** |
+| LUT4 / CCU2C / FF (mapped) | 13,647 / 1,523 / 4,541 | 13,625 / 1,439 / 4,821 |
+| `TRELLIS_COMB` | 17,141 / 83,640 (20.5 %) | 16,927 / 83,640 (20.2 %) |
+| MULT18X18D / DP16KD | 14 / 0 | 14 / 0 |
+
+The FF count includes the ≈1,304-FF harness; the core is ≈3,237 FF in the
+2-stage netlist. Even counting the harness logic, mapped LUT4 fell from the
+17,017 core-only baseline to 13,647 in the harness netlist: the old fast path
+instantiated the `fpu_norm` tail once per operation family, while the pipelined
+version has a single stage-2 `fpu_norm` shared by ADD/MUL/EXP/CHSIGN.
+The 3-stage variant was synthesized and placed only as a
+cross-check: it moved the critical path off the FPU as well, but the new
+limiter is the fetch-FIFO compaction/`next_q` cone, so the extra stage bought
+no core fmax and was not kept (it costs an extra CPI cycle).
+
+**33 MHz still does not close.** The FPU fast path is no longer the critical
+path; the post-route limiter is now `u_core.u_fetch_fifo` (the compaction /
+`next_q` mux and its invalidate/full comparisons). The measured post-route
+core fmax is **18.37 MHz**, not 33 MHz.
+
+Artifacts (outside the repository):
+
+| Path | Contents |
+|---|---|
+| `%TEMP%\opencode\ecp5-fastpipe\synth_ooc_abc.log` | 2-stage harness synthesis |
+| `%TEMP%\opencode\ecp5-fastpipe\core_ooc_abc.json` | 2-stage nextpnr input netlist |
+| `%TEMP%\opencode\ecp5-fastpipe\pnr_33.log`, `report_33.json` | 2-stage P&R / timing |
+| `%TEMP%\opencode\ecp5-fastpipe3\...` | 3-stage cross-check netlist/report |
+
+## Fetch FIFO index-order retime (2026-12-03, branch `fpu-pipeline`)
+
+This is the next measurement after the 18.37 MHz FPU-split result; the 7.65 MHz
+and 18.37 MHz records above are kept unchanged. The 18.37 MHz critical path
+was still the fetch FIFO's 65-bit compaction mux. The FIFO now keeps data words
+in fixed slots and compacts only a small array of 2–3-bit slot indices
+(`order_q`); `entry_o` is a 4:1/8:1 data mux selected by the registered
+`order_q[0]`. Invalidation compares addresses per data slot and removes their
+indices; push/pop/flush semantics are unchanged. The FIFO's `pop_i` is also no
+longer gated by `flush_i` because the flush branch already overrides the
+compaction result.
+
+| Metric | Value |
+|---|---:|
+| Post-route fmax | **21.65 MHz** (46.18 ns) |
+| WNS vs 33 MHz | **−15.880 ns** |
+| Critical path | `u_core.ex_wb_opcode_q` → EX/MEM-WB hazard/forwarding → `u_core.u_fetch_fifo.count_q` / `entry_q` write-enable |
+| Critical path composition | **46.18 ns** (12.51 ns logic + 33.15 ns routing), 155 elements |
+| Critical path is FPU? | **No** |
+| Critical path is FIFO compaction? | **No** — the limiter is the hazard/forwarding control cone feeding the FIFO push/pop/count |
+| LUT4 / CCU2C / FF (mapped) | 13,265 / 1,504 / 4,545 |
+| `TRELLIS_COMB` | 16,711 / 83,640 (20.0 %) |
+| MULT18X18D / DP16KD | 14 / 0 |
+
+The FF count includes the ≈1,304-FF harness; the core is ≈3,241 FF. This
+retime is timing-only: it adds no cycles and does not change retired count,
+state, memory or output. The FPU-split CPI table in `docs/pipeline.md` is
+unchanged; `assem` cycles were rechecked for equality.
+
+**25 MHz and 33 MHz still do not close.** The new limiter is the core's
+EX/MEM-WB hazard/forwarding control cone that feeds the FIFO push/pop/count,
+not the FIFO itself. A repeat with `--freq 25` on the same netlist produced the
+same **21.65 MHz** result (same 46.18 ns path), so 25 MHz does not close either.
+Breaking this needs a registered branch/flush/fetch-control stage (one extra
+cycle per taken branch/redirect) or an added fetch stage; that is the next
+step, not claimed here.
+
+Artifacts:
+
+| Path | Contents |
+|---|---|
+| `%TEMP%\opencode\ecp5-fetch3\synth_ooc_abc.log` | index-order FIFO synthesis (loop-free priority select) |
+| `%TEMP%\opencode\ecp5-fetch3\core_ooc_abc.json` | nextpnr input netlist |
+| `%TEMP%\opencode\ecp5-fetch3\pnr_33.log`, `report_33.json` | 2-stage FPU + index-order FIFO P&R / timing |
+
 ## Why a wrapper is used
 
 `besm6_core_pipe` is an internal block, not a pin-level FPGA top. Its 127 ports

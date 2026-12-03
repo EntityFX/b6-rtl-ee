@@ -4,8 +4,13 @@
 // unconditional combinational `fpu_exec` call in besm6_core_pipe.sv.
 //
 // Structure:
-//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE stay on a one-cycle
-//     combinational fast path (`fpu_fast_exec`);
+//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a two-stage
+//     registered fast path.  Stage 1 reproduces the fpu_add/fpu_multiply/
+//     fpu_add_exponent/fpu_change_sign prologue and registers the exact
+//     (exponent, mantissa, remainder, rounding flag) tuple handed to fpu_norm;
+//     stage 2 runs the unchanged fpu_norm/round/overflow/SAT tail.  This is
+//     still one outstanding operation; the only cost is one additional
+//     result-ready cycle.
 //   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
 //     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
 //     and the 48-iteration bit loops are evaluated one iteration per clock
@@ -22,7 +27,9 @@
 //   * issue_valid_i / issue_ready_o: accept one operation when idle;
 //   * result_valid_o is a held level: it rises when the result register is
 //     valid and stays set until the consumer asserts ack_i (or clear_i);
-//   * busy_o is high only while a slow operation is still iterating.
+//   * busy_o is high only while a slow operation is still iterating (the
+//     fast path's second cycle is signalled by issue_ready_o going low, not
+//     by busy_o).
 //
 // clear_i/reset cancel an unfinished operation without publishing a partial
 // result.  The core asserts ack_i exactly when it commits or aborts the owning
@@ -60,11 +67,27 @@ module besm6_fpu_unit (
                       (op == FPU_ANX);
     endfunction
 
-    // Mirror of the non-slow branches of fpu_exec.  Keeping the divider and
-    // bit-loop branches out of this function is the point of the split: the
-    // synthesized fast path cannot see those loops even through a dead case
-    // arm.
-    function automatic logic [96:0] fpu_fast_exec(
+    // Two-cycle fast path.  Stage 1 produces exactly the (exponent, mantissa,
+    // remainder, rounding flag) tuple that the corresponding package function
+    // would hand to fpu_norm, or a finished bypass word for the operations
+    // that do not normalize.  Stage 2 runs the unchanged fpu_norm and applies
+    // the YTA/SAT fixups.  Registering this tuple is equivalent to cutting
+    // fpu_add/fpu_multiply immediately before their fpu_norm call; the
+    // arithmetic below is a line-for-line copy of those prologues, so the
+    // stage-2 result is bit-identical to the one-cycle fpu_exec path.
+    typedef struct packed {
+        logic               use_norm;
+        logic               yta;
+        logic [31:0]        ex;
+        logic signed [63:0] man;
+        logic [47:0]        y;
+        logic               rflag;
+        logic [5:0]         r;
+        logic [47:0]        prev_y;
+        logic [96:0]        bypass;
+    } fpu_fast_pre_t;
+
+    function automatic fpu_fast_pre_t fpu_fast_pre(
         input logic [4:0]  op,
         input logic [47:0] acc,
         input logic [47:0] val,
@@ -72,23 +95,118 @@ module besm6_fpu_unit (
         input logic [47:0] prev_y,
         input logic [14:0] imm
     );
-        logic [96:0] res;
+        fpu_fast_pre_t s;
+        logic signed [63:0] m1, m2, tm;
+        logic signed [63:0] mm;
+        logic [31:0] e1, e2, te, ee;
+        int diff, d2, nbits, delta;
+        logic [47:0] y, a0;
+        logic [63:0] yy, a64;
         logic [95:0] sh;
-        logic [47:0] a0;
-        logic [63:0] a64;
-        logic [6:0]  src;
-        int nbits;
-        int delta;
+        logic [127:0] p;
+        logic rflag, neg;
+        logic [6:0] src;
         begin
-            res = {1'b0, prev_y, 48'd0};
+            s.use_norm = 1'b0;
+            s.yta      = 1'b0;
+            s.ex       = 32'd0;
+            s.man      = 64'sd0;
+            s.y        = 48'd0;
+            s.rflag    = 1'b0;
+            s.r        = r;
+            s.prev_y   = prev_y;
+            s.bypass   = {1'b0, prev_y, acc};
+
             case (op)
                 FPU_ADD, FPU_SUB, FPU_REVSUB, FPU_AMX: begin
-                    res = fpu_add(acc, val,
-                                  (op == FPU_REVSUB) || (op == FPU_AMX),
-                                  (op == FPU_SUB) || (op == FPU_AMX),
-                                  r, prev_y);
+                    // fpu_add prologue up to (but excluding) fpu_norm.
+                    m1 = me_man(acc);
+                    e1 = me_exp(acc);
+                    m2 = me_man(val);
+                    e2 = me_exp(val);
+                    if (!((op == FPU_REVSUB) || (op == FPU_AMX))) begin
+                        if ((op == FPU_SUB) || (op == FPU_AMX))
+                            m2 = -m2;
+                    end else begin
+                        if (!((op == FPU_SUB) || (op == FPU_AMX))) begin
+                            m1 = -m1;
+                        end else begin
+                            if (m1[41])
+                                m1 = -m1;
+                            if (!m2[41])
+                                m2 = -m2;
+                        end
+                    end
+                    diff = 32'($signed({1'b0, e1}) - $signed({1'b0, e2}));
+                    if (diff < 0) begin
+                        diff = -diff;
+                    end else begin
+                        tm = m1; m1 = m2; m2 = tm;
+                        te = e1; e1 = e2; e2 = te;
+                    end
+                    y = 48'd0;
+                    rflag = 1'b0;
+                    neg = m1[41];
+                    if (diff == 0) begin
+                        // No alignment or remainder.
+                    end else if (diff <= 40) begin
+                        yy = (m1 << (40 - diff)) & B40;
+                        y = yy[47:0];
+                        rflag = (y != 48'd0);
+                        m1 = ((m1 >>> diff) |
+                              (neg ? (-64'sd1 << (40 - diff)) : 64'sd0)) & B42;
+                    end else if (diff <= 80) begin
+                        d2 = diff - 40;
+                        rflag = (m1 != 0);
+                        yy = ((m1 >>> d2) |
+                              (neg ? (-64'sd1 << (40 - d2)) : 64'sd0)) & B40;
+                        y = yy[47:0];
+                        m1 = neg ? $signed(B42) : 64'sd0;
+                    end else begin
+                        rflag = (m1 != 0);
+                        if (neg) begin
+                            y = 48'hFFFFFFFFFF;
+                            m1 = $signed(B42);
+                        end else begin
+                            y = 48'd0;
+                            m1 = 64'sd0;
+                        end
+                    end
+                    m1 = m1 + m2;
+                    if (m1[40] ^ m1[41]) begin
+                        rflag = rflag | m1[0];
+                        y = (y >> 1) | (m1[0] ? 48'h8000000000 : 48'd0);
+                        m1 = m1 >>> 1;
+                        e2 = e2 + 32'd1;
+                    end
+                    s.use_norm = 1'b1;
+                    s.ex       = e2;
+                    s.man      = m1;
+                    s.y        = y;
+                    s.rflag    = rflag;
                 end
-                FPU_MUL:    res = fpu_multiply(acc, val, r, prev_y);
+                FPU_MUL: begin
+                    // fpu_multiply prologue up to (but excluding) fpu_norm.
+                    if ((acc == 48'd0) || (val == 48'd0)) begin
+                        s.bypass = fpu_zero(prev_y);
+                    end else begin
+                        m1 = me_man(acc);
+                        m2 = me_man(val);
+                        ee = me_exp(acc) + me_exp(val) - 32'd64;
+                        p = me_multiply(m1, m2);
+                        m1 = p[127:64];
+                        yy = p[63:0];
+                        if (m1[40] ^ m1[41]) begin
+                            m1 = m1 >>> 1;
+                            ee = ee + 32'd1;
+                        end
+                        s.use_norm = 1'b1;
+                        s.ex       = ee;
+                        s.man      = m1;
+                        s.y        = yy[47:0];
+                        s.rflag    = (yy != 64'd0);
+                    end
+                end
                 FPU_EXP_MEM_ADD, FPU_EXP_MEM_SUB,
                 FPU_EXP_IMM_ADD, FPU_EXP_IMM_SUB: begin
                     src = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_MEM_SUB)
@@ -96,42 +214,75 @@ module besm6_fpu_unit (
                     delta = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_IMM_ADD)
                             ? ($signed({25'd0, src}) - 64)
                             : (64 - $signed({25'd0, src}));
-                    res = fpu_add_exponent(acc, delta, r, prev_y);
+                    s.use_norm = 1'b1;
+                    s.ex       = me_exp(acc) + delta[31:0];
+                    s.man      = me_man(acc);
+                    s.y        = 48'd0;
+                    s.rflag    = 1'b0;
                 end
-                FPU_CHSIGN: res = fpu_change_sign(acc, val[40], r, prev_y);
-                FPU_SHIFT_MEM: begin
-                    nbits = $signed({25'd0, val[47:41]}) - 64;
+                FPU_CHSIGN: begin
+                    mm = me_man(acc);
+                    ee = me_exp(acc);
+                    if (val[40]) begin
+                        mm = -mm;
+                        if (mm[40] ^ mm[41]) begin
+                            mm = mm >>> 1;
+                            ee = ee + 32'd1;
+                        end
+                    end
+                    s.use_norm = 1'b1;
+                    s.ex       = ee;
+                    s.man      = mm;
+                    s.y        = 48'd0;
+                    s.rflag    = 1'b0;
+                end
+                FPU_SHIFT_MEM, FPU_SHIFT_IMM: begin
+                    nbits = (op == FPU_SHIFT_MEM)
+                            ? ($signed({25'd0, val[47:41]}) - 64)
+                            : ($signed({25'd0, imm[6:0]}) - 64);
                     sh = fpu_shift(acc, prev_y, nbits);
-                    res = {1'b0, sh[47:0], sh[95:48]};
+                    s.bypass = {1'b0, sh[47:0], sh[95:48]};
                 end
-                FPU_SHIFT_IMM: begin
-                    nbits = $signed({25'd0, imm[6:0]}) - 64;
-                    sh = fpu_shift(acc, prev_y, nbits);
-                    res = {1'b0, sh[47:0], sh[95:48]};
-                end
-                FPU_CYCLIC: res = {1'b0, 48'd0, fpu_cyclic_add(acc, val)};
+                FPU_CYCLIC: s.bypass = {1'b0, 48'd0,
+                                        fpu_cyclic_add(acc, val)};
                 FPU_YTA: begin
                     if ((r & R_LOG) != 6'd0) begin
-                        res = {1'b0, prev_y, prev_y};
+                        s.bypass = {1'b0, prev_y, prev_y};
                     end else begin
                         a0 = (acc & 48'hFE0000000000) |
                              (prev_y & 48'hFFFFFFFFFF);
                         delta = $signed({25'd0, imm[6:0]}) - 64;
-                        res = fpu_add_exponent(a0, delta, r, prev_y);
-                        if (res[96])
-                            res[47:0] = SAT;
-                        res[95:48] = prev_y;
+                        s.use_norm = 1'b1;
+                        s.yta      = 1'b1;
+                        s.ex       = me_exp(a0) + delta[31:0];
+                        s.man      = me_man(a0);
+                        s.y        = 48'd0;
+                        s.rflag    = 1'b0;
                     end
                 end
                 FPU_RTE: begin
                     a64 = ({57'd0, ({1'b0, r} & imm[6:0])} << 41) & M48;
-                    res = {1'b0, prev_y, a64[47:0]};
+                    s.bypass = {1'b0, prev_y, a64[47:0]};
                 end
-                default: res = {1'b0, prev_y, acc};
+                default: s.bypass = {1'b0, prev_y, acc};
             endcase
+            fpu_fast_pre = s;
+        end
+    endfunction
+
+    function automatic logic [96:0] fpu_fast_finish(
+        input fpu_fast_pre_t s
+    );
+        logic [96:0] res;
+        begin
+            res = s.use_norm
+                  ? fpu_norm(s.ex, s.man, s.y, s.rflag, s.r, s.prev_y)
+                  : s.bypass;
+            if (s.yta)
+                res[95:48] = s.prev_y;
             if (res[96])
                 res[47:0] = SAT;
-            fpu_fast_exec = res;
+            fpu_fast_finish = res;
         end
     endfunction
 
@@ -140,6 +291,10 @@ module besm6_fpu_unit (
     // ------------------------------------------------------------------
     logic        busy_q;
     logic        done_q;
+    // Fast-path stage-2 valid: stage 1 was captured on the issue edge and its
+    // normalize/round/pack result lands in result_q one cycle later.
+    logic        fast_pend_q;
+    fpu_fast_pre_t fast_pre_q;
 
     logic [4:0]  op_q;
     logic [47:0] acc_q;
@@ -271,22 +426,28 @@ module besm6_fpu_unit (
     end
 
     logic [96:0] fast_res;
-    assign fast_res = fpu_fast_exec(op_i, acc_i, val_i, r_i, prev_y_i, imm_i);
+    fpu_fast_pre_t fast_pre_c;
+    assign fast_pre_c = fpu_fast_pre(op_i, acc_i, val_i, r_i, prev_y_i, imm_i);
+    assign fast_res   = fpu_fast_finish(fast_pre_q);
 
-    assign issue_ready_o  = !busy_q && !done_q;
+    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q;
     assign result_valid_o = done_q;
     assign busy_o         = busy_q;
     assign result_o       = result_q;
 
     // ------------------------------------------------------------------
-    // One operation at a time.  The fast path still lands in result_q so a
-    // completion_held/fault hold after issue cannot lose the result; it costs
-    // one extra result-register cycle, not a multi-cycle FSM.
+    // One operation at a time.  The fast path is two cycles: the issue edge
+    // captures the stage-1 tuple, the next edge captures the stage-2 result
+    // and raises result_valid_o.  fast_pend_q holds issue_ready_o low so a
+    // second operation cannot overwrite stage 1.  busy_o stays low here; the
+    // core waits on result_valid_o/fpu_pending for the fast-path latency.
     // ------------------------------------------------------------------
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             busy_q    <= 1'b0;
             done_q    <= 1'b0;
+            fast_pend_q <= 1'b0;
+            fast_pre_q <= '0;
             op_q      <= FPU_NONE;
             acc_q     <= 48'd0;
             val_q     <= 48'd0;
@@ -307,11 +468,13 @@ module besm6_fpu_unit (
             stop_q    <= 1'b0;
             result_q  <= {1'b0, 48'd0, 48'd0};
         end else if (clear_i) begin
-            busy_q <= 1'b0;
-            done_q <= 1'b0;
+            busy_q      <= 1'b0;
+            done_q      <= 1'b0;
+            fast_pend_q <= 1'b0;
         end else if (ack_i) begin
-            busy_q <= 1'b0;
-            done_q <= 1'b0;
+            busy_q      <= 1'b0;
+            done_q      <= 1'b0;
+            fast_pend_q <= 1'b0;
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
@@ -400,6 +563,12 @@ module besm6_fpu_unit (
                     busy_q   <= 1'b0;
                 end
             endcase
+        end else if (fast_pend_q) begin
+            // Stage 2 completes: normalize/round/pack the registered tuple.
+            result_q    <= fast_res;
+            done_q      <= 1'b1;
+            fast_pend_q <= 1'b0;
+            busy_q      <= 1'b0;
         end else if (issue_valid_i) begin
             op_q      <= op_i;
             acc_q     <= acc_i;
@@ -421,15 +590,18 @@ module besm6_fpu_unit (
             stop_q    <= 1'b0;
 
             if (fpu_is_slow(op_i)) begin
-                busy_q <= 1'b1;
-                done_q <= 1'b0;
+                busy_q      <= 1'b1;
+                done_q      <= 1'b0;
+                fast_pend_q <= 1'b0;
                 // Exact-divisor DIV is already finished: finalize next cycle.
                 if ((op_i == FPU_DIV) && div_short)
                     step_q <= 6'd40;
             end else begin
-                busy_q   <= 1'b0;
-                done_q   <= 1'b1;
-                result_q <= fast_res;
+                // Capture stage 1; stage 2 lands next cycle.
+                fast_pre_q  <= fast_pre_c;
+                fast_pend_q <= 1'b1;
+                busy_q      <= 1'b0;
+                done_q      <= 1'b0;
             end
         end
     end

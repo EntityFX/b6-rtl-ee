@@ -38,6 +38,10 @@ module besm6_fpu_unit_tb;
     int errors = 0;
     int checks = 0;
 
+    logic [47:0] ra, rv, rp;
+    logic [5:0]  rr;
+    logic [14:0] ri;
+
     always #5 clk = ~clk;
 
     besm6_fpu_unit u_dut (
@@ -222,6 +226,48 @@ module besm6_fpu_unit_tb;
                 end
             end
         end
+        // Deterministic random sweep.  Every architectural opcode is covered
+        // again with fresh operands, with extra weight on the cases that most
+        // stress the split fast path: both zero operands, exponent extremes,
+        // negative mantissas, rounding-remainder ties, saturation words and
+        // the 2^39 exact-divisor / tiny-divisor patterns.
+        begin : rand_sweep
+            for (int o = 0; o < 20; o = o + 1) begin
+                for (int k = 0; k < 200; k = k + 1) begin
+                    ra = {$urandom, $urandom};
+                    rv = {$urandom, $urandom};
+                    rp = {$urandom, $urandom};
+                    rr = $urandom;
+                    ri = $urandom;
+                    case (k % 12)
+                        0: ra[47:41] = 7'h00;
+                        1: ra[47:41] = 7'h7F;
+                        2: rv[47:41] = 7'h00;
+                        3: rv[47:41] = 7'h7F;
+                        4: ra[40:0] = 41'd0;
+                        5: rv[40:0] = 41'd0;
+                        6: ra[40:0] = {1'b1, 40'd0};
+                        7: rv[40:0] = {1'b1, 40'd0};
+                        8: begin
+                            ra[47:41] = 7'h3F;
+                            rv[47:41] = 7'h3F;
+                        end
+                        9: begin
+                            ra = 48'hFEFFFFFFFFFF;  // SAT
+                        end
+                        10: begin
+                            rv = 48'h7E8000000000;  // 2^39 exact divisor
+                        end
+                        11: begin
+                            rv = 48'h7E0000000001;  // tiny divisor
+                        end
+                        default: ;
+                    endcase
+                    run_one(o[4:0], ra, rv, rp, rr, ri);
+                end
+            end
+        end
+
         // Default / FPU_NONE branch.
         run_one(FPU_NONE, acc_vec[1], val_vec[1], py_vec[1], 6'd0, 15'd0);
 
