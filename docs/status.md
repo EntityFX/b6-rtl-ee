@@ -26,6 +26,7 @@ exact), **measured** (вывод инструмента на указанной 
 | Реальная SD-карта | **не проверена** | not claimed | stub-симуляция |
 | Formal | 26 PASS, 2 UNKNOWN, 8 expected FAIL | verified (safety) | `synth/formal/README.md` |
 | Verilator lint | **0 warnings** | measured | `synth/complete/README.md` |
+| Полный unittest (03.12.2026) | **359 ran, OK, 6 skipped** | verified | `unittest discover`, 417 с |
 
 ## 2. Функциональный гейт
 

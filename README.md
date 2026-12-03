@@ -165,6 +165,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 (negative controls); очередь памяти доказана unbounded композиционным PDR.
 Verilator lint — **0 warnings**. Generic synthesis проходит structural
 `check`; full-top даёт 1 warning (async load в `besm6_media.sv`), 0 problems.
+Полный `unittest discover` на слитом main — **359 ran, OK, 6 skipped** (417 с).
 
 ## FPGA-профили
 

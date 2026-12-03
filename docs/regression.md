@@ -30,11 +30,10 @@ state/memory/output совпали с C#). Это golden core, default 32K.
 Pipeline-агрегат — 134 865 677 cycles, CPI 2,776 (таблица ниже, union трёх
 прогонов).
 
-Полный suite на текущем дереве: **348 ran, 346 OK, 2 skipped,
-0 failures/errors**; оба skip — opt-in long pipeline `.dub`
-(`BESM6_PIPE_DUB=1`, `BESM6_PIPE_DUB_HELLO=1`), не missing fixtures.
-Clean checkout — **345 ran, 337 OK, 8 skipped, 0 failures**; fast CI —
-**24 ran, 0 skipped**.
+Полный suite на текущем дереве (03.12.2026, слитый main): **359 ran, OK,
+6 skipped, 0 failures/errors** (`unittest discover`, 417 с). Fast CI — **PASS**.
+Исторические clean-checkout числа (345 ran / 337 OK / 8 skipped) сохранены как
+снимок.
 
 ## PASS semantics
 
