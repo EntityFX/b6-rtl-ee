@@ -1,48 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="520" viewBox="0 0 1620 520">
+<svg xmlns="http://www.w3.org/2000/svg" width="2050" height="358" viewBox="0 0 2050 358">
 <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1a1a1a"/></marker><marker id="arrowBlue" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L12,5 L0,10 z" fill="#4a7ebb"/></marker></defs>
-<rect x="0" y="0" width="1620" height="520" fill="#ffffff"/>
-<rect x="40" y="200" width="170" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="125.0" y="235.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">15-bit virtual address</text>
-<rect x="270" y="120" width="160" height="55" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="350.0" y="152.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">vpage[14:10]</text>
-<rect x="270" y="290" width="160" height="55" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="350.0" y="322.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">offset[9:0]</text>
-<rect x="490" y="120" width="250" height="95" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="615.0" y="156.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">PTE lookup</text>
-<text x="615.0" y="173.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">present · modified · referenced</text>
-<text x="615.0" y="188.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">r/w/x · supervisor · ppn</text>
-<rect x="820" y="60" width="200" height="70" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="2.0"/>
-<text x="920.0" y="91.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">page-fault</text>
-<text x="920.0" y="108.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">cause + addr (sticky)</text>
-<rect x="820" y="170" width="160" height="55" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="900.0" y="202.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">ppn 5/6/7 bit</text>
-<rect x="820" y="310" width="210" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="925.0" y="336.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">direct physical</text>
-<text x="925.0" y="353.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">default 32K path</text>
-<rect x="1060" y="200" width="220" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1170.0" y="235.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">paddr = ppn*1024 + offset</text>
-<rect x="1340" y="200" width="220" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1450.0" y="226.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">U2 · main memory</text>
-<text x="1450.0" y="243.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">32/64/128K × 48</text>
-<polyline points="210,220 270,220 270,175" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="210,240 270,240 270,290" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="430,147 490,147" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="740,155 820,155 820,95" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="747.3" y="134" width="65.4" height="16" fill="#ffffff" stroke="none"/>
-<text x="780" y="145" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">present=0</text>
-<polyline points="740,175 820,175 820,197" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="980,197 1060,197 1060,200" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="430,317 1000,317 1000,250 1060,250" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="1280,230 1340,230" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="1300.0" y="209" width="20" height="16" fill="#ffffff" stroke="none"/>
-<text x="1310" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">PA</text>
-<polyline points="615,215 615,340 820,340" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
-<rect x="607.9" y="319" width="184.2" height="16" fill="#ffffff" stroke="none"/>
-<text x="700" y="330" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">assignment_blocked / bypass</text>
-<polyline points="1030,340 1150,340 1150,260" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="1080.7" y="319" width="78.6" height="16" fill="#ffffff" stroke="none"/>
-<text x="1120" y="330" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">default 32K</text>
+<rect x="0" y="0" width="2050" height="358" fill="#ffffff"/>
+<rect x="54" y="238" width="177.6" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="142.8" y="267.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">15-bit virtual address</text>
+<rect x="286.6" y="150" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="361.6" y="179.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">vpage[14:10]</text>
+<rect x="536" y="246" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="611.0" y="275.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">offset[9:0]</text>
+<rect x="491.6" y="140" width="238.79999999999998" height="68" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="611.0" y="162.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">PTE lookup</text>
+<text x="611.0" y="179.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">present · modified · referenced</text>
+<text x="611.0" y="194.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">r/w/x · supervisor · ppn</text>
+<rect x="1026.6" y="104" width="170.79999999999998" height="52" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="1.8"/>
+<text x="1112.0" y="126.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#7b241c" text-anchor="middle">page-fault</text>
+<text x="1112.0" y="143.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#7b241c" text-anchor="middle">cause + addr (sticky)</text>
+<rect x="1252.3999999999999" y="121" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1327.3999999999999" y="150.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">ppn 5/6/7 bit</text>
+<rect x="1037.0" y="200" width="150" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1112.0" y="222.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">direct physical</text>
+<text x="1112.0" y="239.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">default 32K path</text>
+<rect x="1457.3999999999999" y="202" width="198" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1556.3999999999999" y="231.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">paddr = ppn*1024 + offset</text>
+<rect x="1845.9999999999998" y="200" width="150" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1920.9999999999998" y="222.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">U2 · main memory</text>
+<text x="1920.9999999999998" y="239.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">32/64/128K × 48</text>
+<polyline points="231.6,254 241.6,254 241.6,174 286.6,174" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="231.6,270 536,270" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="436.6,174 491.6,174" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="730.4,157 740.4,157 740.4,130 1026.6,130" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="845.8" y="134.48" width="65.4" height="16" fill="#ffffff" stroke="none"/>
+<text x="878.5" y="145.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">present=0</text>
+<polyline points="730.4,174 1207.3999999999999,174 1207.3999999999999,145 1252.3999999999999,145" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="1402.3999999999999,145 1412.3999999999999,145 1412.3999999999999,214 1457.3999999999999,214" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="686,270 1412.3999999999999,270 1412.3999999999999,238 1457.3999999999999,238" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="1655.3999999999999,226 1845.9999999999998,226" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1711.3999999999999" y="230.48" width="78.6" height="16" fill="#ffffff" stroke="none"/>
+<text x="1750.6999999999998" y="241.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">PA 15/16/17</text>
+<polyline points="730.4,191 740.4,191 740.4,226 1037.0,226" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<rect x="786.4" y="230.48" width="184.2" height="16" fill="#ffffff" stroke="none"/>
+<text x="878.5" y="241.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">assignment_blocked / bypass</text>
+<polyline points="1187,226 1457.3999999999999,226" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1288.1" y="208.48" width="78.6" height="16" fill="#ffffff" stroke="none"/>
+<text x="1327.3999999999999" y="219.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">default 32K</text>
 <text x="30" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="bold" fill="#111111" text-anchor="start">БЭСМ-6: тракт виртуального адреса и paging</text>
 <text x="30" y="66" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#666666" text-anchor="start">PAGE_SIZE = 1024 слова · PHYS_PAGES = 32/64/128 · PPN_W = 5/6/7</text>
-<text x="1596" y="504" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
+<text x="2026" y="342" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
 </svg>

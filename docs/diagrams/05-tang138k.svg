@@ -1,89 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="720" viewBox="0 0 1700 720">
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="493" viewBox="0 0 2200 493">
 <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 z" fill="#1a1a1a"/></marker><marker id="arrowBlue" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L12,5 L0,10 z" fill="#4a7ebb"/></marker></defs>
-<rect x="0" y="0" width="1700" height="720" fill="#ffffff"/>
-<rect x="20" y="220" width="180" height="260" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
-<text x="32" y="240" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">Входы</text>
-<rect x="35" y="260" width="150" height="55" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="2.0"/>
-<text x="110.0" y="292.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X1 · clk_33m_i</text>
-<rect x="35" y="340" width="150" height="50" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="2.0"/>
-<text x="110.0" y="370.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">reset</text>
-<rect x="220" y="60" width="1140" height="600" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
-<text x="232" y="80" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">U1 — GW5AST-LV138PG484A · besm6_tang138k_top</text>
-<rect x="250" y="300" width="180" height="70" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="340.0" y="340.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_tang138k_top</text>
-<rect x="500" y="280" width="240" height="90" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="620.0" y="330.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_soc_complete_top</text>
-<rect x="800" y="300" width="120" height="70" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="860.0" y="340.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">MEM_PROFILE</text>
-<rect x="1000" y="120" width="180" height="65" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1090.0" y="148.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_bsram</text>
-<text x="1090.0" y="165.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">32/64K</text>
-<rect x="1000" y="220" width="180" height="65" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1090.0" y="248.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_extsram</text>
-<text x="1090.0" y="265.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">128K, backend=1</text>
-<rect x="1000" y="320" width="180" height="75" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8" stroke-dasharray="6 4"/>
-<text x="1090.0" y="353.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_ddr3</text>
-<text x="1090.0" y="370.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">placeholder, backend=0</text>
-<rect x="500" y="440" width="220" height="70" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="610.0" y="471.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_media_sd_store</text>
-<text x="610.0" y="488.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">6 B/word · page 1024</text>
-<rect x="800" y="440" width="160" height="65" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="880.0" y="468.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_sd_spi</text>
-<text x="880.0" y="485.5" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">SPI</text>
-<rect x="250" y="130" width="220" height="70" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="360.0" y="161.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">paged-MMU bundle</text>
-<text x="360.0" y="178.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">PTE/RP/RZ · page_fault</text>
-<rect x="800" y="120" width="180" height="70" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8" stroke-dasharray="6 4"/>
-<text x="890.0" y="151.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">RISC-V AE350</text>
-<text x="890.0" y="168.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">optional, not built</text>
-<rect x="1400" y="60" width="280" height="600" rx="4" fill="#fcfcfc" stroke="#cfcfcf" stroke-width="1.2"/>
-<text x="1412" y="80" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start">Выходы / разъёмы</text>
-<rect x="1420" y="100" width="240" height="55" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1540.0" y="132.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X2 · UART</text>
-<rect x="1420" y="190" width="240" height="55" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
-<text x="1540.0" y="222.5" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X3 · SD (SPI)</text>
-<rect x="1420" y="280" width="240" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8" stroke-dasharray="6 4"/>
-<text x="1540.0" y="315.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X4 · external SRAM</text>
-<rect x="1420" y="370" width="240" height="60" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8" stroke-dasharray="6 4"/>
-<text x="1540.0" y="405.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X5 · 1 GB DDR3</text>
-<polyline points="185,287 220,287 220,335 250,335" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="185,365 215,365 215,350 250,350" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="430,335 500,335" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="740,325 800,335" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<polyline points="920,320 960,320 960,152 1000,152" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="932.1" y="239" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
-<text x="945" y="250" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">0/1</text>
-<polyline points="920,335 960,335 960,252 1000,252" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="907.4" y="289" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
-<text x="950" y="300" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">2, backend=1</text>
-<polyline points="920,350 960,350 960,357 1000,357" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="912.4" y="354" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
-<text x="955" y="365" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">2, backend=0</text>
-<polyline points="1180,252 1210,252 1210,310 1420,310" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="1277.3" y="234" width="65.4" height="16" fill="#ffffff" stroke="none"/>
-<text x="1310" y="245" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">128K × 48</text>
-<polyline points="1180,357 1220,357 1220,400 1420,400" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="1270.7" y="339" width="78.6" height="16" fill="#ffffff" stroke="none"/>
-<text x="1310" y="350" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">placeholder</text>
-<polyline points="620,370 620,440" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="590.6" y="399" width="58.8" height="16" fill="#ffffff" stroke="none"/>
-<text x="620" y="410" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">6 B/word</text>
-<polyline points="720,475 800,475" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="747.1" y="454" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
-<text x="760" y="465" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">SPI</text>
-<polyline points="960,475 1200,475 1200,217 1420,217" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="1287.1" y="454" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
-<text x="1300" y="465" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">SPI</text>
-<polyline points="900,190 470,190 470,475 500,475" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
-<rect x="627.6" y="169" width="124.8" height="16" fill="#ffffff" stroke="none"/>
-<text x="690" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">future SD/FAT/swap</text>
-<polyline points="430,335 450,335 450,400 1350,400 1350,127 1420,127" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
-<rect x="883.8" y="379" width="32.4" height="16" fill="#ffffff" stroke="none"/>
-<text x="900" y="390" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">uart</text>
-<polyline points="470,165 500,165 500,280" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
-<rect x="497.2" y="184" width="45.599999999999994" height="16" fill="#ffffff" stroke="none"/>
-<text x="520" y="195" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">opt-in</text>
+<rect x="0" y="0" width="2200" height="493" fill="#ffffff"/>
+<rect x="54" y="110" width="150" height="48" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="1.8"/>
+<text x="129.0" y="139.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#7b241c" text-anchor="middle">X1 · clk_33m_i</text>
+<rect x="286.6" y="173" width="150" height="48" rx="2" fill="#ffffff" stroke="#c0392b" stroke-width="1.8"/>
+<text x="361.6" y="202.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#7b241c" text-anchor="middle">reset</text>
+<rect x="491.6" y="118" width="150.39999999999998" height="48" rx="2" fill="#b8cce4" stroke="#5b7fa6" stroke-width="1.8"/>
+<text x="566.8" y="147.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1f2d3d" text-anchor="middle">besm6_tang138k_top</text>
+<rect x="697" y="253" width="177.6" height="48" rx="2" fill="#f7f7f7" stroke="#111111" stroke-width="1.8"/>
+<text x="785.8" y="282.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_soc_complete_top</text>
+<rect x="929.6" y="196" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1004.6" y="225.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">MEM_PROFILE</text>
+<rect x="1353.6" y="104" width="150" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1428.6" y="126.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_bsram</text>
+<text x="1428.6" y="143.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">32/64K</text>
+<rect x="1367.3999999999999" y="194" width="150" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1442.3999999999999" y="216.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_extsram</text>
+<text x="1442.3999999999999" y="233.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">128K, backend=1</text>
+<rect x="1353.6" y="284" width="177.6" height="52" rx="2" fill="#ffffff" stroke="#666666" stroke-width="1.8"/>
+<text x="1442.3999999999999" y="306.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_mem_ddr3</text>
+<text x="1442.3999999999999" y="323.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">placeholder, backend=0</text>
+<rect x="1134.6" y="368" width="164" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1216.6" y="390.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_media_sd_store</text>
+<text x="1216.6" y="407.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">6 B/word · page 1024</text>
+<rect x="1586.1999999999998" y="368" width="150" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1661.1999999999998" y="390.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">besm6_sd_spi</text>
+<text x="1661.1999999999998" y="407.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">SPI</text>
+<rect x="717.4" y="377" width="157.2" height="52" rx="2" fill="#ffffff" stroke="#666666" stroke-width="1.8"/>
+<text x="796.0" y="399.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">RISC-V AE350</text>
+<text x="796.0" y="416.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">optional, not built</text>
+<rect x="259" y="259" width="177.6" height="52" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="347.8" y="281.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">paged-MMU bundle</text>
+<text x="347.8" y="298.0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#111111" text-anchor="middle">PTE/RP/RZ · page_fault</text>
+<rect x="929.6" y="110" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="1004.6" y="139.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X2 · UART</text>
+<rect x="1996.6" y="370" width="150" height="48" rx="2" fill="#ffffff" stroke="#111111" stroke-width="1.8"/>
+<text x="2071.6" y="399.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X3 · SD (SPI)</text>
+<rect x="1791.1999999999998" y="196" width="150.39999999999998" height="48" rx="2" fill="#ffffff" stroke="#666666" stroke-width="1.8"/>
+<text x="1866.3999999999999" y="225.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X4 · external SRAM</text>
+<rect x="1791.1999999999998" y="286" width="150" height="48" rx="2" fill="#ffffff" stroke="#666666" stroke-width="1.8"/>
+<text x="1866.1999999999998" y="315.0" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#111111" text-anchor="middle">X5 · 1 GB DDR3</text>
+<polyline points="204,134 491.6,134" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="325.0" y="116.48" width="45.599999999999994" height="16" fill="#ffffff" stroke="none"/>
+<text x="347.8" y="127.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">33 МГц</text>
+<polyline points="436.6,197 446.6,197 446.6,150 491.6,150" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="642,150 652,150 652,269 697,269" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="874.6,269 884.6,269 884.6,220 929.6,220" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<polyline points="1079.6,208 1089.6,208 1089.6,130 1353.6,130" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1203.6999999999998" y="134.48" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
+<text x="1216.6" y="145.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">0/1</text>
+<polyline points="1079.6,220 1367.3999999999999,220" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1174.0" y="224.48" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
+<text x="1216.6" y="235.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">2, backend=1</text>
+<polyline points="1079.6,232 1089.6,232 1089.6,310 1353.6,310" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1174.0" y="314.48" width="85.19999999999999" height="16" fill="#ffffff" stroke="none"/>
+<text x="1216.6" y="325.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">2, backend=0</text>
+<polyline points="1517.3999999999999,220 1791.1999999999998,220" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1628.4999999999998" y="202.48" width="65.4" height="16" fill="#ffffff" stroke="none"/>
+<text x="1661.1999999999998" y="213.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">128K × 48</text>
+<polyline points="1531.1999999999998,310 1791.1999999999998,310" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1621.8999999999999" y="314.48" width="78.6" height="16" fill="#ffffff" stroke="none"/>
+<text x="1661.1999999999998" y="325.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">placeholder</text>
+<polyline points="874.6,285 884.6,285 884.6,385 1134.6,385" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="975.2" y="367.48" width="58.8" height="16" fill="#ffffff" stroke="none"/>
+<text x="1004.6" y="378.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">6 B/word</text>
+<polyline points="1298.6,394 1586.1999999999998,394" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1429.5" y="398.48" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
+<text x="1442.4" y="409.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">SPI</text>
+<polyline points="1736.1999999999998,394 1996.6,394" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="1853.4999999999998" y="398.48" width="25.799999999999997" height="16" fill="#ffffff" stroke="none"/>
+<text x="1866.3999999999999" y="409.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">SPI</text>
+<polyline points="874.5999999999999,403 1134.6,403" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<rect x="942.2" y="407.48" width="124.8" height="16" fill="#ffffff" stroke="none"/>
+<text x="1004.6" y="418.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">future SD/FAT/swap</text>
+<polyline points="642,134 929.6,134" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow)"/>
+<rect x="769.6" y="116.48" width="32.4" height="16" fill="#ffffff" stroke="none"/>
+<text x="785.8000000000001" y="127.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">uart</text>
+<polyline points="436.6,285 697,285" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="miter" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<rect x="544.0" y="289.48" width="45.599999999999994" height="16" fill="#ffffff" stroke="none"/>
+<text x="566.8" y="300.48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333333" text-anchor="middle">opt-in</text>
 <text x="30" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="bold" fill="#111111" text-anchor="start">БЭСМ-6 на Tang Mega 138K (GW5AST)</text>
 <text x="30" y="66" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#666666" text-anchor="start">U1 = GW5AST-LV138PG484A · 32/64K B-SRAM · 128K external/DDR3 seam</text>
-<text x="1676" y="704" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
+<text x="2176" y="477" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#666666" text-anchor="end">v1.0 · 2026-12-03</text>
 </svg>
