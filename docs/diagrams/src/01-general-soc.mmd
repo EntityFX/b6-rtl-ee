@@ -1,0 +1,68 @@
+flowchart TB
+  subgraph CPU["CPU"]
+    CORE["besm6_cpu_top<br/>golden core / pipeline core"]
+  end
+
+  subgraph MMU["MMU pair (selectable)"]
+    MF["besm6_mmu или besm6_mmu_paged<br/>fetch, PADDR_W 15/16/17"]
+    MD["besm6_mmu или besm6_mmu_paged<br/>data, PADDR_W 15/16/17"]
+    PTE["PTE / RP / RZ<br/>present · modified · referenced<br/>r/w/x · supervisor · ppn"]
+  end
+
+  BUS["besm6_bus<br/>CPU port + service port"]
+  MC["besm6_mem_controller<br/>ADDR_W 15/16/17"]
+  MEM["Main memory<br/>B-SRAM / external SRAM / DDR3"]
+
+  subgraph BOOT["Cold boot"]
+    ROM["besm6_boot_rom<br/>overlay + 21-word stream"]
+    COPY["besm6_boot_copy"]
+  end
+
+  ARB["besm6_service_arbiter<br/>boot > xc > external DMA"]
+  XC["besm6_xc_wrapper<br/>math *50-56 · print *64<br/>media *57/70/71"]
+  MEDIA["Media backend<br/>SD store / DPI / sim"]
+
+  subgraph SYS["System / peripherals"]
+    GM["besm6_guest_mmio"]
+    BR["besm6_periph_bridge<br/>supervisor 0xFF0000 · IRQ 0xFF0100<br/>MMU 0xFF0200 · timer · UART"]
+    IRQ["besm6_irq_ctrl"]
+    SUP["besm6_supervisor"]
+    UART["besm6_uart"]
+    TMR["besm6_timer"]
+  end
+
+  CORE -->|"fetch K"| MF
+  CORE -->|"mem_addr"| MD
+  MF -->|"bus fetch_addr"| BUS
+  MD -->|"bus data_addr"| BUS
+  BUS --> MC --> MEM
+
+  ROM -.->|"read-data overlay while held"| CORE
+  COPY -->|"boot writes"| ARB
+  ARB -->|"service port"| BUS
+  XC --> ARB
+  XC <-->|"extracode bus"| CORE
+  XC <--> MEDIA
+
+  GM --> BR
+  BR --> IRQ --> CORE
+  BR --> SUP --> CORE
+  BR --> UART
+  BR --> TMR
+  GM <-->|"*77 MMIO"| XC
+
+classDef cpu fill:#e8eaf6,stroke:#3949ab,stroke-width:2px,color:#1a237e;
+classDef mmu fill:#e0f2f1,stroke:#00897b,stroke-width:2px,color:#004d40;
+classDef mem fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#5d4037;
+classDef media fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
+classDef boot fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
+classDef sys fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#263238;
+classDef io fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
+classDef fault fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;
+classDef board fill:#fafafa,stroke:#9e9e9e,stroke-width:1.5px,color:#424242;
+class CORE cpu;
+class MF,MD,PTE mmu;
+class BUS,MC,MEM mem;
+class ROM,COPY,ARB boot;
+class XC,MEDIA media;
+class GM,BR,IRQ,SUP,UART,TMR sys;

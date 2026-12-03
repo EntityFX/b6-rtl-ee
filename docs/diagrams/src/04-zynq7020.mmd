@@ -1,0 +1,42 @@
+flowchart LR
+  subgraph PS["PS — ARM Cortex-A9"]
+    ARM["Linux / bare-metal<br/>SD/FAT + swap policy"]
+    SDPS["SD card"]
+    DDR["PS DDR<br/>media image"]
+    GP0["M_AXI_GP0"]
+  end
+
+  subgraph PL["PL — XC7Z020 (~4.9 Mb BRAM) · besm6_zynq_top"]
+    CTRL["besm6_zynq_axil_ctrl<br/>boot/status · FIFO · catalog<br/>FILE_* mailbox · mem window<br/>PTE/RP/RZ · swap doorbell"]
+    SOC["besm6_soc_complete_top"]
+    MEMARB["besm6_zynq_mem<br/>PS/CPU arbiter"]
+    BRAM["besm6_mem_bsram<br/>32/64K"]
+    EXT["besm6_mem_extsram<br/>128K"]
+    MAXI["besm6_zynq_media_axi<br/>64-bit, 48-bit word/beat"]
+    UART["UART"]
+  end
+
+  ARM <-->|"AXI4-Lite"| GP0 <--> CTRL
+  ARM <-->|"SD/FAT"| SDPS
+  CTRL <--> SOC
+  SOC <--> MEMARB
+  MEMARB <--> BRAM
+  MEMARB <--> EXT
+  SOC <--> MAXI <-->|"AXI4-Lite → PS DDR"| DDR
+  SOC --> UART
+
+classDef cpu fill:#e8eaf6,stroke:#3949ab,stroke-width:2px,color:#1a237e;
+classDef mmu fill:#e0f2f1,stroke:#00897b,stroke-width:2px,color:#004d40;
+classDef mem fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#5d4037;
+classDef media fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
+classDef boot fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
+classDef sys fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#263238;
+classDef io fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
+classDef fault fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;
+classDef board fill:#fafafa,stroke:#9e9e9e,stroke-width:1.5px,color:#424242;
+class ARM,SDPS,DDR,GP0 board;
+class SOC cpu;
+class MEMARB,BRAM,EXT,DDR mem;
+class CTRL boot;
+class MAXI media;
+class UART io;

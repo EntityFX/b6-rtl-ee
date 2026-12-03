@@ -5,6 +5,8 @@
 
 - `soc.md` — официальный SoC top, карта памяти/MMU/boot/media/MMIO/IRQ/DMA и
   инвентарь блоков.
+- `architecture-diagrams.md` — общая схема SoC и board-профилей A200T/Zynq/Tang
+  (PNG + Mermaid-исходники).
 - `rtl-status.md` — границы RTL/моделей, export/elaboration, synthesis
   readiness, lint и KR1554.
 - `pipeline.md` — план, история M1–M4b2c, FPU retimed и 13/13 evidence.

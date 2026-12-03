@@ -110,7 +110,7 @@ A200T/Zynq/Tang, ASIC и 33/77 МГц измерений нет.
 ## 7. Связанные документы
 
 - [`paging-swap.md`](paging-swap.md) — модель paging/swap и PTE.
-- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
+- [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC и плат.- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
   CPI/area.
 - [`chip-economics.md`](chip-economics.md) — платы, частота, ECP5/Sky130.
 - `fpga/a200t/README.md`, `fpga/zynq/README.md`, `fpga/tang138k/README.md` —

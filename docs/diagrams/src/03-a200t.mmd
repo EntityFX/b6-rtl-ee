@@ -1,0 +1,48 @@
+flowchart TB
+  subgraph BOARD["Плата класса Nexys A7-200T (пины — placeholders)"]
+    CLK["clk 33 MHz"]
+    RST["rst_n_i"]
+    BTN["flush_i"]
+    USB["USB-UART"]
+    SDCARD["microSD (SPI)"]
+    LED["led_o[3:0]"]
+  end
+
+  subgraph FPGA["XC7A200T — 13.1 Mb B-SRAM"]
+    TOP["besm6_a200t_top"]
+    SOC["besm6_soc_complete_top<br/>MEM_WORDS · PHYS_ADDR_W · PAGED_MMU"]
+    MEM["besm6_mem_bsram<br/>32/64/128K x 48"]
+    STORE["besm6_media_sd_store<br/>6 B/word · 1024-word page"]
+    SPI["besm6_sd_spi<br/>CMD0/8/55+ACMD41/58/16/17/24"]
+    CAT["besm6_sd_catalog<br/>3 E57 slots"]
+    CON["besm6_uart<br/>console FIFO"]
+    PG["paged-MMU bundle<br/>paging_enable · mmu_bypass<br/>PTE/RP/RZ · page_fault"]
+  end
+
+  CLK --> TOP
+  RST --> TOP
+  BTN --> TOP
+  TOP --> SOC
+  SOC <--> MEM
+  SOC <--> STORE
+  STORE <--> SPI <--> SDCARD
+  SOC <--> CAT
+  SOC --> CON --> USB
+  TOP --> LED
+  PG <-.-> SOC
+
+classDef cpu fill:#e8eaf6,stroke:#3949ab,stroke-width:2px,color:#1a237e;
+classDef mmu fill:#e0f2f1,stroke:#00897b,stroke-width:2px,color:#004d40;
+classDef mem fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#5d4037;
+classDef media fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
+classDef boot fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
+classDef sys fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#263238;
+classDef io fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
+classDef fault fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;
+classDef board fill:#fafafa,stroke:#9e9e9e,stroke-width:1.5px,color:#424242;
+class CLK,RST,BTN,USB,SDCARD,LED board;
+class TOP,SOC cpu;
+class MEM mem;
+class STORE,SPI,CAT media;
+class CON,USB io;
+class PG mmu;
