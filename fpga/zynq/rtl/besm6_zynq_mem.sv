@@ -21,7 +21,7 @@
 //   64K x 48 = 3.0 Mb -> BRAM (about 61% of the 4.9 Mb budget; the rest of the
 //                        SoC must still fit, so this is a resource warning,
 //                        not a fit claim)
-//   128K x 48 = 6.0 Mb -> EXTERNAL_SRAM=1.  It cannot fit in 7020 BRAM.
+//   128K x 48 = 6.29 Mb -> EXTERNAL_SRAM=1.  It cannot fit in 7020 BRAM.
 `ifndef BESM6_ZYNQ_MEM_SV
 `define BESM6_ZYNQ_MEM_SV
 

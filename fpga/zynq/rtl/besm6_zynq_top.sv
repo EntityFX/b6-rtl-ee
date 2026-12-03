@@ -28,7 +28,7 @@
 //   128K x 48 (6.0 Mib)  MEM_WORDS=131072 PHYS_ADDR_W=17  EXTERNAL SRAM
 //
 // 32K and 64K fit the 7020 4.9 Mb BRAM array budget on paper (the 64K array
-// alone is ~61%); 128K is 6.0 Mb and cannot fit, so it uses the external-SRAM
+// alone is ~61%); 128K is 6.29 Mb and cannot fit, so it uses the external-SRAM
 // backend (or, alternatively, a PS DDR service).  These are configuration
 // choices, not fit or timing claims.
 //

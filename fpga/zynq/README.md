@@ -26,7 +26,7 @@ and media-store bridge).
 |---|---:|---:|---|---|
 | 32K words (default) | 32768 | 15 | `besm6_mem_bsram` | 1.5 Mb array; historical direct path |
 | 64K words | 65536 | 16 | `besm6_mem_bsram` | 3.0 Mb array; ~61% of 7020 BRAM on paper |
-| 128K words | 131072 | 17 | `besm6_mem_extsram` | 6.0 Mb > 4.9 Mb BRAM; external 48-bit SRAM |
+| 128K words | 131072 | 17 | `besm6_mem_extsram` | 6.29 Mb > 4.9 Mb BRAM; external 48-bit SRAM |
 
 The 7020 has about **4.9 Mb** of BRAM. 128K × 48 is **6.29 Mb**, so it cannot
 be on-chip; that profile drives the shared external-SRAM pin set. A PS-DDR
