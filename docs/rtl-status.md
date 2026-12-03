@@ -6,6 +6,10 @@
 top — `besm6_soc_complete_top`; карта памяти и инвентарь — в
 [`soc.md`](soc.md).
 
+> **Обновление 03.12.2026.** Добавлены FPGA-профили A200T/Zynq-7020/Tang 138K
+> и paged MMU; измерены ECP5 timing (7,65 → 18,37 МГц) и Sky130 area
+> (0,507 мм²). Актуальная матрица — [`status.md`](status.md).
+
 Коротко: это рукописный функциональный RTL и hosted/diagnostic-стенды. Есть
 чистый Slang/Verilator lint и generic Yosys-оценки, но **нет** mapped netlist,
 Liberty, OpenSTA, STA/timing closure, площади, fmax, FPGA/board bring-up и
