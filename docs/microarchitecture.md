@@ -370,8 +370,7 @@ vs Icarus, но не cycle-accurate.
 Block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
 достигнуты. После 2-stage FPU критический путь — fetch FIFO
 (`u_fetch_fifo`), после index-order FIFO — EX hazard/flush/redirect-конус.
-21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней 7/13 hosted `.dub`,
-не 13/13. Xilinx/Tang fmax не измерен. Детали — `synth/ecp5/README.md`.
+21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней 13/13 hosted `.dub`. Xilinx/Tang fmax не измерен. Детали — `synth/ecp5/README.md`.
 
 ## 10. Проверка
 

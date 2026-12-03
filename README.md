@@ -22,7 +22,7 @@ ECP5-85F, Sky130 — только площадь.
 | Направление | Статус |
 |---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
-| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **7/13** на ветке 21,65 МГц |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц |
 | Paged MMU | 147 checks + directed FPGA smoke |
 | FPGA-профили | A200T / Zynq-7020 / Tang 138K (RTL) |
 | ECP5-85F timing | **7,65 МГц** baseline; **18,37 МГц** с 2-stage FPU; **21,65 МГц** с index-order FIFO¹ |
@@ -31,8 +31,7 @@ ECP5-85F, Sky130 — только площадь.
 | Native OS boot | **не доказан, вне scope** |
 
 ¹ ветка `fpu-pipeline` (`3e2cd4c`), block-level OOC harness; не Xilinx/Tang и не ASIC.
-На этой ветке подтверждены 7/13 hosted `.dub` (13/13 — на pre-FPU-split baseline),
-поэтому 13/13 для 21,65 МГц не заявляется. Полная матрица
+На этой ветке подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
 «доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
 
 ## Что реализовано
@@ -164,7 +163,7 @@ CPI 2,776 — на pre-FPU-split baseline; CPI новой ветки на все
 
 ¹ block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
 достигнуты, критический путь после index-order FIFO — EX hazard/flush/redirect.
-На ветке 21,65 МГц — 7/13 hosted `.dub`, не 13/13. Детали —
+На ветке 21,65 МГц — 13/13 hosted `.dub`. Детали —
 `synth/ecp5/README.md`, `synth/sta/README.md`.
 
 ### Formal и lint

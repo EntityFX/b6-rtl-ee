@@ -96,8 +96,7 @@ baseline FPU — **7,65 МГц**; 2-stage FPU fast path — **18,37 МГц**;
 index-order fetch FIFO — **21,65 МГц** (ветка `fpu-pipeline`, `3e2cd4c`),
 WNS −15,9 нс vs 33 МГц. 25/33 МГц не достигнуты; после 2-stage FPU
 критический путь — fetch FIFO, после index-order FIFO — EX
-hazard/flush/redirect-конус. На ветке 21,65 МГц — 7/13 hosted `.dub`,
-не 13/13. Для A200T/Zynq/Tang, ASIC и 77 МГц измерений нет.
+hazard/flush/redirect-конус. На ветке 21,65 МГц — 13/13 hosted `.dub`. Для A200T/Zynq/Tang, ASIC и 77 МГц измерений нет.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
