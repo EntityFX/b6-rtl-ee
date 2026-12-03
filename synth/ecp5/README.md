@@ -99,6 +99,51 @@ Artifacts (outside the repository):
 | `%TEMP%\opencode\ecp5-fastpipe\pnr_33.log`, `report_33.json` | 2-stage P&R / timing |
 | `%TEMP%\opencode\ecp5-fastpipe3\...` | 3-stage cross-check netlist/report |
 
+## Fetch FIFO index-order retime (2026-12-03, branch `fpu-pipeline`)
+
+This is the next measurement after the 18.37 MHz FPU-split result; the 7.65 MHz
+and 18.37 MHz records above are kept unchanged. The 18.37 MHz critical path
+was still the fetch FIFO's 65-bit compaction mux. The FIFO now keeps data words
+in fixed slots and compacts only a small array of 2–3-bit slot indices
+(`order_q`); `entry_o` is a 4:1/8:1 data mux selected by the registered
+`order_q[0]`. Invalidation compares addresses per data slot and removes their
+indices; push/pop/flush semantics are unchanged. The FIFO's `pop_i` is also no
+longer gated by `flush_i` because the flush branch already overrides the
+compaction result.
+
+| Metric | Value |
+|---|---:|
+| Post-route fmax | **21.65 MHz** (46.18 ns) |
+| WNS vs 33 MHz | **−15.880 ns** |
+| Critical path | `u_core.ex_wb_opcode_q` → EX/MEM-WB hazard/forwarding → `u_core.u_fetch_fifo.count_q` / `entry_q` write-enable |
+| Critical path composition | **46.18 ns** (12.51 ns logic + 33.15 ns routing), 155 elements |
+| Critical path is FPU? | **No** |
+| Critical path is FIFO compaction? | **No** — the limiter is the hazard/forwarding control cone feeding the FIFO push/pop/count |
+| LUT4 / CCU2C / FF (mapped) | 13,265 / 1,504 / 4,545 |
+| `TRELLIS_COMB` | 16,711 / 83,640 (20.0 %) |
+| MULT18X18D / DP16KD | 14 / 0 |
+
+The FF count includes the ≈1,304-FF harness; the core is ≈3,241 FF. This
+retime is timing-only: it adds no cycles and does not change retired count,
+state, memory or output. The FPU-split CPI table in `docs/pipeline.md` is
+unchanged; `assem` cycles were rechecked for equality.
+
+**25 MHz and 33 MHz still do not close.** The new limiter is the core's
+EX/MEM-WB hazard/forwarding control cone that feeds the FIFO push/pop/count,
+not the FIFO itself. A repeat with `--freq 25` on the same netlist produced the
+same **21.65 MHz** result (same 46.18 ns path), so 25 MHz does not close either.
+Breaking this needs a registered branch/flush/fetch-control stage (one extra
+cycle per taken branch/redirect) or an added fetch stage; that is the next
+step, not claimed here.
+
+Artifacts:
+
+| Path | Contents |
+|---|---|
+| `%TEMP%\opencode\ecp5-fetch3\synth_ooc_abc.log` | index-order FIFO synthesis (loop-free priority select) |
+| `%TEMP%\opencode\ecp5-fetch3\core_ooc_abc.json` | nextpnr input netlist |
+| `%TEMP%\opencode\ecp5-fetch3\pnr_33.log`, `report_33.json` | 2-stage FPU + index-order FIFO P&R / timing |
+
 ## Why a wrapper is used
 
 `besm6_core_pipe` is an internal block, not a pin-level FPGA top. Its 127 ports

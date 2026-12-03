@@ -634,6 +634,13 @@ module besm6_core_pipe #(
     logic                   pipe_hold;
     wire if_stall = stall_if_total || pipe_hold;
 
+    // The FIFO's flush branch overrides its compaction result, so the pop
+    // input to the FIFO does not need to be gated by flush.  Keeping flush
+    // out of this input removes the branch-resolution -> flush -> compaction
+    // cone from the FIFO critical path; the core-facing `fifo_pop` below is
+    // still fully gated for `fifo_full_i`.
+    wire fifo_pop_eff = !fifo_empty_o && !if_stall;
+
     besm6_fetch_fifo #(
         .DEPTH(FIFO_DEPTH),
         .WORD_W(WORD_W),
@@ -646,7 +653,7 @@ module besm6_core_pipe #(
         .flush_i(fifo_flush),
         .push_i(fifo_push),
         .entry_i(fifo_entry),
-        .pop_i(fifo_pop),
+        .pop_i(fifo_pop_eff),
         .entry_o(fifo_head),
         .invalidate_valid_i(if_inv_valid),
         .invalidate_addr_i(if_inv_addr),

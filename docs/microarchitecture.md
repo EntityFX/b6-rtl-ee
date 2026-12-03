@@ -175,11 +175,13 @@ S1 повторяет ровно те вычисления, которые `besm
 FSM). Относительно прежней retimed-версии fast-операция стоит **+1 такт** до
 `result_valid_o` и **+1 такт** до commit.
 
-ECP5 block-level OOC harness (seed 1): **18.37 MHz** post-route, WNS
-**−24.14 ns**. Критический путь теперь **не в FPU**: `id_ex_a_q` →
-`u_fetch_fifo.entry_q`, 54.44 ns (19.67 ns logic + 35.24 ns routing).
-Старый FPU-путь `ex_wb_opcode_q` → `u_fpu.result_q` (7.65 MHz, 130.65 ns)
-ушёл из критического пути; подробности и логи — `synth/ecp5/README.md`.
+ECP5 block-level OOC harness (seed 1): **21.65 MHz** post-route, WNS
+**−15.88 ns**. Критический путь теперь **не в FPU и не в компакции FIFO**:
+`ex_wb_opcode_q` → EX/MEM-WB hazard/forwarding-конус →
+`u_fetch_fifo.count_q`/`entry_q` write-enable, 46.18 ns (12.51 ns logic +
+33.15 ns routing). Старый FPU-путь `ex_wb_opcode_q` → `u_fpu.result_q`
+(7.65 MHz, 130.65 ns) и путь компакции fetch FIFO (18.37 MHz, 54.44 ns)
+ушли из критического пути. Подробности и логи — `synth/ecp5/README.md`.
 
 ### 5.2. Slow path
 

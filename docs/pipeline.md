@@ -331,26 +331,38 @@ unrolled combinational logic; +635 FF — FSM/result state, выше оценк�
 stress-образы (cycles/retire, не representative mix): div 23.4, pack 30.7,
 count 29.9, back2back 39.3, dependent 24.5, busy 10.0.
 
-### 5.6. Pipelined fast path: ECP5 и CPI (2026-12-03)
+### 5.6. Pipelined fast path + index-order fetch FIFO: ECP5 и CPI (2026-12-03)
 
 Fast path разрезан на два регистровых каскада (S1 prologue → S2 `fpu_norm`
-+ round/SAT), архитектурный результат не изменился. ECP5 block-level OOC
-harness (seed 1, legacy ABC): **18.37 MHz** post-route, WNS **−24.14 ns**.
-Критический путь ушёл из FPU в `besm6_fetch_fifo`:
-`id_ex_a_q` → `entry_q`, **54.44 ns** (19.67 ns logic + 35.24 ns routing,
-277 элементов). Это в **2.4×** выше старого 7.65 MHz, но **33 MHz не
-закрывается**: следующий лимитер — compaction/`next_q` в fetch FIFO, не FPU.
++ round/SAT), архитектурный результат не изменился. Затем переделан
+`besm6_fetch_fifo`: данные лежат в фиксированных слотах, компактится только
+массив 2–3-битных индексов `order_q`, а `entry_o` — это 4:1/8:1 mux по
+`order_q[0]`. Инвалидация сравнивает адреса слотов, push/pop/flush сохраняют
+исходную семантику; широкий 65-битный `next_q` mux убран. Дополнительно
+`fifo_flush` больше не входит в FIFO-вход `pop_i` (flush-ветка всё равно
+перекрывает компакцию).
 
-Новый netlist: **13,647 LUT4 + 1,523 CCU2C + 4,541 FF** в harness
-(ядро ≈3,237 FF; 1,304 FF — harness), `TRELLIS_COMB` 17,141/83,640 (20.5 %),
-MULT18X18D 14/156, DP16KD 0/208. Для сравнения, старый netlist: 17,017 LUT4 +
-1,862 CCU2C + 4,270 FF harness. 3-каскадный вариант (S1 pre-norm → S2
-normalize-decision → S3 shift/round/SAT) измерен на 17.92 MHz при том же
-fetch-FIFO лимитере, поэтому оставлен 2-каскадный: тот же эффект по fmax при
-меньшем CPI-штрафе.
+ECP5 block-level OOC harness (seed 1, legacy ABC): **21.65 MHz** post-route,
+WNS **−15.880 ns**. Критический путь теперь **не в FPU и не в компакции
+FIFO**: `ex_wb_opcode_q` → EX/MEM-WB hazard/forwarding-конус →
+`u_fetch_fifo.count_q` / `entry_q` write-enable, **46.18 ns** (12.51 ns logic +
+33.15 ns routing, 155 элементов). FIFO-компакция больше не доминирует;
+лимитер — управляющий конус hazard/forwarding, питающий FIFO push/pop/count.
+Это **2.8×** выше старого 7.65 MHz, но **25 и 33 MHz не закрываются**:
+следующий шаг — зарегистрировать branch/flush/fetch-control стадию
+(ценой +1 такта на taken branch/redirect) и повторить STA.
 
-CPI на `--pipe-core` .dub (Icarus, same fixtures, baseline = HEAD до изменения;
-retired не меняется, Δ — это ровно +1 такт на каждую fast FPU-операцию):
+Новый netlist: **13,265 LUT4 + 1,504 CCU2C + 4,545 FF** в harness
+(ядро ≈3,241 FF; 1,304 FF — harness), `TRELLIS_COMB` 16,711/83,640 (20.0 %),
+MULT18X18D 14/156, DP16KD 0/208. Для сравнения, старый netlist после FPU
+split: 17,017 LUT4 + 1,862 CCU2C baseline, 13,647 LUT4 + 1,523 CCU2C для
+18.37 MHz варианта. 3-каскадный FPU (S1 pre-norm → S2 normalize-decision →
+S3 shift/round/SAT) измерен на 17.92 MHz при старом FIFO, поэтому оставлен
+2-каскадный FPU.
+
+FIFO-переделка — **timing-only**: она не добавляет тактов и не меняет
+retired/state/memory/output. CPI-дельта ниже — от FPU-сплита; на `assem`
+циклы совпали с предыдущим 2-stage прогоном.
 
 | Пример | retired | baseline cycles | baseline CPI | post cycles | post CPI | Δ cycles | Δ CPI |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -358,22 +370,26 @@ retired не меняется, Δ — это ровно +1 такт на каж�
 | `fortran` | 1 365 277 | 4 195 347 | 3.073 | 4 282 917 | 3.137 | +87 570 | +0.064 |
 | `ftn` | 1 309 483 | 3 910 775 | 2.987 | 4 016 901 | 3.068 | +106 126 | +0.081 |
 | `pascal` | 1 600 097 | 4 745 352 | 2.966 | 4 852 761 | 3.033 | +107 409 | +0.067 |
+| **Итого** | **5 155 063** | **15 483 444** | **3.004** | **15 836 820** | **3.072** | **+353 376** | **+0.069** |
 
-Δ cycles = ровно число fast FPU-операций: каждая добавляет один такт. Ниже —
-фактические Icarus-прогоны, успевшие в бюджет; полный список статусов job'ов —
-в отчёте задачи. Логи ECP5: `%TEMP%\opencode\ecp5-fastpipe` (2-stage) и
-`ecp5-fastpipe3` (3-stage cross-check).
+Δ cycles = ровно число fast FPU-операций: каждая добавляет один такт.
+Фактически прогнаны и PASS через `--pipe-core`: `assem`, `fortran`, `ftn`,
+`pascal`, `algol`, `bemsh`, `forex`; `b/hello` PASS на предыдущем 2-stage
+FPU (18.37 MHz вариант). Пять длинных job'ов (`b/fibonacci`,
+`dhrystone-baseline`, `dhrystone-baseline-ftn`, `dhrystone-num1-ftn`,
+`dhrystone-num10-ftn`) в бюджет не вошли — 13/13 не заявляется. Логи ECP5:
+`%TEMP%\opencode\ecp5-fastpipe` (FPU 2-stage, 18.37 MHz), `ecp5-fetch3`
+(index-order FIFO, 21.65 MHz).
 
-### 5.7. Что осталось по FPU
+### 5.7. Что осталось по FPU/fetch
 
-**pipe2:** сделано (2 каскада). **33 MHz:** упирается в `besm6_fetch_fifo`
-(compaction/`next_q`), а не в FPU; следующий шаг — регистровая граница или
-более компактная очередь fetch. **DIV latency:** завершать FSM по early
-`stop` и/или radix-4 вместо 40 итераций; опционально коммитить fast ops
-в issue-цикле. **Калибровка/Verilator:** заменить структурные L/II в
-`tools/fpu_latency_model.py` на измеренные (fast 3 после pipeline, DIV 42,
-pack 50); расширить `verilator/sim_main.cpp`/plusargs для clear/IRQ/debug/fault
-во время FPU; machine-level Verilator не готов.
+**pipe2 + FIFO:** сделано (2 каскада FPU, index-order FIFO). **25/33 MHz:**
+упирается в EX hazard/flush/redirect-конус, а не в FPU и не в компакцию
+FIFO; следующий шаг — зарегистрированный branch/flush + fetch-стадия
+(принимая +1 такт на taken branch/redirect) и повторный STA. **DIV latency:**
+завершать FSM по early `stop` и/или radix-4 вместо 40 итераций. **Калибровка:**
+заменить структурные L/II в `tools/fpu_latency_model.py` на измеренные
+(fast 3 после pipeline, DIV 42, pack 50).
 
 ## 6. Воспроизведение
 
