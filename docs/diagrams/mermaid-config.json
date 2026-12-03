@@ -1,0 +1,24 @@
+{
+  "theme": "base",
+  "themeVariables": {
+    "fontFamily": "Segoe UI, Arial, sans-serif",
+    "fontSize": "14px",
+    "primaryColor": "#ffffff",
+    "primaryBorderColor": "#111111",
+    "primaryTextColor": "#111111",
+    "lineColor": "#1a1a1a",
+    "secondaryColor": "#ffffff",
+    "tertiaryColor": "#ffffff",
+    "clusterBkg": "#ffffff",
+    "clusterBorder": "#b8b8b8",
+    "edgeLabelBackground": "#ffffff",
+    "titleColor": "#111111"
+  },
+  "flowchart": {
+    "curve": "step",
+    "nodeSpacing": 30,
+    "rankSpacing": 52,
+    "padding": 10,
+    "htmlLabels": true
+  }
+}

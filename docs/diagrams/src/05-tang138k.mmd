@@ -1,51 +1,60 @@
 flowchart LR
-  subgraph BOARD["Tang Mega 138K Dock"]
-    CLK["clk_33m_i"]
-    RST["rst_btn_i"]
-    UART["UART"]
-    SDCARD["SD (SPI)"]
-    DDR3["1 GB DDR3 (SOM)"]
-    EXT["внешняя 48-bit SRAM<br/>(дочерняя плата)"]
+  subgraph IN["<b>Входы (слева)</b>"]
+    X1["<b>X1 · clk_33m_i</b>"]:::clock
+    RST["<b>reset</b>"]
   end
 
-  subgraph FPGA["GW5AST-LV138PG484A — 6.12 Mb B-SRAM"]
-    TOP["besm6_tang138k_top"]
-    SOC["besm6_soc_complete_top"]
-    MUX{"MEM_PROFILE"}
-    BSRAM["besm6_mem_bsram<br/>32/64K"]
-    EXTS["besm6_mem_extsram<br/>128K, backend=1"]
-    DDRI["besm6_mem_ddr3 +<br/>gowin ddr3 bridge<br/>placeholder, backend=0"]
-    STORE["besm6_media_sd_store<br/>(или stub в симуляции)"]
-    SPI["besm6_sd_spi"]
-    AE["RISC-V AE350<br/>опционально, НЕ инстанцирован"]
-    PG["paged-MMU bundle<br/>PTE/RP/RZ · page_fault"]
+  subgraph U1["<b>U1 — GW5AST-LV138PG484A · besm6_tang138k_top</b>"]
+    TOP["<b>besm6_tang138k_top</b>"]
+    SOC["<b>besm6_soc_complete_top</b>"]
+    MUX{"<b>MEM_PROFILE</b>"}
+    BSRAM["<b>besm6_mem_bsram</b><br/>32/64K"]
+    EXTS["<b>besm6_mem_extsram</b><br/>128K, backend=1"]
+    DDRI["<b>besm6_mem_ddr3 +</b><br/>gowin ddr3 bridge<br/>placeholder, backend=0"]
+    STORE["<b>besm6_media_sd_store</b><br/>(или stub)"]
+    SPI["<b>besm6_sd_spi</b>"]
+    AE["<b>RISC-V AE350</b><br/>опционально, НЕ инстанцирован"]
+    PG["<b>paged-MMU bundle</b><br/>PTE/RP/RZ · page_fault"]
   end
 
-  CLK --> TOP
+  subgraph OUT["<b>Выходы / разъёмы (справа)</b>"]
+    X2["<b>X2 · UART</b>"]
+    X3["<b>X3 · SD (SPI)</b>"]
+    X4["<b>X4 · внешняя 48-bit SRAM</b>"]
+    X5["<b>X5 · 1 GB DDR3 (SOM)</b>"]
+  end
+
+  X1 --> TOP
   RST --> TOP
   TOP --> SOC
   SOC --> MUX
   MUX -->|"0 / 1"| BSRAM
-  MUX -->|"2, backend=1"| EXTS --> EXT
-  MUX -->|"2, backend=0"| DDRI --> DDR3
-  SOC <--> STORE
-  STORE <--> SPI <--> SDCARD
+  MUX -->|"2, backend=1"| EXTS --> X4
+  MUX -->|"2, backend=0"| DDRI --> X5
+  SOC <-->|"6 B/word"| STORE
+  STORE <-->|"SPI"| SPI <-->|"SPI"| X3
   AE -.->|"будущие SD/FAT/swap"| STORE
-  TOP -->|"uart_tx_o / uart_rx_i"| UART
+  TOP -->|"uart"| X2
   PG <-.-> SOC
 
-classDef cpu fill:#e8eaf6,stroke:#3949ab,stroke-width:2px,color:#1a237e;
-classDef mmu fill:#e0f2f1,stroke:#00897b,stroke-width:2px,color:#004d40;
-classDef mem fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#5d4037;
-classDef media fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
-classDef boot fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
-classDef sys fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#263238;
-classDef io fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
-classDef fault fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;
-classDef board fill:#fafafa,stroke:#9e9e9e,stroke-width:1.5px,color:#424242;
-class CLK,RST,UART,SDCARD,DDR3,EXT board;
 class TOP,SOC cpu;
-class MUX,BSRAM,EXTS,DDRI mem;
+class MUX,BSRAM,EXTS,DDRI,X4,X5 mem;
 class STORE,SPI,AE media;
-class UART io;
+class X2,X3 io;
 class PG mmu;
+class X1 clock;
+
+classDef clock fill:#ffffff,stroke:#c0392b,stroke-width:2px,color:#7b241c;
+classDef cpu fill:#f7f7f7,stroke:#111111,stroke-width:2px,color:#111111;
+classDef mmu fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef mem fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef media fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef boot fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef sys fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef io fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef fault fill:#ffffff,stroke:#c0392b,stroke-width:2px,color:#7b241c;
+classDef board fill:#ffffff,stroke:#666666,stroke-width:1.5px,color:#111111;
+classDef ext fill:#ffffff,stroke:#666666,stroke-width:1.5px,stroke-dasharray:6 4,color:#111111;
+classDef addr fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+class RST clock;
+class X4,X5,DDRI,AE ext;

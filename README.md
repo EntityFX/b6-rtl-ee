@@ -8,6 +8,13 @@
 Это **функциональная RTL-симуляция и hosted/diagnostic-стенд**. Это не нативная
 загрузка ОС, не готовая FPGA-платформа и не подписанный кремний.
 
+## Архитектура
+
+Общая схема SoC. Подробнее — [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md);
+исходники, SVG и PDF — [`docs/diagrams/`](docs/diagrams/README.md).
+
+![Общая схема SoC](docs/diagrams/01-general-soc.png)
+
 ## Что уже работает
 
 - **Hosted-функционал:** 13 из 13 `.dub` программ проходят exact — STOP,

@@ -1,48 +1,57 @@
-flowchart TB
-  subgraph BOARD["Плата класса Nexys A7-200T (пины — placeholders)"]
-    CLK["clk 33 MHz"]
-    RST["rst_n_i"]
-    BTN["flush_i"]
-    USB["USB-UART"]
-    SDCARD["microSD (SPI)"]
-    LED["led_o[3:0]"]
+flowchart LR
+  subgraph IN["<b>Входы (слева)</b>"]
+    X1["<b>X1 · clk 33 МГц</b>"]:::clock
+    RST["<b>reset / flush</b>"]
   end
 
-  subgraph FPGA["XC7A200T — 13.1 Mb B-SRAM"]
-    TOP["besm6_a200t_top"]
-    SOC["besm6_soc_complete_top<br/>MEM_WORDS · PHYS_ADDR_W · PAGED_MMU"]
-    MEM["besm6_mem_bsram<br/>32/64/128K x 48"]
-    STORE["besm6_media_sd_store<br/>6 B/word · 1024-word page"]
-    SPI["besm6_sd_spi<br/>CMD0/8/55+ACMD41/58/16/17/24"]
-    CAT["besm6_sd_catalog<br/>3 E57 slots"]
-    CON["besm6_uart<br/>console FIFO"]
-    PG["paged-MMU bundle<br/>paging_enable · mmu_bypass<br/>PTE/RP/RZ · page_fault"]
+  subgraph U1["<b>U1 — XC7A200T · besm6_a200t_top</b>"]
+    TOP["<b>besm6_a200t_top</b>"]
+    SOC["<b>besm6_soc_complete_top</b><br/>MEM_WORDS · PHYS_ADDR_W · PAGED_MMU"]
+    STORE["<b>besm6_media_sd_store</b><br/>6 B/word · page 1024"]
+    SPI["<b>besm6_sd_spi</b><br/>CMD0/8/55+ACMD41/58/16/17/24"]
+    CAT["<b>besm6_sd_catalog</b><br/>3 E57 slots"]
+    CON["<b>besm6_uart</b><br/>console FIFO"]
+    PG["<b>paged-MMU bundle</b><br/>PTE/RP/RZ · page_fault"]
   end
 
-  CLK --> TOP
+  subgraph MEM["<b>Память</b>"]
+    U2["<b>U2 · besm6_mem_bsram</b><br/>32/64/128K × 48"]
+  end
+
+  subgraph OUT["<b>Выходы / разъёмы (справа)</b>"]
+    X2["<b>X2 · USB-UART</b><br/>115200 8N1"]
+    X3["<b>X3 · microSD</b><br/>SPI ~8 МГц"]
+    D1["<b>D1 · LED[3:0]</b>"]
+  end
+
+  X1 --> TOP
   RST --> TOP
-  BTN --> TOP
   TOP --> SOC
-  SOC <--> MEM
-  SOC <--> STORE
-  STORE <--> SPI <--> SDCARD
-  SOC <--> CAT
-  SOC --> CON --> USB
-  TOP --> LED
+  SOC <-->|"PA 15/16/17 · 48-bit"| U2
+  SOC <-->|"6 B/word"| STORE
+  STORE <-->|"SPI"| SPI <-->|"SPI"| X3
+  SOC <-->|"E57 catalog"| CAT
+  SOC --> CON -->|"115200 8N1"| X2
+  TOP --> D1
   PG <-.-> SOC
 
-classDef cpu fill:#e8eaf6,stroke:#3949ab,stroke-width:2px,color:#1a237e;
-classDef mmu fill:#e0f2f1,stroke:#00897b,stroke-width:2px,color:#004d40;
-classDef mem fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#5d4037;
-classDef media fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
-classDef boot fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
-classDef sys fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#263238;
-classDef io fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
-classDef fault fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;
-classDef board fill:#fafafa,stroke:#9e9e9e,stroke-width:1.5px,color:#424242;
-class CLK,RST,BTN,USB,SDCARD,LED board;
 class TOP,SOC cpu;
-class MEM mem;
 class STORE,SPI,CAT media;
-class CON,USB io;
+class CON,X2,X3,D1 io;
+class U2 mem;
 class PG mmu;
+class X1 clock;
+
+classDef clock fill:#ffffff,stroke:#c0392b,stroke-width:2px,color:#7b241c;
+classDef cpu fill:#f7f7f7,stroke:#111111,stroke-width:2px,color:#111111;
+classDef mmu fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef mem fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef media fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef boot fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef sys fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef io fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+classDef fault fill:#ffffff,stroke:#c0392b,stroke-width:2px,color:#7b241c;
+classDef board fill:#ffffff,stroke:#666666,stroke-width:1.5px,color:#111111;
+classDef ext fill:#ffffff,stroke:#666666,stroke-width:1.5px,stroke-dasharray:6 4,color:#111111;
+classDef addr fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#111111;
+class RST clock;
