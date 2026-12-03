@@ -91,9 +91,13 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - Tang: 4 конфигурации elaboration, boot и paging TB;
 - shared paged MMU: 147 checks; unit/suite тесты зелёные.
 
-**Измеренная частота:** только ECP5-85F (block-level OOC harness) —
-**7,65 МГц** post-route, WNS −100,3 нс, критический путь FPU. Для
-A200T/Zynq/Tang, ASIC и 33/77 МГц измерений нет.
+**Измеренная частота:** только ECP5-85F (block-level OOC harness):
+baseline FPU — **7,65 МГц**; 2-stage FPU fast path — **18,37 МГц**
+(ветка `fpu-pipeline`), WNS −24,1 нс vs 33 МГц. 33 МГц не достигнуты;
+после 2-stage FPU критический путь — fetch FIFO. Для A200T/Zynq/Tang,
+ASIC и 77 МГц измерений нет.
+
+Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
 **Не доказано:**
 

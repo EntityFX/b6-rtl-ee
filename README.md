@@ -1,89 +1,60 @@
 # БЭСМ-6: RTL-реализация и стенд сверки
 
-Рукописный SystemVerilog RTL советской ЭВМ БЭСМ-6 и стенд, который сравнивает
-его с независимым C#-эталоном. Проект отвечает на практический вопрос: можно ли
-воспроизвести архитектуру БЭСМ-6 в современном RTL и доказать совпадение
-состояния, памяти и вывода на реальных программах.
+Рукописный SystemVerilog RTL советской ЭВМ БЭСМ-6 и дифференциальный стенд,
+который сравнивает его с независимым C#-эталоном. Проект отвечает на
+практический вопрос: можно ли воспроизвести архитектуру БЭСМ-6 в современном
+RTL и доказать совпадение состояния, памяти и вывода на реальных программах.
 
 Это **функциональная RTL-симуляция и hosted/diagnostic-стенд**. Это не нативная
-загрузка ОС, не готовая FPGA-платформа и не подписанный кремний.
+загрузка ОС, не подписанный кремний и не готовая плата: FPGA-профили
+поставляются как RTL-исходники без fit/timing/bitstream.
 
 ## Архитектура
 
-Общая схема SoC. Подробнее — [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md);
-исходники, SVG и PDF — [`docs/diagrams/`](docs/diagrams/README.md).
-
 ![Общая схема SoC](docs/diagrams/01-general-soc.png)
 
-## Что уже работает
+Общая схема SoC. Подробнее — [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md);
+исходники схем — [`docs/diagrams/`](docs/diagrams/README.md).
 
-- **Hosted-функционал:** 13 из 13 `.dub` программ проходят exact — STOP,
-  `K/H/A/Y/R/C`, все 32K слов памяти и декодированный вывод совпадают с C#.
-  Подтверждено двумя независимыми полными прогонами.
-- **BEMSH** с реальным образом `tapes/bemsh.739`: 1 043 000 retired, exact
-  state/memory/output, 2138/2138 символов.
-- **MONSYS `*assem`:** 880 206 retire-границ, `MEMORY_OK words=32768`,
-  `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`.
-- **CPU и SoC:** 50 архитектурных команд; декодер перечисляет 80 кодовых
-  значений (64 коротких + 16 длинных), включая резерв/экстракоды. FPU
-  E50–E56, extracodes E57/E64/E70/E71, MMU, IRQ, debug/watchpoints,
-  supervisor, boot ROM/copy, bus/arbiter, memory controller, DRAM controller,
-  UART/timer, peripheral bridge.
-- **Конвейер:** 4-стадийный вариант с lockstep на 80/80 канонических кодах
-  декодера. На реальных примерах `assem` даёт CPI 2,916, `b/hello` — 3,025.
-  Все **13/13** pipeline `.dub` прошли exact, без блокеров; 10 примеров
-  (включая `dhrystone-baseline-ftn`) — до retimed FPU, последние 3 Dhrystone —
-  уже с ним.
-- **Верификация:** directed-тесты блоков, lockstep, seeded-random, formal,
-  Verilator lint и generic synthesis.
-- **Документация:** включая препринт [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
-
-> **Про «80 опкодов».** Архитектурный набор БЭСМ-6 — **50 команд**. Число
-> **64** — размер 6-битного поля кода операции короткого формата, **16** —
-> размер 4-битного поля длинного формата. Наш декодер перечисляет все **80**
-> кодовых значений (64 + 16), включая резерв и экстракоды; это не 80 разных
-> исторических инструкций.
-
-## Аналоги и место проекта
-
-**MESM-6 — ближайший аналог:** совместимый с БЭСМ-6 процессор на
-Verilog/SystemVerilog. Реализован пользовательский режим, есть компилятор
-Pascal и демонстрации на Basys 3 и DE10-Lite; проект изначально FPGA-first.
-Ссылки: [статья на Хабре](https://habr.com/ru/post/450502),
-[Hackaday](https://hackaday.com/2019/05/03/add-a-bit-of-soviet-era-super-computing-to-your-fpga),
-[исходники](https://github.com/besm6/mesm6).
-
-Эмуляторная линия — [SIMH-эмулятор БЭСМ-6](https://github.com/besm6/simh) и
-независимый C#-эталон [`besm6.net`](https://github.com/EntityFX/besm6.net);
-последний используется здесь как oracle для сверки.
-
-**Чем отличается b6-rtl-ee.** Реализована полная машина, а не только
-пользовательский режим: supervisor, MMU, экстракоды, IRQ и debug/watchpoints.
-Hosted-сверка с C#-эталоном дифференциальная и точная на 13 программах `.dub` —
-состояние, все 32 768 слов памяти и декодированный вывод. Добавлены формальные
-safety-доказательства (не coverage closure). При этом b6-rtl-ee **не FPGA-first**
-и не заявляет аппаратную готовность: это функциональная RTL-симуляция и
-hosted/diagnostic-стенд. MESM-6 остаётся ближайшим аналогом; отличие — в
-полноте машины и способе доказательства соответствия эталону.
-
-## Чего пока нет
+## Статус
 
 | Направление | Статус |
 |---|---|
-| Hosted 13 `.dub` | **13/13 PASS exact** |
-| BEMSH | **PASS exact** |
-| MONSYS `*assem` | **PASS exact** |
-| Pipeline `.dub` | **13/13 PASS exact** (10 до retimed FPU, 3 Dhrystone с ним) |
-| Formal | **36 задач:** 26 PASS, 2 UNKNOWN, 8 expected FAIL |
-| Verilator lint | **0 warnings** |
-| Generic synthesis | 218 153 cell SoC, 180 831 cell CPU |
-| Mapped synthesis / STA | **заблокировано** — нет Liberty/OpenSTA/SDC |
-| FPGA / board | **исключено** |
-| Native MONSYS OS boot | **вне scope** по принятому решению |
-| Физическая лента | контроллера нет; media — dense-модель |
+| Hosted `.dub` (golden) | **13/13 PASS exact** |
+| Pipeline `.dub` | **13/13 PASS exact** |
+| Paged MMU | 147 checks + directed FPGA smoke |
+| FPGA-профили | A200T / Zynq-7020 / Tang 138K (RTL) |
+| ECP5-85F timing | **7,65 МГц** baseline; **18,37 МГц** с 2-stage FPU¹ |
+| Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
+| 33 / 77 МГц | **цели**, не достигнуты |
+| Native OS boot | **не доказан, вне scope** |
 
-Generic-числа ячеек не являются LUT, µm², fmax или площадью. Никаких
-timing/area-заявлений без mapped netlist и STA нет.
+¹ ветка `fpu-pipeline`, block-level OOC harness; не Xilinx/Tang и не ASIC.
+Полная матрица «доказано / измерено / не заявляется» —
+[`docs/status.md`](docs/status.md).
+
+## Что реализовано
+
+- **CPU:** 50 архитектурных команд; декодер перечисляет 80 кодовых значений
+  (64 коротких + 16 длинных), включая резерв и экстракоды. Golden core —
+  явный четырёхфазный автомат; pipeline core — 4 стадии IF/ID/EX/WB с fetch
+  FIFO, forwarding и точным commit.
+- **SoC:** MMU fetch/data, bus и service arbiter, memory controller, boot
+  ROM/copy, IRQ, supervisor, debug/watchpoints, UART/timer, peripheral bridge.
+- **FPU и экстракоды:** E50–E56; E57/E64/E70/E71; math/print/media.
+- **Paged MMU:** страницы 1024 слова, PTE `present/modified/referenced`,
+  `r/w/x`, supervisor, `ppn`; page-fault с cause/address; RP/RZ import.
+- **FPGA-профили:** A200T, Zynq-7020, Tang 138K; 32/64/128K, SD media,
+  paged MMU (opt-in), общий параметризуемый слой.
+- **Верификация:** directed-тесты блоков, lockstep 80/80, seeded-random,
+  formal safety, Verilator lint, generic synthesis, ECP5 post-route timing,
+  Sky130 mapped area.
+
+> **Про «80 опкодов».** Архитектурный набор БЭСМ-6 — **50 команд**. Число
+> **64** — размер 6-битного поля кода операции короткого формата, **16** —
+> размер 4-битного поля длинного формата. Декодер перечисляет все **80**
+> кодовых значений (64 + 16), включая резерв и экстракоды; это не 80 разных
+> исторических инструкций.
 
 ## Быстрый старт
 
@@ -92,17 +63,13 @@ timing/area-заявлений без mapped netlist и STA нет.
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
 
-# Быстрый smoke
 python -X utf8 -m unittest tests.test_besm6_rtl -v
 python -X utf8 tools/rtl_sim.py --top besm6_machine `
   --mem sv/tb/fixtures/hello.mem --expect 1
 python -X utf8 tools/rtl_sim.py --top besm6_machine `
   --mem sv/tb/fixtures/smoke.mem --expect 2
-```
 
-Полная сверка примеров:
-
-```powershell
+# Полная сверка примеров с C#-эталоном
 python -X utf8 tools/dub_regression.py `
   --out-root "$env:TEMP\opencode\b6-regression" `
   --pattern "examples/**/*.dub"
@@ -116,161 +83,142 @@ python -X utf8 tools/dub_regression.py `
   --only b/hello --pipe-core
 ```
 
-Полный `unittest discover` на текущем дереве: **348 ran, 346 OK, 2 skipped,
-0 failures/errors**. Оба skip — opt-in long pipeline `.dub` (`BESM6_PIPE_DUB=1`,
-`BESM6_PIPE_DUB_HELLO=1`), не отсутствующие фикстуры. Clean checkout:
-**345 ran, 337 OK, 8 skipped, 0 failures**; fast CI: **24 ran, 0 skipped**.
+Быстрый CI (Python compile + unit subset + discovery):
 
-## Как устроен проект
+```powershell
+python -X utf8 tools/ci_run.py --mode fast `
+  --out-dir "$env:TEMP\opencode\b6-ci"
+```
+
+## Структура репозитория
 
 ```text
 CPU core (golden 4-фазный или 4-stage pipeline)
    │
-   ├── MMU (fetch/data)
+   ├── MMU (fetch/data; legacy или paged)
    ├── bus / service arbiter
-   │      ├── memory controller ──► SRAM 32K×48
+   │      ├── memory controller ──► SRAM/BRAM 32/64/128K × 48
    │      ├── boot ROM / boot copy
    │      ├── IRQ controller / timer / UART / peripheral bridge
    │      └── xc wrapper ──► math / print / media
    └── supervisor / debug / native dispatch
 ```
 
-- **Golden core** — явный четырёхфазный автомат
-  `RPK → PVR → SPOP → IZOP → RETIRE`; он остаётся эталоном для сверки.
-- **Pipeline core** — `IF → ID → EX → MEM/WB` с fetch FIFO, forwarding,
-  store buffer и точным commit.
-- **Официальный SoC top** — `besm6_soc_complete_top`. Остальные SoC top-ы —
-  validation/legacy slices, их границы описаны в
-  [`docs/soc.md`](docs/soc.md).
-
-### Структура репозитория
-
 | Каталог | Что внутри |
 |---|---|
-| `sv/rtl/` | RTL: CPU, SoC, MMU, память, сервисы, boot, периферия |
+| `sv/rtl/` | RTL: CPU, SoC, MMU, память, сервисы, boot, периферия, FPGA-профили |
 | `sv/tb/` | тестбенчи, RAM, media-memory sim, фикстуры |
 | `tests/` | unit/directed/lockstep/formal-обвязка |
 | `tools/` | Icarus-обвязка, C#-мост, regression-runner, компараторы |
 | `examples/` | Dhrystone, Fortran, Pascal, Algol, BESM-shell, FOREX |
 | `tapes/` | образы MONSYS и библиотек |
-| `docs/` | архитектура, память, верификация, план, статья |
-| `synth/` | generic synthesis, formal, readiness |
+| `docs/` | архитектура, статус, верификация, платы, статья |
+| `synth/` | generic synthesis, formal, ECP5, Sky130, readiness |
+| `fpga/` | A200T, Zynq-7020, Tang 138K: top, filelist, constraints, README |
 | `microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
-| `verilator/` | быстрый C++-harness для `besm6_core_pipe` + Icarus-эталон |
+| `verilator/` | быстрый C++-harness для `besm6_core_pipe` |
 | `hybrid/` | C++ media-модель и DPI-шим для hybrid Verilator |
 
-## Проверки и результаты
+## Доказательная база
 
-### Hosted-прогоны
+### Функциональный гейт
 
-13/13 `.dub` проходят с exact state/memory/output. Отдельно проверены BEMSH
-и MONSYS `*assem`; подробная таблица — в
+13 из 13 `.dub` проходят exact: STOP, `K/H/A/Y/R/C`, все 32 768 слов памяти
+и декодированный вывод совпадают с C#. Отдельно проверены BEMSH
+(1 043 000 retired, 2138/2138 символов) и MONSYS `*assem`
+(`MEMORY_OK words=32768`, `OUTPUT_OK chars=1302`). Таблица —
 [`docs/regression.md`](docs/regression.md).
 
-### Конвейер
+### Производительность
 
-- 80/80 канонических кодов декодера в lockstep;
-- 30 pipeline-тестов (включая retimed-FPU unit);
-- **13/13** pipeline `.dub` PASS exact; агрегатный CPI 2,776 (2,504–3,172);
-  10 примеров — до retimed FPU, 3 Dhrystone — после. Доказательство — union
-  трёх прогонов (main 6, small 5 с дубликатом `bemsh`, remaining Dhrystone 3),
-  не один `summary.json`;
-- `assem` — CPI 2,916; `b/hello` — CPI 3,025;
-- таблица и run roots — [`docs/regression.md`](docs/regression.md);
-  история stale-prefetch — [`docs/pipeline.md`](docs/pipeline.md).
+| Ядро | CPI (13 примеров) | MIPS при 18,37 МГц | MIPS при 33 МГц |
+|---|---:|---:|---:|
+| Golden | 4,190 | ~4,4 | ~7,9 |
+| Pipeline | 2,776 | ~6,6 | ~11,9 |
 
-Важно: конвейер улучшает архитектурный CPI, но **не ускоряет event-driven
-симуляцию Icarus**. На раннем `assem` (до M4b2c) wall-clock вырос с 276 до
-652 секунд; после retimed FPU не перемерялся.
+`MIPS = f / CPI` — guest-time при immediate-ready памяти; внешняя SRAM/DDR
+и wait states снизят реальный throughput. FPU-pipelining добавляет +1 цикл
+на fast FPU-операцию; точная дельта — в `docs/microarchitecture.md`.
 
-### Verilator
+### Схемы и paging
 
-Для ускорения RTL-регрессии есть отдельный harness для `besm6_core_pipe`:
-C++-модель, память 32K×48, bounded-программы и независимый Icarus-эталон.
+- `docs/architecture-diagrams.md` — SoC, процессор, paging, три платы.
+- `docs/paging-swap.md` — модель страниц 1024 слова, PTE, swap через SD.
+- `docs/fpga-profiles.md` — A200T/Zynq/Tang, 32/64/128K, non-claims.
 
-Измерено на одной и той же программе (50 000 retire / 100 000 тактов):
+### Timing и площадь
 
-```text
-Icarus     18,1 с   ~5 500 тактов/с
-Verilator   0,38 с  ~264 000 тактов/с
-ускорение  ~47,8×
-```
+| Цель | Результат | Уровень |
+|---|---|---|
+| ECP5-85F, baseline FPU | 7,65 МГц post-route | measured |
+| ECP5-85F, 2-stage FPU | 18,37 МГц post-route¹ | measured |
+| Sky130 HD, `besm6_core_pipe` | 0,507 мм², 88 609 cells | measured (area) |
+| Artix-7 / Zynq PL / Tang | — | not claimed |
 
-Это **bounded core workload**, а не полная машина и не 13 `.dub`. Icarus
-остаётся для directed/X/debug, full-machine `.dub` и финального signoff;
-Verilator — для быстрых итераций CPU/FPU и CPI.
+¹ block-level OOC harness, legacy ABC без ECP5 delay model; 33 МГц не
+достигнуты, критический путь после 2-stage FPU — fetch FIFO.
+Детали — `synth/ecp5/README.md`, `synth/sta/README.md`.
 
-**Промежуточная стратегия:** core-harness собирается с `OPT_*=-O1`
-(build ~15 с, A/B в [`verilator/README.md`](verilator/README.md)); полные
-`.dub` идут на Icarus.
+### Formal и lint
 
-Full-RTL hierarchical Verilator **работает** и даёт exact на `smoke`, `hello`
-и `assem` (1302/1302 output, 32768/32768 memory), но на O0 сборка занимает
-~7,5 мин при пике ~14,2 ГБ, а `assem` идёт **333 с против 243 с у Icarus**.
-Это путь для эквивалентностной проверки, не для ускорения регрессии:
-[`docs/verilator.md`](docs/verilator.md).
+36 formal-задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 expected FAIL
+(negative controls); очередь памяти доказана unbounded композиционным PDR.
+Verilator lint — **0 warnings**. Generic synthesis проходит structural
+`check`; full-top даёт 1 warning (async load в `besm6_media.sv`), 0 problems.
 
-**Hybrid Verilator:** CPU/шина/MMU/print/math — RTL, `besm6_media` заменена
-C++-моделью через DPI. Быстрый вариант **D (pipeline core + O2)**: на `assem`
-— exact state/32768 memory/output SHA, **24,4 с против 220,3 с у Icarus
-(~9,0×)**; все **13/13** hosted `.dub` прошли exact через `--hybrid-exe`,
-суммарно **1284,5 с против 11 717,2 с (~9,1×)**. Сборка ~54–73 с при пике
-~2,0–2,1 ГБ, exe 3,97 МБ. Это **не** full-RTL media signoff и **не**
-cycle-accurate: media RTL остаётся референсом на Icarus, а hybrid — быстрый
-pre-screen. Детали —
-[`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md).
+## FPGA-профили
 
-### Formal
+| Профиль | 32K | 64K | 128K | Paging | Media |
+|---|---|---|---|---|---|
+| A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | opt-in | SD SPI |
+| Zynq-7020 | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
+| Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
 
-36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 expected FAIL
-(negative controls). Очередь памяти доказана unbounded композиционным PDR;
-прямой монолитный PDR остаётся UNKNOWN и задокументирован. Это
-safety-доказательства, не coverage closure. Детали — [`synth/formal/README.md`](synth/formal/README.md).
-
-### Lint и synthesis
-
-Verilator — **0 warnings**. Yosys+Slang проходит CPU-only и full-top
-structural `check`; full-top даёт **1 warning** (async load `p_attach.i` в
-`besm6_media.sv:1121`), 0 problems; CPU-only — 0 warnings / 0 problems;
-получен generic netlist. Mapped synthesis и STA
-заблокированы отсутствием Liberty, OpenSTA, SDC и mapped netlist. Детали —
-[`synth/complete/README.md`](synth/complete/README.md).
+Default везде — **32K direct/identity**. Paging включается опционально.
+Нет Vivado/Gowin EDA, поэтому нет fit, utilization, fmax или bitstream.
 
 ## Документация
 
-- Архитектура и карта памяти — [`docs/soc.md`](docs/soc.md);
-- блоки SoC — [`docs/soc.md`](docs/soc.md);
-- границы RTL/моделей — [`docs/rtl-status.md`](docs/rtl-status.md);
-- соглашение об именовании (C-active (историческое ApplyC) → `c_active`) — [`docs/extracode.md`](docs/extracode.md);
-- план и критерии приёмки — [`docs/roadmap.md`](docs/roadmap.md);
-- статус примеров — [`docs/regression.md`](docs/regression.md);
-- план конвейера — [`docs/pipeline.md`](docs/pipeline.md);
-- микроархитектура CPU/SoC — [`docs/microarchitecture.md`](docs/microarchitecture.md);
-- подкачка/выкачка и page-fault — [`docs/paging-swap.md`](docs/paging-swap.md);
-- FPGA-профили A200T/Zynq/Tang — [`docs/fpga-profiles.md`](docs/fpga-profiles.md);
-- архитектурные схемы (общая и по платам) — [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md);
-- система команд (ISA reference) — [`docs/isa.md`](docs/isa.md);
-- formal — [`synth/formal/README.md`](synth/formal/README.md);
-- synthesis readiness — [`docs/rtl-status.md`](docs/rtl-status.md);
-- native boot blocker — [`docs/monsys.md`](docs/monsys.md);
-- microcode-пилот — [`microcode/phase1-report.md`](microcode/phase1-report.md);
-- Verilator-harness — [`verilator/README.md`](verilator/README.md);
-- full-machine Verilator: hierarchical path и его цена — [`docs/verilator.md`](docs/verilator.md);
-- hybrid Verilator с C++ media: [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md);
-- препринт — [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md).
+- [`docs/status.md`](docs/status.md) — доказательная база и границы.
+- [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md) — схемы.
+- [`docs/soc.md`](docs/soc.md) — официальный SoC top и карта памяти.
+- [`docs/microarchitecture.md`](docs/microarchitecture.md) — стадии, FPU, CPI,
+  память/шина/MMU.
+- [`docs/isa.md`](docs/isa.md) — ISA reference (LoongArch-style).
+- [`docs/pipeline.md`](docs/pipeline.md) — история и план конвейера.
+- [`docs/paging-swap.md`](docs/paging-swap.md) — paging/swap.
+- [`docs/fpga-profiles.md`](docs/fpga-profiles.md) — три платы.
+- [`docs/regression.md`](docs/regression.md) — 13 `.dub`, BEMSH, Dhrystone.
+- [`docs/rtl-status.md`](docs/rtl-status.md) — границы RTL/моделей.
+- [`docs/chip-economics.md`](docs/chip-economics.md) — платы, ECP5, Sky130.
+- [`docs/monsys.md`](docs/monsys.md) — native boot blocker.
+- [`docs/extracode.md`](docs/extracode.md) — контракт CPU ↔ сервисы.
+- [`docs/verilator.md`](docs/verilator.md) — full-machine Verilator.
+- [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
+- [`docs/roadmap.md`](docs/roadmap.md) — Definition of Done и backlog.
+- [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — препринт.
 
-## Статус
+## Аналоги и место проекта
 
-```text
-verified=false
-hardwareOsBootProven=false
-timingStatus=unknown
-```
+Ближайший аналог — [MESM-6](https://github.com/besm6/mesm6): совместимый с
+БЭСМ-6 процессор на Verilog, пользовательский режим, компилятор Pascal,
+демонстрации на Basys 3 и DE10-Lite. Эмуляторная линия —
+[SIMH-эмулятор БЭСМ-6](https://github.com/besm6/simh) и C#-эталон
+[`besm6.net`](https://github.com/EntityFX/besm6.net), который используется
+здесь как oracle.
 
-Функциональная RTL-часть, hosted-сверка, pipeline-прогон 13/13, hybrid-прогон
-13/13 и полная регрессия (**348 ran / 346 OK / 2 opt-in skips**) закрыты.
-Дальше — только при наличии внешних входов — mapped synthesis/STA. FPGA/board
-и native OS boot остаются вне scope.
+Отличие b6-rtl-ee — полная машина (supervisor, MMU, экстракоды, IRQ, debug) и
+дифференциальная exact-сверка на 13 программах, а не только пользовательский
+режим. При этом проект не заявляет аппаратную готовность.
+
+## Ограничения
+
+- Native MONSYS OS boot **не доказан** и вынесен из scope.
+- Нет физического ленточного контроллера; media — модель/SD-backend.
+- Реальная SD-карта, электрика и hot-plug не проверены.
+- Нет fit/bitstream/fmax для A200T/Zynq/Tang; нет ASIC timing.
+- Hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
+- Generic cells и AIG — не LUT, не µm² и не fmax.
 
 ## Лицензия
 

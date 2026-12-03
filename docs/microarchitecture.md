@@ -3,7 +3,7 @@
 Дополнение к [`isa.md`](isa.md), [`pipeline.md`](pipeline.md) и
 [`soc.md`](soc.md). Здесь — **как устроен CPU/SoC внутри**: стадии, тракты,
 hazard/forwarding, FPU, память/шина/MMU, supervisor/IRQ/debug и измеренные
-CPI/area.
+CPI/area. Схема процессора — [`architecture-diagrams.md`](architecture-diagrams.md) §3.
 
 > **Границы.** Это функциональная RTL-микроархитектура, не timing sign-off.
 > `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
@@ -331,6 +331,19 @@ vs Icarus, но не cycle-accurate.
 - Pipeline vs golden: **−105 092 cells (−58,0 %)**, CMOS-proxy **−56,3 %**;
 - FPU — **78,5 %** pipeline core;
 - Это generic cells, не LUT/µm²; mapped STA/fmax нет.
+
+### 9.3. Измеренная частота FPGA (ECP5-85F)
+
+| Конфигурация | fmax post-route | WNS vs 33 МГц |
+|---|---:|---:|
+| baseline FPU (1-stage) | 7,65 МГц | −100,3 нс |
+| 2-stage FPU fast path | **18,37 МГц** | −24,1 нс |
+| 3-stage (cross-check) | 17,92 МГц | −25,5 нс |
+
+Block-level OOC harness, legacy ABC без ECP5 delay model; 33 МГц не
+достигнуты. После 2-stage FPU критический путь — fetch FIFO
+(`u_fetch_fifo`), не FPU. Xilinx/Tang fmax не измерен. Детали —
+`synth/ecp5/README.md`.
 
 ## 10. Проверка
 

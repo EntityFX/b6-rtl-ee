@@ -1,9 +1,34 @@
 # RTL regression: `.dub`, Dhrystone и DMIPS
 
-Дата: 02.12.2026. Ниже — **hosted/diagnostic fixtures**, а не native MONSYS
-boot и не аппаратная готовность. Два полных прогона 13 `.dub` — снимок
-`b8b964d` и снимок `97f8a70`: **13/13 PASS**, 0 blockers. Исторические
-результаты на `75864fb` сохранены с пометкой и не являются текущим статусом.
+Дата: 03.12.2026. Ниже — **hosted/diagnostic fixtures**, а не native MONSYS
+boot и не аппаратная готовность.
+
+## Текущий gate (03.12.2026, слитый main)
+
+13 уникальных `.dub` прогнаны тремя группами; все — **PASS exact** (STOP;
+state/memory/output совпали с C#). Это golden core, default 32K.
+
+| Пример | retired | cycles | CPI |
+|---|---:|---:|---:|
+| algol | 787 666 | 3 409 143 | 4,328 |
+| assem | 880 206 | 3 737 457 | 4,246 |
+| b/fibonacci | 7 887 113 | 33 639 812 | 4,265 |
+| b/hello | 5 735 543 | 24 747 285 | 4,315 |
+| bemsh | 1 043 000 | 4 560 559 | 4,373 |
+| dhrystone-baseline-ftn | 6 998 824 | 28 765 512 | 4,110 |
+| dhrystone-baseline | 5 623 553 | 23 128 638 | 4,113 |
+| dhrystone-num1-ftn | 7 001 021 | 28 774 371 | 4,110 |
+| dhrystone-num10-ftn | 7 018 051 | 28 843 429 | 4,110 |
+| forex | 1 326 148 | 5 672 280 | 4,277 |
+| fortran | 1 365 277 | 5 823 447 | 4,265 |
+| ftn | 1 309 483 | 5 553 184 | 4,241 |
+| pascal | 1 600 097 | 6 867 621 | 4,292 |
+| **Итого** | **48 575 982** | **203 522 738** | **4,190** |
+
+Агрегат совпадает с ранее зафиксированным golden baseline
+(203 522 738 cycles, CPI 4,190), что подтверждает отсутствие регрессии.
+Pipeline-агрегат — 134 865 677 cycles, CPI 2,776 (таблица ниже, union трёх
+прогонов).
 
 Полный suite на текущем дереве: **348 ran, 346 OK, 2 skipped,
 0 failures/errors**; оба skip — opt-in long pipeline `.dub`
