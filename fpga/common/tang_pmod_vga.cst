@@ -1,0 +1,82 @@
+// ===========================================================================
+// TEMPLATE ONLY -- NOT A REAL PINOUT.  DO NOT ADD THIS FILE AS-IS.
+// ===========================================================================
+//
+// Tang Mega 60K/138K Dock: 4-bit-per-colour VGA on the PMOD/2x20P header.
+//
+// Every ball name below is a TOKEN such as PMOD_VGA_R0.  The Sipeed all-pin
+// CST does not publish the PMOD/2x20P header map, so this repository does not
+// invent locations.  Replace each token with a verified ball from the actual
+// dockboard schematic, then mark it verified in docs/board-bringup.md.
+//
+// This file is intentionally NOT referenced by tang60k.gowin.tcl or
+// tang138k.gowin.tcl.  If you add it to a project, also make sure:
+//   * the 12 colour bits are the ONLY rgb_o bits constrained, or the wrapper
+//     exposes a 12-bit VGA port -- an unconstrained top-level port is a fit
+//     error;
+//   * the chosen header bank is 3.3 V (the 60K user-key bank is 1.5 V);
+//   * the analog network is designed for 0.7 Vpp into 75 ohm.  A bare 3.3 V
+//     R-2R ladder is out of spec; use a buffer/attenuator or a video DAC.
+//
+// Suggested source bits (4 MSBs per colour):
+//   red   = rgb_o[23:20]
+//   green = rgb_o[15:12]
+//   blue  = rgb_o[7:4]
+//
+// `de_o` is optional for VGA (sync defines blanking); it is mapped here only
+// so the top-level port is not left unconstrained.
+//
+// ---------------------------------------------------------------------------
+// Red channel (4-bit R-2R; R ~= 500 ohm, 2R ~= 1 kohm, 1%)
+// ---------------------------------------------------------------------------
+// IO_LOC  "rgb_o[23]" PMOD_VGA_R0;
+// IO_PORT "rgb_o[23]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[22]" PMOD_VGA_R1;
+// IO_PORT "rgb_o[22]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[21]" PMOD_VGA_R2;
+// IO_PORT "rgb_o[21]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[20]" PMOD_VGA_R3;
+// IO_PORT "rgb_o[20]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Green channel
+// ---------------------------------------------------------------------------
+// IO_LOC  "rgb_o[15]" PMOD_VGA_G0;
+// IO_PORT "rgb_o[15]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[14]" PMOD_VGA_G1;
+// IO_PORT "rgb_o[14]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[13]" PMOD_VGA_G2;
+// IO_PORT "rgb_o[13]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[12]" PMOD_VGA_G3;
+// IO_PORT "rgb_o[12]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Blue channel
+// ---------------------------------------------------------------------------
+// IO_LOC  "rgb_o[7]" PMOD_VGA_B0;
+// IO_PORT "rgb_o[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[6]" PMOD_VGA_B1;
+// IO_PORT "rgb_o[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[5]" PMOD_VGA_B2;
+// IO_PORT "rgb_o[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "rgb_o[4]" PMOD_VGA_B3;
+// IO_PORT "rgb_o[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Syncs and data enable.  The core drives hsync/vsync active-low (VGA
+// polarity) and de_o active-high.
+// ---------------------------------------------------------------------------
+// IO_LOC  "hsync_o" PMOD_VGA_HSYNC;
+// IO_PORT "hsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "vsync_o" PMOD_VGA_VSYNC;
+// IO_PORT "vsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "de_o"    PMOD_VGA_DE;
+// IO_PORT "de_o"    IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Grounds: use at least one header GND per colour pair.  These are not FPGA
+// pins and do not belong in the CST; wire them on the adapter.
+// ---------------------------------------------------------------------------
+// PMOD_VGA_GND0 = header GND
+// PMOD_VGA_GND1 = header GND
+// PMOD_VGA_GND2 = header GND
