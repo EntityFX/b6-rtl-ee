@@ -161,10 +161,17 @@ shared-datapath variant below is the kept result.
 | Metric | Value |
 |---|---:|
 | Post-route fmax (seed 1) | **22.77 MHz** (43.92 ns) |
+| Post-route fmax (seed 2) | **20.71 MHz** (48.29 ns) |
+| Post-route fmax (seed 3) | **22.03 MHz** (45.39 ns) |
 | WNS vs 33 MHz (seed 1) | **−13.62 ns** |
-| Critical path | `u_core.id_ex_a_q` → ID/EX branch/EA → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` CE |
-| Critical path composition | **43.92 ns** (13.57 ns logic + 30.36 ns routing) |
-| Critical path is FPU? | **No** |
+| WNS vs 33 MHz (seed 2) | **−17.99 ns** |
+| WNS vs 33 MHz (seed 3) | **−15.09 ns** |
+| Seed range (1–3) | **20.71–22.77 MHz**; median 22.03 |
+| Critical path (seed 1) | `u_core.id_ex_a_q` → ID/EX branch/EA → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` CE |
+| Critical path (seed 2) | `u_core.ex_wb_operand_q` → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` |
+| Critical path (seed 3) | `u_core.ex_wb_reg_q` → hazard/forwarding → `u_core.u_fetch_fifo.entry_q` |
+| Critical path composition (seed 1) | **43.92 ns** (13.57 ns logic + 30.36 ns routing) |
+| Critical path is FPU? | **No** (all three seeds end at fetch-FIFO entry) |
 | LUT4 / CCU2C / FF (mapped) | 14,242 / 1,651 / 4,484 |
 | `TRELLIS_COMB` | 17,986 / 83,640 (21.5 %) |
 | MULT18X18D / DP16KD | 14 / 0 |
@@ -176,9 +183,15 @@ step; the post-route critical path remains the fetch/hazard cone, so slow-op
 latency improved (DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 commit cycles)
 without an fmax regression. The full `.dub` pipeline gate on this exact RTL is
 **13/13 PASS exact** (CPI 2.9194 vs 2.9347 baseline, −0.52 %; see
-`docs/pipeline.md` §5.7). Seeds 2–3 were started on the same netlist but did
-not finish within this session (the host was shared with other gates); the
-seed-1 non-regression result is the recorded one.
+`docs/pipeline.md` §5.7).
+
+Three seeds on the same netlist give **20.71–22.77 MHz** (median 22.03), i.e.
+2.71–2.98× over the 7.65 MHz baseline. The spread is **9.0 %** below seed 1;
+this is still a seed sample, not a distribution. On the same seed 2 the
+previous index-order result was 20.66 MHz, so the grouped slow path does not
+regress the matched-seed comparison. In all three seeds the critical path ends
+at `u_fetch_fifo.entry_q`, confirming the limiter is the EX hazard/forwarding
+cone feeding fetch-FIFO, **not the FPU**.
 
 Artifacts:
 
@@ -186,7 +199,9 @@ Artifacts:
 |---|---|
 | `%TEMP%\opencode\ecp5-divpack-g8\synth_ooc_abc.log` | 8-bit grouped slow path synthesis (legacy ABC) |
 | `%TEMP%\opencode\ecp5-divpack-g8\core_ooc_abc.json` | nextpnr input netlist |
-| `%TEMP%\opencode\ecp5-divpack-g8\pnr_33_seed1.log`, `report_33_seed1.json` | seed-1 P&R / timing |
+| `%TEMP%\opencode\ecp5-divpack-g8\pnr_33_seed1.log`, `report_33_seed1.json` | seed-1 P&R / timing (22.77 MHz) |
+| `%TEMP%\opencode\ecp5-divpack-g8\pnr_33_seed2.log`, `report_33_seed2.json` | seed-2 P&R / timing (20.71 MHz) |
+| `%TEMP%\opencode\ecp5-divpack-g8\pnr_33_seed3.log`, `report_33_seed3.json` | seed-3 P&R / timing (22.03 MHz) |
 | `%TEMP%\opencode\ecp5-divpack\...` | rejected 16-bit-group experiment (19.89/20.16 MHz) |
 
 ## Why a wrapper is used

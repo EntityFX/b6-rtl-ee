@@ -416,10 +416,11 @@ Early `stop` в DIV теперь останавливает FSM сразу (ос
   **+977 LUT4 (+7.4 %), +147 CCU2C (+9.8 %), −61 FF**. Рост — групповые
   PACK/UNPACK и второй non-restoring шаг DIV; fast path и результат не
   затронуты.
-- Seeds 2–3 запущены на том же netlist (`nextpnr-ecp5 --seed 2/3`); на момент
-  записи ещё выполняются, поэтому здесь фиксируется только seed 1 как
-  обязательный non-regression результат. Диапазон seed'ов — в
-  `synth/ecp5/README.md` после завершения.
+- Seeds 1–3 на том же netlist: **22,77 / 20,71 / 22,03 МГц** (диапазон
+  20,71–22,77, медиана 22,03; WNS −13,62 / −17,99 / −15,09 нс). Критический
+  путь во всех трёх заканчивается на `u_fetch_fifo.entry_q`, то есть лимитер —
+  EX hazard/forwarding, не FPU. На matched seed 2 предыдущий результат был
+  20,66 МГц, на seed 1 — 21,65 МГц, поэтому регрессии нет.
 
 Точность: `FPU_UNIT_TB` — 21 opcode, **23 844** проверки против `fpu_exec`,
 включая zero/all-ones/SAT/max exponent/negative mantissa/rounding ties/2^39/

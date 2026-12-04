@@ -182,7 +182,7 @@ ECP5 block-level OOC harness (seed 1): **21.65 MHz** post-route, WNS
 33.15 ns routing). Старый FPU-путь `ex_wb_opcode_q` → `u_fpu.result_q`
 (7.65 MHz, 130.65 ns) и путь компакции fetch FIFO (18.37 MHz, 54.44 ns)
 ушли из критического пути. После группового slow path (§5.2) — **22.77 MHz**
-(43.92 ns, WNS −13.62 ns), 14 242 LUT4 + 1 651 CCU2C + 4 484 FF; критический
+(43.92 ns, WNS −13.62 ns; seeds 1–3: 20.71–22.77 MHz, медиана 22.03), 14 242 LUT4 + 1 651 CCU2C + 4 484 FF; критический
 путь остался hazard/fetch-FIFO, не FPU. Полный `.dub`-гейт на `fpu-div-pack`
 (та же RTL): **13/13 PASS exact**, CPI **2.9194** против 2.9347 baseline
 (−0.52 %); таблица — `docs/pipeline.md` §5.7. Подробности и логи —

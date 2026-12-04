@@ -30,7 +30,7 @@ ECP5-85F, Sky130 — только площадь.
 | 33 / 77 МГц | **цели**, не достигнуты |
 | Native OS boot | **не доказан, вне scope** |
 
-¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness, seed 1; не Xilinx/Tang и не ASIC.
+¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness; `fpu-div-pack` — seeds 1–3 (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03); не Xilinx/Tang и не ASIC.
 На обеих подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
 «доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
 

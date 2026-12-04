@@ -1,6 +1,8 @@
 # Ответ на рецензию: «RTL-архитектура и FPGA-профили БЭСМ-6»
 
 > **Post-review update (03.12.2026).** После ревизии пять недостающих `.dub` и `b/hello` были прогнаны: ветка `fpu-pipeline` теперь **13/13**, слита в main (`29f68d0`). Текст ниже фиксирует состояние на момент рецензии (7/13) и остаётся историческим; актуальные числа — в `paper-fpga-besm6.md`.
+>
+> **Post-review update 2 (04.12.2026).** Дополнительно закрыт grouped slow path FPU (`fpu-div-pack`): **13/13 PASS exact**, CPI **2,9194** (все 13), ECP5 seeds 1–3 — **22,77 / 20,71 / 22,03 МГц** (медиана 22,03). Детали — `paper-fpga-besm6.md` §9.5 и `synth/ecp5/README.md`.
 
 **Рукопись:** [`paper-fpga-besm6.md`](paper-fpga-besm6.md) (ревизия 2, 03.12.2026).
 **Рецензия:** [`reviews/paper-fpga-besm6-peer-review.md`](reviews/paper-fpga-besm6-peer-review.md).

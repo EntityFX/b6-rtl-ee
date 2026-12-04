@@ -18,7 +18,7 @@ exact), **measured** (вывод инструмента на указанной 
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
-| ECP5-85F + grouped slow FPU | **22,77 МГц** (seed 1; seeds 2–3 в работе) | measured (ветка `fpu-div-pack`, `378e4fd`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
+| ECP5-85F + grouped slow FPU | **22,77 МГц** seed 1; **20,71–22,77 МГц** на seeds 1–3 (медиана 22,03) | measured (ветка `fpu-div-pack`, `378e4fd`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
 | 33 МГц на ECP5 | **не достигнуто** | target | WNS −15,9 нс |
 | 77 МГц | **не продемонстрировано** | target | — |
 | Xilinx / Tang fmax | **не измерено** | not claimed | нет vendor STA |
@@ -56,12 +56,13 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 | ECP5-85F | baseline FPU (1-stage) | **7,65 МГц** | −100,3 нс |
 | ECP5-85F | 2-stage FPU fast path | **18,37 МГц** | −24,1 нс |
 | ECP5-85F | + index-order fetch FIFO | **21,65 МГц** | −15,9 нс |
-| ECP5-85F | + grouped slow FPU (`fpu-div-pack`) | **22,77 МГц** | −13,6 нс |
+| ECP5-85F | + grouped slow FPU (`fpu-div-pack`) | **22,77 МГц** (seeds 1–3: 20,71–22,77; медиана 22,03) | −13,6 нс (seed 1) |
 | ECP5-85F | 3-stage FPU (cross-check) | 17,92 МГц | −25,5 нс |
 
 - Инструмент: `nextpnr-ecp5` 0.11.1, post-route, LFE5U-85F CABGA381.
 - Поток: block-level OOC harness, legacy ABC без ECP5 delay model.
 - 21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней подтверждены 13/13 hosted `.dub`.
+- `fpu-div-pack`: seeds 1–3 дают **22,77 / 20,71 / 22,03 МГц** (диапазон 20,71–22,77, медиана 22,03); критический путь во всех трёх — на `u_fetch_fifo.entry_q`, не FPU.
 - После 2-stage FPU критический путь — **fetch FIFO**; после index-order FIFO — EX hazard/flush/redirect-конус.
 - 3-я стадия FPU не дала прироста (лимитер сместился) и не оставлена.
 
