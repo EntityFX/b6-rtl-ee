@@ -1,0 +1,183 @@
+// besm6_tang_input -- SoC-domain keyboard event combiner for the Tang UI.
+//
+// Keeps the PS/2 ASCII/function-key decode, the unified page register and the
+// terminal-character arbitration out of the video glue module.  All ports are
+// synchronous to clk (the SoC domain); the raw PS/2 and UART receivers are
+// instantiated by the caller.
+`ifndef BESM6_TANG_INPUT_SV
+`define BESM6_TANG_INPUT_SV
+
+module besm6_tang_input (
+  input  logic       clk,
+  input  logic       rst,
+
+  // UART terminal key events (besm6_uart_key).
+  input  logic [2:0] uart_special,
+  input  logic       uart_special_valid,
+  input  logic [7:0] uart_char,
+  input  logic       uart_char_valid,
+
+  // PS/2 set-2 events (besm6_ps2_rx).
+  input  logic       ps2_key_valid,
+  input  logic [7:0] ps2_key_code,
+  input  logic       ps2_key_ext,
+  input  logic       ps2_key_release,
+
+  // Three debounced Dock keys.
+  input  logic [2:0] ui_key_pressed,
+
+  // Unified outputs.
+  output logic [1:0] page_sel_o,
+  output logic [7:0] term_char_o,
+  output logic       term_we_o
+);
+  // PS/2 set-2 makes for F1/F2/F3: F1=0x05, F2=0x06, F3=0x04.
+  logic       ps2_fkey_valid;
+  logic [1:0] ps2_fkey_page;
+  assign ps2_fkey_valid = ps2_key_valid && !ps2_key_release &&
+                          !ps2_key_ext;
+  always_comb begin
+    ps2_fkey_page = 2'd0;
+    case (ps2_key_code)
+      8'h05:   ps2_fkey_page = 2'd0;  // F1
+      8'h06:   ps2_fkey_page = 2'd1;  // F2
+      8'h04:   ps2_fkey_page = 2'd2;  // F3
+      default: ps2_fkey_page = 2'd0;
+    endcase
+  end
+
+  // Shift state for the convenience ASCII table.
+  logic ps2_shift_q;
+
+  // US set-2 make code -> ASCII.  Returns 0 for keys this table does not map.
+  function automatic logic [7:0] ps2_ascii(input logic [7:0] code,
+                                            input logic       shift);
+    logic [7:0] c;
+    c = 8'h00;
+    case (code)
+      8'h1C: c = shift ? "A" : "a";
+      8'h32: c = shift ? "B" : "b";
+      8'h21: c = shift ? "C" : "c";
+      8'h23: c = shift ? "D" : "d";
+      8'h24: c = shift ? "E" : "e";
+      8'h2B: c = shift ? "F" : "f";
+      8'h34: c = shift ? "G" : "g";
+      8'h33: c = shift ? "H" : "h";
+      8'h43: c = shift ? "I" : "i";
+      8'h3B: c = shift ? "J" : "j";
+      8'h42: c = shift ? "K" : "k";
+      8'h4B: c = shift ? "L" : "l";
+      8'h3A: c = shift ? "M" : "m";
+      8'h31: c = shift ? "N" : "n";
+      8'h44: c = shift ? "O" : "o";
+      8'h4D: c = shift ? "P" : "p";
+      8'h15: c = shift ? "Q" : "q";
+      8'h2D: c = shift ? "R" : "r";
+      8'h1B: c = shift ? "S" : "s";
+      8'h2C: c = shift ? "T" : "t";
+      8'h3C: c = shift ? "U" : "u";
+      8'h2A: c = shift ? "V" : "v";
+      8'h1D: c = shift ? "W" : "w";
+      8'h22: c = shift ? "X" : "x";
+      8'h35: c = shift ? "Y" : "y";
+      8'h1A: c = shift ? "Z" : "z";
+      8'h16: c = shift ? "!" : "1";
+      8'h1E: c = shift ? "@" : "2";
+      8'h26: c = shift ? "#" : "3";
+      8'h25: c = shift ? "$" : "4";
+      8'h2E: c = shift ? "%" : "5";
+      8'h36: c = shift ? "^" : "6";
+      8'h3D: c = shift ? "&" : "7";
+      8'h3E: c = shift ? "*" : "8";
+      8'h46: c = shift ? "(" : "9";
+      8'h45: c = shift ? ")" : "0";
+      8'h29: c = " ";
+      8'h5A: c = 8'h0D;               // Enter
+      8'h66: c = 8'h08;               // Backspace
+      8'h0D: c = 8'h09;               // Tab
+      8'h76: c = 8'h1B;               // Esc
+      8'h4E: c = shift ? "_" : "-";
+      8'h55: c = shift ? "+" : "=";
+      8'h54: c = shift ? "{" : "[";
+      8'h5B: c = shift ? "}" : "]";
+      8'h5D: c = shift ? "|" : "\\";
+      8'h4C: c = shift ? ":" : ";";
+      8'h52: c = shift ? "\"" : "'";
+      8'h41: c = shift ? "<" : ",";
+      8'h49: c = shift ? ">" : ".";
+      8'h4A: c = shift ? "?" : "/";
+      8'h0E: c = shift ? "~" : "`";
+      default: c = 8'h00;
+    endcase
+    ps2_ascii = c;
+  endfunction
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      ps2_shift_q <= 1'b0;
+    else if (ps2_key_valid && !ps2_key_ext) begin
+      if ((ps2_key_code == 8'h12) || (ps2_key_code == 8'h59))
+        ps2_shift_q <= !ps2_key_release;
+    end
+  end
+
+  logic       ps2_char_valid;
+  logic [7:0] ps2_char;
+  always_comb begin
+    ps2_char       = ps2_ascii(ps2_key_code, ps2_shift_q);
+    ps2_char_valid = ps2_key_valid && !ps2_key_release && !ps2_key_ext &&
+                     (ps2_char != 8'h00);
+  end
+
+  // ---------------------------------------------------------------------
+  // Unified page selection.  UART F1/F2/F3 has priority, then PS/2 F1/F2/F3,
+  // then the Dock keys (next / previous / home).
+  // ---------------------------------------------------------------------
+  logic [1:0] page_q;
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      page_q <= 2'd0;
+    end else if (uart_special_valid &&
+                 (uart_special >= 3'd5) && (uart_special <= 3'd7)) begin
+      page_q <= uart_special[1:0] - 2'd1;  // 5->0, 6->1, 7->2
+    end else if (ps2_fkey_valid &&
+                 ((ps2_key_code == 8'h05) || (ps2_key_code == 8'h06) ||
+                  (ps2_key_code == 8'h04))) begin
+      page_q <= ps2_fkey_page;
+    end else if (ui_key_pressed[0]) begin
+      page_q <= (page_q == 2'd2) ? 2'd0 : (page_q + 2'd1);
+    end else if (ui_key_pressed[1]) begin
+      page_q <= (page_q == 2'd0) ? 2'd2 : (page_q - 2'd1);
+    end else if (ui_key_pressed[2]) begin
+      page_q <= 2'd0;
+    end
+  end
+
+  assign page_sel_o = page_q;
+
+  // ---------------------------------------------------------------------
+  // Terminal character stream (UART and PS/2).  UART has priority over PS/2
+  // in the rare cycle where both produce a byte.
+  // ---------------------------------------------------------------------
+  always_comb begin
+    term_we_o   = 1'b0;
+    term_char_o = 8'h00;
+    if (uart_char_valid) begin
+      term_we_o   = 1'b1;
+      term_char_o = uart_char;
+    end else if (uart_special_valid &&
+                 ((uart_special == 3'd1) || (uart_special == 3'd2) ||
+                  (uart_special == 3'd4))) begin
+      term_we_o   = 1'b1;
+      term_char_o = (uart_special == 3'd1) ? 8'h0D :
+                    (uart_special == 3'd2) ? 8'h08 : 8'h09;
+    end else if (ps2_char_valid) begin
+      term_we_o   = 1'b1;
+      term_char_o = ps2_char;
+    end
+  end
+
+endmodule
+
+`endif  // BESM6_TANG_INPUT_SV

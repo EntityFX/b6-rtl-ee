@@ -5,6 +5,7 @@
 +incdir+sv/rtl
 
 sv/rtl/besm6_pkg.sv
+sv/rtl/besm6_video_pkg.sv
 sv/rtl/besm6_decoder.sv
 sv/rtl/besm6_alu.sv
 sv/rtl/besm6_address_unit.sv
@@ -28,6 +29,9 @@ sv/rtl/besm6_media.sv
 sv/rtl/besm6_xc_wrapper.sv
 sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv
+sv/rtl/besm6_uart_key.sv
+sv/rtl/besm6_ps2_rx.sv
+sv/rtl/besm6_ui_keys.sv
 sv/rtl/besm6_timer.sv
 sv/rtl/besm6_cpu_top_pipe.sv
 sv/rtl/besm6_soc_complete_top.sv
@@ -41,5 +45,17 @@ sv/rtl/besm6_sd_spi.sv
 sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_media_router.sv
 sv/rtl/besm6_drum_store.sv
+
+// Text video/UI, keyboard and clock-domain crossing.
+sv/rtl/besm6_font8x16.sv
+sv/rtl/besm6_video_text.sv
+sv/rtl/besm6_tmds_encoder.sv
+sv/rtl/besm6_hdmi_tx.sv
+sv/rtl/besm6_cdc_char_fifo.sv
+sv/rtl/besm6_cdc_bundle.sv
+sv/rtl/besm6_tang_clock.sv
+sv/rtl/besm6_tang_input.sv
+sv/rtl/besm6_tang_video_ui.sv
+
 sv/rtl/besm6_tang138k_top.sv
 fpga/tang60k/besm6_tang60k_top.sv

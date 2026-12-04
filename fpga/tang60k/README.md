@@ -78,14 +78,22 @@ The merged text video/UI core (`besm6_video_text`) measures **5 312 LUT +
 = 104/118 BSRAM** (14 free); full mode is 110/118.  The full SoC fit still
 decides whether video fits; the 138K (340 BSRAM) is the safe target.
 
-RTL for a PS/2 receiver, the three-key page selector and a UART terminal key
-mapper is in [`docs/keyboard-input.md`](../../docs/keyboard-input.md) and is
-**not** wired into this board top.  The real three user-key locations are in
-[`tang60k_dock.cst`](tang60k_dock.cst) (AB13/Y12/AA13) and the pin table in
-[`docs/dock-pinout.md`](../../docs/dock-pinout.md); the legacy
-[`tang60k_keyboard_placeholder.cst`](tang60k_keyboard_placeholder.cst) still
-has fake PS/2 pin numbers.  The board has no USB host, so a USB keyboard needs
-a USB-to-PS/2 adapter.  No on-board keyboard input is claimed.
+The 60K top now instantiates the video/UI glue with `VIDEO_COMPACT=1` and
+drives both the SoC and pixel domains from `besm6_tang_clock`.  The default
+`PLL_IMPL=0` stub divides the 50 MHz V22 oscillator by 2 to 25 MHz; it is not
+the exact 25.175 MHz VGA clock and the 5x HDMI clock is unavailable.  See
+[`docs/tang-video-ui.md`](../../docs/tang-video-ui.md) for the PLL seam, CDC
+policy and reset polarity.
+
+The PS/2 receiver, page selector and UART terminal key mapper are described in
+[`docs/keyboard-input.md`](../../docs/keyboard-input.md) and are now wired into
+this board top through `besm6_tang_video_ui` / `besm6_tang_input`.  The real
+user-key locations are in [`tang60k_dock.cst`](tang60k_dock.cst):
+`key_i[0]`=AB13, `key_i[1]`=Y12, and AA13=`dock_rst_n_i` (active-low reset).
+`key_i[2]`/home is not separately mapped on the Dock; add a PMOD key if needed.
+The PS/2 pins are not assigned because the PMOD/2x20P map must come from the
+Dock schematic.  The board has no USB host, so a USB keyboard needs a
+USB-to-PS/2 adapter.  No on-board keyboard input is claimed.
 
 ## 2. Memory architecture
 
