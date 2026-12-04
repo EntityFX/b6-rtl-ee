@@ -15,19 +15,32 @@ Sources: `besm6.net/book/02-architecture.md` §2.2.3, §2.3.2–2.3.3;
 
 ### 1.1. Address translation
 
-- 15-bit virtual address = **9-bit virtual page number** (`addr[14:6]`) +
-  **6-bit offset** (`addr[5:0]`).
-- Page = **64 words**; virtual space = **512 pages** = 32K words.
-- **РПА** (512 registers) per virtual page:
-  - physical page number (9 bits);
-  - **present** — page is in main memory;
-  - **modified** — page has been written;
-  - **referenced** — page has been accessed.
-- Translation: `paddr = (physical_page << 6) | offset`.
-- `present=0` → **page-fault interrupt**; the OS loads the page from a drum or
-  disk and updates РПА.
+Authoritative sources: `БЭСМ6-ТО-I-общее-описание-машины` §3.2, §4.7;
+`БЭСМ6-ТО-IX-описание-системы-команд` §4.30.
+
+- 15-bit **mathematical (virtual) address** = **5-bit sheet number**
+  (`addr[14:10]`) + **10-bit offset** (`addr[9:0]`).
+- Sheet = **1024 words**; mathematical space = **32 sheets** = 32K words.
+  In the original specification a "page"/"лист" is 1024 words, not 64.
+- **Регистр приписки (РП)** — 32 registers, one per mathematical sheet.  Each
+  holds the **physical sheet number**, which is *wider* than the 5-bit
+  mathematical number: 6 bits for 64K (64 physical sheets), 7 bits for 128K
+  (128 physical sheets).
+- Translation: `paddr = (physical_sheet << 10) | offset`.
+- A zero assignment register means the sheet is "closed"; an access raises the
+  protection interrupt.  Separate 4×8-bit protection registers (РЗ) gate
+  operand/fetch access; the supervisor loads РП/РЗ with `ЗпР (002)`.
+- The wider physical sheet number is exactly why a fixed 15-bit program
+  address can reach 64K/128K of physical memory: 32K is directly visible and
+  the rest is selected by the assignment registers under supervisor control.
+  (`БЭСМ6-ТО-I` §3.1: "прямая адресация 32К слов и косвенная — до 128К".)
 - **Associative memory**: 16 entries (tag + 48-bit word + busy), a cache in
   front of main memory; not the page table.
+
+> Note: some secondary descriptions (e.g. `besm6.net/book/02-architecture.md`
+> §2.2.3) give 512 pages of 64 words with 9-bit physical page numbers.  That
+> contradicts the original technical description above and the repo's RTL/C#
+> model, which both use 32 × 1024-word sheets.
 
 ### 1.2. Protection and M17
 
@@ -65,7 +78,8 @@ Sources: `besm6.net/book/02-architecture.md` §2.2.3, §2.3.2–2.3.3;
 
 ## 2. What besm6.net actually implements
 
-The C# reference is a **model**, not the historical 512×64 hardware table.
+The C# reference is a **model**, not the historical 32×1024-word assignment
+hardware.
 
 ### 2.1. Page assignment
 
@@ -235,8 +249,9 @@ This is a **new module**; the existing `besm6_mmu` stays the default for
 ## 8. Non-claims
 
 - This is not a native OS boot proof.
-- The historical 512×64 page table is **not** reproduced bit-for-bit; the
-  chosen model is the 1024-word C#/media-compatible page with fault/swap added.
+- The historical 32×1024-word assignment table is **not** reproduced
+  bit-for-bit; the chosen model is the 1024-word C#/media-compatible page with
+  fault/swap added.
 - No DRAM timing, seek latency, ECC or physical controller claims.
 
 ## 9. Implemented standalone module: `besm6_mmu_paged`
