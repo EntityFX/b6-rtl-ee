@@ -131,6 +131,11 @@ media-only card image.
 - OSS tooling accepts the device for P&R and bitstream packing:
   `nextpnr-himbaechel --device GW5AT-LV60PG484AC1/I0` and
   `gowin_pack -d GW5AT-60B` (validated on a tiny design).
+- **Core-only pipeline P&R** (`besm6_core_pipe_ooc`) on GW5AT-60B:
+  **21.37 MHz** (beta=0.8), 24 967 LUT4 (41.7 %), 4 484 FF, 0 BSRAM,
+  3 504 ALU; bitstream 17.3 MB.  The **default heap placer failed** to find
+  a legal placement; `--placer-heap-beta 0.8` was required.  175 hold/min
+  violations and 11 warnings; experimental CST, **not board sign-off**.
 
 ## 4. What is not claimed
 

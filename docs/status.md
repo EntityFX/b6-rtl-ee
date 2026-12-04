@@ -25,7 +25,8 @@ exact), **measured** (вывод инструмента на указанной 
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core, не golden Tang top) | `synth/ecp5/README.md` |
 | Tang/60K board-top fmax | **не измерен**; board top uses the golden core (CPI 4,190), full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
-| GW5AT-60B fit | **не прогнан**; 32K-only, 118 BSRAM | not claimed | `fpga/tang60k/README.md` |
+| GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; default placer failed) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
+| GW5AT-60B full SoC fit | **не прогнан**; 32K-only, 118 BSRAM | not claimed | `fpga/tang60k/README.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |

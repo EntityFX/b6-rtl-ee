@@ -136,8 +136,10 @@ EX hazard/flush/redirect-конус, не FPU. На обеих ветках — 
 **20,31 МГц** (`besm6_core_pipe_ooc`; 24 967 LUT4, 4 484 FF, 0 BSRAM;
 экспериментальный CST, hold/timing warnings) — это **не** golden Tang top и
 не board sign-off. Golden board top использует `besm6_core` (CPI 4,190);
-его full-SoC fmax не измерен. Полный fit **GW5AT-60B** и board-level fmax для
-A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
+его full-SoC fmax не измерен. На **GW5AT-60B** pipeline-core OOC дал
+**21,37 МГц** (beta=0.8; default placer failed; 24 967 LUT4 = 41,7 %).
+Полный fit **GW5AT-60B** и board-level fmax для A200T/Zynq/Tang не измерены;
+ASIC и 77 МГц — тоже.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
