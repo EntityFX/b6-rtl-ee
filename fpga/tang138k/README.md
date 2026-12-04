@@ -26,7 +26,8 @@ fit and `gowin_pack` a tiny-design bitstream; see §8.
 - `besm6_soc_complete_top`: CPU, MMU pair, bus, boot ROM/copy, IRQ,
   supervisor, hosted math/print/media services, UART and timer;
 - one of the three physical memory backends;
-- the pure-RTL SD SPI block device and the 6144-byte media page cache;
+- the pure-RTL SD SPI block device and the 6144-byte media page cache
+  (canonical 1024×48 single-write-port BSRAM: **3 SPX9** in `synth_gowin`);
 - a startup CSR writer that programs the real UART baud divider;
 - reset synchroniser and LED/debug observability.
 

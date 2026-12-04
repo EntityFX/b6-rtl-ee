@@ -14,13 +14,22 @@
 // optional BASE_SECTOR parameter shifts the whole media map up the card so the
 // FAT loader can keep an MBR/FAT partition at low LBAs.
 //
-// A 6144-byte page cache (twelve 512-byte sectors) is kept in inferred memory.
-// Reads/writes inside the cached page are single-cycle after the first access;
-// a page change triggers a dirty write-back (only modified sectors) and then a
-// twelve-sector load.  The E70 software/RISC-V policy layer sees normal word
-// reads/writes and remains responsible for choosing pages/sectors, dirty
-// tracking at the architectural level and scheduling; this block only performs
-// the raw page/sector movement.
+// The page cache is a canonical single-write-port block RAM:
+//
+//   (* ram_style = "block" *) logic [47:0] page_buf [0:1023];
+//   one 48-bit write per cycle, one 48-bit registered read per cycle.
+//
+// A 6144-byte page is twelve 512-byte sectors.  Sector data arrives as one
+// 4096-bit beat; it is streamed into the cache one byte per cycle and packed
+// into 48-bit words.  Write-back packs one 512-byte sector by reading one word
+// at a time and serialising its bytes; the sector is then presented to the SD
+// device as the existing 4096-bit write beat.  No 512-byte memory write loop
+// exists, so Yosys sees exactly one memory write port.
+//
+// The E70 software/RISC-V policy layer sees normal word reads/writes and
+// remains responsible for choosing pages/sectors, dirty tracking at the
+// architectural level and scheduling; this block only performs the raw
+// page/sector movement.
 //
 // The sibling hard RISC-V AE350 option is intentionally not implemented here:
 // the AE350 could own SD/FAT/swap policy through the same sector interface, but
@@ -75,10 +84,11 @@ module besm6_media_sd_store #(
   input  logic                    sd_miso_i,
   output logic                    sd_cs_n_o
 );
-  localparam int PAGE_BYTES  = PAGE_WORDS * 6;      // 6144
-  localparam int PAGE_SECTORS= PAGE_BYTES / 512;    // 12
-  localparam int PAGE_W      = (MEDIA_ADDR_W > 10) ? MEDIA_ADDR_W - 10 : 1;
-  localparam int SEC_IDX_W   = (PAGE_SECTORS <= 1) ? 1 : $clog2(PAGE_SECTORS);
+  localparam int PAGE_BYTES   = PAGE_WORDS * 6;      // 6144
+  localparam int PAGE_SECTORS = PAGE_BYTES / 512;    // 12
+  localparam int PAGE_W       = (MEDIA_ADDR_W > 10) ? MEDIA_ADDR_W - 10 : 1;
+  localparam int PAGE_AW      = (PAGE_WORDS <= 1) ? 1 : $clog2(PAGE_WORDS);
+  localparam int SEC_IDX_W    = (PAGE_SECTORS <= 1) ? 1 : $clog2(PAGE_SECTORS);
 
   // Raw SD sector device.
   logic          sd_rd_req;
@@ -117,9 +127,27 @@ module besm6_media_sd_store #(
   );
 
   // ---------------------------------------------------------------------
-  // Page cache.  One architectural media page is 12 sectors.
+  // Page cache: one 48-bit word per media word.
+  //
+  // The RAM is deliberately outside the reset branch: only mem_we/mem_re and
+  // the address/data muxes are registered elsewhere.  This is the canonical
+  // Yosys inferred single-port BSRAM pattern.
   // ---------------------------------------------------------------------
-  logic [7:0]          page_buf [0:PAGE_BYTES-1];
+  (* ram_style = "block" *) logic [47:0] page_buf [0:PAGE_WORDS-1];
+
+  logic                 mem_we;
+  logic                 mem_re;
+  logic [PAGE_AW-1:0]   mem_addr;
+  logic [47:0]          mem_wdata;
+  logic [47:0]          mem_rdata_q;
+
+  always_ff @(posedge clk) begin
+    if (mem_we)
+      page_buf[mem_addr] <= mem_wdata;
+    if (mem_re)
+      mem_rdata_q <= page_buf[mem_addr];
+  end
+
   logic                cache_valid_q;
   logic [PAGE_W-1:0]   cache_page_q;
   logic [PAGE_SECTORS-1:0] cache_dirty_q;
@@ -140,6 +168,18 @@ module besm6_media_sd_store #(
   logic [4095:0]           work_buf_q;
   logic                    flush_mode_q;
 
+  // Sector load: one byte per cycle, accumulated into a 48-bit word.
+  logic [8:0]              load_byte_q;
+  logic [PAGE_AW-1:0]      load_word_q;
+  logic [2:0]              load_lane_q;
+  logic [47:0]             load_acc_q;
+  logic [7:0]              load_byte_c;
+
+  // Write-back pack: one byte per cycle, one word read latency.
+  logic [8:0]              wb_byte_q;
+  logic [PAGE_AW-1:0]      wb_word_q;
+  logic [2:0]              wb_lane_q;
+
   logic        rd_ready_q;
   logic [47:0] rd_rdata_q;
   logic        rd_error_q;
@@ -151,14 +191,15 @@ module besm6_media_sd_store #(
   localparam logic [4:0] ST_IDLE       = 5'd0;
   localparam logic [4:0] ST_CHECK      = 5'd1;
   localparam logic [4:0] ST_WB_FIND    = 5'd2;
-  localparam logic [4:0] ST_WB_BUILD   = 5'd3;
-  localparam logic [4:0] ST_WB_REQ     = 5'd4;
-  localparam logic [4:0] ST_WB_WAIT    = 5'd5;
+  localparam logic [4:0] ST_WB_PACK_RD = 5'd3;
+  localparam logic [4:0] ST_WB_PACK    = 5'd4;
+  localparam logic [4:0] ST_WB_REQ     = 5'd5;
   localparam logic [4:0] ST_LOAD_REQ   = 5'd6;
-  localparam logic [4:0] ST_LOAD_WAIT  = 5'd7;
-  localparam logic [4:0] ST_ACCESS     = 5'd8;
-  localparam logic [4:0] ST_FLUSH_END  = 5'd9;
-  localparam logic [4:0] ST_ERROR      = 5'd10;
+  localparam logic [4:0] ST_LOAD_STREAM= 5'd7;
+  localparam logic [4:0] ST_ACCESS_RD  = 5'd8;
+  localparam logic [4:0] ST_ACCESS_RDW = 5'd9;
+  localparam logic [4:0] ST_ACCESS_WR  = 5'd10;
+  localparam logic [4:0] ST_ERROR      = 5'd11;
 
   logic [4:0] state;
   integer     wb_sel;
@@ -174,6 +215,48 @@ module besm6_media_sd_store #(
                   ({16'd0, page} << 2);
   endfunction
 
+  // Start word/lane of each 512-byte sector inside the 6144-byte page.  A
+  // sector boundary is not word-aligned (512 mod 6 = 2), so write-back must
+  // start at the correct 48-bit word and byte lane.
+  function automatic logic [PAGE_AW-1:0] sector_word(input logic [SEC_IDX_W-1:0] s);
+    case (s)
+      4'd0:  sector_word = 10'd0;
+      4'd1:  sector_word = 10'd85;
+      4'd2:  sector_word = 10'd170;
+      4'd3:  sector_word = 10'd256;
+      4'd4:  sector_word = 10'd341;
+      4'd5:  sector_word = 10'd426;
+      4'd6:  sector_word = 10'd512;
+      4'd7:  sector_word = 10'd597;
+      4'd8:  sector_word = 10'd682;
+      4'd9:  sector_word = 10'd768;
+      4'd10: sector_word = 10'd853;
+      4'd11: sector_word = 10'd938;
+      default: sector_word = 10'd0;
+    endcase
+  endfunction
+
+  function automatic logic [2:0] sector_lane(input logic [SEC_IDX_W-1:0] s);
+    case (s)
+      4'd0:  sector_lane = 3'd0;
+      4'd1:  sector_lane = 3'd2;
+      4'd2:  sector_lane = 3'd4;
+      4'd3:  sector_lane = 3'd0;
+      4'd4:  sector_lane = 3'd2;
+      4'd5:  sector_lane = 3'd4;
+      4'd6:  sector_lane = 3'd0;
+      4'd7:  sector_lane = 3'd2;
+      4'd8:  sector_lane = 3'd4;
+      4'd9:  sector_lane = 3'd0;
+      4'd10: sector_lane = 3'd2;
+      4'd11: sector_lane = 3'd4;
+      default: sector_lane = 3'd0;
+    endcase
+  endfunction
+
+  // Current byte of the 4096-bit SD read beat.
+  assign load_byte_c = sd_rd_data[load_byte_q*8 +: 8];
+
   assign req_page      = pend_addr_q[MEDIA_ADDR_W-1:10];
   assign req_byte_off  = word_byte_off(pend_addr_q[9:0]);
   // Sectors touched by six bytes starting at req_byte_off.  A 6-byte word can
@@ -182,6 +265,39 @@ module besm6_media_sd_store #(
     word_sector_mask = '0;
     word_sector_mask[req_byte_off / 512] = 1'b1;
     word_sector_mask[(req_byte_off + 14'd5) / 512] = 1'b1;
+  end
+
+  // One memory access per cycle: a write during load/write access, a read
+  // during access/write-back pack.  Never both.
+  always_comb begin
+    mem_we    = 1'b0;
+    mem_re    = 1'b0;
+    mem_addr  = '0;
+    mem_wdata = 48'd0;
+    case (state)
+      ST_LOAD_STREAM: begin
+        if (load_lane_q == 3'd5) begin
+          mem_we    = 1'b1;
+          mem_addr  = load_word_q;
+          mem_wdata = {load_byte_c, load_acc_q[39:0]};
+        end
+      end
+      ST_ACCESS_WR: begin
+        mem_we    = 1'b1;
+        mem_addr  = pend_addr_q[PAGE_AW-1:0];
+        mem_wdata = pend_wdata_q;
+      end
+      ST_ACCESS_RD: begin
+        mem_re   = 1'b1;
+        mem_addr = pend_addr_q[PAGE_AW-1:0];
+      end
+      ST_WB_PACK_RD: begin
+        mem_re   = 1'b1;
+        mem_addr = wb_word_q;
+      end
+      default: begin
+      end
+    endcase
   end
 
   assign busy_o = (state != ST_IDLE);
@@ -201,6 +317,13 @@ module besm6_media_sd_store #(
       work_idx_q     <= '0;
       work_buf_q     <= 4096'd0;
       flush_mode_q   <= 1'b0;
+      load_byte_q    <= 9'd0;
+      load_word_q    <= '0;
+      load_lane_q    <= 3'd0;
+      load_acc_q     <= 48'd0;
+      wb_byte_q      <= 9'd0;
+      wb_word_q      <= '0;
+      wb_lane_q      <= 3'd0;
       rd_ready_q     <= 1'b0;
       rd_rdata_q     <= 48'd0;
       rd_error_q     <= 1'b0;
@@ -243,13 +366,17 @@ module besm6_media_sd_store #(
         // Decide hit / evict+load.
         ST_CHECK: begin
           if (cache_valid_q && (cache_page_q == pend_page_q)) begin
-            state <= ST_ACCESS;
+            state <= (pend_write_q ? ST_ACCESS_WR : ST_ACCESS_RD);
           end else if (cache_valid_q && (cache_dirty_q != '0)) begin
             state <= ST_WB_FIND;
           end else begin
             // Invalidate the stale clean page and load the requested one.
             cache_valid_q <= 1'b0;
             work_idx_q    <= '0;
+            load_byte_q   <= 9'd0;
+            load_word_q   <= '0;
+            load_lane_q   <= 3'd0;
+            load_acc_q    <= 48'd0;
             state         <= ST_LOAD_REQ;
           end
         end
@@ -263,7 +390,11 @@ module besm6_media_sd_store #(
               state        <= ST_IDLE;
             end else begin
               work_idx_q <= '0;
-              state      <= ST_LOAD_REQ;
+              load_byte_q <= 9'd0;
+              load_word_q <= '0;
+              load_lane_q <= 3'd0;
+              load_acc_q  <= 48'd0;
+              state       <= ST_LOAD_REQ;
             end
           end else begin
             // Index of the lowest set dirty bit.  A fixed loop with a
@@ -273,17 +404,34 @@ module besm6_media_sd_store #(
               if (cache_dirty_q[b] && (wb_sel < 0))
                 wb_sel = b;
             end
-            work_idx_q <= SEC_IDX_W'(wb_sel);
-            state <= ST_WB_BUILD;
+            work_idx_q  <= SEC_IDX_W'(wb_sel);
+            wb_byte_q   <= 9'd0;
+            wb_word_q   <= sector_word(SEC_IDX_W'(wb_sel));
+            wb_lane_q   <= sector_lane(SEC_IDX_W'(wb_sel));
+            state       <= ST_WB_PACK_RD;
           end
         end
 
-        // Pack one cached sector into the 4096-bit SD write beat.
-        ST_WB_BUILD: begin
-          for (int i = 0; i < 512; i = i + 1)
-            work_buf_q[i*8 +: 8] <= page_buf[work_idx_q*512 + i];
-          work_sector_q <= page_sector(cache_page_q) + {28'd0, work_idx_q};
-          state         <= ST_WB_REQ;
+        // Read one cache word; the next state copies one byte into the SD beat.
+        ST_WB_PACK_RD: begin
+          state <= ST_WB_PACK;
+        end
+
+        ST_WB_PACK: begin
+          work_buf_q[wb_byte_q*8 +: 8] <= mem_rdata_q[wb_lane_q*8 +: 8];
+          if (wb_byte_q == 9'd511) begin
+            work_sector_q <= page_sector(cache_page_q) + {28'd0, work_idx_q};
+            state         <= ST_WB_REQ;
+          end else begin
+            wb_byte_q <= wb_byte_q + 9'd1;
+            if (wb_lane_q == 3'd5) begin
+              wb_lane_q <= 3'd0;
+              wb_word_q <= wb_word_q + 1'b1;
+            end else begin
+              wb_lane_q <= wb_lane_q + 3'd1;
+            end
+            state <= ST_WB_PACK_RD;
+          end
         end
 
         ST_WB_REQ: begin
@@ -298,59 +446,63 @@ module besm6_media_sd_store #(
           end
         end
 
-        // One-cycle wrapper around the SD write port: the request is
-        // combinational in ST_WB_REQ, so just wait here for the pulse.
-        ST_WB_WAIT: begin
-          state <= ST_WB_FIND;
-        end
-
-        // Load twelve sectors into the page cache.
+        // Request one 512-byte SD sector, then stream it into the page cache.
         ST_LOAD_REQ: begin
           if (sd_rd_ready) begin
-            for (int i = 0; i < 512; i = i + 1)
-              page_buf[work_idx_q*512 + i] <= sd_rd_data[i*8 +: 8];
             if (sd_rd_error) begin
               op_error_q <= 1'b1;
               state      <= ST_ERROR;
-            end else if (work_idx_q == PAGE_SECTORS-1) begin
-              cache_valid_q <= 1'b1;
-              cache_page_q  <= pend_page_q;
-              cache_dirty_q <= '0;
-              state         <= ST_ACCESS;
             end else begin
-              work_idx_q <= work_idx_q + 1'b1;
+              load_byte_q <= 9'd0;
+              state       <= ST_LOAD_STREAM;
             end
           end
         end
 
-        ST_LOAD_WAIT: begin
-          state <= ST_LOAD_REQ;
+        ST_LOAD_STREAM: begin
+          // A 48-bit word is committed every sixth byte.  The accumulator is
+          // only used for lanes 0..4 of the current word.
+          if (load_lane_q == 3'd5) begin
+            load_word_q <= load_word_q + 1'b1;
+            load_lane_q <= 3'd0;
+          end else begin
+            load_acc_q[load_lane_q*8 +: 8] <= load_byte_c;
+            load_lane_q <= load_lane_q + 3'd1;
+          end
+
+          if (load_byte_q == 9'd511) begin
+            load_byte_q <= 9'd0;
+            if (work_idx_q == PAGE_SECTORS-1) begin
+              cache_valid_q <= 1'b1;
+              cache_page_q  <= pend_page_q;
+              cache_dirty_q <= '0;
+              state <= (pend_write_q ? ST_ACCESS_WR : ST_ACCESS_RD);
+            end else begin
+              work_idx_q <= work_idx_q + 1'b1;
+              state      <= ST_LOAD_REQ;
+            end
+          end else begin
+            load_byte_q <= load_byte_q + 9'd1;
+          end
         end
 
         // Cache hit or just-loaded page: perform the word access.
-        ST_ACCESS: begin
-          if (pend_write_q) begin
-            for (int i = 0; i < 6; i = i + 1)
-              page_buf[pend_byte_off_q + i] <= pend_wdata_q[i*8 +: 8];
-            cache_dirty_q <= cache_dirty_q | word_sector_mask;
-            wr_ready_q    <= 1'b1;
-            if (op_error_q) wr_error_q <= 1'b1;
-          end else begin
-            rd_rdata_q <= {page_buf[pend_byte_off_q + 5],
-                           page_buf[pend_byte_off_q + 4],
-                           page_buf[pend_byte_off_q + 3],
-                           page_buf[pend_byte_off_q + 2],
-                           page_buf[pend_byte_off_q + 1],
-                           page_buf[pend_byte_off_q + 0]};
-            rd_ready_q <= 1'b1;
-            if (op_error_q) rd_error_q <= 1'b1;
-          end
-          state <= ST_IDLE;
+        ST_ACCESS_RD: begin
+          state <= ST_ACCESS_RDW;
         end
 
-        ST_FLUSH_END: begin
-          flush_done_q <= 1'b1;
-          state        <= ST_IDLE;
+        ST_ACCESS_RDW: begin
+          rd_rdata_q <= mem_rdata_q;
+          rd_ready_q <= 1'b1;
+          if (op_error_q) rd_error_q <= 1'b1;
+          state      <= ST_IDLE;
+        end
+
+        ST_ACCESS_WR: begin
+          cache_dirty_q <= cache_dirty_q | word_sector_mask;
+          wr_ready_q    <= 1'b1;
+          if (op_error_q) wr_error_q <= 1'b1;
+          state         <= ST_IDLE;
         end
 
         ST_ERROR: begin
@@ -374,11 +526,15 @@ module besm6_media_sd_store #(
     end
   end
 
-  // The SD request lines are combinational in the request states.  The device
-  // holds them until its ready pulse, so a single-cycle state is enough.
-  assign sd_rd_req    = (state == ST_LOAD_REQ);
+  // The SD request lines are combinational in the request states.  Gate each
+  // request with its own ready pulse: rd_ready/wr_ready is registered by
+  // besm6_sd_spi and the consumer sees it one cycle after the device raised it.
+  // Without the gate the request would still be high on that cycle, so the
+  // device would launch a second identical command and its later ready/data
+  // could be mistaken for the next sector.
+  assign sd_rd_req    = (state == ST_LOAD_REQ) && !sd_rd_ready;
   assign sd_rd_sector = page_sector(pend_page_q) + {28'd0, work_idx_q};
-  assign sd_wr_req    = (state == ST_WB_REQ);
+  assign sd_wr_req    = (state == ST_WB_REQ) && !sd_wr_ready;
   assign sd_wr_sector = work_sector_q;
   assign sd_wr_data   = work_buf_q;
 
@@ -390,7 +546,7 @@ module besm6_media_sd_store #(
   assign flush_done_o = flush_done_q;
 
   // Keep the latched byte offset observable for debug; it is also used by the
-  // access state above.
+  // word-sector mask.
   logic unused_off;
   assign unused_off = ^pend_byte_off_q;
 endmodule
