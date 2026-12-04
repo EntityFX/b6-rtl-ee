@@ -101,6 +101,20 @@ def _find_verilator() -> tuple[Path, Path] | None:
     return None
 
 
+def _verilator_env(binary: Path, root: Path) -> dict[str, str]:
+    """Environment that lets verilator_bin find its DLLs on Windows."""
+    env = dict(os.environ, VERILATOR_ROOT=str(root))
+    search = [
+        binary.parent,
+        binary.parent.parent / "lib",
+        binary.parent.parent / "bin",
+    ]
+    path = os.pathsep.join(str(p) for p in search if p.is_dir())
+    if path:
+        env["PATH"] = path + os.pathsep + env.get("PATH", "")
+    return env
+
+
 class TestCdcSource:
     def test_files_exist(self) -> None:
         for path in [*CDC_RTL, STRESS_TB, DOCS / "cdc-verification.md"]:
@@ -229,7 +243,7 @@ class TestCdcLint:
         if lint is None:
             pytest.skip("Verilator 5.x not found")
         verilator, root = lint
-        env = dict(os.environ, VERILATOR_ROOT=str(root))
+        env = _verilator_env(verilator, root)
         for top, sources in (
             ("besm6_cdc_char_fifo", [RTL / "besm6_cdc_char_fifo.sv"]),
             ("besm6_cdc_bundle", [RTL / "besm6_cdc_bundle.sv"]),
@@ -256,7 +270,7 @@ class TestCdcLint:
         if lint is None:
             pytest.skip("Verilator 5.x not found")
         verilator, root = lint
-        env = dict(os.environ, VERILATOR_ROOT=str(root))
+        env = _verilator_env(verilator, root)
         result = subprocess.run(
             [
                 str(verilator), "--lint-only", "-Wall", "-Wno-fatal",
