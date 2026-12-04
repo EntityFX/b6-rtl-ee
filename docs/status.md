@@ -27,7 +27,7 @@ exact), **measured** (вывод инструмента на указанной 
 | 77 МГц | **не продемонстрировано** | target | — |
 | Xilinx / Tang fmax | **не измерено** | not claimed | нет vendor STA |
 | Sky130 HD area (pipe core) | **0,507 мм²**, 88 609 cells | measured (area) | `synth/sta/README.md` |
-| Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A) | `sv/rtl/besm6_mem_bsram.sv` |
+| Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A); `tests/test_besm6_bsram_gowin.py` | `sv/rtl/besm6_mem_bsram.sv` |
 | ASIC timing | **нет** | not claimed | нет OpenSTA |
 | Native MONSYS OS boot | **не доказан, вне scope** | not claimed | `docs/monsys.md` |
 | Реальная SD-карта | **не проверена** | not claimed | stub-симуляция |

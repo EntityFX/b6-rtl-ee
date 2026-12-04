@@ -109,6 +109,8 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - Tang 60K: 32K wrapper elaboration, boot smoke и paging по общему Tang RTL;
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
+- Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
+  regression `tests/test_besm6_bsram_gowin.py`;
 - OSS-инструменты принимают оба Tang-кристалла: `nextpnr-himbaechel`
   (`GW5AST-138C`, `GW5AT-60B`) и `gowin_pack` (bitstream на tiny-дизайне);
 - shared paged MMU: 147 checks; unit/suite тесты зелёные.
