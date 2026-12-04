@@ -25,3 +25,7 @@ besm6_print.sv
 besm6_media.sv
 besm6_xc_wrapper.sv
 besm6_machine.sv
+// Platform-agnostic text video/UI core (see docs/video-text.md).
+besm6_video_pkg.sv
+besm6_font8x16.sv
+besm6_video_text.sv
