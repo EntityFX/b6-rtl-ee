@@ -1,9 +1,10 @@
 # Dub loader: FAT/menu flow for an arbitrary `.dub` on Tang
 
-Status: **host-side prototype and partial RTL prototype**.  This document
-describes a concrete FAT16/FAT32 read-only menu design, the exact SD/media
-layout used by the prototype, the implemented/tested pieces, and the parts that
-remain interface specifications or are blocked.
+Status: **host-side prototype plus an integrated RTL loader prototype**.  This
+document describes the FAT16/FAT32 read-only menu, the exact SD/media layout,
+the implemented/tested RTL (including the two-client SD pin arbiter, UART menu
+and media-store handover), and the parts that remain blocked on hardware or on
+the separate media page-cache fix.
 
 This is not a native MONSYS OS-boot claim.  The proven functional path is the
 hosted MONSYS job path (see [`monsys.md`](monsys.md)); the native C# reference
@@ -114,42 +115,24 @@ For the selected file:
 - A premature end-of-chain, cluster `< 2`, or read error is an explicit error;
   do not pad silently.
 
-### 3.4 UART menu (interface specification; not implemented in RTL)
+### 3.4 UART menu (implemented)
 
-The prototype leaves the menu FSM as a clearly specified consumer of the
-directory reader.  A future `besm6_dub_menu` should:
+`besm6_dub_menu` consumes the directory reader's entry stream and the
+`besm6_uart_key` special events:
 
-- Print a header and one line per file:
-  `[n] NAME.EXT  size  cluster`
-- Accept a decimal index followed by Enter, or `R` to rescan, `Q` to boot the
-  currently loaded job.
-- Reject out-of-range input and rescan on card removal.
-- Expose a simple start/select interface to the file stream and job writer.
+- F1/F2/F3 select the first/second/third visible `*.JOB` (up to three are
+  retained);
+- Enter loads the selected package (slot 0 if none is selected);
+- R rescans the root directory.
 
-Suggested module ports:
+It emits `MENUn`, `SEL n`, `LOAD`, `DONE` and `ERROR` as short ASCII lines on
+the UART TX pin.  The menu exposes the selected cluster, byte size and word
+count (computed by a 32-cycle divide by six) to the wrapper; it never invents
+file contents or silently substitutes a different file.  Out-of-range
+selections are ignored, and a missing package leaves the menu in the entry list.
 
-```systemverilog
-module besm6_dub_menu (
-  input  logic clk, rst,
-  input  logic scan_start_i,
-  output logic scan_busy_o, scan_done_o, scan_error_o,
-  // entry stream from besm6_fat_dir_reader
-  input  logic entry_valid_i,
-  input  logic [87:0] entry_name_i,
-  input  logic [31:0] entry_cluster_i,
-  input  logic [31:0] entry_size_i,
-  input  logic [7:0] uart_rx_data_i,
-  input  logic uart_rx_valid_i,
-  output logic [7:0] uart_tx_data_o,
-  output logic uart_tx_valid_o,
-  output logic file_start_o,
-  output logic [31:0] file_cluster_o,
-  output logic [31:0] file_size_o
-);
-```
-
-The menu must not invent file contents or silently substitute a different file
-if the selected package is missing.
+Actual ports are in `sv/rtl/besm6_dub_menu.sv`; the wrapper connections are in
+`sv/rtl/besm6_sd_loader_top.sv`.
 
 ## 4. Boot flow
 
@@ -160,16 +143,18 @@ if the selected package is missing.
 4. `besm6_fat_file_stream` walks the selected file's cluster chain.
 5. `besm6_job_image_loader` assembles little-endian 6-byte words and writes
    them through the media word port at `dest_word_base = 0x008000` (drum 1).
-6. The loader releases the card to `besm6_media_sd_store` (pin mux or a shared
-   sector arbiter).  Media reads now see MONSYS at disk 24 and the physIo clone.
+6. The loader flush-writes dirty media pages, then releases the card to
+   `besm6_media_sd_store` and re-initialises its engine (card handover).
+   Media reads now see MONSYS at disk 24 and the physIo clone.
 7. The boot ROM copies the 12 loader words/9 table words and resets to
    `K = 1032`, `H = 0`.
 8. The hosted MONSYS job path runs.  This is the proven path; it is not a
    native OS boot.
 
-The implemented RTL covers steps 2 (directory scan), 4 (file sector stream) and
-5 (word writer), plus the SD byte/sector engine.  Steps 1/6 pin arbitration and
-step 3 UART menu remain integration work.
+The implemented RTL now covers steps 1-6: SD byte/sector engine, shared pin
+arbitration, directory scan, UART menu, file sector stream, word writer, page
+flush and handover re-init.  The standalone integration wrapper is
+`besm6_sd_loader_top`; see section 6.1.
 
 ## 5. Host tool
 
@@ -230,13 +215,71 @@ New modules in `sv/rtl/`:
 | `besm6_fat_dir_reader.sv` | MBR/superfloppy + BPB + FAT16 root + FAT32 root chain; emits 8.3 entries | `tests/test_besm6_dub_loader.py::test_fat16_root_directory_scan`, `::test_fat32_root_directory_scan` |
 | `besm6_fat_file_stream.sv` | FAT16/FAT32 cluster-chain file -> 512-byte beats | `::test_fat16_file_stream_multi_cluster` |
 | `besm6_job_image_loader.sv` | beats -> little-endian 48-bit words -> media write port | `::test_job_image_writer` |
-| existing `besm6_sd_spi.sv` | SPI-mode init + CMD17 sector read | `::test_sd_spi_init_and_read` |
-| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; new `BASE_SECTOR` parameter; page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector) |
+| `besm6_sd_arbiter.sv` | exclusive two-client CS/SCLK/MOSI mux, request/grant, MISO broadcast, guarded idle switch | `tests/test_besm6_sd_loader.py::test_arbiter_request_grant_and_idle` |
+| `besm6_dub_menu.sv` | collects up to three `*.JOB` entries, F1/F2/F3 + Enter + R, 32-cycle divide-by-six, ASCII status | indirect (`test_fat_menu_job_load_and_media_handover`) |
+| `besm6_sd_loader_top.sv` | integration wrapper: two staged inits, scan/load, media-store write port, flush + handover re-init, external media port | `::test_fat_menu_job_load_and_media_handover` |
+| existing `besm6_sd_spi.sv` | SPI-mode init + CMD17/CMD24 sector engine | `::test_sd_spi_init_and_read`, integration |
+| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; `BASE_SECTOR`; page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector) + integration |
 
 `besm6_tang138k_top` and `fpga/tang60k/besm6_tang60k_top` gained a
 `MEDIA_SD_BASE_SECTOR` parameter (Tang 60K wrapper defaults to 24576; the
 138K top defaults to the legacy 0).  The store parameter default remains 0, so
 existing media-only images are unchanged.
+
+### 6.1 SD bus ownership and handover
+
+`besm6_sd_arbiter` muxes the card's CS/SCLK/MOSI pins from one of two clients
+and broadcasts the card's MISO output to both:
+
+* client 0 is the loader (`besm6_sd_spi` + FAT/file blocks) and has fixed
+  priority;
+* client 1 is `besm6_media_sd_store` and is selected whenever the loader is not
+  requesting the bus;
+* only the granted client may start a card init or a sector transaction.  The
+  grant is the init-ownership token;
+* the arbiter never preempts a busy client.  It switches only after the current
+  owner drops its request, reports `!busy`, and holds CS high;
+* every switch passes through guarded idle cycles (CS high, SCLK low, MOSI
+  high).  With no request the same safe idle state is driven.
+
+`besm6_sd_loader_top` sequences the two clients instead of letting both
+`besm6_sd_spi` instances auto-initialise at reset:
+
+1. each client is held in reset until its first grant, so the first init runs
+   alone on a driven bus;
+2. the media store initialises first, then the loader.  Both remain
+   initialised across later pin-mux switches.  This assumes SDHC/SDXC block
+   addressing (`CCS=1`); on an SDSC card the loader's CMD0 would reset the
+   block length, so the media engine would need a re-init after the loader's
+   init and before its first CMD24.  That is a real-card bring-up item;
+3. the loader scans FAT and streams the selected `*.JOB`; media page loads and
+   write-backs are interleaved through the arbiter;
+4. after the word writer finishes, the loader stops requesting the bus, the
+   media store flushes dirty pages, and the wrapper pulses a media-store
+   re-init before asserting `menu_done_o`;
+5. from `menu_done_o` onward the external media word port is routed to
+   `besm6_media_sd_store`.
+
+The wrapper also masks a loader sector request on the cycle `rd_ready_o` is
+high (plus one holdoff cycle).  Without this, `besm6_sd_spi` could see the old
+level request for one cycle and launch a second CMD17 with the previous
+registered sector number.  The FAT blocks drop `rd_req` before the next
+request, so the mask is a harmless one-cycle bubble.
+
+### 6.2 UART menu
+
+`besm6_dub_menu` needs no video core.  It accepts the `besm6_uart_key` special
+events:
+
+* F1/F2/F3 select the first/second/third visible `*.JOB`;
+* Enter loads the selected package (slot 0 if none selected);
+* R rescans the root directory in menu/done/error.
+
+It emits short ASCII messages on the same UART TX pin:
+`MENUn`, `SEL n`, `LOAD`, `DONE`, `ERROR`.  The word count is computed by a
+32-cycle restoring divide by six, so no variable divider is inferred.  The
+selected cluster/size and the directory geometry feed `besm6_fat_file_stream`;
+`besm6_job_image_loader` writes at `DEST_WORD_BASE = 0x008000` (drum 1).
 
 The RTL tests use:
 - a Python-generated reversed-byte sector hex image (byte 0 in
@@ -269,9 +312,15 @@ engine to become idle before descending CS.
 | Media write error | `wr_ready_i && wr_error_i` | `error_o`; no bogus done |
 | `.dub` dropped without `.JOB` | menu has no package | explicit "no package" message |
 | FAT volume is not read-only clean | not checked | prototype writes nothing; a read-only card is recommended |
+| Both clients drive SD pins | arbiter exclusive grant | non-granted client CS stays high |
+| Switch while a client is mid-byte | `busy_i` + CS-high check | arbiter waits, then inserts idle cycles |
+| Loader re-launches a stale CMD17 on the ready cycle | `rd_ready` mask + holdoff | one-cycle request bubble; next sector uses the updated LBA |
+| Card state left between loader and media store | flush + media-store re-init | `menu_done_o` only after re-init completes |
+| Multi-sector media page load | known `besm6_media_sd_store` page-cache handoff race | loader/handover test targets sector 0 of the page; slots 1..11 are shifted until the separate page-cache fix lands |
 
-The FAT32 root-chain loop bound and a full media/SD pin arbiter are the two
-most important missing robustness pieces before hardware use.
+The FAT32 root-chain loop bound and the media-store page-cache handoff are the
+remaining robustness pieces before hardware use.  The SD pin arbiter and the
+loader/media handover are now implemented and simulated.
 
 ## 8. Tests and evidence
 
@@ -279,24 +328,63 @@ Run:
 
 ```powershell
 python -m pytest tests/test_besm6_dub_loader.py -q
+python -m pytest tests/test_besm6_media.py -q
+python -m pytest tests/test_besm6_sd_loader.py -q
 ```
 
-Current result in this worktree: **8 passed**.  This includes:
-- the optional C# fixture comparison (skipped if the C# repository/dotnet is
-  absent),
-- FAT16 and FAT32 directory scans with zero and nonzero sector latency,
-- a 1436-byte multi-cluster file whose streamed bytes match the source FNV,
-- the job-word writer with immediate and delayed media readiness,
-- real SPI-mode SD init and one CMD17 read against a strict card model.
+Current result in this worktree:
+
+- `tests/test_besm6_dub_loader.py`: **8 passed** (optional C# fixture
+  comparison skipped when .NET is absent; FAT16/FAT32 scans; multi-cluster FNV
+  stream; job writer; strict-card CMD17);
+- `tests/test_besm6_media.py`: **2 passed** (directed media bench + extra
+  parameterized slots);
+- `tests/test_besm6_sd_loader.py`: **2 passed**: the arbiter bench and the
+  end-to-end FAT-menu/job/handover bench.
+
+The integration bench (`tb_besm6_sd_loader_integration`) uses a host image made
+by `tools/dub_loader_image.py --media-base-lba 256 --partition-lba 1
+--partition-sectors 128 --fat-bits 16`.  The Python test zeroes the drum-1 media
+page in the image, so the RTL must write it.  The behavioural card implements
+SPI-mode CMD0/8/55/41/58/16/17/24.  Observed run (~1.18 M cycles):
+
+- FAT scan finds one `*.JOB`;
+- F1 + Enter over a real 115200 8N1 serial line selects and loads it;
+- the card's media word 0x008000 page (sector `BASE_SECTOR + 384` = 640) holds
+  the 40 little-endian job words;
+- reading the same words back through the media word port returns the same
+  values (the handover flush + re-init invalidated the cache, so these are real
+  SD loads);
+- a post-handover external write + flush + read returns a new value;
+- `owner=2` (media store owns the bus) and `cmd0>=3` (loader + media initial
+  init and a handover re-init).
+
+Resource evidence (Yosys `synth_gowin -family gw5a`, `-noiopads`, module-level;
+**not** a fit, place-and-route or timing result):
+
+| Block | Cells | LUTs | Wide mux | FF | BSRAM |
+|---|---:|---:|---:|---:|---:|
+| `besm6_sd_arbiter` | 48 | 26 | 1 | 11 | 0 |
+| `besm6_dub_menu` | 1,132 | 501 | 150 | 434 | 0 |
+| `besm6_uart_key` | 280 | 136 | 13 | 71 | 0 |
+| existing `besm6_sd_spi` | 19,284 | 9,551 | 1,233 | 8,393 | 0 |
+
+The blackboxed wrapper (FAT reader/streamer, job writer and media store stubbed)
+mapped to 76,062 cells, 4,882 FF, 38,067 LUTs and ~33k wide muxes.  That number
+is a coarse mapping count dominated by the 4096-bit SD sector buffers and the
+flattened wiring; it is not an area sign-off.  A full wrapper synthesis with the
+real `besm6_media_sd_store` was **not** completed: Yosys expands its 6 KiB page
+cache into registers and exceeded the host RAM budget.  The store internals are
+unchanged by this work.
 
 Not run / not claimed:
-- no synthesis, timing, or place-and-route;
-- no real SD card or Tang board;
-- no full UART menu;
-- no pin arbitration between the loader and `besm6_media_sd_store`;
+- no real SD card, Tang board, timing, place-and-route or bitstream;
+- no full `besm6_tang138k_top` integration or resource fit;
+- no SDSC-card block-length handover (the simulation models an SDHC card);
 - no native MONSYS OS boot;
-- the full integration testbench that downloads a package and starts MONSYS was
-  not written.
+- the media-store page-cache handoff race is still present (separate fix); the
+  integration test is restricted to sector 0 of the loaded page, which is valid
+  for the chosen job size.
 
 ## 9. Non-claims
 
@@ -311,19 +399,21 @@ Not run / not claimed:
 - The FAT implementation is read-only and 8.3-only; it is not a general FAT
   driver.
 
-## 10. Next concrete step
+## 10. Next concrete steps
 
-Wire the three tested blocks into one integration TB:
+The pin arbiter, UART menu, job load, flush and handover re-init are implemented
+and simulated.  Remaining work:
 
-1. a shared sector arbiter / pin mux between the loader (`besm6_sd_spi`) and
-   `besm6_media_sd_store`;
-2. a small `besm6_dub_menu` FSM that consumes `entry_valid_o`, selects a
-   `.JOB`, and starts `besm6_fat_file_stream`;
-3. connect `beat_*` to `besm6_job_image_loader` with
-   `dest_word_base = 21'h008000`;
-4. after the writer's `done_o`, release the card, run the existing
-   `besm6_soc_monsys_top` cold-boot harness for `examples/assem.dub`, and compare
-   the 880206-retire hosted trace / memory / output.
+1. merge the separate media-store page-cache fix and extend the integration
+   bench to a page whose dirty word is not in sector 0 (the current job is
+   240 bytes, so sector 0 is sufficient);
+2. wire `besm6_sd_loader_top` into the Tang top (SD pins, UART, external media
+   word port) and add board constraints;
+3. real-card bring-up: verify the two staged inits, SDHC/SDSC block addressing,
+   and a re-init handover on physical hardware;
+4. after the loader reports done, run the existing `besm6_soc_monsys_top`
+   cold-boot harness for `examples/assem.dub` and compare the 880206-retire
+   hosted trace / memory / output.
 
-That integration is the shortest path to a board demo, and it will immediately
-expose whether the loader can hand the card over without re-initializing it.
+Steps 1-3 are the shortest path to a board demo.  Native MONSYS OS boot remains
+out of scope and blocked in the C# reference media/bootstrap path.
