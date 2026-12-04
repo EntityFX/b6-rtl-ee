@@ -167,14 +167,21 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 
 ## 5. Clock, reset and startup
 
-- `clk_33m_i`: 33 MHz board clock.  `tang138k.sdc` uses a 30.303 ns period.
+- `clk_33m_i`: the Dock oscillator on V22 is **50 MHz**, not 33 MHz.  The port
+  name and `CLK_HZ=33_000_000` default are historical.  `tang138k.sdc` now
+  constrains the active port at 20 ns (50 MHz) for the direct-feed case.  For
+  a 33 MHz SoC clock, insert a 50 -> 33 MHz PLL; for a direct 50 MHz feed,
+  override `CLK_HZ=50_000_000` (and fix the SD `DIV_INIT_HALF`).  See
+  [`docs/dock-pinout.md`](../../docs/dock-pinout.md).
 - `rst_btn_i`: asynchronous active-high reset; synchronised and stretched
-  on-chip.
+  on-chip.  The Dock keys are active-low, so a board wrapper must invert the
+  key before this port.
 - After reset the startup FSM writes the real UART divider at `0xFF0B00`
-  (offset 0) so the default 115200 baud matches 33 MHz.  Change `UART_BAUD`
-  or `CLK_HZ` if the board clock differs.
+  (offset 0) so the default 115200 baud matches the actual clock.  Change
+  `UART_BAUD` or `CLK_HZ` if the board clock differs.
 - The SD card receives an init pulse after reset; `media_present` is gated by
-  `sd_init_done`.
+  `sd_init_done`.  `besm6_sd_spi`'s `DIV_INIT_HALF=41` assumes 33 MHz; at
+  50 MHz use 62/63 (see `docs/dock-pinout.md`).
 
 ## 6. Files
 
@@ -192,9 +199,10 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 | `sv/tb/tb_besm6_tang138k_paging.sv` | paged-MMU integration test |
 | `besm6_tang138k.f` | synthesis filelist |
 | `check_wrappers.sv` | profile wrappers for static checks |
-| `tang138k.gowin.tcl` | Gowin project template |
-| `tang138k_placeholder.cst` | placeholder pin constraints |
-| `tang138k.sdc` | clock/timing template |
+| `tang138k.gowin.tcl` | Gowin project template (uses `tang138k_dock.cst`) |
+| `tang138k_dock.cst` | **real Dock pin locations** from Sipeed (not board-tested) |
+| `tang138k_placeholder.cst` | legacy fake pins; not used by the template |
+| `tang138k.sdc` | 50 MHz board clock constraint + 50->33 MHz PLL note |
 | `run_checks.ps1` | Icarus + optional Yosys/Slang checks |
 
 ## 7. Checks
@@ -240,7 +248,12 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
   simulation model and a BSRAM fallback, but not a working DDR3 controller.  The external-SRAM
   backend is the fully implemented 128K RTL path.
 - The external-SRAM backend is not on the Dock; it needs a 48-bit SRAM
-  daughterboard and a real pinout.  The CST pins here are placeholders.
+  daughterboard and a real pinout.  The external-SRAM CST pins are still
+  placeholders (the Dock signal pins are in `tang138k_dock.cst`).
+- The dock CST has real Sipeed pin locations but is not board-tested; the
+  active-low keys need inversion for `rst_btn_i`, card-detect/write-protect
+  are not routed, and the 50 MHz board clock needs the `CLK_HZ`/PLL decision.
+  See [`docs/dock-pinout.md`](../../docs/dock-pinout.md).
 - A real SD card is not available to the simulator; the smoke/regression use
   the stub.  SPI electrical timing, card compatibility and hot-plug are not
   verified.

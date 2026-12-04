@@ -2,9 +2,16 @@
 #
 # This is a TEMPLATE, not a signed-off project.  Gowin EDA is not installed in
 # the development environment, so the commands below have not been executed and
-# no fit, fmax, timing or bitstream claim follows from this file.  Pin numbers
-# in tang60k_placeholder.cst are placeholders; replace them from the Dock
-# schematic/constraints before a real build.
+# no fit, fmax, timing or bitstream claim follows from this file.
+#
+# The CST is tang60k_dock.cst: real Dock pin locations from Sipeed's 60K
+# all-pin CST, but not fitted or board-tested here.  The old
+# tang60k_placeholder.cst (fake pins) is no longer used by this template.
+#
+# The Dock oscillator on V22 is 50 MHz, while the top port is named
+# clk_33m_i and CLK_HZ defaults to 33_000_000.  Either override
+# CLK_HZ=50_000_000 (and fix the SD init divider) or insert a 50 -> 33 MHz
+# PLL.  See docs/dock-pinout.md and tang60k.sdc.
 #
 # Usage (Gowin EDA Tcl console, from this directory):
 #   source tang60k.gowin.tcl
@@ -38,8 +45,12 @@ while {[gets $fh line] >= 0} {
 }
 close $fh
 
-add_file -type cst [file join $root "fpga/tang60k/tang60k_placeholder.cst"]
+add_file -type cst [file join $root "fpga/tang60k/tang60k_dock.cst"]
 add_file -type sdc [file join $root "fpga/tang60k/tang60k.sdc"]
+
+# If the optional HDMI wrapper is used, add its fragment instead of
+# uncommenting the HDMI block in tang60k_dock.cst:
+# add_file -type cst [file join $root "fpga/tang60k/tang60k_hdmi.cst"]
 
 # Synthesis/place-and-route are intentionally not run here:
 #   run syn
@@ -47,7 +58,9 @@ add_file -type sdc [file join $root "fpga/tang60k/tang60k.sdc"]
 #   run bitstream
 #
 # Before enabling them:
-#   * replace every placeholder pin in tang60k_placeholder.cst;
-#   * review the 33 MHz clock constraint and all generated clocks;
+#   * review tang60k_dock.cst against the actual Dock revision (UART RX
+#     V14 vs Y14, key polarity/inversion, CD/WP tie-offs);
+#   * resolve the 50 MHz board clock vs the 33 MHz CLK_HZ default (see
+#     tang60k.sdc and docs/dock-pinout.md);
 #   * add the DDR3 drum controller IP/pin plan if drums are required.
-puts "Tang 60K template loaded: $TOP on $DEVICE; 32K BSRAM only; pins are placeholders."
+puts "Tang 60K template loaded: $TOP on $DEVICE; 32K BSRAM only; dock pins are real but not board-tested."

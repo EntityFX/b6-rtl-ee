@@ -20,7 +20,11 @@
 //
 // These constraints are for the HDMI wrapper only.  The board top must
 // also constrain its system clock (Dock pin V22, 50 MHz) and the PLL.  See
-// docs/hdmi-tx.md for the clocking/VCCX/HPD notes.
+// docs/hdmi-tx.md and docs/dock-pinout.md for the clocking/VCCX/HPD notes.
+//
+// The same TMDS/HPD pins are present as a commented optional block in
+// tang60k_dock.cst / tang138k_dock.cst.  Use this file OR that block, not
+// both, in one project (duplicate IO_LOC errors otherwise).
 
 IO_LOC "tmds_d_p_o[0]" J14,H14;
 IO_PORT "tmds_d_p_o[0]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;

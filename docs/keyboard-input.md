@@ -34,13 +34,16 @@ Practical input paths, in order of effort:
    non-tolerant bank.
 3. **Three Dock user keys** for page switching without any keyboard.
 
-The placeholder CST fragment
+The three user-key locations are now real in
+[`fpga/tang60k/tang60k_dock.cst`](../fpga/tang60k/tang60k_dock.cst) and
+[`fpga/tang138k/tang138k_dock.cst`](../fpga/tang138k/tang138k_dock.cst)
+(AB13/Y12/AA13) and are listed in
+[`docs/dock-pinout.md`](dock-pinout.md).  The keys are active-low, so the
+active-high `rst_btn_i` needs an inverter in the board wrapper.  The legacy
 [`fpga/tang60k/tang60k_keyboard_placeholder.cst`](../fpga/tang60k/tang60k_keyboard_placeholder.cst)
-uses **fake pin numbers** for the PS/2 pair, the three user keys and the
-optional reset key.  The user must confirm the Dock schematic and the
-GW5AT-60PG484A/GW5AST-138PG484A pinout before using it.  The same dockboard
-pinout applies to both device sizes; copy the fragment into the 138K project
-after confirming the pins.
+still uses **fake pin numbers** for the optional PS/2 pair and reset key; the
+PMOD/2x20P header map is not in Sipeed's all-pin CST and must be taken from
+the dockboard schematic before use.
 
 ## 2. RTL blocks
 
@@ -238,8 +241,10 @@ consumer if the terminal can burst faster than the video/terminal logic.
 - The three user keys are on the Dock and are normally active-low.  Confirm
   the polarity and pin numbers from the schematic; set `ACTIVE_LOW=0` if the
   carrier inverts them.
-- Update the CST from the actual Dock schematic.  The checked-in fragment is
-  a placeholder and is not a pinout.
+- Update the CST from the actual Dock schematic.  The active key pins are in
+  `fpga/tang60k/tang60k_dock.cst` / `fpga/tang138k/tang138k_dock.cst`; the
+  optional PS/2 pins are still unassigned because the PMOD/2x20P header map
+  is not in Sipeed's all-pin CST.
 
 ## 5. Verification
 

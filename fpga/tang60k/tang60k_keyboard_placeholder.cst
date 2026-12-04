@@ -1,20 +1,24 @@
-// PLACEHOLDER keyboard/input constraints for the Tang Mega 60K/138K Dock.
+// LEGACY PLACEHOLDER keyboard/input constraints for the Tang Mega 60K/138K Dock.
 //
-// *** THESE ARE FAKE PIN NUMBERS. ***
+// *** THE PS/2, key_i AND reset_key_i PIN NUMBERS HERE ARE FAKE. ***
 //
 // They exist only so a Gowin project has a syntactically complete fragment to
 // edit.  They are NOT the Dock pinout and must not be used for a board build.
-// The user must confirm the PMOD/2x20P header, the PS/2 adapter wiring, the
-// three user keys and the optional reset key from the Sipeed dockboard
-// schematic and the GW5AT-60PG484A / GW5AST-138PG484A pinout.
+// The three real user-key locations are now in tang60k_dock.cst /
+// tang138k_dock.cst (AB13/Y12/AA13; see docs/dock-pinout.md).  Do not add this
+// fragment's key_i/reset_key_i lines together with the dock CST.
+//
+// The PMOD/2x20P header map is not in Sipeed's all-pin CST, so the PS/2 pair
+// remains a placeholder.  Confirm it from the Sipeed dockboard schematic and
+// the GW5AT-60PG484A / GW5AST-138PG484A pinout.
 //
 // The 60K and 138K Dock share the same dockboard.  Copy this fragment into the
 // 138K project and replace the pin tokens after checking the actual pinout.
 //
 // PS/2 is open-drain and idle high.  Fit or enable pull-ups; PS/2 keyboards
 // and adapters often drive 5 V, so use a 3.3 V-compatible adapter or a level
-// shifter.  The board UART pins (uart_rx_i / uart_tx_o) are already constrained
-// in tang60k_placeholder.cst and tang138k_placeholder.cst.
+// shifter.  The board UART pins (uart_rx_i / uart_tx_o) are constrained in
+// tang60k_dock.cst and tang138k_dock.cst.
 
 // PMOD / 2x20P PS/2 adapter (clock and data; receive-only design).
 IO_LOC "ps2_clk_i" 201;

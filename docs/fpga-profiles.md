@@ -90,8 +90,8 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 |---|---|---|---|
 | A200T | `fpga/a200t/besm6_a200t_top.sv` | `fpga/a200t/` | XDC placeholders, Vivado Tcl не запускался |
 | Zynq | `fpga/zynq/rtl/besm6_zynq_top.sv` | `fpga/zynq/` | XDC/BD recipe, PS AXI-Lite |
-| Tang | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | CST placeholders, Gowin Tcl не запускался |
-| Tang 60K | `fpga/tang60k/besm6_tang60k_top.sv` | `fpga/tang60k/` | 32K-only; CST placeholders + OSS experimental, Gowin Tcl не запускался |
+| Tang | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | Dock-пины из Sipeed (`tang138k_dock.cst`), не board-tested; Gowin Tcl не запускался |
+| Tang 60K | `fpga/tang60k/besm6_tang60k_top.sv` | `fpga/tang60k/` | 32K-only; Dock-пины из Sipeed (`tang60k_dock.cst`) + OSS experimental, не board-tested; Gowin Tcl не запускался |
 
 Zynq PS-интерфейс: AXI4-Lite control `0x43C00000` (boot/status, FIFO,
 каталог, `FILE_*` mailbox, memory window, PTE/RP/RZ, swap doorbell) и
@@ -167,7 +167,8 @@ ASIC и 77 МГц — тоже.
 - 128K external SRAM требует дочернюю плату и реальный pinout.
 - SD SPI проверен только в симуляции; реальная карта, электрика, hot-plug
   не проверены.
-- XDC/CST — placeholders.
+- XDC — placeholders; Tang Dock CST — реальные локации пинов из Sipeed, но
+  без board-tested fit/электрики (см. `docs/dock-pinout.md`).
 - Нет native OS swap handler и end-to-end E70 swap; нет native MONSYS boot.
 
 ## 7. Связанные документы

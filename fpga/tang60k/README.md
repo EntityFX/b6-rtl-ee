@@ -80,11 +80,12 @@ decides whether video fits; the 138K (340 BSRAM) is the safe target.
 
 RTL for a PS/2 receiver, the three-key page selector and a UART terminal key
 mapper is in [`docs/keyboard-input.md`](../../docs/keyboard-input.md) and is
-**not** wired into this board top.  A placeholder CST fragment (fake pin
-numbers; confirm the Dock schematic) is
-[`tang60k_keyboard_placeholder.cst`](tang60k_keyboard_placeholder.cst).  The
-board has no USB host, so a USB keyboard needs a USB-to-PS/2 adapter.  No
-on-board keyboard input is claimed.
+**not** wired into this board top.  The real three user-key locations are in
+[`tang60k_dock.cst`](tang60k_dock.cst) (AB13/Y12/AA13) and the pin table in
+[`docs/dock-pinout.md`](../../docs/dock-pinout.md); the legacy
+[`tang60k_keyboard_placeholder.cst`](tang60k_keyboard_placeholder.cst) still
+has fake PS/2 pin numbers.  The board has no USB host, so a USB keyboard needs
+a USB-to-PS/2 adapter.  No on-board keyboard input is claimed.
 
 ## 2. Memory architecture
 
@@ -145,10 +146,16 @@ media-only card image.
 - No working DDR3 drum controller: the default 60K build routes drums to SD;
   `besm6_drum_store` is the optional BSRAM/behavioural/drum-controller seam.
 - No real SD card, SPI electrical timing or hot-plug test.
-- Pin constraints in `tang60k_placeholder.cst` are fake.  The OSS experiment
-  file `tang60k_oss_experimental.cst` uses valid GW5AT-60B I/O tokens but is
-  **not** the Dock pinout; it also uses `disable_gp_clock_routing`, so its
-  timing would be an estimate, not a board sign-off.
+- Pin locations in `tang60k_dock.cst` are the real Sipeed Dock locations, but
+  the file is not board-tested and the 60K UART RX IO standard, key polarity
+  inversion and CD/WP tie-offs still need review.  See
+  [`docs/dock-pinout.md`](../../docs/dock-pinout.md).  The old
+  `tang60k_placeholder.cst` is fake and is no longer used by the Gowin
+  template.
+- The OSS experiment file `tang60k_oss_experimental.cst` uses valid GW5AT-60B
+  I/O tokens but is **not** the Dock pinout; it also uses
+  `disable_gp_clock_routing`, so its timing would be an estimate, not a board
+  sign-off.
 
 ## 5. Files
 
@@ -156,12 +163,13 @@ media-only card image.
 |---|---|
 | `besm6_tang60k_top.sv` | 32K board wrapper around the shared Tang top |
 | `besm6_tang60k.f` | synthesis filelist (shared Tang RTL + wrapper) |
-| `tang60k_placeholder.cst` | fake pins for a Gowin project template |
+| `tang60k_dock.cst` | **real Dock pin locations** from Sipeed (not board-tested) |
+| `tang60k_placeholder.cst` | legacy fake pins; not used by the template |
 | `tang60k_oss_experimental.cst` | valid OSS I/O tokens for a fit experiment (not board) |
 | `tang60k_hdmi.cst` | Dock TMDS/HPD pins for the optional HDMI wrapper |
 | `hdmi_tx.f` | optional file list for `besm6_hdmi_tx` |
-| `tang60k.sdc` | 33 MHz clock template |
-| `tang60k.gowin.tcl` | Gowin EDA project template |
+| `tang60k.sdc` | 50 MHz board clock constraint + 50->33 MHz PLL note |
+| `tang60k.gowin.tcl` | Gowin EDA project template (uses `tang60k_dock.cst`) |
 | `run_checks.ps1` | Icarus elaboration + boot smoke + paging (+ optional Yosys) |
 
 ## 6. Checks
