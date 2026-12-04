@@ -115,6 +115,9 @@ class TestTangVideoSource:
             encoding="utf-8"
         )
         assert ".VIDEO_COMPACT(1'b1)" in text
+        # PLL_IMPL=0 is the 50/2 stub: CLK_HZ must be 25 MHz or the UART/SD
+        # dividers are wrong.  A PLL_IMPL=1 build overrides CLK_HZ=33 MHz.
+        assert "parameter int          CLK_HZ         = 25_000_000" in text
         for port in ("clk_50m_i", "dock_rst_n_i", "key_i", "ps2_clk_i",
                      "ps2_data_i", "rgb_o", "hsync_o", "vsync_o", "de_o"):
             assert port in text, f"missing 60K pass-through {port!r}"

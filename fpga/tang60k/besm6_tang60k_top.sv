@@ -23,7 +23,10 @@
 `define BESM6_TANG60K_TOP_SV
 
 module besm6_tang60k_top #(
-  parameter int          CLK_HZ         = 33_000_000,
+  // 25 MHz for the default PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).
+  // A PLL_IMPL=1 build must override CLK_HZ=33_000_000 together with the
+  // generated Gowin PLLA; otherwise the UART/SD dividers run at the wrong rate.
+  parameter int          CLK_HZ         = 25_000_000,
   parameter int          UART_BAUD      = 115200,
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
