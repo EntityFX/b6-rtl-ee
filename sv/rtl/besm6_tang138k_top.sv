@@ -58,7 +58,10 @@ module besm6_tang138k_top #(
   parameter bit          DRUM_ON_SD      = 1'b1,
   // Board top uses the pipeline core by default (CPI 2.9194 vs 4.190).
   // Set 0 to restore the golden four-phase core.
-  parameter bit          PIPE_CORE       = 1'b1
+  parameter bit          PIPE_CORE       = 1'b1,
+  // First raw SD sector of the media map (see besm6_media_sd_store).  The
+  // FAT/menu image uses 24576 (12 MiB); 0 is the legacy media-only layout.
+  parameter int          MEDIA_SD_BASE_SECTOR = 0
 ) (
   // Board clock and reset (active-high pushbutton/RC reset).
   input  logic        clk_33m_i,
@@ -633,7 +636,8 @@ module besm6_tang138k_top #(
   );
 `else
   besm6_media_sd_store #(
-    .MEDIA_ADDR_W(21)
+    .MEDIA_ADDR_W(21),
+    .BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
   ) u_disk_store (
     .clk(clk_33m_i),
     .rst(rst),

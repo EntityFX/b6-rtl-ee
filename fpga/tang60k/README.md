@@ -53,6 +53,11 @@ The media split is implemented by `besm6_media_router`: without `DRUM_ON_SD`,
 dense-disk store.  With the 60K default `DRUM_ON_SD=1`, the whole map
 (including drums) goes to SD.
 
+The 60K wrapper also defaults `MEDIA_SD_BASE_SECTOR = 24576` (12 MiB), which
+leaves LBA 0..24575 free for the FAT/menu image described in
+[`docs/dub-loader.md`](../../docs/dub-loader.md).  Set it to 0 for the legacy
+media-only card image.
+
 ## 3. What is verified
 
 - Icarus elaboration of `besm6_tang60k_top` (32K wrapper);

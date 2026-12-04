@@ -283,9 +283,12 @@ module besm6_sd_spi #(
             state     <= S_POWER;
           end
 
-          // 80 clocks with CS high (10 bytes of 0xFF).
+          // 80 clocks with CS high (10 bytes of 0xFF).  Wait for the last byte
+          // to leave the byte engine before dropping CS, otherwise the card
+          // sees CS fall in the middle of a byte and loses the first command
+          // bit (observed with a strict behavioural card).
           S_POWER: begin
-            if (retry_cnt == 16'd10) begin
+            if ((retry_cnt == 16'd10) && !sb_busy && !sb_start_c) begin
               retry_cnt <= 16'd0;
               sd_cs_n_o <= 1'b0;
               cmd_buf   <= make_cmd(6'd0, 32'd0, 8'h95);

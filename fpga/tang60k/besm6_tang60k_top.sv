@@ -28,7 +28,10 @@ module besm6_tang60k_top #(
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
   parameter bit          MEDIA_PRESENT  = 1'b1,
-  parameter bit          MEDIA_WRITABLE = 1'b1
+  parameter bit          MEDIA_WRITABLE = 1'b1,
+  // FAT/menu SD layout: media map starts at 12 MiB.  Set 0 for the legacy
+  // media-only card image.
+  parameter int          MEDIA_SD_BASE_SECTOR = 24576
 ) (
   input  logic        clk_33m_i,
   input  logic        rst_btn_i,
@@ -57,7 +60,8 @@ module besm6_tang60k_top #(
     .DRUM_BSRAM_BANKS(0),
     .DRUM_ALIAS_BANKS(1'b0),
     .DRUM_ON_SD(1'b1),
-    .PIPE_CORE(1'b1)
+    .PIPE_CORE(1'b1),
+    .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
   ) dut (
     .clk_33m_i(clk_33m_i),
     .rst_btn_i(rst_btn_i),
