@@ -13,7 +13,8 @@ to sit under a later VGA/HDMI wrapper; it contains no vendor primitives.
 | `sv/rtl/besm6_font8x16.sv` | Original 5x7 glyphs expanded to an 8x16 cell (ASCII) |
 | `sv/rtl/besm6_video_pkg.sv` | Optional packed debug-bundle typedef for integrators/testbenches |
 | `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
-| `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions |
+| `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
+| `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for both modes |
 | `docs/video-text.md` | This document |
 
 ## Pixel-stream interface
@@ -51,6 +52,7 @@ together so the stream is already aligned.
 | `V_SYNC` | 2 | Vertical sync width |
 | `V_BACK` | 33 | Vertical back porch |
 | `CLK_HZ` | 25175000 | Fallback pixel clock frequency |
+| `COMPACT_PAGES` | 0 | 0 = full ACPU/TERM page history; 1 = one shared 24-row text page |
 
 Totals are 800x525 pixels/lines.  Both syncs are active low, the usual VGA
 polarity.  The parameters exist so a testbench can reduce the frame length;
@@ -66,9 +68,19 @@ the character geometry is still 80x30 cells of 8x16 pixels.
 | 1 | TERM (terminal) | `term_char_i` / `term_we_i` |
 | 2 | DEBUG | live `dbg_i` and status inputs |
 
-The top two character rows are the status area.  Page text occupies rows 2..29
-(28 rows x 80 columns).  Each page has its own circular row ring, so switching
-pages preserves both text streams.
+The top two character rows are the status area.  The text area starts at row
+2.  Storage modes differ below that:
+
+* **Full mode (`COMPACT_PAGES=0`, default).**  Page text occupies rows 2..29
+  (28 rows x 80 columns).  ACPU and TERM each have a private circular row ring,
+  so switching pages preserves both text streams.  This is the original mode.
+* **Compact mode (`COMPACT_PAGES=1`).**  ACPU and TERM share one 24-row x
+  80-column text page (rows 2..25; rows 26..29 are blank for text pages).
+  Switching between ACPU and TERM clears the shared page.  Switching to DEBUG
+  and back preserves the active shared page.  The DEBUG page still uses all
+  28 live rows.  Vertical scroll depth is 24 rows.  This mode exists to reduce
+  video BSRAM from 11 blocks to 5.  ACPU/printer input is accepted in the
+  background; TERM/keyboard input is accepted while page 1 is selected.
 
 ### ACPU input
 
@@ -83,8 +95,9 @@ pages preserves both text streams.
   `0x21 -> B`, `0x22 -> V`, `0x3D -> U`).  This is a display convenience, not a
   reversible text encoding.
 
-A printable character at column 79 wraps to column 0 of the next row.  At row
-27 the display scrolls instead of writing below the visible area.
+A printable character at column 79 wraps to column 0 of the next row.  At the
+bottom row (27 in full mode, 23 in compact mode) the display scrolls instead of
+writing below the visible text area.
 
 ### TERM input
 
@@ -96,8 +109,9 @@ A printable character at column 79 wraps to column 0 of the next row.  At row
 * `0x0C`: form feed / clear page;
 * `0x20..0x7E`: printable characters.
 
-The terminal has a reverse-video cursor at `(row1, col1)`, shown even on a blank
-cell.
+The terminal has a reverse-video cursor at the active text page's write
+position, shown even on a blank cell.  In compact mode the cursor belongs to the
+shared ACPU/TERM page and is shown when `page_sel_i=1`.
 
 ## Status bar
 
@@ -178,10 +192,13 @@ Each framebuffer cell is `{attr[7:0], char[7:0]}`:
 * `attr[1:0]`: palette index (0 light gray, 1 green, 2 cyan, 3 amber).
 
 ACPU text is green, TERM text cyan, DEBUG text amber, and the status bar is
-white on dark blue.  Attributes are stored with the character in the page
-rings.
+white on dark blue.  Full mode stores the attribute with the character in the
+page rings.  Compact mode stores only `{generation, char}` and derives the
+attribute from the selected page and cursor position.
 
 ## Memory / block-RAM style
+
+Full mode (`COMPACT_PAGES=0`):
 
 * Canonical framebuffer: 80x30 x 16 bits = 38.4 Kb.
 * ACPU page ring: 28x80 x 24 bits = 53.76 Kb (`{generation, attr, char}`).
@@ -193,15 +210,30 @@ rings.
 * All storage processes are single-clock `always_ff @(posedge clk)` with no
   asynchronous reset.  The arrays themselves are not reset; a 2240-cycle
   initialization writes spaces into both page rings after reset.
-* The renderer rewrites all 2400 framebuffer cells during vertical blanking.
-  The visible image is stable while it is scanned.
+
+Compact mode (`COMPACT_PAGES=1`):
+
+* The canonical framebuffer remains 80x30 x 16 bits.
+* One shared text page: 24x80 x 16 bits = 30.72 Kb
+  (`{generation, char}`).  The generation byte invalidates the row that becomes
+  the new bottom line, so scroll still needs no erase pass.
+* ACPU and TERM use the same page and cursor.  A switch between page 0 and
+  page 1 clears the shared page; a switch to/from DEBUG preserves it.
+* Text rows are 2..25.  Rows 26..29 are blank for ACPU/TERM; the DEBUG page
+  still generates rows 2..29.
+
+In both modes, the renderer rewrites all 2400 framebuffer cells during vertical
+blanking, so the visible image is stable while it is scanned.
 
 ## Integration
 
 ### PHY
 
 ```systemverilog
-besm6_video_text u_video (
+besm6_video_text #(
+  // Default 0 keeps both text pages.  Use 1 for the 5-BSRAM compact build.
+  .COMPACT_PAGES(1'b1)
+) u_video (
   .clk(clk_pix), .rst(rst_pix), .clk_hz_i(32'd25175000),
   .page_sel_i(page_sel),
   .print_char_i(print_char), .print_we_i(print_we),
@@ -238,12 +270,28 @@ live RET/CYC and debug fields.
 ## Resource estimate
 
 Generic `synth_gowin -family gw5a -top besm6_video_text -noiopads` with Yosys
-0.71+140 inferred **11 BSRAM blocks** (3 `DPX9B` + 8 `SDPX9B`) and about
-**5,312 LUT1..LUT4**, **1,395 ALU**, **1,094 DFF/DFFRE/DFFSE** and **758
-MUX2_LUT5..LUT8** in the mapped generic netlist.  This is a block-RAM inference
-and cell-count estimate only; it is not placement, routing, fmax or a Gowin
-fit result.  The exact split between the framebuffer and the two page rings is
+0.71+140, 0 problems in both modes:
+
+| Mode | BSRAM | LUT1..LUT4 | ALU | DFF/DFFRE/DFFSE | MUX2_LUT5..8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full (`COMPACT_PAGES=0`) | 11 (3 `DPX9B` + 8 `SDPX9B`) | 5,236 | 1,395 | 1,094 | 712 |
+| Compact (`COMPACT_PAGES=1`) | 5 (`5 DPX9B`) | 3,849 | 1,055 | 760 | 534 |
+
+This is a block-RAM inference and cell-count estimate only; it is not
+placement, routing, fmax or a Gowin fit result.  The exact memory split is
 tool-dependent.
+
+### Does the Tang 60K budget fit?
+
+Using the stated budget of 96 BSRAM for the 32K main memory and 3 for the SD
+cache:
+
+* full video: 96 + 3 + 11 = **110 / 118 BSRAM**, 8 blocks left;
+* compact video: 96 + 3 + 5 = **104 / 118 BSRAM**, 14 blocks left.
+
+So compact video fits the BSRAM budget with 14 blocks of headroom.  This is a
+BSRAM count only; it is not a complete place-and-route, timing or board-fit
+result.
 
 ## Tests
 
@@ -255,11 +303,14 @@ python -X utf8 -m pytest tests/test_besm6_video_text.py -q
 The simulation covers ACPU transliteration, terminal write/wrap/scroll, page
 switching, status/CPI formatting, all debug fields, the terminal cursor,
 640x480 hsync/vsync/de timing, and a nonzero RGB stream with no non-black
-pixels outside `de`.
+pixels outside `de`.  The compact testbench additionally covers the shared
+24-row page, clear-on-text-page-switch, preserve-on-debug-switch, compact
+scroll, cursor and real-timing pixel stream.
 
-Result: **source checks + simulation PASS**; the simulation test prints
-`TB_BESM6_VIDEO_TEXT DONE errors=0`.  See the final task report for the exact
-run date and individual test counts.
+Result (2026-12-04): **10 passed**; the testbenches print
+`TB_BESM6_VIDEO_TEXT DONE errors=0` and
+`TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  Verilator 5.055 `--lint-only -Wall`
+reports 0 warnings in both parameterizations.
 
 ## Limitations
 
@@ -272,3 +323,6 @@ run date and individual test counts.
 * `CPI` is an integer average in hexadecimal, refreshed at 1 Hz.
 * The renderer runs once per frame; a page switch becomes visible at the next
   vertical blanking interval.
+* Compact mode intentionally gives up cross-page ACPU/TERM history.  Switching
+  between ACPU and TERM clears the shared page; switching to/from DEBUG keeps
+  it.  Text depth is 24 rows (2..25), with rows 26..29 blank for text pages.

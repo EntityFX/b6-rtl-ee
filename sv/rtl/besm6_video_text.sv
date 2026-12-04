@@ -52,7 +52,11 @@ module besm6_video_text
   parameter int V_SYNC    = 2,
   parameter int V_BACK    = 33,
   parameter int CLK_HZ    = 25175000,
-  parameter logic [23:0] RGB_STATUS_BG = 24'h000060
+  parameter logic [23:0] RGB_STATUS_BG = 24'h000060,
+  // 0 = full three-page history (framebuffer + ACPU/TERM rings),
+  // 1 = compact single 24-row text page shared by ACPU/TERM.  Debug is
+  //     always generated from the live bundle.
+  parameter bit COMPACT_PAGES = 1'b0
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -119,6 +123,14 @@ module besm6_video_text
   localparam int PAGE_ADDR_W = $clog2(PAGE_CELLS);
   localparam int FB_ADDR_W = $clog2(FB_CELLS);
 
+  // Compact mode: one shared text page.  24 rows keeps the 16-bit page at
+  // 1920 words, which maps to two FPGA BSRAM blocks in the measured flow.
+  localparam int CPAGE_ROWS = 24;
+  localparam int CPAGE_COLS = 80;
+  localparam int CPAGE_CELLS = CPAGE_ROWS * CPAGE_COLS;
+  localparam int CPAGE_ADDR_W = $clog2(CPAGE_CELLS);
+  localparam int INIT_CELLS = COMPACT_PAGES ? CPAGE_CELLS : PAGE_CELLS;
+
   // Character attributes.
   localparam logic [7:0] ATTR_ACPU = 8'h01;  // green
   localparam logic [7:0] ATTR_TERM = 8'h02;  // cyan
@@ -149,6 +161,8 @@ module besm6_video_text
   logic        fb_we, fb_valid;
 
   // ── page text rings: 28 rows x 80 columns, {generation, attr, char} ──
+  /* verilator lint_off UNUSEDSIGNAL */
+  /* verilator lint_off UNDRIVEN */
   logic [23:0] page0_mem [0:PAGE_CELLS-1];
   logic [23:0] page1_mem [0:PAGE_CELLS-1];
   logic [23:0] p0_q, p1_q;
@@ -169,9 +183,29 @@ module besm6_video_text
   logic [6:0]  p1_next_col;
   logic        p0_scroll, p1_scroll, p0_ff, p1_ff;
   logic [4:0]  p0_scroll_phys, p1_scroll_phys;
+  /* verilator lint_on UNDRIVEN */
+  /* verilator lint_on UNUSEDSIGNAL */
 
   logic        init_busy, page_ready;
   logic [PAGE_ADDR_W-1:0] init_idx;
+
+  // Compact single-page storage: {generation[7:0], char[7:0]}.
+  /* verilator lint_off UNUSEDSIGNAL */
+  /* verilator lint_off UNDRIVEN */
+  logic [15:0] c_page_mem [0:CPAGE_CELLS-1];
+  logic [15:0] c_q;
+  logic [CPAGE_ADDR_W-1:0] c_raddr, c_waddr;
+  logic [15:0] c_wdata;
+  logic        c_we;
+  logic [4:0]  c_top, c_row;
+  logic [6:0]  c_col;
+  logic [8*CPAGE_ROWS-1:0] c_phys_gen;
+  logic [4:0]  c_next_top, c_next_row;
+  logic [6:0]  c_next_col;
+  logic        c_scroll, c_ff, c_clear;
+  logic [4:0]  c_scroll_phys;
+  logic [1:0]  c_text_page;
+  /* verilator lint_on UNUSEDSIGNAL */
 
   // ── framebuffer renderer ─────────────────────────────────────────────
   logic        rnd_active, rnd_active_d;
@@ -180,7 +214,9 @@ module besm6_video_text
   logic [FB_ADDR_W-1:0] rnd_idx, rnd_idx_d;
   logic [1:0]  rnd_page;
   logic [7:0]  rnd_gen0_cur;
-  logic [7:0]  rnd_gen1_cur;
+  /* verilator lint_off UNUSEDSIGNAL */
+  logic [7:0]  rnd_gen1_cur;  // compact keeps this at zero
+  /* verilator lint_on UNUSEDSIGNAL */
   logic        render_start;
 
   assign render_start = (hc == 12'd0) && (vc == 12'(V_VISIBLE)) &&
@@ -250,6 +286,28 @@ module besm6_video_text
                                                        input logic [6:0] col);
     page_addr = PAGE_ADDR_W'({7'd0, phys_row(t, logical_row)} * 7'd80 + col);
   endfunction
+
+  function automatic logic [4:0] cphys_row(input logic [4:0] t,
+                                           input logic [4:0] logical_row);
+    automatic logic [5:0] s;
+    s = {1'b0, t} + {1'b0, logical_row};
+    if (s >= 6'(CPAGE_ROWS))
+      s = s - 6'(CPAGE_ROWS);
+    cphys_row = s[4:0];
+  endfunction
+
+  function automatic logic [CPAGE_ADDR_W-1:0] cpage_addr(input logic [4:0] t,
+                                                         input logic [4:0] logical_row,
+                                                         input logic [6:0] col);
+    cpage_addr = CPAGE_ADDR_W'({7'd0, cphys_row(t, logical_row)} * 7'd80 + col);
+  endfunction
+
+  function automatic logic [4:0] cnext_top(input logic [4:0] t);
+    cnext_top = (t == 5'(CPAGE_ROWS - 1)) ? 5'd0 : (t + 5'd1);
+  endfunction
+
+  assign c_clear = ((page_sel_i == 2'd0) || (page_sel_i == 2'd1)) &&
+                   (page_sel_i != c_text_page);
 
   // GOST -> printable ASCII transliteration for the bitmap font.  The mixed
   // BESM-6/GOST alphabet uses Latin homoglyphs where they exist and simple
@@ -696,76 +754,164 @@ module besm6_video_text
     end
   end
 
-  // ── page text storage (inferred block RAM) ───────────────────────────
+  // ── initialization counter (both storage modes) ──────────────────────
   always_ff @(posedge clk) begin
     if (rst) begin
       init_busy <= 1'b1;
       init_idx <= {PAGE_ADDR_W{1'b0}};
       page_ready <= 1'b0;
-    end else begin
-      if (init_busy) begin
-        page0_mem[init_idx] <= {8'h00, ATTR_ACPU, SPACE};
-        page1_mem[init_idx] <= {8'h00, ATTR_TERM, SPACE};
-        if (init_idx == PAGE_ADDR_W'(PAGE_CELLS - 1)) begin
-          init_busy <= 1'b0;
-          page_ready <= 1'b1;
-        end else begin
-          init_idx <= init_idx + 1'b1;
-        end
+    end else if (init_busy) begin
+      if (init_idx == PAGE_ADDR_W'(INIT_CELLS - 1)) begin
+        init_busy <= 1'b0;
+        page_ready <= 1'b1;
       end else begin
-        if (p0_we) page0_mem[p0_waddr] <= p0_wdata;
-        if (p1_we) page1_mem[p1_waddr] <= p1_wdata;
+        init_idx <= init_idx + 1'b1;
       end
-      p0_q <= page0_mem[page0_raddr];
-      p1_q <= page1_mem[page1_raddr];
     end
   end
 
-  // ── page read addresses for the renderer ─────────────────────────────
+  // ── text storage (inferred block RAM) ────────────────────────────────
+  generate
+    if (!COMPACT_PAGES) begin : g_full_storage
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          p0_q <= 24'd0;
+          p1_q <= 24'd0;
+        end else begin
+          if (init_busy) begin
+            page0_mem[init_idx] <= {8'h00, ATTR_ACPU, SPACE};
+            page1_mem[init_idx] <= {8'h00, ATTR_TERM, SPACE};
+          end else begin
+            if (p0_we) page0_mem[p0_waddr] <= p0_wdata;
+            if (p1_we) page1_mem[p1_waddr] <= p1_wdata;
+          end
+          p0_q <= page0_mem[page0_raddr];
+          p1_q <= page1_mem[page1_raddr];
+        end
+      end
+    end else begin : g_compact_storage
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          c_q <= 16'd0;
+        end else begin
+          if (c_we) c_page_mem[c_waddr] <= c_wdata;
+          c_q <= c_page_mem[c_raddr];
+        end
+      end
+    end
+  endgenerate
+
+  // ── renderer source selection ────────────────────────────────────────
   logic [4:0] rnd_lrow;
   always_comb begin
-    page0_raddr = {PAGE_ADDR_W{1'b0}};
-    page1_raddr = {PAGE_ADDR_W{1'b0}};
     rnd_lrow = 5'd0;
-    if (rnd_active && (rnd_row >= 5'(TEXT_TOP))) begin
+    if (rnd_active && (rnd_row >= 5'(TEXT_TOP)))
       rnd_lrow = rnd_row - 5'(TEXT_TOP);
-      page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
-      page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
-    end
   end
 
-  always_comb begin
-    logic [4:0] lr;
-    logic [7:0] ch0, ch1;
-    logic       v0, v1;
+  generate
+    if (!COMPACT_PAGES) begin : g_full_render_src
+      always_comb begin
+        page0_raddr = {PAGE_ADDR_W{1'b0}};
+        page1_raddr = {PAGE_ADDR_W{1'b0}};
+        if (rnd_active && (rnd_row >= 5'(TEXT_TOP))) begin
+          page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
+          page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
+        end
+      end
 
-    ch0 = SPACE;
-    ch1 = SPACE;
-    v0  = 1'b0;
-    v1  = 1'b0;
-    lr  = 5'd0;
+      // Latch the generation tag only at the start of each rendered row.
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          rnd_gen0_cur <= 8'd0;
+          rnd_gen1_cur <= 8'd0;
+        end else if (rnd_active && (rnd_col == 7'd0) &&
+                     (rnd_row >= 5'(TEXT_TOP))) begin
+          rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_lrow)*8 +: 8];
+          rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_lrow)*8 +: 8];
+        end
+      end
 
-    if (rnd_row_d >= 5'(TEXT_TOP)) begin
-      lr = rnd_row_d - 5'(TEXT_TOP);
-      v0 = (p0_q[23:16] == rnd_gen0_cur);
-      v1 = (p1_q[23:16] == rnd_gen1_cur);
-      if (v0) ch0 = p0_q[7:0];
-      if (v1) ch1 = p1_q[7:0];
+      always_comb begin
+        logic [4:0] lr;
+        logic [7:0] ch0, ch1;
+        logic       v0, v1;
+
+        ch0 = SPACE;
+        ch1 = SPACE;
+        v0  = 1'b0;
+        v1  = 1'b0;
+        lr  = 5'd0;
+
+        if (rnd_row_d >= 5'(TEXT_TOP)) begin
+          lr = rnd_row_d - 5'(TEXT_TOP);
+          v0 = (p0_q[23:16] == rnd_gen0_cur);
+          v1 = (p1_q[23:16] == rnd_gen1_cur);
+          if (v0) ch0 = p0_q[7:0];
+          if (v1) ch1 = p1_q[7:0];
+        end
+
+        if (rnd_row_d < 5'(TEXT_TOP))
+          fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
+        else if (rnd_page == 2'd0)
+          fb_wdata = v0 ? {p0_q[15:8], ch0} : {ATTR_ACPU, SPACE};
+        else if (rnd_page == 2'd1) begin
+          if ((lr == row1) && (rnd_col_d == col1))
+            fb_wdata = {ATTR_CUR, ch1};
+          else
+            fb_wdata = v1 ? {p1_q[15:8], ch1} : {ATTR_TERM, SPACE};
+        end else begin
+          fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
+        end
+      end
+    end else begin : g_compact_render_src
+      always_comb begin
+        c_raddr = {CPAGE_ADDR_W{1'b0}};
+        if (rnd_active && (rnd_row >= 5'(TEXT_TOP)) &&
+            (rnd_lrow < 5'(CPAGE_ROWS)))
+          c_raddr = cpage_addr(c_top, rnd_lrow, rnd_col);
+      end
+
+      // Latch the shared-page generation only at the start of each row.
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          rnd_gen0_cur <= 8'd0;
+          rnd_gen1_cur <= 8'd0;
+        end else if (rnd_active && (rnd_col == 7'd0) &&
+                     (rnd_row >= 5'(TEXT_TOP)) &&
+                     (rnd_lrow < 5'(CPAGE_ROWS))) begin
+          rnd_gen0_cur <= c_phys_gen[cphys_row(c_top, rnd_lrow)*8 +: 8];
+        end
+      end
+
+      always_comb begin
+        logic [4:0] lr;
+        logic [7:0] ch;
+        logic [7:0] attr;
+
+        lr = 5'd0;
+        ch = SPACE;
+        attr = ATTR_ACPU;
+        if (rnd_row_d >= 5'(TEXT_TOP))
+          lr = rnd_row_d - 5'(TEXT_TOP);
+
+        if (rnd_row_d < 5'(TEXT_TOP))
+          fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
+        else if (rnd_page == 2'd2)
+          fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
+        else if (lr < 5'(CPAGE_ROWS)) begin
+          if (rnd_page == 2'd1) attr = ATTR_TERM;
+          if (c_q[15:8] == rnd_gen0_cur) ch = c_q[7:0];
+          if ((rnd_page == 2'd1) && (lr == c_row) && (rnd_col_d == c_col))
+            fb_wdata = {ATTR_CUR, ch};
+          else
+            fb_wdata = {attr, ch};
+        end else begin
+          fb_wdata = {attr, SPACE};
+        end
+      end
     end
-
-    if (rnd_row_d < 5'(TEXT_TOP))
-      fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
-    else if (rnd_page == 2'd0)
-      fb_wdata = v0 ? {p0_q[15:8], ch0} : {ATTR_ACPU, SPACE};
-    else if (rnd_page == 2'd1) begin
-      if ((lr == row1) && (rnd_col_d == col1))
-        fb_wdata = {ATTR_CUR, ch1};
-      else
-        fb_wdata = v1 ? {p1_q[15:8], ch1} : {ATTR_TERM, SPACE};
-    end else begin
-      fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
-    end
-  end
+  endgenerate
 
   // ── framebuffer renderer ─────────────────────────────────────────────
   always_ff @(posedge clk) begin
@@ -779,8 +925,6 @@ module besm6_video_text
       rnd_col_d <= 7'd0;
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= 2'd0;
-      rnd_gen0_cur <= 8'd0;
-      rnd_gen1_cur <= 8'd0;
     end else if (render_start) begin
       rnd_active <= 1'b1;
       rnd_active_d <= 1'b0;
@@ -791,17 +935,11 @@ module besm6_video_text
       rnd_col_d <= 7'd0;
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= page_sel_i;
-      rnd_gen0_cur <= 8'd0;
-      rnd_gen1_cur <= 8'd0;
     end else if (rnd_active) begin
       rnd_active_d <= 1'b1;
       rnd_row_d <= rnd_row;
       rnd_col_d <= rnd_col;
       rnd_idx_d <= rnd_idx;
-      if (rnd_col == 7'd0 && rnd_row >= 5'(TEXT_TOP)) begin
-        rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_row - 5'(TEXT_TOP))*8 +: 8];
-        rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_row - 5'(TEXT_TOP))*8 +: 8];
-      end
 
       if (rnd_col == 7'(FB_COLS - 1)) begin
         rnd_col <= 7'd0;
@@ -880,169 +1018,319 @@ module besm6_video_text
     end
   end
 
-  // ── ACPU page write engine (GOST stream) ─────────────────────────────
-  always_comb begin
-    p0_we = 1'b0;
-    p0_waddr = {PAGE_ADDR_W{1'b0}};
-    p0_wdata = {8'h00, ATTR_ACPU, SPACE};
-    p0_next_top = top0;
-    p0_next_row = row0;
-    p0_next_col = col0;
-    p0_scroll = 1'b0;
-    p0_scroll_phys = 5'd0;
-    p0_ff = 1'b0;
+  generate
+    if (!COMPACT_PAGES) begin : g_full_write
+      // ── ACPU page write engine (GOST stream) ─────────────────────────────
+      always_comb begin
+        p0_we = 1'b0;
+        p0_waddr = {PAGE_ADDR_W{1'b0}};
+        p0_wdata = {8'h00, ATTR_ACPU, SPACE};
+        p0_next_top = top0;
+        p0_next_row = row0;
+        p0_next_col = col0;
+        p0_scroll = 1'b0;
+        p0_scroll_phys = 5'd0;
+        p0_ff = 1'b0;
 
-    if (!init_busy && print_we_i) begin
-      if (print_char_i == 8'hFE) begin
-        p0_next_col = 7'd0;
-        if (row0 == 5'(PAGE_ROWS - 1)) begin
-          p0_next_top = next_top(top0);
-          p0_next_row = 5'(PAGE_ROWS - 1);
-          p0_scroll = 1'b1;
-          p0_scroll_phys = top0;
-        end else begin
-          p0_next_row = row0 + 5'd1;
-        end
-      end else if (print_char_i == 8'hFD) begin
-        p0_ff = 1'b1;
-        p0_next_top = 5'd0;
-        p0_next_row = 5'd0;
-        p0_next_col = 7'd0;
-      end else begin
-        p0_we = 1'b1;
-        p0_waddr = page_addr(top0, row0, col0);
-        p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
-                    gost_to_ascii(print_char_i)};
-        if (col0 == 7'(PAGE_COLS - 1)) begin
-          p0_next_col = 7'd0;
-          if (row0 == 5'(PAGE_ROWS - 1)) begin
-            p0_next_top = next_top(top0);
-            p0_next_row = 5'(PAGE_ROWS - 1);
-            p0_scroll = 1'b1;
-            p0_scroll_phys = top0;
+        if (!init_busy && print_we_i) begin
+          if (print_char_i == 8'hFE) begin
+            p0_next_col = 7'd0;
+            if (row0 == 5'(PAGE_ROWS - 1)) begin
+              p0_next_top = next_top(top0);
+              p0_next_row = 5'(PAGE_ROWS - 1);
+              p0_scroll = 1'b1;
+              p0_scroll_phys = top0;
+            end else begin
+              p0_next_row = row0 + 5'd1;
+            end
+          end else if (print_char_i == 8'hFD) begin
+            p0_ff = 1'b1;
+            p0_next_top = 5'd0;
+            p0_next_row = 5'd0;
+            p0_next_col = 7'd0;
           end else begin
-            p0_next_row = row0 + 5'd1;
+            p0_we = 1'b1;
+            p0_waddr = page_addr(top0, row0, col0);
+            p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
+                        gost_to_ascii(print_char_i)};
+            if (col0 == 7'(PAGE_COLS - 1)) begin
+              p0_next_col = 7'd0;
+              if (row0 == 5'(PAGE_ROWS - 1)) begin
+                p0_next_top = next_top(top0);
+                p0_next_row = 5'(PAGE_ROWS - 1);
+                p0_scroll = 1'b1;
+                p0_scroll_phys = top0;
+              end else begin
+                p0_next_row = row0 + 5'd1;
+              end
+            end else begin
+              p0_next_col = col0 + 7'd1;
+            end
           end
-        end else begin
-          p0_next_col = col0 + 7'd1;
         end
       end
-    end
-  end
 
-  always_ff @(posedge clk) begin
-    if (rst) begin
-      top0 <= 5'd0;
-      row0 <= 5'd0;
-      col0 <= 7'd0;
-      phys_gen0 <= {8*PAGE_ROWS{1'b0}};
-    end else if (!init_busy) begin
-      top0 <= p0_next_top;
-      row0 <= p0_next_row;
-      col0 <= p0_next_col;
-      if (p0_scroll)
-        phys_gen0[p0_scroll_phys*8 +: 8] <=
-          phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
-      if (p0_ff) begin
-        for (int i = 0; i < PAGE_ROWS; i = i + 1)
-          phys_gen0[i*8 +: 8] <= phys_gen0[i*8 +: 8] + 8'd1;
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          top0 <= 5'd0;
+          row0 <= 5'd0;
+          col0 <= 7'd0;
+          phys_gen0 <= {8*PAGE_ROWS{1'b0}};
+        end else if (!init_busy) begin
+          top0 <= p0_next_top;
+          row0 <= p0_next_row;
+          col0 <= p0_next_col;
+          if (p0_scroll)
+            phys_gen0[p0_scroll_phys*8 +: 8] <=
+              phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
+          if (p0_ff) begin
+            for (int i = 0; i < PAGE_ROWS; i = i + 1)
+              phys_gen0[i*8 +: 8] <= phys_gen0[i*8 +: 8] + 8'd1;
+          end
+        end
       end
-    end
-  end
 
-  // ── terminal page write engine (ASCII stream) ────────────────────────
-  always_comb begin
-    logic [6:0] tab_col;
-    tab_col = 7'd0;
-    p1_we = 1'b0;
-    p1_waddr = {PAGE_ADDR_W{1'b0}};
-    p1_wdata = {8'h00, ATTR_TERM, SPACE};
-    p1_next_top = top1;
-    p1_next_row = row1;
-    p1_next_col = col1;
-    p1_scroll = 1'b0;
-    p1_scroll_phys = 5'd0;
-    p1_ff = 1'b0;
+      // ── terminal page write engine (ASCII stream) ────────────────────────
+      always_comb begin
+        logic [6:0] tab_col;
+        tab_col = 7'd0;
+        p1_we = 1'b0;
+        p1_waddr = {PAGE_ADDR_W{1'b0}};
+        p1_wdata = {8'h00, ATTR_TERM, SPACE};
+        p1_next_top = top1;
+        p1_next_row = row1;
+        p1_next_col = col1;
+        p1_scroll = 1'b0;
+        p1_scroll_phys = 5'd0;
+        p1_ff = 1'b0;
 
-    if (!init_busy && term_we_i) begin
-      if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
-        p1_next_col = 7'd0;
-        if (row1 == 5'(PAGE_ROWS - 1)) begin
-          p1_next_top = next_top(top1);
-          p1_next_row = 5'(PAGE_ROWS - 1);
-          p1_scroll = 1'b1;
-          p1_scroll_phys = top1;
-        end else begin
-          p1_next_row = row1 + 5'd1;
-        end
-      end else if (term_char_i == 8'h0C) begin
-        p1_ff = 1'b1;
-        p1_next_top = 5'd0;
-        p1_next_row = 5'd0;
-        p1_next_col = 7'd0;
-      end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
-        if (col1 != 7'd0) begin
-          p1_next_col = col1 - 7'd1;
-        end else if (row1 != 5'd0) begin
-          p1_next_row = row1 - 5'd1;
-          p1_next_col = 7'(PAGE_COLS - 1);
-        end
-      end else if (term_char_i == 8'h09) begin
-        tab_col = 7'(((col1 >> 3) + 1) << 3);
-        if (tab_col >= 7'(PAGE_COLS)) begin
-          p1_next_col = 7'd0;
-          if (row1 == 5'(PAGE_ROWS - 1)) begin
-            p1_next_top = next_top(top1);
-            p1_next_row = 5'(PAGE_ROWS - 1);
-            p1_scroll = 1'b1;
-            p1_scroll_phys = top1;
+        if (!init_busy && term_we_i) begin
+          if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
+            p1_next_col = 7'd0;
+            if (row1 == 5'(PAGE_ROWS - 1)) begin
+              p1_next_top = next_top(top1);
+              p1_next_row = 5'(PAGE_ROWS - 1);
+              p1_scroll = 1'b1;
+              p1_scroll_phys = top1;
+            end else begin
+              p1_next_row = row1 + 5'd1;
+            end
+          end else if (term_char_i == 8'h0C) begin
+            p1_ff = 1'b1;
+            p1_next_top = 5'd0;
+            p1_next_row = 5'd0;
+            p1_next_col = 7'd0;
+          end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
+            if (col1 != 7'd0) begin
+              p1_next_col = col1 - 7'd1;
+            end else if (row1 != 5'd0) begin
+              p1_next_row = row1 - 5'd1;
+              p1_next_col = 7'(PAGE_COLS - 1);
+            end
+          end else if (term_char_i == 8'h09) begin
+            tab_col = 7'(((col1 >> 3) + 1) << 3);
+            if (tab_col >= 7'(PAGE_COLS)) begin
+              p1_next_col = 7'd0;
+              if (row1 == 5'(PAGE_ROWS - 1)) begin
+                p1_next_top = next_top(top1);
+                p1_next_row = 5'(PAGE_ROWS - 1);
+                p1_scroll = 1'b1;
+                p1_scroll_phys = top1;
+              end else begin
+                p1_next_row = row1 + 5'd1;
+              end
+            end else begin
+              p1_next_col = tab_col;
+            end
           end else begin
-            p1_next_row = row1 + 5'd1;
+            p1_we = 1'b1;
+            p1_waddr = page_addr(top1, row1, col1);
+            p1_wdata = {phys_gen1[phys_row(top1, row1)*8 +: 8], ATTR_TERM,
+                        term_to_ascii(term_char_i)};
+            if (col1 == 7'(PAGE_COLS - 1)) begin
+              p1_next_col = 7'd0;
+              if (row1 == 5'(PAGE_ROWS - 1)) begin
+                p1_next_top = next_top(top1);
+                p1_next_row = 5'(PAGE_ROWS - 1);
+                p1_scroll = 1'b1;
+                p1_scroll_phys = top1;
+              end else begin
+                p1_next_row = row1 + 5'd1;
+              end
+            end else begin
+              p1_next_col = col1 + 7'd1;
+            end
           end
-        end else begin
-          p1_next_col = tab_col;
-        end
-      end else begin
-        p1_we = 1'b1;
-        p1_waddr = page_addr(top1, row1, col1);
-        p1_wdata = {phys_gen1[phys_row(top1, row1)*8 +: 8], ATTR_TERM,
-                    term_to_ascii(term_char_i)};
-        if (col1 == 7'(PAGE_COLS - 1)) begin
-          p1_next_col = 7'd0;
-          if (row1 == 5'(PAGE_ROWS - 1)) begin
-            p1_next_top = next_top(top1);
-            p1_next_row = 5'(PAGE_ROWS - 1);
-            p1_scroll = 1'b1;
-            p1_scroll_phys = top1;
-          end else begin
-            p1_next_row = row1 + 5'd1;
-          end
-        end else begin
-          p1_next_col = col1 + 7'd1;
         end
       end
-    end
-  end
 
-  always_ff @(posedge clk) begin
-    if (rst) begin
-      top1 <= 5'd0;
-      row1 <= 5'd0;
-      col1 <= 7'd0;
-      phys_gen1 <= {8*PAGE_ROWS{1'b0}};
-    end else if (!init_busy) begin
-      top1 <= p1_next_top;
-      row1 <= p1_next_row;
-      col1 <= p1_next_col;
-      if (p1_scroll)
-        phys_gen1[p1_scroll_phys*8 +: 8] <=
-          phys_gen1[p1_scroll_phys*8 +: 8] + 8'd1;
-      if (p1_ff) begin
-        for (int i = 0; i < PAGE_ROWS; i = i + 1)
-          phys_gen1[i*8 +: 8] <= phys_gen1[i*8 +: 8] + 8'd1;
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          top1 <= 5'd0;
+          row1 <= 5'd0;
+          col1 <= 7'd0;
+          phys_gen1 <= {8*PAGE_ROWS{1'b0}};
+        end else if (!init_busy) begin
+          top1 <= p1_next_top;
+          row1 <= p1_next_row;
+          col1 <= p1_next_col;
+          if (p1_scroll)
+            phys_gen1[p1_scroll_phys*8 +: 8] <=
+              phys_gen1[p1_scroll_phys*8 +: 8] + 8'd1;
+          if (p1_ff) begin
+            for (int i = 0; i < PAGE_ROWS; i = i + 1)
+              phys_gen1[i*8 +: 8] <= phys_gen1[i*8 +: 8] + 8'd1;
+          end
+        end
+      end
+    end else begin : g_compact_write
+    always_comb begin
+      logic [6:0] tab_col;
+      tab_col = 7'd0;
+      c_we = 1'b0;
+      c_waddr = {CPAGE_ADDR_W{1'b0}};
+      c_wdata = {8'h00, SPACE};
+      c_next_top = c_top;
+      c_next_row = c_row;
+      c_next_col = c_col;
+      c_scroll = 1'b0;
+      c_scroll_phys = 5'd0;
+      c_ff = 1'b0;
+
+      if (init_busy) begin
+        c_we = 1'b1;
+        c_waddr = CPAGE_ADDR_W'(init_idx);
+        c_wdata = {8'h00, SPACE};
+      end else if (!c_clear) begin
+        if (print_we_i) begin
+          if (print_char_i == 8'hFE) begin
+            c_next_col = 7'd0;
+            if (c_row == 5'(CPAGE_ROWS - 1)) begin
+              c_next_top = cnext_top(c_top);
+              c_next_row = 5'(CPAGE_ROWS - 1);
+              c_scroll = 1'b1;
+              c_scroll_phys = c_top;
+            end else begin
+              c_next_row = c_row + 5'd1;
+            end
+          end else if (print_char_i == 8'hFD) begin
+            c_ff = 1'b1;
+            c_next_top = 5'd0;
+            c_next_row = 5'd0;
+            c_next_col = 7'd0;
+          end else begin
+            c_we = 1'b1;
+            c_waddr = cpage_addr(c_top, c_row, c_col);
+            c_wdata = {c_phys_gen[cphys_row(c_top, c_row)*8 +: 8],
+                       gost_to_ascii(print_char_i)};
+            if (c_col == 7'(CPAGE_COLS - 1)) begin
+              c_next_col = 7'd0;
+              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+                c_next_top = cnext_top(c_top);
+                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_scroll = 1'b1;
+                c_scroll_phys = c_top;
+              end else begin
+                c_next_row = c_row + 5'd1;
+              end
+            end else begin
+              c_next_col = c_col + 7'd1;
+            end
+          end
+        end else if (term_we_i && (page_sel_i == 2'd1)) begin
+          if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
+            c_next_col = 7'd0;
+            if (c_row == 5'(CPAGE_ROWS - 1)) begin
+              c_next_top = cnext_top(c_top);
+              c_next_row = 5'(CPAGE_ROWS - 1);
+              c_scroll = 1'b1;
+              c_scroll_phys = c_top;
+            end else begin
+              c_next_row = c_row + 5'd1;
+            end
+          end else if (term_char_i == 8'h0C) begin
+            c_ff = 1'b1;
+            c_next_top = 5'd0;
+            c_next_row = 5'd0;
+            c_next_col = 7'd0;
+          end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
+            if (c_col != 7'd0) begin
+              c_next_col = c_col - 7'd1;
+            end else if (c_row != 5'd0) begin
+              c_next_row = c_row - 5'd1;
+              c_next_col = 7'(CPAGE_COLS - 1);
+            end
+          end else if (term_char_i == 8'h09) begin
+            tab_col = 7'(((c_col >> 3) + 1) << 3);
+            if (tab_col >= 7'(CPAGE_COLS)) begin
+              c_next_col = 7'd0;
+              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+                c_next_top = cnext_top(c_top);
+                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_scroll = 1'b1;
+                c_scroll_phys = c_top;
+              end else begin
+                c_next_row = c_row + 5'd1;
+              end
+            end else begin
+              c_next_col = tab_col;
+            end
+          end else begin
+            c_we = 1'b1;
+            c_waddr = cpage_addr(c_top, c_row, c_col);
+            c_wdata = {c_phys_gen[cphys_row(c_top, c_row)*8 +: 8],
+                       term_to_ascii(term_char_i)};
+            if (c_col == 7'(CPAGE_COLS - 1)) begin
+              c_next_col = 7'd0;
+              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+                c_next_top = cnext_top(c_top);
+                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_scroll = 1'b1;
+                c_scroll_phys = c_top;
+              end else begin
+                c_next_row = c_row + 5'd1;
+              end
+            end else begin
+              c_next_col = c_col + 7'd1;
+            end
+          end
+        end
       end
     end
-  end
+
+    always_ff @(posedge clk) begin
+      if (rst) begin
+        c_top <= 5'd0;
+        c_row <= 5'd0;
+        c_col <= 7'd0;
+        c_text_page <= 2'd0;
+        c_phys_gen <= {8*CPAGE_ROWS{1'b0}};
+      end else if (!init_busy) begin
+        if (c_clear) begin
+          c_top <= 5'd0;
+          c_row <= 5'd0;
+          c_col <= 7'd0;
+          c_text_page <= page_sel_i;
+          for (int i = 0; i < CPAGE_ROWS; i = i + 1)
+            c_phys_gen[i*8 +: 8] <= c_phys_gen[i*8 +: 8] + 8'd1;
+        end else begin
+          c_top <= c_next_top;
+          c_row <= c_next_row;
+          c_col <= c_next_col;
+          if (page_sel_i == 2'd0 || page_sel_i == 2'd1)
+            c_text_page <= page_sel_i;
+          if (c_scroll)
+            c_phys_gen[c_scroll_phys*8 +: 8] <=
+              c_phys_gen[c_scroll_phys*8 +: 8] + 8'd1;
+          if (c_ff) begin
+            for (int i = 0; i < CPAGE_ROWS; i = i + 1)
+              c_phys_gen[i*8 +: 8] <= c_phys_gen[i*8 +: 8] + 8'd1;
+          end
+        end
+      end
+    end
+    end
+  endgenerate
 
 endmodule
 

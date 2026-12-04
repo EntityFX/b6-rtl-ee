@@ -37,6 +37,12 @@ DEPER_RE = re.compile(r"TIMING DEPER (\d+)")
 PIX_RE = re.compile(
     r"PIX NONZERO (\d+) BLANK_NONZERO (\d+) X (\d+)"
 )
+CSCROLL_STATE_RE = re.compile(r"CSCROLL_STATE TOP=(\d+) ROW=(\d+) COL=(\d+)")
+CCURSOR_RE = re.compile(r"CCURSOR ROW=(\d+) COL=(\d+) CELL=([0-9a-fA-F]+)")
+CTIMING_H_RE = re.compile(r"CTIMING HPERIOD (\d+) HLOW (\d+)")
+CTIMING_V_RE = re.compile(r"CTIMING VLOW (\d+)")
+CTIMING_DE_RE = re.compile(r"CTIMING DEPER (\d+)")
+CPIX_RE = re.compile(r"CPIX NONZERO (\d+) BLANK_NONZERO (\d+) X (\d+)")
 
 
 def _find_iverilog() -> tuple[Path, Path] | None:
@@ -66,7 +72,7 @@ def _parse_fb(output: str) -> dict[tuple[str, int], str]:
     rows: dict[tuple[str, int], str] = {}
     for line in output.splitlines():
         parts = line.split(" ", 3)
-        if len(parts) != 4 or parts[0] not in ("FB", "RFB"):
+        if len(parts) != 4 or parts[0] not in ("FB", "RFB", "CFB", "CRFB"):
             continue
         tag, row_s, body = parts[1], parts[2], parts[3].strip()
         if not row_s.isdigit():
@@ -86,7 +92,7 @@ def _parse_fb(output: str) -> dict[tuple[str, int], str]:
 def _parse_cells(output: str, tag: str, row: int) -> list[int]:
     for line in output.splitlines():
         parts = line.split(" ", 3)
-        if len(parts) != 4 or parts[0] not in ("FB", "RFB"):
+        if len(parts) != 4 or parts[0] not in ("FB", "RFB", "CFB", "CRFB"):
             continue
         if parts[1] != tag or parts[2] != str(row):
             continue
@@ -167,6 +173,15 @@ class TestVideoSource:
             "parameter int CLK_HZ    = 25175000",
         ):
             assert token in text, f"missing timing default: {token}"
+
+    def test_compact_mode_parameter(self) -> None:
+        text = VIDEO.read_text(encoding="utf-8")
+        assert "parameter bit COMPACT_PAGES = 1'b0" in text
+        assert "localparam int CPAGE_ROWS = 24" in text
+        assert "logic [15:0] c_page_mem [0:CPAGE_CELLS-1]" in text
+        compact_tb = TB / "tb_besm6_video_text_compact.sv"
+        assert compact_tb.is_file()
+        assert "COMPACT_PAGES(1'b1)" in compact_tb.read_text(encoding="utf-8")
 
     def test_font_is_local_and_8x16(self) -> None:
         text = FONT.read_text(encoding="utf-8")
@@ -297,5 +312,113 @@ class TestVideoSimulation:
         assert x_pixels == 0, "unknown pixels in the RGB stream"
 
         # The real-timing instance shows the same ACPU text.
+        assert fb[("REAL", 2)].startswith("AB")
+        assert fb[("REAL", 3)].startswith("VG")
+
+
+class TestVideoCompactSimulation:
+    def test_compact_simulation(self, tmp_path: Path) -> None:
+        sim = _find_iverilog()
+        if sim is None:
+            pytest.skip("Icarus not found; set IVERILOG_BIN or install Icarus")
+        iverilog, vvp = sim
+        compact_tb = TB / "tb_besm6_video_text_compact.sv"
+        image = tmp_path / "video_text_compact.vvp"
+        build = subprocess.run(
+            [
+                str(iverilog), "-g2012",
+                "-s", "tb_besm6_video_text_compact",
+                "-I", str(RTL), "-o", str(image),
+                str(PKG), str(FONT), str(VIDEO), str(compact_tb),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=180,
+        )
+        assert build.returncode == 0, build.stdout + build.stderr
+
+        run = subprocess.run(
+            [str(vvp), str(image)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=300,
+        )
+        out = run.stdout + run.stderr
+        assert run.returncode == 0, out
+        assert "TB_BESM6_VIDEO_TEXT_COMPACT DONE" in out, out[-4000:]
+
+        fb = _parse_fb(out)
+
+        # Shared ACPU/TERM page.
+        assert fb[("ACPU", 2)].startswith("AB")
+        assert fb[("ACPU", 3)].startswith("VG")
+        assert fb[("SWITCH_CLEAR", 2)].strip() == ""
+        assert fb[("TERM", 2)].startswith("Hello")
+        assert fb[("PRESERVE", 2)].startswith("Hello")
+
+        # 24-row depth, circular scroll, bottom rows unused.
+        assert fb[("SCROLL", 2)].startswith("B")
+        assert fb[("SCROLL", 3)].startswith("C")
+        assert fb[("SCROLL_TAIL", 25)].startswith("Z")
+        for row in (26, 27, 28, 29):
+            assert fb[("SCROLL_TAIL", row)].strip() == ""
+        match = CSCROLL_STATE_RE.search(out)
+        assert match, "missing compact scroll state"
+        assert tuple(int(x) for x in match.groups()) == (1, 23, 1)
+
+        # Status.
+        status0 = fb[("STATUS", 0)]
+        status1 = fb[("STATUS", 1)]
+        assert "BESM-6" in status0
+        assert re.search(r"UP \d\d:\d\d:\d\d", status0)
+        assert "RET 1122334455667788" in status0
+        assert "CYC 99AABBCCDDEEFF00" in status0
+        assert "CORE PIPE" in status1
+        assert "SD OK" in status1
+        assert "FAT NO" in status1
+        assert "PAGE 0 ACPU" in status1
+
+        # Debug page still uses the full 28 rows and the live bundle.
+        assert fb[("DEBUG", 2)].startswith("BESM-6 DEBUG")
+        assert "A  0123456789AB" in fb[("DEBUG", 3)]
+        assert "Y FEDCBA987654" in fb[("DEBUG", 3)]
+        assert "R 2A C 1" in fb[("DEBUG", 4)]
+        assert "M0 0001 M1 0002 M2 0003 M3 0004 M4 0005" in fb[("DEBUG", 5)]
+        assert "MA 000B MB 000C MC 000D MD 000E ME 000F" in fb[("DEBUG", 7)]
+        assert "PC 1234  IR 123456789ABC  STG 3" in fb[("DEBUG", 8)]
+        assert "IRQ 05  MMU 1  PTE 00000000BEEF" in fb[("DEBUG", 9)]
+        assert "RET 1122334455667788" in fb[("DEBUG", 10)]
+        assert "CYC 99AABBCCDDEEFF00" in fb[("DEBUG", 11)]
+        assert "HALT 0" in fb[("DEBUG", 13)]
+        assert "TRAP 1" in fb[("DEBUG", 13)]
+        assert "PAGE 2 DBG" in fb[("DEBUG", 13)]
+
+        # Cursor.
+        match = CCURSOR_RE.search(out)
+        assert match, "missing compact cursor report"
+        row, col, cell = int(match.group(1)), int(match.group(2)), int(match.group(3), 16)
+        assert (row, col) == (0, 5)
+        assert (cell >> 8) == 0x42
+        assert fb[("CURSOR_ROW", 2)].startswith("XXXXX")
+        assert (_parse_cells(out, "CURSOR_ROW", 2)[5] >> 8) & 0x40
+
+        # Compact real-timing instance.
+        match = CTIMING_H_RE.search(out)
+        assert match and tuple(int(x) for x in match.groups()) == (800, 96)
+        match = CTIMING_V_RE.search(out)
+        assert match and int(match.group(1)) == 1600
+        match = CTIMING_DE_RE.search(out)
+        assert match and int(match.group(1)) == 307200
+        match = CPIX_RE.search(out)
+        assert match, "missing compact pixel report"
+        nz, blank_nz, x_pixels = (int(x) for x in match.groups())
+        assert nz > 0
+        assert blank_nz == 0
+        assert x_pixels == 0
+
         assert fb[("REAL", 2)].startswith("AB")
         assert fb[("REAL", 3)].startswith("VG")
