@@ -1,10 +1,11 @@
 # Dub loader: FAT/menu flow for an arbitrary `.dub` on Tang
 
-Status: **host-side prototype plus an integrated RTL loader prototype**.  This
-document describes the FAT16/FAT32 read-only menu, the exact SD/media layout,
-the implemented/tested RTL (including the two-client SD pin arbiter, UART menu
-and media-store handover), and the parts that remain blocked on hardware or on
-the separate media page-cache fix.
+Status: **host-side prototype plus an integrated RTL loader wired into the Tang
+board path (`SD_MENU=1`)**.  This document describes the FAT16/FAT32 read-only
+menu, the exact SD/media layout, the implemented/tested RTL (including the
+two-client SD pin arbiter, UART menu, board wrapper and media-store handover),
+and the parts that remain blocked on hardware, on resource/P&R runs, or on the
+separate media page-cache fix.
 
 This is not a native MONSYS OS-boot claim.  The proven functional path is the
 hosted MONSYS job path (see [`monsys.md`](monsys.md)); the native C# reference
@@ -218,6 +219,7 @@ New modules in `sv/rtl/`:
 | `besm6_sd_arbiter.sv` | exclusive two-client CS/SCLK/MOSI mux, request/grant, MISO broadcast, guarded idle switch | `tests/test_besm6_sd_loader.py::test_arbiter_request_grant_and_idle` |
 | `besm6_dub_menu.sv` | collects up to three `*.JOB` entries, F1/F2/F3 + Enter + R, 32-cycle divide-by-six, ASCII status | indirect (`test_fat_menu_job_load_and_media_handover`) |
 | `besm6_sd_loader_top.sv` | integration wrapper: two staged inits, scan/load, media-store write port, flush + handover re-init, external media port | `::test_fat_menu_job_load_and_media_handover` |
+| `besm6_tang_sd_menu.sv` | Tang board adapter around `besm6_sd_loader_top`: media word port, SD pins, menu UART, menu/owner/init status and the boot-release signal | `tests/test_besm6_tang_sd_menu.py::test_wrapper_fat_menu_job_and_handover` |
 | existing `besm6_sd_spi.sv` | SPI-mode init + CMD17/CMD24 sector engine | `::test_sd_spi_init_and_read`, integration |
 | existing `besm6_media_sd_store.sv` | media word map -> SD sectors; `BASE_SECTOR`; page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector) + integration |
 
@@ -295,11 +297,61 @@ One real protocol defect was found and fixed while writing the SD TB:
 card saw the first CMD0 bit under CS high.  `S_POWER` now waits for the byte
 engine to become idle before descending CS.
 
+### 6.3 Tang board integration (`SD_MENU`)
+
+The shared Tang top (`besm6_tang138k_top`) and the 60K board wrapper
+(`fpga/tang60k/besm6_tang60k_top`) now have a **`SD_MENU`** parameter:
+
+* `SD_MENU=0` (the shared top default) keeps the legacy media-only path: one
+  `besm6_media_sd_store` (or the `BESM6_SIM` stub) drives the SD pins and the
+  disk word port.  Existing images and tests are unchanged.
+* `SD_MENU=1` replaces that store with `besm6_tang_sd_menu`, which owns the
+  loader + arbiter + media store.  The 60K wrapper **defaults to 1**; the 138K
+  top can be switched to 1 in its wrapper/instantiation.  Both filelists now
+  include the loader sources, so an `SD_MENU=1` build elaborates.
+
+Board flow with `SD_MENU=1`:
+
+1. the loader initialises the media store, then the loader byte engine;
+2. the FAT root is scanned and the UART menu is printed;
+3. F1/F2/F3 select, Enter loads, R rescans;
+4. the selected `.JOB` is written into media drum 1 at
+   `DEST_WORD_BASE = 0x008000` through the same word port the router uses;
+5. the loader flushes, the arbiter hands the card to
+   `besm6_media_sd_store`, and the wrapper re-initialises the store engine;
+6. `menu_done_o` then releases the hosted SoC, reconnects the physical UART to
+   it and fires the one-cycle media attachment edge.
+
+The shared UART and reset policy is implemented in `besm6_tang138k_top`:
+
+* while the menu is active the SoC is held in reset (`soc_rst`) and its
+  `uart_rx` is tied high; the loader owns `uart_rx_i`/`uart_tx_o`;
+* the startup UART-divider CSR writer is stalled until handover, so the SoC
+  boots with the correct baud setting;
+* at handover the UART returns to the SoC, `media_present` becomes true and
+  `media_config_we` pulses once.  This avoids the SoC missing an early
+  `sd_init_done` edge while it was held in reset;
+* `SD_MENU=1` assumes **`DRUM_ON_SD=1`** (the Tang 60K default) so drum-1
+  reads are served by the same SD store the loader wrote.  With
+  `DRUM_ON_SD=0` the drums live in `besm6_drum_store` and the menu job load is
+  not visible; that combination is documented but not supported.
+
+No top-level pin or CST change is required: the menu reuses the existing SD
+SPI pins and the single USB-JTAG/UART.  LED semantics are unchanged except
+during the menu phase, where LED6 shows `menu_ready` and LED7 shows
+`menu_error`; they revert to the SoC halt/trap and MMU-fault flags at
+handover.  With `SD_MENU=0` the LEDs are exactly as before.
+
+The `BESM6_SIM` build always uses `besm6_media_stub`, even when `SD_MENU=1`,
+so the existing boot smoke and paging tests keep a deterministic no-card
+environment.  The loader/menu path is covered by the dedicated wrapper TB.
+
 ## 7. Failure modes
 
 | Failure | Detection | Behaviour |
 |---|---|---|
 | No card / MISO stuck | `besm6_sd_spi` byte timeout / CMD0 retry | `init_error_o`; no boot |
+| `SD_MENU=1` card/menu failure | loader `menu_error_o` | SoC stays in reset and the UART reports `ERROR`; power-cycle/reset after fixing the card |
 | Card removed after init | CMD17 timeout / error | sector `rd_error_o`; loader error |
 | No MBR signature | `besm6_fat_dir_reader` | `error_o` |
 | Unsupported partition type | MBR type check | `error_o`; no guess |
@@ -329,7 +381,9 @@ Run:
 ```powershell
 python -m pytest tests/test_besm6_dub_loader.py -q
 python -m pytest tests/test_besm6_media.py -q
+python -m pytest tests/test_besm6_media_sd_store.py -q
 python -m pytest tests/test_besm6_sd_loader.py -q
+python -m pytest tests/test_besm6_tang_sd_menu.py -q
 ```
 
 Current result in this worktree:
@@ -339,8 +393,13 @@ Current result in this worktree:
   stream; job writer; strict-card CMD17);
 - `tests/test_besm6_media.py`: **2 passed** (directed media bench + extra
   parameterized slots);
+- `tests/test_besm6_media_sd_store.py`: **2 passed** (read/write/flush/evict +
+  `BASE_SECTOR`);
 - `tests/test_besm6_sd_loader.py`: **2 passed**: the arbiter bench and the
-  end-to-end FAT-menu/job/handover bench.
+  end-to-end FAT-menu/job/handover bench;
+- `tests/test_besm6_tang_sd_menu.py`: **1 passed**: the same flow through the
+  new `besm6_tang_sd_menu` board wrapper, additionally checking the boot-busy
+  signal, the arbiter idle state before load and the post-handover owner.
 
 The integration bench (`tb_besm6_sd_loader_integration`) uses a host image made
 by `tools/dub_loader_image.py --media-base-lba 256 --partition-lba 1
@@ -358,6 +417,23 @@ SPI-mode CMD0/8/55/41/58/16/17/24.  Observed run (~1.18 M cycles):
 - a post-handover external write + flush + read returns a new value;
 - `owner=2` (media store owns the bus) and `cmd0>=3` (loader + media initial
   init and a handover re-init).
+
+The board-wrapper bench (`tb_besm6_tang_sd_menu`) repeats the same flow through
+`besm6_tang_sd_menu` and adds checks that matter to the Tang integration: the
+wrapper's `busy_o` is high during the menu phase and low after handover, the SD
+arbiter's idle owner state is observed before the load, the menu state reaches
+`DONE`, and the post-handover media port is owned by the store.  It passes with
+the same ~1.14 M-cycle runtime.
+
+Tang board checks (Icarus elaboration/smoke/paging; no fit or timing claim):
+
+```powershell
+pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
+pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
+```
+
+Both scripts pass.  The 60K script elaborates `SD_MENU=1` (non-sim) through the
+new wrapper; the `BESM6_SIM` smoke and paging runs still use the media stub.
 
 Resource evidence (Yosys `synth_gowin -family gw5a`, `-noiopads`, module-level;
 **not** a fit, place-and-route or timing result):
@@ -377,9 +453,17 @@ real `besm6_media_sd_store` was **not** completed: Yosys expands its 6 KiB page
 cache into registers and exceeded the host RAM budget.  The store internals are
 unchanged by this work.
 
+The new board wrapper (`besm6_tang_sd_menu`) was **not** resource-synthesised in
+this worktree.  A module-level `synth_gowin -family gw5a -top
+besm6_tang_sd_menu -noiopads -noflatten` attempt reached the elaboration/`check`
+stage and was stopped to protect a concurrent full-SoC synthesis that owns most
+of the host RAM.  No LUT/DFF/BSRAM number is claimed for the wrapper here; that
+is the one remaining verification item.
+
 Not run / not claimed:
 - no real SD card, Tang board, timing, place-and-route or bitstream;
-- no full `besm6_tang138k_top` integration or resource fit;
+- no resource fit/P&R of the Tang top or of `besm6_tang_sd_menu` (the
+  module-level synth was stopped for host-RAM reasons; see above);
 - no SDSC-card block-length handover (the simulation models an SDHC card);
 - no native MONSYS OS boot;
 - the media-store page-cache handoff race is still present (separate fix); the
@@ -401,19 +485,19 @@ Not run / not claimed:
 
 ## 10. Next concrete steps
 
-The pin arbiter, UART menu, job load, flush and handover re-init are implemented
-and simulated.  Remaining work:
+The pin arbiter, UART menu, job load, flush, handover re-init and the Tang
+board wrapper are implemented and simulated.  Remaining work:
 
 1. merge the separate media-store page-cache fix and extend the integration
    bench to a page whose dirty word is not in sector 0 (the current job is
    240 bytes, so sector 0 is sufficient);
-2. wire `besm6_sd_loader_top` into the Tang top (SD pins, UART, external media
-   word port) and add board constraints;
+2. run the module-level `synth_gowin` of `besm6_tang_sd_menu` and the Tang
+   fit/P&R when host RAM allows (command in §8);
 3. real-card bring-up: verify the two staged inits, SDHC/SDSC block addressing,
    and a re-init handover on physical hardware;
 4. after the loader reports done, run the existing `besm6_soc_monsys_top`
    cold-boot harness for `examples/assem.dub` and compare the 880206-retire
    hosted trace / memory / output.
 
-Steps 1-3 are the shortest path to a board demo.  Native MONSYS OS boot remains
-out of scope and blocked in the C# reference media/bootstrap path.
+Native MONSYS OS boot remains out of scope and blocked in the C# reference
+media/bootstrap path.

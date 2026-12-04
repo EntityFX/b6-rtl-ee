@@ -32,6 +32,11 @@ module besm6_tang60k_top #(
   // FAT/menu SD layout: media map starts at 12 MiB.  Set 0 for the legacy
   // media-only card image.
   parameter int          MEDIA_SD_BASE_SECTOR = 24576,
+  // SD_MENU=1 wires the merged FAT/.JOB loader + SD arbiter into the board
+  // path: SD init -> UART menu -> selected .JOB into drum 1 -> handover ->
+  // hosted SoC start.  The SoC is held in reset and the UART is owned by the
+  // menu until menu_done.  Set 0 for the legacy media-only path.
+  parameter bit          SD_MENU = 1'b1,
   // 0 = divide-by-2 25 MHz clock stub; 1 = generated Gowin PLLA (supplied
   // separately).  See besm6_tang_clock.sv.
   parameter int          PLL_IMPL = 0
@@ -79,6 +84,7 @@ module besm6_tang60k_top #(
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
+    .SD_MENU(SD_MENU),
     .VIDEO_ENABLE(1'b1),
     .VIDEO_COMPACT(1'b1),
     .PLL_IMPL(PLL_IMPL)

@@ -136,11 +136,33 @@ leaves LBA 0..24575 free for the FAT/menu image described in
 [`docs/dub-loader.md`](../../docs/dub-loader.md).  Set it to 0 for the legacy
 media-only card image.
 
+`besm6_tang60k_top` also defaults **`SD_MENU = 1`**.  This wires the merged
+FAT/`.JOB` loader in through `besm6_tang_sd_menu`:
+
+- SD init -> FAT scan -> UART terminal menu (`F1`/`F2`/`F3` select, `Enter`
+  load, `R` rescan) -> selected `.JOB` to media drum 1 (`0x008000`) -> flush ->
+  hand the card to `besm6_media_sd_store` -> re-init -> released SoC;
+- the physical USB-JTAG/UART is owned by the menu until handover; the hosted
+  SoC is held in reset and then takes the same UART;
+- while the menu is active LED6 shows `menu_ready` and LED7 shows
+  `menu_error`; after handover they return to halt/trap and MMU-fault;
+- no pin/CST change is required.  This mode assumes `DRUM_ON_SD=1` (the 60K
+  default); with `DRUM_ON_SD=0` the loaded drum image would live in the SD
+  store but drum reads would go to `besm6_drum_store` instead.
+
+Set `SD_MENU=0` to restore the legacy single-store media-only path.  The
+simulation smoke/paging runs still use `besm6_media_stub` regardless of this
+parameter.  The loader path is verified by
+`tests/test_besm6_tang_sd_menu.py`; it is **not** a real-card or fit result.
+
 ## 3. What is verified
 
-- Icarus elaboration of `besm6_tang60k_top` (32K wrapper);
+- Icarus elaboration of `besm6_tang60k_top` (32K wrapper) with `SD_MENU=1`;
 - the shared Tang boot smoke (`TB_BESM6_TANG138K PASS`) under the 60K filelist;
 - the paged-MMU integration test (`TB_BESM6_TANG138K_PAGING PASS`);
+- the SD-menu board-wrapper integration bench
+  (`tests/test_besm6_tang_sd_menu.py`: FAT scan, UART F1+Enter, drum-1 job
+  write, handover owner/idle state, post-handover media write/flush/read);
 - the media-router/drum-store directed TB
   (`sv/tb/tb_besm6_media_router.sv`): drum bank 0 read/write, absent-bank error,
   and drum/disk isolation;
@@ -157,6 +179,8 @@ media-only card image.
 
 - No Gowin fit/P&R, timing closure, board-level fmax or full-design bitstream
   for this profile.
+- No module-level resource count yet for the new `besm6_tang_sd_menu` wrapper
+  (the `synth_gowin` run was postponed to protect a concurrent full-SoC job).
 - No working DDR3 drum controller: the default 60K build routes drums to SD;
   `besm6_drum_store` is the optional BSRAM/behavioural/drum-controller seam.
 - No real SD card, SPI electrical timing or hot-plug test.

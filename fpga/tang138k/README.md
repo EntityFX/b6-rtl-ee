@@ -153,6 +153,17 @@ Image format: word `w` occupies bytes `6*w .. 6*w+5`; a page is
 `1024` words / `6144` bytes / `12` sectors.  No FAT layer is required for raw
 media; the AE350 alternative may add FAT on top of the same block device.
 
+**SD menu option:** the shared top has `SD_MENU` (default 0 = the path above).
+Set `SD_MENU=1` (and `MEDIA_SD_BASE_SECTOR=24576` for the FAT layout) to
+replace the single store with `besm6_tang_sd_menu`: SD init -> FAT scan -> UART
+menu -> selected `.JOB` into drum 1 -> flush -> handover -> hosted SoC release.
+The SoC is held in reset and the UART is owned by the menu until handover.  No
+pin/CST change is needed; the menu reuses the existing SD SPI pins and UART.
+This mode assumes `DRUM_ON_SD=1`.  It is verified in simulation/elaboration
+(`tests/test_besm6_tang_sd_menu.py`, `run_checks.ps1`), not on a real card or
+in a fit.  The 60K wrapper enables it by default; the 138K
+`check_wrappers.sv` profiles keep the legacy default.
+
 Simulation cannot access a real card.  Compile the top with
 `-DBESM6_SIM` to replace the SD store with `sv/tb/besm6_media_stub.sv`
 (a small word memory that reports init done immediately).
@@ -199,6 +210,7 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 | `sv/rtl/besm6_gowin_ddr3_word_bridge.sv` | explicit DDR3 integration placeholder |
 | `sv/rtl/besm6_sd_spi.sv` | SPI SD block device |
 | `sv/rtl/besm6_media_sd_store.sv` | word/page cache over the SD device |
+| `sv/rtl/besm6_tang_sd_menu.sv` | board adapter: loader + arbiter + store, media port, menu UART/status |
 | `sv/tb/besm6_media_stub.sv` | simulation-only SD stub |
 | `sv/tb/tb_besm6_tang138k.sv` | boot smoke |
 | `sv/tb/tb_besm6_tang138k_paging.sv` | paged-MMU integration test |
@@ -246,6 +258,9 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
   experimental CST, hold/timing warnings); the board top uses the **golden**
   `besm6_core`, whose full-SoC fmax is not measured.  `gowin_pack` produces a
   bitstream on a tiny design.  Neither is a board sign-off.
+- No module-level LUT/DFF/BSRAM count is claimed for `besm6_tang_sd_menu` yet:
+  the `synth_gowin` attempt was stopped to protect a concurrent full-SoC
+  synthesis that owns the host RAM.
 - **DDR3 is a seam, not a working controller.** The Gowin DDR3 Memory
   Controller IP and the word/burst bridge are not present.  This is the
   optional fast drum path; the default Tang build routes drums to SD
