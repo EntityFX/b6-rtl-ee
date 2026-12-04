@@ -1,0 +1,49 @@
+// ===========================================================================
+// TEMPLATE ONLY -- NOT A REAL PINOUT.  DO NOT ADD THIS FILE AS-IS.
+// ===========================================================================
+//
+// Tang Mega 60K/138K Dock: receive-only PS/2 keyboard on the PMOD/2x20P
+// header, plus an optional PMOD "home" key for key_i[2].
+//
+// Every ball name below is a TOKEN such as PMOD_PS2_CLK.  The Sipeed all-pin
+// CST does not publish the PMOD/2x20P header map, so these locations are
+// placeholders until taken from the actual dockboard schematic.
+//
+// The real Dock user keys (AB13/Y12) and reset (AA13) are already constrained
+// in tang60k_dock.cst / tang138k_dock.cst.  Do NOT duplicate them here, and do
+// NOT use the fake pins from tang60k_keyboard_placeholder.cst.
+//
+// Electrical notes:
+//   * PS/2 is open-drain and idle high.  Enable the FPGA pull-up AND fit an
+//     external 4.7-10 kohm pull-up to 3.3 V; add a 100-330 ohm series resistor.
+//   * PS/2 adapters/keyboards often drive 5 V.  Use a 3.3 V-compatible
+//     keyboard or a level shifter (TXS0108E / 74LVC245 at 3.3 V).  Never feed
+//     5 V into a non-tolerant bank.
+//   * Put PS/2 on a 3.3 V bank.  The 60K user-key bank (AB13/Y12/AA13) is
+//     1.5 V; do not put PS/2 there.
+//   * Receive-only RTL: besm6_ps2_rx.  It never drives clock or data.
+//
+// ---------------------------------------------------------------------------
+// PS/2 clock and data (receive-only)
+// ---------------------------------------------------------------------------
+// IO_LOC  "ps2_clk_i"  PMOD_PS2_CLK;
+// IO_PORT "ps2_clk_i"  IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "ps2_data_i" PMOD_PS2_DATA;
+// IO_PORT "ps2_data_i" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Optional home key.  AA13 is the reset key, so the Dock provides only two
+// general keys.  Map a PMOD push-button (to GND) as the active-low third key.
+// The top's key_i[2] defaults to 1 (released) when left unmapped.
+// ---------------------------------------------------------------------------
+// IO_LOC  "key_i[2]"   PMOD_HOME_KEY;
+// IO_PORT "key_i[2]"   IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Adapter wiring (not FPGA pins):
+//   PS/2 pin 1 = data   -> PMOD_PS2_DATA (with pull-up + series R)
+//   PS/2 pin 3 = GND    -> header GND
+//   PS/2 pin 4 = VCC    -> keyboard supply (3.3 V only if the keyboard allows)
+//   PS/2 pin 5 = clock  -> PMOD_PS2_CLK  (with pull-up + series R)
+//   PMOD_HOME_KEY       -> header I/O; other leg to header GND
+// ---------------------------------------------------------------------------
