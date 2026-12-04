@@ -62,6 +62,14 @@ CH569 device; the USB-C debug port is JTAG/UART.  Practical options:
 The three user keys can switch video pages (АЦПУ / терминал / debug) without
 a keyboard.
 
+RTL for a PS/2 receiver, the three-key page selector and a UART terminal key
+mapper is in [`docs/keyboard-input.md`](../../docs/keyboard-input.md) and is
+**not** wired into this board top.  A placeholder CST fragment (fake pin
+numbers; confirm the Dock schematic) is
+[`tang60k_keyboard_placeholder.cst`](tang60k_keyboard_placeholder.cst).  The
+board has no USB host, so a USB keyboard needs a USB-to-PS/2 adapter.  No
+on-board keyboard input is claimed.
+
 ## 2. Memory architecture
 
 | Region | Backend | Fits? |

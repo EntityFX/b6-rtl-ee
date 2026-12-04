@@ -17,6 +17,7 @@
 | Документ | Содержание |
 |---|---|
 | [`soc.md`](soc.md) | официальный SoC top, карта памяти/MMU/boot/media/MMIO/IRQ/DMA, инвентарь блоков |
+| [`keyboard-input.md`](keyboard-input.md) | PS/2-приёмник, три пользовательские клавиши, UART-терминал, страницы видео, ограничения платы |
 | [`architecture-diagrams.md`](architecture-diagrams.md) | схемы SoC, процессора, paging и плат (SVG/PNG) |
 | [`microarchitecture.md`](microarchitecture.md) | стадии, hazard/forwarding, FPU, память/шина/MMU, supervisor/IRQ/debug, CPI/area |
 | [`isa.md`](isa.md) | полный ISA reference: регистры, форматы, все 80 кодов, stack/extracode |

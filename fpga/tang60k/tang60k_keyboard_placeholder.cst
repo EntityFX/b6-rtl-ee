@@ -1,0 +1,36 @@
+// PLACEHOLDER keyboard/input constraints for the Tang Mega 60K/138K Dock.
+//
+// *** THESE ARE FAKE PIN NUMBERS. ***
+//
+// They exist only so a Gowin project has a syntactically complete fragment to
+// edit.  They are NOT the Dock pinout and must not be used for a board build.
+// The user must confirm the PMOD/2x20P header, the PS/2 adapter wiring, the
+// three user keys and the optional reset key from the Sipeed dockboard
+// schematic and the GW5AT-60PG484A / GW5AST-138PG484A pinout.
+//
+// The 60K and 138K Dock share the same dockboard.  Copy this fragment into the
+// 138K project and replace the pin tokens after checking the actual pinout.
+//
+// PS/2 is open-drain and idle high.  Fit or enable pull-ups; PS/2 keyboards
+// and adapters often drive 5 V, so use a 3.3 V-compatible adapter or a level
+// shifter.  The board UART pins (uart_rx_i / uart_tx_o) are already constrained
+// in tang60k_placeholder.cst and tang138k_placeholder.cst.
+
+// PMOD / 2x20P PS/2 adapter (clock and data; receive-only design).
+IO_LOC "ps2_clk_i" 201;
+IO_PORT "ps2_clk_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "ps2_data_i" 202;
+IO_PORT "ps2_data_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+
+// Three Dock user keys (active-low by default in besm6_ui_keys).
+IO_LOC "key_i[0]" 203;
+IO_PORT "key_i[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "key_i[1]" 204;
+IO_PORT "key_i[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+IO_LOC "key_i[2]" 205;
+IO_PORT "key_i[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
+
+// Optional reset key (reconfig button or external button).  Tie high when
+// unused; this constraint is only needed if the reset key is actually wired.
+IO_LOC "reset_key_i" 206;
+IO_PORT "reset_key_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK=0;
