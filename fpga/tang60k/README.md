@@ -72,6 +72,11 @@ CH569 device; the USB-C debug port is JTAG/UART.  Practical options:
 The three user keys can switch video pages (АЦПУ / терминал / debug) without
 a keyboard.
 
+The merged text video/UI core (`besm6_video_text`) measures **5 312 LUT +
+11 BSRAM** in `synth_gowin` mapping.  On the 60K that is **96 main + 11 video
++ 3 SD = 110/118 BSRAM**, leaving only ~8 blocks; the full SoC fit will decide
+whether video fits.  The 138K (340 BSRAM) is the safe target for video.
+
 RTL for a PS/2 receiver, the three-key page selector and a UART terminal key
 mapper is in [`docs/keyboard-input.md`](../../docs/keyboard-input.md) and is
 **not** wired into this board top.  A placeholder CST fragment (fake pin
