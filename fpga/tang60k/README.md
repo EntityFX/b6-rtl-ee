@@ -96,7 +96,13 @@ a USB-to-PS/2 adapter.  No on-board keyboard input is claimed.
 | main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** (384 blocks) |
 | drums 0..23 (24 × 32K words, 4.72 MB) | **SD store by default** (`DRUM_ON_SD=1`); DDR3 seam optional | yes (SD capacity); no BSRAM fit |
 | tapes/disks (dense images) | SD SPI store | yes, SD capacity |
-| SD page cache (1024 × 48) | inferred BSRAM/FF, ~3 blocks | yes |
+| SD page cache (1024 × 48) | **3 SPX9** (single-write-port BSRAM; measured `synth_gowin`) | yes |
+
+`synth_gowin -family gw5a -top besm6_media_sd_store` maps the page cache to
+**3 SPX9** with exactly **one memory write port**.  That run includes the whole
+SD store plus `besm6_sd_spi` and the 4096-bit sector buffers, so its module
+totals are 19,481 LUT1–4 + 2,557 MUX2_LUT5–8, 12,720 DFFCE + 20 DFFPE, 249 ALU;
+these are mapping counts, not a fit or timing result.
 
 `besm6_tang60k_top` fixes `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0`,
 `DRUM_ON_SD=1` and `PIPE_CORE=1`:

@@ -231,7 +231,7 @@ New modules in `sv/rtl/`:
 | `besm6_fat_file_stream.sv` | FAT16/FAT32 cluster-chain file -> 512-byte beats | `::test_fat16_file_stream_multi_cluster` |
 | `besm6_job_image_loader.sv` | beats -> little-endian 48-bit words -> media write port | `::test_job_image_writer` |
 | existing `besm6_sd_spi.sv` | SPI-mode init + CMD17 sector read | `::test_sd_spi_init_and_read` |
-| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; new `BASE_SECTOR` parameter | (integration/synthesis not run) |
+| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; new `BASE_SECTOR` parameter; page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector) |
 
 `besm6_tang138k_top` and `fpga/tang60k/besm6_tang60k_top` gained a
 `MEDIA_SD_BASE_SECTOR` parameter (Tang 60K wrapper defaults to 24576; the
