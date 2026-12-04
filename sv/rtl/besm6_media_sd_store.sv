@@ -9,6 +9,11 @@
 //   one BESM media page = 1024 words = 6144 B = 12 SD sectors
 //   one E70 sector      =  256 words = 1536 B =  3 SD sectors
 //
+// The 6-byte word is stored little-endian: byte 0 is word bit 0 (see
+// ST_ACCESS), unlike the big-endian SIMH/TapeImage transport files.  The
+// optional BASE_SECTOR parameter shifts the whole media map up the card so the
+// FAT loader can keep an MBR/FAT partition at low LBAs.
+//
 // A 6144-byte page cache (twelve 512-byte sectors) is kept in inferred memory.
 // Reads/writes inside the cached page are single-cycle after the first access;
 // a page change triggers a dirty write-back (only modified sectors) and then a
@@ -30,6 +35,10 @@
 
 module besm6_media_sd_store #(
   parameter int MEDIA_ADDR_W = 21,
+  // First raw SD sector that holds media word 0.  The default 0 preserves the
+  // original media-only card layout.  The FAT/menu loader layout sets this to
+  // 24576 (12 MiB) so an MBR/FAT partition can live below the media map.
+  parameter int BASE_SECTOR  = 0,
   // The page geometry is fixed by the BESM media format and the paging spec.
   parameter int PAGE_WORDS   = 1024,
   parameter int E70_SECTOR_WORDS = 256
@@ -159,9 +168,10 @@ module besm6_media_sd_store #(
     word_byte_off = {word, 2'b00} + {word, 1'b0};
   endfunction
 
-  // 12 * page, as a raw SD sector number.
+  // BASE_SECTOR + 12 * page, as a raw SD sector number.
   function automatic logic [31:0] page_sector(input logic [PAGE_W-1:0] page);
-    page_sector = ({16'd0, page} << 3) + ({16'd0, page} << 2);
+    page_sector = 32'(BASE_SECTOR) + ({16'd0, page} << 3) +
+                  ({16'd0, page} << 2);
   endfunction
 
   assign req_page      = pend_addr_q[MEDIA_ADDR_W-1:10];
