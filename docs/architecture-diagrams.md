@@ -47,7 +47,7 @@ RTL (`besm6_soc_complete_top`, `besm6_core`, board-топы) и свёрстан
 *Тракт виртуального адреса и paging.*
 [SVG](diagrams/02-address-paging.svg)
 
-- `PAGE_SIZE = 1024` слова (C#/media-совместимо), не исторические 64 слова.
+- `PAGE_SIZE = 1024` слова — как исторический лист БЭСМ-6 (и C#/media-совместимо); 64-словной страницы в ТО нет.
 - `PHYS_PAGES = 32/64/128` → `PPN_W = 5/6/7`.
 - Две копии MMU (fetch/data) получают одинаковые PTE/RP/RZ записи; чтения
   PTE OR-merge, чтобы `referenced` и `modified` были видны вместе.
