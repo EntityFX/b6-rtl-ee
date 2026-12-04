@@ -13,7 +13,7 @@ exact), **measured** (вывод инструмента на указанной 
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/regression.md`, `docs/pipeline.md` |
 | Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
 | Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
-| Media router + drum store | 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
+| Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
 | Tang 60K profile | 32K wrapper, boot smoke, paging | verified (RTL) | `fpga/tang60k/README.md` |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
@@ -100,9 +100,9 @@ recovery, консервативный mapping. Generic cells — не LUT и н
 | Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
 
 Default везде — **32K direct/identity**. Paged MMU включается опционально.
-Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают; барабаны —
-DDR3 seam (vendor IP), диски/ленты — SD. Подробности и non-claims —
-`docs/fpga-profiles.md`.
+Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают. Барабаны по
+умолчанию на SD (`DRUM_ON_SD=1`), диски/ленты — SD; DDR3/BSRAM — опции.
+Подробности и non-claims — `docs/fpga-profiles.md`.
 
 ## 6. Границы
 

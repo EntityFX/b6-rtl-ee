@@ -66,10 +66,13 @@ carry the selected physical width.  The bus address is zero-extended to 24
 bits, so 15/16/17-bit physical addresses remain word addresses.
 
 **Drums are not main memory.**  They occupy the first `24 × 32768` words of
-the media map and are routed to `besm6_drum_store`, not to `besm6_mem_bsram`.
-On the 138K one 32K-word drum bank can be mapped to BSRAM next to 32K main
-(`DRUM_BSRAM_BANKS=1`, prototype only); the intended 24-bank drum store is
-DDR3.  Disks/tapes (`≥0xC0000`) remain on SD.
+the media map and are routed by `besm6_media_router`.  The default Tang
+configuration (`DRUM_ON_SD=1`) puts drums on the SD store, which makes a
+complete media set buildable without DDR3.  Setting `DRUM_ON_SD=0` selects
+`besm6_drum_store` instead: one 32K-word drum bank can be mapped to BSRAM next
+to 32K main on the 138K (`DRUM_BSRAM_BANKS=1`, prototype only), and the same
+word interface is reserved for a future DDR3 controller.  Disks/tapes
+(`≥0xC0000`) always stay on SD.
 
 ## 3. Paging and swap integration
 
@@ -112,11 +115,13 @@ without changing the CST again.  See `docs/paging-swap.md` for the model.
 `besm6_media` already externalizes storage through its 21-bit word port.  The
 Tang top splits that port with `besm6_media_router`:
 
-- **drums, `0x00000–0xBFFFF`** (24 controllers × 32768 words) go to
-  `besm6_drum_store`; the intended hardware backend is the SOM DDR3, the
-  simulation backend is a full 24-bank behavioural model, and the current
-  prototype can map `DRUM_BSRAM_BANKS` banks to BSRAM (one bank fits next to
-  32K main on the 138K; 0 banks on the 60K).
+- **drums, `0x00000–0xBFFFF`** (24 controllers × 32768 words) are routed
+  either to the SD store (`DRUM_ON_SD=1`, the default buildable full-media
+  configuration; drums use the same 6-byte/word image and page cache as
+  disks/tapes) or to `besm6_drum_store` (`DRUM_ON_SD=0`: BSRAM fallback or a
+  future DDR3 controller).  The SD path costs a 12-sector page change on a
+  drum page miss, so latency and card wear are prototype-level, not
+  historical drum timing.
 - **disks and tapes, `≥0xC0000`** go to the SD-backed dense store:
   `besm6_sd_spi` (SPI-mode SD/MMC block device; CMD0, CMD8, CMD55/ACMD41,
   CMD58, CMD16, CMD17, CMD24; 400 kHz init then the fast divider) and
@@ -212,10 +217,10 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
   `gowin_pack` produces a bitstream on a tiny design.  Neither is a board
   sign-off: the full SoC fit and board-level timing are still not claimed.
 - **DDR3 is a seam, not a working controller.** The Gowin DDR3 Memory
-  Controller IP and the word/burst bridge are not present.  This is also the
-  blocker for the intended DDR3 drum backend: `besm6_drum_store` provides the
-  word interface, a full simulation model and a BSRAM fallback, but not a
-  working DDR3 controller.  The external-SRAM
+  Controller IP and the word/burst bridge are not present.  This is the
+  optional fast drum path; the default Tang build routes drums to SD
+  (`DRUM_ON_SD=1`).  `besm6_drum_store` provides the word interface, a full
+  simulation model and a BSRAM fallback, but not a working DDR3 controller.  The external-SRAM
   backend is the fully implemented 128K RTL path.
 - The external-SRAM backend is not on the Dock; it needs a 48-bit SRAM
   daughterboard and a real pinout.  The CST pins here are placeholders.

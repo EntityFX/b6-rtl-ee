@@ -48,7 +48,8 @@ ECP5-85F, Sky130 — только площадь.
   `r/w/x`, supervisor, `ppn`; page-fault с cause/address; RP/RZ import.
 - **FPGA-профили:** A200T, Zynq-7020, Tang 138K (32/64/128K), Tang 60K
   (**32K only**); SD media, paged MMU (opt-in), общий параметризуемый слой.
-  Барабаны — DDR3 seam, диски/ленты — SD; на 60K BSRAM-барабаны не влезают.
+  Барабаны по умолчанию на SD (`DRUM_ON_SD=1`), диски/ленты — SD; DDR3/BSRAM
+  — опции. На 60K BSRAM-барабаны не влезают.
 - **Верификация:** directed-тесты блоков, lockstep 80/80, seeded-random,
   formal safety, Verilator lint, generic synthesis, ECP5 post-route timing,
   Sky130 mapped area.

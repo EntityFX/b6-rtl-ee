@@ -15,7 +15,11 @@
 
 module besm6_media_router #(
   parameter int MEDIA_ADDR_W = 21,
-  parameter logic [MEDIA_ADDR_W-1:0] DRUM_LIMIT = 21'hC0000
+  parameter logic [MEDIA_ADDR_W-1:0] DRUM_LIMIT = 21'hC0000,
+  // When set, the whole media map (including the drum range) goes to the
+  // dense SD store.  This is the buildable no-DDR3 configuration: drums are
+  // backed by the same 6-byte/word SD image and page cache as disks/tapes.
+  parameter bit ROUTE_DRUMS_TO_SD = 1'b0
 ) (
   // Upstream: besm6_media mem_rd_*/mem_wr_*.
   input  logic                    rd_req_i,
@@ -59,8 +63,8 @@ module besm6_media_router #(
   logic rd_is_drum;
   logic wr_is_drum;
 
-  assign rd_is_drum = (rd_addr_i < DRUM_LIMIT);
-  assign wr_is_drum = (wr_addr_i < DRUM_LIMIT);
+  assign rd_is_drum = !ROUTE_DRUMS_TO_SD && (rd_addr_i < DRUM_LIMIT);
+  assign wr_is_drum = !ROUTE_DRUMS_TO_SD && (wr_addr_i < DRUM_LIMIT);
 
   assign drum_rd_req_o   = rd_req_i && rd_is_drum;
   assign drum_rd_addr_o  = rd_addr_i;

@@ -54,11 +54,12 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 ## 3. Память и media
 
 - Main memory: 32/64/128К слов × 48 бит.
-- Media: ленты/диски — SD dense store; барабаны (units 0..23) — отдельный
-  drum backend. `besm6_media_router` делит 21-битный адрес: `addr < 0xC0000`
-  → барабаны, иначе → SD. Целевой backend барабанов — DDR3 (vendor IP);
-  `besm6_drum_store` даёт полную поведенческую модель для sim и BSRAM-fallback
-  для прототипа. На 60K BSRAM-барабаны не помещаются.
+- Media: диски/ленты — SD; барабаны (0..23) по умолчанию **тоже на SD**
+  (`DRUM_ON_SD=1`) — это полностью собираемая конфигурация без DDR3.
+  `besm6_media_router` может делить адрес: `<0xC0000` → drum backend, иначе
+  → SD; при `DRUM_ON_SD=0` используется `besm6_drum_store` (BSRAM fallback /
+  будущий DDR3). Цена SD-барабанов — смена страницы = 12 секторов, latency и
+  износ карты; это prototype-level, не исторический timing барабана.
 - Адресация: drums 0..23 = 24×32768 слов = 786 432 слова (4.72 MB);
   диски/ленты — 4 слота × 288 зон × 1024 слова = 1 179 648 слов (7.08 MB).
 - Формат: **6 байт/слово**, page = 1024 слова = **12 SD-секторов**,
@@ -132,7 +133,7 @@ fmax для A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тож�
 - Tang 60K: только 32K main; 64K/128K и BSRAM-барабаны не влезают.
 - Tang DDR3 — явный non-functional seam; нужен Gowin DDR3 IP + word/burst
   bridge. `besm6_drum_store` даёт interface + sim + BSRAM fallback, но не
-  рабочий DDR3-контроллер.
+  рабочий DDR3-контроллер. По умолчанию барабаны идут на SD (`DRUM_ON_SD=1`).
 - OSS fit GW5AST-138C — core-only, экспериментальный CST, не board sign-off;
   полный fit GW5AT-60B не прогонялся.
 - 128K external SRAM требует дочернюю плату и реальный pinout.

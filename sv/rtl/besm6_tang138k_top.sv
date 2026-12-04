@@ -20,14 +20,13 @@
 //
 // Media: besm6_media's external mem_rd_*/mem_wr_* word port is split by
 // besm6_media_router.  The first 24*32768 words (drum controllers 0..23) go
-// to besm6_drum_store: the intended hardware backend is the SOM DDR3, but the
-// current prototype uses a BSRAM fallback (DRUM_BSRAM_BANKS banks) and
-// simulation uses a full behavioural model.  The remaining range (dense disk
-// and tape images) goes to besm6_media_sd_store, a pure-RTL SPI SD card block
-// device with a 12-sector (1024-word / 6144-byte) page cache.  This matches
-// the paging/swap format: page = 12 SD sectors, E70 sector = 3 SD sectors.
-// A future DDR3 wrapper keeps the same word interface; see
-// fpga/tang138k/README.md.
+// either to the SD store (DRUM_ON_SD=1, the default buildable full-media
+// configuration) or to besm6_drum_store (DRUM_ON_SD=0: BSRAM fallback now,
+// with the same word interface reserved for a future DDR3 controller).  The
+// remaining range (dense disk and tape images) goes to besm6_media_sd_store,
+// a pure-RTL SPI SD card block device with a 12-sector (1024-word / 6144-byte)
+// page cache.  This matches the paging/swap format: page = 12 SD sectors,
+// E70 sector = 3 SD sectors.  See fpga/tang138k/README.md.
 //
 // Paging: the SoC is built with PAGED_MMU=1 and the merged besm6_mmu_paged
 // pair.  assignment_blocked is forced by paging_enable_i=0 or mmu_bypass_i=1,
@@ -51,10 +50,12 @@ module besm6_tang138k_top #(
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
   parameter bit          MEDIA_PRESENT  = 1'b1,
   parameter bit          MEDIA_WRITABLE = 1'b1,
-  // Drum backend sizing for the BSRAM prototype fallback.  The intended
-  // hardware backend is DDR3; 1 bank (32768 words) fits next to 32K main.
-  parameter int          DRUM_BSRAM_BANKS = 1,
-  parameter bit          DRUM_ALIAS_BANKS = 1'b0
+  // Drum backend selection.  DRUM_ON_SD=1 routes the whole media map to the
+  // SD store (buildable without DDR3); DRUM_ON_SD=0 uses besm6_drum_store,
+  // whose BSRAM fallback is sized by DRUM_BSRAM_BANKS (0 = no on-chip drums).
+  parameter int          DRUM_BSRAM_BANKS = 0,
+  parameter bit          DRUM_ALIAS_BANKS = 1'b0,
+  parameter bit          DRUM_ON_SD      = 1'b1
 ) (
   // Board clock and reset (active-high pushbutton/RC reset).
   input  logic        clk_33m_i,
@@ -531,7 +532,8 @@ module besm6_tang138k_top #(
 
   besm6_media_router #(
     .MEDIA_ADDR_W(21),
-    .DRUM_LIMIT(21'hC0000)
+    .DRUM_LIMIT(21'hC0000),
+    .ROUTE_DRUMS_TO_SD(DRUM_ON_SD)
   ) u_media_router (
     .rd_req_i(media_rd_req),
     .rd_addr_i(media_rd_addr),
@@ -565,28 +567,40 @@ module besm6_tang138k_top #(
     .disk_wr_error_i(disk_wr_error)
   );
 
-  besm6_drum_store #(
-    .MEDIA_ADDR_W(21),
-    .DRUM_WORDS(32768),
-    .DRUM_BANKS(24),
-    .BSRAM_BANKS(DRUM_BSRAM_BANKS),
-    .ALIAS_BANKS(DRUM_ALIAS_BANKS)
-  ) u_drum_store (
-    .clk(clk_33m_i),
-    .rst(rst),
-    .rd_req_i(drum_rd_req),
-    .rd_addr_i(drum_rd_addr),
-    .rd_ready_o(drum_rd_ready),
-    .rd_rdata_o(drum_rd_rdata),
-    .rd_error_o(drum_rd_error),
-    .wr_req_i(drum_wr_req),
-    .wr_addr_i(drum_wr_addr),
-    .wr_wdata_i(drum_wr_wdata),
-    .wr_ready_o(drum_wr_ready),
-    .wr_error_o(drum_wr_error),
-    .flush_i(1'b0),
-    .flush_done_o(drum_flush_done)
-  );
+  generate
+    if (!DRUM_ON_SD) begin : g_drum_store
+      besm6_drum_store #(
+        .MEDIA_ADDR_W(21),
+        .DRUM_WORDS(32768),
+        .DRUM_BANKS(24),
+        .BSRAM_BANKS(DRUM_BSRAM_BANKS),
+        .ALIAS_BANKS(DRUM_ALIAS_BANKS)
+      ) u_drum_store (
+        .clk(clk_33m_i),
+        .rst(rst),
+        .rd_req_i(drum_rd_req),
+        .rd_addr_i(drum_rd_addr),
+        .rd_ready_o(drum_rd_ready),
+        .rd_rdata_o(drum_rd_rdata),
+        .rd_error_o(drum_rd_error),
+        .wr_req_i(drum_wr_req),
+        .wr_addr_i(drum_wr_addr),
+        .wr_wdata_i(drum_wr_wdata),
+        .wr_ready_o(drum_wr_ready),
+        .wr_error_o(drum_wr_error),
+        .flush_i(1'b0),
+        .flush_done_o(drum_flush_done)
+      );
+    end else begin : g_no_drum_store
+      // Drums are routed to the SD store; the drum side is unused.
+      assign drum_rd_ready  = 1'b0;
+      assign drum_rd_rdata  = 48'd0;
+      assign drum_rd_error  = 1'b1;
+      assign drum_wr_ready  = 1'b0;
+      assign drum_wr_error  = 1'b1;
+      assign drum_flush_done = 1'b0;
+    end
+  endgenerate
 
 `ifdef BESM6_SIM
   besm6_media_stub u_disk_store (

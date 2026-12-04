@@ -103,6 +103,36 @@ module tb_besm6_media_router;
     .sd_miso_i(sd_miso), .sd_cs_n_o(sd_cs_n)
   );
 
+  // Second router: drums routed to SD (the 60K/default buildable mode).
+  logic        sd_rd_req, sd_wr_req;
+  logic [20:0] sd_rd_addr, sd_wr_addr;
+  logic [47:0] sd_wr_wdata;
+  logic        sd_drum_rd_req, sd_drum_wr_req;
+  logic        sd_disk_rd_req, sd_disk_wr_req;
+
+  besm6_media_router #(
+    .MEDIA_ADDR_W(21),
+    .DRUM_LIMIT(21'hC0000),
+    .ROUTE_DRUMS_TO_SD(1'b1)
+  ) u_router_sd (
+    .rd_req_i(sd_rd_req), .rd_addr_i(sd_rd_addr),
+    .rd_ready_o(), .rd_rdata_o(), .rd_error_o(),
+    .wr_req_i(sd_wr_req), .wr_addr_i(sd_wr_addr),
+    .wr_wdata_i(sd_wr_wdata), .wr_ready_o(), .wr_error_o(),
+    .drum_rd_req_o(sd_drum_rd_req), .drum_rd_addr_o(),
+    .drum_rd_ready_i(1'b0), .drum_rd_rdata_i(48'd0),
+    .drum_rd_error_i(1'b1),
+    .drum_wr_req_o(sd_drum_wr_req), .drum_wr_addr_o(),
+    .drum_wr_wdata_o(), .drum_wr_ready_i(1'b0),
+    .drum_wr_error_i(1'b1),
+    .disk_rd_req_o(sd_disk_rd_req), .disk_rd_addr_o(),
+    .disk_rd_ready_i(1'b0), .disk_rd_rdata_i(48'd0),
+    .disk_rd_error_i(1'b0),
+    .disk_wr_req_o(sd_disk_wr_req), .disk_wr_addr_o(),
+    .disk_wr_wdata_o(), .disk_wr_ready_i(1'b0),
+    .disk_wr_error_i(1'b0)
+  );
+
   int errors = 0;
   logic [47:0] got;
 
@@ -168,6 +198,25 @@ module tb_besm6_media_router;
     // Bank 1 is absent in the BSRAM_BANKS=1 fallback.
     do_write(21'h08000, 48'hDEAD_BEEF_0000, 1'b1);
     do_read (21'h08000, 48'd0, 1'b1);
+
+    // ROUTE_DRUMS_TO_SD=1: a drum address must go to the disk side.
+    sd_rd_req = 1'b0; sd_wr_req = 1'b0;
+    sd_rd_addr = 21'd0; sd_wr_addr = 21'd0; sd_wr_wdata = 48'd0;
+    #1;
+    sd_rd_req = 1'b1; sd_rd_addr = 21'h00000; #1;
+    if (sd_disk_rd_req !== 1'b1 || sd_drum_rd_req !== 1'b0) begin
+      $display("FAIL: ROUTE_DRUMS_TO_SD read drum=%b disk=%b",
+               sd_drum_rd_req, sd_disk_rd_req);
+      errors++;
+    end
+    sd_rd_req = 1'b0; #1;
+    sd_wr_req = 1'b1; sd_wr_addr = 21'h00000; #1;
+    if (sd_disk_wr_req !== 1'b1 || sd_drum_wr_req !== 1'b0) begin
+      $display("FAIL: ROUTE_DRUMS_TO_SD write drum=%b disk=%b",
+               sd_drum_wr_req, sd_disk_wr_req);
+      errors++;
+    end
+    sd_wr_req = 1'b0;
 
     if (errors == 0) $display("PASS: media router + drum BSRAM fallback");
     else             $display("FAIL: %0d error(s)", errors);

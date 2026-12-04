@@ -28,23 +28,26 @@ the 138K LUT/FF budget and about 35 % of its BSRAM.
 | main 32K × 48 (1.5 Mbit) | on-chip BSRAM, ~96 blocks | **yes, ~81 % of BSRAM** |
 | main 64K × 48 (3.0 Mbit) | on-chip BSRAM, ~192 blocks | **no** (118 blocks) |
 | main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** |
-| drums 0..23 (24 × 32K words, 4.72 MB) | SOM DDR3 via vendor controller | **interface only**; no BSRAM fit |
+| drums 0..23 (24 × 32K words, 4.72 MB) | **SD store by default** (`DRUM_ON_SD=1`); DDR3 seam optional | yes (SD capacity); no BSRAM fit |
 | tapes/disks (dense images) | SD SPI store | yes, SD capacity |
 | SD page cache (1024 × 48) | inferred BSRAM/FF, ~3 blocks | yes |
 
-`besm6_tang60k_top` fixes `MEM_PROFILE=0` and `DRUM_BSRAM_BANKS=0`:
+`besm6_tang60k_top` fixes `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0` and
+`DRUM_ON_SD=1`:
 
 - 32K main memory is on-chip BSRAM;
-- tapes and disks stay on the SD-backed dense media store;
+- drums, tapes and disks all live on the SD-backed dense media store; the SD
+  image covers the 4.72 MB drum range, and the 1024-word page cache bounds the
+  12-sector page-change cost;
 - a drum bank is **not** mapped to BSRAM (one 32K-word bank would need another
   ~96 blocks, which does not fit next to 32K main);
-- the intended drum backend is the SOM DDR3.  The word interface and a full
-  behavioural model exist (`besm6_drum_store`), but the hardware DDR3
-  controller is a vendor-IP blocker: no Gowin EDA/DDR3 IP is available here.
-  In simulation (`BESM6_SIM`) the full 24-bank drum model is active.
+- `DRUM_ON_SD=0` selects `besm6_drum_store` instead (no BSRAM bank fits on the
+  60K; the word interface is reserved for a future DDR3 controller).
 
-The media split is implemented by `besm6_media_router`:
-`addr < 0xC0000` → drums; `addr >= 0xC0000` → SD dense-disk store.
+The media split is implemented by `besm6_media_router`: without `DRUM_ON_SD`,
+`addr < 0xC0000` goes to the drum backend and `addr >= 0xC0000` to the SD
+dense-disk store.  With the 60K default `DRUM_ON_SD=1`, the whole map
+(including drums) goes to SD.
 
 ## 3. What is verified
 
@@ -62,8 +65,8 @@ The media split is implemented by `besm6_media_router`:
 
 - No Gowin fit/P&R, timing closure, board-level fmax or full-design bitstream
   for this profile.
-- No working DDR3 drum controller: `besm6_drum_store` is a BSRAM/behavioural
-  backend, and the DDR3 seam needs vendor IP.
+- No working DDR3 drum controller: the default 60K build routes drums to SD;
+  `besm6_drum_store` is the optional BSRAM/behavioural/drum-controller seam.
 - No real SD card, SPI electrical timing or hot-plug test.
 - Pin constraints in `tang60k_placeholder.cst` are fake.  The OSS experiment
   file `tang60k_oss_experimental.cst` uses valid GW5AT-60B I/O tokens but is

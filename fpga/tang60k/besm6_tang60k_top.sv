@@ -9,11 +9,12 @@
 //   64K main memory = 3.0 Mbit -> does not fit.
 //   A 32K-word drum bank (~96 blocks) does not fit next to 32K main.
 //
-// Therefore this wrapper selects MEM_PROFILE=0 and DRUM_BSRAM_BANKS=0.  Tapes
-// and disks remain on the SD-backed dense media store; the intended drum
-// backend is the SOM DDR3, which needs a vendor/open DDR3 controller and is
-// not part of this OSS build.  In simulation the full 24-bank drum model is
-// still available through `BESM6_SIM`.
+// Therefore this wrapper selects MEM_PROFILE=0, DRUM_BSRAM_BANKS=0 and
+// DRUM_ON_SD=1: drums, disks and tapes all live on the SD-backed dense media
+// store.  This is the buildable no-DDR3 configuration.  The DDR3 drum seam
+// remains a future option (set DRUM_ON_SD=0 and supply a controller wrapper);
+// simulation can select the full 24-bank behavioural model through
+// `BESM6_SIM` when drums are not routed to SD.
 //
 // The DDR3 / external-SRAM / MMU-CSR observability ports of the shared top are
 // intentionally left unconnected: this is a 32K board wrapper, and those
@@ -54,7 +55,8 @@ module besm6_tang60k_top #(
     .MEDIA_PRESENT(MEDIA_PRESENT),
     .MEDIA_WRITABLE(MEDIA_WRITABLE),
     .DRUM_BSRAM_BANKS(0),
-    .DRUM_ALIAS_BANKS(1'b0)
+    .DRUM_ALIAS_BANKS(1'b0),
+    .DRUM_ON_SD(1'b1)
   ) dut (
     .clk_33m_i(clk_33m_i),
     .rst_btn_i(rst_btn_i),
