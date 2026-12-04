@@ -111,6 +111,8 @@ AXI4-Lite media master в зарезервированную PS DDR.
   paging PASS; golden остаётся опцией `PIPE_CORE=0`;
 - SD FAT/menu `.dub` loader: host image builder + FAT16/32 reader/stream/job
   loader; **8 sim tests** (`tests/test_besm6_dub_loader.py`);
+- keyboard input RTL: PS/2 RX + UART terminal + 3 user keys; **10 sim tests**
+  (`tests/test_besm6_keyboard.py`);
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
 - Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
