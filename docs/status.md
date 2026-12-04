@@ -20,7 +20,7 @@ exact), **measured** (вывод инструмента на указанной 
 | Loader board integration | shared SD arbiter, UART menu, SoC-level `.dub` boot | not claimed | нет реальной карты/платы |
 | Tang monitor/keyboard | TMDS encoder + 640×480 HDMI wrapper (sim); Dock TMDS/HPD CST; vendor DVI TX IP path documented; no PS/2/USB host | encoder sim-verified; **not board-tested** | `docs/hdmi-tx.md`, `fpga/tang60k/README.md` §1.1 |
 | Keyboard input RTL | PS/2 RX + UART terminal + 3 user keys; **10 tests** | verified (sim) | `tests/test_besm6_keyboard.py`, `docs/keyboard-input.md` |
-| Text video/UI core | 80×30, font 8×16, 640×480, status/debug; **5 312 LUT + 11 BSRAM**; **8 tests** | verified (sim) | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
+| Text video/UI core | 80×30, font 8×16, 640×480, status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**; **10 tests** | verified (sim) | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core, не golden Tang top) | `synth/ecp5/README.md` |

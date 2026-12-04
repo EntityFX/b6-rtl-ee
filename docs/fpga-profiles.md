@@ -114,8 +114,8 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - keyboard input RTL: PS/2 RX + UART terminal + 3 user keys; **10 sim tests**
   (`tests/test_besm6_keyboard.py`);
 - text video/UI core: 80×30, font 8×16, 640×480, АЦПУ/Терминал/Debug,
-  status/debug; **5 312 LUT + 11 BSRAM**; **8 sim tests**
-  (`tests/test_besm6_video_text.py`);
+  status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**;
+  **10 sim tests** (`tests/test_besm6_video_text.py`);
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
 - Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
@@ -153,8 +153,8 @@ ASIC и 77 МГц — тоже.
 - Monitor/keyboard: HDMI/DVI TMDS-пины известны (J14/H14, J15/H15, K17/J17,
   G15/G16, HPD K13), но video-контроллера в репо нет; PS/2 и USB-host на Dock
   отсутствуют — только UART-терминал или PS/2 через адаптер/PMOD.
-- Video: PHY/монитора нет; 11 BSRAM видео + 96 main + 3 SD = **110/118** на
-  60K — впритык; на 138K (340 BSRAM) — безопасно.
+- Video: PHY/монитора нет; compact 5 BSRAM + 96 main + 3 SD = **104/118** на
+  60K (14 свободно), full 11 BSRAM = 110/118; на 138K (340 BSRAM) — безопасно.
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
   bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.

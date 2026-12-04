@@ -73,9 +73,10 @@ The three user keys can switch video pages (АЦПУ / терминал / debug)
 a keyboard.
 
 The merged text video/UI core (`besm6_video_text`) measures **5 312 LUT +
-11 BSRAM** in `synth_gowin` mapping.  On the 60K that is **96 main + 11 video
-+ 3 SD = 110/118 BSRAM**, leaving only ~8 blocks; the full SoC fit will decide
-whether video fits.  The 138K (340 BSRAM) is the safe target for video.
+11 BSRAM** in full mode and **3 849 LUT + 5 BSRAM** with
+`COMPACT_PAGES=1`.  On the 60K, compact video gives **96 main + 5 video + 3 SD
+= 104/118 BSRAM** (14 free); full mode is 110/118.  The full SoC fit still
+decides whether video fits; the 138K (340 BSRAM) is the safe target.
 
 RTL for a PS/2 receiver, the three-key page selector and a UART terminal key
 mapper is in [`docs/keyboard-input.md`](../../docs/keyboard-input.md) and is
