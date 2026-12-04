@@ -34,6 +34,7 @@
 | [`verilator.md`](verilator.md) | full-RTL hierarchical Verilator и его цена |
 | [`hybrid-media-dpi.md`](hybrid-media-dpi.md) | hybrid C++ media через DPI, `--hybrid-exe`, caveats |
 | [`monsys.md`](monsys.md) | hosted MONSYS bootstrap и точный native OS boot blocker |
+| [`multijob-runner.md`](multijob-runner.md) | Phase 0 host-side sequential `.dub` batch runner; не multiprogramming |
 
 ## Платы, частота, площадь
 
