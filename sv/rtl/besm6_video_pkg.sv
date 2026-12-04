@@ -1,0 +1,45 @@
+// Compact debug bundle for the platform-agnostic text video/UI core.
+//
+// The core only consumes this bundle; it does not reach into the CPU.  The
+// integration wrapper is responsible for sampling the pipeline/golden core
+// (or any other producer) on `clk` before driving `dbg_i`.  All fields are
+// packed, so the whole bundle is one flat port for synthesis and testbenches.
+//
+// Layout (MSB first):
+//   a            48-bit A
+//   y            48-bit Y
+//   k            48-bit K
+//   h            48-bit H
+//   opcode       48-bit instruction word / opcode
+//   pte          48-bit MMU PTE (or PTE payload)
+//   m            M0..M14, 15 bits each, M0 at m[14:0]
+//   pc           15-bit PC
+//   r            6-bit R
+//   irq          6-bit IRQ bitmap
+//   stage        3-bit pipeline stage (PIPE core; 0 for GOLDEN)
+//   c            1-bit C
+//   mmu_fault    1-bit MMU fault
+`ifndef BESM6_VIDEO_PKG_SV
+`define BESM6_VIDEO_PKG_SV
+
+package besm6_video_pkg;
+
+  typedef struct packed {
+    logic [47:0]  a;
+    logic [47:0]  y;
+    logic [47:0]  k;
+    logic [47:0]  h;
+    logic [47:0]  opcode;
+    logic [47:0]  pte;
+    logic [224:0] m;          // M0..M14, 15 bits each
+    logic [14:0]  pc;
+    logic [5:0]   r;
+    logic [5:0]   irq;
+    logic [2:0]   stage;
+    logic         c;
+    logic         mmu_fault;
+  } besm6_video_dbg_t;
+
+endpackage
+
+`endif  // BESM6_VIDEO_PKG_SV

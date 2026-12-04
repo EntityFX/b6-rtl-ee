@@ -1,0 +1,1049 @@
+// besm6_video_text -- platform-agnostic 80x30 text video / UI core.
+//
+// Output is a clean pixel stream for a later VGA or HDMI PHY:
+//
+//   pclk   pixel clock (the module clock)
+//   hsync  horizontal sync, active low (VGA polarity)
+//   vsync  vertical sync, active low (VGA polarity)
+//   de     display enable (visible pixel)
+//   rgb    24-bit RGB, 8 bits per component
+//
+// The generator defaults to 640x480@60 with the standard 25.175 MHz VGA
+// timing.  The timing parameters may be reduced for simulation; the character
+// geometry remains 80x30 cells of 8x16 pixels.
+//
+// UI pages (selected with page_sel_i):
+//   0  ACPU  -- printer page, fed by print_char_i/print_we_i.  The input is
+//              the GOST stream produced by besm6_print: 0xFE is end of line,
+//              0xFD is form feed, everything else is a GOST display code.
+//              GOST is transliterated to printable ASCII for the bitmap font.
+//   1  TERM  -- terminal page, fed by term_char_i/term_we_i.  The input is
+//              8-bit ASCII.  LF/CR start a new line, BS backs up, TAB advances
+//              to the next 8-column stop, FF clears the page, DEL is backspace.
+//              A visible reverse-video cursor follows the write position.
+//   2  DEBUG -- live A/Y/R/C/K/H, M0..M14, PC/opcode/stage, IRQ, MMU fault/PTE,
+//              SD/FAT, retired/cycles, CPI and halt/trap state.
+//
+// Top two character rows are the status area; page text occupies rows 2..29
+// (28 rows).  The page memories are circular row rings, so scrolling is O(1)
+// and a new bottom line is invalidated with an 8-bit generation tag instead of
+// a 2240-cycle erase.
+//
+// The canonical framebuffer is 80x30 x 16 bits (character + attribute) and is
+// inferred as block RAM: one clock, one write port, one read port, no
+// asynchronous reset inside the storage process.  Page text buffers use the
+// same discipline.  The renderer rewrites the framebuffer during vertical
+// blanking, so the visible picture is stable while it is being scanned.
+//
+// All UI inputs are synchronous to clk (the pixel clock).  A CPU-side wrapper
+// must synchronize character writes and status/debug fields into this domain.
+`ifndef BESM6_VIDEO_TEXT_SV
+`define BESM6_VIDEO_TEXT_SV
+
+module besm6_video_text
+#(
+  // 640x480@60 VGA.  These are pixel counts, not time units.
+  parameter int H_VISIBLE = 640,
+  parameter int H_FRONT   = 16,
+  parameter int H_SYNC    = 96,
+  parameter int H_BACK    = 48,
+  parameter int V_VISIBLE = 480,
+  parameter int V_FRONT   = 10,
+  parameter int V_SYNC    = 2,
+  parameter int V_BACK    = 33,
+  parameter int CLK_HZ    = 25175000,
+  parameter logic [23:0] RGB_STATUS_BG = 24'h000060
+) (
+  input  logic        clk,
+  input  logic        rst,
+
+  // 1 Hz time base.  0 selects the CLK_HZ parameter.
+  input  logic [31:0] clk_hz_i,
+
+  // Page selection and character streams.
+  input  logic [1:0]  page_sel_i,
+  input  logic [7:0]  print_char_i,
+  input  logic        print_we_i,
+  input  logic [7:0]  term_char_i,
+  input  logic        term_we_i,
+
+  // Status inputs.
+  input  logic [63:0] retired_i,
+  input  logic [63:0] cycles_i,
+  input  logic        core_mode_i,   // 0 = GOLDEN, 1 = PIPE
+  input  logic        halt_i,
+  input  logic        trap_i,
+  input  logic        sd_ok_i,
+  input  logic        fat_ok_i,
+
+  // Compact debug bundle (see besm6_video_pkg.sv).
+  input  logic [544:0] dbg_i,
+
+  // Pixel stream for the PHY.
+  output logic        pclk,
+  output logic        hsync,
+  output logic        vsync,
+  output logic        de,
+  output logic [23:0] rgb
+);
+
+  // Flat debug bundle, matching besm6_video_pkg::besm6_video_dbg_t:
+  //   [544:497] a, [496:449] y, [448:401] k, [400:353] h,
+  //   [352:305] opcode, [304:257] pte, [256:32] M0..M14,
+  //   [31:17] pc, [16:11] r, [10:5] irq, [4:2] stage, [1] c, [0] mmu_fault.
+  wire [47:0]  dbg_a          = dbg_i[544:497];
+  wire [47:0]  dbg_y          = dbg_i[496:449];
+  wire [47:0]  dbg_k          = dbg_i[448:401];
+  wire [47:0]  dbg_h          = dbg_i[400:353];
+  wire [47:0]  dbg_opcode     = dbg_i[352:305];
+  wire [47:0]  dbg_pte        = dbg_i[304:257];
+  wire [224:0] dbg_m          = dbg_i[256:32];
+  wire [14:0]  dbg_pc         = dbg_i[31:17];
+  wire [5:0]   dbg_r          = dbg_i[16:11];
+  wire [5:0]   dbg_irq        = dbg_i[10:5];
+  wire [2:0]   dbg_stage      = dbg_i[4:2];
+  wire         dbg_c          = dbg_i[1];
+  wire         dbg_mmu_fault  = dbg_i[0];
+
+  localparam int H_TOTAL = H_VISIBLE + H_FRONT + H_SYNC + H_BACK;
+  localparam int V_TOTAL = V_VISIBLE + V_FRONT + V_SYNC + V_BACK;
+
+  localparam int FB_COLS = 80;
+  localparam int FB_ROWS = 30;
+  localparam int FB_CELLS = FB_COLS * FB_ROWS;
+
+  localparam int TEXT_TOP = 2;      // first text row below the status area
+  localparam int PAGE_COLS = 80;
+  localparam int PAGE_ROWS = 28;    // rows 2..29
+  localparam int PAGE_CELLS = PAGE_COLS * PAGE_ROWS;
+  localparam int PAGE_ADDR_W = $clog2(PAGE_CELLS);
+  localparam int FB_ADDR_W = $clog2(FB_CELLS);
+
+  // Character attributes.
+  localparam logic [7:0] ATTR_ACPU = 8'h01;  // green
+  localparam logic [7:0] ATTR_TERM = 8'h02;  // cyan
+  localparam logic [7:0] ATTR_DBG  = 8'h03;  // amber
+  localparam logic [7:0] ATTR_BAR  = 8'h80;  // status bar
+  localparam logic [7:0] ATTR_CUR  = 8'h42;  // reverse-video cursor, cyan
+  localparam logic [7:0] SPACE     = 8'h20;
+
+  // ── timing counters ───────────────────────────────────────────────────
+  logic [11:0] hc, vc;
+  logic [2:0]  hc_d1;
+  logic [3:0]  vc_d1;
+  logic        hs_d1, hs_d2, vs_d1, vs_d2, de_d1, de_d2;
+  logic        hs_now, vs_now, de_now;
+
+  assign hs_now = ~((hc >= 12'(H_VISIBLE + H_FRONT)) &&
+                    (hc <  12'(H_VISIBLE + H_FRONT + H_SYNC)));
+  assign vs_now = ~((vc >= 12'(V_VISIBLE + V_FRONT)) &&
+                    (vc <  12'(V_VISIBLE + V_FRONT + V_SYNC)));
+  assign de_now = (hc < 12'(H_VISIBLE)) && (vc < 12'(V_VISIBLE));
+
+  // ── canonical framebuffer: 80x30 cells, {attr, char} ─────────────────
+  logic [15:0] fb [0:FB_CELLS-1];
+  logic [FB_ADDR_W-1:0] fb_rd_addr, fb_we_addr;
+  /* verilator lint_off UNUSEDSIGNAL */
+  logic [15:0] fb_q, fb_wdata;  // attr[5:2] reserved
+  /* verilator lint_on UNUSEDSIGNAL */
+  logic        fb_we, fb_valid;
+
+  // ── page text rings: 28 rows x 80 columns, {generation, attr, char} ──
+  logic [23:0] page0_mem [0:PAGE_CELLS-1];
+  logic [23:0] page1_mem [0:PAGE_CELLS-1];
+  logic [23:0] p0_q, p1_q;
+  logic [PAGE_ADDR_W-1:0] page0_raddr, page1_raddr;
+  logic [PAGE_ADDR_W-1:0] p0_waddr, p1_waddr;
+  logic [23:0] p0_wdata, p1_wdata;
+  logic        p0_we, p1_we;
+
+  logic [4:0]  top0, row0;
+  logic [6:0]  col0;
+  logic [4:0]  top1, row1;
+  logic [6:0]  col1;
+  logic [8*PAGE_ROWS-1:0] phys_gen0;
+  logic [8*PAGE_ROWS-1:0] phys_gen1;
+  logic [4:0]  p0_next_top, p0_next_row;
+  logic [6:0]  p0_next_col;
+  logic [4:0]  p1_next_top, p1_next_row;
+  logic [6:0]  p1_next_col;
+  logic        p0_scroll, p1_scroll, p0_ff, p1_ff;
+  logic [4:0]  p0_scroll_phys, p1_scroll_phys;
+
+  logic        init_busy, page_ready;
+  logic [PAGE_ADDR_W-1:0] init_idx;
+
+  // ── framebuffer renderer ─────────────────────────────────────────────
+  logic        rnd_active, rnd_active_d;
+  logic [4:0]  rnd_row, rnd_row_d;
+  logic [6:0]  rnd_col, rnd_col_d;
+  logic [FB_ADDR_W-1:0] rnd_idx, rnd_idx_d;
+  logic [1:0]  rnd_page;
+  logic [7:0]  rnd_gen0_cur;
+  logic [7:0]  rnd_gen1_cur;
+  logic        render_start;
+
+  assign render_start = (hc == 12'd0) && (vc == 12'(V_VISIBLE)) &&
+                        page_ready && !rnd_active;
+  assign fb_we = rnd_active_d;
+  assign fb_we_addr = rnd_idx_d;
+
+  // ── time base / CPI ──────────────────────────────────────────────────
+  logic [31:0] tick_div;
+  logic [31:0] hz_val;
+  logic        tick_now;
+  logic [7:0]  up_h, up_m, up_s;
+
+  logic        div_busy;
+  logic [6:0]  div_cnt;
+  /* verilator lint_off UNUSEDSIGNAL */
+  logic [63:0] div_num, div_den, div_q;
+  logic [64:0] div_r, div_r_shift;  // wide remainder is arithmetic state
+  /* verilator lint_on UNUSEDSIGNAL */
+  logic [63:0] div_q_shift;
+  logic        div_ge;
+  logic [15:0] cpi_value;
+
+  assign hz_val = (clk_hz_i == 32'd0) ? 32'(CLK_HZ) : clk_hz_i;
+  assign tick_now = (tick_div >= (hz_val - 32'd1));
+  assign div_r_shift = {div_r[63:0], div_num[63]};
+  assign div_ge = (div_r_shift >= {1'b0, div_den});
+  assign div_q_shift = {div_q[62:0], div_ge};
+
+  // ── helper functions ─────────────────────────────────────────────────
+  function automatic logic [7:0] hex_digit(input logic [3:0] v);
+    hex_digit = (v < 4'd10) ? (8'h30 + {4'd0, v}) : (8'h41 + {4'd0, v} - 8'd10);
+  endfunction
+
+  function automatic logic [7:0] dec_digit(input logic [7:0] v);
+    dec_digit = 8'h30 + (v % 8'd10);
+  endfunction
+
+  // Hex digit `col - start` of `digits` MSB-first digits.
+  function automatic logic [7:0] hex_at(input logic [63:0] v,
+                                        input int start,
+                                        input int digits,
+                                        input logic [6:0] col);
+    automatic int idx;
+    idx = int'(col) - start;
+    if (idx < 0 || idx >= digits)
+      hex_at = SPACE;
+    else
+      hex_at = hex_digit(v[4 * (digits - 1 - idx) +: 4]);
+  endfunction
+
+  function automatic logic [4:0] next_top(input logic [4:0] t);
+    next_top = (t == 5'(PAGE_ROWS - 1)) ? 5'd0 : (t + 5'd1);
+  endfunction
+
+  function automatic logic [4:0] phys_row(input logic [4:0] t,
+                                          input logic [4:0] logical_row);
+    automatic logic [5:0] s;
+    s = {1'b0, t} + {1'b0, logical_row};
+    if (s >= 6'(PAGE_ROWS))
+      s = s - 6'(PAGE_ROWS);
+    phys_row = s[4:0];
+  endfunction
+
+  function automatic logic [PAGE_ADDR_W-1:0] page_addr(input logic [4:0] t,
+                                                       input logic [4:0] logical_row,
+                                                       input logic [6:0] col);
+    page_addr = PAGE_ADDR_W'({7'd0, phys_row(t, logical_row)} * 7'd80 + col);
+  endfunction
+
+  // GOST -> printable ASCII transliteration for the bitmap font.  The mixed
+  // BESM-6/GOST alphabet uses Latin homoglyphs where they exist and simple
+  // Latin transliterations otherwise.  This is deliberately a display
+  // convenience, not a text encoding conversion.
+  function automatic logic [7:0] gost_to_ascii(input logic [7:0] c);
+    case (c)
+      8'h00: gost_to_ascii = "0";
+      8'h01: gost_to_ascii = "1";
+      8'h02: gost_to_ascii = "2";
+      8'h03: gost_to_ascii = "3";
+      8'h04: gost_to_ascii = "4";
+      8'h05: gost_to_ascii = "5";
+      8'h06: gost_to_ascii = "6";
+      8'h07: gost_to_ascii = "7";
+      8'h08: gost_to_ascii = "8";
+      8'h09: gost_to_ascii = "9";
+      8'h0A: gost_to_ascii = "+";
+      8'h0B: gost_to_ascii = "-";
+      8'h0C: gost_to_ascii = "/";
+      8'h0D: gost_to_ascii = ",";
+      8'h0E: gost_to_ascii = ".";
+      8'h0F: gost_to_ascii = " ";
+      8'h12: gost_to_ascii = "(";
+      8'h13: gost_to_ascii = ")";
+      8'h15: gost_to_ascii = "=";
+      8'h16: gost_to_ascii = ";";
+      8'h17: gost_to_ascii = "[";
+      8'h18: gost_to_ascii = "]";
+      8'h19: gost_to_ascii = "*";
+      8'h1B: gost_to_ascii = "'";
+      8'h1C: gost_to_ascii = "?";
+      8'h1D: gost_to_ascii = "<";
+      8'h1E: gost_to_ascii = ">";
+      8'h1F: gost_to_ascii = ":";
+      8'h20: gost_to_ascii = "A";
+      8'h21: gost_to_ascii = "B";
+      8'h22: gost_to_ascii = "V";
+      8'h23: gost_to_ascii = "G";
+      8'h24: gost_to_ascii = "D";
+      8'h25: gost_to_ascii = "E";
+      8'h26: gost_to_ascii = "Z";
+      8'h27: gost_to_ascii = "Z";
+      8'h28: gost_to_ascii = "I";
+      8'h29: gost_to_ascii = "J";
+      8'h2A: gost_to_ascii = "K";
+      8'h2B: gost_to_ascii = "L";
+      8'h2C: gost_to_ascii = "M";
+      8'h2D: gost_to_ascii = "N";
+      8'h2E: gost_to_ascii = "O";
+      8'h2F: gost_to_ascii = "P";
+      8'h30: gost_to_ascii = "R";
+      8'h31: gost_to_ascii = "S";
+      8'h32: gost_to_ascii = "T";
+      8'h33: gost_to_ascii = "U";
+      8'h34: gost_to_ascii = "F";
+      8'h35: gost_to_ascii = "X";
+      8'h36: gost_to_ascii = "C";
+      8'h37: gost_to_ascii = "C";
+      8'h38: gost_to_ascii = "W";
+      8'h39: gost_to_ascii = "W";
+      8'h3A: gost_to_ascii = "Y";
+      8'h3B: gost_to_ascii = "'";
+      8'h3C: gost_to_ascii = "E";
+      8'h3D: gost_to_ascii = "U";
+      8'h3E: gost_to_ascii = "R";
+      8'h3F: gost_to_ascii = "D";
+      8'h40: gost_to_ascii = "F";
+      8'h41: gost_to_ascii = "G";
+      8'h42: gost_to_ascii = "I";
+      8'h43: gost_to_ascii = "J";
+      8'h44: gost_to_ascii = "L";
+      8'h45: gost_to_ascii = "N";
+      8'h46: gost_to_ascii = "Q";
+      8'h47: gost_to_ascii = "R";
+      8'h48: gost_to_ascii = "S";
+      8'h49: gost_to_ascii = "U";
+      8'h4A: gost_to_ascii = "V";
+      8'h4B: gost_to_ascii = "W";
+      8'h4C: gost_to_ascii = "Z";
+      8'h57: gost_to_ascii = "?";
+      8'h5B: gost_to_ascii = "!";
+      8'h5C: gost_to_ascii = "\"";
+      8'h5E: gost_to_ascii = "^";
+      8'h5F: gost_to_ascii = "'";
+      default: gost_to_ascii = SPACE;
+    endcase
+  endfunction
+
+  function automatic logic [7:0] term_to_ascii(input logic [7:0] c);
+    if (c >= 8'h20 && c <= 8'h7e)
+      term_to_ascii = c;
+    else
+      term_to_ascii = SPACE;
+  endfunction
+
+  function automatic logic [14:0] m_at(input logic [4:0] idx);
+    // Icarus does not support a variable base part-select on a struct member;
+    // a case with constant selects is equivalent and synthesizes to a mux.
+    case (idx)
+      5'd0:  m_at = dbg_m[0   +: 15];
+      5'd1:  m_at = dbg_m[15  +: 15];
+      5'd2:  m_at = dbg_m[30  +: 15];
+      5'd3:  m_at = dbg_m[45  +: 15];
+      5'd4:  m_at = dbg_m[60  +: 15];
+      5'd5:  m_at = dbg_m[75  +: 15];
+      5'd6:  m_at = dbg_m[90  +: 15];
+      5'd7:  m_at = dbg_m[105 +: 15];
+      5'd8:  m_at = dbg_m[120 +: 15];
+      5'd9:  m_at = dbg_m[135 +: 15];
+      5'd10: m_at = dbg_m[150 +: 15];
+      5'd11: m_at = dbg_m[165 +: 15];
+      5'd12: m_at = dbg_m[180 +: 15];
+      5'd13: m_at = dbg_m[195 +: 15];
+      5'd14: m_at = dbg_m[210 +: 15];
+      default: m_at = 15'd0;
+    endcase
+  endfunction
+
+  // ── status line characters ───────────────────────────────────────────
+  function automatic logic [7:0] status_char(input logic [4:0] row,
+                                             input logic [6:0] col);
+    automatic logic [7:0] c;
+    automatic logic [7:0] core_0, core_1, core_2, core_3;
+    automatic logic [7:0] st_0, st_1, st_2, st_3;
+    automatic logic [7:0] pn_0, pn_1, pn_2, pn_3;
+    c = SPACE;
+
+    core_0 = core_mode_i ? "P" : "G";
+    core_1 = core_mode_i ? "I" : "O";
+    core_2 = core_mode_i ? "P" : "L";
+    core_3 = core_mode_i ? "E" : "D";
+
+    if (trap_i) begin
+      st_0 = "T"; st_1 = "R"; st_2 = "A"; st_3 = "P";
+    end else if (halt_i) begin
+      st_0 = "H"; st_1 = "A"; st_2 = "L"; st_3 = "T";
+    end else begin
+      st_0 = "R"; st_1 = "U"; st_2 = "N"; st_3 = " ";
+    end
+
+    case (page_sel_i)
+      2'd0: begin pn_0 = "A"; pn_1 = "C"; pn_2 = "P"; pn_3 = "U"; end
+      2'd1: begin pn_0 = "T"; pn_1 = "E"; pn_2 = "R"; pn_3 = "M"; end
+      default: begin pn_0 = "D"; pn_1 = "B"; pn_2 = "G"; pn_3 = " "; end
+    endcase
+
+    if (row == 5'd0) begin
+      // BESM-6  UP HH:MM:SS  RET ................  CYC ................  CPI ....
+      case (col)
+        7'd0:  c = "B";
+        7'd1:  c = "E";
+        7'd2:  c = "S";
+        7'd3:  c = "M";
+        7'd4:  c = "-";
+        7'd5:  c = "6";
+        7'd7:  c = "U";
+        7'd8:  c = "P";
+        7'd10: c = dec_digit(up_h / 8'd10);
+        7'd11: c = dec_digit(up_h);
+        7'd12: c = ":";
+        7'd13: c = dec_digit(up_m / 8'd10);
+        7'd14: c = dec_digit(up_m);
+        7'd15: c = ":";
+        7'd16: c = dec_digit(up_s / 8'd10);
+        7'd17: c = dec_digit(up_s);
+        7'd19: c = "R";
+        7'd20: c = "E";
+        7'd21: c = "T";
+        7'd40: c = "C";
+        7'd41: c = "Y";
+        7'd42: c = "C";
+        7'd61: c = "C";
+        7'd62: c = "P";
+        7'd63: c = "I";
+        default: begin
+          if (col >= 7'd23 && col <= 7'd38)
+            c = hex_at(retired_i, 23, 16, col);
+          else if (col >= 7'd44 && col <= 7'd59)
+            c = hex_at(cycles_i, 44, 16, col);
+          else if (col >= 7'd65 && col <= 7'd68)
+            c = hex_at({48'd0, cpi_value}, 65, 4, col);
+        end
+      endcase
+    end else if (row == 5'd1) begin
+      // CORE PIPE  SD OK  FAT OK  HALT  PAGE 0 ACPU
+      case (col)
+        7'd0: c = "C";
+        7'd1: c = "O";
+        7'd2: c = "R";
+        7'd3: c = "E";
+        7'd5: c = core_0;
+        7'd6: c = core_1;
+        7'd7: c = core_2;
+        7'd8: c = core_3;
+        7'd10: c = "S";
+        7'd11: c = "D";
+        7'd13: c = sd_ok_i ? "O" : "N";
+        7'd14: c = sd_ok_i ? "K" : "O";
+        7'd16: c = "F";
+        7'd17: c = "A";
+        7'd18: c = "T";
+        7'd20: c = fat_ok_i ? "O" : "N";
+        7'd21: c = fat_ok_i ? "K" : "O";
+        7'd23: c = st_0;
+        7'd24: c = st_1;
+        7'd25: c = st_2;
+        7'd26: c = st_3;
+        7'd28: c = "P";
+        7'd29: c = "A";
+        7'd30: c = "G";
+        7'd31: c = "E";
+        7'd33: c = dec_digit(8'(page_sel_i));
+        7'd35: c = pn_0;
+        7'd36: c = pn_1;
+        7'd37: c = pn_2;
+        7'd38: c = pn_3;
+        default: c = SPACE;
+      endcase
+    end
+
+    status_char = c;
+  endfunction
+
+  // ── debug page characters (logical rows 0..27) ───────────────────────
+  function automatic logic [7:0] debug_char(input logic [4:0] row,
+                                            input logic [6:0] col);
+    automatic logic [7:0] c;
+    automatic logic [4:0] mi;
+    c = SPACE;
+
+    case (row)
+      5'd0: begin
+        case (col)
+          7'd0: c = "B"; 7'd1: c = "E"; 7'd2: c = "S"; 7'd3: c = "M";
+          7'd4: c = "-"; 7'd5: c = "6"; 7'd7: c = "D"; 7'd8: c = "E";
+          7'd9: c = "B"; 7'd10: c = "U"; 7'd11: c = "G";
+          default: c = SPACE;
+        endcase
+      end
+      5'd1: begin
+        if (col == 7'd0) c = "A";
+        else if (col == 7'd2) c = SPACE;
+        else if (col >= 7'd3 && col <= 7'd14) c = hex_at({16'd0, dbg_a}, 3, 12, col);
+        else if (col == 7'd17) c = "Y";
+        else if (col >= 7'd19 && col <= 7'd30) c = hex_at({16'd0, dbg_y}, 19, 12, col);
+      end
+      5'd2: begin
+        if (col == 7'd0) c = "R";
+        else if (col >= 7'd2 && col <= 7'd3) c = hex_at({58'd0, dbg_r}, 2, 2, col);
+        else if (col == 7'd5) c = "C";
+        else if (col == 7'd7) c = dbg_c ? "1" : "0";
+        else if (col == 7'd9) c = "K";
+        else if (col >= 7'd11 && col <= 7'd22) c = hex_at({16'd0, dbg_k}, 11, 12, col);
+        else if (col == 7'd24) c = "H";
+        else if (col >= 7'd26 && col <= 7'd37) c = hex_at({16'd0, dbg_h}, 26, 12, col);
+      end
+      5'd3, 5'd4, 5'd5: begin
+        for (int j = 0; j < 5; j = j + 1) begin
+          mi = 5'((row - 5'd3) * 5 + j);
+          if (col == 7'((j * 8)))
+            c = "M";
+          else if (col == 7'((j * 8) + 1))
+            c = hex_digit(mi[3:0]);
+          else if (col >= 7'((j * 8) + 3) && col <= 7'((j * 8) + 6))
+            c = hex_at({49'd0, m_at(mi)}, (j * 8) + 3, 4, col);
+        end
+      end
+      5'd6: begin
+        if (col == 7'd0) c = "P";
+        else if (col == 7'd1) c = "C";
+        else if (col >= 7'd3 && col <= 7'd6) c = hex_at({49'd0, dbg_pc}, 3, 4, col);
+        else if (col == 7'd9) c = "I";
+        else if (col == 7'd10) c = "R";
+        else if (col >= 7'd12 && col <= 7'd23) c = hex_at({16'd0, dbg_opcode}, 12, 12, col);
+        else if (col == 7'd26) c = "S";
+        else if (col == 7'd27) c = "T";
+        else if (col == 7'd28) c = "G";
+        else if (col == 7'd30) c = hex_digit({1'b0, dbg_stage});
+      end
+      5'd7: begin
+        if (col == 7'd0) c = "I";
+        else if (col == 7'd1) c = "R";
+        else if (col == 7'd2) c = "Q";
+        else if (col >= 7'd4 && col <= 7'd5) c = hex_at({58'd0, dbg_irq}, 4, 2, col);
+        else if (col == 7'd8) c = "M";
+        else if (col == 7'd9) c = "M";
+        else if (col == 7'd10) c = "U";
+        else if (col == 7'd12) c = dbg_mmu_fault ? "1" : "0";
+        else if (col == 7'd15) c = "P";
+        else if (col == 7'd16) c = "T";
+        else if (col == 7'd17) c = "E";
+        else if (col >= 7'd19 && col <= 7'd30) c = hex_at({16'd0, dbg_pte}, 19, 12, col);
+      end
+      5'd8: begin
+        if (col == 7'd0) c = "R";
+        else if (col == 7'd1) c = "E";
+        else if (col == 7'd2) c = "T";
+        else if (col >= 7'd4 && col <= 7'd19) c = hex_at(retired_i, 4, 16, col);
+      end
+      5'd9: begin
+        if (col == 7'd0) c = "C";
+        else if (col == 7'd1) c = "Y";
+        else if (col == 7'd2) c = "C";
+        else if (col >= 7'd4 && col <= 7'd19) c = hex_at(cycles_i, 4, 16, col);
+      end
+      5'd10: begin
+        if (col == 7'd0) c = "C";
+        else if (col == 7'd1) c = "P";
+        else if (col == 7'd2) c = "I";
+        else if (col >= 7'd4 && col <= 7'd7) c = hex_at({48'd0, cpi_value}, 4, 4, col);
+        else if (col == 7'd10) c = "C";
+        else if (col == 7'd11) c = "O";
+        else if (col == 7'd12) c = "R";
+        else if (col == 7'd13) c = "E";
+        else if (col == 7'd15) c = core_mode_i ? "P" : "G";
+        else if (col == 7'd16) c = core_mode_i ? "I" : "O";
+        else if (col == 7'd17) c = core_mode_i ? "P" : "L";
+        else if (col == 7'd18) c = core_mode_i ? "E" : "D";
+        else if (col == 7'd21) c = "S";
+        else if (col == 7'd22) c = "D";
+        else if (col == 7'd24) c = sd_ok_i ? "O" : "N";
+        else if (col == 7'd25) c = sd_ok_i ? "K" : "O";
+        else if (col == 7'd27) c = "F";
+        else if (col == 7'd28) c = "A";
+        else if (col == 7'd29) c = "T";
+        else if (col == 7'd31) c = fat_ok_i ? "O" : "N";
+        else if (col == 7'd32) c = fat_ok_i ? "K" : "O";
+      end
+      5'd11: begin
+        if (col == 7'd0) c = "H";
+        else if (col == 7'd1) c = "A";
+        else if (col == 7'd2) c = "L";
+        else if (col == 7'd3) c = "T";
+        else if (col == 7'd5) c = halt_i ? "1" : "0";
+        else if (col == 7'd7) c = "T";
+        else if (col == 7'd8) c = "R";
+        else if (col == 7'd9) c = "A";
+        else if (col == 7'd10) c = "P";
+        else if (col == 7'd12) c = trap_i ? "1" : "0";
+        else if (col == 7'd14) c = "P";
+        else if (col == 7'd15) c = "A";
+        else if (col == 7'd16) c = "G";
+        else if (col == 7'd17) c = "E";
+        else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
+        else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
+                                   (page_sel_i == 2'd1) ? "T" : "D";
+        else if (col == 7'd22) c = (page_sel_i == 2'd0) ? "C" :
+                                   (page_sel_i == 2'd1) ? "E" : "B";
+        else if (col == 7'd23) c = (page_sel_i == 2'd0) ? "P" :
+                                   (page_sel_i == 2'd1) ? "R" : "G";
+        else if (col == 7'd24) c = (page_sel_i == 2'd0) ? "U" :
+                                   (page_sel_i == 2'd1) ? "M" : " ";
+      end
+      default: c = SPACE;
+    endcase
+
+    debug_char = c;
+  endfunction
+
+  function automatic logic [23:0] palette(input logic [1:0] idx);
+    case (idx)
+      2'd0: palette = 24'hC0C0C0;
+      2'd1: palette = 24'h00FF66;
+      2'd2: palette = 24'h00C8FF;
+      default: palette = 24'hFFD040;
+    endcase
+  endfunction
+
+  // ── timing / pixel pipeline ──────────────────────────────────────────
+  logic [7:0]  glyph_bits;
+  logic        pixel_on;
+  logic [23:0] rgb_next, rgb_q;
+
+  assign fb_rd_addr = de_now ? FB_ADDR_W'((vc[8:4] * 12'd80) + hc[9:3])
+                             : {FB_ADDR_W{1'b0}};
+
+  besm6_font8x16 u_font (
+    .code  (fb_q[7:0]),
+    .row   (vc_d1[3:0]),
+    .bitmap(glyph_bits)
+  );
+
+  always_comb begin
+    pixel_on = glyph_bits[3'd7 - hc_d1[2:0]];
+    if (!fb_valid || !de_d1)
+      rgb_next = 24'h000000;
+    else if (fb_q[15])                       // status bar
+      rgb_next = pixel_on ? 24'hFFFFFF : RGB_STATUS_BG;
+    else if (fb_q[14])                       // reverse-video cursor
+      rgb_next = pixel_on ? 24'h000000 : palette(fb_q[9:8]);
+    else
+      rgb_next = pixel_on ? palette(fb_q[9:8]) : 24'h000000;
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      hc <= 12'd0;
+      vc <= 12'd0;
+      hc_d1 <= 3'd0;
+      vc_d1 <= 4'd0;
+      hs_d1 <= 1'b1; hs_d2 <= 1'b1;
+      vs_d1 <= 1'b1; vs_d2 <= 1'b1;
+      de_d1 <= 1'b0; de_d2 <= 1'b0;
+      rgb_q <= 24'h000000;
+    end else begin
+      if (hc == 12'(H_TOTAL - 1)) begin
+        hc <= 12'd0;
+        if (vc == 12'(V_TOTAL - 1))
+          vc <= 12'd0;
+        else
+          vc <= vc + 12'd1;
+      end else begin
+        hc <= hc + 12'd1;
+      end
+      hc_d1 <= hc[2:0];
+      vc_d1 <= vc[3:0];
+      hs_d1 <= hs_now; hs_d2 <= hs_d1;
+      vs_d1 <= vs_now; vs_d2 <= vs_d1;
+      de_d1 <= de_now; de_d2 <= de_d1;
+      rgb_q <= rgb_next;
+    end
+  end
+
+  assign pclk  = clk;
+  assign hsync = hs_d2;
+  assign vsync = vs_d2;
+  assign de    = de_d2;
+  assign rgb   = rgb_q;
+
+  // ── framebuffer storage (inferred block RAM) ─────────────────────────
+  // No asynchronous reset and no reset of the array contents: the renderer
+  // fills every cell during the first vertical blanking interval.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      fb_q <= 16'h0000;
+      fb_valid <= 1'b0;
+    end else begin
+      if (fb_we)
+        fb[fb_we_addr] <= fb_wdata;
+      fb_q <= fb[fb_rd_addr];
+      if (rnd_active_d && (rnd_idx_d == FB_ADDR_W'(FB_CELLS - 1)))
+        fb_valid <= 1'b1;
+    end
+  end
+
+  // ── page text storage (inferred block RAM) ───────────────────────────
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      init_busy <= 1'b1;
+      init_idx <= {PAGE_ADDR_W{1'b0}};
+      page_ready <= 1'b0;
+    end else begin
+      if (init_busy) begin
+        page0_mem[init_idx] <= {8'h00, ATTR_ACPU, SPACE};
+        page1_mem[init_idx] <= {8'h00, ATTR_TERM, SPACE};
+        if (init_idx == PAGE_ADDR_W'(PAGE_CELLS - 1)) begin
+          init_busy <= 1'b0;
+          page_ready <= 1'b1;
+        end else begin
+          init_idx <= init_idx + 1'b1;
+        end
+      end else begin
+        if (p0_we) page0_mem[p0_waddr] <= p0_wdata;
+        if (p1_we) page1_mem[p1_waddr] <= p1_wdata;
+      end
+      p0_q <= page0_mem[page0_raddr];
+      p1_q <= page1_mem[page1_raddr];
+    end
+  end
+
+  // ── page read addresses for the renderer ─────────────────────────────
+  logic [4:0] rnd_lrow;
+  always_comb begin
+    page0_raddr = {PAGE_ADDR_W{1'b0}};
+    page1_raddr = {PAGE_ADDR_W{1'b0}};
+    rnd_lrow = 5'd0;
+    if (rnd_active && (rnd_row >= 5'(TEXT_TOP))) begin
+      rnd_lrow = rnd_row - 5'(TEXT_TOP);
+      page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
+      page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
+    end
+  end
+
+  always_comb begin
+    logic [4:0] lr;
+    logic [7:0] ch0, ch1;
+    logic       v0, v1;
+
+    ch0 = SPACE;
+    ch1 = SPACE;
+    v0  = 1'b0;
+    v1  = 1'b0;
+    lr  = 5'd0;
+
+    if (rnd_row_d >= 5'(TEXT_TOP)) begin
+      lr = rnd_row_d - 5'(TEXT_TOP);
+      v0 = (p0_q[23:16] == rnd_gen0_cur);
+      v1 = (p1_q[23:16] == rnd_gen1_cur);
+      if (v0) ch0 = p0_q[7:0];
+      if (v1) ch1 = p1_q[7:0];
+    end
+
+    if (rnd_row_d < 5'(TEXT_TOP))
+      fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
+    else if (rnd_page == 2'd0)
+      fb_wdata = v0 ? {p0_q[15:8], ch0} : {ATTR_ACPU, SPACE};
+    else if (rnd_page == 2'd1) begin
+      if ((lr == row1) && (rnd_col_d == col1))
+        fb_wdata = {ATTR_CUR, ch1};
+      else
+        fb_wdata = v1 ? {p1_q[15:8], ch1} : {ATTR_TERM, SPACE};
+    end else begin
+      fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
+    end
+  end
+
+  // ── framebuffer renderer ─────────────────────────────────────────────
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      rnd_active <= 1'b0;
+      rnd_active_d <= 1'b0;
+      rnd_row <= 5'd0;
+      rnd_col <= 7'd0;
+      rnd_idx <= {FB_ADDR_W{1'b0}};
+      rnd_row_d <= 5'd0;
+      rnd_col_d <= 7'd0;
+      rnd_idx_d <= {FB_ADDR_W{1'b0}};
+      rnd_page <= 2'd0;
+      rnd_gen0_cur <= 8'd0;
+      rnd_gen1_cur <= 8'd0;
+    end else if (render_start) begin
+      rnd_active <= 1'b1;
+      rnd_active_d <= 1'b0;
+      rnd_row <= 5'd0;
+      rnd_col <= 7'd0;
+      rnd_idx <= {FB_ADDR_W{1'b0}};
+      rnd_row_d <= 5'd0;
+      rnd_col_d <= 7'd0;
+      rnd_idx_d <= {FB_ADDR_W{1'b0}};
+      rnd_page <= page_sel_i;
+      rnd_gen0_cur <= 8'd0;
+      rnd_gen1_cur <= 8'd0;
+    end else if (rnd_active) begin
+      rnd_active_d <= 1'b1;
+      rnd_row_d <= rnd_row;
+      rnd_col_d <= rnd_col;
+      rnd_idx_d <= rnd_idx;
+      if (rnd_col == 7'd0 && rnd_row >= 5'(TEXT_TOP)) begin
+        rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_row - 5'(TEXT_TOP))*8 +: 8];
+        rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_row - 5'(TEXT_TOP))*8 +: 8];
+      end
+
+      if (rnd_col == 7'(FB_COLS - 1)) begin
+        rnd_col <= 7'd0;
+        if (rnd_row == 5'(FB_ROWS - 1))
+          rnd_active <= 1'b0;
+        else
+          rnd_row <= rnd_row + 5'd1;
+      end else begin
+        rnd_col <= rnd_col + 7'd1;
+      end
+      rnd_idx <= rnd_idx + 1'b1;
+    end else begin
+      rnd_active_d <= 1'b0;
+    end
+  end
+
+  // ── time base and average CPI ────────────────────────────────────────
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      tick_div <= 32'd0;
+      up_h <= 8'd0;
+      up_m <= 8'd0;
+      up_s <= 8'd0;
+    end else if (tick_now) begin
+      tick_div <= 32'd0;
+      if (up_s == 8'd59) begin
+        up_s <= 8'd0;
+        if (up_m == 8'd59) begin
+          up_m <= 8'd0;
+          if (up_h == 8'd23)
+            up_h <= 8'd0;
+          else
+            up_h <= up_h + 8'd1;
+        end else begin
+          up_m <= up_m + 8'd1;
+        end
+      end else begin
+        up_s <= up_s + 8'd1;
+      end
+    end else begin
+      tick_div <= tick_div + 32'd1;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      div_busy <= 1'b0;
+      div_cnt <= 7'd0;
+      div_num <= 64'd0;
+      div_den <= 64'd1;
+      div_q <= 64'd0;
+      div_r <= 65'd0;
+      cpi_value <= 16'd0;
+    end else if (tick_now) begin
+      if (retired_i == 64'd0) begin
+        cpi_value <= 16'd0;
+        div_busy <= 1'b0;
+      end else begin
+        div_num <= cycles_i;
+        div_den <= retired_i;
+        div_q <= 64'd0;
+        div_r <= 65'd0;
+        div_cnt <= 7'd64;
+        div_busy <= 1'b1;
+      end
+    end else if (div_busy) begin
+      div_num <= {div_num[62:0], 1'b0};
+      div_r <= div_ge ? (div_r_shift - {1'b0, div_den}) : div_r_shift;
+      div_q <= div_q_shift;
+      div_cnt <= div_cnt - 7'd1;
+      if (div_cnt == 7'd1) begin
+        cpi_value <= (div_q_shift[63:16] != 48'd0) ? 16'hFFFF
+                                                    : div_q_shift[15:0];
+        div_busy <= 1'b0;
+      end
+    end
+  end
+
+  // ── ACPU page write engine (GOST stream) ─────────────────────────────
+  always_comb begin
+    p0_we = 1'b0;
+    p0_waddr = {PAGE_ADDR_W{1'b0}};
+    p0_wdata = {8'h00, ATTR_ACPU, SPACE};
+    p0_next_top = top0;
+    p0_next_row = row0;
+    p0_next_col = col0;
+    p0_scroll = 1'b0;
+    p0_scroll_phys = 5'd0;
+    p0_ff = 1'b0;
+
+    if (!init_busy && print_we_i) begin
+      if (print_char_i == 8'hFE) begin
+        p0_next_col = 7'd0;
+        if (row0 == 5'(PAGE_ROWS - 1)) begin
+          p0_next_top = next_top(top0);
+          p0_next_row = 5'(PAGE_ROWS - 1);
+          p0_scroll = 1'b1;
+          p0_scroll_phys = top0;
+        end else begin
+          p0_next_row = row0 + 5'd1;
+        end
+      end else if (print_char_i == 8'hFD) begin
+        p0_ff = 1'b1;
+        p0_next_top = 5'd0;
+        p0_next_row = 5'd0;
+        p0_next_col = 7'd0;
+      end else begin
+        p0_we = 1'b1;
+        p0_waddr = page_addr(top0, row0, col0);
+        p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
+                    gost_to_ascii(print_char_i)};
+        if (col0 == 7'(PAGE_COLS - 1)) begin
+          p0_next_col = 7'd0;
+          if (row0 == 5'(PAGE_ROWS - 1)) begin
+            p0_next_top = next_top(top0);
+            p0_next_row = 5'(PAGE_ROWS - 1);
+            p0_scroll = 1'b1;
+            p0_scroll_phys = top0;
+          end else begin
+            p0_next_row = row0 + 5'd1;
+          end
+        end else begin
+          p0_next_col = col0 + 7'd1;
+        end
+      end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      top0 <= 5'd0;
+      row0 <= 5'd0;
+      col0 <= 7'd0;
+      phys_gen0 <= {8*PAGE_ROWS{1'b0}};
+    end else if (!init_busy) begin
+      top0 <= p0_next_top;
+      row0 <= p0_next_row;
+      col0 <= p0_next_col;
+      if (p0_scroll)
+        phys_gen0[p0_scroll_phys*8 +: 8] <=
+          phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
+      if (p0_ff) begin
+        for (int i = 0; i < PAGE_ROWS; i = i + 1)
+          phys_gen0[i*8 +: 8] <= phys_gen0[i*8 +: 8] + 8'd1;
+      end
+    end
+  end
+
+  // ── terminal page write engine (ASCII stream) ────────────────────────
+  always_comb begin
+    logic [6:0] tab_col;
+    tab_col = 7'd0;
+    p1_we = 1'b0;
+    p1_waddr = {PAGE_ADDR_W{1'b0}};
+    p1_wdata = {8'h00, ATTR_TERM, SPACE};
+    p1_next_top = top1;
+    p1_next_row = row1;
+    p1_next_col = col1;
+    p1_scroll = 1'b0;
+    p1_scroll_phys = 5'd0;
+    p1_ff = 1'b0;
+
+    if (!init_busy && term_we_i) begin
+      if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
+        p1_next_col = 7'd0;
+        if (row1 == 5'(PAGE_ROWS - 1)) begin
+          p1_next_top = next_top(top1);
+          p1_next_row = 5'(PAGE_ROWS - 1);
+          p1_scroll = 1'b1;
+          p1_scroll_phys = top1;
+        end else begin
+          p1_next_row = row1 + 5'd1;
+        end
+      end else if (term_char_i == 8'h0C) begin
+        p1_ff = 1'b1;
+        p1_next_top = 5'd0;
+        p1_next_row = 5'd0;
+        p1_next_col = 7'd0;
+      end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
+        if (col1 != 7'd0) begin
+          p1_next_col = col1 - 7'd1;
+        end else if (row1 != 5'd0) begin
+          p1_next_row = row1 - 5'd1;
+          p1_next_col = 7'(PAGE_COLS - 1);
+        end
+      end else if (term_char_i == 8'h09) begin
+        tab_col = 7'(((col1 >> 3) + 1) << 3);
+        if (tab_col >= 7'(PAGE_COLS)) begin
+          p1_next_col = 7'd0;
+          if (row1 == 5'(PAGE_ROWS - 1)) begin
+            p1_next_top = next_top(top1);
+            p1_next_row = 5'(PAGE_ROWS - 1);
+            p1_scroll = 1'b1;
+            p1_scroll_phys = top1;
+          end else begin
+            p1_next_row = row1 + 5'd1;
+          end
+        end else begin
+          p1_next_col = tab_col;
+        end
+      end else begin
+        p1_we = 1'b1;
+        p1_waddr = page_addr(top1, row1, col1);
+        p1_wdata = {phys_gen1[phys_row(top1, row1)*8 +: 8], ATTR_TERM,
+                    term_to_ascii(term_char_i)};
+        if (col1 == 7'(PAGE_COLS - 1)) begin
+          p1_next_col = 7'd0;
+          if (row1 == 5'(PAGE_ROWS - 1)) begin
+            p1_next_top = next_top(top1);
+            p1_next_row = 5'(PAGE_ROWS - 1);
+            p1_scroll = 1'b1;
+            p1_scroll_phys = top1;
+          end else begin
+            p1_next_row = row1 + 5'd1;
+          end
+        end else begin
+          p1_next_col = col1 + 7'd1;
+        end
+      end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      top1 <= 5'd0;
+      row1 <= 5'd0;
+      col1 <= 7'd0;
+      phys_gen1 <= {8*PAGE_ROWS{1'b0}};
+    end else if (!init_busy) begin
+      top1 <= p1_next_top;
+      row1 <= p1_next_row;
+      col1 <= p1_next_col;
+      if (p1_scroll)
+        phys_gen1[p1_scroll_phys*8 +: 8] <=
+          phys_gen1[p1_scroll_phys*8 +: 8] + 8'd1;
+      if (p1_ff) begin
+        for (int i = 0; i < PAGE_ROWS; i = i + 1)
+          phys_gen1[i*8 +: 8] <= phys_gen1[i*8 +: 8] + 8'd1;
+      end
+    end
+  end
+
+endmodule
+
+`endif  // BESM6_VIDEO_TEXT_SV
