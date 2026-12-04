@@ -34,10 +34,12 @@ the current `besm6_mem_bsram`, not placement/fit results.
 | tapes/disks (dense images) | SD SPI store | yes, SD capacity |
 | SD page cache (1024 × 48) | inferred BSRAM/FF, ~3 blocks | yes |
 
-`besm6_tang60k_top` fixes `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0` and
-`DRUM_ON_SD=1`:
+`besm6_tang60k_top` fixes `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0`,
+`DRUM_ON_SD=1` and `PIPE_CORE=1`:
 
 - 32K main memory is on-chip BSRAM;
+- the **pipeline core** (`besm6_cpu_top_pipe`, CPI 2.9194) is selected;
+  `PIPE_CORE=0` restores the golden core (CPI 4.190) for comparison;
 - drums, tapes and disks all live on the SD-backed dense media store; the SD
   image covers the 4.72 MB drum range, and the 1024-word page cache bounds the
   12-sector page-change cost;

@@ -7,8 +7,9 @@ RTL и доказать совпадение состояния, памяти и
 
 Это **функциональная RTL-симуляция и hosted/diagnostic-стенд**. Это не нативная
 загрузка ОС, не подписанный кремний и не готовая плата: FPGA-профили
-поставляются как RTL-исходники без fit/bitstream; timing измерен только для
-ECP5-85F, Sky130 — только площадь.
+поставляются как RTL-исходники без fit/bitstream **полного дизайна**; timing
+измерен для ECP5-85F, плюс pipeline-core OOC fit на GW5AST-138C (не golden
+board top); Sky130 — только площадь.
 
 ## Архитектура
 
@@ -25,7 +26,7 @@ ECP5-85F, Sky130 — только площадь.
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на 21,65 МГц; **13/13** на `fpu-div-pack` |
 | Paged MMU | 147 checks + directed FPGA smoke |
 | FPGA-профили | A200T / Zynq-7020 / Tang 138K / Tang 60K (RTL) |
-| Tang core fit (OSS) | **20,31 МГц**, 24 967 LUT4, 4 484 FF на GW5AST-138C (core-only, экспериментальный CST) |
+| Pipeline-core OOC fit (OSS) | **20,31 МГц**, 24 967 LUT4, 4 484 FF на GW5AST-138C (`besm6_core_pipe_ooc`, экспериментальный CST; **не** golden Tang top) |
 | ECP5-85F timing | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
 | Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
@@ -118,7 +119,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 | `tapes/` | образы MONSYS и библиотек + `manifest.json`; локальные `*.bin` — в `tapes/local/` |
 | `docs/` | архитектура, статус, верификация, платы, статья |
 | `synth/` | generic synthesis, formal, ECP5, Sky130, readiness |
-| `fpga/` | A200T, Zynq-7020, Tang 138K: top, filelist, constraints, README |
+| `fpga/` | A200T, Zynq-7020, Tang 138K, Tang 60K: top, filelist, constraints, README |
 | `hardware/` | chip specs (КР1531/КР1554 и др.) и справочные заметки |
 | `archive/microcode/` | экспериментальный microcode-каркас (пилот закрыт NO-GO) |
 | `verilator/` | быстрый C++-harness для `besm6_core_pipe` |
@@ -150,9 +151,9 @@ CPI 2,776 — на pre-FPU-split baseline; CPI новой ветки на все
 
 ### Схемы и paging
 
-- `docs/architecture-diagrams.md` — SoC, процессор, paging, три платы.
+- `docs/architecture-diagrams.md` — SoC, процессор, paging, четыре платы.
 - `docs/paging-swap.md` — модель страниц 1024 слова, PTE, swap через SD.
-- `docs/fpga-profiles.md` — A200T/Zynq/Tang, 32/64/128K, non-claims.
+- `docs/fpga-profiles.md` — A200T/Zynq/Tang 138K/Tang 60K, 32/64/128K, non-claims.
 
 ### Timing и площадь
 
@@ -184,9 +185,12 @@ Verilator lint — **0 warnings**. Generic synthesis проходит structural
 | A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | opt-in | SD SPI |
 | Zynq-7020 | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
 | Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
+| Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
 
 Default везде — **32K direct/identity**. Paging включается опционально.
-Нет Vivado/Gowin EDA, поэтому нет fit, utilization, fmax или bitstream.
+Нет Vivado/Gowin EDA, поэтому нет fit/utilization/board-fmax/bitstream
+**полного дизайна**; OSS pipeline-core OOC fit на GW5AST-138C даёт 20,31 МГц,
+`gowin_pack` — bitstream на tiny-дизайне. Барабаны по умолчанию на SD.
 
 ## Документация
 
@@ -198,7 +202,7 @@ Default везде — **32K direct/identity**. Paging включается оп
 - [`docs/isa.md`](docs/isa.md) — ISA reference (LoongArch-style).
 - [`docs/pipeline.md`](docs/pipeline.md) — история и план конвейера.
 - [`docs/paging-swap.md`](docs/paging-swap.md) — paging/swap.
-- [`docs/fpga-profiles.md`](docs/fpga-profiles.md) — три платы.
+- [`docs/fpga-profiles.md`](docs/fpga-profiles.md) — четыре платы.
 - [`docs/regression.md`](docs/regression.md) — 13 `.dub`, BEMSH, Dhrystone.
 - [`docs/rtl-status.md`](docs/rtl-status.md) — границы RTL/моделей.
 - [`docs/chip-economics.md`](docs/chip-economics.md) — платы, ECP5, Sky130.
@@ -207,7 +211,7 @@ Default везде — **32K direct/identity**. Paging включается оп
 - [`docs/verilator.md`](docs/verilator.md) — full-machine Verilator.
 - [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
 - [`docs/roadmap.md`](docs/roadmap.md) — Definition of Done и backlog.
-- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, три профиля, paged MMU, SD, ECP5/Sky130, CPI/IPS.
+- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
 - [`docs/paper-fpga-besm6-response.md`](docs/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
 - [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — общий RTL/verification companion.
 
@@ -229,7 +233,7 @@ Default везде — **32K direct/identity**. Paging включается оп
 - Native MONSYS OS boot **не доказан** и вынесен из scope.
 - Нет физического ленточного контроллера; media — модель/SD-backend.
 - Реальная SD-карта, электрика и hot-plug не проверены.
-- Нет fit/bitstream/fmax для A200T/Zynq/Tang; нет ASIC timing.
+- Нет fit/bitstream/board-fmax **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K; OSS pipeline-core OOC fit на GW5AST-138C — 20,31 МГц, `gowin_pack` — tiny bitstream; ASIC timing нет.
 - Hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
 - Generic cells и AIG — не LUT, не µm² и не fmax.
 

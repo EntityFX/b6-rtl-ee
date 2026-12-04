@@ -56,7 +56,8 @@ module besm6_tang60k_top #(
     .MEDIA_WRITABLE(MEDIA_WRITABLE),
     .DRUM_BSRAM_BANKS(0),
     .DRUM_ALIAS_BANKS(1'b0),
-    .DRUM_ON_SD(1'b1)
+    .DRUM_ON_SD(1'b1),
+    .PIPE_CORE(1'b1)
   ) dut (
     .clk_33m_i(clk_33m_i),
     .rst_btn_i(rst_btn_i),

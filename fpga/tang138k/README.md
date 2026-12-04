@@ -79,6 +79,12 @@ to 32K main on the 138K (`DRUM_BSRAM_BANKS=1`, prototype only), and the same
 word interface is reserved for a future DDR3 controller.  Disks/tapes
 (`≥0xC0000`) always stay on SD.
 
+The shared top defaults to **`PIPE_CORE=1`** (pipeline core, CPI 2.9194);
+`PIPE_CORE=0` restores the golden core (CPI 4.190).  Boot smoke and paging
+pass with both.  `besm6_cpu_top_pipe` still ties off `xc_return_k/h`, `ea` and
+`xc_privileged` (M4b2), so hosted `.dub` through the SoC top is not yet
+claimed; the 13/13 pipeline `.dub` result is on `besm6_machine`.
+
 ## 3. Paging and swap integration
 
 The Tang top instantiates the merged `besm6_mmu_paged` pair
@@ -217,10 +223,11 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
 ## 8. Caveats / blockers
 
 - **No full-design Gowin fit, fmax, timing closure or board bitstream.** Gowin
-  EDA is not installed.  OSS nextpnr on GW5AST-138C gives a **core-only** fit
-  (20.31 MHz, 24,967 LUT4, 4,484 FF, experimental CST, hold/timing warnings);
-  `gowin_pack` produces a bitstream on a tiny design.  Neither is a board
-  sign-off: the full SoC fit and board-level timing are still not claimed.
+  EDA is not installed.  OSS nextpnr on GW5AST-138C gives a **pipeline-core
+  OOC** fit (`besm6_core_pipe_ooc`: 20.31 MHz, 24,967 LUT4, 4,484 FF,
+  experimental CST, hold/timing warnings); the board top uses the **golden**
+  `besm6_core`, whose full-SoC fmax is not measured.  `gowin_pack` produces a
+  bitstream on a tiny design.  Neither is a board sign-off.
 - **DDR3 is a seam, not a working controller.** The Gowin DDR3 Memory
   Controller IP and the word/burst bridge are not present.  This is the
   optional fast drum path; the default Tang build routes drums to SD

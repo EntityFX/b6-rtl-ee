@@ -22,7 +22,7 @@
 ### M1. Scope/title — **addressed**
 
 - Заголовок заменён на **«RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»**; английский подзаголовок — «BESM-6 RTL architecture and FPGA profiles: verification and measured results (ECP5 timing, Sky130 area)». Слова «Проектирование БЭСМ-6 на ПЛИС» / «Designing a BESM-6 on FPGA» удалены.
-- Первое предложение работы (после метаданных) и первый абзац аннотации явно говорят: **RTL-прототип**, три **FPGA-профиля**, **нет fit, bitstream, board-level fmax**.
+- Первое предложение работы (после метаданных) и первый абзац аннотации явно говорят: **RTL-прототип**, четыре **FPGA-профиля**, **нет fit полного дизайна, board-level fmax и полного bitstream**.
 - Добавлена **табл. 1** «Что реализовано / что измерено / что не заявляется» в §3.2. Она же дублирует шкалу evidence labels.
 - Подзаголовок уточняет, что измерены только ECP5 timing и Sky130 area.
 
@@ -41,7 +41,7 @@
 
 - Аннотация переструктурирована: **Контекст / Методы / Результаты / Ограничения** (RU) и **Background / Methods / Results / Limitations** (EN).
 - Объём: RU — **291 слово**, EN — **290 слов** (проверено скриптом; ≤300).
-- Композитная MIPS удалена из обеих аннотаций. Вместо неё: «**Ни одна конфигурация не имеет одновременно измеренных fmax и CPI на всех 13 программах**» / «No single configuration has both measured fmax and measured CPI on all 13 programs».
+- Композитная MIPS удалена из обеих аннотаций. Вместо неё: «`fpu-div-pack` — первая конфигурация с одновременно измеренными fmax (seeds 1–3) и CPI на всех 13» / «`fpu-div-pack` is the first configuration with measured fmax (three seeds) and CPI on all 13».
 - Результаты помечены `verified` / `measured` / `not claimed`; 13/13 на ветке указано явно (post-review update).
 
 **Где:** §1 (RU abstract), §2 (EN abstract).
@@ -224,7 +224,7 @@
 | R1: per-profile «что упражняется в симуляции» | addressed: отдельный абзац (DDR3 seam never ready, external SRAM adapter, XDC placeholders) | §6.2 |
 | R1: 65-битная запись FIFO vs физическое хранение | addressed: логическая запись 65 бит, физически компактятся 2–3-битные индексы | §5.3, §9.4 |
 | R1: 64 записи MMU, адресуемы 0..31 | addressed: осознанное ограничение 32-страничного среза | §5.5 |
-| R1: «inferred BRAM» не доказан | addressed: «no mapped BRAM inference verified» | §6.3 |
+| R1: «inferred BRAM» не доказан | addressed: Gowin BSRAM mapping измерен — 32K = 96 SP, 64K = 192, 128K = 384; placement/fit не заявляется | §6.3 |
 | R2: `.dub` PASS criteria (c_active, M23/M26/M27, supervisor) | addressed | §7.1 |
 | R2: `b/hello` включён; 13/13 | addressed | §7.2, §10 п. 8 |
 | R2: negative controls / mutation kill rate | addressed: сказано, что kill rate систематически не измерен | §7.6 |

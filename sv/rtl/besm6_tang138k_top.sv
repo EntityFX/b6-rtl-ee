@@ -55,7 +55,10 @@ module besm6_tang138k_top #(
   // whose BSRAM fallback is sized by DRUM_BSRAM_BANKS (0 = no on-chip drums).
   parameter int          DRUM_BSRAM_BANKS = 0,
   parameter bit          DRUM_ALIAS_BANKS = 1'b0,
-  parameter bit          DRUM_ON_SD      = 1'b1
+  parameter bit          DRUM_ON_SD      = 1'b1,
+  // Board top uses the pipeline core by default (CPI 2.9194 vs 4.190).
+  // Set 0 to restore the golden four-phase core.
+  parameter bit          PIPE_CORE       = 1'b1
 ) (
   // Board clock and reset (active-high pushbutton/RC reset).
   input  logic        clk_33m_i,
@@ -287,7 +290,8 @@ module besm6_tang138k_top #(
     // The Tang profile is the integration target for the paged MMU.  With
     // paging_enable_i=0 or mmu_bypass_i=1 the paged MMU's assignment_blocked
     // compatibility mode keeps the default direct/identity behavior.
-    .PAGED_MMU(1'b1)
+    .PAGED_MMU(1'b1),
+    .PIPE_CORE(PIPE_CORE)
   ) u_soc (
     .clk(clk_33m_i),
     .rst(rst),

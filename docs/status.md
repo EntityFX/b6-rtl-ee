@@ -15,9 +15,11 @@ exact), **measured** (вывод инструмента на указанной 
 | Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
 | Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
 | Tang 60K profile | 32K wrapper, boot smoke, paging | verified (RTL) | `fpga/tang60k/README.md` |
+| Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
-| GW5AST-138C OSS core fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** | measured (core-only, экспериментальный CST) | `fpga/tang138k/README.md` |
+| GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core, не golden Tang top) | `synth/ecp5/README.md` |
+| Tang/60K board-top fmax | **не измерен**; board top uses the golden core (CPI 4,190), full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
 | GW5AT-60B fit | **не прогнан**; 32K-only, 118 BSRAM | not claimed | `fpga/tang60k/README.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
@@ -25,7 +27,7 @@ exact), **measured** (вывод инструмента на указанной 
 | ECP5-85F + grouped slow FPU | **22,77 МГц** seed 1; **20,71–22,77 МГц** на seeds 1–3 (медиана 22,03) | measured (ветка `fpu-div-pack`, `378e4fd`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
 | 33 МГц на ECP5 | **не достигнуто** | target | WNS −15,9 нс |
 | 77 МГц | **не продемонстрировано** | target | — |
-| Xilinx / Tang fmax | **не измерено** | not claimed | нет vendor STA |
+| Xilinx / Tang board fmax | **не измерено** (OSS pipeline-core OOC 20,31 МГц на GW5AST-138C — не board) | not claimed (board) | нет vendor STA |
 | Sky130 HD area (pipe core) | **0,507 мм²**, 88 609 cells | measured (area) | `synth/sta/README.md` |
 | Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A); `tests/test_besm6_bsram_gowin.py` | `sv/rtl/besm6_mem_bsram.sv` |
 | ASIC timing | **нет** | not claimed | нет OpenSTA |
@@ -73,8 +75,8 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 
 ### Что не измерено
 
-- Artix-7 A200T, Zynq-7020 PL, Tang GW5AST — нет Vivado/Gowin EDA.
-- Board-level fmax, I/O timing, bitstream.
+- Artix-7 A200T, Zynq-7020 PL, Tang GW5AST-138, Tang GW5AT-60 — нет полного vendor fit; OSS pipeline-core OOC на GW5AST-138C есть.
+- Board-level fmax, I/O timing, full-design bitstream.
 - 33 МГц и 77 МГц — **цели**, не результаты.
 
 ## 4. Площадь
@@ -110,7 +112,7 @@ Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не вл�
 - Нет native MONSYS OS boot; hosted-примеры — функциональный гейт.
 - Нет физического ленточного контроллера; media — модель/SD-backend.
 - Нет реальной SD-карты, электрики и hot-plug.
-- Нет fit/bitstream для A200T/Zynq/Tang.
+- Нет fit/bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K; OSS pipeline-core OOC 20,31 МГц на 138C и tiny bitstream — не board sign-off.
 - Нет ASIC timing.
 - Hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
 

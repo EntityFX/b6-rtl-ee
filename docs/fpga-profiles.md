@@ -107,6 +107,8 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - A200T: directed paging TB, 64K/128K wrappers;
 - Tang 138K: 4 конфигурации elaboration, boot и paging TB;
 - Tang 60K: 32K wrapper elaboration, boot smoke и paging по общему Tang RTL;
+- Tang tops: **pipeline core** (`PIPE_CORE=1`, CPI 2,9194) — boot smoke и
+  paging PASS; golden остаётся опцией `PIPE_CORE=0`;
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
 - Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
@@ -123,14 +125,20 @@ seeds 1–3 дают **20,71–22,77 МГц** (медиана 22,03) — вет�
 `fpu-div-pack`, `378e4fd`; WNS −13,6 нс vs 33 МГц на seed 1. 25/33 МГц не
 достигнуты; после grouped slow path критический путь — по-прежнему
 EX hazard/flush/redirect-конус, не FPU. На обеих ветках — **13/13 hosted
-`.dub`**. OSS nextpnr на **GW5AST-138C** дал core-only **20,31 МГц**
-(24 967 LUT4, 4 484 FF, 0 BSRAM; экспериментальный CST, hold/timing
-warnings) — это не board sign-off. Полный fit **GW5AT-60B** и board-level
-fmax для A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
+`.dub`**. OSS nextpnr на **GW5AST-138C** дал **pipeline-core OOC**
+**20,31 МГц** (`besm6_core_pipe_ooc`; 24 967 LUT4, 4 484 FF, 0 BSRAM;
+экспериментальный CST, hold/timing warnings) — это **не** golden Tang top и
+не board sign-off. Golden board top использует `besm6_core` (CPI 4,190);
+его full-SoC fmax не измерен. Полный fit **GW5AT-60B** и board-level fmax для
+A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
 **Не доказано:**
+
+- Hosted `.dub` через SoC top с pipeline не прогнан: `besm6_cpu_top_pipe`
+  зануляет `xc_return_k/h`, `ea`, `xc_privileged` (M4b2); 13/13 pipeline —
+  это `besm6_machine`, не board top.
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
   bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.

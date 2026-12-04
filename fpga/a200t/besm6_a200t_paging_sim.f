@@ -30,6 +30,7 @@ sv/rtl/besm6_xc_wrapper.sv
 sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv
 sv/rtl/besm6_timer.sv
+sv/rtl/besm6_cpu_top_pipe.sv
 sv/rtl/besm6_soc_complete_top.sv
 sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_sd_spi.sv

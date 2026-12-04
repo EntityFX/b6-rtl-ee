@@ -239,10 +239,11 @@ The `python` tests use `IVERILOG_BIN` and skip when Icarus is unavailable.
 * A card image with the packed 6-byte layout is required.  The repository does
   not ship a raw card image.
 * Main-memory sizes above 32K are electrically capacity-feasible but not
-  placed/timed; the 128K image uses about half of the A200T B-SRAM.  Yosys
-  currently maps the shared `besm6_mem_bsram` array to registers rather than
-  B-SRAM; the `ram_style="block"` hint is present for Vivado, but no mapped
-  inference or utilization is verified.
+  placed/timed; the 128K image uses about half of the A200T B-SRAM.  For
+  **Gowin GW5A**, `synth_gowin` now maps the shared `besm6_mem_bsram` to
+  BSRAM (32K = 96 SP, 64K = 192, 128K = 384; regression
+  `tests/test_besm6_bsram_gowin.py`).  A200T/Vivado inference is still
+  unverified; the `ram_style="block"` hint remains for Vivado.
 * The shared SD store is a single 12-sector page cache with sector write-back;
   its page cache is also behavioral in this tree and its final BRAM/FF mapping
   is unverified.
