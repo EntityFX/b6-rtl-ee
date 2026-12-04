@@ -308,24 +308,34 @@ The RTL menu (`besm6_dub_menu`) is implemented and simulated:
 - `R` rescans the root directory;
 - it prints `MENUn`, `SEL n`, `LOAD`, `DONE`, `ERROR` on the same UART TX.
 
-**However, the FAT/menu loader is not yet wired into the Tang board tops.**
-`besm6_tang138k_top` / `besm6_tang60k_top` instantiate a single
-`besm6_sd_spi` plus `besm6_media_sd_store` directly, with
-`MEDIA_SD_BASE_SECTOR`.  The `besm6_sd_loader_top` wrapper (FAT reader, stream,
-job writer, arbiter, handover) exists and passes its simulation bench, but it
-is a **standalone integration wrapper**; wiring it into the board top is
-remaining RTL work ([`dub-loader.md`](dub-loader.md) §10, steps 2–3).
+**The FAT/menu loader is now wired into the Tang board path at RTL level.**
+`besm6_tang138k_top` gained an `SD_MENU` parameter (default 0, legacy
+media-only path) and the Tang 60K wrapper enables it by default.  With
+`SD_MENU=1` the new `besm6_tang_sd_menu` adapter owns the loader + SD arbiter +
+`besm6_media_sd_store`; the SoC is held in reset and the physical UART is owned
+by the menu until `menu_done`, then both are handed to the hosted SoC.
+`MEDIA_SD_BASE_SECTOR`, `DRUM_ON_SD`, `MEDIA_PRESENT` and `MEDIA_WRITABLE`
+keep their meaning.  The job write assumes `DRUM_ON_SD=1` (the 60K default).
+No pin/CST change is required.
 
-So the SD bring-up has two phases:
+This integration is **verified in simulation and Icarus elaboration** (the 60K
+`run_checks.ps1` elaborates `SD_MENU=1` and the `tests/test_besm6_tang_sd_menu.py`
+bench drives the wrapper end to end).  It is **not** a hardware result: no real
+card, fit, timing or bitstream has been run.  The wrapper also has no
+module-level resource count yet (the synth was postponed to protect a
+concurrent full-SoC job).
+
+So the SD bring-up now has three phases:
 
 1. **Phase 1 (constraints only):** SD init/identify, read sector 0, print the
    MBR signature over UART.  Uses the top as it stands.
-2. **Phase 2 (RTL integration):** instantiate `besm6_sd_loader_top`, connect
-   the SD pins/UART/media port, then scan FAT and load a `.JOB`.  This is not
-   a constraint-only task.
+2. **Phase 2 (RTL integration, done in simulation):** `SD_MENU=1` instantiates
+   `besm6_tang_sd_menu`, scans FAT, loads a `.JOB` and hands over the card.
+3. **Phase 3 (hardware):** real-card bring-up, fit/timing, then the menu on a
+   physical Tang.
 
-Do not describe Phase 2 as done on hardware until the loader is integrated and
-a real card is tested.
+Do not describe Phase 3 as done until a real card and a fitted bitstream are
+tested.
 
 ---
 
@@ -355,7 +365,7 @@ Run in this order.  Do not skip a must-pass item to reach video.
 | 11 | **Home key** | Add a PMOD key to `key_i[2]`; otherwise skip. |
 | 12 | **Text UI** | Readable 80×30 text; АЦПУ/Терминал/Debug pages switch. |
 | 13 | **Colour depth** | 4-bit ladder first; 6/8-bit later.  Analog network must meet 0.7 Vpp/75 Ω. |
-| 14 | **FAT scan + `.JOB`** | Needs `besm6_sd_loader_top` integrated into the top (RTL work). |
+| 14 | **FAT scan + `.JOB`** | `SD_MENU=1`: scan FAT, print menu, F1+Enter loads drum 1, handover to the store. Wired in RTL; hardware unverified. | UART log + SD activity |
 | 15 | **HDMI (Gowin only)** | PLL lock, `OSER10` placement, monitor detects, stable image.  Not applicable to the OSS/VGA build. |
 | 16 | **fmax/utilisation** | Record the fit report; do not call it timing closure unless WNS ≥ 0. |
 
@@ -407,8 +417,8 @@ and/or the Dock schematic.  They are not board-tested.  Exact files:
 | SD SPI V15 / Y16 / AA15 / W15 | **verified (source)** | real locations; electrical/hot-plug untested |
 | SD card-detect / write-protect | **verified (source): not routed** | tie `0` in the wrapper |
 | SD init + sector read (RTL) | **verified (sim)** | `besm6_sd_spi`; no real card |
-| FAT16/FAT32 + `.JOB` menu (RTL) | **verified (sim)** | `besm6_dub_menu` / loader bench; **not wired into the Tang top** |
-| `.JOB` menu on hardware | **not claimed** | needs loader integration + real card |
+| FAT16/FAT32 + `.JOB` menu (RTL) | **verified (sim)** | `besm6_dub_menu` / loader bench; Tang 60K `SD_MENU=1` wrapper bench + Icarus elaboration; **not** hardware |
+| `.JOB` menu on hardware | **not claimed** | needs a real card and a fit/bitstream |
 | 60K full fit (64K/128K, BSRAM drums) | **not claimed** | 60K is 32K-only; no fit |
 | Gowin fit / timing / bitstream | **not claimed** | Gowin EDA not run here |
 | OSS full-SoC fit | **not claimed** | host RAM constrained; no full fit |

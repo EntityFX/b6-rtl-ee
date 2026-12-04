@@ -46,6 +46,15 @@ sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_media_router.sv
 sv/rtl/besm6_drum_store.sv
 
+// FAT/.JOB SD menu loader (SD_MENU=1 board path).
+sv/rtl/besm6_sd_arbiter.sv
+sv/rtl/besm6_fat_dir_reader.sv
+sv/rtl/besm6_fat_file_stream.sv
+sv/rtl/besm6_job_image_loader.sv
+sv/rtl/besm6_dub_menu.sv
+sv/rtl/besm6_sd_loader_top.sv
+sv/rtl/besm6_tang_sd_menu.sv
+
 // Text video/UI, keyboard and clock-domain crossing.
 sv/rtl/besm6_font8x16.sv
 sv/rtl/besm6_video_text.sv

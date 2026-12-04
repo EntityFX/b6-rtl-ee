@@ -62,6 +62,13 @@ module besm6_tang138k_top #(
   // First raw SD sector of the media map (see besm6_media_sd_store).  The
   // FAT/menu image uses 24576 (12 MiB); 0 is the legacy media-only layout.
   parameter int          MEDIA_SD_BASE_SECTOR = 0,
+  // FAT/.JOB menu integration.  SD_MENU=0 keeps the legacy media-only path
+  // (one besm6_media_sd_store, or the BESM6_SIM stub).  SD_MENU=1 replaces
+  // that store with besm6_tang_sd_menu: SD init -> FAT scan -> UART menu ->
+  // selected .JOB into drum 1 -> flush -> card handover -> hosted SoC start.
+  // The board wrapper (Tang 60K) enables it; the shared top defaults to the
+  // legacy behaviour so existing media-only builds are unchanged.
+  parameter bit          SD_MENU         = 1'b0,
   // Text video/UI integration.  The 138K profile defaults to the full
   // three-page text history; the 60K wrapper selects COMPACT_PAGES=1 to save
   // six BSRAM blocks.  VIDEO_ENABLE=0 is an elaboration-only escape hatch.
@@ -175,6 +182,17 @@ module besm6_tang138k_top #(
   localparam int PHYS_ADDR_W = (MEM_PROFILE == 0) ? 15 :
                                (MEM_PROFILE == 1) ? 16 : 17;
 
+`ifdef BESM6_SIM
+  localparam bit SIM_BUILD = 1'b1;
+`else
+  localparam bit SIM_BUILD = 1'b0;
+`endif
+  // The BESM6_SIM build always uses the word-memory stub, even if the board
+  // parameter enables the menu, so the boot smoke and paging tests keep the
+  // deterministic no-card environment.  The loader itself is covered by its
+  // own integration TB.
+  localparam bit USE_SD_MENU = SD_MENU && !SIM_BUILD;
+
   // PLL_IMPL=0 is the documented divide-by-2 stub: both internal clocks run at
   // 25 MHz.  PLL_IMPL=1 uses the nominal parameters supplied by the caller.
   localparam int SOC_CLK_HZ = (PLL_IMPL == 0) ? 25_000_000 : CLK_HZ;
@@ -221,6 +239,34 @@ module besm6_tang138k_top #(
     end
   end
   assign rst = rst_sync_q[1] | ~(&por_cnt_q);
+
+  // ---------------------------------------------------------------------
+  // FAT/.JOB menu boot gate (SD_MENU=1).
+  //
+  // The menu loader and the hosted SoC share one physical UART and one SD
+  // card.  While the menu owns them the SoC is held in reset; at handover
+  // `sd_menu_done` releases the SoC, switches the UART back to the SoC and
+  // lets the media attachment edge fire once.  With SD_MENU=0 these signals
+  // collapse to the legacy always-on behaviour.
+  // ---------------------------------------------------------------------
+  logic       sd_menu_done;
+  logic       sd_menu_done_d;
+  logic       sd_menu_tx;
+  logic       sd_menu_media_init_done;
+  logic       sd_menu_media_init_error;
+  logic [1:0] sd_menu_owner;
+  logic [3:0] sd_menu_loader_state;
+  logic [2:0] sd_menu_menu_state;
+  logic [1:0] sd_menu_job_count;
+  logic [1:0] sd_menu_selected;
+  logic       sd_menu_ready;
+  logic       sd_menu_error;
+  logic       sd_menu_busy;
+
+  wire menu_hold = USE_SD_MENU && !sd_menu_done;
+  wire soc_rst   = rst | menu_hold;
+  wire uart_rx_soc = USE_SD_MENU ? (sd_menu_done ? uart_rx_i : 1'b1)
+                                 : uart_rx_i;
 
   // ---------------------------------------------------------------------
   // SoC core and memory profile.
@@ -303,9 +349,11 @@ module besm6_tang138k_top #(
       case (cfg_state)
         CFG_DELAY: begin
           sys_req <= 1'b0;
-          if (cfg_delay_q == 10'd255)
+          // In SD_MENU mode the SoC (and therefore its CSR target) is held in
+          // reset until the loader hands over, so stall the divider write.
+          if ((cfg_delay_q == 10'd255) && !menu_hold)
             cfg_state <= CFG_REQ;
-          else
+          else if (!menu_hold)
             cfg_delay_q <= cfg_delay_q + 10'd1;
         end
         CFG_REQ: begin
@@ -348,9 +396,11 @@ module besm6_tang138k_top #(
       sd_start_q     <= 1'b0;
       sd_started_q   <= 1'b0;
       sd_init_done_d <= 1'b0;
+      sd_menu_done_d <= 1'b0;
     end else begin
       sd_start_q <= 1'b0;
       sd_init_done_d <= sd_init_done;
+      sd_menu_done_d <= sd_menu_done;
       if (!sd_started_q) begin
         if (sd_start_cnt_q == 10'd1023) begin
           sd_start_q   <= 1'b1;
@@ -362,8 +412,15 @@ module besm6_tang138k_top #(
     end
   end
 
-  assign media_present    = MEDIA_PRESENT && sd_init_done;
-  assign media_config_we  = sd_init_done & ~sd_init_done_d;
+  // The menu loader performs its own media-store init and handover re-init, so
+  // the one-shot above is only used by the legacy path.  The media attachment
+  // edge must fire after the menu has handed over (the SoC is in reset and
+  // would otherwise miss an early sd_init_done edge).
+  assign media_present   = MEDIA_PRESENT && sd_init_done &&
+                           (!USE_SD_MENU || sd_menu_done);
+  assign media_config_we = USE_SD_MENU
+                           ? (sd_menu_done & ~sd_menu_done_d)
+                           : (sd_init_done & ~sd_init_done_d);
 
   besm6_soc_complete_top #(
     .MEM_WORDS(MEM_WORDS),
@@ -375,7 +432,7 @@ module besm6_tang138k_top #(
     .PIPE_CORE(PIPE_CORE)
   ) u_soc (
     .clk(clk_soc),
-    .rst(rst),
+    .rst(soc_rst),
     .clear_i(1'b0),
     .privileged_i(1'b1),
 
@@ -395,7 +452,7 @@ module besm6_tang138k_top #(
     .sram_error_i(sram_error),
 
     .uart_tx_o(uart_tx),
-    .uart_rx_i(uart_rx_i),
+    .uart_rx_i(uart_rx_soc),
 
     .sys_req_i(sys_req),
     .sys_write_i(sys_write),
@@ -467,7 +524,8 @@ module besm6_tang138k_top #(
     .mmu_page_fault_addr_o(page_fault_addr_o)
   );
 
-  assign uart_tx_o = uart_tx;
+  assign uart_tx_o = USE_SD_MENU ? (sd_menu_done ? uart_tx : sd_menu_tx)
+                                 : uart_tx;
 
   // ---------------------------------------------------------------------
   // Physical memory profile.
@@ -703,60 +761,143 @@ module besm6_tang138k_top #(
     end
   endgenerate
 
+  // ---------------------------------------------------------------------
+  // SD backend selection.
+  //
+  // SD_MENU=1: one besm6_tang_sd_menu owns the card, the FAT/menu loader and a
+  //            besm6_media_sd_store; it exposes the same disk word port.  The
+  //            hosted SoC is held in reset until the loader has flushed the
+  //            selected .JOB and handed the bus back (menu_done_o).
+  // SD_MENU=0: legacy media-only path (single media store, or the BESM6_SIM
+  //            stub).  MEDIA_* semantics and BASE_SECTOR are unchanged.
+  //
+  // The job image is written at DEST_WORD_BASE = drum 1.  With DRUM_ON_SD=1
+  // (the Tang 60K default) the router sends drum reads back to this same SD
+  // store, so the loaded image is visible to the hosted job.  With
+  // DRUM_ON_SD=0 the drums live in besm6_drum_store and the menu job load is
+  // not visible; keep DRUM_ON_SD=1 when SD_MENU=1.
+  // ---------------------------------------------------------------------
+  generate
+    if (USE_SD_MENU) begin : g_sd_menu
+      besm6_tang_sd_menu #(
+        .CLK_HZ        (SOC_CLK_HZ),
+        .UART_BAUD     (UART_BAUD),
+        .BASE_SECTOR   (MEDIA_SD_BASE_SECTOR),
+        .MEDIA_ADDR_W  (21),
+        .DEST_WORD_BASE(21'h008000)
+      ) u_sd_menu (
+        .clk(clk_soc),
+        .rst(rst),
+        .uart_rx_i(uart_rx_i),
+        .uart_tx_o(sd_menu_tx),
+
+        .media_rd_req_i  (disk_rd_req),
+        .media_rd_addr_i (disk_rd_addr),
+        .media_rd_ready_o(disk_rd_ready),
+        .media_rd_rdata_o(disk_rd_rdata),
+        .media_rd_error_o(disk_rd_error),
+
+        .media_wr_req_i  (disk_wr_req),
+        .media_wr_addr_i (disk_wr_addr),
+        .media_wr_wdata_i(disk_wr_wdata),
+        .media_wr_ready_o(disk_wr_ready),
+        .media_wr_error_o(disk_wr_error),
+
+        .media_flush_i     (1'b0),
+        .media_flush_done_o(disk_flush_done),
+
+        .sd_sclk_o(sd_sclk_o),
+        .sd_mosi_o(sd_mosi_o),
+        .sd_miso_i(sd_miso_i),
+        .sd_cs_n_o(sd_cs_n_o),
+
+        .menu_done_o       (sd_menu_done),
+        .menu_error_o      (sd_menu_error),
+        .menu_ready_o      (sd_menu_ready),
+        .menu_job_count_o  (sd_menu_job_count),
+        .menu_selected_o   (sd_menu_selected),
+        .menu_state_o      (sd_menu_menu_state),
+        .sd_owner_o        (sd_menu_owner),
+        .media_init_done_o (sd_menu_media_init_done),
+        .media_init_error_o(sd_menu_media_init_error),
+        .loader_state_o    (sd_menu_loader_state),
+        .busy_o            (sd_menu_busy)
+      );
+
+      assign sd_init_done  = sd_menu_media_init_done;
+      assign sd_init_error = sd_menu_media_init_error;
+      assign disk_busy     = sd_menu_busy;
+    end else begin : g_sd_legacy
+      // No menu: the SoC starts immediately and the UART belongs to it.
+      assign sd_menu_done             = 1'b1;
+      assign sd_menu_tx               = 1'b1;
+      assign sd_menu_error            = 1'b0;
+      assign sd_menu_ready            = 1'b0;
+      assign sd_menu_job_count        = 2'd0;
+      assign sd_menu_selected         = 2'd0;
+      assign sd_menu_menu_state       = 3'd0;
+      assign sd_menu_owner            = 2'd0;
+      assign sd_menu_media_init_done  = 1'b0;
+      assign sd_menu_media_init_error = 1'b0;
+      assign sd_menu_loader_state     = 4'd0;
+      assign sd_menu_busy             = 1'b0;
+
 `ifdef BESM6_SIM
-  besm6_media_stub u_disk_store (
-    .clk(clk_soc),
-    .rst(rst),
-    .init_start_i(sd_start_q),
-    .init_done_o(sd_init_done),
-    .init_error_o(sd_init_error),
-    .busy_o(disk_busy),
-    .rd_req_i(disk_rd_req),
-    .rd_addr_i(disk_rd_addr),
-    .rd_ready_o(disk_rd_ready),
-    .rd_rdata_o(disk_rd_rdata),
-    .rd_error_o(disk_rd_error),
-    .wr_req_i(disk_wr_req),
-    .wr_addr_i(disk_wr_addr),
-    .wr_wdata_i(disk_wr_wdata),
-    .wr_ready_o(disk_wr_ready),
-    .wr_error_o(disk_wr_error),
-    .flush_i(1'b0),
-    .flush_done_o(disk_flush_done),
-    .sd_sclk_o(sd_sclk_o),
-    .sd_mosi_o(sd_mosi_o),
-    .sd_miso_i(sd_miso_i),
-    .sd_cs_n_o(sd_cs_n_o)
-  );
+      besm6_media_stub u_disk_store (
+        .clk(clk_soc),
+        .rst(rst),
+        .init_start_i(sd_start_q),
+        .init_done_o(sd_init_done),
+        .init_error_o(sd_init_error),
+        .busy_o(disk_busy),
+        .rd_req_i(disk_rd_req),
+        .rd_addr_i(disk_rd_addr),
+        .rd_ready_o(disk_rd_ready),
+        .rd_rdata_o(disk_rd_rdata),
+        .rd_error_o(disk_rd_error),
+        .wr_req_i(disk_wr_req),
+        .wr_addr_i(disk_wr_addr),
+        .wr_wdata_i(disk_wr_wdata),
+        .wr_ready_o(disk_wr_ready),
+        .wr_error_o(disk_wr_error),
+        .flush_i(1'b0),
+        .flush_done_o(disk_flush_done),
+        .sd_sclk_o(sd_sclk_o),
+        .sd_mosi_o(sd_mosi_o),
+        .sd_miso_i(sd_miso_i),
+        .sd_cs_n_o(sd_cs_n_o)
+      );
 `else
-  besm6_media_sd_store #(
-    .MEDIA_ADDR_W(21),
-    .BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
-  ) u_disk_store (
-    .clk(clk_soc),
-    .rst(rst),
-    .init_start_i(sd_start_q),
-    .init_done_o(sd_init_done),
-    .init_error_o(sd_init_error),
-    .busy_o(disk_busy),
-    .rd_req_i(disk_rd_req),
-    .rd_addr_i(disk_rd_addr),
-    .rd_ready_o(disk_rd_ready),
-    .rd_rdata_o(disk_rd_rdata),
-    .rd_error_o(disk_rd_error),
-    .wr_req_i(disk_wr_req),
-    .wr_addr_i(disk_wr_addr),
-    .wr_wdata_i(disk_wr_wdata),
-    .wr_ready_o(disk_wr_ready),
-    .wr_error_o(disk_wr_error),
-    .flush_i(1'b0),
-    .flush_done_o(disk_flush_done),
-    .sd_sclk_o(sd_sclk_o),
-    .sd_mosi_o(sd_mosi_o),
-    .sd_miso_i(sd_miso_i),
-    .sd_cs_n_o(sd_cs_n_o)
-  );
+      besm6_media_sd_store #(
+        .MEDIA_ADDR_W(21),
+        .BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
+      ) u_disk_store (
+        .clk(clk_soc),
+        .rst(rst),
+        .init_start_i(sd_start_q),
+        .init_done_o(sd_init_done),
+        .init_error_o(sd_init_error),
+        .busy_o(disk_busy),
+        .rd_req_i(disk_rd_req),
+        .rd_addr_i(disk_rd_addr),
+        .rd_ready_o(disk_rd_ready),
+        .rd_rdata_o(disk_rd_rdata),
+        .rd_error_o(disk_rd_error),
+        .wr_req_i(disk_wr_req),
+        .wr_addr_i(disk_wr_addr),
+        .wr_wdata_i(disk_wr_wdata),
+        .wr_ready_o(disk_wr_ready),
+        .wr_error_o(disk_wr_error),
+        .flush_i(1'b0),
+        .flush_done_o(disk_flush_done),
+        .sd_sclk_o(sd_sclk_o),
+        .sd_mosi_o(sd_mosi_o),
+        .sd_miso_i(sd_miso_i),
+        .sd_cs_n_o(sd_cs_n_o)
+      );
 `endif
+    end
+  endgenerate
 
   assign media_store_busy  = disk_busy;
   assign media_flush_done  = disk_flush_done | drum_flush_done;
@@ -802,7 +943,7 @@ module besm6_tang138k_top #(
         .core_mode_i (PIPE_CORE),
         .print_char_i(soc_char),
         .print_we_i  (soc_char_we),
-        .uart_rx_i   (uart_rx_i),
+        .uart_rx_i   (uart_rx_soc),
         .key_i       (key_i),
         .ps2_clk_i   (ps2_clk_i),
         .ps2_data_i  (ps2_data_i),
@@ -871,8 +1012,13 @@ module besm6_tang138k_top #(
   assign led_o[3] = sd_init_done;
   assign led_o[4] = sd_init_error;
   assign led_o[5] = media_store_busy;
-  assign led_o[6] = halt | trap;
-  assign led_o[7] = mmu_data_fault;
+  // While the SD menu owns the boot phase, LED6/LED7 show "menu ready" and
+  // "menu error" instead of the SoC halt/trap and MMU-fault flags.  They return
+  // to the normal meaning at handover (or immediately when SD_MENU=0).
+  assign led_o[6] = USE_SD_MENU ? (sd_menu_done ? (halt | trap) : sd_menu_ready)
+                                : (halt | trap);
+  assign led_o[7] = USE_SD_MENU ? (sd_menu_done ? mmu_data_fault : sd_menu_error)
+                                : mmu_data_fault;
 
   // Card-detect/write-protect are not routed to the FPGA on this dockboard;
   // the media_present path already gates the attach.  The clock stub/lock bits
