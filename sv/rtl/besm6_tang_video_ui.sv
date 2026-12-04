@@ -289,19 +289,29 @@ module besm6_tang_video_ui #(
   logic [1:0]  page_sent_q;
   logic        page_changed;
   logic        bundle_send;
+  logic [2:0]  bundle_gap_q;
 
   assign bundle_tick  = (bundle_div_q == 12'd0);
   assign page_changed = (page_q != page_sent_q);
-  assign bundle_send  = bundle_tick | page_changed;
+  // Two src_send pulses must never be adjacent: the destination toggle has to
+  // stay stable for several pixel clocks or a slower pixel domain can miss it.
+  // A page change that collides with the 4096-clock tick waits for the gap
+  // counter instead of forming a one-SoC-clock toggle pulse.
+  assign bundle_send  = (bundle_tick | page_changed) && (bundle_gap_q == 3'd0);
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       bundle_div_q <= 12'd4095;
       page_sent_q  <= 2'd0;
+      bundle_gap_q <= 3'd0;
     end else begin
       bundle_div_q <= bundle_tick ? 12'd4095 : (bundle_div_q - 12'd1);
-      if (bundle_send)
-        page_sent_q <= page_q;
+      if (bundle_send) begin
+        page_sent_q  <= page_q;
+        bundle_gap_q <= 3'd7;
+      end else if (bundle_gap_q != 3'd0) begin
+        bundle_gap_q <= bundle_gap_q - 3'd1;
+      end
     end
   end
 

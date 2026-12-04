@@ -149,6 +149,15 @@ class TestCdcSource:
         # The pixel reset is released through the pixel clock synchronizer.
         assert "vid_rst_sync_q" in text
         assert "vid_por_q" in text
+        # The caller must not issue two adjacent bundle sends: a page change
+        # that collides with the 4096-clock tick waits for a holdoff gap,
+        # otherwise the toggle can be a one-SoC-clock pulse that a slower
+        # pixel clock misses.
+        assert "bundle_gap_q" in text
+        assert (
+            "bundle_send  = (bundle_tick | page_changed) && (bundle_gap_q == 3'd0)"
+            in text
+        )
 
     def test_clock_and_input_coupling(self) -> None:
         clk = (RTL / "besm6_tang_clock.sv").read_text(encoding="utf-8")

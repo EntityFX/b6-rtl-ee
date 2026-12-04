@@ -211,11 +211,15 @@ spaced send still arrives intact.  This is a **lost-update** issue, not a torn
 bundle and not a metastability failure.  It self-heals within 4096 SoC clocks
 (about 124 us at 33 MHz).
 
-Suggested fix (not applied here, to keep the verification independent): make
-the page-change send wait for the current 4096-clock window, or suppress
-`page_changed` on the tick cycle, so two `src_send` pulses are never adjacent.
-The bundle module itself behaves as documented; its caller contract says the
-toggle period must span several destination clocks.
+**Fix applied in the caller.** `besm6_tang_video_ui.sv` now gates
+`bundle_send` with an 8-SoC-clock holdoff (`bundle_gap_q`), so two `src_send`
+pulses are never adjacent.  A page change that collides with the 4096-clock
+tick waits for the gap counter; the status update is delayed by at most the
+holdoff, not by a whole 4096-clock window.  The bundle module itself is
+unchanged and still documents the "toggle stable for several destination
+clocks" contract.  `tests/test_besm6_cdc.py::test_integration_reset_and_rate_limit`
+asserts the gating; the stress TB still demonstrates the raw-module failure
+mode independently.
 
 ### 3. No tearing observed
 
