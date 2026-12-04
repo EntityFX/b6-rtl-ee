@@ -5,6 +5,11 @@
 direct/identity не меняется, 13/13 hosted `.dub` остаётся функциональным
 гейтом.
 
+Main на 2026-12-05 содержит: Dock CST (`13bbfa7`), one-write-port SD page
+cache (`6020092`), исправление геометрии 32×1024 (`818ef34`, `90262ed`), Tang
+video/UI + keyboard (`0aca2c1`, merge `9b134bd`, в main `2760650`) и SD
+loader/arbiter (`8072894`, merge `2760650`).
+
 ## 1. Общий слой
 
 Профили переиспользуют один и тот же RTL из `sv/rtl/`, а не дублируют его:
@@ -109,13 +114,30 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - Tang 60K: 32K wrapper elaboration, boot smoke и paging по общему Tang RTL;
 - Tang tops: **pipeline core** (`PIPE_CORE=1`, CPI 2,9194) — boot smoke и
   paging PASS; golden остаётся опцией `PIPE_CORE=0`;
-- SD FAT/menu `.dub` loader: host image builder + FAT16/32 reader/stream/job
-  loader; **8 sim tests** (`tests/test_besm6_dub_loader.py`);
+- SD FAT/menu `.dub` loader: host image builder + FAT16/32 + RTL
+  directory/file/job loader + UART menu + shared SD arbiter + handover;
+  standalone `besm6_sd_loader_top`; **15 sim tests** across
+  `test_besm6_sd_loader.py` (2), `test_besm6_dub_loader.py` (8),
+  `test_besm6_media_sd_store.py` (2), `test_besm6_media.py` (2),
+  `test_besm6_media_router.py` (1);
+- Tang video/UI + keyboard integration: `besm6_tang_video_ui` подключён в оба
+  Tang top; 60K `VIDEO_COMPACT=1`, 138K full video; **34 sim tests** across
+  `test_besm6_tang_video_ui.py` (7), `test_besm6_video_text.py` (10),
+  `test_besm6_keyboard.py` (10), `test_besm6_hdmi_tx.py` (3),
+  `test_besm6_area_config.py` (4);
+- Tang 60K/138K `run_checks.ps1`: elaboration (60K — 32K; 138K —
+  32K/64K/128K), boot smoke и paging PASS;
+- Dock CST: реальные локации пинов Sipeed для 60K/138K; tiny-design
+  `nextpnr-himbaechel` parse/pack/place/route проходит, **не board-tested**;
+- one-write-port SD page cache: 1024×48 → **3 SPX9**; 2 теста
+  `test_besm6_media_sd_store.py`;
 - keyboard input RTL: PS/2 RX + UART terminal + 3 user keys; **10 sim tests**
   (`tests/test_besm6_keyboard.py`);
 - text video/UI core: 80×30, font 8×16, 640×480, АЦПУ/Терминал/Debug,
   status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**;
   **10 sim tests** (`tests/test_besm6_video_text.py`);
+- video/UI integration mapping: compact **4 774 LUT + 5 DPX9B**, full
+  **5 994 LUT + 9 DPX9B**; это другой scope, не складывать с core;
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
 - Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
@@ -134,12 +156,14 @@ seeds 1–3 дают **20,71–22,77 МГц** (медиана 22,03) — вет�
 EX hazard/flush/redirect-конус, не FPU. На обеих ветках — **13/13 hosted
 `.dub`**. OSS nextpnr на **GW5AST-138C** дал **pipeline-core OOC**
 **20,31 МГц** (`besm6_core_pipe_ooc`; 24 967 LUT4, 4 484 FF, 0 BSRAM;
-экспериментальный CST, hold/timing warnings) — это **не** golden Tang top и
-не board sign-off. Golden board top использует `besm6_core` (CPI 4,190);
-его full-SoC fmax не измерен. На **GW5AT-60B** pipeline-core OOC дал
+экспериментальный CST, hold/timing warnings) — это **не** board top и не
+board sign-off. Board top по умолчанию использует pipeline core
+(`PIPE_CORE=1`, CPI 2,9194); golden `besm6_core` (CPI 4,190) — опция. Его
+full-SoC fmax не измерен. На **GW5AT-60B** pipeline-core OOC дал
 **21,37 МГц** (beta=0.8; default placer failed; 24 967 LUT4 = 41,7 %).
-Полный fit **GW5AT-60B** и board-level fmax для A200T/Zynq/Tang не измерены;
-ASIC и 77 МГц — тоже.
+Full-SoC LUT/BSRAM/fmax **не измерены**: full-Tang synth stalls, отдельный
+SoC-datapath synth ещё идёт и JSON не получен. Полный fit **GW5AT-60B** и
+board-level fmax для A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
@@ -148,13 +172,21 @@ ASIC и 77 МГц — тоже.
 - Hosted `.dub` через SoC top с pipeline не прогнан: `besm6_cpu_top_pipe`
   зануляет `xc_return_k/h`, `ea`, `xc_privileged` (M4b2); 13/13 pipeline —
   это `besm6_machine`, не board top.
-- SD-загрузчик: нет реальной карты/платы, UART-меню и shared SD arbiter;
-  полный цикл «FAT → выбрать job → загрузить → MONSYS» не прогнан.
-- Monitor/keyboard: HDMI/DVI TMDS-пины известны (J14/H14, J15/H15, K17/J17,
-  G15/G16, HPD K13), но video-контроллера в репо нет; PS/2 и USB-host на Dock
-  отсутствуют — только UART-терминал или PS/2 через адаптер/PMOD.
-- Video: PHY/монитора нет; compact 5 BSRAM + 96 main + 3 SD = **104/118** на
-  60K (14 свободно), full 11 BSRAM = 110/118; на 138K (340 BSRAM) — безопасно.
+- SD-загрузчик: RTL wrapper + arbiter + UART menu + handover проверены в
+  симуляции, но **не подключены** к Tang top; нет реальной карты/платы;
+  полный цикл «FAT → выбрать job → загрузить → MONSYS» не прогнан;
+  интеграционный TB покрывает только sector 0 загруженной страницы.
+- Monitor/keyboard: text video/UI и PS/2/UART keys интегрированы в Tang tops
+  (RTL/симуляция), TMDS/HPD пины известны (J14/H14, J15/H15, K17/J17,
+  G15/G16, HPD K13), но нет PLL/HDMI PHY, монитора, реальной клавиатуры и
+  board test; PS/2 и USB-host на Dock отсутствуют — только UART-терминал или
+  PS/2 через адаптер/PMOD.
+- Video: PHY/монитора нет; BSRAM-бюджет 60K — compact 5 + 96 main + 3 SD =
+  **104/118** (14 свободно), full 11 BSRAM = **110/118**; это budget, не fit;
+  на 138K (340 BSRAM) — с запасом.
+- Full-SoC LUT/BSRAM/fmax **не измерены**: full-Tang synth stalls; отдельный
+  SoC-datapath synth ещё идёт, JSON не получен.
+- Native OS boot и multiprogramming остаются blocked/not claimed.
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
   bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.
@@ -169,12 +201,63 @@ ASIC и 77 МГц — тоже.
   не проверены.
 - XDC — placeholders; Tang Dock CST — реальные локации пинов из Sipeed, но
   без board-tested fit/электрики (см. `docs/dock-pinout.md`).
-- Нет native OS swap handler и end-to-end E70 swap; нет native MONSYS boot.
+- Нет native OS swap handler и end-to-end E70 swap; нет native MONSYS
+  boot/multiprogramming.
 
-## 7. Связанные документы
+## 7. Ресурсный учёт: measured / estimate / not claimed
+
+Только mapping-счётчики; это **не** fit, **не** P&R и **не** fmax. Строки —
+разные scope, их нельзя складывать.
+
+| Scope | LUT | FF/DFF | BSRAM | fmax | Класс |
+|---|---:|---:|---:|---:|---|
+| `besm6_core_pipe_ooc`, GW5AT-60B | 24 967 LUT4 | 4 484 FF | 0 | **21,37 МГц** | measured (OOC P&R; beta=0.8; experimental CST; hold warnings; не board) |
+| `besm6_core_pipe_ooc`, GW5AST-138C | 24 967 LUT4 | 4 484 FF | 0 | **20,31 МГц** | measured (OOC P&R; experimental CST; не board) |
+| `besm6_media_sd_store` | 10 907 LUT4 (19 481 LUT1–4 всего) | 12 720 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping |
+| `besm6_tang_video_ui`, compact | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_tang_video_ui`, full | 5 994 LUT1–4 | 3 034 DFF | **9 DPX9B** | — | measured mapping |
+| `besm6_video_text`, compact | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_video_text`, full | 5 312 LUT1–4* | 1 094 DFF | **11** (3 DPX9B + 8 SDPX9B) | — | measured mapping |
+
+\* `docs/video-text.md` после compact-рефактора даёт 5 236 LUT; исходное
+измерение — 5 312. Оба — mapping; на BSRAM-бюджет не влияет.
+
+`besm6_tang_video_ui` — интеграционная обвязка (video core + keyboard/CDC/board
+glue), `besm6_video_text` — только видеоядро; это альтернативные scope, не
+слагаемые. `besm6_core_pipe_ooc` — только ядро, без SoC/памяти/media/видео.
+
+**60K BSRAM budget (арифметика, не fit):** main 96 + video compact 5 + SD 3 =
+**104/118**, 14 свободно; full video 96 + 11 + 3 = **110/118**, 8 свободно.
+Это не учитывает размещение BSRAM-колонок, остальную логику и timing.
+
+| Пункт | Класс |
+|---|---|
+| 60B/138C core-only pipeline P&R, SD store mapping, video/UI и video core mapping, 34 + 15 tests, Tang `run_checks` | **measured / verified** |
+| 60K BSRAM budget 104/118 или 110/118 | **estimate** (сумма измеренных mapping-чисел) |
+| Full-SoC LUT/BSRAM/fmax | **not measured** (full-Tang synth stalls; SoC-datapath synth идёт, JSON не получен) |
+| Board fmax, bitstream, PLL lock, HDMI link, monitor, real keyboard, real SD | **not claimed** |
+| Native OS boot, multiprogramming | **not claimed** |
+
+## 8. Следующий гейт
+
+Merge уже сделан. Дальше:
+
+1. Дождаться SoC-datapath synth (32K, `PIPE_CORE=1`, `PAGED_MMU=0`) и
+   зафиксировать JSON — LUT/FF/BSRAM. Это **не fit**.
+2. P&R на **GW5AST-138C** (340 BSRAM), затем на **GW5AT-60B** (118 BSRAM;
+   compact video — default для 60K).
+3. Только после P&R — board bring-up: PLL/clock, reset/key polarity, UART, SD,
+   video/HDMI. Board claims требуют железа.
+
+До шага 2 «полный SoC влезает / fmax / bitstream» — **not claimed**.
+
+## 9. Связанные документы
 
 - [`paging-swap.md`](paging-swap.md) — модель paging/swap и PTE.
-- [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC и плат.- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
+- [`tang-video-ui.md`](tang-video-ui.md) — Tang video/UI, CDC, PLL seam.
+- [`dub-loader.md`](dub-loader.md) — SD loader/arbiter, FAT/меню, handover.
+- [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC и плат.
+- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
   CPI/area.
 - [`chip-economics.md`](chip-economics.md) — платы, частота, ECP5/Sky130.
 - `fpga/a200t/README.md`, `fpga/zynq/README.md`, `fpga/tang138k/README.md`,

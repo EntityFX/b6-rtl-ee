@@ -1,9 +1,12 @@
 # Tang text video / UI integration
 
-**Status: RTL and simulation only.**  This document describes how the merged
-text video/UI and keyboard blocks are wired into the Tang Mega 60K/138K board
-tops.  It does not claim a board bitstream, a PLL lock, an HDMI link, monitor
-output, timing closure or a real keyboard.
+**Status: merged RTL and simulation only.**  The Tang video/UI + keyboard work
+is on main: branch tip `0aca2c1`, merged at `9b134bd`, included in main
+`2760650`.  The post-merge group of **34 tests** passes, and the 60K/138K
+`run_checks.ps1` elaboration/boot-smoke/paging checks pass.  This document does
+not claim a board bitstream, a PLL lock, an HDMI link, monitor output, timing
+closure, a real keyboard, a full-SoC fit/fmax, or a native OS
+boot/multiprogramming.
 
 ## Files
 
@@ -179,14 +182,25 @@ projects.
   not assigned.
 * **Board validation.**  No monitor, PS/2 keyboard, USB-to-PS/2 adapter, user
   key, SD card or audio/video timing has been tested on hardware.
+* **Native OS boot / multiprogramming.**  The proven functional path is the
+  hosted MONSYS job path.  Native OS boot and multiprogramming remain blocked,
+  and this document makes no OS claim.
 
 ## Tests
 
 ```powershell
-python -X utf8 -m pytest tests/test_besm6_tang_video_ui.py -v
+python -X utf8 -m pytest tests/test_besm6_tang_video_ui.py \
+  tests/test_besm6_video_text.py tests/test_besm6_keyboard.py \
+  tests/test_besm6_hdmi_tx.py tests/test_besm6_area_config.py -q
 pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
 pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 ```
+
+Post-merge observation (2026-12-05): **34 passed** for that five-file group
+(`tang_video_ui` 7, `video_text` 10, `keyboard` 10, `hdmi_tx` 3,
+`area_config` 4).  Tang 60K and 138K `run_checks.ps1` pass: 60K elaborates the
+32K wrapper; 138K elaborates 32K/64K/128K; both run the boot smoke and paging
+test.  These are simulation/elaboration checks, not board tests.
 
 The integration smoke test writes print bytes, switches to TERM with UART `F2`,
 types terminal text, returns with a Dock key, switches to DEBUG with UART `F3`,
@@ -195,17 +209,67 @@ absence of X on the pixel stream.  The Tang boot smoke also drives the new
 50 MHz board clock through the wrapper and checks that the video outputs are
 defined.
 
-## Resource estimate
+## Resource accounting (mapping only)
 
-`synth_gowin -family gw5a -top besm6_tang_video_ui -noiopads` (Yosys
-0.71+140), integration module only, excluding the SoC:
+These are `synth_gowin -family gw5a ... -noiopads` mapping counts (Yosys
+0.71+140), not placement, routing, fmax or a Gowin fit.  They are different
+integration scopes; do not add them together.
+
+### Integration module (`besm6_tang_video_ui`)
+
+This scope is the video core plus the keyboard receivers, character CDC, the
+680-bit status CDC and board glue, excluding the SoC and all memory.
 
 | Mode | BSRAM | LUT1..LUT4 | DFF | ALU | MUX2_LUT5..8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Compact (`COMPACT_PAGES=1`) | 5 DPX9B | 4,774 | 2,705 | 1,326 | 711 |
 | Full (`COMPACT_PAGES=0`) | 9 DPX9B | 5,994 | 3,034 | 1,664 | 940 |
 
-This is mapping, not placement, routing, fmax or a Gowin fit.  The full Tang
-top also contains the SoC, 32K main BSRAM and the SD store; a full-top
-`synth_gowin` run is extremely large and is treated separately in the branch
-report.
+### Video core only (`besm6_video_text`)
+
+| Mode | BSRAM | LUT1..LUT4 | DFF |
+| --- | ---: | ---: | ---: |
+| Compact (`COMPACT_PAGES=1`) | 5 DPX9B | 3,849 | 760 |
+| Full (`COMPACT_PAGES=0`) | 11 (3 DPX9B + 8 SDPX9B) | 5,312* | 1,094 |
+
+\* `docs/video-text.md` records 5,236 LUT after the compact refactor; the
+original mapping was 5,312.  Both are mapping counts; the difference does not
+change the BSRAM budget.
+
+The core scope and the integration scope are alternatives, not components: the
+integration figure already contains a video core.  Adding 3,849 + 4,774 or
+5,312 + 5,994 double-counts the core.
+
+### 60K BSRAM budget
+
+| Configuration | Main 32K | Video | SD page cache | Total | Free |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact video | 96 | 5 | 3 | **104 / 118** | 14 |
+| Full video | 96 | 11 | 3 | **110 / 118** | 8 |
+
+This is arithmetic on measured mapping counts, not a fit.  It does not model
+BSRAM column placement, the rest of the SoC logic, I/O or timing.
+
+### What is measured vs estimate vs not claimed
+
+| Item | Value | Class |
+| --- | --- | --- |
+| Core-only pipeline P&R, GW5AT-60B | 24,967 LUT4 / 4,484 FF / 0 BSRAM / **21.37 MHz** (beta=0.8) | **measured** (OOC; experimental CST; default placer failed; not board) |
+| SD store mapping | 10,907 LUT4 / 12,720 DFF / **3 SPX9** | **measured** (mapping only) |
+| Video/UI integration mapping | 4,774–5,994 LUT / 5–9 DPX9B | **measured** (mapping only) |
+| Text video core mapping | 3,849–5,312 LUT / 5–11 BSRAM | **measured** (mapping only) |
+| 60K BSRAM budget | 104/118 compact, 110/118 full | **estimate** (budget arithmetic) |
+| Full-SoC LUT/BSRAM/fmax | **not measured** | **not measured** (full-Tang synth stalls; SoC-datapath synth still running, no JSON) |
+| Board fmax, bitstream, PLL lock, HDMI link, monitor, real keyboard | — | **not claimed** |
+| Native OS boot, multiprogramming | — | **not claimed** |
+
+## Next gate
+
+The merge is done.  Remaining work, in order:
+
+1. Wait for the SoC-datapath synthesis (32K, `PIPE_CORE=1`, `PAGED_MMU=0`) to
+   finish and record its JSON LUT/FF/BSRAM.  This is still **not a fit**.
+2. Place and route on **GW5AST-138C** first (340 BSRAM), then on **GW5AT-60B**
+   (118 BSRAM; compact video is the 60K default).
+3. Only after P&R: board bring-up (PLL/clock, reset/key polarity, UART, SD,
+   video/HDMI).  Board claims require hardware.
