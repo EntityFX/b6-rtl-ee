@@ -22,16 +22,16 @@ ECP5-85F, Sky130 — только площадь.
 | Направление | Статус |
 |---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
-| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на 21,65 МГц; **13/13** на `fpu-div-pack` |
 | Paged MMU | 147 checks + directed FPGA smoke |
 | FPGA-профили | A200T / Zynq-7020 / Tang 138K (RTL) |
-| ECP5-85F timing | **7,65 МГц** baseline; **18,37 МГц** с 2-stage FPU; **21,65 МГц** с index-order FIFO¹ |
+| ECP5-85F timing | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
 | Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
 | Native OS boot | **не доказан, вне scope** |
 
-¹ ветка `fpu-pipeline` (`3e2cd4c`), block-level OOC harness; не Xilinx/Tang и не ASIC.
-На этой ветке подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
+¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness, seed 1; не Xilinx/Tang и не ASIC.
+На обеих подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
 «доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
 
 ## Что реализовано

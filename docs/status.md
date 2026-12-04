@@ -10,7 +10,7 @@ exact), **measured** (вывод инструмента на указанной 
 | Направление | Статус | Уровень | Где доказательство |
 |---|---|---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** | verified | `docs/regression.md`, gate 2026-12-03 |
-| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц | verified | `docs/regression.md`, `docs/pipeline.md` (union 3 прогонов) |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/regression.md`, `docs/pipeline.md` |
 | Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
 | Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
 | A200T / Zynq / Tang | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
@@ -18,6 +18,7 @@ exact), **measured** (вывод инструмента на указанной 
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
+| ECP5-85F + grouped slow FPU | **22,77 МГц** (seed 1; seeds 2–3 в работе) | measured (ветка `fpu-div-pack`, `378e4fd`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
 | 33 МГц на ECP5 | **не достигнуто** | target | WNS −15,9 нс |
 | 77 МГц | **не продемонстрировано** | target | — |
 | Xilinx / Tang fmax | **не измерено** | not claimed | нет vendor STA |
@@ -55,6 +56,7 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 | ECP5-85F | baseline FPU (1-stage) | **7,65 МГц** | −100,3 нс |
 | ECP5-85F | 2-stage FPU fast path | **18,37 МГц** | −24,1 нс |
 | ECP5-85F | + index-order fetch FIFO | **21,65 МГц** | −15,9 нс |
+| ECP5-85F | + grouped slow FPU (`fpu-div-pack`) | **22,77 МГц** | −13,6 нс |
 | ECP5-85F | 3-stage FPU (cross-check) | 17,92 МГц | −25,5 нс |
 
 - Инструмент: `nextpnr-ecp5` 0.11.1, post-route, LFE5U-85F CABGA381.

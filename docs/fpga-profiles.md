@@ -93,10 +93,12 @@ AXI4-Lite media master в зарезервированную PS DDR.
 
 **Измеренная частота:** только ECP5-85F (block-level OOC harness):
 baseline FPU — **7,65 МГц**; 2-stage FPU fast path — **18,37 МГц**;
-index-order fetch FIFO — **21,65 МГц** (ветка `fpu-pipeline`, `3e2cd4c`),
-WNS −15,9 нс vs 33 МГц. 25/33 МГц не достигнуты; после 2-stage FPU
-критический путь — fetch FIFO, после index-order FIFO — EX
-hazard/flush/redirect-конус. На ветке 21,65 МГц — 13/13 hosted `.dub`. Для A200T/Zynq/Tang, ASIC и 77 МГц измерений нет.
+index-order fetch FIFO — **21,65 МГц** (ветка `fpu-pipeline`, `3e2cd4c`);
+grouped slow FPU (DIV/PACK/UNPACK/COUNT/ANX) — **22,77 МГц** (ветка
+`fpu-div-pack`, `378e4fd`, seed 1), WNS −13,6 нс vs 33 МГц. 25/33 МГц не
+достигнуты; после grouped slow path критический путь — по-прежнему
+EX hazard/flush/redirect-конус, не FPU. На обеих ветках — **13/13 hosted
+`.dub`**. Для A200T/Zynq/Tang, ASIC и 77 МГц измерений нет.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 

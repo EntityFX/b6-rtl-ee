@@ -174,7 +174,9 @@ Area/timing delta vs the 21.65 MHz baseline: **+977 LUT4 (+7.4 %)**,
 logic is the grouped PACK/UNPACK datapath and the second non-restoring DIV
 step; the post-route critical path remains the fetch/hazard cone, so slow-op
 latency improved (DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 commit cycles)
-without an fmax regression. Seeds 2–3 were started on the same netlist but did
+without an fmax regression. The full `.dub` pipeline gate on this exact RTL is
+**13/13 PASS exact** (CPI 2.9194 vs 2.9347 baseline, −0.52 %; see
+`docs/pipeline.md` §5.7). Seeds 2–3 were started on the same netlist but did
 not finish within this session (the host was shared with other gates); the
 seed-1 non-regression result is the recorded one.
 
