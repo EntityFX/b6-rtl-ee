@@ -10,8 +10,12 @@ and terminal:
 - three debounced Dock user keys that cycle the video page;
 - a UART terminal key mapper for the onboard USB-JTAG/UART.
 
-The blocks are standalone and are **not** wired into the current Tang top.  No
-existing RTL, filelist, constraint file or board top was modified.
+The blocks are now wired into the Tang board tops by
+[`tang-video-ui.md`](tang-video-ui.md): `besm6_tang_video_ui` instantiates
+`besm6_ps2_rx`, `besm6_ui_keys` and `besm6_uart_key`, and `besm6_tang_input`
+combines their page/terminal events.  The board tops expose `key_i`, the PS/2
+pair and the snooped UART receiver.  See that document for the CDC and clock
+policy; the blocks themselves are unchanged.
 
 ## 1. Board reality on the Tang Mega 60K/138K Dock
 
@@ -21,7 +25,7 @@ The 60K and 138K Dock share the same dockboard (`TANG MEGA NEO`).  It has:
 - an onboard **USB-JTAG/UART** bridge, which appears as a PC COM port;
 - **PMOD / 2x20P** expansion headers;
 - **three user keys** plus a reconfiguration button;
-- HDMI/DVI TX pins, but no video controller in this repository.
+- HDMI/DVI TX pins, plus the merged text video/UI core (RTL/simulation only).
 
 Practical input paths, in order of effort:
 
@@ -225,17 +229,16 @@ consumer if the terminal can burst faster than the video/terminal logic.
 
 ## 4. Board integration notes
 
-- Keep the Tang top unchanged until the video controller and page consumer
-  exist.  The current top (`besm6_tang138k_top` / `besm6_tang60k_top`) has no
-  video port and no keyboard port.
-- Add top-level ports for `ps2_clk_i`, `ps2_data_i`, `key_i[2:0]` and
-  `reset_key_i` when integrating.  Leave `uart_rx_i` connected as it already
-  is.
-- Instantiate `besm6_ps2_rx`, `besm6_ui_keys` and `besm6_uart_key` with
-  `CLK_HZ=33_000_000` and `BAUD=115200` to match the existing Tang profile.
-  The UART receiver shares the same physical `uart_rx_i` as the existing
-  console UART; either use a single receiver and fan out `rx_data_o`/
-  `rx_valid_o`, or accept that both receivers listen to the same line.
+- The Tang tops now expose `ps2_clk_i`, `ps2_data_i`, `key_i[2:0]`, the
+  active-low `dock_rst_n_i` and the 50 MHz `clk_50m_i`.  `besm6_tang_video_ui`
+  instantiates `besm6_ps2_rx`, `besm6_ui_keys` and `besm6_uart_key`;
+  `besm6_tang_input` combines their page/terminal events.  See
+  [`tang-video-ui.md`](tang-video-ui.md).
+- Instantiate the keyboard blocks with the board SoC clock
+  (`CLK_HZ=33_000_000` with a 33 MHz PLL, or the 25 MHz divide-by-2 stub) and
+  `BAUD=115200`.  The UART receiver shares the same physical `uart_rx_i` as the
+  existing console UART; this branch uses two parallel receivers, each with the
+  same divider.
 - PS/2 is open-drain and idle high.  Enable pull-ups on the FPGA pins or fit
   external pull-ups; use a level shifter if the keyboard/adapter drives 5 V.
 - The three user keys are on the Dock and are normally active-low.  Confirm
@@ -298,7 +301,6 @@ receiver.  The real Gowin fit may pack LUTs differently.
 - PS/2 is receive-only; there are no host commands (reset, scan-code-set
   selection, LEDs), no Pause/Break decode and no ASCII translation for PS/2
   scancodes.
-- No video controller or page consumer exists in the repository yet, so the
-  page selector has no on-board observable effect.
-- No integration into `besm6_tang138k_top` / `besm6_tang60k_top`, no
-  bitstream, no timing closure, no board-level validation.
+- The text video/UI core and keyboard blocks are integrated into
+  `besm6_tang138k_top` / `besm6_tang60k_top`, but there is no board bitstream,
+  timing closure, monitor test or PS/2 hardware test.

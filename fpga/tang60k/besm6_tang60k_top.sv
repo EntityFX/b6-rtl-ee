@@ -31,10 +31,13 @@ module besm6_tang60k_top #(
   parameter bit          MEDIA_WRITABLE = 1'b1,
   // FAT/menu SD layout: media map starts at 12 MiB.  Set 0 for the legacy
   // media-only card image.
-  parameter int          MEDIA_SD_BASE_SECTOR = 24576
+  parameter int          MEDIA_SD_BASE_SECTOR = 24576,
+  // 0 = divide-by-2 25 MHz clock stub; 1 = generated Gowin PLLA (supplied
+  // separately).  See besm6_tang_clock.sv.
+  parameter int          PLL_IMPL = 0
 ) (
-  input  logic        clk_33m_i,
-  input  logic        rst_btn_i,
+  input  logic        clk_50m_i,
+  input  logic        dock_rst_n_i,   // active-low Dock key AA13
 
   input  logic        uart_rx_i,
   output logic        uart_tx_o,
@@ -43,8 +46,22 @@ module besm6_tang60k_top #(
   output logic        sd_mosi_o,
   input  logic        sd_miso_i,
   output logic        sd_cs_n_o,
-  input  logic        sd_cd_n_i,
-  input  logic        sd_wp_i,
+
+  // Text video / UI and keyboard inputs (see besm6_tang138k_top).
+  input  logic [2:0]  key_i     = 3'b111,
+  input  logic        ps2_clk_i = 1'b1,
+  input  logic        ps2_data_i = 1'b1,
+  output logic        pclk_o,
+  output logic        hsync_o,
+  output logic        vsync_o,
+  output logic        de_o,
+  output logic [23:0] rgb_o,
+  output logic [1:0]  page_sel_o,
+  output logic [2:0]  tmds_d_p_o,
+  output logic [2:0]  tmds_d_n_o,
+  output logic        tmds_clk_p_o,
+  output logic        tmds_clk_n_o,
+  output logic        hpd_en_o,
 
   output logic [7:0]  led_o
 );
@@ -61,18 +78,33 @@ module besm6_tang60k_top #(
     .DRUM_ALIAS_BANKS(1'b0),
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
-    .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
+    .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
+    .VIDEO_ENABLE(1'b1),
+    .VIDEO_COMPACT(1'b1),
+    .PLL_IMPL(PLL_IMPL)
   ) dut (
-    .clk_33m_i(clk_33m_i),
-    .rst_btn_i(rst_btn_i),
+    .clk_50m_i(clk_50m_i),
+    .dock_rst_n_i(dock_rst_n_i),
     .uart_rx_i(uart_rx_i),
     .uart_tx_o(uart_tx_o),
     .sd_sclk_o(sd_sclk_o),
     .sd_mosi_o(sd_mosi_o),
     .sd_miso_i(sd_miso_i),
     .sd_cs_n_o(sd_cs_n_o),
-    .sd_cd_n_i(sd_cd_n_i),
-    .sd_wp_i(sd_wp_i),
+    .key_i(key_i),
+    .ps2_clk_i(ps2_clk_i),
+    .ps2_data_i(ps2_data_i),
+    .pclk_o(pclk_o),
+    .hsync_o(hsync_o),
+    .vsync_o(vsync_o),
+    .de_o(de_o),
+    .rgb_o(rgb_o),
+    .page_sel_o(page_sel_o),
+    .tmds_d_p_o(tmds_d_p_o),
+    .tmds_d_n_o(tmds_d_n_o),
+    .tmds_clk_p_o(tmds_clk_p_o),
+    .tmds_clk_n_o(tmds_clk_n_o),
+    .hpd_en_o(hpd_en_o),
     .led_o(led_o)
   );
 endmodule

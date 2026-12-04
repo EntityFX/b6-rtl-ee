@@ -33,8 +33,11 @@
 // ---------------------------------------------------------------------------
 // System clock
 // ---------------------------------------------------------------------------
-IO_LOC  "clk_33m_i" V22;
-IO_PORT "clk_33m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
+// V22 is a 50 MHz oscillator.  The top port is clk_50m_i; the internal
+// besm6_tang_clock wrapper generates the SoC/pixel clocks.  See
+// docs/dock-pinout.md and docs/tang-video-ui.md.
+IO_LOC  "clk_50m_i" V22;
+IO_PORT "clk_50m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
 
 // ---------------------------------------------------------------------------
 // Reset / user keys
@@ -44,25 +47,21 @@ IO_PORT "clk_33m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
 //   Key_in[0] = AB13, Key_in[1] = Y12, sys_rst_n = AA13
 // The keys are active-low (internal FPGA pull-ups; no pull-ups on the board).
 //
-// The RTL top expects an ACTIVE-HIGH rst_btn_i.  A board wrapper must invert
-// the key, e.g.  assign rst_btn_i = ~dock_key;  (do not rely on the pin alone).
-// This file maps rst_btn_i to AA13, the pin Sipeed uses as sys_rst_n.
+// AA13 is the reset key.  The top exposes it as dock_rst_n_i (active-low) and
+// inverts it internally to the active-high SoC reset.  The three-key RTL
+// block still accepts key_i[2:0]; on this dockboard key_i[2]/home is not
+// separately available because AA13 is the reset, so only AB13/Y12 are mapped.
 // ---------------------------------------------------------------------------
-IO_LOC  "rst_btn_i" AA13;
-IO_PORT "rst_btn_i" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+IO_LOC  "dock_rst_n_i" AA13;
+IO_PORT "dock_rst_n_i" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
 
-// Optional user keys when the wrapper exposes key_i[2:0]:
-//   key_i[0] = EX_KEY.0 = AB13
-//   key_i[1] = EX_KEY.1 = Y12
-//   key_i[2] = EX_KEY.2 = AA13  (conflicts with rst_btn_i above; use one)
-// Uncomment only if those top-level ports exist:
-// IO_LOC  "key_i[0]" AB13;
-// IO_PORT "key_i[0]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
-// IO_LOC  "key_i[1]" Y12;
-// IO_PORT "key_i[1]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
-// IO_LOC  "key_i[2]" AA13;
-// IO_PORT "key_i[2]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
-//
+// Two general user keys (next / previous).  Home is the reset key AA13 above.
+IO_LOC  "key_i[0]" AB13;
+IO_PORT "key_i[0]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+IO_LOC  "key_i[1]" Y12;
+IO_PORT "key_i[1]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+// key_i[2] is left unmapped: AA13 is dock_rst_n_i.  Add a PMOD key if a
+// separate home key is required.
 // Reconfig key: SOM pin N12, net BANK3_N12_RECONF.  It is the configuration
 // pin, not a general user GPIO; do not constrain it as key_i/reconfig_key_i.
 // It is operated by the board's reconfiguration circuit, not by this design.

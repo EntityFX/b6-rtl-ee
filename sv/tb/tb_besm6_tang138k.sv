@@ -9,8 +9,8 @@
 `define TB_BESM6_TANG138K_SV
 
 module tb_besm6_tang138k;
-  logic clk = 1'b0;
-  logic rst_btn = 1'b1;
+  logic clk_50m = 1'b0;
+  logic dock_rst_n = 1'b0;
   logic uart_rx = 1'b1;
   logic sd_miso = 1'b1;
 
@@ -37,22 +37,44 @@ module tb_besm6_tang138k;
   logic [2:0] page_fault_cause;
   logic [14:0] page_fault_addr;
 
-  // 33 MHz board clock.
-  always #15 clk = ~clk;
+  logic pclk_v, hsync_v, vsync_v, de_v;
+  logic [23:0] rgb_v;
+  logic [1:0] page_sel_v;
+  logic [2:0] tmds_d_p_v, tmds_d_n_v;
+  logic tmds_clk_p_v, tmds_clk_n_v, hpd_en_v;
+
+  integer hsync_edges;
+  always @(negedge hsync_v) hsync_edges = hsync_edges + 1;
+
+  // 50 MHz Dock oscillator (V22).  The top's clock wrapper divides it to the
+  // internal SoC/pixel clocks; the boot loop counts SoC cycles.
+  always #10 clk_50m = ~clk_50m;
 
   besm6_tang138k_top #(
     .MEM_PROFILE(0)
   ) dut (
-    .clk_33m_i(clk),
-    .rst_btn_i(rst_btn),
+    .clk_50m_i(clk_50m),
+    .dock_rst_n_i(dock_rst_n),
     .uart_rx_i(uart_rx),
     .uart_tx_o(uart_tx),
     .sd_sclk_o(sd_sclk),
     .sd_mosi_o(sd_mosi),
     .sd_miso_i(sd_miso),
     .sd_cs_n_o(sd_cs_n),
-    .sd_cd_n_i(1'b0),
-    .sd_wp_i(1'b0),
+    .key_i(3'b111),
+    .ps2_clk_i(1'b1),
+    .ps2_data_i(1'b1),
+    .pclk_o(pclk_v),
+    .hsync_o(hsync_v),
+    .vsync_o(vsync_v),
+    .de_o(de_v),
+    .rgb_o(rgb_v),
+    .page_sel_o(page_sel_v),
+    .tmds_d_p_o(tmds_d_p_v),
+    .tmds_d_n_o(tmds_d_n_v),
+    .tmds_clk_p_o(tmds_clk_p_v),
+    .tmds_clk_n_o(tmds_clk_n_v),
+    .hpd_en_o(hpd_en_v),
     .led_o(led),
     .ddr3_a(ddr3_a),
     .ddr3_ba(ddr3_ba),
@@ -102,13 +124,16 @@ module tb_besm6_tang138k;
   initial begin
     failures = 0;
     cycles = 0;
-    // Hold reset through a few clock edges, then release.
-    repeat (16) @(posedge clk);
-    rst_btn = 1'b0;
+    hsync_edges = 0;
+    // Hold the active-low Dock reset key through a few 50 MHz edges, then
+    // release it.  The internal SoC/pixel clocks are 25 MHz in the stub.
+    repeat (16) @(posedge clk_50m);
+    dock_rst_n = 1'b1;
 
-    // Wait for the internal ROM cold-boot copy to release the CPU.
+    // Wait for the internal ROM cold-boot copy to release the CPU.  Count
+    // internal SoC cycles, not 50 MHz board edges.
     while (!boot_done && !boot_error && cycles < 20000) begin
-      @(posedge clk);
+      @(posedge dut.clk_soc);
       cycles = cycles + 1;
     end
 
@@ -124,7 +149,16 @@ module tb_besm6_tang138k;
     check(ext_cs_n == 1'b1, "external SRAM pins idle in 32K BSRAM profile");
     check(led[0] == boot_done, "LED0 mirrors boot_done");
 
-    repeat (256) @(posedge clk);
+    repeat (256) @(posedge dut.clk_soc);
+    // Give the internal pixel clock time to produce at least one full
+    // horizontal period; no monitor or frame check is required here.
+    repeat (1200) @(posedge dut.clk_pix);
+    check(hsync_v !== 1'bx, "video hsync is defined");
+    check(vsync_v !== 1'bx, "video vsync is defined");
+    check(de_v !== 1'bx, "video de is defined");
+    check(rgb_v !== 24'hxxxxxx, "video rgb is defined");
+    check(hsync_edges > 0, "video hsync toggled");
+    check(page_sel_v == 2'd0, "video starts on page 0");
     if (failures == 0)
       $display("TB_BESM6_TANG138K PASS (boot cycles=%0d)", cycles);
     else

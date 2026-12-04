@@ -9,6 +9,10 @@ There is **no PS/2 and no USB host**; the HDMI/DVI TMDS pins and keyboard
 options are listed in [`../tang60k/README.md`](../tang60k/README.md) §1.1.
 The optional 640×480 TMDS wrapper and Dock pin constraint file are shared
 with the 60K profile; see [`../../docs/hdmi-tx.md`](../../docs/hdmi-tx.md).
+The text video/UI and keyboard inputs are integrated here too: the 138K top
+defaults to full three-page video history (`VIDEO_COMPACT=0`), takes the 50 MHz
+V22 oscillator through `besm6_tang_clock`, and uses the active-low AA13 reset
+key.  See [`../../docs/tang-video-ui.md`](../../docs/tang-video-ui.md).
 
 This directory adds the board profile **without changing the default 32K
 direct/identity behavior** of the BESM-6 SoC.  It is primarily a

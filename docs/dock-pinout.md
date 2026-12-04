@@ -41,10 +41,11 @@ The Sipeed examples are **CC BY-SA 4.0**; see §7.
   `ClkinClockFrequency=50`;
 - 138K examples name the same pin `clk_50M` / `pad_i_clk_50MHz`.
 
-The BESM-6 top port is named `clk_33m_i` and `CLK_HZ` defaults to
-`33_000_000`.  The name/default are historical: **the board does not provide
-33 MHz on that pin.**  Do not edit the RTL top; choose one of these at the
-board-wrapper/build level:
+The board top now exposes `clk_50m_i` (V22) and drives `besm6_tang_clock`.
+`PLL_IMPL=0` is a documented divide-by-2 25 MHz stub; `PLL_IMPL=1` expects a
+generated Gowin PLLA wrapper.  The historical `clk_33m_i`/`CLK_HZ=33_000_000`
+name is no longer used on the board boundary.  See
+[`tang-video-ui.md`](tang-video-ui.md).
 
 ### Option A (recommended): 50 -> 33 MHz PLL
 
@@ -146,9 +147,10 @@ three user-key FPGA pins are:
 | `key_i[1]` | `Key_in[1]` / `EX_KEY.1` | Y12 | Y12 | LVCMOS15/1.5 V, pull-up | LVCMOS33/3.3 V, pull-up |
 | `key_i[2]` | `sys_rst_n` / `EX_KEY.2` | AA13 | AA13 | LVCMOS15/1.5 V, pull-up | LVCMOS33/3.3 V, pull-up |
 
-They are active-low.  The current top only has `rst_btn_i`; the CST maps it
-to AA13.  If a wrapper exposes `key_i[2:0]`, use AB13/Y12/AA13 and **do not**
-also use AA13 for `rst_btn_i`.
+They are active-low.  The board top exposes `dock_rst_n_i` on AA13 (inverted
+internally to the active-high SoC reset) and `key_i[0]`/`key_i[1]` on
+AB13/Y12.  `key_i[2]`/home is not separately mapped because AA13 is the reset;
+add a PMOD key if a separate home key is required.
 
 The reconfig key is not a general GPIO:
 
@@ -194,8 +196,10 @@ numbers.  To add a receive-only PS/2 keyboard:
 3. Add `ps2_clk_i` / `ps2_data_i` IO_LOCs to the board CST and mark them
    verified in this document.
 
-The RTL is in `sv/rtl/besm6_ps2_rx.sv` (see `docs/keyboard-input.md`), but it
-is not wired into the current top.
+The receive-only RTL is in `sv/rtl/besm6_ps2_rx.sv` and is wired through
+`besm6_tang_video_ui`; see `docs/keyboard-input.md` and
+`docs/tang-video-ui.md`.  Only the physical PMOD pin assignment remains to be
+added from the schematic.
 
 ## 4. What is verified and what is not
 
