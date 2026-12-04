@@ -18,25 +18,25 @@
 
 ## 1. Аннотация
 
-**Контекст.** БЭСМ-6 — советская 48-битная машина с 15-битной адресацией, двумя 24-битными командами в слове, раздельными конвейерами управления и арифметики, аппаратной защитой памяти и развитой системой экстракодов. Работа описывает её **RTL-прототип** и три FPGA-профиля; fit, bitstream и board-level fmax не заявляются.
+**Контекст.** БЭСМ-6 — советская 48-битная машина с 15-битной адресацией, двумя 24-битными командами в слове, раздельными конвейерами управления и арифметики, аппаратной защитой памяти и развитой системой экстракодов. Работа описывает её **RTL-прототип** и четыре FPGA-профиля; fit, bitstream и board-level fmax не заявляются.
 
-**Методы.** Представлены эталонное четырёхфазное ядро (`RPK → PVR → SPOP → IZOP → RETIRE`), четырёхстадийный конвейер `IF/ID/EX/MEM-WB` с единственной точкой фиксации, ISA из 50 архитектурных команд (80 кодов декодера), супервизор, прерывания, отладка, страничная MMU с PTE `present/modified/referenced` и SD-подкачкой, а также общий параметризуемый слой для Artix-7 XC7A200T, Zynq-7020 и Tang Mega 138K. Верификация включает дифференциальное сравнение с независимым C#-эталоном на 13 hosted `.dub`-заданиях, 359 модульных тестов (6 skipped), lockstep 80/80 кодов, 147 directed-проверок paged MMU и 36 формальных задач.
+**Методы.** Представлены эталонное четырёхфазное ядро (`RPK → PVR → SPOP → IZOP → RETIRE`), четырёхстадийный конвейер `IF/ID/EX/MEM-WB` с единственной точкой фиксации, ISA из 50 архитектурных команд (80 кодов декодера), супервизор, прерывания, отладка, страничная MMU с PTE `present/modified/referenced` и SD-подкачкой, а также общий параметризуемый слой для Artix-7 XC7A200T, Zynq-7020, Tang Mega 138K и Tang Mega 60K. Верификация включает дифференциальное сравнение с независимым C#-эталоном на 13 hosted `.dub`-заданиях, 359 модульных тестов (6 skipped), lockstep 80/80 кодов, 147 directed-проверок paged MMU и 36 формальных задач.
 
 **Результаты.** Golden-ядро и pre-FPU-split конвейер проходят **13/13** exact (**verified**). Ветки `fpu-pipeline` (2-stage FPU + index-order FIFO) и `fpu-div-pack` (групповой slow path) — тоже **13/13** exact; на `fpu-div-pack` CPI **2,9194** на всех 13. ECP5-85F post-route (block-level OOC, legacy ABC): **7,65 / 18,37 / 21,65 МГц** на seed 1 и **22,77 / 20,71 / 22,03 МГц** (`fpu-div-pack`, seeds 1–3) (**measured**); seed 2 для первых трёх — 7,60 / 17,99 / 20,66 МГц. Это seed-выборки, не распределение. Групповой slow path: DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 такта commit, +7,4 % LUT4. Sky130 HD — только площадь логики: **88 609 ячеек, 2 960 триггеров, 0,507 мм²** (**measured, area only**, консервативно). CPI: **4,190** (golden), **2,776** (pre-FPU-split), **2,9194** (`fpu-div-pack`, все 13).
 
-**Ограничения.** fmax измерен только на ECP5; для `fpu-div-pack` есть три seed'а (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03), но это малая выборка, а не распределение. Fit/bitstream A200T/Zynq/Tang, ASIC timing, реальная SD-карта и native OS boot не заявляются; `%TEMP%`-артефакты эфемерны и должны быть заархивированы.
+**Ограничения.** fmax измерен только на ECP5; для `fpu-div-pack` есть три seed'а (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03), но это малая выборка, а не распределение. Fit/bitstream полного дизайна для A200T/Zynq/Tang 138K/Tang 60K (60K — только 32K), ASIC timing, реальная SD-карта и native OS boot не заявляются; `%TEMP%`-артефакты эфемерны и должны быть заархивированы.
 
 **Ключевые слова:** БЭСМ-6, ПЛИС, FPGA, SystemVerilog, RTL, страничная MMU, свопинг, SD, ECP5, Sky130, CPI, верификация, воспроизводимость.
 
 ## 2. Abstract
 
-**Background.** BESM-6 is a Soviet 48-bit machine with 15-bit addressing, two 24-bit instructions per word, separate control/arithmetic pipelines, memory protection and extracodes. This paper describes an **RTL prototype** and three FPGA-oriented profiles; no fit, bitstream or board-level fmax is claimed.
+**Background.** BESM-6 is a Soviet 48-bit machine with 15-bit addressing, two 24-bit instructions per word, separate control/arithmetic pipelines, memory protection and extracodes. This paper describes an **RTL prototype** and four FPGA-oriented profiles; no fit, bitstream or board-level fmax is claimed.
 
-**Methods.** We present a golden four-phase core (`RPK → PVR → SPOP → IZOP → RETIRE`), a four-stage `IF/ID/EX/MEM-WB` pipeline with a single commit point, an ISA of 50 architectural instructions (80 decoder codes), supervisor/IRQ/debug, a paged MMU with `present/modified/referenced` PTEs and SD-backed swapping, and a shared parameterised layer for XC7A200T, Zynq-7020 and Tang 138K. Verification includes differential comparison against an independent C# oracle on 13 hosted `.dub` jobs, 359 unit tests (6 skipped), 80/80 decoder-code lockstep, 147 directed paged-MMU checks and 36 formal tasks.
+**Methods.** We present a golden four-phase core (`RPK → PVR → SPOP → IZOP → RETIRE`), a four-stage `IF/ID/EX/MEM-WB` pipeline with a single commit point, an ISA of 50 architectural instructions (80 decoder codes), supervisor/IRQ/debug, a paged MMU with `present/modified/referenced` PTEs and SD-backed swapping, and a shared parameterised layer for XC7A200T, Zynq-7020, Tang 138K and Tang 60K. Verification includes differential comparison against an independent C# oracle on 13 hosted `.dub` jobs, 359 unit tests (6 skipped), 80/80 decoder-code lockstep, 147 directed paged-MMU checks and 36 formal tasks.
 
 **Results.** The golden core and the pre-FPU-split pipeline each pass **13/13** exact hosted jobs (**verified**); the `fpu-pipeline` and `fpu-div-pack` branches also pass **13/13**, with CPI **2.9194** on all 13 for `fpu-div-pack`. On a Lattice ECP5-85F (block-level OOC harness, legacy ABC), post-route fmax is **7.65 / 18.37 / 21.65 MHz** on seed 1 and **22.77 / 20.71 / 22.03 MHz** for `fpu-div-pack` on seeds 1–3 (**measured**); seed 2 for the first three is 7.60 / 17.99 / 20.66 MHz. These are seed samples, not a distribution. Slow path: DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 cycles, +7.4 % LUT4. Sky130 HD only area: **88,609 cells, 2,960 flip-flops, 0.507 mm²** (**measured, area only**, conservative). CPI: **4.190** (golden), **2.776** (pre-FPU-split), **2.9194** (`fpu-div-pack`, all 13).
 
-**Limitations.** fmax is measured only on ECP5; `fpu-div-pack` has three seeds (**22.77 / 20.71 / 22.03 MHz**, median 22.03), but this is a small sample, not a distribution. Fit/bitstream for A200T/Zynq/Tang, ASIC timing, a real SD card and native OS boot are not claimed; `%TEMP%` artifacts are ephemeral and must be archived.
+**Limitations.** fmax is measured only on ECP5; `fpu-div-pack` has three seeds (**22.77 / 20.71 / 22.03 MHz**, median 22.03), but this is a small sample, not a distribution. Fit/bitstream for the full design on A200T/Zynq/Tang 138K/Tang 60K (60K is 32K-only), ASIC timing, a real SD card and native OS boot are not claimed; `%TEMP%` artifacts are ephemeral and must be archived.
 
 **Keywords:** BESM-6, FPGA, SystemVerilog, RTL, paged MMU, swapping, SD, ECP5, Sky130, CPI, verification, reproducibility.
 
@@ -52,11 +52,11 @@
 
 - **RTL-архитектура.** Эталонное четырёхфазное ядро и четырёхстадийный конвейер с единственной точкой фиксации, общими декодером, ALU, адресным узлом и регистровым файлом; ISA на 50 архитектурных команд при 80 кодах декодера; шина, контроллер памяти, boot ROM/copy, экстракоды, супервизор, IRQ и debug.
 - **Страничная MMU.** Opt-in модуль `besm6_mmu_paged` с 1024-словными страницами, PTE `present/modified/referenced`, защитой `r/w/x`, supervisor-битом, RP0..RP7 и RZ0..RZ3, sticky page-fault с причиной и адресом; две копии fetch/data с OR-merge статусных битов.
-- **FPGA-профили.** Единый параметризуемый слой для A200T, Zynq-7020 и Tang 138K; 32/64/128K слов; B-SRAM/BRAM, внешняя SRAM и DDR3-seam; SD SPI и media-store; явное разделение «ёмкостно помещается» и «размещено и измерено».
-- **Верификация.** 13/13 exact на golden; 13/13 на pre-FPU-split pipeline; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 модульных тестов, lockstep 80/80, 147 проверок paged MMU, 36 формальных задач, directed smoke всех трёх профилей.
+- **FPGA-профили.** Единый параметризуемый слой для A200T, Zynq-7020, Tang 138K и Tang 60K; 32/64/128K слов (60K — только 32K); B-SRAM/BRAM, внешняя SRAM и DDR3-seam; SD SPI и media-store; барабаны — DDR3 seam, диски/ленты — SD; явное разделение «ёмкостно помещается» и «размещено и измерено».
+- **Верификация.** 13/13 exact на golden; 13/13 на pre-FPU-split pipeline; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 модульных тестов, lockstep 80/80, 147 проверок paged MMU, 36 формальных задач, directed smoke всех четырёх профилей.
 - **Измерения.** ECP5-85F post-route 7,65 → 18,37 → 21,65 → 22,77 МГц (22,77 — seed 1) с WNS, критическими путями и утилизацией; Sky130 HD 88 609 ячеек / 2 960 FF / 0,507 мм².
 - **Производительность.** CPI 4,190 golden / 2,776 на pre-FPU-split pipeline / 2,9194 на `fpu-div-pack` (все 13); пооперационное сравнение с двумя источниками `besm6.net` — моделью `Besm6Timing.cs` (100 нс) и исторической таблицей (110 нс, УУ/АУ min/avg/max). Композитная MIPS-оценка вынесена в иллюстративную таблицу.
-- **Честные границы.** Явные non-claims: нет fit/bitstream/board-level fmax для A200T/Zynq/Tang, нет ASIC timing, нет реальной SD-карты, нет native MONSYS OS boot, 25/33 МГц не закрыты.
+- **Честные границы.** Явные non-claims: нет fit/bitstream/board-level fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K, нет ASIC timing, нет реальной SD-карты, нет native MONSYS OS boot, 25/33 МГц не закрыты; 60K — только 32K, барабаны требуют DDR3 IP.
 
 ### 3.2. Что реализовано, что измерено и что не заявляется
 
@@ -66,12 +66,12 @@
 
 | Категория | Содержимое | Уровень |
 |---|---|---|
-| **Реализовано (RTL)** | golden и pipeline ядра; ISA 50/80; supervisor, IRQ, debug; legacy и paged MMU; шина, контроллер памяти, boot, экстракоды; SD SPI; три FPGA-профиля; media и swap-механизм | RTL-исходники |
-| **Реализовано (FPGA-обвязка)** | A200T/Zynq/Tang tops, filelists, constraints; paged MMU, 32/64/128K, SD; Zynq AXI4-Lite | RTL, constraints — placeholders |
+| **Реализовано (RTL)** | golden и pipeline ядра; ISA 50/80; supervisor, IRQ, debug; legacy и paged MMU; шина, контроллер памяти, boot, экстракоды; SD SPI; четыре FPGA-профиля; media, drum-router и swap-механизм | RTL-исходники |
+| **Реализовано (FPGA-обвязка)** | A200T/Zynq/Tang 138K/Tang 60K tops, filelists, constraints; paged MMU, 32/64/128K, SD; Zynq AXI4-Lite | RTL, constraints — placeholders |
 | **Проверено (verified)** | 13/13 golden `.dub`; 13/13 pre-FPU-split; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 тестов; 80/80 lockstep; 147 MMU; 36 formal | exact-симуляция / lockstep / formal safety |
 | **Измерено (measured)** | ECP5-85F post-route fmax 7,65/18,37/21,65/22,77 МГц; Sky130 HD area 0,507 мм²; CPI 4,190/2,776/2,9194 | вывод конкретного инструмента |
 | **Оценка (estimate)** | MIPS = f/CPI; ёмкость 6,29 Mb vs B-SRAM; SRAM-площадь 1,2–1,8 мм²; seed-разброс | модель / арифметика |
-| **Не заявляется (not claimed)** | fit, utilization, bitstream, board-level fmax для A200T/Zynq/Tang; ASIC timing; реальная SD; native OS boot; 25/33/77 МГц | нет EDA / платы / кремния |
+| **Не заявляется (not claimed)** | fit, utilization, bitstream, board-level fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K; ASIC timing; реальная SD; native OS boot; 25/33/77 МГц | нет EDA / платы / кремния |
 
 *Таблица 1. Компактная карта «реализовано / измерено / не заявляется». Она повторяет шкалу §5.1 и не является сертификацией.*
 
@@ -103,7 +103,7 @@
 | Покрытие ISA | пользовательский режим, совместимый с БЭСМ-6 | полная машина (эмулятор) | полная машина + ОС «Дубна» | 50 архитектурных команд / 80 кодов декодера |
 | Supervisor / MMU / IRQ / debug | режим прерывания; paged MMU в источниках не описан | эмуляция машины | супервизор, память, устройства | supervisor, legacy + paged MMU, IRQ, E67/E75 debug |
 | Верификация | в источниках не описана | регрессия SIMH (не оценивалась) | ~2500+ тестов, CERNlib 397/397, golden 3/3 (as reported) | 13/13 differential, 359 тестов, 36 formal |
-| FPGA-профили / платы | Basys 3 (Artix-7), DE10-Lite (MAX 10) | — | — | A200T, Zynq-7020, Tang 138K (RTL; fit не заявлен) |
+| FPGA-профили / платы | Basys 3 (Artix-7), DE10-Lite (MAX 10) | - | - | A200T, Zynq-7020, Tang 138K, Tang 60K (RTL; fit не заявлен) |
 | Измеренная частота / площадь | в проверенных источниках не найдено | — | — | ECP5 7,65–21,65 МГц; Sky130 0,507 мм² (logic only) |
 | Лицензия | MIT | SIMH license (NOASSERTION) | нет файла лицензии; research/as-is | MIT |
 | Исходники | `github.com/besm6/mesm6` | `github.com/besm6/simh` | `github.com/EntityFX/besm6.net` | этот репозиторий (MIT) |
@@ -219,7 +219,7 @@ E67 реализует one-shot fetch/memory watchpoint: arm, hit, abort без 
 
 ### 6.1. Общий параметризуемый слой
 
-Все три профиля используют один и тот же RTL из `sv/rtl/`, а не дублируют его. Параметры `MEM_WORDS`, `PHYS_ADDR_W` и `PAGED_MMU` проходят через `besm6_soc_complete_top`; `besm6_mmu` и `besm6_mem_controller` несут выбранную ширину физического адреса; `besm6_mem_bsram`, `besm6_mem_extsram` и `besm6_mem_ddr3` реализуют разные backend'ы; `besm6_sd_spi` и `besm6_media_sd_store` образуют SD-хранилище. Board-специфичны только top, filelist, constraints, каталог томов и, для Zynq, PS/PL-интерфейс.
+Все четыре профиля используют один и тот же RTL из `sv/rtl/`, а не дублируют его. Параметры `MEM_WORDS`, `PHYS_ADDR_W` и `PAGED_MMU` проходят через `besm6_soc_complete_top`; `besm6_mmu` и `besm6_mem_controller` несут выбранную ширину физического адреса; `besm6_mem_bsram`, `besm6_mem_extsram` и `besm6_mem_ddr3` реализуют разные backend'ы; `besm6_sd_spi`, `besm6_media_sd_store`, `besm6_media_router` и `besm6_drum_store` образуют media-хранилище (диски/ленты — SD, барабаны — DDR3 seam/BSRAM fallback). Board-специфичны только top, filelist, constraints, каталог томов и, для Zynq, PS/PL-интерфейс.
 
 Такой слой важен методологически: default-путь 32K direct/identity остаётся неизменным, а 13/13 hosted `.dub` — общим функциональным гейтом. Paging, 64/128K и SD включаются опционально; ни один профиль не меняет семантику базового ядра. Это позволяет добавлять FPGA-возможности, не пересматривая доказательную базу golden-ядра.
 
@@ -234,28 +234,30 @@ E67 реализует one-shot fetch/memory watchpoint: arm, hit, abort без 
 | **A200T** | Artix-7 XC7A200T, 13,1 Mb B-SRAM | B-SRAM | B-SRAM | B-SRAM | opt-in | PL SD SPI | да: elaboration + directed paging TB, 64K/128K wrappers | **not claimed** |
 | **Zynq-7020** | XC7Z020, ~4,9 Mb BRAM + ARM | BRAM | BRAM | external SRAM | opt-in | PS/ARM | да: 32K/64K/128K direct, 32K/128K paged, AXI-Lite check | **not claimed** |
 | **Tang 138K** | GW5AST-LV138PG484A, 6,12 Mb B-SRAM | B-SRAM | B-SRAM | external SRAM / DDR3 seam | opt-in | PL SD SPI / AE350 | да: 4 конфигурации, boot + paging TB | **not claimed** |
+| **Tang 60K** | GW5AT-LV60PG484A, 118 BSRAM ≈2,12 Mb | B-SRAM | — | — | opt-in | PL SD SPI | да: 32K wrapper, boot + paging TB | **not claimed** |
 
-*Таблица 4. FPGA-профили [`fpga-profiles.md`](fpga-profiles.md). Колонка «elaborated + smoke» означает elaboration и directed smoke, а **не** размещение, bitstream или board-level fmax. Ёмкостные оценки — арифметика, не fit; отдельной колонки fit/utilization нет, потому что её значение — **not claimed** для всех трёх профилей.*
+*Таблица 4. FPGA-профили [`fpga-profiles.md`](fpga-profiles.md). Колонка «elaborated + smoke» означает elaboration и directed smoke, а **не** размещение, bitstream или board-level fmax. Ёмкостные оценки — арифметика, не fit; отдельной колонки fit/utilization нет, потому что её значение — **not claimed** для всех четырёх профилей.*
 
 Ключевые ёмкостные ограничения:
 
 - **A200T:** 128K × 48 = 6,29 Mb; все три конфигурации помещаются в 13,1 Mb B-SRAM. 128K занимает примерно половину B-SRAM до учёта остальной логики.
 - **Zynq-7020:** 128K × 48 = 6,29 Mb > 4,9 Mb BRAM, поэтому 128K выносится во внешнюю SRAM; PS DDR — альтернативный backend, но не выбран в текущем профиле.
 - **Tang 138K:** 128K × 48 = 6,29 Mb > 6,12 Mb B-SRAM, поэтому on-chip массив для 128K **никогда не выбирается**; используется внешняя SRAM или DDR3-seam.
+- **Tang 60K:** 32K × 48 = 1,5 Mb укладывается в 118 BSRAM (~96 блоков, ~81 %); 64K × 48 = 3,0 Mb уже не влезает; барабаны (24 × 32K слов = 4,72 MB) в BSRAM не помещаются — только DDR3 seam. Профиль фиксирует `MEM_PROFILE=0` и `DRUM_BSRAM_BANKS=0`.
 
 Во всех профилях CPU-адрес остаётся 15-битным. MMU формирует физический адрес 15/16/17 бит; `besm6_mem_controller`, SRAM-адаптер и шина несут выбранную ширину. Default везде — 32K direct/identity; paged MMU включается параметром и программным CSR.
 
-**Что реально упражняется в симуляции.** A200T: elaboration, directed paging TB и 64K/128K wrappers, но XDC — placeholder. Zynq: 32K/64K/128K direct и 32K/128K paged smoke, AXI-Lite control; PS DDR и media master — RTL-контракт. Tang: 32K/64K/128K-SRAM/128K-DDR3 elaboration, boot и paging TB; **DDR3 seam никогда не был ready** и требует Gowin IP. 128K external SRAM у Zynq/Tang — RTL-адаптер и placeholder constraints; реальная дочерняя плата и pinout не проверены.
+**Что реально упражняется в симуляции.** A200T: elaboration, directed paging TB и 64K/128K wrappers, но XDC — placeholder. Zynq: 32K/64K/128K direct и 32K/128K paged smoke, AXI-Lite control; PS DDR и media master — RTL-контракт. Tang: 32K/64K/128K-SRAM/128K-DDR3 elaboration, boot и paging TB; **DDR3 seam никогда не был ready** и требует Gowin IP. Tang 60K: 32K wrapper elaboration, boot и paging TB; полный fit 60K не прогонялся. 128K external SRAM у Zynq/Tang — RTL-адаптер и placeholder constraints; реальная дочерняя плата и pinout не проверены.
 
 ### 6.3. Память 32/64/128K
 
-`besm6_mem_bsram` — inferred 48-битный B-SRAM/BRAM backend с одними зарегистрированными чтениями; `besm6_mem_extsram` — внешняя 48-битная SRAM через дочернюю плату; `besm6_mem_ddr3` — word-порт с behavioral-моделью для симуляции и явным DDR3-seam для Gowin. На A200T все три конфигурации ёмкостно помещаются в B-SRAM. На Zynq 32/64K идут в BRAM, 128K — во внешнюю SRAM. На Tang 32/64K — в B-SRAM, 128K — во внешнюю SRAM или DDR3-seam.
+`besm6_mem_bsram` — inferred 48-битный B-SRAM/BRAM backend с одними зарегистрированными чтениями; `besm6_mem_extsram` — внешняя 48-битная SRAM через дочернюю плату; `besm6_mem_ddr3` — word-порт с behavioral-моделью для симуляции и явным DDR3-seam для Gowin. На A200T все три конфигурации ёмкостно помещаются в B-SRAM. На Zynq 32/64K идут в BRAM, 128K — во внешнюю SRAM. На Tang 138K 32/64K — в B-SRAM, 128K — во внешнюю SRAM или DDR3-seam. На Tang 60K — **только 32K** в B-SRAM (~96 из 118 блоков); 64K/128K и BSRAM-барабаны не влезают.
 
 Существенно, что **ёмкость не равна fit**. Утверждение «128K помещается в 13,1 Mb B-SRAM» — арифметическое: 6,29 Mb данных плюс служебные биты и логика. Оно не подтверждено Vivado/Gowin, не проверено на размещение и не сопровождается оценкой достижимой частоты. Для 128K на Zynq/Tang внешняя SRAM требует реальной дочерней платы и pinout; в текущем дереве это RTL-адаптер и placeholder constraints. Отдельно: `besm6_mem_bsram` **не имеет подтверждённого mapped BRAM inference** на ECP5/Artix; слово «inferred» здесь означает намерение RTL, а не проверенный вывод блочной памяти.
 
 ### 6.4. SD-хранилище и формат media
 
-Media в BESM-6 — это ленты, барабаны и диски, а не main memory. В FPGA-профилях внешняя память media заменена SD-backend'ом, но семантика устройств остаётся в `besm6_media`: SD-слой отвечает только за `mem_rd_*`/`mem_wr_*`, а не за эмуляцию контроллеров. `besm6_sd_spi` реализует SPI-режим SD/MMC: CMD0, CMD8, CMD55/ACMD41, CMD58, CMD16, CMD17, CMD24; инициализация около 400 кГц, затем быстрый делитель (для 33 МГц — примерно 8 МГц). `besm6_media_sd_store` переводит слова в байты и обратно.
+Media в BESM-6 — это ленты, барабаны и диски, а не main memory. В FPGA-профилях media разделена: диски/ленты — SD-backend, барабаны — отдельный drum backend (DDR3 seam; BSRAM fallback и поведенческая модель), но семантика устройств остаётся в `besm6_media`: backend'ы отвечают только за `mem_rd_*`/`mem_wr_*`, а не за эмуляцию контроллеров. `besm6_media_router` делит адрес: `0x00000–0xBFFFF` — 24 барабана (24 × 32768 слов), `≥0xC0000` — диски/ленты. `besm6_sd_spi` реализует SPI-режим SD/MMC: CMD0, CMD8, CMD55/ACMD41, CMD58, CMD16, CMD17, CMD24; инициализация около 400 кГц, затем быстрый делитель (для 33 МГц — примерно 8 МГц). `besm6_media_sd_store` переводит слова в байты и обратно.
 
 Формат: **6 байт на слово**, младший байт первым; страница — 1024 слова = 6144 байта = **12 SD-секторов**; E70-сектор — 256 слов = 1536 байт = **3 SD-сектора**. Образ media: 24 барабана по 32 768 слов, три дисковых слота по 294 912 слов и physIo-копия, всего 1 966 080 слов, около 11,8 млн байт (≈11,3 MiB). Кэш страницы — 12 секторов; dirty write-back выполняется при смене страницы или `flush`. Слово может пересекать границу 512-байтного сектора; store упаковывает и распаковывает байты точно.
 
@@ -558,8 +560,8 @@ Sky130: 0,507 мм² — только логика. Память доминир�
 
 ## 10. Ограничения и угрозы валидности
 
-1. **Нет fit, utilization, bitstream и board-level fmax для A200T/Zynq/Tang.** В окружении нет Vivado, Gowin EDA и Petalinux. Профили проверены Slang/Icarus elaboration, Yosys `hierarchy -check` и directed smoke; это не размещение и не битстрим. XDC/CST — placeholder'ы, pinout не подтверждён. Утверждение «проект помещается на A200T» было бы **not claimed**, даже если ёмкостная арифметика сходится.
-2. **ECP5 — единственная измеренная FPGA.** 7,65/18,37/21,65/22,77 МГц — LFE5U-85F, CABGA381, block-level OOC harness, legacy ABC, seed 1 (и seed 2 в этой ревизии для 18,37/21,65). Для `fpu-div-pack` измерены seeds 1–3: 22,77/20,71/22,03 МГц. Это core-internal reg-to-reg, не board I/O и не system fmax. Xilinx/Tang fmax не измерен; переносить число на 6-LUT Xilinx нельзя. Для 18,37/21,65 МГц это **два seed'а, а не распределение**; для 22,77 МГц — три seed'а (20,71–22,77), но это малая выборка.
+1. **Нет fit, utilization, bitstream и board-level fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K.** В окружении нет Vivado, Gowin EDA и Petalinux. Профили проверены Slang/Icarus elaboration, Yosys `hierarchy -check` и directed smoke; это не размещение и не битстрим. XDC/CST — placeholder'ы, pinout не подтверждён. OSS nextpnr дал core-only fit GW5AST-138C: **20,31 МГц, 24 967 LUT4, 4 484 FF**, экспериментальный CST, hold/timing warnings — это не board-level и не полный SoC. GW5AT-60B fit не прогонялся; 60K — только 32K, барабаны требуют DDR3 IP. Утверждение «проект помещается на A200T» было бы **not claimed**, даже если ёмкостная арифметика сходится.
+2. **ECP5 — единственная FPGA с измеренным post-route fmax полного core-harness.** 7,65/18,37/21,65/22,77 МГц — LFE5U-85F, CABGA381, block-level OOC harness, legacy ABC, seed 1 (и seed 2 в этой ревизии для 18,37/21,65). Для `fpu-div-pack` измерены seeds 1–3: 22,77/20,71/22,03 МГц. Это core-internal reg-to-reg, не board I/O и не system fmax. Xilinx/Tang board fmax не измерен; OSS core-only GW5AST-138C (20,31 МГц) — не sign-off, а переносить число на 6-LUT Xilinx нельзя. Для 18,37/21,65 МГц это **два seed'а, а не распределение**; для 22,77 МГц — три seed'а (20,71–22,77), но это малая выборка.
 3. **Нет ASIC timing.** Sky130 даёт только площадь; нет OpenSTA/OpenROAD, Liberty/SDC/mapped netlist для timing, нет placement/CTS/parasitics/power. На Linux OSS CAD Suite есть yosys/nextpnr/verilator/iverilog, но нет `sta`/`openroad`; это зафиксировано в [`sta/README.md`](../synth/sta/README.md). 0,507 мм² — не PPA и не fmax, а консервативная оценка одного ABC-прохода.
 4. **Нет реальной SD-карты.** SD SPI проверен в симуляции; электрика, CMD58/CCS, hot-plug, тайминги и файловая система не проверены. Образ media должен быть подготовлен; репозиторий не поставляет raw card image.
 5. **Нет native MONSYS OS boot.** Hosted job path (`*ASSEM`/`*EXECUTE`, STOP) проверен, но native dispatch/IRQ/guest handlers не доказаны; причина — внешний блокер C#-эталона (disk 24/drum 17, guest vector `0o570`). Это hosted/diagnostic, а не загрузка ОС на плате.
@@ -722,11 +724,11 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 ## 12. Заключение
 
-БЭСМ-6 доведена до параметризуемой FPGA-системы: golden-ядро и конвейер, 50 архитектурных команд, MMU legacy и paged, шина, контроллер памяти, boot, экстракоды, супервизор, IRQ/debug, три board-профиля, SD media и страничный swap. Функциональная база — 13/13 exact на golden; 13/13 на pre-FPU-split pipeline; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 модульных тестов, 80/80 lockstep, 147 проверок paged MMU, 36 формальных задач и directed smoke всех профилей. Это hosted/diagnostic RTL, а не native OS boot и не hardware sign-off.
+БЭСМ-6 доведена до параметризуемой FPGA-системы: golden-ядро и конвейер, 50 архитектурных команд, MMU legacy и paged, шина, контроллер памяти, boot, экстракоды, супервизор, IRQ/debug, четыре board-профиля (A200T/Zynq/Tang 138K/Tang 60K), SD-диски/ленты, drum-router и страничный swap. Функциональная база — 13/13 exact на golden; 13/13 на pre-FPU-split pipeline; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 модульных тестов, 80/80 lockstep, 147 проверок paged MMU, 36 формальных задач и directed smoke всех профилей. Это hosted/diagnostic RTL, а не native OS boot и не hardware sign-off.
 
-Физическая часть ограничена двумя измеренными целями. ECP5-85F: 7,65 → 18,37 → 21,65 → 22,77 МГц post-route (block-level OOC, legacy ABC; 22,77/20,71/22,03 — seeds 1–3), WNS −100,3 → −24,1 → −15,9 → −13,6/−18,0/−15,1 нс; 25/33 МГц не закрыты, 77 МГц не продемонстрированы. Sky130 HD: 88 609 ячеек, 2 960 FF, 0,507 мм² логики без SRAM и timing. Измеренный CPI — 4,190 golden, 2,776 на pre-FPU-split pipeline и **2,9194** на `fpu-div-pack` (все 13). Для `fpu-div-pack` есть fmax на трёх seed'ах и CPI на всех 13; но это малая выборка и только ECP5, поэтому композитная MIPS-оценка (табл. 12) остаётся иллюстративной, а не результатом.
+Физическая часть ограничена двумя измеренными целями. ECP5-85F: 7,65 → 18,37 → 21,65 → 22,77 МГц post-route (block-level OOC, legacy ABC; 22,77/20,71/22,03 — seeds 1–3), WNS −100,3 → −24,1 → −15,9 → −13,6/−18,0/−15,1 нс; 25/33 МГц не закрыты, 77 МГц не продемонстрированы. Sky130 HD: 88 609 ячеек, 2 960 FF, 0,507 мм² логики без SRAM и timing. OSS nextpnr на GW5AST-138C дал core-only **20,31 МГц** (24 967 LUT4, 4 484 FF, 0 BSRAM, экспериментальный CST, не board sign-off); GW5AT-60B — только 32K, полный fit не прогонялся. Измеренный CPI — 4,190 golden, 2,776 на pre-FPU-split pipeline и **2,9194** на `fpu-div-pack` (все 13). Для `fpu-div-pack` есть fmax на трёх seed'ах и CPI на всех 13; но это малая выборка и только ECP5, поэтому композитная MIPS-оценка (табл. 12) остаётся иллюстративной, а не результатом.
 
-Главный вывод — не «БЭСМ-6 стала быстрее», а «FPGA-ветвь имеет проверяемую функциональную базу и честно очерченные физические границы». Fit/bitstream для A200T/Zynq/Tang, ASIC timing, реальная SD-карта и native MONSYS boot остаются **not claimed**. Следующие шаги: CPI-агрегат 21,65-ветки и seed 4–5 для `fpu-div-pack`; зарегистрированная branch/flush/fetch-control стадия для 25–33 МГц; end-to-end swap с синтетическим handler'ом; проверка SD на железе; seed 1–5 для ECP5; и, при появлении Vivado/Gowin, fit и board-level STA.
+Главный вывод — не «БЭСМ-6 стала быстрее», а «FPGA-ветвь имеет проверяемую функциональную базу и честно очерченные физические границы». Fit/bitstream полного дизайна для A200T/Zynq/Tang 138K/Tang 60K, ASIC timing, реальная SD-карта и native MONSYS boot остаются **not claimed**. Следующие шаги: CPI-агрегат 21,65-ветки и seed 4–5 для `fpu-div-pack`; зарегистрированная branch/flush/fetch-control стадия для 25–33 МГц; DDR3 drum controller и fit GW5AT-60B; end-to-end swap с синтетическим handler'ом; проверка SD на железе; и, при появлении Vivado/Gowin, fit и board-level STA.
 
 ### 12.1. Утверждения, доказательства и фальсифицируемость
 
@@ -745,7 +747,8 @@ nextpnr-ecp5 --85k --package CABGA381 `
 | CPI 4,190 / 2,776 / 2,9194 | cycles/retired на трассе; 2,9194 — все 13 | measured (deterministic) | rerun меняет такты/retired |
 | Композитная ≈7,8 MIPS | f × 1/CPI (22,77 МГц, CPI 2,9194) | estimate | seed 2–3 fmax или иная модель памяти/wait states |
 | 32/64/128K ёмкостно помещаются (A200T) | 6,29 Mb vs 13,1 Mb | estimate | synthesis/placement показывает non-fit |
-| Нет fit/bitstream/board fmax для A200T/Zynq/Tang | нет Vivado/Gowin run | not claimed | появляется fit report |
+| Tang 60K: только 32K main; 64K/128K и BSRAM-барабаны не влезают | 118 BSRAM; 32K ≈96 блоков; elaboration/smoke/paging PASS | verified (RTL) + estimate (capacity) | synth показывает 32K non-fit или 64K fit |
+| Нет fit/bitstream/board fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K | нет Vivado/Gowin run; OSS core-only 138C 20,31 МГц | not claimed (full design) | появляется полный fit report |
 | Историческое пооперационное сравнение | историческая таблица + RTL FSM | estimate/measured mix | первичное историческое измерение противоречит |
 | 359 тестов | `unittest discover` | measured count, not coverage | coverage analysis показывает дыры |
 
@@ -753,7 +756,7 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 ### 12.2. Что изменило бы вывод
 
-Вывод «есть проверяемая функциональная база и честные физические границы» изменился бы, если бы: (a) пять ранее недостающих `.dub` на ветке 21,65 МГц дали FAIL — но они **прошли** (ветка 13/13); (b) второй оракул (SIMH или исторические тесты) систематически расходился с C#/RTL — тогда 13/13 не был бы независимым свидетельством; (c) seed 2/3 для ECP5 дали бы существенно меньший fmax — seed 2 для 18,37/21,65 дал 17,99/20,66 МГц (на 2–5 % ниже seed 1), а для `fpu-div-pack` три seed'а дают 20,71–22,77 МГц (медиана 22,03); (d) Sky130 с area recovery дал бы заметно большую площадь — тогда 0,507 мм² перестал бы быть верхней оценкой; (e) появился бы fit/bitstream для A200T/Zynq/Tang — тогда «not claimed» сменилось бы на измеренный результат; (f) измеренный CPI `fpu-div-pack` на всех 13 оказался бы далёк от pre-FPU-split 2,776 — он равен **2,9194**, то есть выше, что подтверждает: 2,776 нельзя переносить на новую ветку. Событие (a) не наступило, (c) реализовалось: разброс ~9 %, но вывод не изменился; вывод остаётся в пределах, очерченных табл. 15.
+Вывод «есть проверяемая функциональная база и честные физические границы» изменился бы, если бы: (a) пять ранее недостающих `.dub` на ветке 21,65 МГц дали FAIL — но они **прошли** (ветка 13/13); (b) второй оракул (SIMH или исторические тесты) систематически расходился с C#/RTL — тогда 13/13 не был бы независимым свидетельством; (c) seed 2/3 для ECP5 дали бы существенно меньший fmax — seed 2 для 18,37/21,65 дал 17,99/20,66 МГц (на 2–5 % ниже seed 1), а для `fpu-div-pack` три seed'а дают 20,71–22,77 МГц (медиана 22,03); (d) Sky130 с area recovery дал бы заметно большую площадь — тогда 0,507 мм² перестал бы быть верхней оценкой; (e) появился бы fit/bitstream полного дизайна для A200T/Zynq/Tang 138K/Tang 60K — тогда «not claimed» сменилось бы на измеренный результат; (f) измеренный CPI `fpu-div-pack` на всех 13 оказался бы далёк от pre-FPU-split 2,776 — он равен **2,9194**, то есть выше, что подтверждает: 2,776 нельзя переносить на новую ветку. Событие (a) не наступило, (c) реализовалось: разброс ~9 %, но вывод не изменился; вывод остаётся в пределах, очерченных табл. 15.
 
 ### Примечание
 

@@ -1,0 +1,43 @@
+// EXPERIMENTAL, NON-BOARD CST for a Tang Mega 60K / GW5AT-60B fit experiment.
+//
+// The pin tokens below are valid GW5AT-60B I/O locations in the OSS nextpnr
+// chipdb, but they are NOT the Sipeed Tang Mega 60K Dock pinout.  Do not use
+// this file to build hardware.  The clock token T1 requires
+// `--vopt disable_gp_clock_routing` in the OSS flow; a real board build must
+// use the Dock clock pin and the vendor clock constraint.
+IO_LOC "clk_33m_i" T1;
+IO_PORT "clk_33m_i" IO_TYPE=LVCMOS33;
+IO_LOC "rst_btn_i" T3;
+IO_PORT "rst_btn_i" IO_TYPE=LVCMOS33;
+IO_LOC "uart_rx_i" T4;
+IO_PORT "uart_rx_i" IO_TYPE=LVCMOS33;
+IO_LOC "uart_tx_o" T5;
+IO_PORT "uart_tx_o" IO_TYPE=LVCMOS33;
+IO_LOC "sd_sclk_o" T6;
+IO_PORT "sd_sclk_o" IO_TYPE=LVCMOS33;
+IO_LOC "sd_mosi_o" T13;
+IO_PORT "sd_mosi_o" IO_TYPE=LVCMOS33;
+IO_LOC "sd_miso_i" T14;
+IO_PORT "sd_miso_i" IO_TYPE=LVCMOS33;
+IO_LOC "sd_cs_n_o" R1;
+IO_PORT "sd_cs_n_o" IO_TYPE=LVCMOS33;
+IO_LOC "sd_cd_n_i" R2;
+IO_PORT "sd_cd_n_i" IO_TYPE=LVCMOS33;
+IO_LOC "sd_wp_i" R3;
+IO_PORT "sd_wp_i" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[0]" R4;
+IO_PORT "led_o[0]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[1]" R6;
+IO_PORT "led_o[1]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[2]" R14;
+IO_PORT "led_o[2]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[3]" L1;
+IO_PORT "led_o[3]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[4]" L3;
+IO_PORT "led_o[4]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[5]" L4;
+IO_PORT "led_o[5]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[6]" L5;
+IO_PORT "led_o[6]" IO_TYPE=LVCMOS33;
+IO_LOC "led_o[7]" B13;
+IO_PORT "led_o[7]" IO_TYPE=LVCMOS33;

@@ -6,9 +6,11 @@ Target resources: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 blocks),
 1-bit SDIO/MMC or SPI SD slot.
 
 This directory adds the board profile **without changing the default 32K
-direct/identity behavior** of the BESM-6 SoC.  It is a source/elaboration
-deliverable only: Gowin EDA is not installed in this environment, so there is
-no fit, fmax, timing, DDR3 calibration or bitstream claim.
+direct/identity behavior** of the BESM-6 SoC.  It is primarily a
+source/elaboration deliverable: Gowin EDA is not installed in this
+environment, so there is no full-design fit, board-level fmax, timing closure,
+DDR3 calibration or board bitstream.  OSS nextpnr gives a core-only fit and
+`gowin_pack` a tiny-design bitstream; see §8.
 
 ## 1. PS/PL split
 
@@ -63,6 +65,12 @@ The memory controller (`besm6_mem_controller #(.ADDR_W(...))`), the MMU
 carry the selected physical width.  The bus address is zero-extended to 24
 bits, so 15/16/17-bit physical addresses remain word addresses.
 
+**Drums are not main memory.**  They occupy the first `24 × 32768` words of
+the media map and are routed to `besm6_drum_store`, not to `besm6_mem_bsram`.
+On the 138K one 32K-word drum bank can be mapped to BSRAM next to 32K main
+(`DRUM_BSRAM_BANKS=1`, prototype only); the intended 24-bank drum store is
+DDR3.  Disks/tapes (`≥0xC0000`) remain on SD.
+
 ## 3. Paging and swap integration
 
 The Tang top instantiates the merged `besm6_mmu_paged` pair
@@ -102,13 +110,18 @@ without changing the CST again.  See `docs/paging-swap.md` for the model.
 ## 4. SD/media backend
 
 `besm6_media` already externalizes storage through its 21-bit word port.  The
-Tang top backs that port with:
+Tang top splits that port with `besm6_media_router`:
 
-- `besm6_sd_spi`: SPI-mode SD/MMC block device.  CMD0, CMD8, CMD55/ACMD41,
-  CMD58, CMD16, CMD17 and CMD24; 400 kHz init then the fast divider.
-- `besm6_media_sd_store`: 6 bytes per BESM word, 1024-word page cache (12
-  sectors), one-cycle cache hits, dirty write-back on page change.  Page load
-  is twelve CMD17 reads; write-back is one CMD24 per dirty sector.
+- **drums, `0x00000–0xBFFFF`** (24 controllers × 32768 words) go to
+  `besm6_drum_store`; the intended hardware backend is the SOM DDR3, the
+  simulation backend is a full 24-bank behavioural model, and the current
+  prototype can map `DRUM_BSRAM_BANKS` banks to BSRAM (one bank fits next to
+  32K main on the 138K; 0 banks on the 60K).
+- **disks and tapes, `≥0xC0000`** go to the SD-backed dense store:
+  `besm6_sd_spi` (SPI-mode SD/MMC block device; CMD0, CMD8, CMD55/ACMD41,
+  CMD58, CMD16, CMD17, CMD24; 400 kHz init then the fast divider) and
+  `besm6_media_sd_store` (6 bytes per BESM word, 1024-word page cache,
+  12 sectors per page, dirty write-back on page change).
 
 Image format: word `w` occupies bytes `6*w .. 6*w+5`; a page is
 `1024` words / `6144` bytes / `12` sectors.  No FAT layer is required for raw
@@ -193,9 +206,16 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
 
 ## 8. Caveats / blockers
 
-- **No Gowin EDA, no fit, no fmax, no timing closure, no bitstream.**
-- **DDR3 is a seam, not a working controller.**  The Gowin DDR3 Memory
-  Controller IP and the word/burst bridge are not present.  The external-SRAM
+- **No full-design Gowin fit, fmax, timing closure or board bitstream.** Gowin
+  EDA is not installed.  OSS nextpnr on GW5AST-138C gives a **core-only** fit
+  (20.31 MHz, 24,967 LUT4, 4,484 FF, experimental CST, hold/timing warnings);
+  `gowin_pack` produces a bitstream on a tiny design.  Neither is a board
+  sign-off: the full SoC fit and board-level timing are still not claimed.
+- **DDR3 is a seam, not a working controller.** The Gowin DDR3 Memory
+  Controller IP and the word/burst bridge are not present.  This is also the
+  blocker for the intended DDR3 drum backend: `besm6_drum_store` provides the
+  word interface, a full simulation model and a BSRAM fallback, but not a
+  working DDR3 controller.  The external-SRAM
   backend is the fully implemented 128K RTL path.
 - The external-SRAM backend is not on the Dock; it needs a 48-bit SRAM
   daughterboard and a real pinout.  The CST pins here are placeholders.

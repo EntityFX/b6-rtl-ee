@@ -24,7 +24,8 @@ ECP5-85F, Sky130 — только площадь.
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на 21,65 МГц; **13/13** на `fpu-div-pack` |
 | Paged MMU | 147 checks + directed FPGA smoke |
-| FPGA-профили | A200T / Zynq-7020 / Tang 138K (RTL) |
+| FPGA-профили | A200T / Zynq-7020 / Tang 138K / Tang 60K (RTL) |
+| Tang core fit (OSS) | **20,31 МГц**, 24 967 LUT4, 4 484 FF на GW5AST-138C (core-only, экспериментальный CST) |
 | ECP5-85F timing | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
 | Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
@@ -45,8 +46,9 @@ ECP5-85F, Sky130 — только площадь.
 - **FPU и экстракоды:** E50–E56; E57/E64/E70/E71; math/print/media.
 - **Paged MMU:** страницы 1024 слова, PTE `present/modified/referenced`,
   `r/w/x`, supervisor, `ppn`; page-fault с cause/address; RP/RZ import.
-- **FPGA-профили:** A200T, Zynq-7020, Tang 138K; 32/64/128K, SD media,
-  paged MMU (opt-in), общий параметризуемый слой.
+- **FPGA-профили:** A200T, Zynq-7020, Tang 138K (32/64/128K), Tang 60K
+  (**32K only**); SD media, paged MMU (opt-in), общий параметризуемый слой.
+  Барабаны — DDR3 seam, диски/ленты — SD; на 60K BSRAM-барабаны не влезают.
 - **Верификация:** directed-тесты блоков, lockstep 80/80, seeded-random,
   formal safety, Verilator lint, generic synthesis, ECP5 post-route timing,
   Sky130 mapped area.

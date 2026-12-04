@@ -1,7 +1,7 @@
-# FPGA-профили: A200T, Zynq-7020, Tang 138K
+# FPGA-профили: A200T, Zynq-7020, Tang 138K, Tang 60K
 
-Документ фиксирует три board-профиля BESM-6 SoC, общий параметризуемый слой
-и границы доказанного. Все три профиля **аддитивны**: default-путь 32K
+Документ фиксирует четыре board-профиля BESM-6 SoC, общий параметризуемый слой
+и границы доказанного. Все профили **аддитивны**: default-путь 32K
 direct/identity не меняется, 13/13 hosted `.dub` остаётся функциональным
 гейтом.
 
@@ -20,6 +20,8 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 | DDR3 seam | `besm6_mem_ddr3.sv` | placeholder, требует vendor IP |
 | SD SPI | `besm6_sd_spi.sv` | CMD0/8/55+ACMD41/58/16/17/24 |
 | Media SD store | `besm6_media_sd_store.sv` | 6 байт/слово, page cache |
+| Media router | `besm6_media_router.sv` | drums (`addr < 0xC0000`) vs SD dense disks |
+| Drum store | `besm6_drum_store.sv` | DDR3 seam / full sim model / BSRAM fallback |
 
 Ассоциативная память исторической БЭСМ-6 — это data cache, а не TLB; TLB в
 профилях не строится.
@@ -31,6 +33,7 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 | **A200T** | Artix-7 XC7A200T (13.1 Mb B-SRAM) | B-SRAM | B-SRAM | B-SRAM | opt-in | PL SPI |
 | **Zynq-7020** | Zynq XC7Z020 (~4.9 Mb BRAM) + ARM | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
 | **Tang 138K** | GW5AST-LV138PG484A (6.12 Mb B-SRAM) | B-SRAM | B-SRAM | external SRAM / DDR3 seam | opt-in | PL SPI или AE350 |
+| **Tang 60K** | GW5AT-LV60PG484A (118 BSRAM ≈2.12 Mb) | B-SRAM | — | — | opt-in | PL SPI |
 
 Ключевые ограничения ёмкости:
 
@@ -39,6 +42,10 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
   (PS DDR — альтернативный backend).
 - **Tang:** 128К×48 = 6.29 Mb > 6.12 Mb B-SRAM, поэтому 128K никогда не
   выбирает on-chip массив; используется external SRAM или DDR3 seam.
+- **Tang 60K:** 32К×48 = 1.5 Mb укладывается в 118 BSRAM (~96 блоков, ~81 %);
+  64К×48 = 3.0 Mb уже не влезает, 128K — тем более. Барабаны (24×32K слов =
+  4.72 MB) в BSRAM не помещаются: только DDR3 seam; 60K-профиль фиксирует
+  `MEM_PROFILE=0` и `DRUM_BSRAM_BANKS=0`.
 
 Во всех профилях CPU-адрес остаётся 15-битным; MMU формирует физический
 адрес 15/16/17 бит. `besm6_mem_controller` и SRAM-адаптер несут выбранную
@@ -47,7 +54,13 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 ## 3. Память и media
 
 - Main memory: 32/64/128К слов × 48 бит.
-- Media (ленты/барабаны/диски) — на SD, не в main memory.
+- Media: ленты/диски — SD dense store; барабаны (units 0..23) — отдельный
+  drum backend. `besm6_media_router` делит 21-битный адрес: `addr < 0xC0000`
+  → барабаны, иначе → SD. Целевой backend барабанов — DDR3 (vendor IP);
+  `besm6_drum_store` даёт полную поведенческую модель для sim и BSRAM-fallback
+  для прототипа. На 60K BSRAM-барабаны не помещаются.
+- Адресация: drums 0..23 = 24×32768 слов = 786 432 слова (4.72 MB);
+  диски/ленты — 4 слота × 288 зон × 1024 слова = 1 179 648 слов (7.08 MB).
 - Формат: **6 байт/слово**, page = 1024 слова = **12 SD-секторов**,
   E70 sector = 256 слов = **3 SD-сектора**.
 - Dirty write-back по смене страницы или `flush`.
@@ -75,6 +88,7 @@ direct/identity не меняется, 13/13 hosted `.dub` остаётся фу
 | A200T | `fpga/a200t/besm6_a200t_top.sv` | `fpga/a200t/` | XDC placeholders, Vivado Tcl не запускался |
 | Zynq | `fpga/zynq/rtl/besm6_zynq_top.sv` | `fpga/zynq/` | XDC/BD recipe, PS AXI-Lite |
 | Tang | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | CST placeholders, Gowin Tcl не запускался |
+| Tang 60K | `fpga/tang60k/besm6_tang60k_top.sv` | `fpga/tang60k/` | 32K-only; CST placeholders + OSS experimental, Gowin Tcl не запускался |
 
 Zynq PS-интерфейс: AXI4-Lite control `0x43C00000` (boot/status, FIFO,
 каталог, `FILE_*` mailbox, memory window, PTE/RP/RZ, swap doorbell) и
@@ -84,11 +98,16 @@ AXI4-Lite media master в зарезервированную PS DDR.
 
 **Доказано (RTL/симуляция):**
 
-- Все три профиля: Slang/Icarus elaboration, directed smoke, paged-remap;
+- Все четыре профиля: Slang/Icarus elaboration, directed smoke, paged-remap;
 - Zynq: Yosys `hierarchy -check` для 32K/64K/128K; `check -assert` на
   AXI-Lite блоках;
 - A200T: directed paging TB, 64K/128K wrappers;
-- Tang: 4 конфигурации elaboration, boot и paging TB;
+- Tang 138K: 4 конфигурации elaboration, boot и paging TB;
+- Tang 60K: 32K wrapper elaboration, boot smoke и paging по общему Tang RTL;
+- media router/drum store: directed TB (bank 0, absent-bank error,
+  drum/disk isolation);
+- OSS-инструменты принимают оба Tang-кристалла: `nextpnr-himbaechel`
+  (`GW5AST-138C`, `GW5AT-60B`) и `gowin_pack` (bitstream на tiny-дизайне);
 - shared paged MMU: 147 checks; unit/suite тесты зелёные.
 
 **Измеренная частота:** только ECP5-85F (block-level OOC harness):
@@ -99,16 +118,23 @@ seeds 1–3 дают **20,71–22,77 МГц** (медиана 22,03) — вет�
 `fpu-div-pack`, `378e4fd`; WNS −13,6 нс vs 33 МГц на seed 1. 25/33 МГц не
 достигнуты; после grouped slow path критический путь — по-прежнему
 EX hazard/flush/redirect-конус, не FPU. На обеих ветках — **13/13 hosted
-`.dub`**. Для A200T/Zynq/Tang, ASIC и 77 МГц измерений нет.
+`.dub`**. OSS nextpnr на **GW5AST-138C** дал core-only **20,31 МГц**
+(24 967 LUT4, 4 484 FF, 0 BSRAM; экспериментальный CST, hold/timing
+warnings) — это не board sign-off. Полный fit **GW5AT-60B** и board-level
+fmax для A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
 
 Схемы профилей — [`architecture-diagrams.md`](architecture-diagrams.md) §4–6.
 
 **Не доказано:**
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
-  bitstream для A200T/Zynq/Tang.
+  bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.
+- Tang 60K: только 32K main; 64K/128K и BSRAM-барабаны не влезают.
 - Tang DDR3 — явный non-functional seam; нужен Gowin DDR3 IP + word/burst
-  bridge.
+  bridge. `besm6_drum_store` даёт interface + sim + BSRAM fallback, но не
+  рабочий DDR3-контроллер.
+- OSS fit GW5AST-138C — core-only, экспериментальный CST, не board sign-off;
+  полный fit GW5AT-60B не прогонялся.
 - 128K external SRAM требует дочернюю плату и реальный pinout.
 - SD SPI проверен только в симуляции; реальная карта, электрика, hot-plug
   не проверены.
@@ -121,5 +147,5 @@ EX hazard/flush/redirect-конус, не FPU. На обеих ветках — 
 - [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC и плат.- [`microarchitecture.md`](microarchitecture.md) — MMU/шина/FPU и измеренные
   CPI/area.
 - [`chip-economics.md`](chip-economics.md) — платы, частота, ECP5/Sky130.
-- `fpga/a200t/README.md`, `fpga/zynq/README.md`, `fpga/tang138k/README.md` —
-  board-специфика.
+- `fpga/a200t/README.md`, `fpga/zynq/README.md`, `fpga/tang138k/README.md`,
+  `fpga/tang60k/README.md` — board-специфика.

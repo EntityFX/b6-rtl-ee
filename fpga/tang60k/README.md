@@ -1,0 +1,96 @@
+# BESM-6 on Sipeed Tang Mega 60K Dock
+
+Board: **Sipeed Tang Mega 60K Dock**, Gowin **GW5AT-LV60PG484A** (Arora V),
+partnumber in the OSS chipdb: `GW5AT-LV60PG484AC1/I0`, package `PBGA484A`.
+
+This profile reuses the shared Tang BESM-6 SoC top and is deliberately a
+**32K-only** build.  It does not duplicate the RTL: `besm6_tang60k_top` is a
+thin board wrapper around `besm6_tang138k_top`.
+
+## 1. Device resources (OSS nextpnr chipdb)
+
+| Resource | GW5AT-60B |
+|---|---:|
+| LUT4 | **59 904** |
+| DFF | **59 904** |
+| BSRAM | **118 blocks** (~2.12 Mbit) |
+| IOB | **308** |
+| DSP | not present in the OSS chipdb |
+| PLL | 3 |
+
+These are chipdb counts, not a fit report.  The 60K device is roughly 43 % of
+the 138K LUT/FF budget and about 35 % of its BSRAM.
+
+## 2. Memory architecture
+
+| Region | Backend | Fits? |
+|---|---|---|
+| main 32K × 48 (1.5 Mbit) | on-chip BSRAM, ~96 blocks | **yes, ~81 % of BSRAM** |
+| main 64K × 48 (3.0 Mbit) | on-chip BSRAM, ~192 blocks | **no** (118 blocks) |
+| main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** |
+| drums 0..23 (24 × 32K words, 4.72 MB) | SOM DDR3 via vendor controller | **interface only**; no BSRAM fit |
+| tapes/disks (dense images) | SD SPI store | yes, SD capacity |
+| SD page cache (1024 × 48) | inferred BSRAM/FF, ~3 blocks | yes |
+
+`besm6_tang60k_top` fixes `MEM_PROFILE=0` and `DRUM_BSRAM_BANKS=0`:
+
+- 32K main memory is on-chip BSRAM;
+- tapes and disks stay on the SD-backed dense media store;
+- a drum bank is **not** mapped to BSRAM (one 32K-word bank would need another
+  ~96 blocks, which does not fit next to 32K main);
+- the intended drum backend is the SOM DDR3.  The word interface and a full
+  behavioural model exist (`besm6_drum_store`), but the hardware DDR3
+  controller is a vendor-IP blocker: no Gowin EDA/DDR3 IP is available here.
+  In simulation (`BESM6_SIM`) the full 24-bank drum model is active.
+
+The media split is implemented by `besm6_media_router`:
+`addr < 0xC0000` → drums; `addr >= 0xC0000` → SD dense-disk store.
+
+## 3. What is verified
+
+- Icarus elaboration of `besm6_tang60k_top` (32K wrapper);
+- the shared Tang boot smoke (`TB_BESM6_TANG138K PASS`) under the 60K filelist;
+- the paged-MMU integration test (`TB_BESM6_TANG138K_PAGING PASS`);
+- the media-router/drum-store directed TB
+  (`sv/tb/tb_besm6_media_router.sv`): drum bank 0 read/write, absent-bank error,
+  and drum/disk isolation;
+- OSS tooling accepts the device for P&R and bitstream packing:
+  `nextpnr-himbaechel --device GW5AT-LV60PG484AC1/I0` and
+  `gowin_pack -d GW5AT-60B` (validated on a tiny design).
+
+## 4. What is not claimed
+
+- No Gowin fit/P&R, timing closure, board-level fmax or full-design bitstream
+  for this profile.
+- No working DDR3 drum controller: `besm6_drum_store` is a BSRAM/behavioural
+  backend, and the DDR3 seam needs vendor IP.
+- No real SD card, SPI electrical timing or hot-plug test.
+- Pin constraints in `tang60k_placeholder.cst` are fake.  The OSS experiment
+  file `tang60k_oss_experimental.cst` uses valid GW5AT-60B I/O tokens but is
+  **not** the Dock pinout; it also uses `disable_gp_clock_routing`, so its
+  timing would be an estimate, not a board sign-off.
+
+## 5. Files
+
+| File | Purpose |
+|---|---|
+| `besm6_tang60k_top.sv` | 32K board wrapper around the shared Tang top |
+| `besm6_tang60k.f` | synthesis filelist (shared Tang RTL + wrapper) |
+| `tang60k_placeholder.cst` | fake pins for a Gowin project template |
+| `tang60k_oss_experimental.cst` | valid OSS I/O tokens for a fit experiment (not board) |
+| `tang60k.sdc` | 33 MHz clock template |
+| `tang60k.gowin.tcl` | Gowin EDA project template |
+| `run_checks.ps1` | Icarus elaboration + boot smoke + paging (+ optional Yosys) |
+
+## 6. Checks
+
+```powershell
+. C:\tools\b6-toolchain\env.ps1
+pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
+# optional hierarchy/stat pass:
+pwsh -NoProfile -File fpga/tang60k/run_checks.ps1 -Yosys
+```
+
+The Icarus path compiles the 32K wrapper and runs the shared Tang boot smoke
+and paged-MMU integration test.  The Yosys path is a hierarchy/stat check, not
+a fit and not an fmax claim.

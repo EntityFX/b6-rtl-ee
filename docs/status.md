@@ -13,8 +13,12 @@ exact), **measured** (вывод инструмента на указанной 
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/regression.md`, `docs/pipeline.md` |
 | Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
 | Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
-| A200T / Zynq / Tang | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
-| Fit / bitstream / fmax для A200T/Zynq/Tang | **нет** | not claimed | нет Vivado / Gowin EDA |
+| Media router + drum store | 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
+| Tang 60K profile | 32K wrapper, boot smoke, paging | verified (RTL) | `fpga/tang60k/README.md` |
+| A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
+| Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
+| GW5AST-138C OSS core fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** | measured (core-only, экспериментальный CST) | `fpga/tang138k/README.md` |
+| GW5AT-60B fit | **не прогнан**; 32K-only, 118 BSRAM | not claimed | `fpga/tang60k/README.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
@@ -93,9 +97,12 @@ recovery, консервативный mapping. Generic cells — не LUT и н
 | A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | opt-in | SD SPI |
 | Zynq-7020 | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
 | Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
+| Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
 
 Default везде — **32K direct/identity**. Paged MMU включается опционально.
-Подробности и non-claims — `docs/fpga-profiles.md`.
+Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают; барабаны —
+DDR3 seam (vendor IP), диски/ленты — SD. Подробности и non-claims —
+`docs/fpga-profiles.md`.
 
 ## 6. Границы
 
@@ -111,5 +118,7 @@ Default везде — **32K direct/identity**. Paged MMU включается �
 - [`regression.md`](regression.md) — 13/13, CPI, BEMSH, Dhrystone.
 - [`rtl-status.md`](rtl-status.md) — границы RTL/моделей, synthesis readiness.
 - [`chip-economics.md`](chip-economics.md) — платы, ECP5, Sky130.
-- [`fpga-profiles.md`](fpga-profiles.md) — три FPGA-профиля.
+- [`fpga-profiles.md`](fpga-profiles.md) — четыре FPGA-профиля.
+- [`../fpga/tang138k/README.md`](../fpga/tang138k/README.md),
+  [`../fpga/tang60k/README.md`](../fpga/tang60k/README.md) — Tang 138K/60K.
 - [`architecture-diagrams.md`](architecture-diagrams.md) — схемы.

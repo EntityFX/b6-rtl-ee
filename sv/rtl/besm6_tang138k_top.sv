@@ -18,12 +18,16 @@
 // the real UART divider (0xFF0B00 + 0x00) to the requested baud before the
 // guest can use it; the reset input is synchronised and stretched.
 //
-// Media: besm6_media's external mem_rd_*/mem_wr_* word port is backed by
-// besm6_media_sd_store, a pure-RTL SPI SD card block device with a 12-sector
-// (1024-word / 6144-byte) page cache.  This matches the paging/swap format:
-// page = 12 SD sectors, E70 sector = 3 SD sectors.  The alternative hard
-// RISC-V AE350 service (SD/FAT/swap policy on the PS-like core) is not
-// instantiated here; see fpga/tang138k/README.md.
+// Media: besm6_media's external mem_rd_*/mem_wr_* word port is split by
+// besm6_media_router.  The first 24*32768 words (drum controllers 0..23) go
+// to besm6_drum_store: the intended hardware backend is the SOM DDR3, but the
+// current prototype uses a BSRAM fallback (DRUM_BSRAM_BANKS banks) and
+// simulation uses a full behavioural model.  The remaining range (dense disk
+// and tape images) goes to besm6_media_sd_store, a pure-RTL SPI SD card block
+// device with a 12-sector (1024-word / 6144-byte) page cache.  This matches
+// the paging/swap format: page = 12 SD sectors, E70 sector = 3 SD sectors.
+// A future DDR3 wrapper keeps the same word interface; see
+// fpga/tang138k/README.md.
 //
 // Paging: the SoC is built with PAGED_MMU=1 and the merged besm6_mmu_paged
 // pair.  assignment_blocked is forced by paging_enable_i=0 or mmu_bypass_i=1,
@@ -46,7 +50,11 @@ module besm6_tang138k_top #(
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
   parameter bit          MEDIA_PRESENT  = 1'b1,
-  parameter bit          MEDIA_WRITABLE = 1'b1
+  parameter bit          MEDIA_WRITABLE = 1'b1,
+  // Drum backend sizing for the BSRAM prototype fallback.  The intended
+  // hardware backend is DDR3; 1 bank (32768 words) fits next to 32K main.
+  parameter int          DRUM_BSRAM_BANKS = 1,
+  parameter bit          DRUM_ALIAS_BANKS = 1'b0
 ) (
   // Board clock and reset (active-high pushbutton/RC reset).
   input  logic        clk_33m_i,
@@ -487,16 +495,44 @@ module besm6_tang138k_top #(
   endgenerate
 
   // ---------------------------------------------------------------------
-  // Media: SD SPI backend (or simulation stub).
+  // Media: drums (BSRAM fallback / DDR3 seam) + SD dense-disk store.
+  //
+  // besm6_media's first 24*32768 words are the 24 drum controllers; the
+  // remaining range is dense disk/tape images.  The router splits the two.
+  // `besm6_drum_store` is a BSRAM fallback in this prototype; a future DDR3
+  // wrapper (Gowin DDR3 Memory Controller IP) replaces it with the same
+  // req/ready/addr/wdata/rdata/error word interface.  Simulation selects the
+  // full behavioural drum model inside besm6_drum_store.
   // ---------------------------------------------------------------------
-`ifdef BESM6_SIM
-  besm6_media_stub u_media_store (
-    .clk(clk_33m_i),
-    .rst(rst),
-    .init_start_i(sd_start_q),
-    .init_done_o(sd_init_done),
-    .init_error_o(sd_init_error),
-    .busy_o(media_store_busy),
+  logic                    drum_rd_req;
+  logic [20:0]             drum_rd_addr;
+  logic                    drum_rd_ready;
+  logic [47:0]             drum_rd_rdata;
+  logic                    drum_rd_error;
+  logic                    drum_wr_req;
+  logic [20:0]             drum_wr_addr;
+  logic [47:0]             drum_wr_wdata;
+  logic                    drum_wr_ready;
+  logic                    drum_wr_error;
+  logic                    drum_flush_done;
+
+  logic                    disk_rd_req;
+  logic [20:0]             disk_rd_addr;
+  logic                    disk_rd_ready;
+  logic [47:0]             disk_rd_rdata;
+  logic                    disk_rd_error;
+  logic                    disk_wr_req;
+  logic [20:0]             disk_wr_addr;
+  logic [47:0]             disk_wr_wdata;
+  logic                    disk_wr_ready;
+  logic                    disk_wr_error;
+  logic                    disk_flush_done;
+  logic                    disk_busy;
+
+  besm6_media_router #(
+    .MEDIA_ADDR_W(21),
+    .DRUM_LIMIT(21'hC0000)
+  ) u_media_router (
     .rd_req_i(media_rd_req),
     .rd_addr_i(media_rd_addr),
     .rd_ready_o(media_rd_ready),
@@ -507,8 +543,71 @@ module besm6_tang138k_top #(
     .wr_wdata_i(media_wr_wdata),
     .wr_ready_o(media_wr_ready),
     .wr_error_o(media_wr_error),
+    .drum_rd_req_o(drum_rd_req),
+    .drum_rd_addr_o(drum_rd_addr),
+    .drum_rd_ready_i(drum_rd_ready),
+    .drum_rd_rdata_i(drum_rd_rdata),
+    .drum_rd_error_i(drum_rd_error),
+    .drum_wr_req_o(drum_wr_req),
+    .drum_wr_addr_o(drum_wr_addr),
+    .drum_wr_wdata_o(drum_wr_wdata),
+    .drum_wr_ready_i(drum_wr_ready),
+    .drum_wr_error_i(drum_wr_error),
+    .disk_rd_req_o(disk_rd_req),
+    .disk_rd_addr_o(disk_rd_addr),
+    .disk_rd_ready_i(disk_rd_ready),
+    .disk_rd_rdata_i(disk_rd_rdata),
+    .disk_rd_error_i(disk_rd_error),
+    .disk_wr_req_o(disk_wr_req),
+    .disk_wr_addr_o(disk_wr_addr),
+    .disk_wr_wdata_o(disk_wr_wdata),
+    .disk_wr_ready_i(disk_wr_ready),
+    .disk_wr_error_i(disk_wr_error)
+  );
+
+  besm6_drum_store #(
+    .MEDIA_ADDR_W(21),
+    .DRUM_WORDS(32768),
+    .DRUM_BANKS(24),
+    .BSRAM_BANKS(DRUM_BSRAM_BANKS),
+    .ALIAS_BANKS(DRUM_ALIAS_BANKS)
+  ) u_drum_store (
+    .clk(clk_33m_i),
+    .rst(rst),
+    .rd_req_i(drum_rd_req),
+    .rd_addr_i(drum_rd_addr),
+    .rd_ready_o(drum_rd_ready),
+    .rd_rdata_o(drum_rd_rdata),
+    .rd_error_o(drum_rd_error),
+    .wr_req_i(drum_wr_req),
+    .wr_addr_i(drum_wr_addr),
+    .wr_wdata_i(drum_wr_wdata),
+    .wr_ready_o(drum_wr_ready),
+    .wr_error_o(drum_wr_error),
     .flush_i(1'b0),
-    .flush_done_o(media_flush_done),
+    .flush_done_o(drum_flush_done)
+  );
+
+`ifdef BESM6_SIM
+  besm6_media_stub u_disk_store (
+    .clk(clk_33m_i),
+    .rst(rst),
+    .init_start_i(sd_start_q),
+    .init_done_o(sd_init_done),
+    .init_error_o(sd_init_error),
+    .busy_o(disk_busy),
+    .rd_req_i(disk_rd_req),
+    .rd_addr_i(disk_rd_addr),
+    .rd_ready_o(disk_rd_ready),
+    .rd_rdata_o(disk_rd_rdata),
+    .rd_error_o(disk_rd_error),
+    .wr_req_i(disk_wr_req),
+    .wr_addr_i(disk_wr_addr),
+    .wr_wdata_i(disk_wr_wdata),
+    .wr_ready_o(disk_wr_ready),
+    .wr_error_o(disk_wr_error),
+    .flush_i(1'b0),
+    .flush_done_o(disk_flush_done),
     .sd_sclk_o(sd_sclk_o),
     .sd_mosi_o(sd_mosi_o),
     .sd_miso_i(sd_miso_i),
@@ -517,31 +616,34 @@ module besm6_tang138k_top #(
 `else
   besm6_media_sd_store #(
     .MEDIA_ADDR_W(21)
-  ) u_media_store (
+  ) u_disk_store (
     .clk(clk_33m_i),
     .rst(rst),
     .init_start_i(sd_start_q),
     .init_done_o(sd_init_done),
     .init_error_o(sd_init_error),
-    .busy_o(media_store_busy),
-    .rd_req_i(media_rd_req),
-    .rd_addr_i(media_rd_addr),
-    .rd_ready_o(media_rd_ready),
-    .rd_rdata_o(media_rd_rdata),
-    .rd_error_o(media_rd_error),
-    .wr_req_i(media_wr_req),
-    .wr_addr_i(media_wr_addr),
-    .wr_wdata_i(media_wr_wdata),
-    .wr_ready_o(media_wr_ready),
-    .wr_error_o(media_wr_error),
+    .busy_o(disk_busy),
+    .rd_req_i(disk_rd_req),
+    .rd_addr_i(disk_rd_addr),
+    .rd_ready_o(disk_rd_ready),
+    .rd_rdata_o(disk_rd_rdata),
+    .rd_error_o(disk_rd_error),
+    .wr_req_i(disk_wr_req),
+    .wr_addr_i(disk_wr_addr),
+    .wr_wdata_i(disk_wr_wdata),
+    .wr_ready_o(disk_wr_ready),
+    .wr_error_o(disk_wr_error),
     .flush_i(1'b0),
-    .flush_done_o(media_flush_done),
+    .flush_done_o(disk_flush_done),
     .sd_sclk_o(sd_sclk_o),
     .sd_mosi_o(sd_mosi_o),
     .sd_miso_i(sd_miso_i),
     .sd_cs_n_o(sd_cs_n_o)
   );
 `endif
+
+  assign media_store_busy  = disk_busy;
+  assign media_flush_done  = disk_flush_done | drum_flush_done;
 
   assign sd_init_done_o  = sd_init_done;
   assign sd_init_error_o = sd_init_error;
