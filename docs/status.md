@@ -18,6 +18,7 @@ exact), **measured** (вывод инструмента на указанной 
 | Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
 | SD FAT/menu `.dub` loader | host image builder + FAT16/32 reader/file stream/job loader; **8 tests** | verified (sim) | `tests/test_besm6_dub_loader.py`, `docs/dub-loader.md` |
 | Loader board integration | shared SD arbiter, UART menu, SoC-level `.dub` boot | not claimed | нет реальной карты/платы |
+| Tang monitor/keyboard | HDMI/DVI TX pins known; vendor DVI TX IP; no PS/2/USB host | not claimed (no video RTL/board) | `fpga/tang60k/README.md` §1.1 |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core, не golden Tang top) | `synth/ecp5/README.md` |

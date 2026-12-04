@@ -143,6 +143,9 @@ A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
   это `besm6_machine`, не board top.
 - SD-загрузчик: нет реальной карты/платы, UART-меню и shared SD arbiter;
   полный цикл «FAT → выбрать job → загрузить → MONSYS» не прогнан.
+- Monitor/keyboard: HDMI/DVI TMDS-пины известны (J14/H14, J15/H15, K17/J17,
+  G15/G16, HPD K13), но video-контроллера в репо нет; PS/2 и USB-host на Dock
+  отсутствуют — только UART-терминал или PS/2 через адаптер/PMOD.
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
   bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.

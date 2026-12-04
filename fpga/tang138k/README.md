@@ -3,14 +3,17 @@
 Board: **Sipeed Tang Mega 138K Dock**, Gowin **GW5AST-LV138PG484A** (22 nm).
 Target resources: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 blocks),
 298 DSP 18x18, 1 GB DDR3 on the SOM, a hard **RISC-V AE350** core, and a
-1-bit SDIO/MMC or SPI SD slot.
+1-bit SDIO/MMC or SPI SD slot.  The 60K and 138K Dock share the same dockboard:
+**HDMI/DVI TX/RX**, USB3 CH569 (device), USB-JTAG/UART, SD, PMOD, 3 user keys.
+There is **no PS/2 and no USB host**; the HDMI/DVI TMDS pins and keyboard
+options are listed in [`../tang60k/README.md`](../tang60k/README.md) §1.1.
 
 This directory adds the board profile **without changing the default 32K
 direct/identity behavior** of the BESM-6 SoC.  It is primarily a
 source/elaboration deliverable: Gowin EDA is not installed in this
 environment, so there is no full-design fit, board-level fmax, timing closure,
-DDR3 calibration or board bitstream.  OSS nextpnr gives a core-only fit and
-`gowin_pack` a tiny-design bitstream; see §8.
+DDR3 calibration or board bitstream.  OSS nextpnr gives a pipeline-core OOC
+fit and `gowin_pack` a tiny-design bitstream; see §8.
 
 ## 1. PS/PL split
 

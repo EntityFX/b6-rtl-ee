@@ -7,21 +7,60 @@ This profile reuses the shared Tang BESM-6 SoC top and is deliberately a
 **32K-only** build.  It does not duplicate the RTL: `besm6_tang60k_top` is a
 thin board wrapper around `besm6_tang138k_top`.
 
-## 1. Device resources (OSS nextpnr chipdb)
+## 1. Device resources
 
 | Resource | GW5AT-60B |
 |---|---:|
 | LUT4 | **59 904** |
 | DFF | **59 904** |
-| BSRAM | **118 blocks** (~2.12 Mbit) |
+| BSRAM | **118 blocks** (2,124 Kbit) |
+| DSP / 18x18 multiplier | **118** (vendor; OSS chipdb does not expose them) |
+| PLL | **8** (vendor; OSS chipdb shows 3 PLLA) |
 | IOB | **308** |
-| DSP | not present in the OSS chipdb |
-| PLL | 3 |
+| DDR3 | **512 MiB** |
+| HDMI/DVI | **1x TX/RX** |
+| USB3 | CH569 (device, not host) |
+| SD | 1x SDIO/MMC or SPI |
+| User keys | 3 + reconfig |
 
-These are chipdb counts, not a fit report.  The 60K device is roughly 43 % of
-the 138K LUT/FF budget and about 35 % of its BSRAM.  The BSRAM word counts
+The LUT/BSRAM/IOB rows are OSS chipdb counts; the DSP/PLL/DDR3/HDMI rows are
+from the Sipeed wiki and are not fit results.  The 60K device is roughly 43 %
+of the 138K LUT/FF budget and about 35 % of its BSRAM.  The BSRAM word counts
 below (96 / 192 / 384) are `synth_gowin -family gw5a` mapping measurements for
 the current `besm6_mem_bsram`, not placement/fit results.
+
+### 1.1. Monitor, HDMI and keyboard
+
+The 60K and 138K Dock share the same dockboard (`TANG MEGA NEO`).  The
+**HDMI/DVI TX** TMDS pins from the Sipeed `cam_dvi` example (`NEO_DOCK.cst`)
+are:
+
+| Signal | Pins |
+|---|---|
+| `tmds_d_p_0[0]` | J14, H14 |
+| `tmds_d_p_0[1]` | J15, H15 |
+| `tmds_d_p_0[2]` | K17, J17 |
+| `tmds_clk_p_0` | G15, G16 |
+| `hpd_en` | K13 |
+
+The Sipeed `cam_dvi` demo drives 720p60/30 TMDS using the **Gowin DVI TX IP**
+(`DVI_TX_Top.v`) plus a TMDS PLL; it is a vendor-IP flow, not an OSS
+`nextpnr` drop-in.  The 60K demo also requires the Gowin `VCCX` setting to
+1.8 V.  This repository does not yet include a video controller.  The Sipeed
+example is CC BY-SA 4.0; the generated DVI TX/TMDS PLL sources may also carry
+Gowin IP terms, so check licensing before importing them into this MIT repo.
+
+**Keyboard:** the Dock has no PS/2 and no USB host port.  The USB3 port is a
+CH569 device; the USB-C debug port is JTAG/UART.  Practical options:
+
+1. **UART terminal** on a PC via the onboard USB-JTAG/UART (easiest).
+2. **PS/2 keyboard** on PMOD/2x20P with a level shifter or USB-to-PS/2
+   adapter; add a PS/2 receiver to the design.
+3. **USB keyboard** via a USB-to-PS/2 adapter; a native USB host controller
+   is not available on this Dock.
+
+The three user keys can switch video pages (АЦПУ / терминал / debug) without
+a keyboard.
 
 ## 2. Memory architecture
 
