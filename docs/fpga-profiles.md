@@ -109,6 +109,8 @@ AXI4-Lite media master в зарезервированную PS DDR.
 - Tang 60K: 32K wrapper elaboration, boot smoke и paging по общему Tang RTL;
 - Tang tops: **pipeline core** (`PIPE_CORE=1`, CPI 2,9194) — boot smoke и
   paging PASS; golden остаётся опцией `PIPE_CORE=0`;
+- SD FAT/menu `.dub` loader: host image builder + FAT16/32 reader/stream/job
+  loader; **8 sim tests** (`tests/test_besm6_dub_loader.py`);
 - media router/drum store: directed TB (bank 0, absent-bank error,
   drum/disk isolation);
 - Gowin BSRAM mapping: 32K = 96 SP, 64K = 192, 128K = 384;
@@ -139,6 +141,8 @@ A200T/Zynq/Tang не измерены; ASIC и 77 МГц — тоже.
 - Hosted `.dub` через SoC top с pipeline не прогнан: `besm6_cpu_top_pipe`
   зануляет `xc_return_k/h`, `ea`, `xc_privileged` (M4b2); 13/13 pipeline —
   это `besm6_machine`, не board top.
+- SD-загрузчик: нет реальной карты/платы, UART-меню и shared SD arbiter;
+  полный цикл «FAT → выбрать job → загрузить → MONSYS» не прогнан.
 
 - Нет Vivado / Gowin EDA / Petalinux → нет fit, utilization, STA, fmax,
   bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K.

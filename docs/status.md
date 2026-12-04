@@ -16,6 +16,8 @@ exact), **measured** (вывод инструмента на указанной 
 | Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
 | Tang 60K profile | 32K wrapper, boot smoke, paging | verified (RTL) | `fpga/tang60k/README.md` |
 | Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
+| SD FAT/menu `.dub` loader | host image builder + FAT16/32 reader/file stream/job loader; **8 tests** | verified (sim) | `tests/test_besm6_dub_loader.py`, `docs/dub-loader.md` |
+| Loader board integration | shared SD arbiter, UART menu, SoC-level `.dub` boot | not claimed | нет реальной карты/платы |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет** | not claimed | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core, не golden Tang top) | `synth/ecp5/README.md` |
