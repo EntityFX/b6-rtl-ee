@@ -45,12 +45,17 @@ physical address.  The Tang top selects:
 | `1` | 65 536 | 3.0 Mb | 16 | on-chip B-SRAM (`besm6_mem_bsram`) |
 | `2` | 131 072 | 6.29 Mb | 17 | off-chip: external SRAM default, DDR3 seam optional |
 
+- Gowin BSRAM mapping (`synth_gowin -family gw5a`; a canonical 48-bit RAM
+  maps to 3 SPX9 per 1024 words): **32K = 96 SP blocks, 64K = 192,
+  128K = 384**.  The GW5AST-138 has 340 blocks, so 128K does not fit.  These
+  are mapping measurements, not placement/fit.
 - 32K and 64K fit the 6.12 Mb B-SRAM budget with room for the rest of the
-  design.
-- **128K x 48 = 6.29 Mb does not fit the 6.12 Mb B-SRAM.**  The top never
-  selects an inferred 131072 x 48 on-chip array.  `MEM_PROFILE=2` uses
-  `besm6_mem_extsram` (fully RTL, external 1M x 48-class SRAM daughterboard)
-  when `MEM_128K_BACKEND=1`, or the DDR3 seam when `MEM_128K_BACKEND=0`.
+  design (32K: 96/340 ≈ 28 %; 64K: 192/340 ≈ 56 %).
+- **128K x 48 = 6.29 Mb does not fit the 6.12 Mb B-SRAM** (and 384 > 340
+  blocks).  The top never selects an inferred 131072 x 48 on-chip array.
+  `MEM_PROFILE=2` uses `besm6_mem_extsram` (fully RTL, external 1M x 48-class
+  SRAM daughterboard) when `MEM_128K_BACKEND=1`, or the DDR3 seam when
+  `MEM_128K_BACKEND=0`.
 - The DDR3 seam (`besm6_mem_ddr3` + `besm6_gowin_ddr3_word_bridge`) exposes
   the SOM DDR3 pins and a 48-bit word port.  The checked-in bridge is an
   **explicit non-functional placeholder**: it never asserts ready and reports

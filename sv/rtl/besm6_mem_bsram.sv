@@ -34,16 +34,22 @@ module besm6_mem_bsram #(
   logic        ready_q;
   logic [47:0] rdata_q;
 
+  // Canonical inferred single-port RAM: no reset on the array, registered
+  // read.  Yosys memory_libmap maps a 48-bit word to 3 x SPX9 (or equivalent)
+  // BSRAM blocks; putting the array inside an async-reset always_ff instead
+  // makes synthesis fall back to ~49K flip-flops per 1024 words.
+  always_ff @(posedge clk) begin
+    if (req_i && write_i)
+      mem[addr_i] <= wdata_i;
+    if (req_i && !write_i)
+      rdata_q <= mem[addr_i];
+  end
+
   always_ff @(posedge clk or posedge rst) begin
-    if (rst) begin
+    if (rst)
       ready_q <= 1'b0;
-    end else begin
+    else
       ready_q <= req_i;
-      if (req_i && write_i)
-        mem[addr_i] <= wdata_i;
-      else if (req_i)
-        rdata_q <= mem[addr_i];
-    end
   end
 
   assign ready_o = ready_q;

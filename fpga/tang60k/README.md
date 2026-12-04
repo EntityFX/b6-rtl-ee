@@ -19,15 +19,17 @@ thin board wrapper around `besm6_tang138k_top`.
 | PLL | 3 |
 
 These are chipdb counts, not a fit report.  The 60K device is roughly 43 % of
-the 138K LUT/FF budget and about 35 % of its BSRAM.
+the 138K LUT/FF budget and about 35 % of its BSRAM.  The BSRAM word counts
+below (96 / 192 / 384) are `synth_gowin -family gw5a` mapping measurements for
+the current `besm6_mem_bsram`, not placement/fit results.
 
 ## 2. Memory architecture
 
 | Region | Backend | Fits? |
 |---|---|---|
-| main 32K × 48 (1.5 Mbit) | on-chip BSRAM, ~96 blocks | **yes, ~81 % of BSRAM** |
-| main 64K × 48 (3.0 Mbit) | on-chip BSRAM, ~192 blocks | **no** (118 blocks) |
-| main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** |
+| main 32K × 48 (1.5 Mbit) | on-chip BSRAM, **96 SP blocks** (measured mapping) | **yes, ~81 % of BSRAM** |
+| main 64K × 48 (3.0 Mbit) | on-chip BSRAM, **192 blocks** | **no** (118 blocks) |
+| main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** (384 blocks) |
 | drums 0..23 (24 × 32K words, 4.72 MB) | **SD store by default** (`DRUM_ON_SD=1`); DDR3 seam optional | yes (SD capacity); no BSRAM fit |
 | tapes/disks (dense images) | SD SPI store | yes, SD capacity |
 | SD page cache (1024 × 48) | inferred BSRAM/FF, ~3 blocks | yes |
@@ -40,7 +42,7 @@ the 138K LUT/FF budget and about 35 % of its BSRAM.
   image covers the 4.72 MB drum range, and the 1024-word page cache bounds the
   12-sector page-change cost;
 - a drum bank is **not** mapped to BSRAM (one 32K-word bank would need another
-  ~96 blocks, which does not fit next to 32K main);
+  96 blocks, which does not fit next to 32K main);
 - `DRUM_ON_SD=0` selects `besm6_drum_store` instead (no BSRAM bank fits on the
   60K; the word interface is reserved for a future DDR3 controller).
 
