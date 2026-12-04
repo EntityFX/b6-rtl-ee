@@ -1,0 +1,42 @@
+// Tang Mega 60K/138K Dock HDMI/DVI TX pin constraints.
+//
+// Reference: Sipeed TangMega-60K-example/cam_dvi/src/NEO_DOCK.cst and the
+// TangMega-138K-example hdmi_colorbar/hdmi_svo hdmi.cst.  The 60K and 138K
+// Dock use the same NEO_DOCK HDMI connector and the same TMDS pins.
+//
+// The Sipeed 60K file lists two pins for each one-bit TMDS port and gives
+// only BANK_VCCIO=3.3 (it relies on Gowin inferring the differential
+// buffer); the 138K examples spell out IO_TYPE=LVCMOS33D.  This file uses
+// the explicit form.  If Gowin IDE rejects IO_TYPE here, use the exact 60K
+// form: PULL_MODE=NONE DRIVE=3.5 BANK_VCCIO=3.3 (no IO_TYPE).
+//
+// VCCX=1.8 V is a Gowin Place & Route device setting required by the
+// Sipeed 60K DVI demo; it is NOT the TMDS bank VCCIO.  Keep the TMDS bank
+// at 3.3 V as in the Sipeed CST unless a board revision says otherwise.
+//
+// Lane order here follows besm6_hdmi_tx: [0]=blue, [1]=green, [2]=red.
+// The Sipeed cam_dvi comment labels the vector {r,g,b}; if a monitor shows
+// red/blue swapped, swap the lane 0 and lane 2 IO_LOC/IO_PORT blocks.
+//
+// These constraints are for the HDMI wrapper only.  The board top must
+// also constrain its system clock (Dock pin V22, 50 MHz) and the PLL.  See
+// docs/hdmi-tx.md for the clocking/VCCX/HPD notes.
+
+IO_LOC "tmds_d_p_o[0]" J14,H14;
+IO_PORT "tmds_d_p_o[0]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC "tmds_d_p_o[1]" J15,H15;
+IO_PORT "tmds_d_p_o[1]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC "tmds_d_p_o[2]" K17,J17;
+IO_PORT "tmds_d_p_o[2]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC "tmds_clk_p_o" G15,G16;
+IO_PORT "tmds_clk_p_o" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Hot-plug-detect enable.  The Sipeed Dock uses K13 to pull HPD high; the
+// Sipeed README notes that a monitor may need this pulled up manually.
+IO_LOC "hpd_en_o" K13;
+IO_PORT "hpd_en_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=12 BANK_VCCIO=3.3;
+
+// Board clock for reference (the wrapper itself takes pclk/pclk_5x from a
+// PLLA; this pin is normally constrained by the board top, not this file):
+// IO_LOC "clk_50m_i" V22;
+// IO_PORT "clk_50m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;

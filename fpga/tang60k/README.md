@@ -46,9 +46,19 @@ are:
 The Sipeed `cam_dvi` demo drives 720p60/30 TMDS using the **Gowin DVI TX IP**
 (`DVI_TX_Top.v`) plus a TMDS PLL; it is a vendor-IP flow, not an OSS
 `nextpnr` drop-in.  The 60K demo also requires the Gowin `VCCX` setting to
-1.8 V.  This repository does not yet include a video controller.  The Sipeed
-example is CC BY-SA 4.0; the generated DVI TX/TMDS PLL sources may also carry
-Gowin IP terms, so check licensing before importing them into this MIT repo.
+1.8 V.  The Sipeed example is CC BY-SA 4.0; the generated DVI TX/TMDS PLL
+sources may also carry Gowin IP terms, so check licensing before importing
+them into this MIT repo.
+
+This repository now has an optional **640×480@60** HDMI/DVI TX wrapper
+(`sv/rtl/besm6_hdmi_tx.sv`, `sv/rtl/besm6_tmds_encoder.sv`) with a portable
+TMDS encoder and a Gowin `OSER10`/`ELVDS_OBUF` PHY behind `PHY_IMPL=1`.
+The default `PHY_IMPL=0` ties the TMDS outputs low.  The wrapper is
+**not board-tested**, and there is still no video timing controller: the
+caller supplies `pclk`, `rgb`, `hsync`, `vsync`, `de`.  See
+[`docs/hdmi-tx.md`](../../docs/hdmi-tx.md) for the pin table, clocking,
+VCCX/HPD, licensing and the Gowin-EDA versus OSS integration path.  The
+Dock TMDS/HPD constraints are in `tang60k_hdmi.cst`.
 
 **Keyboard:** the Dock has no PS/2 and no USB host port.  The USB3 port is a
 CH569 device; the USB-C debug port is JTAG/UART.  Practical options:
@@ -137,6 +147,8 @@ media-only card image.
 | `besm6_tang60k.f` | synthesis filelist (shared Tang RTL + wrapper) |
 | `tang60k_placeholder.cst` | fake pins for a Gowin project template |
 | `tang60k_oss_experimental.cst` | valid OSS I/O tokens for a fit experiment (not board) |
+| `tang60k_hdmi.cst` | Dock TMDS/HPD pins for the optional HDMI wrapper |
+| `hdmi_tx.f` | optional file list for `besm6_hdmi_tx` |
 | `tang60k.sdc` | 33 MHz clock template |
 | `tang60k.gowin.tcl` | Gowin EDA project template |
 | `run_checks.ps1` | Icarus elaboration + boot smoke + paging (+ optional Yosys) |
