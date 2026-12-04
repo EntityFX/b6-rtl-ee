@@ -420,6 +420,14 @@ module besm6_tang_video_ui #(
     .rgb         (rgb_o)
   );
 
+  // Keep the remaining status inputs referenced for synthesis/lint.
+  logic unused_src;
+  assign unused_src = ui_page[0] ^ ui_page[1] ^ ui_reset_req ^
+                      uart_page[0] ^ uart_page[1] ^
+                      uart_raw[0] ^ uart_raw_valid ^ uart_frame_error ^
+                      ps2_frame_error ^ bundle_valid ^
+                      print_fifo_full ^ term_fifo_full;
+
 endmodule
 
 `endif  // BESM6_TANG_VIDEO_UI_SV
