@@ -26,9 +26,10 @@ produced; those remain the central build's job.
 - **Recommended build:** the new `besm6_tang138k_full_top` wrapper with **no**
   service defines (full math/print/media), `MEM_PROFILE=1`, `SD_MENU=1`,
   `VIDEO_ENABLE=1`, `PLL_IMPL=0`, `DRUM_ON_SD=1`.  See section 7.
-- **Remaining blockers:** full-SoC synthesis and 138C P&R/fmax/bitstream have
-  not been run; module areas are not additive; `besm6_math` was not remeasured
-  here; the end-to-end `.dub` runs still need the C# bridge.  See section 6.
+- **Remaining blockers:** full-SoC synthesis has not completed, and 138C
+  P&R/fmax/bitstream have not been run; module areas are not additive;
+  `besm6_math` was not remeasured here; the end-to-end `.dub` runs still need
+  the C# bridge.  See section 6.
 
 ## 2. Media: what was wrong and what changed
 
