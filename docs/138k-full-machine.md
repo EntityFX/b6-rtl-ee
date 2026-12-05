@@ -198,6 +198,14 @@ The OOC wrappers contain the real dispatcher + wrapper FSM and one service;
 they are not board tops and their cells do not simply add (the shared
 dispatcher and bus glue are counted twice if added).
 
+The harness also has a `-Block full` target for the complete
+`besm6_tang138k_full_top`.  That is a full-SoC run (core, MMU, math, print,
+media, SD loader and video); on this shared host it was still in the Yosys
+optimisation prefix after several minutes and outside the measured block
+budget, so it is not reported as a LUT/DFF row here.  The board top is
+elaborated by `run_checks.ps1`, and its BSRAM charges are confirmed per module
+in section 4.1.  The full synth/P&R belongs to the central build.
+
 ## 6. What synthesizes and what does not
 
 **Synthesizes cleanly at module/wrapper level (measured above):**
@@ -282,6 +290,7 @@ the real engine again; it traps formats 3/11.
 | `flow_opt -Block print -Mapper abc9` | 9,662 LUT1-4 / 1,388 ALU |
 | `flow_opt -Block wrapper_print -Mapper abc9` | 10,524 LUT1-4 / 1,454 ALU |
 | `flow_opt -Block wrapper_media -Mapper abc9` | 26,090 LUT1-4 / 1,720 ALU |
+| `flow_opt -Block full` | full-SoC run; stopped in the optimisation prefix (no LUT/fit claim) |
 | `synth/experimental/bsram_budget.ys` | 192 main + 3 SD + 9/5 video BSRAM |
 | `pwsh fpga/tang138k/run_checks.ps1` | **ALL REQUESTED TANG CHECKS PASSED** (6 Icarus elaborations, smoke, paging) |
 
