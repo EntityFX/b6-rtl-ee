@@ -14,6 +14,13 @@ tapes/local/
 *.vcd
 *.fst
 *.ghw
+# FPGA bitstreams and P&R build outputs.
+*.fs
+*.bit
+*.rpt
+fpga/tang60k/probe/*.json
+fpga/tang138k/logs/
+fpga/tang60k/logs/
 ec_trace.log
 punch.out
 stdarray.out
