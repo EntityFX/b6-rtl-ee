@@ -18,6 +18,8 @@ IMAGES = [
     "acpu-128col-sim.png",
     "terminal-sim.png",
     "debug-sim.png",
+    "menu-128x48-sim.png",
+    "menu-80x30-sim.png",
     "full-frame-sync-de-zero-x-sim.png",
 ]
 
@@ -35,7 +37,9 @@ def test_gallery_files_and_labels() -> None:
     lowered = manifest.lower()
     assert "simulation render, not a hardware capture" in lowered
     assert "python -X utf8 tools/capture_sim_screens.py" in manifest
-    assert "MENU / MEMORY pages are NOT captured" in manifest
+    assert "MENU in both geometries" in manifest
+    assert "MEMORY dump" in manifest
+    assert "feat/debug-mem" in manifest
 
     for name in IMAGES:
         path = SIM / name

@@ -557,7 +557,10 @@ module besm6_video_text
     end
   endfunction
 
-  function automatic logic [7:0] menu_char(input logic [4:0] row,
+  // The row port is 6 bits: WIDE128 has 48 text rows (0..45), so a 5-bit
+  // port would truncate rows 32..45 and repeat the top of the menu in the
+  // lower half of the 128x48 screen.
+  function automatic logic [7:0] menu_char(input logic [5:0] row,
                                             input logic [6:0] col);
     automatic logic [7:0] c;
     automatic logic [2:0] off;
@@ -644,7 +647,7 @@ module besm6_video_text
     end
   endfunction
 
-  function automatic logic [7:0] menu_attr(input logic [4:0] row);
+  function automatic logic [7:0] menu_attr(input logic [5:0] row);
     automatic logic [7:0] slot;
     begin
       slot = 8'd0;

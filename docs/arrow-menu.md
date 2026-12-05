@@ -177,6 +177,14 @@ undefined framebuffer cells and no X pixels in one full frame.  The
 font-128 geometry from `feat/font-128` is retained; the menu uses rows 0..22
 in either geometry.
 
+Full-frame simulation captures are in
+[`docs/images/sim/`](images/sim/manifest.txt):
+`menu-80x30-sim.png` and `menu-128x48-sim.png` (simulation render, not a
+hardware capture).  The 128x48 capture exposed a 5-bit row-port truncation in
+`menu_char`/`menu_attr` that repeated the top of the menu in rows 34..47; the
+ports are now 6 bits and the frame test checks that rows below the footer are
+blank.
+
 ## 6. Module-level area (Yosys `synth_gowin -family gw5a`)
 
 These are generic technology-mapped cell counts, **not** a 60B fit result.

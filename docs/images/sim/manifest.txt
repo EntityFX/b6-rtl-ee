@@ -8,51 +8,84 @@ is tested or claimed.  The frames come from Icarus Verilog RTL simulation.
 Run status: PASS
 Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
 
-Compile command (Icarus Verilog):
-  C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
-Run command:
-  C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 18.1 MiB
-Run peak RSS:     8.6 MiB
-Compile wall: 0.2 s; run wall: 182.3 s
-Peak generated-file footprint before PPM cleanup: 4.02 MiB
+Compile commands (Icarus Verilog):
+  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_wide.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
+  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -DTB_BESM6_SIM_CAPTURE_NARROW -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_narrow.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
+Run commands (one bounded run per geometry):
+  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
+  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
+Compile peak RSS: 18.4 MiB
+Run peak RSS [wide]: 8.8 MiB (wall 200.5 s)
+Run peak RSS [narrow]: 8.6 MiB (wall 49.5 s)
+Overall run peak RSS: 8.8 MiB
+Peak generated-file footprint before PPM cleanup: 6.50 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
-Measured summary: SIM_CAPTURE summary frames=4 total_de=1228800 total_X=0 failures=0
+Measured summary: SIM_CAPTURE summary frames=5 total_de=1536000 total_X=0 failures=0
+Measured summary: SIM_CAPTURE summary frames=1 total_de=307200 total_X=0 failures=0
 
 Images (one line each):
   acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page: one 128-character record (END at columns 125-127) plus the next short record; 128x48 WIDE128.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: wide
       source frame: artifacts/sim_capture/acpu.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=14869 blank_nz=0 X=0 rows=480 cells_lit=128 last_cell=1
   terminal-sim.png : [simulation render, not a hardware capture] TERM page fed by the UART key path; F1-F4, arrows, PgUp/PgDn, Home/End are scripted before this capture.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: wide
       source frame: artifacts/sim_capture/terminal.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/terminal.ppm de=307200 nz=15758 blank_nz=0 X=0 rows=480 cells_lit=28 last_cell=0
   debug-sim.png : [simulation render, not a hardware capture] DEBUG page from the live status/debug bundle: A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: wide
       source frame: artifacts/sim_capture/debug.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=17569 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
+  menu-128x48-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 128x48: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: wide
+      source frame: artifacts/sim_capture/menu128.ppm (640x480 P6, deleted after conversion)
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22135 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
+  menu-80x30-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 80x30: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: narrow
+      source frame: artifacts/sim_capture/menu80.ppm (640x480 P6, deleted after conversion)
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu80.ppm de=307200 nz=36590 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
   full-frame-sync-de-zero-x-sim.png : [simulation render, not a hardware capture] Full 640x480 frame; measured DE=307200, hsync 800/96, vsync 525/2, zero X and zero non-black pixels outside DE.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
+      geometry run: wide
       source frame: artifacts/sim_capture/fullframe.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=14869 blank_nz=0 X=0 rows=480 cells_lit=128 last_cell=1
 
 Geometry and clocks:
-  640x480 visible, 800x525 total, hsync 96, vsync 2, 128x48 cells of 5x10 px.
-  WIDE128=1, COMPACT_PAGES=0 (full ACPU/TERM history).  138K geometry in simulation.
+  640x480 visible, 800x525 total, hsync 96, vsync 2 in both runs.
+  wide run:   128x48 cells of 5x10 px (WIDE128=1), COMPACT_PAGES=0.
+  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.
   SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.
   'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29
-  text row.  Only the ACPU frame requires 128/128; TERM/DEBUG use it as a sanity value.
+  text row.  Only the wide ACPU frame requires 128/128.
 
-MENU / MEMORY pages are NOT captured:
-  The current master video core exposes only page 0 = ACPU, 1 = TERM,
-  2 = DEBUG through a 2-bit page_sel.  There is no MENU page in
-  sv/rtl/besm6_video_text.sv.  The 194-entry menu, arrow/PgUp/PgDn/Home/End
-  navigation and the octal-width debug/MEMORY dump live on the unmerged
-  feat/arrow-menu and feat/debug-mem branches.  In this core F4, arrows,
-  PgUp/PgDn, Home/End are consumed by besm6_uart_key but have no page action.
-  No menu screenshot can be produced without merging those branches.
+Captured pages:
+  ACPU-128, TERM, DEBUG (WIDE128=1) and MENU in both geometries
+  (WIDE128=1 128x48 and WIDE128=0 80x30).  The MENU page is page 3 and
+  shows a 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both
+  footer lines.  menu_active_i forces page 3 through the existing bundled
+  data CDC; no per-entry list crosses the clock boundary.
+
+Still pending:
+  * MEMORY dump (octal-width debug memory page) remains on the unmerged
+    feat/debug-mem branch.  This branch does not contain it.
+  * MENU SCAN/LOAD/DONE/ERROR state variants are supported by the page
+    (state characters) but are not separately captured here; the captured
+    state is MENU.
+  * LOADING/ERROR full-screen variants from the Phase 13 plan are not
+    separate pages in this core.
+
+Bug found by the 128x48 capture:
+  The first full-frame MENU capture showed the menu repeated in rows 34..47.
+  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
+  rows 32..45 truncated and re-rendered rows 0..13.  The row ports are now
+  6 bits, and tb_besm6_video_menu.sv checks that rows below the footer are
+  blank.  The committed PNGs are from the fixed RTL (one-line width fix).
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
@@ -65,5 +98,5 @@ Other notes:
   * No VCD/FST is written.  PPM frames are deleted after PNG conversion.
 
 Cleanup:
-  Deleted 4 PPM frame(s) (3.52 MiB) after PNG conversion.
-  The compiled .vvp is deleted by default; pass --keep-build to retain it.
+  Deleted 6 PPM frame(s) (5.27 MiB) after PNG conversion.
+  Deleted 2 compiled .vvp file(s); pass --keep-build to retain them.

@@ -78,6 +78,18 @@ FRAMES = [
         "DEBUG page  |  live status/debug bundle  |  128x48 WIDE128  |  Icarus RTL sim",
     ),
     (
+        "menu128",
+        "menu-128x48-sim.png",
+        "MENU page (page 3) at 128x48: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
+        "MENU page  |  194 entries  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "menu80",
+        "menu-80x30-sim.png",
+        "MENU page (page 3) at 80x30: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
+        "MENU page  |  194 entries  |  80x30 (8x16)  |  Icarus RTL sim",
+    ),
+    (
         "fullframe",
         "full-frame-sync-de-zero-x-sim.png",
         "Full 640x480 frame; measured DE=307200, hsync 800/96, vsync 525/2, zero X and zero non-black pixels outside DE.",
@@ -85,15 +97,38 @@ FRAMES = [
     ),
 ]
 
+# Two compiles/runs: the wide run captures the history pages and MENU-128;
+# the narrow run captures MENU-80.  Both use the same bounded-run guard.
+RUN_SPECS = [
+    {"name": "wide", "define": None,
+     "frames": ["acpu", "terminal", "debug", "menu128", "fullframe"]},
+    {"name": "narrow", "define": "TB_BESM6_SIM_CAPTURE_NARROW",
+     "frames": ["menu80"]},
+]
+
 GAP_TEXT = """\
-MENU / MEMORY pages are NOT captured:
-  The current master video core exposes only page 0 = ACPU, 1 = TERM,
-  2 = DEBUG through a 2-bit page_sel.  There is no MENU page in
-  sv/rtl/besm6_video_text.sv.  The 194-entry menu, arrow/PgUp/PgDn/Home/End
-  navigation and the octal-width debug/MEMORY dump live on the unmerged
-  feat/arrow-menu and feat/debug-mem branches.  In this core F4, arrows,
-  PgUp/PgDn, Home/End are consumed by besm6_uart_key but have no page action.
-  No menu screenshot can be produced without merging those branches.
+Captured pages:
+  ACPU-128, TERM, DEBUG (WIDE128=1) and MENU in both geometries
+  (WIDE128=1 128x48 and WIDE128=0 80x30).  The MENU page is page 3 and
+  shows a 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both
+  footer lines.  menu_active_i forces page 3 through the existing bundled
+  data CDC; no per-entry list crosses the clock boundary.
+
+Still pending:
+  * MEMORY dump (octal-width debug memory page) remains on the unmerged
+    feat/debug-mem branch.  This branch does not contain it.
+  * MENU SCAN/LOAD/DONE/ERROR state variants are supported by the page
+    (state characters) but are not separately captured here; the captured
+    state is MENU.
+  * LOADING/ERROR full-screen variants from the Phase 13 plan are not
+    separate pages in this core.
+
+Bug found by the 128x48 capture:
+  The first full-frame MENU capture showed the menu repeated in rows 34..47.
+  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
+  rows 32..45 truncated and re-rendered rows 0..13.  The row ports are now
+  6 bits, and tb_besm6_video_menu.sv checks that rows below the footer are
+  blank.  The committed PNGs are from the fixed RTL (one-line width fix).
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
@@ -301,9 +336,9 @@ def parse_measurements(lines: list[str]) -> dict:
         elif line.startswith("SIM_CAPTURE timing "):
             result["timing"] = line
         elif line.startswith("SIM_CAPTURE summary "):
-            result["summary"] = line
+            result.setdefault("summaries", []).append(line)
         elif line.startswith("TB_BESM6_SIM_CAPTURE "):
-            result["verdict"] = line
+            result.setdefault("verdicts", []).append(line)
         elif line.startswith("SIM_CAPTURE MAX_CYCLES"):
             result["max_cycles"] = line
         elif line.startswith("SIM_CAPTURE STALL"):
@@ -339,35 +374,54 @@ def main() -> int:
     for path in ppm_paths.values():
         path.unlink(missing_ok=True)
 
-    compile_cmd = [
-        str(iverilog), "-g2012", "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
-        "-o", "artifacts/sim_capture/capture.vvp",
-        *[str(p.relative_to(ROOT)) for p in SOURCES],
-    ]
-    compile_result = run_monitored(
-        compile_cmd, "compile", progress_timeout=180.0, wall_timeout=240.0
-    )
-    if compile_result["returncode"] != 0:
-        print("compile failed", file=sys.stderr)
-        return compile_result["returncode"]
+    compile_results: dict[str, dict] = {}
+    run_results: dict[str, dict] = {}
+    all_lines: list[str] = []
 
-    run_cmd = [
-        str(vvp), "artifacts/sim_capture/capture.vvp",
-        f"+MAX_VID_CYCLES={args.max_cycles}",
-    ]
-    run_result = run_monitored(
-        run_cmd, "run", progress_timeout=args.progress_timeout,
-        wall_timeout=args.wall_timeout,
-    )
+    for spec in RUN_SPECS:
+        name = spec["name"]
+        compile_cmd = [str(iverilog), "-g2012"]
+        if spec["define"]:
+            compile_cmd.append(f"-D{spec['define']}")
+        compile_cmd += [
+            "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
+            "-o", f"artifacts/sim_capture/capture_{name}.vvp",
+            *[str(p.relative_to(ROOT)) for p in SOURCES],
+        ]
+        compile_result = run_monitored(
+            compile_cmd, f"compile-{name}",
+            progress_timeout=180.0, wall_timeout=240.0,
+        )
+        compile_results[name] = compile_result
+        all_lines += compile_result["lines"]
+        if compile_result["returncode"] != 0:
+            print(f"compile failed: {name}", file=sys.stderr)
+            return compile_result["returncode"]
 
-    all_lines = compile_result["lines"] + run_result["lines"]
-    measurements = parse_measurements(run_result["lines"])
-    timed_out = run_result["timed_out"] or run_result["returncode"] != 0
-    stall_cycle = last_cycle(run_result["lines"])
+        run_cmd = [
+            str(vvp), f"artifacts/sim_capture/capture_{name}.vvp",
+            f"+MAX_VID_CYCLES={args.max_cycles}",
+        ]
+        run_result = run_monitored(
+            run_cmd, f"run-{name}",
+            progress_timeout=args.progress_timeout,
+            wall_timeout=args.wall_timeout,
+        )
+        run_results[name] = run_result
+        all_lines += run_result["lines"]
+
+    measurements = parse_measurements(all_lines)
+    timed_out = (
+        any(r["timed_out"] or r["returncode"] != 0
+            for r in run_results.values())
+        or any(c["returncode"] != 0 for c in compile_results.values())
+    )
+    stall_cycle = last_cycle(all_lines)
 
     # Peak generated-file footprint before deleting the PPMs.
     ppm_bytes = sum(p.stat().st_size for p in ppm_paths.values() if p.exists())
-    vvp_bytes = (BUILD / "capture.vvp").stat().st_size if (BUILD / "capture.vvp").exists() else 0
+    vvp_paths = [BUILD / f"capture_{spec['name']}.vvp" for spec in RUN_SPECS]
+    vvp_bytes = sum(p.stat().st_size for p in vvp_paths if p.exists())
 
     generated: list[str] = []
     for key, png_name, description, title in FRAMES:
@@ -401,14 +455,24 @@ def main() -> int:
         "python -X utf8 tools/capture_sim_screens.py "
         f"--max-cycles {args.max_cycles} --wall-timeout {int(args.wall_timeout)}"
     )
-    compile_line = subprocess.list2cmdline([str(c) for c in compile_cmd])
-    run_line = subprocess.list2cmdline([str(c) for c in run_cmd])
-
-    verdict = measurements.get("verdict", "TB_BESM6_SIM_CAPTURE NOT RUN")
-    if timed_out or "PASS" not in verdict:
+    compile_lines = [
+        (name, subprocess.list2cmdline([str(c) for c in res["cmd"]]))
+        for name, res in compile_results.items()
+    ]
+    run_lines = [
+        (name, subprocess.list2cmdline([str(c) for c in res["cmd"]]))
+        for name, res in run_results.items()
+    ]
+    verdicts = measurements.get("verdicts", [])
+    status = "PASS"
+    if timed_out or len(verdicts) < len(RUN_SPECS) or not all(
+        "PASS" in v for v in verdicts
+    ):
         status = "FAILED / PARTIAL"
-    else:
-        status = "PASS"
+
+    compile_peak = max((r["peak_rss"] for r in compile_results.values()), default=0)
+    run_peak = max((r["peak_rss"] for r in run_results.values()), default=0)
+    frame_run = {f: spec["name"] for spec in RUN_SPECS for f in spec["frames"]}
 
     lines_out: list[str] = []
     lines_out.append("BESM-6-FPGA simulation render gallery")
@@ -421,19 +485,25 @@ def main() -> int:
     lines_out.append(f"Run status: {status}")
     lines_out.append(f"Driver command: {driver_cmd}")
     lines_out.append("")
-    lines_out.append("Compile command (Icarus Verilog):")
-    lines_out.append(f"  {compile_line}")
-    lines_out.append("Run command:")
-    lines_out.append(f"  {run_line}")
-    lines_out.append(f"Compile peak RSS: {compile_result['peak_rss'] / (1024 ** 2):.1f} MiB")
-    lines_out.append(f"Run peak RSS:     {run_result['peak_rss'] / (1024 ** 2):.1f} MiB")
-    lines_out.append(f"Compile wall: {compile_result['wall']:.1f} s; run wall: {run_result['wall']:.1f} s")
+    lines_out.append("Compile commands (Icarus Verilog):")
+    for name, line in compile_lines:
+        lines_out.append(f"  [{name}] {line}")
+    lines_out.append("Run commands (one bounded run per geometry):")
+    for name, line in run_lines:
+        lines_out.append(f"  [{name}] {line}")
+    lines_out.append(f"Compile peak RSS: {compile_peak / (1024 ** 2):.1f} MiB")
+    for name, res in run_results.items():
+        lines_out.append(
+            f"Run peak RSS [{name}]: {res['peak_rss'] / (1024 ** 2):.1f} MiB "
+            f"(wall {res['wall']:.1f} s)"
+        )
+    lines_out.append(f"Overall run peak RSS: {run_peak / (1024 ** 2):.1f} MiB")
     lines_out.append(f"Peak generated-file footprint before PPM cleanup: {peak_disk / (1024 ** 2):.2f} MiB")
     lines_out.append("PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.")
     if measurements.get("timing"):
         lines_out.append(f"Measured timing: {measurements['timing']}")
-    if measurements.get("summary"):
-        lines_out.append(f"Measured summary: {measurements['summary']}")
+    for summary in measurements.get("summaries", []):
+        lines_out.append(f"Measured summary: {summary}")
     if stall_cycle is not None and timed_out:
         lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
     lines_out.append("")
@@ -446,6 +516,9 @@ def main() -> int:
             f"      exact command: {driver_cmd}"
         )
         lines_out.append(
+            f"      geometry run: {frame_run.get(key, 'unknown')}"
+        )
+        lines_out.append(
             f"      source frame: artifacts/sim_capture/{key}.ppm "
             f"(640x480 P6, deleted after conversion)"
         )
@@ -454,11 +527,12 @@ def main() -> int:
         )
     lines_out.append("")
     lines_out.append("Geometry and clocks:")
-    lines_out.append("  640x480 visible, 800x525 total, hsync 96, vsync 2, 128x48 cells of 5x10 px.")
-    lines_out.append("  WIDE128=1, COMPACT_PAGES=0 (full ACPU/TERM history).  138K geometry in simulation.")
+    lines_out.append("  640x480 visible, 800x525 total, hsync 96, vsync 2 in both runs.")
+    lines_out.append("  wide run:   128x48 cells of 5x10 px (WIDE128=1), COMPACT_PAGES=0.")
+    lines_out.append("  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.")
     lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
     lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
-    lines_out.append("  text row.  Only the ACPU frame requires 128/128; TERM/DEBUG use it as a sanity value.")
+    lines_out.append("  text row.  Only the wide ACPU frame requires 128/128.")
     lines_out.append("")
     lines_out.append(GAP_TEXT.rstrip())
     lines_out.append("")
@@ -466,7 +540,7 @@ def main() -> int:
     lines_out.append(f"  Deleted {len([p for p in ppm_paths.values() if p.exists()])} PPM frame(s) "
                      f"({ppm_bytes / (1024 ** 2):.2f} MiB) after PNG conversion.")
     if not args.keep_build:
-        lines_out.append("  The compiled .vvp is deleted by default; pass --keep-build to retain it.")
+        lines_out.append(f"  Deleted {len(vvp_paths)} compiled .vvp file(s); pass --keep-build to retain them.")
     manifest_text = "\n".join(lines_out) + "\n"
     manifest_path = OUT / "manifest.txt"
     manifest_path.write_text(manifest_text, encoding="utf-8", newline="\n")
@@ -484,18 +558,22 @@ def main() -> int:
             path.unlink()
             deleted += 1
     if not args.keep_build:
-        (BUILD / "capture.vvp").unlink(missing_ok=True)
+        for path in vvp_paths:
+            path.unlink(missing_ok=True)
 
     final_disk = (
         sum((OUT / name).stat().st_size for name in generated)
         + manifest_bytes + transcript_bytes
-        + ((BUILD / "capture.vvp").stat().st_size if (BUILD / "capture.vvp").exists() else 0)
+        + sum(p.stat().st_size for p in vvp_paths if p.exists())
     )
     print()
     print(f"status={status}")
     print(f"images={len(generated)} -> {OUT}")
-    print(f"peak_rss_compile_mib={compile_result['peak_rss'] / (1024 ** 2):.1f}")
-    print(f"peak_rss_run_mib={run_result['peak_rss'] / (1024 ** 2):.1f}")
+    print(f"peak_rss_compile_mib={compile_peak / (1024 ** 2):.1f}")
+    print(f"peak_rss_run_mib={run_peak / (1024 ** 2):.1f}")
+    for name, res in run_results.items():
+        print(f"run_peak_rss_mib[{name}]={res['peak_rss'] / (1024 ** 2):.1f} "
+              f"wall_s[{name}]={res['wall']:.1f}")
     print(f"peak_generated_disk_mib={peak_disk / (1024 ** 2):.2f}")
     print(f"final_disk_mib={final_disk / (1024 ** 2):.2f}")
     print(f"deleted_ppm={deleted} ({ppm_bytes / (1024 ** 2):.2f} MiB)")

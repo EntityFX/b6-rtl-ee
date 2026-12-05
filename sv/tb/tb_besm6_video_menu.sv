@@ -247,6 +247,17 @@ module tb_besm6_video_menu #(
     check_text(23, 0, "F1/F2/F3 shortcuts   HOME/END first/last", 40);
     check_text(24, 0, "SD OK FAT OK  PAGE 3 MENU", 25);
 
+    // Rows below the menu footer must be blank.  In WIDE128 this catches a
+    // 5-bit row-port truncation that used to repeat the top of the menu in
+    // rows 34..47.
+    for (r = 25; r < (WIDE128 ? 48 : 30); r = r + 1)
+      for (c = 0; c < COLS; c = c + 1)
+        if (cell_char(r, c) !== " ") begin
+          $display("VIDEO_MENU nonblank below footer row=%0d col=%0d got=%02x",
+                   r, c, cell_char(r, c));
+          failures = failures + 1;
+        end
+
     // No undefined framebuffer cells on the used rows, and no X pixels.
     for (r = 0; r < 26; r = r + 1)
       for (c = 0; c < COLS; c = c + 1)

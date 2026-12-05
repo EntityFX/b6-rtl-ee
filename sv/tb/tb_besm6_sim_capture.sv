@@ -36,6 +36,18 @@ module tb_besm6_sim_capture;
   localparam int KEY_DEBOUNCE = 8;
   localparam int KEY_HOLD     = 20;
 
+  // The driver compiles this bench twice: the default wide run captures
+  // ACPU/TERM/DEBUG/MENU at 128x48; -DTB_BESM6_SIM_CAPTURE_NARROW captures
+  // only MENU at 80x30.
+`ifdef TB_BESM6_SIM_CAPTURE_NARROW
+  localparam bit WIDE128   = 1'b0;
+  localparam bit MENU_ONLY = 1'b1;
+`else
+  localparam bit WIDE128   = 1'b1;
+  localparam bit MENU_ONLY = 1'b0;
+`endif
+  localparam int COLS = WIDE128 ? 128 : 80;
+
   // 640x480@60 counters.  The capture loop is exactly one frame of clocks.
   localparam int H_VISIBLE = 640;
   localparam int V_VISIBLE = 480;
@@ -80,14 +92,24 @@ module tb_besm6_sim_capture;
   logic       ps2_clk_i    = 1'b1;
   logic       ps2_data_i   = 1'b1;
 
+  // Boot-file menu snapshot (SoC domain; the wrapper CDC's it to page 3).
+  logic [8*88-1:0] menu_names    = '0;
+  logic [7:0]      menu_count    = 8'd0;
+  logic [7:0]      menu_selected = 8'd0;
+  logic [7:0]      menu_page     = 8'd0;
+  logic [2:0]      menu_state    = 3'd0;
+  logic            menu_active   = 1'b0;
+
   logic        pclk_o, hsync_o, vsync_o, de_o;
   logic [23:0] rgb_o;
   logic [1:0]  page_sel_o;
+  logic        menu_up_o, menu_down_o, menu_page_up_o, menu_page_down_o;
+  logic        menu_home_o, menu_end_o, menu_enter_o, menu_rescan_o, menu_cancel_o;
   logic        print_idle_o, term_idle_o, vid_ready_o;
 
   besm6_tang_video_ui #(
     .COMPACT_PAGES(1'b0),      // full ACPU/TERM history
-    .WIDE128      (1'b1),      // 128x48 cells of 5x10 pixels
+    .WIDE128      (WIDE128),   // 1: 128x48/5x10, 0: 80x30/8x16
     .CLK_HZ       (CLK_HZ),
     .VID_CLK_HZ   (VID_CLK_HZ),
     .UART_BAUD    (BAUD),
@@ -128,6 +150,12 @@ module tb_besm6_sim_capture;
     .key_i       (key_i),
     .ps2_clk_i   (ps2_clk_i),
     .ps2_data_i  (ps2_data_i),
+    .menu_names_i    (menu_names),
+    .menu_job_count_i(menu_count),
+    .menu_selected_i (menu_selected),
+    .menu_page_i     (menu_page),
+    .menu_state_i    (menu_state),
+    .menu_active_i   (menu_active),
     .vid_clk_i   (vid_clk),
     .vid_rst_i   (rst),
     .pclk_o      (pclk_o),
@@ -136,6 +164,15 @@ module tb_besm6_sim_capture;
     .de_o        (de_o),
     .rgb_o       (rgb_o),
     .page_sel_o  (page_sel_o),
+    .menu_up_o       (menu_up_o),
+    .menu_down_o     (menu_down_o),
+    .menu_page_up_o  (menu_page_up_o),
+    .menu_page_down_o(menu_page_down_o),
+    .menu_home_o     (menu_home_o),
+    .menu_end_o      (menu_end_o),
+    .menu_enter_o    (menu_enter_o),
+    .menu_rescan_o   (menu_rescan_o),
+    .menu_cancel_o   (menu_cancel_o),
     .print_idle_o(print_idle_o),
     .term_idle_o (term_idle_o),
     .vid_ready_o (vid_ready_o)
@@ -240,6 +277,86 @@ module tb_besm6_sim_capture;
       default: gost_enc = 8'h0F;
     endcase
   endfunction
+
+  // ---------------------------------------------------------------------
+  // MENU page snapshot helpers.  The names are a representative first page of
+  // the 194-entry list; slot 3 is selected, page 1/25, state MENU.
+  // ---------------------------------------------------------------------
+  function automatic logic [87:0] n83(input string base, input int blen,
+                                      input string ext);
+    begin
+      n83 = {11{8'h20}};
+      for (int i = 0; i < blen; i = i + 1)
+        n83[i*8 +: 8] = base[i];
+      for (int i = 0; i < 3; i = i + 1)
+        n83[(8+i)*8 +: 8] = ext[i];
+    end
+  endfunction
+
+  task automatic prepare_menu_snapshot;
+    begin
+      menu_names = {8*88{1'b0}};
+      menu_names[0*88 +: 88] = n83("ALGOL", 5, "DUB");
+      menu_names[1*88 +: 88] = n83("ASSEM", 5, "DUB");
+      menu_names[2*88 +: 88] = n83("BEMSH", 5, "DUB");
+      menu_names[3*88 +: 88] = n83("BFIBON", 6, "DUB");
+      menu_names[4*88 +: 88] = n83("BHELLO", 6, "DUB");
+      menu_names[5*88 +: 88] = n83("DHRY", 4, "DUB");
+      menu_names[6*88 +: 88] = n83("HELLO", 5, "DUB");
+      menu_names[7*88 +: 88] = n83("SMOKE", 5, "DUB");
+      menu_count    = 8'd194;
+      menu_selected = 8'd3;
+      menu_page     = 8'd0;
+      menu_state    = 3'd2; // ST_MENU
+    end
+  endtask
+
+  function automatic logic [7:0] menu_cell(input int row, input int col);
+    menu_cell = dut.u_video.fb[row*COLS + col][7:0];
+  endfunction
+
+  task automatic check_menu_text(input int row, input int col,
+                                 input string s, input int len);
+    begin
+      for (int k = 0; k < len; k = k + 1) begin
+        if (menu_cell(row, col + k) !== s[k]) begin
+          $display("SIM_CAPTURE MENU CHAR row=%0d col=%0d got=%02x want=%02x (%s)",
+                   row, col + k, menu_cell(row, col + k), s[k], s);
+          $fflush();
+          failures = failures + 1;
+        end
+      end
+    end
+  endtask
+
+  task automatic check_menu_page;
+    begin
+      check_menu_text(2, 0, "BESM-6  SD/FAT  select image", 28);
+      check_menu_text(4, 2, "ALGOL.DUB", 9);
+      check_menu_text(7, 2, "BFIBON.DUB", 10);
+      if (menu_cell(7, 0) !== ">") begin
+        $display("SIM_CAPTURE FAIL: MENU cursor is not on slot 3");
+        $fflush();
+        failures = failures + 1;
+      end
+      check_menu_text(13, 0, "STATE MENU", 10);
+      check_menu_text(22, 0,
+        "UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel",
+        68);
+      check_menu_text(23, 0,
+        "F1/F2/F3 shortcuts   HOME/END first/last", 40);
+      check_menu_text(24, 0, "SD OK FAT NO  PAGE 3 MENU", 25);
+      // Rows below the footer must be blank in both geometries.
+      for (int r = 25; r < (WIDE128 ? 48 : 30); r = r + 1)
+        for (int c = 0; c < COLS; c = c + 1)
+          if (menu_cell(r, c) !== " ") begin
+            $display("SIM_CAPTURE FAIL: MENU text below footer row=%0d col=%0d",
+                     r, c);
+            $fflush();
+            failures = failures + 1;
+          end
+    end
+  endtask
 
   // ---------------------------------------------------------------------
   // Board stimulus helpers.
@@ -413,7 +530,7 @@ module tb_besm6_sim_capture;
             de_count = de_count + 1;
             if (px != 24'd0) begin
               nz_count = nz_count + 1;
-              if ((y >= 20) && (y < 30))
+              if (WIDE128 && (y >= 20) && (y < 30))
                 cell_lit[x / 5] = 1'b1;
             end
             x = x + 1;
@@ -499,9 +616,39 @@ module tb_besm6_sim_capture;
     rst = 1'b0;
 
     while (!vid_ready_o) @(posedge vid_clk);
-    $display("SIM_CAPTURE vid_ready vid_clk=%0d", vid_cycle_count);
+    $display("SIM_CAPTURE vid_ready vid_clk=%0d geometry=%0d",
+             vid_cycle_count, WIDE128);
     $fflush();
     wait_frames(2);
+
+    // ---- Narrow run: MENU page only (80x30, 8x16 cells) ----------------
+    if (MENU_ONLY) begin
+      prepare_menu_snapshot();
+      menu_active = 1'b1;
+      repeat (20) @(posedge clk);
+      wait_frames(2);
+      $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
+               dut.display_page, WIDE128);
+      $fflush();
+      if (dut.display_page !== 2'd3) fail("MENU page is not selected");
+      check_menu_page();
+      capture_frame("artifacts/sim_capture/menu80.ppm",
+                    de_count, nz_count, blank_nz, x_count,
+                    rows_done, cells_lit, last_cell_lit);
+      if (de_count != H_VISIBLE * V_VISIBLE) fail("MENU-80 frame DE is not 640x480");
+      if (x_count != 0) fail("MENU-80 frame contains X");
+      if (blank_nz != 0) fail("MENU-80 frame has non-black pixels outside DE");
+      total_de = de_count;
+      total_x  = x_count;
+      $display("SIM_CAPTURE summary frames=1 total_de=%0d total_X=%0d failures=%0d",
+               total_de, total_x, failures);
+      if (failures == 0)
+        $display("TB_BESM6_SIM_CAPTURE PASS");
+      else
+        $display("TB_BESM6_SIM_CAPTURE FAIL");
+      $fflush();
+      $finish;
+    end
 
     // ---- Scripted key sequence: F1-F4, arrows, PgUp/PgDn, Home/End -----
     key_f1;
@@ -613,7 +760,26 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
-    $display("SIM_CAPTURE summary frames=4 total_de=%0d total_X=%0d failures=%0d",
+    // ---- MENU page (128x48, 5x10 cells) -------------------------------
+    prepare_menu_snapshot();
+    menu_active = 1'b1;
+    repeat (20) @(posedge clk);
+    wait_frames(2);
+    $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
+             dut.display_page, WIDE128);
+    $fflush();
+    if (dut.display_page !== 2'd3) fail("MENU page is not selected");
+    check_menu_page();
+    capture_frame("artifacts/sim_capture/menu128.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("MENU-128 frame DE is not 640x480");
+    if (x_count != 0) fail("MENU-128 frame contains X");
+    if (blank_nz != 0) fail("MENU-128 frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    $display("SIM_CAPTURE summary frames=5 total_de=%0d total_X=%0d failures=%0d",
              total_de, total_x, failures);
     if (failures == 0)
       $display("TB_BESM6_SIM_CAPTURE PASS");

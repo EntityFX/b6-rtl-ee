@@ -831,23 +831,28 @@ latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
 A partial gallery now exists under
 [`docs/images/sim/`](images/sim/), captured by
 `tools/capture_sim_screens.py` from `sv/tb/tb_besm6_sim_capture.sv` (Icarus
-Verilog, 640x480, WIDE128 128x48, full ACPU/TERM history). The exact command,
-per-image descriptions and measured values are in
-[`manifest.txt`](images/sim/manifest.txt).
+Verilog, 640x480). The exact commands, per-image descriptions and measured
+values are in [`manifest.txt`](images/sim/manifest.txt).
 
 Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
-**TERMINAL**, **DEBUG**, and a full-frame **sync/DE/zero-X** proof. Every image
-is marked **"simulation render, not a hardware capture"**. The measured frame is
+**TERMINAL**, **DEBUG**, **MENU** in both geometries (80x30/8x16 and
+128x48/5x10; 194-entry list, `>` cursor, STATE/FILES/SEL/PAGE line and both
+footer lines), and a full-frame **sync/DE/zero-X** proof. Every image is marked
+**"simulation render, not a hardware capture"**. The measured frame is
 `DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black pixels
 outside `DE`.
 
-Still pending: **MENU** (194 entries, list/details/paging), LOADING, ERROR and
-the octal-width MEMORY dump. The master video core exposes only pages 0 = ACPU,
-1 = TERM, 2 = DEBUG; the menu/arrow and debug-memory work is on the unmerged
-`feat/arrow-menu` and `feat/debug-mem` branches. The key decoder consumes
-F4/arrows/PgUp/PgDn/Home/End but has no page action in this core, so no menu
-screenshot is possible until those branches land. The gallery remains a set of
-images plus this short section — no new Markdown document.
+The 128x48 MENU capture exposed a real rendering defect: `menu_char` and
+`menu_attr` took a 5-bit row while WIDE128 has 48 rows (0..45), so rows 32..45
+truncated and repeated rows 0..13 in the lower half. The row ports are now
+6 bits, and `tb_besm6_video_menu.sv` checks that rows below the footer stay
+blank. The committed PNGs are from the fixed RTL.
+
+Still pending: the octal-width **MEMORY dump** (unmerged `feat/debug-mem`
+branch), MENU SCAN/LOAD/DONE/ERROR state variants (supported by the page, not
+separately captured), and the LOADING/ERROR full-screen variants from the
+Phase 13 plan. The gallery remains a set of images plus this short section — no
+new Markdown document.
 
 ### 5.2. Hybrid media DPI details
 

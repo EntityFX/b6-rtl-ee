@@ -52,6 +52,10 @@ class ArrowMenuSourceTests(unittest.TestCase):
         for token in ("menu_page_i", "PGUP/PGDN page",
                       "HOME/END first/last", "dec_at3", "menu_attr"):
             self.assertIn(token, video)
+        # WIDE128 has 48 rows; a 5-bit row port truncates rows 32..45 and
+        # repeats the top of the menu in the lower half.
+        self.assertIn("menu_char(input logic [5:0] row", video)
+        self.assertIn("menu_attr(input logic [5:0] row", video)
         self.assertTrue((TB / "tb_besm6_video_menu.sv").is_file())
         self.assertTrue((TB / "tb_besm6_menu_194.sv").is_file())
 
