@@ -52,6 +52,7 @@ module besm6_tang60k_console_top #(
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
+    .SD_MENU(1'b1),
     .VIDEO_ENABLE(1'b0),
     .VIDEO_COMPACT(1'b1),
     .PLL_IMPL(PLL_IMPL)

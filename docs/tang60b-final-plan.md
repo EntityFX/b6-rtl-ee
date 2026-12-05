@@ -92,6 +92,8 @@ compact video → **104/118**.
 First successful 60B P&R + `gowin_pack`, 2026-12-05:
 `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES=1` (print/media tied
 off), ABC9 flow, `GW5AT-LV60PG484AC1/I0`, Dock CST, beta 0.8, seed 1.
+The build used the **legacy SD store** (`SD_MENU=0`); `SD_MENU=1` is now
+wired in the console top and requires the next build.
 
 | Metric | Value |
 |---|---:|
