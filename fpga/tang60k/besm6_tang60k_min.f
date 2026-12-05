@@ -50,6 +50,7 @@ sv/rtl/besm6_sd_arbiter.sv
 sv/rtl/besm6_fat_dir_reader.sv
 sv/rtl/besm6_fat_file_stream.sv
 sv/rtl/besm6_job_image_loader.sv
+sv/rtl/besm6_file_list.sv
 sv/rtl/besm6_dub_menu.sv
 sv/rtl/besm6_sd_loader_top.sv
 sv/rtl/besm6_tang_sd_menu.sv
