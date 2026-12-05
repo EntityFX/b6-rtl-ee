@@ -193,14 +193,23 @@ module besm6_fpu_unit (
     //     48-iteration loops.
     // ------------------------------------------------------------------
     localparam int DIV_STEPS_PER_CYCLE = 2;
+`ifdef BESM6_GOWIN_DSP
+    // Gowin area build: the divider remainder/quotient are provably bounded
+    // by +/-3*2^41, so 45 bits are sufficient (the package oracle uses 64).
+    localparam int DIV_W = 45;
+`else
+    localparam int DIV_W = 64;
+`endif
+    localparam logic signed [DIV_W-1:0] DIV_BIT40 = BIT40;
+    localparam logic        [DIV_W-1:0] DIV_2BIT40_M1 = 64'd2 * BIT40 - 64'd1;
     localparam int DIV_ITERATIONS =
         (40 + DIV_STEPS_PER_CYCLE - 1) / DIV_STEPS_PER_CYCLE;
     localparam logic [5:0] DIV_ITERATIONS_Q = DIV_ITERATIONS;
     localparam logic [5:0] PACK_GROUPS = 6'd6;
 
     typedef struct packed {
-        logic signed [63:0] rem;
-        logic signed [63:0] quot;
+        logic signed [DIV_W-1:0] rem;
+        logic signed [DIV_W-1:0] quot;
         logic [39:0]        bitmask;
         logic               stop;
     } div_state_t;
@@ -215,18 +224,18 @@ module besm6_fpu_unit (
     // sign test, same quotient/remainder updates).
     function automatic div_state_t fpu_div_one_step(
         input div_state_t s,
-        input logic signed [63:0] d
+        input logic signed [DIV_W-1:0] d
     );
         div_state_t n;
-        logic [63:0] tmp;
+        logic [DIV_W-1:0] tmp;
         begin
             n = s;
             if (!n.stop) begin
                 if (n.rem == 64'sd0) begin
                     n.stop = 1'b1;
                 end else begin
-                    tmp = n.rem + BIT40 - 64'd1;
-                    if (tmp < (64'd2 * BIT40 - 64'd1)) begin
+                    tmp = n.rem + DIV_BIT40 - 1;
+                    if (tmp < DIV_2BIT40_M1) begin
                         n.rem = n.rem * 2;
                     end else if ($signed(n.rem ^ d) >= 0) begin
                         n.quot = n.quot + n.bitmask;
@@ -244,7 +253,7 @@ module besm6_fpu_unit (
 
     function automatic div_state_t fpu_div_group_step(
         input div_state_t s,
-        input logic signed [63:0] d
+        input logic signed [DIV_W-1:0] d
     );
         div_state_t n;
         begin
@@ -606,9 +615,9 @@ module besm6_fpu_unit (
     logic [47:0] v_q;
 
     // DIV scratch (same names/roles as nr_div).
-    logic signed [63:0] rem_q;
-    logic signed [63:0] div_q;
-    logic signed [63:0] quot_q;
+    logic signed [DIV_W-1:0] rem_q;
+    logic signed [DIV_W-1:0] div_q;
+    logic signed [DIV_W-1:0] quot_q;
     logic [31:0] qe_q;
     logic [39:0] bitmask_q;
     logic        stop_q;
@@ -623,12 +632,12 @@ module besm6_fpu_unit (
     logic [31:0] div_ne_init;
     logic        div_short;
 
-    logic signed [63:0] div_n;
-    logic signed [63:0] div_d;
+    logic signed [DIV_W-1:0] div_n;
+    logic signed [DIV_W-1:0] div_d;
     logic [31:0] div_ne;
     logic [31:0] div_qe;
-    logic signed [63:0] div_rem;
-    logic signed [63:0] div_div;
+    logic signed [DIV_W-1:0] div_rem;
+    logic signed [DIV_W-1:0] div_div;
     logic [63:0] div_bitmask;
 
     always_comb begin

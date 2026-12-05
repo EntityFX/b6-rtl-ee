@@ -8,12 +8,14 @@ the measured pipeline core OOC.  No numerical behaviour changes: the DSP
 multiplier is bit-identical to `besm6_fpu_pkg::me_multiply`, and the DSP branch
 runs the same 23,844-vector FPU equivalence test as the original path.
 
-**Result in one line:** nine `MULT12X12` blocks reduce the FPU block by
-**2,958 LUT1..LUT4 (-19.5%)** and the core OOC netlist by **3,546 LUT1..LUT4
-(-17.4%; -3,754 nextpnr LUT4, -16.5%)** with no FF/latency change, using the
-opt-in `BESM6_GOWIN_DSP` macro.  The short blocker is that `gowin_pack`
-(Apicula 0.37.dev7) cannot yet fuse these DSP cells for GW5AT-60B/GW5AST-138C,
-so the macro stays off for the current board bitstream flow (§7).
+**Result in one line:** the opt-in Gowin area build (`BESM6_GOWIN_DSP`) uses
+nine `MULT12X12` blocks plus a 45-bit divider datapath.  It reduces the FPU
+block by **2,962 LUT1..LUT4 (-19.5%)** and the core OOC netlist by
+**3,862 LUT1..LUT4 (-18.9%; -5,135 nextpnr LUT4, -22.6%)** with 38 fewer FF
+and no latency change.  The default build is unchanged (core pack-only still
+22,708 LUT4).  The short blocker is that `gowin_pack` (Apicula 0.37.dev7)
+cannot yet fuse these DSP cells for GW5AT-60B/GW5AST-138C, so the area macro
+stays off for the current board bitstream flow (§7).
 
 ## 1. Where the FPU area goes
 
@@ -74,6 +76,17 @@ explicit primitive (or a custom techmap), not a flag.
 * add the 82-bit product and apply the identical sign-completion tail
   (`~man`, `mr ^ (2^40-1)`, `+1`, `man += mr>>40`, `mr &= 2^40-1`).
 
+The same `BESM6_GOWIN_DSP` build also narrows the non-restoring divider state
+from 64 to 45 bits (`DIV_W`).  The loop values are provably bounded by
+`±3*2^41`: the remainder starts at `|mantissa| << 1` (`< 2^42`), stays within
+`±|divisor|` (`<= 2^41`), and after `*2 ± divisor` is `< 3*2^41`; the quotient
+is a sum of `2^39..2^0`.  The original 64-bit package oracle and this 45-bit
+replica therefore produce identical bits, and the 23,844-vector test covers
+the zero/tiny/exact-divisor/negative cases.  The default build keeps
+`DIV_W=64`: measured alone, the 45-bit divider increased the packed default
+LUT4 by 130 (22,708 -> 22,838) even though it reduced raw LUT/ALU/FF, so it is
+enabled only in the area build where it helps.
+
 `MULT12X12` is used with all register parameters at `BYPASS`, so it is a
 combinational unsigned `A*B` with `DOUT[23:0]`.  Unlike `MULT9X9`/`MULT18X18`,
 the GW5A `MULT12X12` primitive has no `ASIGN`/`BSIGN` ports; it is the fixed
@@ -92,44 +105,63 @@ the Sky130 libraries.
 
 ## 4. Measured before/after
 
-### FPU block (`besm6_fpu_unit`, `synth_gowin -family gw5a -noiopads`)
+All columns use the same `synth_gowin -family gw5a` flow.  "Original" is
+master `90eb26f`; "Default" is the committed RTL with the macro off (the
+multiplier refactor only); "Area build" is `-D BESM6_GOWIN_DSP` (9 DSPs +
+`DIV_W=45`).
 
-| Metric | Baseline | `BESM6_GOWIN_DSP` | Delta |
-|---|---:|---:|---:|
-| LUT1..LUT4 | 15 165 | **12 207** | **-2 958 (-19.5%)** |
-| LUT4 only | 6 955 | 4 544 | -2 411 (-34.7%) |
-| MUX2_LUT5..8 | 4 645 | 4 747 | +102 (+2.2%) |
-| ALU | 1 645 | 1 671 | +26 (+1.6%) |
-| DSP | 0 | **9** | +9 |
-| FF | 826 | 826 | 0 |
+### FPU block (`besm6_fpu_unit`, `-noiopads`)
+
+| Metric | Original | Default | Area build | Area vs original |
+|---|---:|---:|---:|---:|
+| LUT1..LUT4 | 15 165 | 14 299 | **12 203** | **-2 962 (-19.5%)** |
+| LUT4 only | 6 955 | 6 896 | 4 589 | -2 366 (-34.0%) |
+| MUX2_LUT5..8 | 4 645 | 3 921 | 4 881 | +236 (+5.1%) |
+| ALU | 1 645 | 1 645 | 1 519 | -126 (-7.7%) |
+| DSP | 0 | 0 | **9** | +9 |
+| FF | 826 | 826 | 807 | -19 (-2.3%) |
 
 Multiplier alone: 6 292 -> 2 116 LUT1..4 (**-4 176, -66.4%**), MUX
 1 852 -> 819, ALU 347 -> 373, DSP 0 -> 9.
 
+The 45-bit divider alone (measured by enabling it without DSP) gives FPU block
+14 132 LUT1..4 / 3 756 MUX / 1 514 ALU / 811 FF.  It is not used in the
+default build because it raised the packed default core LUT4 from 22 708 to
+22 838; inside the area build it is a clear additional win (`DIV_W` is tied to
+the same macro).
+
 ### Core-only OOC harness (`besm6_core_pipe_ooc`)
 
-Same `synth_gowin -family gw5a` mapping flow for both columns.  The harness is
+Same `synth_gowin -family gw5a` mapping flow for every column.  The harness is
 `synth/ecp5/besm6_core_pipe_ooc.sv`; it adds only the LFSR/capture logic and
 leaves the core RTL untouched.
 
-| Metric | Baseline | `BESM6_GOWIN_DSP` | Delta |
-|---|---:|---:|---:|
-| LUT1..LUT4 (Yosys stat) | 20 394 | **16 848** | **-3 546 (-17.4%)** |
-| LUT4 only (Yosys stat) | 9 474 | 7 095 | -2 379 (-25.1%) |
-| MUX2_LUT5..8 (Yosys stat) | 4 690 | 4 291 | -399 (-8.5%) |
-| ALU (Yosys stat) | 2 057 | 2 078 | +21 |
-| FF (Yosys stat) | **4 484** | **4 484** | 0 |
-| DSP (Yosys stat) | 0 | **9** | +9 |
+| Metric | Original | Default | Area build | Area vs original |
+|---|---:|---:|---:|---:|
+| LUT1..LUT4 (Yosys stat) | 20 394 | 20 690 | **16 532** | **-3 862 (-18.9%)** |
+| LUT4 only (Yosys stat) | 9 474 | 9 291 | 6 647 | -2 827 (-29.8%) |
+| MUX2_LUT5..8 (Yosys stat) | 4 690 | 5 177 | 4 272 | -418 (-8.9%) |
+| ALU (Yosys stat) | 2 057 | 1 965 | 1 850 | -207 (-10.1%) |
+| FF (Yosys stat) | **4 484** | 4 461 | 4 446 | -38 (-0.8%) |
+| DSP (Yosys stat) | 0 | 0 | **9** | +9 |
 
-`nextpnr-himbaechel --pack-only` on the two netlists (GW5AST-138C chipdb,
-same seed/CST, no place/route):
+The default Yosys LUT1..4 rises slightly because isolating the multiplier in a
+module changes ABC sharing; the packed core result below is unchanged.
 
-| Metric | Baseline | `BESM6_GOWIN_DSP` | Delta |
-|---|---:|---:|---:|
-| nextpnr LUT4 | 22 708 | **18 954** | **-3 754 (-16.5%)** |
-| ALU | 2 018 | 2 130 | +112 |
-| DFF | 4 461 | 4 484 | +23 (packer merge) |
-| `MULT12X12` | 0 | **9** | +9 |
+`nextpnr-himbaechel --pack-only` on the netlists (GW5AST-138C chipdb, same
+seed/CST, no place/route):
+
+| Metric | Original | Default | Area build | Area vs original |
+|---|---:|---:|---:|---:|
+| nextpnr LUT4 | 22 708 | 22 708 | **17 573** | **-5 135 (-22.6%)** |
+| ALU | 2 018 | 2 018 | 1 902 | -116 (-5.7%) |
+| DFF | 4 461 | 4 461 | 4 446 | -15 (-0.3%) |
+| `MULT12X12` | 0 | 0 | **9** | +9 |
+
+The default core is identical in the packed metric (22,708 LUT4, 4,461 DFF,
+0 DSP); only the area build changes it.  The 45-bit divider accounts for
+18,954 -> 17,573 LUT4 inside the area build; the nine DSPs account for the
+rest (22,708 -> 18,954, measured without the divider narrowing).
 
 The documented P&R baseline is 24,967 LUT4 / 4,484 FF / 0 DSP on
 GW5AST-138C (`docs/fpga-profiles.md`).  Full P&R was **not** rerun here because
@@ -143,9 +175,10 @@ placeable from the DSP-resource point of view.
 
 * `tests/test_besm6_fpu_unit.py` - original path, 23,844 checks, PASS.
 * `tests/test_besm6_fpu_dsp.py` - `-DBESM6_GOWIN_DSP` + behavioral
-  `MULT12X12` model: the same 23,844 FPU checks, **plus** a direct
-  `besm6_fpu_mul` vs `me_multiply` comparison over the edge set and 300,000
-  deterministic-random operand pairs, PASS.
+  `MULT12X12` model: the same 23,844 FPU checks (including the 45-bit divider
+  and its 1..21-cycle DIV bound), **plus** a direct `besm6_fpu_mul` vs
+  `me_multiply` comparison over the edge set and 300,000 deterministic-random
+  operand pairs, PASS.
 * `tests/test_besm6_core_pipe_isa_sweep.py`, `test_besm6_core_pipe_lockstep.py`,
   `test_besm6_cpu_top_pipe_lockstep.py`, `test_besm6_pipeline_units.py` -
   PASS; no cycle/retire/state change (the multiplier is combinational, so the
@@ -241,8 +274,14 @@ Consequences:
 * Full place-and-route timing of the DSP netlist was not measured (shared host
   constraint).  The DSP multiplier is combinational, so no new clock latency
   is introduced.
-* A non-DSP reformulation was also measured and rejected: one behavioral
-  41x41 product costs 8 402 LUT1..4 (vs 6 292 for the original two-product
-  `me_multiply`), and an unsigned two-product rewrite only saves ~77 LUT.
-  The original behavioral multiplier is already the smaller LUT-mapping form;
-  DSP is the only meaningful area win.
+* A non-DSP multiplier reformulation was also measured and rejected: one
+  behavioral 41x41 product costs 8 402 LUT1..4 (vs 6 292 for the original
+  two-product `me_multiply`), and an unsigned two-product rewrite only saves
+  ~77 LUT.  The original behavioral multiplier is already the smaller
+  LUT-mapping form.
+* The 45-bit divider was also measured as an unconditional default change and
+  rejected there (packed core LUT4 22 708 -> 22 838).  It is kept only inside
+  the area build, where it takes the core from 18 954 to 17 573 LUT4.
+* The default build's core packed result is unchanged (22 708 LUT4, 4 461 DFF,
+  0 DSP); its FPU block mapping changes because the multiplier is isolated in
+  `besm6_fpu_mul`, but ABC re-shares it at core level.
