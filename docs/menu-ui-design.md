@@ -103,17 +103,28 @@ fake percentages are shown if the total is unknown.
 
 ## 7. `.DUB` vs `.JOB` contract
 
-The on-board menu lists **8.3 `*.DUB` entries**.  The content is a
-host-prepared, pre-encoded job image; the host converts the `.dub` text with
-the existing C#/COSY path.  The FPGA does not parse `.dub` text on-board.
+**Target (native).**  The card is an ordinary FAT16/32 volume.  The folder
+holds `.dub` **text** jobs plus the OS/translator tapes (`monsys.9`, `b.7`,
+`librar.12/37`, `bemsh.739`).  The loader writes the selected `.dub` text to
+the job drum in COSY; the machine boots MONSYS, which compiles the text with
+its built-in translators.  No host compiler is required.
+
+**Current / fallback (proven, hosted).**  For the 60K MIN and early bring-up
+the card carries host-prepared, pre-encoded `.JOB` images (the host converts
+`.dub` with the C#/COSY path); the FPGA loads the image directly.  Native
+MONSYS boot is not yet proven.  The on-board menu lists 8.3 `*.DUB`/`*.JOB`
+entries in both cases.
 
 The card image contains **all 194 `.dub` examples** from
-`C:\projects\besm6.net\examples` (recursive; 194 files, 460,384 B), converted
-to pre-encoded jobs.  The FAT root holds 194 `.DUB` entries; a host-side
-manifest (and optionally `MANIFEST.TXT` on the card) maps each 8.3 name to the
-original `examples/...` path, shown as `SOURCE` in the detail block.  The
-image is 32/64 MiB as required; the media map starts at sector 24576.  The
-list is paged (`MENU 194`, `PAGE n/m`), never truncated to F1/F2/F3.
+`C:\projects\besm6.net\examples` (recursive; 194 files, 460,384 B).  The FAT
+root holds 194 entries; a host-side manifest (and optionally `MANIFEST.TXT`)
+maps each 8.3 name to the original `examples/...` path, shown as `SOURCE` in
+the detail block.  The list is paged (`MENU 194`, `PAGE n/m`), never
+truncated to F1/F2/F3.
+
+Prototype note: the current simulation image uses a FAT partition plus a raw
+media map at LBA 24576; the target is a plain FAT folder.  The prototype
+layout is a bring-up shortcut, not the shipping contract.
 
 ## 8. Implementation notes
 
@@ -169,10 +180,11 @@ The АЦПУ line is **128 characters**; the monitor text grid is 80×30, so the
   line buffer and shows an 80-column viewport.  `←/→` scroll by 8/16 columns,
   `Home/End` jump; the status shows `COL nnn-nnn/128`.  The 8×16 font is
   unchanged.  No character is lost; the line structure is preserved.
-- **Full mode (138K, 128 columns).**  A 5×8 glyph cell (128×5 = 640 px) shows
-  all 128 columns on 640×480; 128×60 cells.  BSRAM cost rises from ~3 blocks
-  (80×30) to ~7 blocks; the 138K (340 BSRAM) has room; the 60B compact video
-  (5 blocks) uses window mode instead.
+- **Full mode (138K, 128 columns).**  A **5×10** cell (128×5 = 640 px wide,
+  48×10 = 480 px high) shows all 128 columns on 640×480 as a **128×48** grid;
+  this is the 1.5×-smaller font (8×16 → 5×10).  BSRAM cost rises from ~5
+  blocks (80×30) to ~9–11 blocks for a 3-page history; the 138K (340 BSRAM)
+  has room; the 60B compact video uses window mode instead.
 
 The print path writes a 128-character record; `0xFE` ends the record.  The
 line buffer/ring wraps at 128, never at 80.  The other pages (TERM/DEBUG/MEM)
@@ -182,5 +194,6 @@ stay 80×30.  The print stream can also be captured to SD/UART for a full
 ## 11. Non-claims
 
 - No hardware monitor, SD card, or board validation.
-- No on-FPGA `.dub` text encoding; no native MONSYS boot.
+- Native MONSYS boot / on-FPGA `.dub` text compilation is **not yet proven**;
+  the proven path is hosted/pre-encoded `.JOB`.  The target is the native path.
 - No HDMI in the OSS flow; VGA pin map remains placeholder until verified.
