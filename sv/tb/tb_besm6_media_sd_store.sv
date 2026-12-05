@@ -280,9 +280,12 @@ module tb_besm6_media_sd_store;
     end
   endtask
 
-  integer errors, cycles, i;
+  integer errors, cycles, i, j;
+  integer cross_off [0:10];
+  integer cw;
   logic [47:0] got, want;
   logic [47:0] pattern;
+  logic [47:0] cpat;
 
   always @(posedge clk) if (!rst) cycles = cycles + 1;
 
@@ -374,6 +377,52 @@ module tb_besm6_media_sd_store;
 
     // A clean flush after the page change must still complete.
     do_flush;
+
+    // Exhaustive cross-sector writes in page 2.  These are exactly the words
+    // whose six bytes straddle a 512-byte sector boundary (word bytes
+    // sector_word(s).., lane sector_lane(s)=2 or 4), so they exercise both
+    // halves of the streaming pack/unpack and the two-sector dirty mask.
+    cross_off[0]  = 85;   cross_off[1]  = 170;  cross_off[2]  = 256;
+    cross_off[3]  = 341;  cross_off[4]  = 426;  cross_off[5]  = 512;
+    cross_off[6]  = 597;  cross_off[7]  = 682;  cross_off[8]  = 768;
+    cross_off[9]  = 853;  cross_off[10] = 938;
+
+    for (i = 0; i < 11; i = i + 1) begin
+      cw   = 2048 + cross_off[i];
+      cpat = 48'hC0DE00000000 + i;
+      do_write(cw, cpat);
+    end
+    do_flush;
+    for (i = 0; i < 11; i = i + 1) begin
+      cw   = 2048 + cross_off[i];
+      cpat = 48'hC0DE00000000 + i;
+      for (j = 0; j < 6; j = j + 1) begin
+        if (card_byte(cw*6 + j) !== cpat[j*8 +: 8]) begin
+          errors = errors + 1;
+          $display("SD_STORE_ERROR cross2 word=%0d byte %0d card=%02x want=%02x",
+                   cw, j, card_byte(cw*6 + j), cpat[j*8 +: 8]);
+        end
+      end
+    end
+
+    // Evict page 2 with page 3, then reload page 2 from the card and verify
+    // every cross-sector word through the streaming read path.
+    do_read(21'd3072, got);
+    want = card_word(3072);
+    if (got !== want) begin
+      errors = errors + 1;
+      $display("SD_STORE_ERROR page3 word3072 got=%012x want=%012x", got, want);
+    end
+    for (i = 0; i < 11; i = i + 1) begin
+      cw   = 2048 + cross_off[i];
+      cpat = 48'hC0DE00000000 + i;
+      do_read(cw, got);
+      if (got !== cpat) begin
+        errors = errors + 1;
+        $display("SD_STORE_ERROR reload word=%0d got=%012x want=%012x",
+                 cw, got, cpat);
+      end
+    end
 
     if (errors == 0)
       $display("TB_BESM6_MEDIA_SD_STORE PASS cycles=%0d", cycles);

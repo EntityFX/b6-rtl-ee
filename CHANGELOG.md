@@ -22,6 +22,11 @@
 
 ### Changed
 
+- SD media store: sector beats переведены на потоковый byte valid/ready
+  (`besm6_sd_spi_stream` + тонкий legacy-адаптер `besm6_sd_spi`). Убраны два
+  4096-битных буфера в SPI и `work_buf_q` в store; page cache остался
+  1024×48 single-write-port BSRAM. Измерено на GW5A: `besm6_media_sd_store`
+  10 907 → **504 LUT4**, 12 720 → **466 DFFCE**, 3 SPX9 без изменений.
 - Документация консолидирована: README, docs index, status, regression gate.
 - Репозиторий: `archive/` для закрытого microcode-пилота, `hardware/` для
   chip specs, `tapes/manifest.json`, `tapes/local/` для локальных образов.

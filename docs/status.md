@@ -145,7 +145,7 @@ place-and-route, **не** fmax и **не** utilization полного дизай
 |---|---|---|---:|---:|---:|---|
 | `besm6_core_pipe_ooc`, GW5AT-60B | только pipeline core; beta=0.8; экспериментальный CST | 24 967 LUT4 | 4 484 FF | 0 | **21,37 МГц** | measured (OOC P&R; default placer failed; hold/timing warnings) |
 | `besm6_core_pipe_ooc`, GW5AST-138C | тот же core | 24 967 LUT4 | 4 484 FF | 0 | **20,31 МГц** | measured (OOC P&R; экспериментальный CST) |
-| `besm6_media_sd_store` | весь SD store + `besm6_sd_spi` + sector buffers; page cache 1024×48 | 10 907 LUT4; всего 19 481 LUT1–4 (1 191 LUT1 + 691 LUT2 + 6 692 LUT3 + 10 907 LUT4) | 12 720 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping |
+| `besm6_media_sd_store` | весь SD store + byte-stream `besm6_sd_spi_stream`; page cache 1024×48; без 4096-битных sector beats | 504 LUT4; всего 929 LUT1–4 (66 LUT1 + 175 LUT2 + 184 LUT3 + 504 LUT4) | 466 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping (streaming refactor) |
 | `besm6_tang_video_ui`, compact | video core + keyboard/CDC/board glue, `COMPACT_PAGES=1` | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
 | `besm6_tang_video_ui`, full | то же, `COMPACT_PAGES=0` | 5 994 LUT1–4 | 3 034 DFF | **9 DPX9B** | — | measured mapping |
 | `besm6_video_text`, compact | только video core | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |
@@ -179,7 +179,7 @@ BSRAM-бюджет. Здесь для консервативности оста�
 |---|---|---|---|
 | 60B core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **21,37 МГц** | **measured** | OOC, beta=0.8, experimental CST, hold warnings; **не board** |
 | 138C core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **20,31 МГц** | **measured** | OOC, experimental CST; **не board** |
-| SD store mapping | 10 907 LUT4 / 12 720 DFF / **3 SPX9** | **measured** | mapping only; 19 481 LUT1–4 всего |
+| SD store mapping | 504 LUT4 / 466 DFF / **3 SPX9** | **measured** | mapping only; 929 LUT1–4 всего; до streaming-рефактора было 10 907 LUT4 / 12 720 DFF |
 | video/UI integration mapping | 4 774–5 994 LUT; 5–9 DPX9B | **measured** | mapping only; alternate scope |
 | text video core mapping | 3 849–5 312 LUT; 5–11 BSRAM | **measured** | mapping only; alternate scope |
 | 60K BSRAM budget | 104/118 (compact) или 110/118 (full) | **estimate** (budget arithmetic) | сумма измеренных mapping-чисел, не fit |

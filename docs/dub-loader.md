@@ -221,7 +221,7 @@ New modules in `sv/rtl/`:
 | `besm6_sd_loader_top.sv` | integration wrapper: two staged inits, scan/load, media-store write port, flush + handover re-init, external media port | `::test_fat_menu_job_load_and_media_handover` |
 | `besm6_tang_sd_menu.sv` | Tang board adapter around `besm6_sd_loader_top`: media word port, SD pins, menu UART, menu/owner/init status and the boot-release signal | `tests/test_besm6_tang_sd_menu.py::test_wrapper_fat_menu_job_and_handover` |
 | existing `besm6_sd_spi.sv` | SPI-mode init + CMD17/CMD24 sector engine | `::test_sd_spi_init_and_read`, integration |
-| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; `BASE_SECTOR`; page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector) + integration |
+| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; `BASE_SECTOR`; byte-stream sector port (`besm6_sd_spi_stream`); page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector + stream backpressure) + integration |
 
 `besm6_tang138k_top` and `fpga/tang60k/besm6_tang60k_top` gained a
 `MEDIA_SD_BASE_SECTOR` parameter (Tang 60K wrapper defaults to 24576; the
@@ -393,8 +393,8 @@ Current result in this worktree:
   stream; job writer; strict-card CMD17);
 - `tests/test_besm6_media.py`: **2 passed** (directed media bench + extra
   parameterized slots);
-- `tests/test_besm6_media_sd_store.py`: **2 passed** (read/write/flush/evict +
-  `BASE_SECTOR`);
+- `tests/test_besm6_media_sd_store.py`: **3 passed** (read/write/flush/evict,
+  cross-sector writes, `BASE_SECTOR`, streaming-read backpressure);
 - `tests/test_besm6_sd_loader.py`: **2 passed**: the arbiter bench and the
   end-to-end FAT-menu/job/handover bench;
 - `tests/test_besm6_tang_sd_menu.py`: **1 passed**: the same flow through the
