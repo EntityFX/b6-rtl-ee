@@ -130,7 +130,7 @@ RTL и стенды разрабатывались ИИ-агентами под 
 
 ## 5. RTL-архитектура
 
-![Рис. 1. Общая архитектура SoC: CPU, MMU, шина, память, boot, сервисы и периферия.](diagrams/01-general-soc.png)
+![Рис. 1. Общая архитектура SoC: CPU, MMU, шина, память, boot, сервисы и периферия.](../diagrams/01-general-soc.png)
 
 *Рис. 1. Общая архитектура SoC. Исходник: `diagrams/01-general-soc.svg`.*
 
@@ -148,7 +148,7 @@ MMU встроена в fetch/data официального SoC-топа: page r
 
 Page walk и TLB отсутствуют; физическая память — 32K слов в default, 32/64/128K в FPGA-профилях. Это осознанный срез, не побитовая реконструкция исторической виртуальной памяти.
 
-![Рис. 2. Тракт виртуального адреса и paging: PTE, page-fault, direct/identity.](diagrams/02-address-paging.png)
+![Рис. 2. Тракт виртуального адреса и paging: PTE, page-fault, direct/identity.](../diagrams/02-address-paging.png)
 
 *Рис. 2. Тракт адреса и paging. Исходник: `diagrams/02-address-paging.svg`.*
 
@@ -188,7 +188,7 @@ Guest MMIO использует `*77` ABI: `EA[3:0]=0` — адрес в рег�
 
 Конвейер не подключён по умолчанию: `besm6_machine` собирается с golden `besm6_core`, pipeline-ветка — `-DBESM6_PIPE_CORE`. Это сохраняет golden-поведение и 13/13-базу. На `assem` CPI 2,916 против 4,246, после stale-prefetch fix `b/hello` — 3,025 против 4,315; точно доказаны 13 из 13 pipeline `.dub` — 10 примеров до retimed FPU и три Dhrystone после (раздел 7.2).
 
-![Рис. 3. Структура процессора: I/A/D-шины, M[1..15], ALU и FPU.](diagrams/06-processor.png)
+![Рис. 3. Структура процессора: I/A/D-шины, M[1..15], ALU и FPU.](../diagrams/06-processor.png)
 
 *Рис. 3. Структура процессора: fetch/decode, address unit, индексные регистры, ALU, FPU, extracode. Исходник: `diagrams/06-processor.svg`.*
 
@@ -386,15 +386,15 @@ Lockstep сравнивает golden `besm6_core` и `besm6_core_pipe` по reti
 
 **Профили.** A200T (XC7A200T) — 32/64/128K×48 в B-SRAM, SD SPI, paged MMU opt-in. Zynq-7020 — 32/64K BRAM, 128K external SRAM; PS/ARM владеет SD/FAT и политикой swap. Tang 138K — 32/64K B-SRAM, 128K external SRAM или DDR3 seam (placeholder); AE350 описан, но не инстанцирован. Общий слой: `besm6_mem_bsram`/`besm6_mem_extsram`/`besm6_mem_ddr3`, `besm6_sd_spi`, `besm6_media_sd_store` (6 байт/слово, page = 12 секторов), параметры `MEM_WORDS`/`PHYS_ADDR_W`/`PAGED_MMU`. Default везде — 32K direct/identity. Проверены Slang/Icarus elaboration, directed paging smoke и boot; **fit, bitstream и board-level fmax не заявляются** — нет Vivado/Gowin EDA.
 
-![Рис. 4. A200T: board-обвязка, SoC, 32/64/128K B-SRAM, SD media.](diagrams/03-a200t.png)
+![Рис. 4. A200T: board-обвязка, SoC, 32/64/128K B-SRAM, SD media.](../diagrams/03-a200t.png)
 
 *Рис. 4. A200T. Исходник: `diagrams/03-a200t.svg`.*
 
-![Рис. 5. Zynq-7020: PS (ARM) + PL, AXI-Lite, PS DDR и external SRAM.](diagrams/04-zynq7020.png)
+![Рис. 5. Zynq-7020: PS (ARM) + PL, AXI-Lite, PS DDR и external SRAM.](../diagrams/04-zynq7020.png)
 
 *Рис. 5. Zynq-7020. Исходник: `diagrams/04-zynq7020.svg`.*
 
-![Рис. 6. Tang 138K: B-SRAM 32/64K, external SRAM / DDR3 seam для 128K.](diagrams/05-tang138k.png)
+![Рис. 6. Tang 138K: B-SRAM 32/64K, external SRAM / DDR3 seam для 128K.](../diagrams/05-tang138k.png)
 
 *Рис. 6. Tang 138K. Исходник: `diagrams/05-tang138k.svg`.*
 
@@ -579,7 +579,7 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 
 ## 12. Литература
 
-Полные BibTeX-записи — в [`paper-besm6-chip.bib`](paper-besm6-chip.bib). Внутренние источники — относительные пути репозитория; они не являются рецензированными публикациями.
+Полные BibTeX-записи — в [`paper-besm6-chip.bib`](../paper-besm6-chip.bib). Внутренние источники — относительные пути репозитория; они не являются рецензированными публикациями.
 
 1. Russian Virtual Computer Museum. BESM-6 Computer. URL: <http://www.computer-museum.ru/english/besm6.htm> (обращение 02.12.2026).
 2. Malinovsky B. N. Pioneers of Soviet Computing. SIGCIS, 2010. URL: <https://sigcis.org/wp-content/uploads/2026/05/SIGCISMC2010_001.pdf>.
@@ -588,38 +588,38 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 5. Бурцев В. С. Параллелизм вычислительных процессов и развитие архитектуры суперЭВМ. 2006. Каталожная запись Open Library OL11870764W (издательство в записи не указано).
 6. Всеволод Бурцев и суперЭВМ // Открытые системы. СУБД. 2007. № 9. URL: <https://www.osp.ru/os/2007/09/4570045>.
 7. Wolcott P., Goodman S. E. High-Speed Computers of the Soviet Union // Computer. 1988. Vol. 21, no. 9. P. 32–41.
-8. [`README.md`](../README.md) — обзор проекта.
-9. [`roadmap.md`](roadmap.md) — план до 100 % RTL.
-10. [`regression.md`](regression.md) — таблица 13 `.dub`.
-11. [`soc.md`](soc.md) — память, IRQ, DMA.
-12. [`soc.md`](soc.md) — инвентарь SoC-блоков.
-13. [`rtl-status.md`](rtl-status.md) — RTL/hosted/simulation.
-14. [`monsys.md`](monsys.md) — hosted MONSYS bootstrap.
-15. [`monsys.md`](monsys.md) — внешний native blocker.
-16. [`rtl-status.md`](rtl-status.md) — готовность к STA.
-17. [`../synth/formal/README.md`](../synth/formal/README.md) — formal-контур.
-18. [`../archive/synth/synthesis-attempt/README.md`](../archive/synth/synthesis-attempt/README.md) — generic synthesis.
-19. [`pipeline.md`](pipeline.md) — план конвейера.
-20. [`pipeline.md`](pipeline.md) — IRQ/debug/commit priority.
-21. [`pipeline.md`](pipeline.md) — memory-interface semantics.
-22. [`pipeline.md`](pipeline.md) — `.dub` на pipeline-машине.
-23. [`pipeline.md`](pipeline.md) — план FPU pipelining и retimed FPU.
-24. [`../archive/microcode/phase1-report.md`](../archive/microcode/phase1-report.md) — E64 на микрокоде.
-25. [`regression.md`](regression.md) — Dhrystone/DMIPS.
-26. [`regression.md`](regression.md) — runner всех `.dub`.
+8. [`README.md`](../../README.md) — обзор проекта.
+9. [`roadmap.md`](../roadmap.md) — план до 100 % RTL.
+10. [`regression.md`](../verification.md) — таблица 13 `.dub`.
+11. [`soc.md`](../soc.md) — память, IRQ, DMA.
+12. [`soc.md`](../soc.md) — инвентарь SoC-блоков.
+13. [`rtl-status.md`](../verification.md) — RTL/hosted/simulation.
+14. [`monsys.md`](../monsys.md) — hosted MONSYS bootstrap.
+15. [`monsys.md`](../monsys.md) — внешний native blocker.
+16. [`rtl-status.md`](../verification.md) — готовность к STA.
+17. [`../synth/formal/README.md`](../../synth/formal/README.md) — formal-контур.
+18. [`../archive/synth/synthesis-attempt/README.md`](../../archive/synth/synthesis-attempt/README.md) — generic synthesis.
+19. [`pipeline.md`](../microarchitecture.md) — план конвейера.
+20. [`pipeline.md`](../microarchitecture.md) — IRQ/debug/commit priority.
+21. [`pipeline.md`](../microarchitecture.md) — memory-interface semantics.
+22. [`pipeline.md`](../microarchitecture.md) — `.dub` на pipeline-машине.
+23. [`pipeline.md`](../microarchitecture.md) — план FPU pipelining и retimed FPU.
+24. [`../archive/microcode/phase1-report.md`](../../archive/microcode/phase1-report.md) — E64 на микрокоде.
+25. [`regression.md`](../verification.md) — Dhrystone/DMIPS.
+26. [`regression.md`](../verification.md) — runner всех `.dub`.
 27. `C:\projects\besm6.net` — локальный снимок C#-эталона [33], использованный как oracle; в b6-rtl-ee не входит.
-28. [`pipeline.md`](pipeline.md) — stale-prefetch fix, снимок `765cebe`.
+28. [`pipeline.md`](../microarchitecture.md) — stale-prefetch fix, снимок `765cebe`.
 29. Реплика БЭСМ-6 на ПЛИС // Хабр. 2019. URL: <https://habr.com/ru/post/450502>.
 30. Posch M. Add A Bit Of Soviet-Era Super-Computing To Your FPGA // Hackaday. 2019. URL: <https://hackaday.com/2019/05/03/add-a-bit-of-soviet-era-super-computing-to-your-fpga>.
 31. MESM-6: BESM-6-compatible processor in SystemVerilog. GitHub. URL: <https://github.com/besm6/mesm6>.
 32. BESM-6 simulator in SIMH. GitHub. URL: <https://github.com/besm6/simh>.
 33. EntityFX. besm6.net: BESM6 .NET implementation + Dubna OS support. GitHub. URL: <https://github.com/EntityFX/besm6.net>.
-34. [`pipeline.md`](pipeline.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
-35. [`hybrid-media-dpi.md`](hybrid-media-dpi.md) — hybrid Verilator: RTL + C++ media через DPI.
-36. [`verilator.md`](verilator.md) — full-RTL hierarchical Verilator и его цена.
+34. [`pipeline.md`](../microarchitecture.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
+35. [`hybrid-media-dpi.md`](../verification.md) — hybrid Verilator: RTL + C++ media через DPI.
+36. [`verilator.md`](../verification.md) — full-RTL hierarchical Verilator и его цена.
 37. `besm6.net`: `src/Besm6.Runtime/Profiling/Besm6Timing.cs` (100 нс/такт, per-opcode) и `docs/articles/besm6-performance/real-article.md` (110 нс, УУ/АУ min/avg/max). URL: <https://github.com/EntityFX/besm6.net> (обращение 03.12.2026).
-38. [`../synth/ecp5/README.md`](../synth/ecp5/README.md) — ECP5-85F post-route timing.
-39. [`../synth/sta/README.md`](../synth/sta/README.md) — Sky130 HD mapped area.
-40. [`fpga-profiles.md`](fpga-profiles.md) — A200T/Zynq-7020/Tang 138K, 32/64/128K, SD, paging.
-41. [`status.md`](status.md) — матрица verified/measured/estimate/not claimed.
-42. [`architecture-diagrams.md`](architecture-diagrams.md) — схемы SoC, процессора и плат.
+38. [`../synth/ecp5/README.md`](../../synth/ecp5/README.md) — ECP5-85F post-route timing.
+39. [`../synth/sta/README.md`](../../synth/sta/README.md) — Sky130 HD mapped area.
+40. [`fpga-profiles.md`](../boards.md) — A200T/Zynq-7020/Tang 138K, 32/64/128K, SD, paging.
+41. [`status.md`](../verification.md) — матрица verified/measured/estimate/not claimed.
+42. [`architecture-diagrams.md`](../architecture.md) — схемы SoC, процессора и плат.

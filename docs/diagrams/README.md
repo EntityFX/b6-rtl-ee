@@ -69,5 +69,7 @@ node docs/diagrams/render.js docs/diagrams
 ## Границы
 
 Схемы отражают **RTL-инстансы**, но не доказывают fit/timing/bitstream.
-Vivado, Gowin EDA и OpenSTA в этом окружении нет; измеренная частота есть
-только для ECP5-85F (см. `synth/ecp5/README.md`).
+Vivado, Gowin EDA и OpenSTA в этом окружении нет; измеренная частота есть для
+ECP5-85F (full core harness) и для Gowin **core-only OOC**
+(`synth/ecp5/README.md`, [`../boards.md`](../boards.md) §5). Board-level fmax не
+измерен.

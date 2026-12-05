@@ -15,7 +15,7 @@ board top); Sky130 — только площадь.
 
 ![Общая схема SoC](docs/diagrams/01-general-soc.png)
 
-Общая схема SoC. Подробнее — [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md);
+Общая схема SoC. Подробнее — [`docs/architecture.md`](docs/architecture.md);
 исходники схем — [`docs/diagrams/`](docs/diagrams/README.md).
 
 ## Статус
@@ -34,7 +34,7 @@ board top); Sky130 — только площадь.
 
 ¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness; `fpu-div-pack` — seeds 1–3 (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03); не Xilinx/Tang и не ASIC.
 На обеих подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
-«доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
+«доказано / измерено / не заявляется» — [`docs/verification.md`](docs/verification.md).
 
 ## Что реализовано
 
@@ -133,7 +133,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 и декодированный вывод совпадают с C#. Отдельно проверены BEMSH
 (1 043 000 retired, 2138/2138 символов) и MONSYS `*assem`
 (`MEMORY_OK words=32768`, `OUTPUT_OK chars=1302`). Таблица —
-[`docs/regression.md`](docs/regression.md).
+[`docs/verification.md`](docs/verification.md).
 
 ### Производительность
 
@@ -149,11 +149,11 @@ CPI 2,776 — на pre-FPU-split baseline; CPI новой ветки на все
 не измерен. FPU-pipelining добавляет +1 цикл на fast FPU-операцию; точная
 дельта — в `docs/microarchitecture.md`.
 
-### Схемы и paging
+### Схемы, paging и платы
 
-- `docs/architecture-diagrams.md` — SoC, процессор, paging, четыре платы.
-- `docs/paging-swap.md` — модель страниц 1024 слова, PTE, swap через SD.
-- `docs/fpga-profiles.md` — A200T/Zynq/Tang 138K/Tang 60K, 32/64/128K, non-claims.
+- `docs/architecture.md` — SoC, процессор, paging, четыре платы.
+- `docs/soc.md` — модель страниц 1024 слова, PTE, paging/swap и карта памяти.
+- `docs/boards.md` — A200T/Zynq/Tang 138K/Tang 60K, 32/64/128K, non-claims.
 
 ### Timing и площадь
 
@@ -194,26 +194,29 @@ Default везде — **32K direct/identity**. Paging включается оп
 
 ## Документация
 
-- [`docs/status.md`](docs/status.md) — доказательная база и границы.
-- [`docs/architecture-diagrams.md`](docs/architecture-diagrams.md) — схемы.
-- [`docs/soc.md`](docs/soc.md) — официальный SoC top и карта памяти.
+- [`docs/README.md`](docs/README.md) — индекс по слоям архитектуры.
+- [`docs/verification.md`](docs/verification.md) — доказательная база, §0
+  и детальные evidence-разделы.
+- [`docs/architecture.md`](docs/architecture.md) — слои, boot, профили, схемы.
+- [`docs/soc.md`](docs/soc.md) — официальный SoC top, карта памяти, extracodes,
+  paging/swap.
 - [`docs/microarchitecture.md`](docs/microarchitecture.md) — стадии, FPU, CPI,
-  память/шина/MMU.
+  память/шина/MMU и история конвейера.
 - [`docs/isa.md`](docs/isa.md) — ISA reference (LoongArch-style).
-- [`docs/pipeline.md`](docs/pipeline.md) — история и план конвейера.
-- [`docs/paging-swap.md`](docs/paging-swap.md) — paging/swap.
-- [`docs/fpga-profiles.md`](docs/fpga-profiles.md) — четыре платы.
-- [`docs/regression.md`](docs/regression.md) — 13 `.dub`, BEMSH, Dhrystone.
-- [`docs/rtl-status.md`](docs/rtl-status.md) — границы RTL/моделей.
-- [`docs/chip-economics.md`](docs/chip-economics.md) — платы, ECP5, Sky130.
+- [`docs/boards.md`](docs/boards.md) — четыре платы, пины, MIN/FULL, bring-up.
+- [`docs/verification.md`](docs/verification.md) — 13 `.dub`, BEMSH, Dhrystone,
+  CDC, P&R, Verilator, RTL status.
+- [`docs/performance.md`](docs/performance.md) — area/fmax, бюджеты, backlog,
+  DSP, chip economics.
 - [`docs/monsys.md`](docs/monsys.md) — native boot blocker.
-- [`docs/extracode.md`](docs/extracode.md) — контракт CPU ↔ сервисы.
-- [`docs/verilator.md`](docs/verilator.md) — full-machine Verilator.
-- [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
-- [`docs/roadmap.md`](docs/roadmap.md) — Definition of Done и backlog.
-- [`docs/paper-fpga-besm6.md`](docs/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
-- [`docs/paper-fpga-besm6-response.md`](docs/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
-- [`docs/paper-besm6-chip.md`](docs/paper-besm6-chip.md) — общий RTL/verification companion.
+- [`docs/verification.md`](docs/verification.md) — hybrid media (§5.2).
+- [`docs/roadmap.md`](docs/roadmap.md) — 13 фаз, Definition of Done и backlog.
+- [`docs/roadmap.md`](docs/roadmap.md) — ADR-лог, audit, cleanup и deferred
+  dispatcher (§15–§17).
+- [`docs/papers/paper-fpga-besm6.md`](docs/papers/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
+- [`docs/papers/paper-fpga-besm6-response.md`](docs/papers/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
+- [`docs/papers/paper-besm6-chip.md`](docs/papers/paper-besm6-chip.md) — общий RTL/verification companion.
+- [`docs/papers/paper-fpga-besm6-peer-review.md`](docs/papers/paper-fpga-besm6-peer-review.md) — peer review.
 
 ## Аналоги и место проекта
 

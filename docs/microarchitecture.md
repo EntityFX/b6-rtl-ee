@@ -1,9 +1,10 @@
 # BESM-6 microarchitecture
 
-Дополнение к [`isa.md`](isa.md), [`pipeline.md`](pipeline.md) и
-[`soc.md`](soc.md). Здесь — **как устроен CPU/SoC внутри**: стадии, тракты,
-hazard/forwarding, FPU, память/шина/MMU, supervisor/IRQ/debug и измеренные
-CPI/area. Схема процессора — [`architecture-diagrams.md`](architecture-diagrams.md) §3.
+Дополнение к [`isa.md`](isa.md) и [`soc.md`](soc.md). Здесь — **как устроен
+CPU/SoC внутри**: стадии, тракты, hazard/forwarding, FPU, память/шина/MMU,
+supervisor/IRQ/debug и измеренные CPI/area. Схема процессора —
+[`architecture.md`](architecture.md) §5.3. План, история и доказательства
+конвейера — §12–§14 этого документа.
 
 > **Границы.** Это функциональная RTL-микроархитектура, не timing sign-off.
 > `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
@@ -185,8 +186,7 @@ ECP5 block-level OOC harness (seed 1): **21.65 MHz** post-route, WNS
 (43.92 ns, WNS −13.62 ns; seeds 1–3: 20.71–22.77 MHz, медиана 22.03), 14 242 LUT4 + 1 651 CCU2C + 4 484 FF; критический
 путь остался hazard/fetch-FIFO, не FPU. Полный `.dub`-гейт на `fpu-div-pack`
 (та же RTL): **13/13 PASS exact**, CPI **2.9194** против 2.9347 baseline
-(−0.52 %); таблица — `docs/pipeline.md` §5.7. Подробности и логи —
-`synth/ecp5/README.md`.
+(−0.52 %); таблица — §13.3. Подробности и логи — `synth/ecp5/README.md`.
 
 ### 5.2. Slow path
 
@@ -208,7 +208,7 @@ DIV, PACK, UNPACK, COUNT, ANX
 
 Групповые функции — дословная развёртка битовых итераций `besm6_fpu_pkg`
 (`nr_div`, `fpu_pack`, `fpu_unpack`): архитектурный результат бит-идентичен
-`fpu_exec`. Подробности и before/after — `docs/pipeline.md` §5.7.
+`fpu_exec`. Подробности и before/after — §13.3.
 
 ### 5.3. Площадь после оптимизации
 
@@ -393,7 +393,7 @@ Block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
 - `tests/test_besm6_pipeline_units.py` — FIFO/hazard/ALU/address;
 - `tests/test_besm6_cpu_top_pipe_lockstep.py` — SoC-boundary vs golden;
 - `tests/test_besm6_machine_pipe_dub.py` — end-to-end `.dub`;
-- 13/13 golden/pipeline exact — [`regression.md`](regression.md).
+- 13/13 golden/pipeline exact — [`verification.md`](verification.md).
 
 ## 11. Ограничения
 
@@ -402,3 +402,333 @@ Block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
 - Hybrid media — pre-screen, не full-RTL media signoff.
 - Native MONSYS OS boot — вне scope.
 - CMOS-proxy — приблизительный transistor proxy, не площадь кремния.
+
+## 12. Pipeline: план, решения, история
+
+Конвейер **IF / ID / EX / MEM-WB** — единственный принятый. Пятистадийный
+`IF/ID/EX/MEM/WB` — только будущий эксперимент: больше forwarding, branch
+penalty 2, load-use 2, а память и так узкое место. Разделять MEM и WB имеет
+смысл после STA, если критическим станет memory-mux/register-file путь.
+
+### 12.1. Ключевые решения
+
+- **Единственный commit — MEM-WB.** IF/ID/EX не пишут A/Y/R/C/M/K/H/ApplyC и
+  не меняют память; одна инструкция за такт, строго по порядку, без частичного
+  commit. `retired_o` инкрементируется только здесь, `clear_i` сбрасывает его.
+- **Load выдаётся в EX, данные захватываются на границе EX/MEM-WB**, ALU/FPU и
+  commit — в MEM-WB. Memory-операнд стоит два цикла MEM-WB
+  (`load_use_penalty = 1`), регистровый — один. Store не спекулятивен: на
+  MEM-WB попадает в 8-записную очередь контроллера, store-data — `A` именно
+  коммитящейся инструкции; полная очередь удерживает commit.
+- **Ветвь разрешается в EX, коммитится в MEM-WB**, цель всегда `H=0`; младшие
+  IF/ID и FIFO сбрасываются. `BS_MEMORY` декодер не порождает; если появится —
+  resolution только в MEM-WB, penalty 2. `besm6_arch_regs` остаётся единственным
+  владельцем состояния: на MEM-WB идут `retire_i = fetch_capture_i = 1` и поля
+  коммитящейся инструкции. Спекулятивный `if_pc` — отдельный регистр, не
+  архитектурный K/H.
+- **Один SRAM-порт:** 32K × 48, 15-битный word address, 8-записная posted-write
+  queue, store-to-load forwarding, page/protection/refresh hooks. Fetch-FIFO
+  глубины 4 (65-битный entry, 4/8 поддерживаются), приоритет после начатого
+  SRAM-цикла без preemption.
+- **Store-to-fetch coherence** консервативна: любой закоммиченный ненулевой
+  store сбрасывает и перечитывает younger-поток; store по адресу 0
+  отбрасывается.
+- **Zero-operand:** EA == 0 не выдаёт data-транзакцию; load = 0, store
+  отбрасывается, инструкция коммитится.
+- **C/ApplyC — commit-time.** `UTC/WTC` пишут C только при ненулевом новом
+  значении; при нуле C не меняется, ApplyC потребляется. На каждом retire
+  `apply_c_o <= write_c_i`; из EX C не форвардится (запись C в EX даёт stall);
+  E67 `dbg_hold_c_active` сохраняет ApplyC через retire.
+- **Stack-формы** `STX/XTS/ITS/STI` — micro-последовательность в MEM-WB с одним
+  gap-тактом, вторым M-портом для `STI`, `M15±1`, stack-predec и
+  `sti_target15`; younger ID заморожен.
+- **Hazard/forwarding:** RAW — приоритет EX над WB; неготовый EX-производитель
+  (load/FPU/extracode) даёт stall, а не старое значение из WB. WAW не создаёт
+  отдельного stall при in-order issue/commit. M сравнивается по обоим портам
+  (`STI`), M0 не пишется и не форвардится. K/H не форвардятся, кроме `MS_PC`.
+
+Приоритет MEM-WB: `clear > debug abort > halt/trap/fault/extracode/debug
+transfer > IJ return > IRQ > normal branch`. Branch taken, `ext_skip_half`,
+extracode vector, IRQ entry, STOP/halt и supervisor return коммитятся и
+сбрасывают младшие стадии/FIFO. Debug abort и precise fault **не** коммитятся:
+инструкция и младшие сбрасываются, fault остаётся latched в `pipe_fault_o`.
+
+**Про fmax:** сам конвейер не гарантирует рост fmax — он режет путь только там,
+где стоит регистр. Комбинационный `besm6_fpu_pkg` остался внутри одного MEM-WB
+такта; forwarding-мультиплексоры A/Y/M могут даже удлинить путь. Рост возможен
+только после отдельного retiming/pipelining FPU и STA.
+
+### 12.2. Модель CPI плана
+
+`tools/pipeline_cpi_model.py` (27 тестов) — прозрачная, но **не
+cycle-accurate** модель: не учитывает stack-формы, RMW, реальную задержку SRAM
+и не заменяет STA.
+
+```text
+fetch_words = 1 / (1 + fetch_reuse)
+data_words  = load + store
+port_floor  = 1 порт: max(1, data_words + fetch_words)
+              2 порта: max(1, data_words, fetch_words)
+collision   = 1 порт: data_words * fetch_words / (fifo_depth + 1); иначе 0
+CPI         = port_floor + collision
+              + load * load_use_penalty
+              + branch * branch_penalty
+              + extracode * max(0, extracode_latency - 1)
+```
+
+При FIFO 4 и branch penalty 1 модель давала 1.450 CPI на Dhrystone-like,
+1.605 на memory-heavy, 1.565 на register-heavy, 2.630 на BEMSH-like. Реальные
+измерения на `.dub` — 2.5–3.17 CPI, поэтому модель для gate не использовалась.
+Практические выводы: FIFO 8 против 2 даёт 0.017–0.061 CPI (1.1–3.7 %), FIFO 4 —
+почти всё преимущество при меньшей площади; dual-port даёт 0.015–0.142 CPI
+(1–8.6 %). Dual-port не главный рычаг.
+
+### 12.3. Milestone-история M1..M4b2c
+
+Каждая строка: базовая точка → коммит результата. `cells/FF` — generic Yosys
+`synth -noabc -noshare`, не area/fmax.
+
+| Этап | База → коммит | Содержание | Ключевой результат |
+|---|---|---|---|
+| **M1** | `2269567` → `d9bc61e` | FIFO, IF, hazard helper, skeleton `besm6_core_pipe`; без commit/decode | 73 PASS, 7 tests; 1964 cells / 405 FF |
+| **M2** | `d9bc61e` → `3e23964` | ID/EX/MEM-WB datapath, decoder/ALU/address unit, forward A/Y/R/M, load-use, branch, единственный commit | directed prog 1–3 ×160 PASS; 11 tests; 8102 / 1277 |
+| **M3a** | `3e23964` → `6b85562` | 27 обычных опкодов, stack-формы, C/ApplyC, store-to-fetch; удалён `LEGACY_M1_SKELETON` | prog 1–7,9 PASS; random 100×64; 15 tests; 11736 / 1369 |
+| **M3b1** | `6b85562` → `d01ba3f` | 20 FPU-опкодов, extracode E50–E77, M14, `ext_skip_half`, vector/halt/trap | prog 10–17 PASS; 15 tests; 190365 / 1625 |
+| **M3b2a** | `d01ba3f` → `a60bf2c` | STOP/clear/`completion_held`, precise fetch/data fault, supervisor entry/return, native vector, E75 intercept | 79/80 sweep (исключён E67); prog 18–28 + fault 27/28; 17 tests; 187648 / 1655 |
+| **M3b2b** | `a60bf2c` → `74d50cb` | IRQ entry/return, E67 debug watch, финальный commit priority | 80/80 sweep; prog 29–36; IRQ/E67 random 2×100×64; 18 tests; 188484 / 1789 |
+| **M4a** | `74d50cb` → `41c6603` | `besm6_pipe_mem_if`: 8-slot store buffer, tag-checked forwarding, valid/ready, accepted-transaction flags | prog 37–39; ready modes 0–7; random jitter 100×64; 190925 / 2351 |
+| **M4b1** | `41c6603` → `cae743d` | `besm6_cpu_top_pipe`: порты golden `besm6_cpu_top`, реальные `besm6_mem_controller` + `besm6_ram` | lockstep 17 retired/17 commits, 32768 слов; 190696 / 2351 |
+| **M4b2a** | `cae743d` → `97f8a70` | `-DBESM6_PIPE_CORE` в `besm6_machine`; filelist; golden default сохранён | smoke/hello exact, memory `diff=0`; cycles 13/44/45; 4 tests |
+| **M4b2b** | `97f8a70` → `cc1f4dd` | реальные `.dub` на pipeline-машине; runner flags `--pipe-core`, `--define` | `assem` PASS 2.916 CPI; `b/hello` BLOCKED на `retired=5 143 118` (WTC после S70) |
+| **M4b2c** | `cc1f4dd` → `765cebe` | redirect/flush fetch на **всё** время extracode, а не только для левой половины | `b/hello` PASS 3.025 CPI; `assem` 2.916; 28 tests |
+
+Все этапы проверялись lockstep по `retired`-индексу: K/H/A/Y/R/C/ApplyC/
+M1..M15, trap/unsupported/halted, supervisor state (mode/M23/M26/M27/status),
+ordered memory-write trace и финальные 32768 слов. Negative controls
+обязательны: directed 6/9 падают при отключённой store-to-fetch coherence,
+comparator ловит подмену A/M5/K, debug/IRQ-прогоны падают без реального
+hit/ack.
+
+Ключевые семантические решения: всё вне поддержанного subset — терминальный
+unsupported/trap, не NOP; precise fault не пишет архитектуру и не
+инкрементирует `retired_o`; STOP коммитится как обычная инструкция. IRQ
+принимается только на RETIRE с pre-advance K/H. E67 владеет one-shot
+fetch/mem watch, abort без retire, `cont`; sweep 80/80 включает opcode 55.
+
+### 12.4. 13/13 pipeline: доказательство и CPI
+
+Финальный pipeline-прогон: **13/13 PASS exact** — STOP, state, память
+(0/32768 расхождений) и декодированный вывод совпали с C#.
+
+Доказательство — объединение трёх корней, не один `summary.json`:
+
+| Корень | PASS | Примеры |
+|---|---:|---|
+| `%TEMP%\opencode\b6-all13-pipe-20261202\run-20261202-110758-11400` | 6 | algol, assem, b/fibonacci, b/hello, bemsh, dhrystone-baseline-ftn |
+| `%TEMP%\opencode\b6-small-pipe-20261202b\run-20261202-123334-80592` | 5 | bemsh, forex, fortran, ftn, pascal; `bemsh` дублирует main |
+| `%TEMP%\opencode\b6-dhry-remaining-20261202\run-20261202-152153-25252` | 3 | dhrystone-baseline, dhrystone-num1-ftn, dhrystone-num10-ftn |
+
+Итого `6 + (5 − 1 duplicate) + 3 = 13`. Десять примеров (6 main + 4 уникальных
+small) сняты **до** retimed FPU; три Dhrystone — **после** (дерево `c8d90fc`).
+Агрегат ниже — производное число по 13 строкам, а не чистый retimed-результат.
+
+| Пример | retired | cycles | CPI | FPU |
+|---|---:|---:|---:|---|
+| algol | 787 666 | 2 407 585 | 3.057 | до retimed |
+| assem | 880 206 | 2 566 819 | 2.916 | до retimed |
+| b/fibonacci | 7 887 113 | 22 842 539 | 2.896 | до retimed |
+| b/hello | 5 735 543 | 17 348 234 | 3.025 | до retimed |
+| bemsh | 1 043 000 | 3 308 079 | 3.172 | до retimed |
+| dhrystone-baseline-ftn | 6 998 824 | 17 526 573 | 2.504 | до retimed |
+| dhrystone-baseline | 5 623 553 | 15 699 599 | 2.792 | retimed |
+| dhrystone-num1-ftn | 7 001 021 | 18 378 756 | 2.625 | retimed |
+| dhrystone-num10-ftn | 7 018 051 | 18 422 964 | 2.625 | retimed |
+| forex | 1 326 148 | 3 911 154 | 2.949 | до retimed |
+| fortran | 1 365 277 | 4 073 469 | 2.984 | до retimed |
+| ftn | 1 309 483 | 3 785 981 | 2.891 | до retimed |
+| pascal | 1 600 097 | 4 593 925 | 2.871 | до retimed |
+| **Итого** | **48 575 982** | **134 865 677** | **2.776** | смешанный |
+
+Диапазон по девяти не-Dhrystone — **2.871–3.172**; по Dhrystone — **2.504–2.792**.
+Golden baseline на тех же программах — 4.11–4.37 CPI.
+
+`assem` на 880 206 retired: 2 566 302 такта до фикса M4b2c → 2 566 819 после
+фикса (CPI **2.916**, +517 тактов, архитектура та же) → 2 631 970 на retimed
+FPU (`c8d90fc`, CPI **2.990**, +2.5 %). `b/hello` после retimed FPU не
+перемерялся: 3.025 — результат M4b2c на комбинационном FPU.
+
+## 13. FPU: план, retimed-реализация, evidence
+
+### 13.1. Почему FPU — главный риск fmax
+
+`besm6_fpu_pkg` — большой комбинационный автомат. Самый вероятный лимитер —
+`nr_div` (40-итерационный non-restoring цикл с ранним `stop`, на порядок длиннее
+`fpu_add`), затем 48-итерационные `fpu_pack`/`fpu_unpack`/`fpu_count_ones`/
+`fpu_highest_bit`, затем `me_multiply` и `fpu_add`+`fpu_norm`. Трансцендентных
+sin/cos/log/sqrt нет: `ANX` — нормализация/старший бит, `YTA` — экспонента,
+`RTE` — упаковка. Формат: 7-битная экспонента `[47:41]` + 41-битная знаковая
+мантисса `[40:0]`; `fpu_exec`: `[96]=overflow`, `[95:48]=Y`, `[47:0]=A`
+(A уже SAT).
+
+### 13.2. Варианты плана
+
+Модель рассматривала A (`comb`), B (`mc`, multi-cycle in-place), C (`retimed`,
+div/pack за stall), D (`pipe2`, 2-стадийный fast path + отдельные div/pack) и
+E (`pipe3`, 3 стадии + radix-4). Модельные CPI Dhrystone/BEMSH/FPU-heavy:
+A 1.451/2.693/1.358; B 1.482/3.000/4.520; C 1.466/2.840/2.765;
+D 1.464/2.820/2.600; E 1.462/2.800/2.435. Оценки fmax при успешном STA:
+B +1.2–1.8×, C +1.15–1.40×, D +1.35–1.75×, E +1.45–1.95×.
+
+Рекомендация: **D (`pipe2`) внедрять в два шага через C (`retimed`)**. B —
+fallback (дёшев по площади, но FPU-heavy CPI 4.52 и слабый fmax); C —
+минимальный риск; E — только если D не хватило. Оценка C+D без formal —
+15–25 pd. Итог: реализован 2-каскадный fast path + групповой slow path;
+3-стадийный FPU измерен на 17.92 MHz и оставлен как cross-check.
+
+### 13.3. Групповой slow path (2026-12-03, `fpu-div-pack`)
+
+Медленный путь переведён с «одна итерация на такт» на групповую обработку.
+Архитектурный результат не изменился: групповые функции — дословная развёртка
+циклов `besm6_fpu_pkg`, COUNT/ANX используют параллельные popcount/leading-one.
+
+| Операция | Было result-valid/commit | Стало | Техника |
+|---|---:|---:|---|
+| DIV | 41 / 42 | **21 / 22** (при early `stop` — меньше) | 2 non-restoring итерации за такт (radix-4), тот же `stop`, 2^39 shortcut |
+| PACK / UNPACK | 49 / 50 | **7 / 8** | 6 групп по 8 бит, один общий group-datapath на операцию |
+| COUNT | 49 / 50 | **1 / 2** | параллельный popcount (дерево) |
+| ANX | 49 / 50 | **1 / 2** | параллельный leading-one (6 × 8-бит) + `fpu_shift` |
+
+Промежуточный вариант с 16-битными группами PACK/UNPACK дал 4/5 такта, но
++4 972 LUT4 (+37.5 %) и fmax **19.89 / 20.16 MHz** (seed 1/2) — ниже baseline
+21.65 MHz, поэтому отвергнут. Итоговый 8-битный вариант: ECP5 OOC seed 1 —
+**22.77 MHz** (43.92 ns), WNS **−13.62 ns**; seeds 1–3 — **22.77 / 20.71 /
+22.03 MHz** (медиана 22.03); критический путь — `id_ex_a_q` →
+hazard/forwarding → `u_fetch_fifo.entry_q` CE, **не FPU**. Area: **14 242 LUT4 +
+1 651 CCU2C + 4 484 FF** против baseline 13 265 + 1 504 + 4 545:
+**+977 LUT4 (+7.4 %), +147 CCU2C (+9.8 %), −61 FF**.
+
+Точность: `FPU_UNIT_TB` — 21 opcode, **23 844** проверки против `fpu_exec`,
+включая zero/all-ones/SAT/max exponent/negative mantissa/rounding ties/2^39/
+zero/tiny divisor и явную проверку latency (DIV ≤ 21, PACK/UNPACK = 7,
+COUNT/ANX/fast = 1); `RETIMED_FPU_LOCKSTEP` programs 41–49; `ISA_SWEEP` 80/80;
+random 3 × 100 × 64 (IRQ/E67/ready-jitter). Все PASS.
+
+`.dub` pipeline-core, Icarus (real RTL, не hybrid):
+
+| Job | cycles / retired | CPI | baseline CPI | Δ cycles |
+|---|---:|---:|---:|---:|
+| `algol` | 2 522 365 / 787 666 | 3.2023 | 3.2278 | −20 094 (−0.79 %) |
+| `assem` | 2 673 469 / 880 206 | 3.0373 | 3.0496 | −10 772 (−0.40 %) |
+| `b/fibonacci` | 24 134 628 / 7 887 113 | 3.0600 | 3.0643 | −33 623 (−0.14 %) |
+| `b/hello` | 18 397 631 / 5 735 543 | 3.2077 | 3.2133 | −32 317 (−0.18 %) |
+| `bemsh` | 3 498 439 / 1 043 000 | 3.3542 | 3.5957 | **−251 904 (−6.72 %)** |
+| `dhrystone-baseline-ftn` | 19 056 227 / 6 998 824 | 2.7228 | 2.7329 | −70 568 (−0.37 %) |
+| `dhrystone-baseline` | 16 186 843 / 5 623 553 | 2.8784 | 2.8903 | −67 145 (−0.41 %) |
+| `dhrystone-num1-ftn` | 19 062 302 / 7 001 021 | 2.7228 | 2.7329 | −70 588 (−0.37 %) |
+| `dhrystone-num10-ftn` | 19 109 530 / 7 018 051 | 2.7229 | 2.7330 | −70 768 (−0.37 %) |
+| `forex` | 4 102 164 / 1 326 148 | 3.0933 | 3.1163 | −30 558 (−0.74 %) |
+| `fortran` | 4 254 105 / 1 365 277 | 3.1159 | 3.1370 | −28 812 (−0.67 %) |
+| `ftn` | 4 001 581 / 1 309 483 | 3.0558 | 3.0675 | −15 320 (−0.38 %) |
+| `pascal` | 4 815 560 / 1 600 097 | 3.0095 | 3.0328 | −37 201 (−0.77 %) |
+| **Итого (13)** | **141 814 844 / 48 575 982** | **2.9194** | **2.9347** | **−739 670 (−0.52 %)** |
+
+Все 13 — PASS exact (STOP + state/memory/output), 0 FAIL/TIMEOUT/UNSUPPORTED/
+TOOL_ERROR. Наибольший выигрыш — `bemsh` (−6.72 %), потому что он сильнее всех
+нагружен slow DIV/PACK/UNPACK/COUNT/ANX. Source:
+`%TEMP%\opencode\dub-divpack-final13\run-20261203-195440-12084\summary.json`.
+
+### 13.4. Fast path и latency
+
+Fast path — два регистровых каскада (`fpu_fast_pre` → `fpu_fast_finish`):
+S1 повторяет prologue `fpu_add`/`fpu_multiply`/`fpu_add_exponent`/
+`fpu_change_sign` и защёлкивает точный `{ex, man, y, rflag}` (или bypass),
+S2 вызывает неизменённый `fpu_norm` и делает round/overflow/SAT. Одна операция
+в полёте: `issue_ready_o` низкий на время S2, `busy_o` остаётся низким.
+Архитектурный результат бит-идентичен `fpu_exec`. Относительно прежней
+retimed-версии fast-операция стоит **+1 такт** до `result_valid_o` и **+1 такт**
+до commit.
+
+| Класс | Операции | Result-valid | Commit |
+|---|---|---:|---:|
+| `fp_add` | ADD/SUB/REVSUB/AMX | +1 | +1 |
+| `fp_mul` | MUL | +1 | +1 |
+| `fp_exp` | EXP_*, YTA | +1 | +1 |
+| `fp_misc` | CHSIGN/SHIFT_*/CYCLIC/RTE | +1 | +1 |
+| `fp_div` | DIV | 41 | 42 |
+| `fp_pack` | PACK/UNPACK/COUNT/ANX | 49 | 50 |
+
+(`fp_div`/`fp_pack` — значения до группового slow path §13.3; после него
+DIV 21/22, PACK 7/8, COUNT/ANX 1/2.)
+
+### 13.5. ECP5 и критический путь
+
+| Конфигурация | fmax post-route | WNS vs 33 МГц |
+|---|---:|---:|
+| baseline FPU (1-stage) | 7.65 МГц | −100.3 нс |
+| 2-stage FPU fast path | **18.37 МГц** | −24.1 нс |
+| + index-order fetch FIFO | **21.65 МГц** | −15.9 нс |
+| + grouped slow FPU | **22.77 МГц** (seed 1) | −13.6 нс |
+| 3-stage (cross-check) | 17.92 МГц | −25.5 нс |
+
+Block-level OOC harness, legacy ABC без ECP5 delay model; 25/33 МГц не
+достигнуты. После index-order FIFO критический путь — EX hazard/flush/redirect-
+конус, а не FPU и не компакция FIFO; следующий шаг — зарегистрированная
+branch/flush/fetch-стадия (ценой +1 такта на taken branch/redirect) и повторный
+STA. Детали — `synth/ecp5/README.md`.
+
+## 14. Воспроизведение и ограничения
+
+Инструменты: Icarus 14 / Verilator / Yosys+slang из OSS CAD Suite. Основной
+pipeline-набор:
+
+```powershell
+python -X utf8 -m unittest -v `
+  tests.test_besm6_pipeline_units `
+  tests.test_besm6_core_pipe_lockstep `
+  tests.test_besm6_core_pipe_random `
+  tests.test_besm6_core_pipe_isa_sweep `
+  tests.test_besm6_cpu_top_pipe_lockstep `
+  tests.test_besm6_machine_pipe `
+  tests.test_pipeline_lockstep_compare `
+  tests.test_besm6_fpu_unit
+```
+
+Ожидаемо: 30 tests OK, `ISA_SWEEP 80/80`, три random PASS, `FPU_UNIT_TB PASS
+ops=21 checks=7844` (в grouped-варианте — 23 844 проверки).
+
+`13/13` через pipeline-машину:
+
+```powershell
+python -X utf8 tools/dub_regression.py `
+  --out-root "$env:TEMP\opencode\b6-all13-pipe" --pipe-core `
+  --instr-limit 8000000 --maxc 40000000
+```
+
+`PASS` требует STOP и точного совпадения state, всех 32768 слов и вывода.
+
+Ограничения:
+
+- **Смешанный снимок 13/13:** 10 примеров до retimed FPU, 3 Dhrystone после
+  (`c8d90fc`); агрегат 2.776 — производное по 13 строкам.
+- **Hybrid Verilator не cycle-accurate:** вариант D (pipeline + O2 через DPI)
+  дал exact state/память/output на `assem` и всех 13 hosted `.dub`: 24.4 с
+  против 220.3 с у Icarus (~9.0×), суммарно 1284.5 с против 11771.7 с
+  (~9.1×). DPI-шим не воспроизводит такты; это pre-screen, не full-RTL media
+  signoff. Full-RTL hierarchical Verilator на O0 — 333 с против 243 с у Icarus
+  (путь эквивалентности, не ускорения).
+- **Никакого STA/fmax для Xilinx/Tang board:** cells/FF — generic pre-ABC;
+  диапазоны fmax — сценарии при условии, что STA подтвердит FPU лимитером.
+- **Известные непокрытые углы:** E67 на watch при уже armed старшем watch;
+  memory watch на extracode operand read; вторая транзакция two-step stack
+  watch; supervisor `VTM/UTM reg=0` reserved trap; `irq_return_apply_c` не
+  сохраняется; queue-full/drain latency и DMA/external invalidation store
+  buffer'а не моделировались в lockstep TB.
+- **`b/hello` после retimed FPU не проверен:** 3.025 — комбинационный FPU;
+  retimed проверен на `assem` (2.990) и stress-образах.
+
+## Sources merged
+
+- `docs/pipeline.md` — план, модель CPI, история M1–M4b2c, 13/13 evidence,
+  retimed/grouped FPU и ECP5-числа. Дублирующие с §5 фрагменты сведены к
+  перекрёстным ссылкам.
+
