@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""Capture the BESM-6 video/UI simulation screenshots.
+
+This driver compiles ``sv/tb/tb_besm6_sim_capture.sv`` with Icarus Verilog,
+runs one bounded simulation, converts the four full 640x480 P6 frames to PNG,
+adds a visible "simulation render" label band, and writes
+``docs/images/sim/manifest.txt`` plus a transcript.
+
+Resource policy
+---------------
+* no VCD/FST: frames are streamed to PPM by the testbench;
+* the testbench has a +MAX_VID_CYCLES guard and a sim-time timeout;
+* this driver kills the run if there is no output for --progress-timeout
+  seconds (60 s by default) and converts whatever frames exist;
+* PPMs are deleted after conversion; the final footprint is the PNGs,
+  manifest and transcript;
+* peak RSS is polled and reported.
+
+Simulation only.  No board, VGA connector, monitor or timing sign-off is
+claimed.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import psutil
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parents[1]
+RTL = ROOT / "sv" / "rtl"
+TB = ROOT / "sv" / "tb"
+BUILD = ROOT / "artifacts" / "sim_capture"
+OUT = ROOT / "docs" / "images" / "sim"
+
+SOURCES = [
+    RTL / "besm6_pkg.sv",
+    RTL / "besm6_video_pkg.sv",
+    RTL / "besm6_uart.sv",
+    RTL / "besm6_font8x16.sv",
+    RTL / "besm6_font5x10.sv",
+    RTL / "besm6_video_text.sv",
+    RTL / "besm6_ps2_rx.sv",
+    RTL / "besm6_ui_keys.sv",
+    RTL / "besm6_uart_key.sv",
+    RTL / "besm6_cdc_char_fifo.sv",
+    RTL / "besm6_cdc_bundle.sv",
+    RTL / "besm6_tang_input.sv",
+    RTL / "besm6_tang_video_ui.sv",
+    TB / "tb_besm6_sim_capture.sv",
+]
+
+FRAMES = [
+    (
+        "acpu",
+        "acpu-128col-sim.png",
+        "ACPU page: one 128-character record (END at columns 125-127) plus the next short record; 128x48 WIDE128.",
+        "ACPU page  |  128-character record  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "terminal",
+        "terminal-sim.png",
+        "TERM page fed by the UART key path; F1-F4, arrows, PgUp/PgDn, Home/End are scripted before this capture.",
+        "TERM page  |  UART key input  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "debug",
+        "debug-sim.png",
+        "DEBUG page from the live status/debug bundle: A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI.",
+        "DEBUG page  |  live status/debug bundle  |  128x48 WIDE128  |  Icarus RTL sim",
+    ),
+    (
+        "fullframe",
+        "full-frame-sync-de-zero-x-sim.png",
+        "Full 640x480 frame; measured DE=307200, hsync 800/96, vsync 525/2, zero X and zero non-black pixels outside DE.",
+        "FULL FRAME 640x480  |  DE=307200  HS=800/96  VS=525/2  X=0  |  Icarus RTL sim",
+    ),
+]
+
+GAP_TEXT = """\
+MENU / MEMORY pages are NOT captured:
+  The current master video core exposes only page 0 = ACPU, 1 = TERM,
+  2 = DEBUG through a 2-bit page_sel.  There is no MENU page in
+  sv/rtl/besm6_video_text.sv.  The 194-entry menu, arrow/PgUp/PgDn/Home/End
+  navigation and the octal-width debug/MEMORY dump live on the unmerged
+  feat/arrow-menu and feat/debug-mem branches.  In this core F4, arrows,
+  PgUp/PgDn, Home/End are consumed by besm6_uart_key but have no page action.
+  No menu screenshot can be produced without merging those branches.
+
+Other notes:
+  * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
+    60B fit or board claim.
+  * The testbench runs the SoC at 10 MHz and the pixel clock at 100 MHz to
+    keep Icarus wall-clock time short.  The video counters are the real
+    640x480 values (800x525 total, hsync 96, vsync 2).
+  * VID_CLK_HZ is set to 1 MHz only for the status/CPI time base so the CPI
+    divisor ticks during the capture.  It is not a hardware frequency claim.
+  * No VCD/FST is written.  PPM frames are deleted after PNG conversion.
+"""
+
+
+def locate_iverilog() -> tuple[Path, Path]:
+    candidates: list[Path] = []
+    env_bin = os.environ.get("IVERILOG_BIN")
+    if env_bin:
+        candidates.append(Path(env_bin))
+    which = shutil.which("iverilog")
+    if which:
+        candidates.append(Path(which).parent)
+    temp = Path(tempfile.gettempdir())
+    candidates += [
+        temp / "iverilog-portable" / "app" / "bin",
+        temp / "opencode" / "oss-cad" / "oss-cad-suite" / "bin",
+        Path("C:/iverilog/bin"),
+    ]
+    for directory in candidates:
+        iv = directory / ("iverilog.exe" if os.name == "nt" else "iverilog")
+        vv = directory / ("vvp.exe" if os.name == "nt" else "vvp")
+        if iv.is_file() and vv.is_file():
+            return iv, vv
+    raise SystemExit(
+        "iverilog/vvp not found. Install Icarus Verilog or set IVERILOG_BIN "
+        "to its bin directory."
+    )
+
+
+def run_monitored(
+    cmd: list[str],
+    label: str,
+    progress_timeout: float,
+    wall_timeout: float,
+) -> dict:
+    print(f"[{label}] {' '.join(str(c) for c in cmd)}", flush=True)
+    start = time.monotonic()
+    proc = subprocess.Popen(
+        [str(c) for c in cmd],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    lines: list[str] = []
+    last_line = [time.monotonic()]
+
+    def reader() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.rstrip("\n")
+            lines.append(line)
+            last_line[0] = time.monotonic()
+            print(line, flush=True)
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+
+    try:
+        proc_info = psutil.Process(proc.pid)
+    except psutil.Error:
+        proc_info = None
+
+    peak_rss = 0
+    timed_out = False
+    while proc.poll() is None:
+        time.sleep(0.1)
+        if proc_info is not None:
+            try:
+                rss = proc_info.memory_info().rss
+                for child in proc_info.children(recursive=True):
+                    try:
+                        rss += child.memory_info().rss
+                    except psutil.Error:
+                        pass
+                peak_rss = max(peak_rss, rss)
+            except psutil.Error:
+                pass
+        now = time.monotonic()
+        if progress_timeout and (now - last_line[0]) > progress_timeout:
+            print(
+                f"[{label}] no output for {progress_timeout:.0f}s; "
+                "terminating and keeping the frames written so far",
+                file=sys.stderr,
+                flush=True,
+            )
+            timed_out = True
+            proc.kill()
+            break
+        if wall_timeout and (now - start) > wall_timeout:
+            print(
+                f"[{label}] wall timeout {wall_timeout:.0f}s; terminating",
+                file=sys.stderr,
+                flush=True,
+            )
+            timed_out = True
+            proc.kill()
+            break
+
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    thread.join(timeout=5)
+    wall = time.monotonic() - start
+    print(f"[{label}] rc={proc.returncode} wall={wall:.1f}s "
+          f"peak_rss={peak_rss / (1024 ** 2):.1f} MiB", flush=True)
+    return {
+        "cmd": cmd,
+        "lines": lines,
+        "returncode": proc.returncode,
+        "peak_rss": peak_rss,
+        "timed_out": timed_out,
+        "wall": wall,
+    }
+
+
+def read_ppm(path: Path) -> tuple[Image.Image, bool]:
+    """Read a P6 PPM, padding a partial/failed frame black.
+
+    Returns (image, complete).  A truncated file is padded with black so the
+    last frame can still be saved after a stall.
+    """
+    data = path.read_bytes()
+    if not data.startswith(b"P6"):
+        raise ValueError(f"{path} is not a P6 PPM")
+    pos = 2
+    fields: list[int] = []
+    while len(fields) < 3:
+        while pos < len(data) and data[pos] in b" \t\r\n":
+            pos += 1
+        if pos < len(data) and data[pos] == ord("#"):
+            while pos < len(data) and data[pos] not in b"\r\n":
+                pos += 1
+            continue
+        start = pos
+        while pos < len(data) and data[pos] not in b" \t\r\n":
+            pos += 1
+        fields.append(int(data[start:pos]))
+    if pos < len(data) and data[pos] in b" \t\r\n":
+        pos += 1  # exactly one whitespace byte after maxval
+    width, height, _maxval = fields
+    need = width * height * 3
+    pixels = data[pos:pos + need]
+    complete = len(pixels) >= need
+    if not complete:
+        pixels += b"\x00" * (need - len(pixels))
+    img = Image.frombytes("RGB", (width, height), pixels[:need])
+    return img, complete
+
+
+def load_font(size: int = 12) -> ImageFont.ImageFont:
+    for name in ("consola.ttf", "DejaVuSansMono.ttf", "cour.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def add_label(img: Image.Image, title: str, out_path: Path, partial: bool) -> None:
+    band = 40
+    frame_w, frame_h = img.size
+    canvas = Image.new("RGB", (frame_w, frame_h + band), (8, 12, 30))
+    canvas.paste(img, (0, 0))
+    draw = ImageDraw.Draw(canvas)
+    line1 = title if not partial else title + "  |  PARTIAL FRAME"
+    label = "SIMULATION RENDER, NOT A HARDWARE CAPTURE"
+    font = load_font(12)
+    if draw.textlength(line1, font=font) > frame_w - 16:
+        font = load_font(11)
+    draw.text((8, frame_h + 4), line1, font=font, fill=(215, 225, 240))
+    draw.text(
+        (8, frame_h + 22),
+        label,
+        font=font,
+        fill=(120, 220, 255),
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_path, optimize=True)
+
+
+def parse_measurements(lines: list[str]) -> dict:
+    result: dict[str, str] = {}
+    for line in lines:
+        if line.startswith("SIM_CAPTURE frame "):
+            m = re.search(r"file=(\S+) de=(\d+) nz=(\d+) blank_nz=(\d+) "
+                          r"X=(\d+) rows=(\d+) cells_lit=(\d+) last_cell=(\d+)",
+                          line)
+            if m:
+                result[Path(m.group(1)).stem] = line
+        elif line.startswith("SIM_CAPTURE timing "):
+            result["timing"] = line
+        elif line.startswith("SIM_CAPTURE summary "):
+            result["summary"] = line
+        elif line.startswith("TB_BESM6_SIM_CAPTURE "):
+            result["verdict"] = line
+        elif line.startswith("SIM_CAPTURE MAX_CYCLES"):
+            result["max_cycles"] = line
+        elif line.startswith("SIM_CAPTURE STALL"):
+            result["stall"] = line
+    return result
+
+
+def last_cycle(lines: list[str]) -> int | None:
+    for line in reversed(lines):
+        m = re.search(r"vid_clk=(\d+)", line)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-cycles", type=int, default=16_000_000,
+                        help="simulation pixel-clock guard passed to the TB")
+    parser.add_argument("--wall-timeout", type=float, default=300.0,
+                        help="hard wall-clock limit for the vvp run (s)")
+    parser.add_argument("--progress-timeout", type=float, default=60.0,
+                        help="kill the run after no output for this many seconds")
+    parser.add_argument("--keep-build", action="store_true",
+                        help="keep the compiled .vvp (default: delete it)")
+    args = parser.parse_args()
+
+    iverilog, vvp = locate_iverilog()
+    BUILD.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    ppm_paths = {key: BUILD / f"{key}.ppm" for key, *_ in FRAMES}
+    for path in ppm_paths.values():
+        path.unlink(missing_ok=True)
+
+    compile_cmd = [
+        str(iverilog), "-g2012", "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
+        "-o", "artifacts/sim_capture/capture.vvp",
+        *[str(p.relative_to(ROOT)) for p in SOURCES],
+    ]
+    compile_result = run_monitored(
+        compile_cmd, "compile", progress_timeout=180.0, wall_timeout=240.0
+    )
+    if compile_result["returncode"] != 0:
+        print("compile failed", file=sys.stderr)
+        return compile_result["returncode"]
+
+    run_cmd = [
+        str(vvp), "artifacts/sim_capture/capture.vvp",
+        f"+MAX_VID_CYCLES={args.max_cycles}",
+    ]
+    run_result = run_monitored(
+        run_cmd, "run", progress_timeout=args.progress_timeout,
+        wall_timeout=args.wall_timeout,
+    )
+
+    all_lines = compile_result["lines"] + run_result["lines"]
+    measurements = parse_measurements(run_result["lines"])
+    timed_out = run_result["timed_out"] or run_result["returncode"] != 0
+    stall_cycle = last_cycle(run_result["lines"])
+
+    # Peak generated-file footprint before deleting the PPMs.
+    ppm_bytes = sum(p.stat().st_size for p in ppm_paths.values() if p.exists())
+    vvp_bytes = (BUILD / "capture.vvp").stat().st_size if (BUILD / "capture.vvp").exists() else 0
+
+    generated: list[str] = []
+    for key, png_name, description, title in FRAMES:
+        ppm = ppm_paths[key]
+        partial = not ppm.exists()
+        if ppm.exists():
+            try:
+                img, complete = read_ppm(ppm)
+                partial = partial or not complete
+            except Exception as exc:  # pragma: no cover - defensive
+                print(f"could not read {ppm}: {exc}", file=sys.stderr)
+                img = Image.new("RGB", (640, 480), (0, 0, 0))
+                partial = True
+            if img.size != (640, 480):
+                print(f"warning: {ppm} is {img.size}, expected 640x480",
+                      file=sys.stderr)
+                img = img.crop((0, 0, 640, 480)) if img.width >= 640 and img.height >= 480 else \
+                    img.resize((640, 480), Image.Resampling.NEAREST)
+        else:
+            img = Image.new("RGB", (640, 480), (0, 0, 0))
+        out_png = OUT / png_name
+        add_label(img, title, out_png, partial)
+        generated.append(png_name)
+
+    png_bytes = sum((OUT / name).stat().st_size for name in generated)
+    manifest_bytes = 0
+    transcript_bytes = 0
+    peak_disk = ppm_bytes + vvp_bytes + png_bytes
+
+    driver_cmd = (
+        "python -X utf8 tools/capture_sim_screens.py "
+        f"--max-cycles {args.max_cycles} --wall-timeout {int(args.wall_timeout)}"
+    )
+    compile_line = subprocess.list2cmdline([str(c) for c in compile_cmd])
+    run_line = subprocess.list2cmdline([str(c) for c in run_cmd])
+
+    verdict = measurements.get("verdict", "TB_BESM6_SIM_CAPTURE NOT RUN")
+    if timed_out or "PASS" not in verdict:
+        status = "FAILED / PARTIAL"
+    else:
+        status = "PASS"
+
+    lines_out: list[str] = []
+    lines_out.append("BESM-6-FPGA simulation render gallery")
+    lines_out.append("=====================================")
+    lines_out.append("")
+    lines_out.append("ALL IMAGES IN THIS DIRECTORY ARE A SIMULATION RENDER, NOT A HARDWARE CAPTURE.")
+    lines_out.append("No physical board, VGA connector, monitor, keyboard, PLL or timing closure")
+    lines_out.append("is tested or claimed.  The frames come from Icarus Verilog RTL simulation.")
+    lines_out.append("")
+    lines_out.append(f"Run status: {status}")
+    lines_out.append(f"Driver command: {driver_cmd}")
+    lines_out.append("")
+    lines_out.append("Compile command (Icarus Verilog):")
+    lines_out.append(f"  {compile_line}")
+    lines_out.append("Run command:")
+    lines_out.append(f"  {run_line}")
+    lines_out.append(f"Compile peak RSS: {compile_result['peak_rss'] / (1024 ** 2):.1f} MiB")
+    lines_out.append(f"Run peak RSS:     {run_result['peak_rss'] / (1024 ** 2):.1f} MiB")
+    lines_out.append(f"Compile wall: {compile_result['wall']:.1f} s; run wall: {run_result['wall']:.1f} s")
+    lines_out.append(f"Peak generated-file footprint before PPM cleanup: {peak_disk / (1024 ** 2):.2f} MiB")
+    lines_out.append("PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.")
+    if measurements.get("timing"):
+        lines_out.append(f"Measured timing: {measurements['timing']}")
+    if measurements.get("summary"):
+        lines_out.append(f"Measured summary: {measurements['summary']}")
+    if stall_cycle is not None and timed_out:
+        lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
+    lines_out.append("")
+    lines_out.append("Images (one line each):")
+    for key, png_name, description, _title in FRAMES:
+        lines_out.append(
+            f"  {png_name} : [simulation render, not a hardware capture] {description}"
+        )
+        lines_out.append(
+            f"      exact command: {driver_cmd}"
+        )
+        lines_out.append(
+            f"      source frame: artifacts/sim_capture/{key}.ppm "
+            f"(640x480 P6, deleted after conversion)"
+        )
+        lines_out.append(
+            f"      frame line: {measurements.get(key, 'not captured')}"
+        )
+    lines_out.append("")
+    lines_out.append("Geometry and clocks:")
+    lines_out.append("  640x480 visible, 800x525 total, hsync 96, vsync 2, 128x48 cells of 5x10 px.")
+    lines_out.append("  WIDE128=1, COMPACT_PAGES=0 (full ACPU/TERM history).  138K geometry in simulation.")
+    lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
+    lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
+    lines_out.append("  text row.  Only the ACPU frame requires 128/128; TERM/DEBUG use it as a sanity value.")
+    lines_out.append("")
+    lines_out.append(GAP_TEXT.rstrip())
+    lines_out.append("")
+    lines_out.append("Cleanup:")
+    lines_out.append(f"  Deleted {len([p for p in ppm_paths.values() if p.exists()])} PPM frame(s) "
+                     f"({ppm_bytes / (1024 ** 2):.2f} MiB) after PNG conversion.")
+    if not args.keep_build:
+        lines_out.append("  The compiled .vvp is deleted by default; pass --keep-build to retain it.")
+    manifest_text = "\n".join(lines_out) + "\n"
+    manifest_path = OUT / "manifest.txt"
+    manifest_path.write_text(manifest_text, encoding="utf-8", newline="\n")
+    manifest_bytes = manifest_path.stat().st_size
+
+    transcript_path = OUT / "sim_capture_transcript.txt"
+    transcript_text = "\n".join(all_lines) + "\n"
+    transcript_path.write_text(transcript_text, encoding="utf-8", newline="\n")
+    transcript_bytes = transcript_path.stat().st_size
+
+    # Disk hygiene: convert first, then drop the raw PPMs and the build.
+    deleted = 0
+    for path in ppm_paths.values():
+        if path.exists():
+            path.unlink()
+            deleted += 1
+    if not args.keep_build:
+        (BUILD / "capture.vvp").unlink(missing_ok=True)
+
+    final_disk = (
+        sum((OUT / name).stat().st_size for name in generated)
+        + manifest_bytes + transcript_bytes
+        + ((BUILD / "capture.vvp").stat().st_size if (BUILD / "capture.vvp").exists() else 0)
+    )
+    print()
+    print(f"status={status}")
+    print(f"images={len(generated)} -> {OUT}")
+    print(f"peak_rss_compile_mib={compile_result['peak_rss'] / (1024 ** 2):.1f}")
+    print(f"peak_rss_run_mib={run_result['peak_rss'] / (1024 ** 2):.1f}")
+    print(f"peak_generated_disk_mib={peak_disk / (1024 ** 2):.2f}")
+    print(f"final_disk_mib={final_disk / (1024 ** 2):.2f}")
+    print(f"deleted_ppm={deleted} ({ppm_bytes / (1024 ** 2):.2f} MiB)")
+    if timed_out:
+        print(f"stopped_at_vid_clk={stall_cycle}")
+    return 0 if status == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

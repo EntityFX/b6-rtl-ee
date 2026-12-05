@@ -826,17 +826,28 @@ sign-off; DPI shim is not cycle-accurate, so do not compare cycles/service
 latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
 [`verification.md`](verification.md) §5.2.
 
-### 5.1. Simulation screen gallery (Phase 13, planned)
+### 5.1. Simulation screen gallery (partial, Phase 13)
 
-The final integration phase (roadmap §5, Phase 13) will capture a labeled contact
-sheet under `docs/images/sim/` from a full-machine simulation (SoC + video +
-keyboard + SD image). Planned scenarios: MENU (list/details/paging, 194 entries),
-LOADING, ERROR, АЦПУ-128 (one 128-column line), TERMINAL, DEBUG (octal exact
-width, decimal `M0..M15`) and MEMORY dump, driven by F1–F4, arrows, PgUp/PgDn,
-Home/End, Enter, Esc and R. Every image must be marked **"simulation render, not
-a hardware capture"**, and the gallery stays a set of images plus this short
-section — no new Markdown document. The gallery does not exist yet; this is an
-acceptance target, not evidence already produced.
+A partial gallery now exists under
+[`docs/images/sim/`](images/sim/), captured by
+`tools/capture_sim_screens.py` from `sv/tb/tb_besm6_sim_capture.sv` (Icarus
+Verilog, 640x480, WIDE128 128x48, full ACPU/TERM history). The exact command,
+per-image descriptions and measured values are in
+[`manifest.txt`](images/sim/manifest.txt).
+
+Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
+**TERMINAL**, **DEBUG**, and a full-frame **sync/DE/zero-X** proof. Every image
+is marked **"simulation render, not a hardware capture"**. The measured frame is
+`DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black pixels
+outside `DE`.
+
+Still pending: **MENU** (194 entries, list/details/paging), LOADING, ERROR and
+the octal-width MEMORY dump. The master video core exposes only pages 0 = ACPU,
+1 = TERM, 2 = DEBUG; the menu/arrow and debug-memory work is on the unmerged
+`feat/arrow-menu` and `feat/debug-mem` branches. The key decoder consumes
+F4/arrows/PgUp/PgDn/Home/End but has no page action in this core, so no menu
+screenshot is possible until those branches land. The gallery remains a set of
+images plus this short section — no new Markdown document.
 
 ### 5.2. Hybrid media DPI details
 

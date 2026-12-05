@@ -1,0 +1,637 @@
+// tb_besm6_sim_capture -- 640x480 frame capture for the BESM-6 video/UI path.
+//
+// This is the screenshot harness for docs/images/sim/.  It drives the real
+// Tang board glue (besm6_tang_video_ui: UART/PS2/key input, character CDC,
+// status/debug bundle CDC, WIDE128 video core) with a scripted key sequence and
+// writes full 640x480 P6 frames to disk incrementally.
+//
+// Simulation only.  No board, VGA connector, monitor or timing sign-off is
+// claimed.  The pixel clock is run at 100 MHz / the SoC at 10 MHz (UART at
+// 1 Mbaud) purely to keep Icarus wall-clock time short; the video counters are
+// the fixed 640x480 timing (800x525 total, hsync 96, vsync 2).  VID_CLK_HZ is
+// set to 1 MHz as the status/time-base parameter so the CPI divisor takes a
+// tick during the run; it is not a hardware frequency claim.
+//
+// Resource policy:
+//   * no VCD/FST dump;
+//   * frames are streamed to PPM one pixel at a time, one row per flush;
+//   * a bounded +MAX_VID_CYCLES guard stops a runaway run;
+//   * a frame with no DE progress is padded black and reported, not left open.
+//
+// The scripted key sequence is sent on the UART receiver, which is the primary
+// keyboard path.  F1/F2/F3 select ACPU/TERM/DEBUG.  F4, arrows, PgUp/PgDn,
+// Home/End are consumed by the current besm6_uart_key decoder but have no page
+// action in this core (the arrow-menu work is on an unmerged branch).  Enter,
+// Esc and R exercise the terminal path.
+`timescale 1ns/1ps
+`ifndef TB_BESM6_SIM_CAPTURE_SV
+`define TB_BESM6_SIM_CAPTURE_SV
+
+module tb_besm6_sim_capture;
+  localparam int CLK_HZ       = 10_000_000;
+  // Time-base parameter only; the real vid_clk below is 100 MHz.
+  localparam int VID_CLK_HZ   = 1_000_000;
+  localparam int BAUD         = 1_000_000;
+  localparam int BIT_CYCLES   = CLK_HZ / BAUD;
+  localparam int KEY_DEBOUNCE = 8;
+  localparam int KEY_HOLD     = 20;
+
+  // 640x480@60 counters.  The capture loop is exactly one frame of clocks.
+  localparam int H_VISIBLE = 640;
+  localparam int V_VISIBLE = 480;
+  localparam int H_TOTAL   = 800;
+  localparam int V_TOTAL   = 525;
+  localparam int FRAME_CLKS = H_TOTAL * V_TOTAL; // 420000
+
+  logic clk = 1'b0;
+  logic vid_clk = 1'b0;
+  always #50  clk = ~clk;        // 10 MHz SoC clock (sim speed only)
+  always #5   vid_clk = ~vid_clk; // 100 MHz pixel clock (sim speed only)
+
+  logic rst = 1'b1;
+
+  // SoC-side observability values shown on the status/debug pages.
+  logic [63:0]  retired = 64'd10000;
+  logic [47:0]  a_reg   = 48'h0123456789AB;
+  logic [47:0]  y_reg   = 48'hFEDCBA987654;
+  logic [47:0]  k_reg   = 48'h00000000000A;
+  logic [47:0]  h_reg   = 48'h0000000000F5;
+  logic [47:0]  opcode  = 48'h123456789ABC;
+  logic [47:0]  pte     = 48'h00000000BEEF;
+  logic [224:0] m_reg   = {15'd15, 15'd14, 15'd13, 15'd12, 15'd11,
+                           15'd10, 15'd9, 15'd8, 15'd7, 15'd6,
+                           15'd5, 15'd4, 15'd3, 15'd2, 15'd1};
+  logic [14:0]  pc_reg  = 15'h1234;
+  logic [5:0]   r_reg   = 6'h2A;
+  logic [5:0]   irq_reg = 6'h05;
+  logic [2:0]   stage   = 3'd3;
+  logic         c_reg   = 1'b1;
+  logic         halt    = 1'b0;
+  logic         trap    = 1'b0;
+  logic         sd_ok   = 1'b1;
+  logic         fat_ok  = 1'b0;
+  logic         mmu_fault = 1'b1;
+  logic         core_mode = 1'b1;
+
+  logic [7:0] print_char_i = 8'h00;
+  logic       print_we_i   = 1'b0;
+  logic       uart_rx_i    = 1'b1;
+  logic [2:0] key_i        = 3'b111;
+  logic       ps2_clk_i    = 1'b1;
+  logic       ps2_data_i   = 1'b1;
+
+  logic        pclk_o, hsync_o, vsync_o, de_o;
+  logic [23:0] rgb_o;
+  logic [1:0]  page_sel_o;
+  logic        print_idle_o, term_idle_o, vid_ready_o;
+
+  besm6_tang_video_ui #(
+    .COMPACT_PAGES(1'b0),      // full ACPU/TERM history
+    .WIDE128      (1'b1),      // 128x48 cells of 5x10 pixels
+    .CLK_HZ       (CLK_HZ),
+    .VID_CLK_HZ   (VID_CLK_HZ),
+    .UART_BAUD    (BAUD),
+    .KEY_DEBOUNCE (KEY_DEBOUNCE),
+    .H_VISIBLE    (H_VISIBLE),
+    .H_FRONT      (16),
+    .H_SYNC       (96),
+    .H_BACK       (48),
+    .V_VISIBLE    (V_VISIBLE),
+    .V_FRONT      (10),
+    .V_SYNC       (2),
+    .V_BACK       (33)
+  ) dut (
+    .clk         (clk),
+    .rst         (rst),
+    .retired_i   (retired),
+    .a_i         (a_reg),
+    .y_i         (y_reg),
+    .k_i         (k_reg),
+    .h_i         (h_reg),
+    .opcode_i    (opcode),
+    .pte_i       (pte),
+    .m_i         (m_reg),
+    .pc_i        (pc_reg),
+    .r_i         (r_reg),
+    .irq_i       (irq_reg),
+    .stage_i     (stage),
+    .c_i         (c_reg),
+    .halt_i      (halt),
+    .trap_i      (trap),
+    .sd_ok_i     (sd_ok),
+    .fat_ok_i    (fat_ok),
+    .mmu_fault_i (mmu_fault),
+    .core_mode_i (core_mode),
+    .print_char_i(print_char_i),
+    .print_we_i  (print_we_i),
+    .uart_rx_i   (uart_rx_i),
+    .key_i       (key_i),
+    .ps2_clk_i   (ps2_clk_i),
+    .ps2_data_i  (ps2_data_i),
+    .vid_clk_i   (vid_clk),
+    .vid_rst_i   (rst),
+    .pclk_o      (pclk_o),
+    .hsync_o     (hsync_o),
+    .vsync_o     (vsync_o),
+    .de_o        (de_o),
+    .rgb_o       (rgb_o),
+    .page_sel_o  (page_sel_o),
+    .print_idle_o(print_idle_o),
+    .term_idle_o (term_idle_o),
+    .vid_ready_o (vid_ready_o)
+  );
+
+  // ---------------------------------------------------------------------
+  // Bounded-run guard and progress counters.
+  // ---------------------------------------------------------------------
+  int max_vid_cycles = 16_000_000;
+  int vid_cycle_count = 0;
+
+  initial begin
+    if (!$value$plusargs("MAX_VID_CYCLES=%d", max_vid_cycles))
+      max_vid_cycles = 16_000_000;
+    $display("SIM_CAPTURE config max_vid_cycles=%0d", max_vid_cycles);
+    $fflush();
+  end
+
+  always @(posedge vid_clk) begin
+    vid_cycle_count <= vid_cycle_count + 1;
+    if (vid_cycle_count >= max_vid_cycles) begin
+      $display("SIM_CAPTURE MAX_CYCLES vid_clk=%0d", vid_cycle_count);
+      $fflush();
+      $finish;
+    end
+  end
+
+  integer failures = 0;
+
+  task automatic fail(input string what);
+    begin
+      $display("SIM_CAPTURE FAIL: %s", what);
+      $fflush();
+      failures = failures + 1;
+    end
+  endtask
+
+  // The 128-character ACPU record.  All characters are GOST-encodable
+  // (no ASCII H: the mixed alphabet maps Cyrillic Н to Latin N), and no spaces
+  // are used so every one of the 128 cells has a visible glyph.  END occupies
+  // cells 125..127, the right edge of the 640-pixel line.
+  localparam string ACPU_128 =
+    "BESM-6.128-COLUMN.ACPU.RECORD.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456END";
+
+  // ---------------------------------------------------------------------
+  // GOST display-code encoder (inverse of besm6_video_text::gost_to_ascii
+  // for the printable subset used by the ACPU line).
+  // ---------------------------------------------------------------------
+  function automatic logic [7:0] gost_enc(input logic [7:0] a);
+    case (a)
+      8'h30: gost_enc = 8'h00; // 0
+      8'h31: gost_enc = 8'h01;
+      8'h32: gost_enc = 8'h02;
+      8'h33: gost_enc = 8'h03;
+      8'h34: gost_enc = 8'h04;
+      8'h35: gost_enc = 8'h05;
+      8'h36: gost_enc = 8'h06;
+      8'h37: gost_enc = 8'h07;
+      8'h38: gost_enc = 8'h08;
+      8'h39: gost_enc = 8'h09;
+      8'h20: gost_enc = 8'h0F; // space
+      8'h2B: gost_enc = 8'h0A; // +
+      8'h2D: gost_enc = 8'h0B; // -
+      8'h2F: gost_enc = 8'h0C; // /
+      8'h2C: gost_enc = 8'h0D; // ,
+      8'h2E: gost_enc = 8'h0E; // .
+      8'h28: gost_enc = 8'h12; // (
+      8'h29: gost_enc = 8'h13; // )
+      8'h3D: gost_enc = 8'h15; // =
+      8'h3B: gost_enc = 8'h16; // ;
+      8'h5B: gost_enc = 8'h17; // [
+      8'h5D: gost_enc = 8'h18; // ]
+      8'h2A: gost_enc = 8'h19; // *
+      8'h3C: gost_enc = 8'h1D; // <
+      8'h3E: gost_enc = 8'h1E; // >
+      8'h3A: gost_enc = 8'h1F; // :
+      8'h41: gost_enc = 8'h20; // A
+      8'h42: gost_enc = 8'h21; // B
+      8'h56: gost_enc = 8'h22; // V
+      8'h47: gost_enc = 8'h23; // G
+      8'h44: gost_enc = 8'h24; // D
+      8'h45: gost_enc = 8'h25; // E
+      8'h5A: gost_enc = 8'h26; // Z
+      8'h49: gost_enc = 8'h28; // I
+      8'h4A: gost_enc = 8'h29; // J
+      8'h4B: gost_enc = 8'h2A; // K
+      8'h4C: gost_enc = 8'h2B; // L
+      8'h4D: gost_enc = 8'h2C; // M
+      8'h4E: gost_enc = 8'h2D; // N
+      8'h4F: gost_enc = 8'h2E; // O
+      8'h50: gost_enc = 8'h2F; // P
+      8'h52: gost_enc = 8'h30; // R
+      8'h53: gost_enc = 8'h31; // S
+      8'h54: gost_enc = 8'h32; // T
+      8'h55: gost_enc = 8'h33; // U
+      8'h46: gost_enc = 8'h34; // F
+      8'h58: gost_enc = 8'h35; // X
+      8'h43: gost_enc = 8'h36; // C
+      8'h57: gost_enc = 8'h38; // W
+      8'h59: gost_enc = 8'h3A; // Y
+      8'h51: gost_enc = 8'h46; // Q
+      default: gost_enc = 8'h0F;
+    endcase
+  endfunction
+
+  // ---------------------------------------------------------------------
+  // Board stimulus helpers.
+  // ---------------------------------------------------------------------
+  task automatic print_byte(input logic [7:0] c);
+    int guard;
+    begin
+      // The source queue is 16 entries deep.  Wait for the previous handshake
+      // to retire so a 128-byte ACPU record cannot overflow it.
+      guard = 0;
+      while (!print_idle_o && (guard < 200000)) begin
+        @(posedge clk);
+        guard = guard + 1;
+      end
+      if (!print_idle_o) fail("print CDC stayed busy");
+      @(negedge clk);
+      print_char_i = c;
+      print_we_i   = 1'b1;
+      @(negedge clk);
+      print_we_i   = 1'b0;
+      print_char_i = 8'h00;
+    end
+  endtask
+
+  task automatic print_text(input string s);
+    begin
+      for (int i = 0; i < s.len(); i = i + 1)
+        print_byte(gost_enc(s[i]));
+    end
+  endtask
+
+  task automatic uart_send(input logic [7:0] data);
+    integer k;
+    begin
+      @(negedge clk);
+      uart_rx_i = 1'b0;
+      repeat (BIT_CYCLES) @(posedge clk);
+      for (k = 0; k < 8; k = k + 1) begin
+        uart_rx_i = data[k];
+        repeat (BIT_CYCLES) @(posedge clk);
+      end
+      uart_rx_i = 1'b1;
+      repeat (BIT_CYCLES * 2) @(posedge clk);
+    end
+  endtask
+
+  task automatic uart_text(input string s);
+    begin
+      for (int i = 0; i < s.len(); i = i + 1)
+        uart_send(s[i]);
+    end
+  endtask
+
+  task automatic wait_page(input int want, input string what);
+    int guard;
+    logic [1:0] w;
+    begin
+      w = want[1:0];
+      guard = 0;
+      while ((page_sel_o != w) && (guard < 2000)) begin
+        @(posedge clk);
+        guard = guard + 1;
+      end
+      if (page_sel_o != w) begin
+        $display("SIM_CAPTURE FAIL: page mismatch after %s", what);
+        $fflush();
+        failures = failures + 1;
+      end else
+        $display("SIM_CAPTURE key %s -> page=%0d", what, page_sel_o);
+      $fflush();
+    end
+  endtask
+
+  task automatic key_f1; begin uart_send(8'h1B); uart_send(8'h4F); uart_send("P"); repeat (20) @(posedge clk); wait_page(0, "F1"); end endtask
+  task automatic key_f2; begin uart_send(8'h1B); uart_send(8'h4F); uart_send("Q"); repeat (20) @(posedge clk); wait_page(1, "F2"); end endtask
+  task automatic key_f3; begin uart_send(8'h1B); uart_send(8'h4F); uart_send("R"); repeat (20) @(posedge clk); wait_page(2, "F3"); end endtask
+  task automatic key_f4;
+    begin
+      uart_send(8'h1B); uart_send(8'h5B); uart_send("1"); uart_send("4"); uart_send("~");
+      repeat (20) @(posedge clk);
+      wait_page(2, "F4 (consumed, no page action)");
+    end
+  endtask
+  task automatic key_arrow(input logic [7:0] code);
+    begin
+      uart_send(8'h1B); uart_send(8'h5B); uart_send(code);
+      repeat (20) @(posedge clk);
+      $display("SIM_CAPTURE key arrow 0x%02x consumed", code); $fflush();
+    end
+  endtask
+  task automatic key_pgup; begin uart_send(8'h1B); uart_send(8'h5B); uart_send("5"); uart_send("~"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key PgUp consumed"); $fflush(); end endtask
+  task automatic key_pgdn; begin uart_send(8'h1B); uart_send(8'h5B); uart_send("6"); uart_send("~"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key PgDn consumed"); $fflush(); end endtask
+  task automatic key_home; begin uart_send(8'h1B); uart_send(8'h5B); uart_send("H"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key Home consumed"); $fflush(); end endtask
+  task automatic key_end;  begin uart_send(8'h1B); uart_send(8'h5B); uart_send("F"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key End consumed"); $fflush(); end endtask
+  task automatic key_enter; begin uart_send(8'h0D); repeat (20) @(posedge clk); $display("SIM_CAPTURE key Enter -> terminal CR"); $fflush(); end endtask
+  task automatic key_esc; begin uart_send(8'h1B); repeat (20) @(posedge clk); $display("SIM_CAPTURE key Esc (bare)"); $fflush(); end endtask
+  task automatic key_r; begin uart_send("R"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key R -> terminal char"); $fflush(); end endtask
+
+  task automatic wait_print_idle;
+    int guard;
+    begin
+      guard = 0;
+      while (!print_idle_o && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!print_idle_o) fail("print CDC did not return to idle");
+    end
+  endtask
+
+  task automatic wait_term_idle;
+    int guard;
+    begin
+      guard = 0;
+      while (!term_idle_o && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!term_idle_o) fail("terminal CDC did not return to idle");
+    end
+  endtask
+
+  task automatic wait_frames(input int n);
+    begin
+      $display("SIM_CAPTURE wait_frames n=%0d vid_clk=%0d", n, vid_cycle_count);
+      $fflush();
+      repeat (n) @(posedge vsync_o);
+      $display("SIM_CAPTURE wait_frames_done vid_clk=%0d", vid_cycle_count);
+      $fflush();
+    end
+  endtask
+
+  // ---------------------------------------------------------------------
+  // One full 640x480 frame, written as binary P6 incrementally.
+  // ---------------------------------------------------------------------
+  task automatic capture_frame(
+    input  string path,
+    output int    de_count,
+    output int    nz_count,
+    output int    blank_nz,
+    output int    x_count,
+    output int    rows_done,
+    output int    cells_lit,
+    output logic  last_cell_lit
+  );
+    integer fd;
+    int x, y, i, c;
+    logic [23:0] px;
+    logic [127:0] cell_lit;
+    begin
+      de_count = 0; nz_count = 0; blank_nz = 0; x_count = 0;
+      x = 0; y = 0; cell_lit = '0;
+      fd = $fopen(path, "wb");
+      if (fd == 0) begin
+        $display("SIM_CAPTURE FAIL: cannot open %s", path);
+        $fflush();
+        failures = failures + 1;
+        rows_done = 0; cells_lit = 0; last_cell_lit = 1'b0;
+      end else begin
+        $fwrite(fd, "P6\n640 480\n255\n");
+        @(posedge vsync_o);
+        $display("SIM_CAPTURE capture_start file=%s vid_clk=%0d", path, vid_cycle_count);
+        $fflush();
+        for (i = 0; i < FRAME_CLKS; i = i + 1) begin
+          @(posedge vid_clk);
+          if ((^{rgb_o, de_o, hsync_o, vsync_o}) === 1'bx)
+            x_count = x_count + 1;
+          if (de_o && (y < V_VISIBLE)) begin
+            px = rgb_o;
+            $fwrite(fd, "%c%c%c", px[23:16], px[15:8], px[7:0]);
+            de_count = de_count + 1;
+            if (px != 24'd0) begin
+              nz_count = nz_count + 1;
+              if ((y >= 20) && (y < 30))
+                cell_lit[x / 5] = 1'b1;
+            end
+            x = x + 1;
+            if (x == H_VISIBLE) begin
+              x = 0;
+              y = y + 1;
+              $fflush(fd);
+            end
+          end else if (!de_o) begin
+            if (rgb_o != 24'd0)
+              blank_nz = blank_nz + 1;
+          end
+          if ((i % 100000) == 99999) begin
+            $display("SIM_CAPTURE progress file=%s vid_clk=%0d rows=%0d",
+                     path, vid_cycle_count, y);
+            $fflush();
+          end
+        end
+        if (y < V_VISIBLE) begin
+          // No DE progress: pad the remaining raster black and report the
+          // exact cycle instead of leaving a truncated image.
+          $display("SIM_CAPTURE STALL file=%s vid_clk=%0d rows=%0d",
+                   path, vid_cycle_count, y);
+          $fflush();
+          while (y < V_VISIBLE) begin
+            for (x = 0; x < H_VISIBLE; x = x + 1)
+              $fwrite(fd, "%c%c%c", 8'd0, 8'd0, 8'd0);
+            y = y + 1;
+            x = 0;
+            $fflush(fd);
+          end
+          $display("SIM_CAPTURE FAIL: incomplete frame %s", path);
+          $fflush();
+          failures = failures + 1;
+        end
+        $fclose(fd);
+        cells_lit = 0;
+        for (c = 0; c < 128; c = c + 1)
+          if (cell_lit[c]) cells_lit = cells_lit + 1;
+        last_cell_lit = cell_lit[127];
+        rows_done = y;
+        $display("SIM_CAPTURE frame file=%s de=%0d nz=%0d blank_nz=%0d X=%0d rows=%0d cells_lit=%0d last_cell=%0d",
+                 path, de_count, nz_count, blank_nz, x_count, y, cells_lit, last_cell_lit);
+        $fflush();
+      end
+    end
+  endtask
+
+  task automatic measure_timing(
+    output int hperiod, output int hlow,
+    output int vperiod, output int vlow
+  );
+    time t0, t1, t2;
+    begin
+      @(posedge hsync_o); t0 = $time;
+      @(negedge hsync_o); t1 = $time;
+      @(posedge hsync_o); t2 = $time;
+      hperiod = int'((t2 - t0) / 10);
+      hlow    = int'((t2 - t1) / 10);
+
+      @(negedge vsync_o); t0 = $time;
+      @(posedge vsync_o); t1 = $time;
+      @(negedge vsync_o); t2 = $time;
+      vperiod = int'((t2 - t0) / 10);
+      vlow    = int'((t1 - t0) / 10);
+      $display("SIM_CAPTURE timing h_period=%0d h_low=%0d v_period=%0d v_low=%0d",
+               hperiod, hlow, vperiod, vlow);
+      $fflush();
+    end
+  endtask
+
+  int de_count, nz_count, blank_nz, x_count, rows_done, cells_lit;
+  logic last_cell_lit;
+  int hperiod, hlow, vperiod, vlow;
+  int total_de = 0, total_x = 0;
+
+  initial begin
+    $display("SIM_CAPTURE start acpu_line_len=%0d", ACPU_128.len());
+    $fflush();
+    if (ACPU_128.len() != 128) fail("ACPU record is not 128 characters");
+
+    repeat (8) @(posedge clk);
+    rst = 1'b0;
+
+    while (!vid_ready_o) @(posedge vid_clk);
+    $display("SIM_CAPTURE vid_ready vid_clk=%0d", vid_cycle_count);
+    $fflush();
+    wait_frames(2);
+
+    // ---- Scripted key sequence: F1-F4, arrows, PgUp/PgDn, Home/End -----
+    key_f1;
+    key_f2;
+    key_f3;
+    key_f4;
+    key_arrow("A"); key_arrow("B"); key_arrow("C"); key_arrow("D");
+    key_pgup;
+    key_pgdn;
+    key_home;
+    key_end;
+    repeat (20) @(posedge clk);
+    wait_page(2, "page/arrow keys complete (still DEBUG)");
+
+    // ---- TERM page content --------------------------------------------
+    key_f2;
+    uart_text("BESM-6 FPGA SIMULATION TERMINAL");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=1 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("PIPE CORE - 640X480 - WIDE128 128X48");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=2 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("KEY TEST OK: F1 F2 F3 F4 ARROWS PGUP PGDN HOME END ENTER ESC R");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=3 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("$ RUN SIM-CAPTURE");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=4 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("[OK] ACPU 128-COLUMN RECORD");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=5 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("[OK] TERMINAL 128 COLUMNS");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=6 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("[OK] DEBUG REGISTER PAGE");
+    uart_send(8'h0D);
+    $display("SIM_CAPTURE term_line=7 vid_clk=%0d", vid_cycle_count); $fflush();
+    uart_text("READY> ");
+    wait_term_idle;
+    $display("SIM_CAPTURE term_done vid_clk=%0d", vid_cycle_count); $fflush();
+
+    // ---- ACPU page: one 128-character record + a short record ---------
+    key_f1;
+    print_text(ACPU_128);
+    print_byte(8'hFE);
+    print_text("NEXT.RECORD.STARTS.HERE");
+    print_byte(8'hFE);
+    wait_print_idle;
+    $display("SIM_CAPTURE acpu_done vid_clk=%0d", vid_cycle_count); $fflush();
+    wait_frames(2);
+    capture_frame("artifacts/sim_capture/acpu.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU frame DE is not 640x480");
+    if (x_count != 0) fail("ACPU frame contains X");
+    if (blank_nz != 0) fail("ACPU frame has non-black pixels outside DE");
+    if (cells_lit != 128) fail("ACPU 128-column row is not fully populated");
+    if (!last_cell_lit) fail("ACPU last cell (x=635..639) is not lit");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    // ---- TERM page ----------------------------------------------------
+    key_f2;
+    wait_frames(2);
+    capture_frame("artifacts/sim_capture/terminal.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("TERM frame DE is not 640x480");
+    if (x_count != 0) fail("TERM frame contains X");
+    if (blank_nz != 0) fail("TERM frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    // Enter / Esc / R complete the scripted key coverage after the TERM
+    // screenshot, so the captured terminal page stays clean.
+    key_enter;
+    key_esc;
+    key_r;              // first R is dropped by the bare-ESC parser state
+    key_r;              // second R reaches the terminal
+    repeat (20) @(posedge clk);
+    wait_page(1, "Enter/Esc/R on TERM page");
+
+    // ---- DEBUG page ---------------------------------------------------
+    key_f3;
+    wait_frames(2);
+    capture_frame("artifacts/sim_capture/debug.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("DEBUG frame DE is not 640x480");
+    if (x_count != 0) fail("DEBUG frame contains X");
+    if (blank_nz != 0) fail("DEBUG frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    // ---- Full-frame sync/DE/zero-X proof image ------------------------
+    key_f1;
+    wait_frames(2);
+    measure_timing(hperiod, hlow, vperiod, vlow);
+    if (hperiod != H_TOTAL) fail("hsync period is not 800 pixel clocks");
+    if (hlow    != 96)      fail("hsync low width is not 96 pixel clocks");
+    if (vperiod != FRAME_CLKS) fail("vsync period is not 525 lines");
+    if (vlow    != H_TOTAL * 2) fail("vsync low width is not 2 lines");
+    capture_frame("artifacts/sim_capture/fullframe.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("proof frame DE is not 640x480");
+    if (x_count != 0) fail("proof frame contains X");
+    if (blank_nz != 0) fail("proof frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    $display("SIM_CAPTURE summary frames=4 total_de=%0d total_X=%0d failures=%0d",
+             total_de, total_x, failures);
+    if (failures == 0)
+      $display("TB_BESM6_SIM_CAPTURE PASS");
+    else
+      $display("TB_BESM6_SIM_CAPTURE FAIL");
+    $fflush();
+    $finish;
+  end
+
+  // Hard wall-clock safety is enforced by the Python driver; this sim-time
+  // timeout is a second line of defence.  The +MAX_VID_CYCLES guard normally
+  // fires first (16M pixel clocks = 160 ms of simulated time).
+  initial begin
+    #2_000_000_000; // 2 s simulated time
+    $display("SIM_CAPTURE FAIL: sim-time timeout vid_clk=%0d", vid_cycle_count);
+    $fflush();
+    $finish;
+  end
+endmodule
+
+`endif  // TB_BESM6_SIM_CAPTURE_SV
