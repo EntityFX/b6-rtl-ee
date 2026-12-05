@@ -41,6 +41,7 @@
 | Документ | Содержание |
 |---|---|
 | [`fpga-profiles.md`](fpga-profiles.md) | A200T / Zynq-7020 / Tang 138K, 32/64/128K, SD, paging, non-claims |
+| [`fpu-dsp.md`](fpu-dsp.md) | GW5A DSP mapping для FPU-множителя: blocker `synth_gowin`, 9×`MULT12X12`, before/after LUT/FF/DSP |
 | [`chip-economics.md`](chip-economics.md) | платы, ASIC-процесс, транзисторный бюджет, ECP5/Sky130 |
 | [`roadmap.md`](roadmap.md) | Definition of Done, effort, quality backlog, следующий этап |
 
