@@ -1,0 +1,87 @@
+# Tang Mega 60K (GW5AT-60B) — final readiness plan
+
+Status: **plan + acceptance criteria**.  Nothing here is a board claim yet.
+This file defines what "готово под 60B" means, the exact artifacts, the
+build configuration, and the fallbacks.
+
+## 1. Definition of done (must pass)
+
+A 60B release is ready when **all** of these exist and agree:
+
+1. **Bitstream** `besm6_tang60k_console.fs` built with
+   `gowin_pack -d GW5AT-60B` from a routed JSON, plus SHA-256.
+2. **P&R report** on `GW5AT-LV60PG484AC1/I0` with the real Dock CST:
+   LUT4 ≤ 59,904, ALU ≤ 44,928, BSRAM ≤ 118, DFF ≤ 59,904, and a reported
+   fmax/WNS.  `--timing-allow-fail` is acceptable only if fmax/WNS are stated.
+3. **Functional RTL configuration**: `MEM_PROFILE=0` (32K), `DRUM_ON_SD=1`,
+   `SD_MENU=1`, `PIPE_CORE=1`, `VIDEO_ENABLE=0` (console build),
+   `BESM6_NO_HOSTED_MATH=1` (no 192-bit CORDIC; print/media retained).
+4. **Tests green**: the SD/media/loader suite, Tang 60K `run_checks.ps1`,
+   the core `.dub` regression, and the FPU/CDC suites.
+5. **Bring-up pack**: flash instructions, FAT SD image with a `.JOB`, UART
+   terminal settings, key/LED map, expected boot log, and a failure-triage
+   table.
+6. **Docs**: `docs/status.md`, `docs/area-breakdown.md`, `docs/board-bringup.md`
+   updated with the measured 60B numbers and the honest non-claims.
+
+Physical board validation is **not** required for this definition; it is
+listed as the next step and needs hardware.
+
+## 2. Build configuration
+
+| Knob | 60B value | Why |
+|---|---|---|
+| `MEM_PROFILE` | `0` (32K) | 32K = 96 BSRAM; 64K/128K do not fit |
+| `DRUM_ON_SD` | `1` | no DDR3 on the buildable path |
+| `SD_MENU` | `1` | FAT/`.JOB` menu + handover |
+| `PIPE_CORE` | `1` | CPI 2.9194 vs 4.190 |
+| `VIDEO_ENABLE` | `0` for the console build | VGA pin map not verified |
+| `VIDEO_COMPACT` | `1` if the video stretch is built | 5 BSRAM |
+| `BESM6_NO_HOSTED_MATH` | `1` | 192-bit CORDIC was the area/ABC killer |
+| `CLK_HZ` | `25_000_000` | `PLL_IMPL=0` 50/2 stub |
+| `PLL_IMPL` | `0` for OSS | Gowin PLLA is a separate vendor build |
+
+BSRAM budget: 96 (32K main) + 3 (SD page cache) = **99/118**; add 5 for
+compact video → **104/118**.
+
+## 3. Acceptance artifacts
+
+| Artifact | Path (to be produced) |
+|---|---|
+| routed JSON | `fpga/tang60k/logs/<run>/…-routed-*.json` |
+| P&R report | `fpga/tang60k/logs/<run>/…-report-*.json` |
+| bitstream | `fpga/tang60k/logs/<run>/besm6_tang60k_console.fs` |
+| SHA-256 | alongside the bitstream |
+| bring-up pack | `docs/tang60b-bringup.md` + `tools/` image |
+| test log | `docs/status.md` section + raw log path |
+
+## 4. Execution order
+
+1. **Functional console synth** (`BESM6_NO_HOSTED_MATH=1`, print/media,
+   `memory_map`) → JSON.  In progress.
+2. **P&R 60B**: `GW5AT-LV60PG484AC1/I0`, `tang60k_dock.cst`,
+   `--top besm6_tang60k_console_top`, beta 0.5/0.8/1.0, `-NoSdc`, freq 25.
+3. **gowin_pack -d GW5AT-60B** → bitstream.
+4. **Tests** + **bring-up pack** + **docs**.
+5. Optional **video stretch**: compact video with the 2x20P camera-header
+   VGA mapping from `docs/vga-ps2-pinmap.md`; only after the console build
+   passes, and marked as unverified until the header wiring is confirmed.
+
+## 5. Fallbacks
+
+- **Placement fails at 60B**: retry beta/seed; then reduce features
+  (disable print/media or SD menu); the last resort is a 60K "console-min"
+  with no video and no services.  Do not claim 60K fit until it routes.
+- **Area over 59,904 LUT4**: the SD refactor already removed ~10K LUT4;
+  remaining levers are FPU→DSP, `share`/`abc9`, and feature gating.
+- **Video blocked**: OSS HDMI is not routable (`docs/hdmi-oss-probe.md`);
+  VGA needs the 2x20P header schematic.  The console build is still a
+  valid 60B machine (UART terminal + SD disk + keys).
+
+## 6. Honest non-claims
+
+- No physical board, monitor, SD card or keyboard has been tested.
+- No HDMI on the OSS flow.
+- No hosted transcendental math (`*50..*56`) with `BESM6_NO_HOSTED_MATH`.
+- No native OS boot; the hosted `.dub` path is the target.
+- 60B fmax/placement are unproven until the P&R report exists.
