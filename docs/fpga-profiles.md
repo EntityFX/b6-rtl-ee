@@ -213,7 +213,7 @@ board-level fmax для A200T/Zynq/Tang не измерены; ASIC и 77 МГц
 |---|---:|---:|---:|---:|---|
 | `besm6_core_pipe_ooc`, GW5AT-60B | 24 967 LUT4 | 4 484 FF | 0 | **21,37 МГц** | measured (OOC P&R; beta=0.8; experimental CST; hold warnings; не board) |
 | `besm6_core_pipe_ooc`, GW5AST-138C | 24 967 LUT4 | 4 484 FF | 0 | **20,31 МГц** | measured (OOC P&R; experimental CST; не board) |
-| `besm6_media_sd_store` | 10 907 LUT4 (19 481 LUT1–4 всего) | 12 720 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping |
+| `besm6_media_sd_store` | 504 LUT4 (929 LUT1–4 всего) | 466 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping; streaming refactor |
 | `besm6_tang_video_ui`, compact | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
 | `besm6_tang_video_ui`, full | 5 994 LUT1–4 | 3 034 DFF | **9 DPX9B** | — | measured mapping |
 | `besm6_video_text`, compact | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |

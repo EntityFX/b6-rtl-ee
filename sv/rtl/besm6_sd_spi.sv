@@ -31,7 +31,13 @@
 `ifndef BESM6_SD_SPI_SV
 `define BESM6_SD_SPI_SV
 
-module besm6_sd_spi #(
+// Streaming variant of the block device.  The 512-byte sector moves one byte
+// per SPI byte time (~32 clk cycles at the fast divider) through a valid/ready
+// handshake instead of living in a 4096-bit beat register.  The legacy
+// besm6_sd_spi wrapper at the bottom of this file rebuilds the old 4096-bit
+// level interface on top of this core for clients (the FAT loader and its
+// tests) that want a whole sector at once.
+module besm6_sd_spi_stream #(
   // Half-period dividers in clk cycles.  33 MHz / (2*41) = 402 kHz init and
   // 33 MHz / (2*2) = 8.25 MHz fast.  Both are clamped to >= 1.
   parameter int DIV_INIT_HALF = 41,
@@ -52,18 +58,29 @@ module besm6_sd_spi #(
   output logic          busy_o,
   output logic [7:0]    status_o,
 
-  // Raw sector read port.
+  // Streaming sector read port.  rd_req_i is held until rd_start_o (data
+  // phase entered) or rd_done_o (early failure).  Bytes then appear with
+  // rd_byte_valid_o until rd_done_o.  A consumer may stall with
+  // rd_byte_ready_i; the SPI engine simply waits between bytes.
   input  logic          rd_req_i,
   input  logic [31:0]   rd_sector_i,
-  output logic          rd_ready_o,
-  output logic [4095:0] rd_data_o,
+  output logic          rd_start_o,
+  output logic          rd_byte_valid_o,
+  output logic [7:0]    rd_byte_o,
+  input  logic          rd_byte_ready_i,
+  output logic          rd_done_o,
   output logic          rd_error_o,
 
-  // Raw sector write port.
+  // Streaming sector write port.  wr_req_i is held until wr_start_o (engine
+  // ready for data) or wr_done_o (early failure).  Present one byte with
+  // wr_byte_valid_i; it is accepted when wr_byte_ready_o is high.
   input  logic          wr_req_i,
   input  logic [31:0]   wr_sector_i,
-  input  logic [4095:0] wr_data_i,
-  output logic          wr_ready_o,
+  output logic          wr_start_o,
+  input  logic          wr_byte_valid_i,
+  input  logic [7:0]    wr_byte_i,
+  output logic          wr_byte_ready_o,
+  output logic          wr_done_o,
   output logic          wr_error_o,
 
   // SD SPI pins.
@@ -205,12 +222,20 @@ module besm6_sd_spi #(
   logic [12:0]  data_idx;
   logic [31:0]  sector_arg;
   logic         high_capacity_q;
-  logic [4095:0] rd_buf;
-  logic [4095:0] wr_buf;
-  logic          rd_ready_q;
-  logic          wr_ready_q;
+
+  // Streaming read side: one staged data byte, start/done pulses, error pulse.
+  logic          rd_start_q;
+  logic          rd_done_q;
   logic          rd_error_q;
+  logic          rd_byte_valid_q;
+  logic [7:0]    rd_byte_q;
+
+  // Streaming write side: one byte held while the SPI engine shifts it out.
+  logic          wr_start_q;
+  logic          wr_done_q;
   logic          wr_error_q;
+  logic          wr_byte_valid_q;
+
   logic          init_error_q;
 
   logic          sb_start_c;
@@ -247,12 +272,15 @@ module besm6_sd_spi #(
       data_idx         <= 13'd0;
       sector_arg       <= 32'd0;
       high_capacity_q  <= 1'b0;
-      rd_buf           <= 4096'd0;
-      wr_buf           <= 4096'd0;
-      rd_ready_q       <= 1'b0;
-      wr_ready_q       <= 1'b0;
+      rd_start_q       <= 1'b0;
+      rd_done_q        <= 1'b0;
       rd_error_q       <= 1'b0;
+      rd_byte_valid_q  <= 1'b0;
+      rd_byte_q        <= 8'd0;
+      wr_start_q       <= 1'b0;
+      wr_done_q        <= 1'b0;
       wr_error_q       <= 1'b0;
+      wr_byte_valid_q  <= 1'b0;
       init_error_q     <= 1'b0;
       init_done_q      <= 1'b0;
       sb_start_c       <= 1'b0;
@@ -261,8 +289,10 @@ module besm6_sd_spi #(
     end else begin
       // Defaults: one-cycle pulses.
       sb_start_c   <= 1'b0;
-      rd_ready_q   <= 1'b0;
-      wr_ready_q   <= 1'b0;
+      rd_start_q   <= 1'b0;
+      rd_done_q    <= 1'b0;
+      wr_start_q   <= 1'b0;
+      wr_done_q    <= 1'b0;
       rd_error_q   <= 1'b0;
       wr_error_q   <= 1'b0;
 
@@ -485,7 +515,6 @@ module besm6_sd_spi #(
               state      <= S_CMD_SEND;
             end else if (wr_req_i && init_done_q) begin
               sector_arg <= wr_sector_i;
-              wr_buf     <= wr_data_i;
               cmd_buf    <= make_cmd(6'd24, block_arg(wr_sector_i), 8'h01);
               cmd_next   <= S_WRITE_CMD;
               extra_cnt  <= 3'd0;
@@ -494,10 +523,10 @@ module besm6_sd_spi #(
               state      <= S_CMD_SEND;
             end else if ((rd_req_i || wr_req_i) && !init_done_q) begin
               // No card / init not done: fail immediately.
+              rd_done_q  <= rd_req_i;
+              wr_done_q  <= wr_req_i;
               rd_error_q <= rd_req_i;
               wr_error_q <= wr_req_i;
-              rd_ready_q <= rd_req_i;
-              wr_ready_q <= wr_req_i;
             end
           end
 
@@ -509,7 +538,7 @@ module besm6_sd_spi #(
               state     <= S_READ_TOKEN;
             end else begin
               rd_error_q <= 1'b1;
-              rd_ready_q <= 1'b1;
+              rd_done_q  <= 1'b1;
               sd_cs_n_o  <= 1'b1;
               state      <= S_IDLE;
             end
@@ -523,29 +552,38 @@ module besm6_sd_spi #(
             end
             if (byte_wait >= BYTE_TIMEOUT[15:0]) begin
               rd_error_q <= 1'b1;
-              rd_ready_q <= 1'b1;
+              rd_done_q  <= 1'b1;
               sd_cs_n_o  <= 1'b1;
               state      <= S_IDLE;
             end else if (sb_done) begin
               byte_wait <= 16'd0;
-              if (sb_rx == 8'hFE)
-                state <= S_READ_DATA;
+              if (sb_rx == 8'hFE) begin
+                rd_start_q <= 1'b1;
+                state      <= S_READ_DATA;
+              end
             end
           end
 
+          // One data byte is staged per SPI byte time.  The SPI engine is
+          // paused between bytes until the consumer takes the staged byte,
+          // so no sector-sized read buffer is needed.
           S_READ_DATA: begin
-            if (!sb_busy && !sb_start_c) begin
+            if (rd_byte_valid_q) begin
+              if (rd_byte_ready_i) begin
+                rd_byte_valid_q <= 1'b0;
+                if (data_idx == 13'd512) begin
+                  data_idx <= 13'd0;
+                  state    <= S_READ_CRC;
+                end
+              end
+            end else if (!sb_busy && !sb_start_c) begin
               sb_tx_c    <= 8'hFF;
               sb_start_c <= 1'b1;
             end
-            if (sb_done) begin
-              rd_buf[data_idx[8:0]*8 +: 8] <= sb_rx;
-              if (data_idx == 13'd511) begin
-                data_idx <= 13'd0;
-                state    <= S_READ_CRC;
-              end else begin
-                data_idx <= data_idx + 13'd1;
-              end
+            if (sb_done && !rd_byte_valid_q) begin
+              rd_byte_q       <= sb_rx;
+              rd_byte_valid_q <= 1'b1;
+              data_idx        <= data_idx + 13'd1;
             end
           end
 
@@ -556,9 +594,9 @@ module besm6_sd_spi #(
             end
             if (sb_done) begin
               if (data_idx == 13'd1) begin
-                rd_ready_q <= 1'b1;
-                sd_cs_n_o  <= 1'b1;
-                state      <= S_IDLE;
+                rd_done_q <= 1'b1;
+                sd_cs_n_o <= 1'b1;
+                state     <= S_IDLE;
               end else begin
                 data_idx <= data_idx + 13'd1;
               end
@@ -574,23 +612,30 @@ module besm6_sd_spi #(
                 sb_start_c <= 1'b1;
               end
               if (sb_done) begin
-                data_idx <= 13'd0;
-                state    <= S_WRITE_DATA;
+                data_idx   <= 13'd0;
+                wr_start_q <= 1'b1;
+                state      <= S_WRITE_DATA;
               end
             end else begin
               wr_error_q <= 1'b1;
-              wr_ready_q <= 1'b1;
+              wr_done_q  <= 1'b1;
               sd_cs_n_o  <= 1'b1;
               state      <= S_IDLE;
             end
           end
 
+          // A byte is accepted from the producer through wr_byte_ready_o and
+          // shifted out; no 512-byte buffer is kept here.
           S_WRITE_DATA: begin
-            if (!sb_busy && !sb_start_c) begin
-              sb_tx_c    <= wr_buf[data_idx[8:0]*8 +: 8];
-              sb_start_c <= 1'b1;
+            if (!sb_busy && !sb_start_c && !wr_byte_valid_q) begin
+              if (wr_byte_valid_i) begin
+                wr_byte_valid_q <= 1'b1;
+                sb_tx_c         <= wr_byte_i;
+                sb_start_c      <= 1'b1;
+              end
             end
             if (sb_done) begin
+              wr_byte_valid_q <= 1'b0;
               if (data_idx == 13'd511) begin
                 data_idx <= 13'd0;
                 state    <= S_WRITE_CRC;
@@ -628,7 +673,7 @@ module besm6_sd_spi #(
                 state     <= S_WRITE_BUSY;
               end else begin
                 wr_error_q <= 1'b1;
-                wr_ready_q <= 1'b1;
+                wr_done_q  <= 1'b1;
                 sd_cs_n_o  <= 1'b1;
                 state      <= S_IDLE;
               end
@@ -643,13 +688,13 @@ module besm6_sd_spi #(
             end
             if (byte_wait >= BYTE_TIMEOUT[15:0]) begin
               wr_error_q <= 1'b1;
-              wr_ready_q <= 1'b1;
+              wr_done_q  <= 1'b1;
               sd_cs_n_o  <= 1'b1;
               state      <= S_IDLE;
             end else if (sb_done && sb_rx == 8'hFF) begin
-              wr_ready_q <= 1'b1;
-              sd_cs_n_o  <= 1'b1;
-              state      <= S_IDLE;
+              wr_done_q <= 1'b1;
+              sd_cs_n_o <= 1'b1;
+              state     <= S_IDLE;
             end
           end
 
@@ -660,8 +705,8 @@ module besm6_sd_spi #(
             // Fail any outstanding read/write so a higher layer cannot hang.
             rd_error_q <= rd_req_i;
             wr_error_q <= wr_req_i;
-            rd_ready_q <= rd_req_i;
-            wr_ready_q <= wr_req_i;
+            rd_done_q  <= rd_req_i;
+            wr_done_q  <= wr_req_i;
             state      <= S_IDLE;
           end
 
@@ -678,17 +723,183 @@ module besm6_sd_spi #(
   assign init_error_o = init_error_q;
   assign busy_o       = (state != S_IDLE) || sb_busy;
 
-  assign rd_ready_o   = rd_ready_q;
-  assign rd_data_o    = rd_buf;
-  assign rd_error_o   = rd_error_q;
-  assign wr_ready_o   = wr_ready_q;
-  assign wr_error_o   = wr_error_q;
+  assign rd_start_o      = rd_start_q;
+  assign rd_byte_valid_o = rd_byte_valid_q;
+  assign rd_byte_o       = rd_byte_q;
+  assign rd_done_o       = rd_done_q;
+  assign rd_error_o      = rd_error_q;
+
+  assign wr_start_o      = wr_start_q;
+  assign wr_byte_ready_o = (state == S_WRITE_DATA) && !sb_busy &&
+                           !sb_start_c && !wr_byte_valid_q;
+  assign wr_done_o       = wr_done_q;
+  assign wr_error_o      = wr_error_q;
 
   assign status_o = {2'b00, init_done_q, init_error_q,
                      high_capacity_q, busy_o, 2'b00};
 
   logic unused_sector;
   assign unused_sector = ^sector_arg;
+endmodule
+
+// ---------------------------------------------------------------------------
+// Legacy whole-sector adapter.
+//
+// Keeps the original level-handshake 4096-bit ports for the FAT loader and
+// its directed tests.  Read bytes are shifted into a 4096-bit register (a
+// wiring-only right shift, not a 512-way write mux); write bytes are muxed
+// out of the caller's beat on demand.  The media store bypasses this adapter
+// and uses besm6_sd_spi_stream directly.
+// ---------------------------------------------------------------------------
+module besm6_sd_spi #(
+  parameter int DIV_INIT_HALF = 41,
+  parameter int DIV_FAST_HALF = 2,
+  parameter int BYTE_TIMEOUT  = 8192,
+  parameter int ACMD41_RETRIES = 1024
+) (
+  input  logic          clk,
+  input  logic          rst,
+
+  input  logic          start_i,
+  output logic          ready_o,
+  output logic          init_error_o,
+  output logic          busy_o,
+  output logic [7:0]    status_o,
+
+  input  logic          rd_req_i,
+  input  logic [31:0]   rd_sector_i,
+  output logic          rd_ready_o,
+  output logic [4095:0] rd_data_o,
+  output logic          rd_error_o,
+
+  input  logic          wr_req_i,
+  input  logic [31:0]   wr_sector_i,
+  input  logic [4095:0] wr_data_i,
+  output logic          wr_ready_o,
+  output logic          wr_error_o,
+
+  output logic          sd_sclk_o,
+  output logic          sd_mosi_o,
+  input  logic          sd_miso_i,
+  output logic          sd_cs_n_o
+);
+  logic          c_rd_req;
+  logic          c_rd_start;
+  logic          c_rd_byte_valid;
+  logic [7:0]    c_rd_byte;
+  logic          c_rd_byte_ready;
+  logic          c_rd_done;
+  logic          c_rd_error;
+  logic          c_wr_req;
+  logic          c_wr_start;
+  logic          c_wr_byte_valid;
+  logic [7:0]    c_wr_byte;
+  logic          c_wr_byte_ready;
+  logic          c_wr_done;
+  logic          c_wr_error;
+
+  logic          rd_busy_q;
+  logic          rd_ready_q;
+  logic          rd_error_q;
+  logic [4095:0] rd_buf;
+
+  logic          wr_busy_q;
+  logic          wr_ready_q;
+  logic          wr_error_q;
+  logic          wr_started_q;
+  logic [9:0]    wr_idx_q;
+
+  assign c_rd_req           = rd_req_i & ~rd_busy_q;
+  assign c_rd_byte_ready    = 1'b1;
+  assign c_wr_req           = wr_req_i & ~wr_busy_q;
+  assign c_wr_byte_valid    = wr_started_q && (wr_idx_q < 10'd512);
+  assign c_wr_byte          = wr_data_i[wr_idx_q[8:0]*8 +: 8];
+
+  besm6_sd_spi_stream #(
+    .DIV_INIT_HALF(DIV_INIT_HALF),
+    .DIV_FAST_HALF(DIV_FAST_HALF),
+    .BYTE_TIMEOUT(BYTE_TIMEOUT),
+    .ACMD41_RETRIES(ACMD41_RETRIES)
+  ) u_core (
+    .clk(clk),
+    .rst(rst),
+    .start_i(start_i),
+    .ready_o(ready_o),
+    .init_error_o(init_error_o),
+    .busy_o(busy_o),
+    .status_o(status_o),
+    .rd_req_i(c_rd_req),
+    .rd_sector_i(rd_sector_i),
+    .rd_start_o(c_rd_start),
+    .rd_byte_valid_o(c_rd_byte_valid),
+    .rd_byte_o(c_rd_byte),
+    .rd_byte_ready_i(c_rd_byte_ready),
+    .rd_done_o(c_rd_done),
+    .rd_error_o(c_rd_error),
+    .wr_req_i(c_wr_req),
+    .wr_sector_i(wr_sector_i),
+    .wr_start_o(c_wr_start),
+    .wr_byte_valid_i(c_wr_byte_valid),
+    .wr_byte_i(c_wr_byte),
+    .wr_byte_ready_o(c_wr_byte_ready),
+    .wr_done_o(c_wr_done),
+    .wr_error_o(c_wr_error),
+    .sd_sclk_o(sd_sclk_o),
+    .sd_mosi_o(sd_mosi_o),
+    .sd_miso_i(sd_miso_i),
+    .sd_cs_n_o(sd_cs_n_o)
+  );
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      rd_busy_q  <= 1'b0;
+      rd_ready_q <= 1'b0;
+      rd_error_q <= 1'b0;
+      rd_buf     <= 4096'd0;
+      wr_busy_q  <= 1'b0;
+      wr_ready_q <= 1'b0;
+      wr_error_q <= 1'b0;
+      wr_started_q <= 1'b0;
+      wr_idx_q   <= 10'd0;
+    end else begin
+      rd_ready_q <= 1'b0;
+      rd_error_q <= 1'b0;
+      wr_ready_q <= 1'b0;
+      wr_error_q <= 1'b0;
+
+      if (c_rd_start)
+        rd_busy_q <= 1'b1;
+      if (c_rd_byte_valid) begin
+        // Right shift by a byte: byte 0 lands in bits [7:0] after 512 bytes.
+        rd_buf <= {c_rd_byte, rd_buf[4095:8]};
+      end
+      if (c_rd_done) begin
+        rd_busy_q  <= 1'b0;
+        rd_ready_q <= 1'b1;
+        rd_error_q <= c_rd_error;
+      end
+
+      if (c_wr_start) begin
+        wr_busy_q    <= 1'b1;
+        wr_started_q <= 1'b1;
+        wr_idx_q     <= 10'd0;
+      end
+      if (c_wr_byte_valid && c_wr_byte_ready)
+        wr_idx_q <= wr_idx_q + 10'd1;
+      if (c_wr_done) begin
+        wr_busy_q    <= 1'b0;
+        wr_started_q <= 1'b0;
+        wr_ready_q   <= 1'b1;
+        wr_error_q   <= c_wr_error;
+      end
+    end
+  end
+
+  assign rd_ready_o = rd_ready_q;
+  assign rd_data_o  = rd_buf;
+  assign rd_error_o = rd_error_q;
+  assign wr_ready_o = wr_ready_q;
+  assign wr_error_o = wr_error_q;
 endmodule
 
 `endif  // BESM6_SD_SPI_SV

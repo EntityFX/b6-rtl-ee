@@ -63,6 +63,24 @@ class MediaSdStoreIcarusTests(unittest.TestCase):
         self.assertIn("TB_BESM6_MEDIA_SD_STORE PASS", run.stdout)
         self.assertNotIn("SD_STORE_ERROR", run.stdout)
 
+    def test_streaming_read_with_backpressure(self):
+        """The byte-stream core must not lose data when the sink stalls."""
+        iverilog, vvp = self._require_sim()
+        out = Path(tempfile.gettempdir()) / "tb_besm6_sd_spi_stream.vvp"
+        cmd = [str(iverilog), "-g2012", "-s", "tb_besm6_sd_spi_stream",
+               "-I", str(RTL), "-o", str(out),
+               str(RTL / "besm6_sd_spi.sv"),
+               str(TB / "tb_besm6_sd_spi_stream.sv")]
+        compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(compiled.returncode, 0,
+                         compiled.stdout + compiled.stderr)
+        run = subprocess.run([str(vvp), str(out)], cwd=ROOT,
+                             capture_output=True, text=True, timeout=600)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("SD_STREAM_INIT_OK", run.stdout)
+        self.assertIn("TB_BESM6_SD_SPI_STREAM PASS", run.stdout)
+        self.assertNotIn("SD_STREAM_ERROR", run.stdout)
+
     def test_base_sector_is_preserved(self):
         iverilog, vvp = self._require_sim()
         out = Path(tempfile.gettempdir()) / "tb_besm6_media_sd_store_base.vvp"
