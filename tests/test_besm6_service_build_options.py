@@ -69,11 +69,16 @@ class ServiceBuildOptionSourceTests(unittest.TestCase):
     def test_print_noreal_is_opt_in(self):
         text = (RTL / "besm6_print.sv").read_text(encoding="utf-8")
         self.assertIn("BESM6_PRINT_NO_REAL", text)
-        # Default block must still contain the 192-bit normalizer call.
+        # The default block carries the sequential decimal real engine (the
+        # 192-bit combinational dec_scale chain was replaced; see
+        # docs/138k-full-machine.md).  Keep the engine and its BCD helper in
+        # the source so the default is a real formatter.
+        self.assertIn("S_REAL_EXP", text)
+        self.assertIn("bcd_add3", text)
+        # The opt-in branch replaces the real formats with an unsupported trap.
         pre, sep, post = text.partition("`ifdef BESM6_PRINT_NO_REAL")
         self.assertTrue(sep)
-        self.assertIn("dec_scale(real_v_c, real_k_c)", post)
-        # The opt-in branch replaces the real formats with an unsupported trap.
+        self.assertIn("S_REAL_EXP", post)
         self.assertIn("unsupported_o <= 1'b1", post)
 
 

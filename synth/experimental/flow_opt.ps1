@@ -34,6 +34,7 @@
     wrapper_print -> besm6_print_wrapper_ooc    (small SoC-facing print-only wrapper)
     wrapper_print_noreal -> print-only wrapper with BESM6_PRINT_NO_REAL
     wrapper_media -> besm6_media_wrapper_ooc    (small SoC-facing media-only wrapper)
+    full      -> besm6_tang138k_full_top        (full 138K board wrapper; heavy)
 
 .PARAMETER Share
     none      no share pass (current board flow)
@@ -70,7 +71,7 @@
 param(
   [ValidateSet('fpu', 'core_pipe', 'core_ooc', 'print', 'print_noreal',
                'media', 'wrapper_print', 'wrapper_print_noreal',
-               'wrapper_media')]
+               'wrapper_media', 'full')]
   [string]$Block = 'core_ooc',
 
   [ValidateSet('current', 'official')]
@@ -180,6 +181,25 @@ switch ($Block) {
       'read_slang --unroll-limit 16000 -DBESM6_MEDIA_ONLY -I sv/rtl --top besm6_media_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_media_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_media.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_media*' }
+  }
+  'full' {
+    # Full 138K board wrapper: 64K main, SD menu, full math/print/media,
+    # selectable video.  This is a full-SoC run, not a block; use it only when
+    # the host has the RAM/time budget.  It is not a P&R/fit claim.
+    $top = 'besm6_tang138k_full_top'
+    $fullSources = Get-Content -LiteralPath 'fpga/tang138k/besm6_tang138k.f' |
+      ForEach-Object { $_.Trim() } |
+      Where-Object {
+        $_ -and -not $_.StartsWith('//') -and -not $_.StartsWith('#') -and
+        -not $_.StartsWith('+incdir+') -and
+        # Included by besm6_service_dispatch.sv (no include guard).
+        $_ -ne 'sv/rtl/besm6_supervisor.sv'
+      }
+    $read = @(
+      ('read_slang --single-unit --unroll-limit 16000 -I sv/rtl --top besm6_tang138k_full_top ' +
+       ($fullSources -join ' '))
+    )
+    if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
   }
 }
 

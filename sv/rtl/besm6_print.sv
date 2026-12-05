@@ -44,11 +44,15 @@
 // boundaries use 8'hFE, form feeds 8'hFD; both are outside the GOST text byte
 // range emitted here.  A wrapper/terminal maps GOST to Unicode.
 //
-// BESM6_PRINT_NO_REAL is a reduced build option: the 192-bit decimal real
-// formatter (formats 3/11) is removed and those formats raise unsupported_o.
-// Every other format and the default build are unchanged.  It exists because
-// the real normalizer/divider is the module-level synthesis blow-up; see
-// docs/print-media-synth.md.
+// The real formatter (formats 3/11) is a sequential decimal engine: the
+// 160-bit exponent/mantissa scaling (multiply-by-10 + double-dabble BCD)
+// replaces the original 192-bit combinational dec_scale chain that exhausted
+// the Gowin ALU techmap.  It is bit-exact against the committed vectors; see
+// docs/138k-full-machine.md and tests/test_besm6_print_tb.py.
+//
+// BESM6_PRINT_NO_REAL remains a reduced build option: the whole real engine
+// is removed and formats 3/11 raise unsupported_o.  Every other format and
+// the default build are unchanged.
 `ifndef BESM6_PRINT_SV
 `define BESM6_PRINT_SV
 
@@ -144,6 +148,15 @@ module besm6_print (
   localparam logic [4:0] S_CR2       = 5'd28;
   localparam logic [4:0] S_FIN_SKIP  = 5'd29;
   localparam logic [4:0] S_CALL_END  = 5'd30;
+  // Sequential real-number engine (formats 3/11).  The old implementation
+  // evaluated a 192-bit normalizer/divider combinationally, which made the
+  // Gowin ALU techmap run out of memory.  These states walk the same decimal
+  // algorithm with a narrow shared datapath instead; see docs/138k-full-machine.md.
+  localparam logic [5:0] S_REAL_EXP   = 6'd31;
+  localparam logic [5:0] S_REAL_K     = 6'd32;
+  localparam logic [5:0] S_REAL_MUL   = 6'd33;
+  localparam logic [5:0] S_REAL_BCD   = 6'd34;
+  localparam logic [5:0] S_REAL_FIN   = 6'd35;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -168,7 +181,7 @@ module besm6_print (
   localparam logic [7:0] G_EOF     = 8'hFF;
   localparam logic [7:0] G_EOF99   = 8'h99;
 
-  logic [4:0]  state;
+  logic [5:0]  state;
   logic        do_done;
   logic        fn_req;   // finish_now_i flush in flight -> pulse finished_o
   logic        fn_resume_q; // finish_now_i was an E71 mid-run resume finish
@@ -285,67 +298,130 @@ module besm6_print (
     dec_scale = d;
   endfunction
 
-  logic [3:0]  rdig [0:19];
-  logic [4:0]  real_dcount;
-  int          real_exp;
-  logic        real_neg;
-  logic [5:0]  real_idx;
+  // ---------------------------------------------------------------------
+  // Sequential decimal real formatter (formats 3/11).
+  //
+  // The historical formatter evaluated pow10_192/dec_scale as one giant
+  // combinational 192-bit multiply/divide chain.  That is bit-exact but makes
+  // the Gowin ALU techmap allocate ~16 GB and fail before ABC.  This version
+  // walks the same algorithm over several cycles:
+  //
+  //   1. find the decimal exponent de in [-20,19] by comparing against
+  //      P20*10^i (the same rounded constant chain as before);
+  //   2. for k = digits-5-de >= 0, multiply the 160-bit mantissa by 10 k
+  //      times and take the rounded 2^96 fixed-point quotient;
+  //   3. for k < 0, divide by 10^-k in the decimal domain: the quotient is
+  //      the 64-bit v>>96 with the low -k decimal digits dropped, and the
+  //      round-up test is the top dropped digit >= 5 (the same half-up rule:
+  //      10^m is even, so the discarded binary fraction can never tip it);
+  //   4. convert the <=64-bit result to BCD with a shared double-dabble unit;
+  //   5. apply the "carry one extra digit" correction and emit the digits.
+  //
+  // No 192-bit multiplier, divider or modulo remains; the only wide operator
+  // is a 160-bit multiply-by-10 (shift+add) and a 160-bit compare, both
+  // reused across the 40-step exponent search and the k multiplications.
+  // The pow10_192/dec_scale functions stay for the legacy testbench reference
+  // but are not instantiated in this path.
+  localparam logic [159:0] P20_160 = 160'h2f394219; // round(2^96/10^20)
 
-  // Real-format scratch is combinational, not clocked state. The formatter
-  // accepts 4..20 digits; its state machine captures these computed values.
-  // BESM6_PRINT_NO_REAL removes the 192-bit decimal normalizer/divider that is
-  // the module-level synthesis blow-up; real formats (3/11) then trap in
-  // S_INFO_DEC and this scratch is forced to zero so no formatter logic maps.
-  logic [191:0] real_v_c, real_d_c, real_limit_c;
-  logic [79:0] real_digits_c;
-  integer real_de_c, real_k_c, real_exp_c, real_abs_c, real_digit_index_c;
-  integer real_i_c;
-  assign real_abs_c = (real_exp < 0) ? -real_exp : real_exp;
-  assign real_digit_index_c = $signed({27'd0, real_dcount}) - 32'sd1
-                            - ($signed({26'd0, real_idx}) - 32'sd2);
-`ifdef BESM6_PRINT_NO_REAL
-  always @* begin
-    real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
-    real_digits_c = 80'd0;
-    real_de_c = 0; real_k_c = 0; real_exp_c = 0; real_i_c = 0;
-  end
-`else
-  always @* begin
-    real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
-    real_digits_c = 80'd0;
-    real_de_c = 0; real_k_c = 0; real_exp_c = 0; real_i_c = 0;
-    if (num_digits >= 7'd4 && num_digits <= 7'd20) begin
-      if (num_word != 48'd0 && num_word != 48'h010000000000) begin
-        if (num_word[47:41] >= 7'd8)
-          real_v_c = ({151'd0, (num_word[40] ?
-                      (~num_word[40:0] + 41'd1) : num_word[40:0])}
-                      << (num_word[47:41] - 7'd8));
-        else
-          real_v_c = ({151'd0, (num_word[40] ?
-                      (~num_word[40:0] + 41'd1) : num_word[40:0])}
-                      >> (7'd8 - num_word[47:41]));
-        real_limit_c = P20; real_de_c = -20;
-        for (real_i_c = -20; real_i_c <= 19; real_i_c = real_i_c + 1) begin
-          if (real_v_c >= real_limit_c) real_de_c = real_i_c;
-          real_limit_c = real_limit_c * 192'd10;
+  function automatic logic [159:0] mul10_160(input logic [159:0] a);
+    mul10_160 = (a << 3) + (a << 1);
+  endfunction
+
+  function automatic logic [79:0] bcd_add3(input logic [79:0] q);
+    for (int i = 0; i < 20; i = i + 1)
+      bcd_add3[i*4 +: 4] = (q[i*4 +: 4] >= 4'd5)
+                         ? (q[i*4 +: 4] + 4'd3) : q[i*4 +: 4];
+  endfunction
+
+  function automatic logic [3:0] bcd_digit(input logic [79:0] q,
+                                           input logic [4:0] idx);
+    bcd_digit = q[idx*4 +: 4];
+  endfunction
+
+  // Add the round-up carry at decimal position m and propagate upward.
+  function automatic logic [79:0] bcd_round(input logic [79:0] q,
+                                            input logic [4:0] m,
+                                            input logic rup);
+    logic [4:0] s;
+    logic       carry;
+    carry = rup;
+    for (int i = 0; i < 20; i = i + 1) begin
+      if (5'(i) >= m) begin
+        s = {1'b0, q[i*4 +: 4]} + {4'd0, carry};
+        if (s >= 5'd10) begin
+          bcd_round[i*4 +: 4] = s - 5'd10;
+          carry = 1'b1;
+        end else begin
+          bcd_round[i*4 +: 4] = s[3:0];
+          carry = 1'b0;
         end
-        real_k_c = {25'd0, num_digits} - 32'sd5 - real_de_c;
-        real_d_c = dec_scale(real_v_c, real_k_c);
-        real_exp_c = real_de_c + 1;
-        real_limit_c = pow10_192({25'd0, num_digits} - 32'd4);
-        if (real_d_c >= real_limit_c) begin
-          real_d_c = real_d_c / 192'd10;
-          real_exp_c = real_exp_c + 1;
-        end
-      end
-      for (real_i_c = 0; real_i_c < 20; real_i_c = real_i_c + 1) begin
-        if (real_i_c < ({25'd0, num_digits} - 32'd4)) begin
-          real_digits_c[real_i_c*4 +: 4] = 4'(real_d_c % 192'd10);
-          real_d_c = real_d_c / 192'd10;
-        end
+      end else begin
+        bcd_round[i*4 +: 4] = q[i*4 +: 4];
       end
     end
+  endfunction
+
+  // {found, highest non-zero decimal digit index}
+  function automatic logic [5:0] bcd_high(input logic [79:0] q);
+    logic [4:0] h;
+    logic       f;
+    h = 5'd0; f = 1'b0;
+    for (int i = 0; i < 20; i = i + 1)
+      if (q[i*4 +: 4] != 4'd0) begin h = 5'(i); f = 1'b1; end
+    bcd_high = {f, h};
+  endfunction
+
+  logic [4:0]  real_dcount;
+  logic signed [7:0] real_exp;
+  logic        real_neg;
+  logic [5:0]  real_idx;
+  logic [79:0] real_bcd;
+  logic [4:0]  real_base;
+
+  // 160-bit v = |mantissa| << (exp-8) (or >> when exp < 8), matching the
+  // original real_v_c computation exactly (including the exp<8 truncation).
+  logic [159:0] real_v_c;
+  always_comb begin
+    logic [40:0] mag;
+    logic [6:0]  ex;
+    ex  = num_word[47:41];
+    mag = num_word[40] ? (~num_word[40:0] + 41'd1) : num_word[40:0];
+    if (ex >= 7'd8)
+      real_v_c = {119'd0, mag} << (ex - 7'd8);
+    else
+      real_v_c = {119'd0, mag} >> (7'd8 - ex);
   end
+
+  // Decimal-engine state.
+  logic [159:0] calc_a;      // limit chain, then scaled mantissa
+  logic signed [7:0] calc_i; // -20..19
+  logic signed [7:0] calc_de;
+  logic [6:0]   calc_m;      // remaining multiply-by-10 steps
+  logic [5:0]   calc_base;   // dropped low digit count (m = -k)
+  logic         calc_neg_k;
+  logic [79:0]  bcd_in;
+  logic [63:0]  bcd_shift;
+  logic [5:0]   bcd_cnt;
+  logic [64:0]  real_q_c;
+  logic [5:0]   bcd_hi;
+  logic [79:0]  bcd_fin;
+  assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
+  wire [4:0] real_emit_idx = real_base + real_dcount + 5'd1
+                           - real_idx[4:0];
+  wire [5:0] real_thresh = calc_base + {1'b0, (num_digits[4:0] - 5'd4)};
+  wire [5:0] real_abs_c = (real_exp < 0) ? 6'(-real_exp) : 6'(real_exp);
+  always_comb begin
+    if (calc_neg_k)
+      bcd_fin = bcd_round(bcd_in, calc_base[4:0],
+                          bcd_digit(bcd_in, calc_base[4:0] - 5'd1) >= 4'd5);
+    else
+      bcd_fin = bcd_in;
+  end
+  always_comb bcd_hi = bcd_high(bcd_fin);
+`ifdef BESM6_PRINT_NO_REAL
+  // Reduced build: the whole sequential engine is removed with the rest of
+  // the real formatter.  Formats 3/11 trap in S_INFO_DEC.
 `endif
 
   function automatic logic [7:0] line_limit();
@@ -542,9 +618,20 @@ module besm6_print (
       flush_keep  <= 1'b0;
       put_save    <= 8'd0;
       real_dcount <= 5'd0;
-      real_exp    <= 0;
+      real_exp    <= 8'sd0;
       real_neg    <= 1'b0;
       real_idx    <= 6'd0;
+      real_bcd    <= 80'd0;
+      real_base   <= 5'd0;
+      calc_a      <= 160'd0;
+      calc_i      <= 8'sd0;
+      calc_de     <= 8'sd0;
+      calc_m      <= 7'd0;
+      calc_base   <= 6'd0;
+      calc_neg_k  <= 1'b0;
+      bcd_in      <= 64'd0;
+      bcd_shift   <= 64'd0;
+      bcd_cnt     <= 6'd0;
     end else begin
       done_o        <= 1'b0;
       finished_o    <= 1'b0;
@@ -962,16 +1049,94 @@ module besm6_print (
               num_left <= num_digits;
               state    <= S_NUM_EMIT;
             end else begin
-              real_neg    <= num_word[40] && (num_word != 48'd0);
-              real_exp    <= real_exp_c;
+              // Real format (3/11).  v == 0 and the 0x010000000000
+              // representation produce all-zero digits; the historical code
+              // skips the whole normalizer for those two words.
               real_dcount <= num_digits[4:0] - 5'd4;
-              for (int i = 0; i < 20; i = i + 1)
-                if (i < ({25'd0, num_digits} - 32'd4))
-                  rdig[i] <= real_digits_c[i*4 +: 4];
-              num_left <= num_digits + 7'd2;
-              real_idx <= 6'd0;
-              state    <= S_NUM_EMIT;
+              real_idx    <= 6'd0;
+              num_left    <= num_digits + 7'd2;
+              if (num_word == 48'd0 || num_word == 48'h010000000000) begin
+                real_neg  <= num_word[40] && (num_word != 48'd0);
+                real_exp  <= 8'sd0;
+                real_bcd  <= 80'd0;
+                real_base <= 5'd0;
+                state     <= S_NUM_EMIT;
+              end else begin
+                real_neg <= num_word[40];
+                calc_a   <= P20_160;
+                calc_i   <= -8'sd20;
+                calc_de  <= -8'sd20;
+                state    <= S_REAL_EXP;
+              end
             end
+          end
+
+          // ---- sequential real-number engine --------------------------------
+          S_REAL_EXP: begin
+            // de = largest i in [-20,19] with v >= P20*10^(i+20).
+            if (real_v_c >= calc_a)
+              calc_de <= calc_i;
+            calc_a <= mul10_160(calc_a);
+            if (calc_i == 8'sd19)
+              state <= S_REAL_K;
+            else
+              calc_i <= calc_i + 8'sd1;
+          end
+
+          S_REAL_K: begin
+            real_exp <= calc_de + 8'sd1;
+            if ($signed({1'b0, num_digits}) - 8'sd5 - calc_de >= 0) begin
+              // k >= 0: multiply v by 10^k, then round p/2^96.
+              calc_neg_k <= 1'b0;
+              calc_m     <= 7'($signed({1'b0, num_digits}) - 8'sd5 - calc_de);
+              calc_base  <= 6'd0;
+              calc_a     <= real_v_c;
+              state      <= S_REAL_MUL;
+            end else begin
+              // k < 0: w = v>>96; drop m=-k low decimal digits of w.
+              calc_neg_k <= 1'b1;
+              calc_base  <= 6'(8'sd5 - $signed({1'b0, num_digits}) + calc_de);
+              bcd_in     <= 80'd0;
+              bcd_shift  <= real_v_c[159:96];
+              bcd_cnt    <= 6'd0;
+              state      <= S_REAL_BCD;
+            end
+          end
+
+          S_REAL_MUL: begin
+            if (calc_m == 7'd0) begin
+              // q = round(p / 2^96); p < 2^160 so q fits in 64 bits.
+              bcd_in    <= 80'd0;
+              bcd_shift <= real_q_c[63:0];
+              bcd_cnt   <= 6'd0;
+              state     <= S_REAL_BCD;
+            end else begin
+              calc_a <= mul10_160(calc_a);
+              calc_m <= calc_m - 7'd1;
+            end
+          end
+
+          S_REAL_BCD: begin
+            // Shared double-dabble: 64 input bits -> 20 BCD digits.
+            bcd_in    <= (bcd_add3(bcd_in) << 1) | {79'd0, bcd_shift[63]};
+            bcd_shift <= {bcd_shift[62:0], 1'b0};
+            if (bcd_cnt == 6'd63)
+              state <= S_REAL_FIN;
+            else
+              bcd_cnt <= bcd_cnt + 6'd1;
+          end
+
+          S_REAL_FIN: begin
+            // bcd_fin/bcd_hi are the combinational round-up result.
+            real_bcd <= bcd_fin;
+            if (bcd_hi[5] && ({1'b0, bcd_hi[4:0]} >= real_thresh)) begin
+              // d >= 10^(digits-4): drop the lowest digit, bump exponent.
+              real_base <= calc_base[4:0] + 5'd1;
+              real_exp  <= real_exp + 8'sd1;
+            end else begin
+              real_base <= calc_base[4:0];
+            end
+            state <= S_NUM_EMIT;
           end
 
           S_NUM_EMIT: begin
@@ -1003,7 +1168,7 @@ module besm6_print (
                 end else if (real_idx == 6'd1) begin
                   pending_ch <= real_neg ? 8'h0B : 8'h0A;
                 end else if (real_idx < (2 + real_dcount)) begin
-                  pending_ch <= {4'd0, rdig[real_digit_index_c[4:0]]};
+                  pending_ch <= {4'd0, bcd_digit(real_bcd, real_emit_idx)};
                 end else if (real_idx == (2 + real_dcount)) begin
                   pending_ch <= 8'h10;
                 end else if (real_idx == (3 + real_dcount)) begin

@@ -76,7 +76,9 @@ if (-not $SkipIcarus) {
     @{ Name = 'icarus-32k';        Top = 'besm6_tang138k_top';             Extra = @() },
     @{ Name = 'icarus-64k';        Top = 'besm6_tang138k_64k_check';        Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-128k-sram';  Top = 'besm6_tang138k_128k_sram_check';  Extra = @('fpga/tang138k/check_wrappers.sv') },
-    @{ Name = 'icarus-128k-ddr3';  Top = 'besm6_tang138k_128k_ddr3_check';  Extra = @('fpga/tang138k/check_wrappers.sv') }
+    @{ Name = 'icarus-128k-ddr3';  Top = 'besm6_tang138k_128k_ddr3_check';  Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full';  Top = 'besm6_tang138k_full_video_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') }
   )
   foreach ($target in $elabTargets) {
     $log = Join-Path $logDir "$($target.Name)-$stamp.log"
