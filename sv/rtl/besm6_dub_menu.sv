@@ -109,9 +109,23 @@ module besm6_dub_menu (
   logic [2:0]  msg_kind_q;
   logic [7:0]  msg_arg_q;
 
+  // A short message queue decouples the menu FSM from the transmitter.  A
+  // faster host can select and load before the eight-byte MENU line has left
+  // the UART; queueing avoids overwriting the in-flight line.
+  localparam int MSG_FIFO_DEPTH = 4;
+  logic [63:0] msg_fifo_q [0:MSG_FIFO_DEPTH-1];
+  logic [1:0]  msg_wr_q;
+  logic [1:0]  msg_rd_q;
+  logic [2:0]  msg_count_q;
   logic [63:0] tx_shift_q;
   logic [2:0]  tx_idx_q;
   logic        tx_active_q;
+  // A byte was presented to besm6_uart; wait until it actually goes busy
+  // before advancing the shifter.  Without this, tx_ready is still high in the
+  // cycle after tx_valid and every other byte is silently dropped.
+  logic        tx_pending_q;
+  logic        msg_push;
+  logic        msg_pop;
 
   assign job_count_o = job_count_q;
   assign selected_o  = selected_q;
@@ -336,29 +350,64 @@ module besm6_dub_menu (
   end
 
   // ---------------------------------------------------------------------
-  // UART message shifter.  Eight bytes, LSB first; arg sits at byte 5.
+  // UART message queue and shifter.  Eight bytes, LSB first; arg sits at
+  // byte 5.  The queue keeps the MENU/SEL/LOAD/DONE lines intact even when
+  // the host sends keys faster than 8N1 can drain them.
   // ---------------------------------------------------------------------
+  always_comb begin
+    msg_push = msg_req && (msg_count_q < 3'(MSG_FIFO_DEPTH));
+    msg_pop  = !tx_active_q && (msg_count_q != 3'd0);
+  end
+
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
-      tx_data_o  <= 8'd0;
-      tx_valid_o <= 1'b0;
-      tx_shift_q <= 64'd0;
-      tx_idx_q   <= 3'd0;
-      tx_active_q <= 1'b0;
+      tx_data_o    <= 8'd0;
+      tx_valid_o   <= 1'b0;
+      tx_shift_q   <= 64'd0;
+      tx_idx_q     <= 3'd0;
+      tx_active_q  <= 1'b0;
+      tx_pending_q <= 1'b0;
+      msg_wr_q     <= 2'd0;
+      msg_rd_q     <= 2'd0;
+      msg_count_q  <= 3'd0;
+      for (int q = 0; q < MSG_FIFO_DEPTH; q = q + 1)
+        msg_fifo_q[q] <= 64'd0;
     end else begin
       tx_valid_o <= 1'b0;
-      if (msg_req) begin
-        tx_shift_q  <= encode_msg(msg_kind_q, msg_arg_q);
-        tx_idx_q    <= 3'd0;
-        tx_active_q <= 1'b1;
-      end else if (tx_active_q && tx_ready_i) begin
-        tx_data_o   <= tx_shift_q[7:0];
-        tx_valid_o  <= 1'b1;
-        tx_shift_q  <= {8'h00, tx_shift_q[63:8]};
-        if (tx_idx_q == 3'd7)
-          tx_active_q <= 1'b0;
-        tx_idx_q <= tx_idx_q + 3'd1;
+
+      // Enqueue a completed status line.
+      if (msg_push) begin
+        msg_fifo_q[msg_wr_q] <= encode_msg(msg_kind_q, msg_arg_q);
+        msg_wr_q             <= msg_wr_q + 2'd1;
       end
+
+      // Load the next line when the transmitter is idle.
+      if (msg_pop) begin
+        tx_shift_q   <= msg_fifo_q[msg_rd_q];
+        msg_rd_q     <= msg_rd_q + 2'd1;
+        tx_idx_q     <= 3'd0;
+        tx_active_q  <= 1'b1;
+        tx_pending_q <= 1'b0;
+      end else if (tx_active_q) begin
+        if (!tx_pending_q && tx_ready_i) begin
+          // Present one byte.  The UART latches it on the next clock edge and
+          // then drops tx_ready.
+          tx_data_o    <= tx_shift_q[7:0];
+          tx_valid_o   <= 1'b1;
+          tx_pending_q <= 1'b1;
+        end else if (tx_pending_q && !tx_ready_i) begin
+          // The UART has accepted the byte; advance to the next one.
+          tx_shift_q   <= {8'h00, tx_shift_q[63:8]};
+          tx_pending_q <= 1'b0;
+          if (tx_idx_q == 3'd7)
+            tx_active_q <= 1'b0;
+          tx_idx_q <= tx_idx_q + 3'd1;
+        end
+      end
+
+      // Single count update so a simultaneous push/pop cannot cancel out.
+      msg_count_q <= msg_count_q + (msg_push ? 3'd1 : 3'd0) -
+                     (msg_pop ? 3'd1 : 3'd0);
     end
   end
 

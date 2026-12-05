@@ -126,8 +126,9 @@ For the selected file:
 - Enter loads the selected package (slot 0 if none is selected);
 - R rescans the root directory.
 
-It emits `MENUn`, `SEL n`, `LOAD`, `DONE` and `ERROR` as short ASCII lines on
-the UART TX pin.  The menu exposes the selected cluster, byte size and word
+It emits `MENU n`, `SEL  n`, `LOAD  `, `DONE  ` and `ERROR ` as short ASCII
+lines (CRLF terminated) on the UART TX pin.  The menu exposes the selected
+cluster, byte size and word
 count (computed by a 32-cycle divide by six) to the wrapper; it never invents
 file contents or silently substitutes a different file.  Out-of-range
 selections are ignored, and a missing package leaves the menu in the entry list.
@@ -278,10 +279,17 @@ events:
 * R rescans the root directory in menu/done/error.
 
 It emits short ASCII messages on the same UART TX pin:
-`MENUn`, `SEL n`, `LOAD`, `DONE`, `ERROR`.  The word count is computed by a
+`MENU n`, `SEL  n`, `LOAD  `, `DONE  `, `ERROR `.  The word count is computed by a
 32-cycle restoring divide by six, so no variable divider is inferred.  The
 selected cluster/size and the directory geometry feed `besm6_fat_file_stream`;
 `besm6_job_image_loader` writes at `DEST_WORD_BASE = 0x008000` (drum 1).
+
+The status path uses a four-entry message FIFO and waits for `besm6_uart` to
+actually accept each byte before advancing.  An earlier version dropped every
+other byte (it advanced while `tx_ready` was still high for one cycle after
+`tx_valid`) and a fast host could overwrite an in-flight line; both defects are
+fixed and are decoded from the real UART TX pin by
+[`menu-boot-proof.md`](menu-boot-proof.md).
 
 The RTL tests use:
 - a Python-generated reversed-byte sector hex image (byte 0 in
@@ -384,6 +392,9 @@ python -m pytest tests/test_besm6_media.py -q
 python -m pytest tests/test_besm6_media_sd_store.py -q
 python -m pytest tests/test_besm6_sd_loader.py -q
 python -m pytest tests/test_besm6_tang_sd_menu.py -q
+
+# End-to-end menu -> media -> SoC-stub proof (five simulated cases):
+python tools/prove_menu_boot.py all --out "$env:TEMP\opencode\menu-boot-proof"
 ```
 
 Current result in this worktree:
@@ -399,7 +410,12 @@ Current result in this worktree:
   end-to-end FAT-menu/job/handover bench;
 - `tests/test_besm6_tang_sd_menu.py`: **1 passed**: the same flow through the
   new `besm6_tang_sd_menu` board wrapper, additionally checking the boot-busy
-  signal, the arbiter idle state before load and the post-handover owner.
+  signal, the arbiter idle state before load and the post-handover owner;
+- `tools/prove_menu_boot.py all`: **5 passed** (F1/F2/F3 menu selection,
+  a bad-selection negative and a missing-job negative), decoding the real menu
+  UART TX and running the loaded words through the `besm6_machine` SoC stub;
+  see [`menu-boot-proof.md`](menu-boot-proof.md).  This bench found and fixed
+  the `besm6_dub_menu` dropped-byte / overwritten-line UART defects.
 
 The integration bench (`tb_besm6_sd_loader_integration`) uses a host image made
 by `tools/dub_loader_image.py --media-base-lba 256 --partition-lba 1
