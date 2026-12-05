@@ -573,16 +573,21 @@ module tb_besm6_menu_boot #(
   endtask
 
   function automatic logic [47:0] card_word(input integer byte_off);
+    integer abs_byte;
     integer sector;
     integer off;
     integer k;
     logic [47:0] w;
     begin
-      sector = BASE_SECTOR + (byte_off / 512);
-      off    = byte_off % 512;
       w = 48'd0;
-      for (k = 0; k < 6; k = k + 1)
-        w[k*8 +: 8] = card[sector][(off + k)*8 +: 8];
+      // A 6-byte little-endian word can cross a 512-byte sector boundary.
+      // Resolve the sector for every byte instead of assuming one sector.
+      for (k = 0; k < 6; k = k + 1) begin
+        abs_byte = byte_off + k;
+        sector   = BASE_SECTOR + (abs_byte / 512);
+        off      = abs_byte % 512;
+        w[k*8 +: 8] = card[sector][off*8 +: 8];
+      end
       card_word = w;
     end
   endfunction

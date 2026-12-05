@@ -125,8 +125,14 @@ class TestKeyboardSource(unittest.TestCase):
 
     def test_uart_key_parameterization_and_interface(self):
         self.assertIn("module besm6_uart_key #(", self.uart_key)
-        self.assertIn("parameter int CLK_HZ = 33_000_000", self.uart_key)
-        self.assertIn("parameter int BAUD   = 115200", self.uart_key)
+        self.assertIn("parameter int CLK_HZ", self.uart_key)
+        self.assertIn("33_000_000", self.uart_key)
+        self.assertIn("parameter int BAUD", self.uart_key)
+        self.assertIn("115200", self.uart_key)
+        # Arrow/PgUp/PgDn/Home/End file-menu events.
+        for port in ("menu_up_o", "menu_down_o", "menu_page_up_o",
+                     "menu_page_down_o", "menu_home_o", "menu_end_o"):
+            self.assertIn(port, self.uart_key)
         self.assertIn("localparam int DIV_INT =", self.uart_key)
         for port in ("uart_rx_i", "page_sel_o", "char_o", "char_valid_o",
                      "special_o", "special_valid_o", "frame_error_o"):

@@ -8,8 +8,9 @@ modes are supported:
   menu  MBR at LBA 0, a FAT16/FAT32 partition at 1 MiB, and the raw media map
         at 12 MiB.  The raw media map is the byte layout consumed by
         ``besm6_media_sd_store`` with ``BASE_SECTOR = 24576``.  The FAT
-        partition carries the original ``.dub`` and a pre-encoded job-drum
-        image (``.JOB``) for the RTL menu/loader.
+        partition carries the original text as ``.SRC`` and a pre-encoded
+        job-drum image (``.JOB``) for the RTL menu/loader.  It never stores raw
+        text under ``.DUB``; the RTL menu treats ``.DUB`` as pre-encoded.
   raw   Legacy media-only image at LBA 0 (``BASE_SECTOR = 0``), no MBR/FAT.
 
 Media layout (48-bit words, 6 bytes per word, *little-endian* in the SD image
@@ -683,9 +684,10 @@ def build_command(args: argparse.Namespace) -> int:
         if partition_lba + partition_sectors > int(args.media_base_lba):
             raise ValueError("FAT partition would overlap the media base LBA")
         file_specs: list[FatFile] = []
-        # Original job card.
+        # Original job card.  Do NOT store it under .DUB: the RTL menu lists
+        # every .DUB/.JOB as a pre-encoded image.  The raw source is .SRC.
         dub_data = dub.read_bytes()
-        file_specs.append(FatFile(f"{dub.stem}.DUB", dub_data))
+        file_specs.append(FatFile(f"{dub.stem}.SRC", dub_data))
         # Pre-encoded job image, little-endian so the RTL writer can copy bytes.
         file_specs.append(FatFile(f"{dub.stem}.JOB", le_word_bytes(job_words)))
         # Human-readable layout note.

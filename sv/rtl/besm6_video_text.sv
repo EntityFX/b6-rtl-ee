@@ -447,11 +447,28 @@ module besm6_video_text
   endfunction
 
   // ── MENU page helpers ────────────────────────────────────────────────
-  // Index a string literal without relying on a string-returning function.
-  function automatic logic [7:0] text_at(input string s, input int len,
-                                         input int idx);
+  // Packed constants keep the menu text synthesesizable by Yosys too (it
+  // does not accept SystemVerilog `string` arguments).
+  localparam logic [8*80-1:0] TXT_TITLE =
+      "BESM-6  SD/FAT  select image";
+  localparam logic [8*80-1:0] TXT_FOOTER =
+      "UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel";
+  localparam logic [8*80-1:0] TXT_KEYS =
+      "F1/F2/F3 shortcuts   HOME/END first/last";
+  localparam logic [8*80-1:0] TXT_IDLE   = "IDLE";
+  localparam logic [8*80-1:0] TXT_SCAN   = "SCAN";
+  localparam logic [8*80-1:0] TXT_MENU   = "MENU";
+  localparam logic [8*80-1:0] TXT_CALC   = "CALC";
+  localparam logic [8*80-1:0] TXT_LOAD   = "LOAD";
+  localparam logic [8*80-1:0] TXT_DONE   = "DONE";
+  localparam logic [8*80-1:0] TXT_ERROR  = "ERROR";
+  localparam logic [8*80-1:0] TXT_CANCEL = "CANCEL";
+
+  // Index a right-justified packed string constant.
+  function automatic logic [7:0] text_at(input logic [8*80-1:0] s,
+                                         input int len, input int idx);
     if ((idx >= 0) && (idx < len))
-      text_at = s[idx];
+      text_at = s[(len - 1 - idx)*8 +: 8];
     else
       text_at = SPACE;
   endfunction
@@ -459,14 +476,14 @@ module besm6_video_text
   function automatic logic [7:0] menu_state_char(input logic [2:0] st,
                                                  input int idx);
     case (st)
-      3'd0: menu_state_char = text_at("IDLE", 4, idx);
-      3'd1: menu_state_char = text_at("SCAN", 4, idx);
-      3'd2: menu_state_char = text_at("MENU", 4, idx);
-      3'd3: menu_state_char = text_at("CALC", 4, idx);
-      3'd4: menu_state_char = text_at("LOAD", 4, idx);
-      3'd5: menu_state_char = text_at("DONE", 4, idx);
-      3'd6: menu_state_char = text_at("ERROR", 5, idx);
-      default: menu_state_char = text_at("CANCEL", 6, idx);
+      3'd0: menu_state_char = text_at(TXT_IDLE, 4, idx);
+      3'd1: menu_state_char = text_at(TXT_SCAN, 4, idx);
+      3'd2: menu_state_char = text_at(TXT_MENU, 4, idx);
+      3'd3: menu_state_char = text_at(TXT_CALC, 4, idx);
+      3'd4: menu_state_char = text_at(TXT_LOAD, 4, idx);
+      3'd5: menu_state_char = text_at(TXT_DONE, 4, idx);
+      3'd6: menu_state_char = text_at(TXT_ERROR, 5, idx);
+      default: menu_state_char = text_at(TXT_CANCEL, 6, idx);
     endcase
   endfunction
 
@@ -556,7 +573,7 @@ module besm6_video_text
                     : (((menu_job_count_i - 8'd1) >> 3) + 8'd1);
       nm = 88'd0;
       case (row)
-        5'd0: c = text_at("BESM-6  SD/FAT  select image", 28, col);
+        5'd0: c = text_at(TXT_TITLE, 28, col);
         5'd2, 5'd3, 5'd4, 5'd5, 5'd6, 5'd7, 5'd8, 5'd9: begin
           off  = row - 5'd2;
           slot = menu_page_i + 8'(off);
@@ -599,10 +616,8 @@ module besm6_video_text
           else if (col >= 7'd40 && col <= 7'd41)
             c = dec_at2(total_pages, 40, col);
         end
-        5'd20: c = text_at("UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel",
-                            68, col);
-        5'd21: c = text_at("F1/F2/F3 shortcuts   HOME/END first/last",
-                            40, col);
+        5'd20: c = text_at(TXT_FOOTER, 68, col);
+        5'd21: c = text_at(TXT_KEYS, 40, col);
         5'd22: begin
           if (col == 7'd0) c = "S";
           else if (col == 7'd1) c = "D";
@@ -1622,3 +1637,4 @@ module besm6_video_text
 endmodule
 
 `endif  // BESM6_VIDEO_TEXT_SV
+
