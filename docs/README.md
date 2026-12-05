@@ -11,6 +11,8 @@
 2. [`architecture-diagrams.md`](architecture-diagrams.md) — общая схема SoC,
    структура процессора и три FPGA-профиля.
 3. [`regression.md`](regression.md) — 13/13 exact, CPI, BEMSH, Dhrystone.
+4. [`edu/README.md`](edu/README.md) — руководство студента и
+   [`edu/lab1.md`](edu/lab1.md), [`edu/quick-reference.md`](edu/quick-reference.md).
 
 ## Архитектура
 
