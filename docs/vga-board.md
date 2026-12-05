@@ -18,8 +18,9 @@ The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
 | VGA-only board wrapper | `besm6_tang_vga_board` exposes clock, reset, UART, SD, two keys, eight LEDs and 4-4-4 VGA only.  No TMDS/HPD, no `pclk_o`, no `page_sel_o`. |
 | VGA video path scope | `besm6_tang_vga_video` wraps the existing keyboard/UART receivers, character CDC, status/debug CDC and `besm6_video_text` core, with VGA-only video ports. |
 | 24 -> 12-bit adapter | `besm6_vga_444` takes `rgb_o[23:20]`, `[15:12]`, `[7:4]`, plus hsync/vsync/de. |
-| 60B profile | `MEM_PROFILE=0`, `VIDEO_COMPACT=1`: compact text page, 5-BSRAM video core. |
-| 138K profile | override `VIDEO_COMPACT=0`: full three-page video core, 11 BSRAM (core mapping; the packed wrapper maps to 9 larger blocks, see §7). |
+| 60B profile | `MEM_PROFILE=0`, `VIDEO_COMPACT=1`, `VIDEO_WIDE128=0`: compact 80x30 text page, 5-BSRAM video core. |
+| 138K profile | override `VIDEO_COMPACT=0`: full three-page video core (11-block core budget; the packed wrapper maps to 9 larger blocks, see §7). |
+| 128x48 / АЦПУ-128 | `VIDEO_WIDE128=1` selects 128x48 cells of 5x10 pixels; the АЦПУ page is 128 columns and a 128-character record fills exactly one row.  Pair with `VIDEO_COMPACT=0` on the 138K.  Not a 60B build. |
 | Placeholder CSTs | `fpga/common/tang_vga_60k.cst`, `fpga/common/tang_vga_138k.cst`.  The real `tang60k_dock.cst` / `tang138k_dock.cst` are untouched. |
 | Simulation | `tb_besm6_tang_vga_board` proves 12-bit pixels, hsync/vsync/de, nonzero text, no X, print/terminal writes and key/UART page switches. |
 | Tests | `tests/test_besm6_vga_board.py` (sources, CSTs, elaboration, simulation, compact/full mapping). |
@@ -27,6 +28,7 @@ The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
 Files added in this branch:
 
 ```text
+sv/rtl/besm6_font5x10.sv           5x7 glyphs in a 5x10 cell (128x48 mode)
 sv/rtl/besm6_vga_444.sv            24-bit RGB -> 4-4-4 VGA adapter
 sv/rtl/besm6_tang_vga_video.sv     VGA-only video path (TB/synth scope)
 sv/rtl/besm6_tang_vga_board.sv     VGA-only board wrapper
@@ -85,12 +87,19 @@ channels retain enough colour to distinguish the pages.
 
 ## 3. Video core and status line
 
-The path reuses the platform-agnostic `besm6_video_text` core unchanged:
+The path reuses the platform-agnostic `besm6_video_text` core:
 
 * ACPU page: GOST print stream from `besm6_print`;
 * TERM page: UART/PS/2 terminal input;
 * DEBUG page: live A/BESM-6 registers, PC/opcode/stage, IRQ, MMU, halt/trap,
   SD/FAT and retired/cycle/CPI counters.
+
+`VIDEO_WIDE128=1` selects the 128x48 grid of 5x10 cells.  The АЦПУ page then
+stores 128-character rows; `0xFE` ends a record and a 128-character record
+fills exactly one 640-pixel row with no 80-column fold.  The status bar and
+the debug rows keep their existing column layout and simply have 48 extra
+blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
+138K configuration.
 
 The two status rows already carry the requested status/menu information:
 
@@ -283,7 +292,7 @@ $bin = "$env:TEMP\iverilog-portable\app\bin"
 & "$bin\iverilog.exe" -g2012 -DTB_VGA_FULL_FRAME `
   -s tb_besm6_tang_vga_board -I sv/rtl -o "$env:TEMP\vga_full.vvp" `
   sv/rtl/besm6_pkg.sv sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_uart.sv `
-  sv/rtl/besm6_font8x16.sv sv/rtl/besm6_video_text.sv `
+  sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv `\n  sv/rtl/besm6_video_text.sv `
   sv/rtl/besm6_ps2_rx.sv sv/rtl/besm6_ui_keys.sv sv/rtl/besm6_uart_key.sv `
   sv/rtl/besm6_cdc_char_fifo.sv sv/rtl/besm6_cdc_bundle.sv `
   sv/rtl/besm6_tang_input.sv sv/rtl/besm6_tang_video_ui.sv `
@@ -298,31 +307,37 @@ Scope: `besm6_tang_vga_video` (text core + keyboard/UART receivers + CDC +
 4-4-4 adapter) with `synth_gowin -family gw5a -noiopads`.  This is **mapping
 only**, not placement, routing, fmax, a fit or a bitstream.
 
-| Scope | Mode | BSRAM | LUT1..LUT4 | DFF family | ALU |
+| Scope | Geometry / mode | BSRAM | LUT1..LUT4 | DFF family | ALU |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `besm6_tang_vga_video` | compact (`COMPACT_PAGES=1`) | 5 `DPX9B` | 4,769 | 2,707 | 1,322 |
-| `besm6_tang_vga_video` | full (`COMPACT_PAGES=0`) | 9 `DPX9B` | 5,995 | 3,036 | 1,663 |
-| `besm6_video_text` (core only) | compact | 5 `DPX9B` | 3,849 | 760 | 1,055 |
-| `besm6_video_text` (core only) | full | 11 (3 `DPX9B` + 8 `SDPX9B`) | 5,236 | 1,094 | 1,395 |
+| `besm6_tang_vga_video` | 80x30 compact (`COMPACT_PAGES=1`) | 5 `DPX9B` | 4,915 | 771 | 1,341 |
+| `besm6_tang_vga_video` | 80x30 full (`COMPACT_PAGES=0`) | 9 `DPX9B` | 6,132 | 1,102 | 1,683 |
+| `besm6_video_text` (core only) | 80x30 compact | 5 `DPX9B` | 3,967 | 758 | 1,070 |
+| `besm6_video_text` (core only) | 80x30 full | 9 `DPX9B` | 5,158 | 1,089 | 1,411 |
+| `besm6_video_text` (core only) | 128x48 compact (`WIDE128=1`) | 9 `DPX9B` | 4,116 | 765 | 1,252 |
+| `besm6_video_text` (core only) | 128x48 full (`WIDE128=1`) | 18 `DPX9B` | 6,208 | 1,383 | 1,848 |
 
-**Why full shows both 9 and 11 blocks.**  The 138K/full parameterisation is
-`COMPACT_PAGES=0`; its core storage budget is the 11-block figure (3 dual-port
-18 Kb + 8 single-port 9 Kb).  When the full core is wrapped with the CDC glue,
-Yosys packs the same arrays into 9 larger 18 Kb `DPX9B` blocks.  The block
-*count* is lower, but the storage capacity is comparable.  The 5-block compact
-figure is the same in both scopes.  Do not add the core and wrapper rows: the
-wrapper already contains the core.
+**Why the full core count changed from 11 to 9.**  The current Yosys/slang flow
+packs the 80x30 full core arrays into 9 larger `DPX9B` blocks; an earlier note
+recorded an 11-block split (3 `DPX9B` + 8 `SDPX9B`).  The block *count* is
+tool-dependent, the storage capacity is not.  Do not add the core and wrapper
+rows: the wrapper already contains the core.
 
 60B BSRAM budget (arithmetic on measured mapping counts, not a fit):
 
 | Configuration | Main 32K | Video | SD cache | Total | Free |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Compact video | 96 | 5 | 3 | **104 / 118** | 14 |
-| Full video (core budget) | 96 | 11 | 3 | **110 / 118** | 8 |
+| 80x30 compact (60B default) | 96 | 5 | 3 | **104 / 118** | 14 |
+| 128x48 single page (138K option) | 96 | 9 | 3 | **108 / 118** | 10 |
+| 128x48 full 3-page (138K) | 96 | 18 | 3 | **117 / 118** | 1 |
 
-The 138K has a much larger BSRAM budget; no full-SoC fit was run, so no
-138K utilisation number is claimed.  In particular, this branch does **not**
-run full-SoC/Tang synthesis or P&R; the host is shared.
+The 128x48 three-page history leaves one BSRAM and is not a 60B target.  For
+АЦПУ-128 on the 60B, keep the 80x30 compact video and use an 80-column window
+over a 128-character line buffer in the print/wrapper path (see
+[`video-text.md`](video-text.md) §Memory / block-RAM style).  The 128x48
+`WIDE128=1` core is intended for the 138K, which has a much larger BSRAM
+budget.  No full-SoC fit was run, so no 138K utilisation number is claimed.
+In particular, this branch does **not** run full-SoC/Tang synthesis or P&R;
+the host is shared.
 
 Reproduce the mapping:
 
@@ -331,6 +346,8 @@ $root = "$env:TEMP\opencode\oss-cad\oss-cad-suite"
 $env:PATH = "$root\lib;$root\bin;$env:PATH"
 yosys -Q -m slang -p "read_slang -j 1 --unroll-limit 16000 --single-unit --no-proc -f fpga/common/besm6_tang_vga_video.f --top besm6_tang_vga_video -G COMPACT_PAGES=1; synth_gowin -family gw5a -top besm6_tang_vga_video -noiopads; stat"
 # Repeat with -G COMPACT_PAGES=0 for the full mode.
+# The 128x48 core-only mapping is exercised by
+# tests/test_besm6_video_text_wide.py with -G WIDE128=1.
 ```
 
 ## 8. What the simulation does and does not prove
@@ -345,7 +362,11 @@ Proved by simulation:
 * print-stream and terminal text reach the framebuffer through the CDC;
 * UART F1/F2/F3 and Dock next/previous keys change the page;
 * the board wrapper and both profiles elaborate; the VGA video path maps in
-  compact and full modes.
+  compact and full modes;
+* the wide text core (`WIDE128=1`) maps in single-page (9 BSRAM) and full
+  three-page (18 BSRAM) modes, and its own testbench proves a 128-character
+  АЦПУ record fills one 640-pixel row with no 80-column fold (this is a core
+  proof, not a board proof).
 
 **Not proved:**
 

@@ -1,20 +1,27 @@
 # Text video / UI core (`besm6_video_text`)
 
 **Status: RTL + simulation only.**  This document describes a platform-agnostic
-80x30 character display with a 640x480@60 VGA-style pixel stream.  No board,
-VGA connector, HDMI PHY or timing sign-off is implied.  The block is intended
-to sit under a later VGA/HDMI wrapper; it contains no vendor primitives.
+text display with a 640x480@60 VGA-style pixel stream.  Two character
+geometries are selectable: the original **80x30** grid of **8x16** cells and a
+1.5x-smaller **128x48** grid of **5x10** cells.  The 128-column mode gives the
+АЦПУ printer page a full-width line: a 128-character record fills exactly one
+row with no 80-column fold.  No board, VGA connector, HDMI PHY or timing
+sign-off is implied.  The block is intended to sit under a later VGA/HDMI
+wrapper; it contains no vendor primitives.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `sv/rtl/besm6_video_text.sv` | Timing generator, framebuffer, page buffers, renderer, status/debug UI, CPI divider |
+| `sv/rtl/besm6_video_text.sv` | Timing generator, framebuffer, page buffers, renderer, status/debug UI, CPI divider; `WIDE128` selects 80x30/8x16 or 128x48/5x10 |
 | `sv/rtl/besm6_font8x16.sv` | Original 5x7 glyphs expanded to an 8x16 cell (ASCII) |
+| `sv/rtl/besm6_font5x10.sv` | Same 5x7 glyphs in a 5x10 cell (rows 1..7; 3-row gap) for the 128x48 grid |
 | `sv/rtl/besm6_video_pkg.sv` | Optional packed debug-bundle typedef for integrators/testbenches |
 | `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
 | `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
-| `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for both modes |
+| `sv/tb/tb_besm6_video_text_wide.sv` | WIDE128 testbench: 128-char record, 128-column wrap/scroll, 5x10 line/glyph pixel capture, real timing |
+| `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for the 80x30 and compact modes |
+| `tests/test_besm6_video_text_wide.py` | Pytest checks for the 128x48 mode, including module-level synthesis |
 | `docs/video-text.md` | This document |
 
 ## Pixel-stream interface
@@ -52,11 +59,25 @@ together so the stream is already aligned.
 | `V_SYNC` | 2 | Vertical sync width |
 | `V_BACK` | 33 | Vertical back porch |
 | `CLK_HZ` | 25175000 | Fallback pixel clock frequency |
+| `WIDE128` | 0 | 0 = 80x30 cells of 8x16 pixels; 1 = 128x48 cells of 5x10 pixels |
 | `COMPACT_PAGES` | 0 | 0 = full ACPU/TERM page history; 1 = one shared 24-row text page |
 
 Totals are 800x525 pixels/lines.  Both syncs are active low, the usual VGA
 polarity.  The parameters exist so a testbench can reduce the frame length;
-the character geometry is still 80x30 cells of 8x16 pixels.
+the character grid itself is fixed by `WIDE128`.
+
+### Character geometry
+
+| Mode | Cell | Columns | Rows | Status rows | Text rows | Pixel clock |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Default (`WIDE128=0`) | 8x16 | 80 | 30 | 0..1 | 2..29 (28) | 25.175 MHz |
+| Wide (`WIDE128=1`) | 5x10 | 128 | 48 | 0..1 | 2..47 (46) | 25.175 MHz |
+
+Both are exact at 640x480: `80*8 = 128*5 = 640` and `30*16 = 48*10 = 480`.
+The pixel clock, hsync/vsync periods and DE window are unchanged; only the
+cell division changes.  The 5x10 cell uses the same 5x7 glyph rows 1..7, with
+row 0 and rows 8..9 blank (a 3-row vertical gap), so a 128-character line is
+`128*5 = 640` pixels wide with no horizontal padding.
 
 ## Pages and character inputs
 
@@ -71,16 +92,21 @@ the character geometry is still 80x30 cells of 8x16 pixels.
 The top two character rows are the status area.  The text area starts at row
 2.  Storage modes differ below that:
 
-* **Full mode (`COMPACT_PAGES=0`, default).**  Page text occupies rows 2..29
-  (28 rows x 80 columns).  ACPU and TERM each have a private circular row ring,
-  so switching pages preserves both text streams.  This is the original mode.
-* **Compact mode (`COMPACT_PAGES=1`).**  ACPU and TERM share one 24-row x
-  80-column text page (rows 2..25; rows 26..29 are blank for text pages).
+* **Full mode (`COMPACT_PAGES=0`, default).**  Page text occupies the rows
+  below the status area: 28 rows x 80 columns in the default geometry, 46
+  rows x 128 columns in `WIDE128` mode.  ACPU and TERM each have a private
+  circular row ring, so switching pages preserves both text streams.  This is
+  the original mode.
+* **Compact mode (`COMPACT_PAGES=1`).**  ACPU and TERM share one 24-row text
+  page (rows 2..25; the remaining text rows are blank for text pages).
+  The page is 80 columns wide by default and 128 columns wide in `WIDE128`.
   Switching between ACPU and TERM clears the shared page.  Switching to DEBUG
   and back preserves the active shared page.  The DEBUG page still uses all
-  28 live rows.  Vertical scroll depth is 24 rows.  This mode exists to reduce
-  video BSRAM from 11 blocks to 5.  ACPU/printer input is accepted in the
-  background; TERM/keyboard input is accepted while page 1 is selected.
+  live text rows.  Vertical scroll depth is 24 rows.  The 80-column compact
+  mode is the 5-BSRAM 60B profile; the 128-column compact mode is a 138K
+  single-page option (9 BSRAM) and must not be used for the 60B build.
+  ACPU/printer input is accepted in the background; TERM/keyboard input is
+  accepted while page 1 is selected.
 
 ### ACPU input
 
@@ -95,9 +121,20 @@ The top two character rows are the status area.  The text area starts at row
   `0x21 -> B`, `0x22 -> V`, `0x3D -> U`).  This is a display convenience, not a
   reversible text encoding.
 
-A printable character at column 79 wraps to column 0 of the next row.  At the
-bottom row (27 in full mode, 23 in compact mode) the display scrolls instead of
-writing below the visible text area.
+In the default 80-column mode a printable character at column 79 wraps to
+column 0 of the next row.  In `WIDE128` mode the wrap point is column 127, not
+column 79: the АЦПУ line is **128 characters**, one printer line per text row.
+
+A record that exactly fills the line is handled without an extra blank line:
+the last printable character auto-advances to the next row and sets a
+"wrapped" flag; a following `0xFE` consumes that flag instead of advancing a
+second time.  A short record followed by `0xFE` starts on the next row as
+before.  The simulation proof writes 128 characters, then `0xFE`, then a short
+`A` record and shows the `A` on the immediately following row.
+
+At the bottom text row (27 in default full mode, 45 in wide full mode; 23 in
+either compact mode) the display scrolls instead of writing below the visible
+text area.
 
 ### TERM input
 
@@ -180,10 +217,16 @@ matching packed `besm6_video_dbg_t` for wrappers and tests.  The field order
 
 ## Font and attributes
 
-The font is an original 5x7 glyph table drawn for this project and expanded
-vertically into a true 8x16 cell (rows 1..14, columns 1..5).  It covers
+The font is an original 5x7 glyph table drawn for this project.  It covers
 printable ASCII `0x20..0x7E`; other codes display as blank.  No copyrighted or
 vendor font data is included.
+
+* `besm6_font8x16` (default): the 5x7 pattern is expanded vertically into a
+  true 8x16 cell (rows 1..14, columns 2..6, with one blank column on the
+  right).
+* `besm6_font5x10` (`WIDE128`): the same 5x7 pattern occupies rows 1..7 of a
+  full 5-column cell, with row 0 and rows 8..9 blank.  The 5-pixel width is
+  exact, so there is no horizontal padding and 128 cells fill 640 pixels.
 
 Each framebuffer cell is `{attr[7:0], char[7:0]}`:
 
@@ -198,32 +241,51 @@ attribute from the selected page and cursor position.
 
 ## Memory / block-RAM style
 
-Full mode (`COMPACT_PAGES=0`):
+The canonical framebuffer is `FB_COLS x FB_ROWS x 16 bits`.  `WIDE128` changes
+it from 80x30 = 2,400 cells to 128x48 = 6,144 cells.  The page rings are
+`PAGE_ROWS x PAGE_COLS x 24 bits` (`{generation, attr, char}`) in full mode and
+`24 x CPAGE_COLS x 16 bits` (`{generation, char}`) in compact mode.
 
-* Canonical framebuffer: 80x30 x 16 bits = 38.4 Kb.
-* ACPU page ring: 28x80 x 24 bits = 53.76 Kb (`{generation, attr, char}`).
-* TERM page ring: 28x80 x 24 bits = 53.76 Kb.
-* Page text is written into the ring; scrolling advances the row top instead of
-  copying 2240 cells.  An 8-bit generation tag per physical row invalidates the
-  row that becomes the new bottom line, so no erase pass or write stall is
-  needed.
+| Storage | 80x30 default | 128x48 wide |
+| --- | ---: | ---: |
+| Framebuffer cells | 2,400 | 6,144 |
+| Framebuffer bits | 38,400 (38.4 Kb) | 98,304 (98.3 Kb) |
+| Full ACPU ring cells | 28x80 = 2,240 | 46x128 = 5,888 |
+| Full ACPU ring bits | 53,760 (53.76 Kb) | 141,312 (141.3 Kb) |
+| Full TERM ring bits | 53,760 (53.76 Kb) | 141,312 (141.3 Kb) |
+| Full 3-page total | 145,920 (145.9 Kb) | 380,928 (380.9 Kb) |
+| Compact page cells | 24x80 = 1,920 | 24x128 = 3,072 |
+| Compact page bits | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
+| Compact 1-page total | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
+
+Full mode:
+
+* ACPU and TERM each have a private ring.  Page text is written into the ring;
+  scrolling advances the row top instead of copying the page.  An 8-bit
+  generation tag per physical row invalidates the row that becomes the new
+  bottom line, so no erase pass or write stall is needed.
 * All storage processes are single-clock `always_ff @(posedge clk)` with no
-  asynchronous reset.  The arrays themselves are not reset; a 2240-cycle
-  initialization writes spaces into both page rings after reset.
+  asynchronous reset.  The arrays themselves are not reset; an `INIT_CELLS`
+  initialization writes spaces into both page rings after reset (`2240` in the
+  default geometry, `5888` in the wide geometry).
+* `128x48` full mode is a **138K** configuration: the framebuffer alone is
+  98.3 Kb, and three pages total 380.9 Kb.
 
-Compact mode (`COMPACT_PAGES=1`):
+Compact mode:
 
-* The canonical framebuffer remains 80x30 x 16 bits.
-* One shared text page: 24x80 x 16 bits = 30.72 Kb
-  (`{generation, char}`).  The generation byte invalidates the row that becomes
-  the new bottom line, so scroll still needs no erase pass.
+* One shared text page (ACPU/TERM) plus the framebuffer.  The generation byte
+  invalidates the row that becomes the new bottom line, so scroll needs no
+  erase pass.
 * ACPU and TERM use the same page and cursor.  A switch between page 0 and
   page 1 clears the shared page; a switch to/from DEBUG preserves it.
-* Text rows are 2..25.  Rows 26..29 are blank for ACPU/TERM; the DEBUG page
-  still generates rows 2..29.
+* Text rows are 2..25.  Remaining text rows are blank for ACPU/TERM; the DEBUG
+  page still generates all text rows.
+* The **80-column** compact mode is the 5-BSRAM 60B profile.  The **128-column**
+  compact mode is 9 BSRAM and is a 138K option only; see the 60B/138K budget
+  below.
 
-In both modes, the renderer rewrites all 2400 framebuffer cells during vertical
-blanking, so the visible image is stable while it is scanned.
+In both modes, the renderer rewrites every framebuffer cell (2,400 or 6,144)
+during vertical blanking, so the visible image is stable while it is scanned.
 
 ## Integration
 
@@ -231,6 +293,8 @@ blanking, so the visible image is stable while it is scanned.
 
 ```systemverilog
 besm6_video_text #(
+  // 0 = 80x30/8x16 (60B default); 1 = 128x48/5x10 (138K wide).
+  .WIDE128(1'b0),
   // Default 0 keeps both text pages.  Use 1 for the 5-BSRAM compact build.
   .COMPACT_PAGES(1'b1)
 ) u_video (
@@ -269,35 +333,65 @@ live RET/CYC and debug fields.
 
 ## Resource estimate
 
-Generic `synth_gowin -family gw5a -top besm6_video_text -noiopads` with Yosys
-0.71+140, 0 problems in both modes:
+Generic `synth_gowin -family gw5a -top besm6_video_text -noiopads` with the
+current OSS CAD Suite (Yosys/slang), 0 problems in all four modes.  These are
+core-only mapping counts, not wrapper or full-SoC counts:
 
-| Mode | BSRAM | LUT1..LUT4 | ALU | DFF/DFFRE/DFFSE | MUX2_LUT5..8 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Full (`COMPACT_PAGES=0`) | 11 (3 `DPX9B` + 8 `SDPX9B`) | 5,236 | 1,395 | 1,094 | 712 |
-| Compact (`COMPACT_PAGES=1`) | 5 (`5 DPX9B`) | 3,849 | 1,055 | 760 | 534 |
+| Geometry | Mode | BSRAM | LUT1..LUT4 | ALU | DFF/DFFRE/DFFSE |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 80x30, 8x16 | Full (`COMPACT_PAGES=0`) | 9 `DPX9B` | 5,158 | 1,411 | 93 / 985 / 11 |
+| 80x30, 8x16 | Compact (`COMPACT_PAGES=1`) | 5 `DPX9B` | 3,967 | 1,070 | 61 / 689 / 8 |
+| 128x48, 5x10 | Full (`COMPACT_PAGES=0`) | 18 `DPX9B` | 6,208 | 1,848 | 96 / 1,276 / 11 |
+| 128x48, 5x10 | Compact (`COMPACT_PAGES=1`) | 9 `DPX9B` | 4,116 | 1,252 | 65 / 692 / 8 |
+
+The earlier 80x30 full note recorded an 11-block split (3 `DPX9B` + 8
+`SDPX9B`).  The current flow packs the same arrays into 9 larger blocks; the
+block *count* is tool-dependent, the storage capacity is not.  The wide
+framebuffer is 98.3 Kb and a wide full page ring is 141.3 Kb, which is why the
+wide modes need more 18 Kb blocks.
 
 This is a block-RAM inference and cell-count estimate only; it is not
-placement, routing, fmax or a Gowin fit result.  The exact memory split is
-tool-dependent.
+placement, routing, fmax or a Gowin fit result.
 
-### Does the Tang 60K budget fit?
+### 60B vs 138K
 
-Using the stated budget of 96 BSRAM for the 32K main memory and 3 for the SD
-cache:
+The 60B default is the **80x30 compact** video core (5 BSRAM).  The 128x48
+geometry is materially larger:
 
-* full video: 96 + 3 + 11 = **110 / 118 BSRAM**, 8 blocks left;
-* compact video: 96 + 3 + 5 = **104 / 118 BSRAM**, 14 blocks left.
+| Configuration | Video BSRAM | 60B total (96 main + 3 SD + video) | Headroom |
+| --- | ---: | ---: | ---: |
+| 80x30 compact (60B default) | 5 | **104 / 118** | 14 |
+| 128x48 single shared page | 9 | **108 / 118** | 10 |
+| 128x48 full 3-page history | 18 | **117 / 118** | 1 |
 
-So compact video fits the BSRAM budget with 14 blocks of headroom.  This is a
-BSRAM count only; it is not a complete place-and-route, timing or board-fit
-result.
+A 128x48 **three-page** history cannot fit the 5-BSRAM compact allocation and
+leaves only one BSRAM in the 60B arithmetic, so it is not a 60B build target.
+A 128x48 single-page/scroll variant technically fits the block count (9), but
+it gives up ACPU/TERM cross-page history and still quadruples the video
+allocation from 5 to 9.
+
+Recommended split:
+
+* **60B:** stay on the existing 80x30 compact core (5 BSRAM, 14 blocks left).
+  For АЦПУ-128 on 60B, use the **80-column window** proposal: keep the
+  128-character line buffer in the print/wrapper path and show an 80-column
+  viewport on the 80x30 grid.  No character is lost; the line structure is
+  preserved; the framebuffer and font stay unchanged.  That window is a
+  wrapper/UI feature, not part of this video core.
+* **138K:** use `WIDE128=1` with `COMPACT_PAGES=0` (18 BSRAM).  The 138K has
+  ample block RAM (the design note records 340 BSRAM); the full 128-column
+  three-page history is the intended wide build.
+
+The 128x48 compact mode (9 BSRAM) is available as a 138K single-page option,
+but it is deliberately **not** the 60B default.  These are BSRAM arithmetic
+counts from mapping, not a fit, placement, routing or board result.
 
 ## Tests
 
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
 python -X utf8 -m pytest tests/test_besm6_video_text.py -q
+python -X utf8 -m pytest tests/test_besm6_video_text_wide.py -q
 ```
 
 The simulation covers ACPU transliteration, terminal write/wrap/scroll, page
@@ -307,10 +401,24 @@ pixels outside `de`.  The compact testbench additionally covers the shared
 24-row page, clear-on-text-page-switch, preserve-on-debug-switch, compact
 scroll, cursor and real-timing pixel stream.
 
-Result (2026-12-04): **10 passed**; the testbenches print
-`TB_BESM6_VIDEO_TEXT DONE errors=0` and
-`TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  Verilator 5.055 `--lint-only -Wall`
-reports 0 warnings in both parameterizations.
+The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
+
+* a 128-character АЦПУ record exactly fills one 128-cell row and does not fold
+  at column 80; the next short record starts on the immediately following row
+  with no blank line;
+* TERM wraps at 128 columns, and the 46-row circular scroll works;
+* status, debug and cursor text fit the 128-column grid;
+* in the real 640x480 stream, all 128 cells of the first text row have lit
+  pixels (`WLINE`/`WLINE_LIT`), the 128th cell at x=635..639 is drawn,
+  `DE=307200`, no non-black pixels outside `de`, and no `X`;
+* the captured 5x10 glyph has rows 1..7 used and rows 0/8/9 blank.
+
+Result (2026-12): **10 passed** for `tests/test_besm6_video_text.py`; the
+testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
+`TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
+passes the source, simulation and core-mapping checks and prints
+`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`.  The VGA board suite
+(`tests/test_besm6_vga_board.py`) also passes.
 
 ## Limitations
 
@@ -325,4 +433,11 @@ reports 0 warnings in both parameterizations.
   vertical blanking interval.
 * Compact mode intentionally gives up cross-page ACPU/TERM history.  Switching
   between ACPU and TERM clears the shared page; switching to/from DEBUG keeps
-  it.  Text depth is 24 rows (2..25), with rows 26..29 blank for text pages.
+  it.  Text depth is 24 rows (2..25); remaining text rows are blank for text
+  pages.
+* The 128-column compact mode is a 138K single-page option, not the 5-BSRAM
+  60B build.  The 60B АЦПУ-128 path is the 80-column window proposal above and
+  is not implemented in this video core.
+* The wide mode changes only the character grid.  The pixel clock, syncs and
+  DE are the same 640x480 timing; no board, monitor or timing closure is
+  claimed.

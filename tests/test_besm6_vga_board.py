@@ -28,6 +28,7 @@ VIDEO_SOURCES = [
     RTL / "besm6_video_pkg.sv",
     RTL / "besm6_uart.sv",
     RTL / "besm6_font8x16.sv",
+    RTL / "besm6_font5x10.sv",
     RTL / "besm6_video_text.sv",
     RTL / "besm6_ps2_rx.sv",
     RTL / "besm6_ui_keys.sv",

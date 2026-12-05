@@ -31,7 +31,7 @@ stat
 design -reset
 
 # 3. Text video, full three-page history: 9 BSRAM.
-read_slang -I sv/rtl -G COMPACT_PAGES=0 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_video_text.sv
+read_slang -I sv/rtl -G COMPACT_PAGES=0 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv sv/rtl/besm6_video_text.sv
 hierarchy -top besm6_video_text
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
@@ -40,7 +40,7 @@ stat
 design -reset
 
 # 4. Text video, compact two-page history: 5 BSRAM.
-read_slang -I sv/rtl -G COMPACT_PAGES=1 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_video_text.sv
+read_slang -I sv/rtl -G COMPACT_PAGES=1 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv sv/rtl/besm6_video_text.sv
 hierarchy -top besm6_video_text
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt

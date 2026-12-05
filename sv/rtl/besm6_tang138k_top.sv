@@ -74,6 +74,9 @@ module besm6_tang138k_top #(
   // six BSRAM blocks.  VIDEO_ENABLE=0 is an elaboration-only escape hatch.
   parameter bit          VIDEO_ENABLE      = 1'b1,
   parameter bit          VIDEO_COMPACT     = 1'b0,
+  // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  This is a 138K
+  // option; the 60B compact profile keeps it 0.
+  parameter bit          VIDEO_WIDE128     = 1'b0,
   parameter int          VIDEO_CLK_HZ      = 25_175_000,
   // 0 ties the TMDS pins low (no PLL/vendor PHY in the OSS flow).  A board
   // build can set 1 only after adding the Gowin PLLA / OSER10 constraints.
@@ -916,6 +919,7 @@ module besm6_tang138k_top #(
     if (VIDEO_ENABLE) begin : g_video_ui
       besm6_tang_video_ui #(
         .COMPACT_PAGES(VIDEO_COMPACT),
+        .WIDE128      (VIDEO_WIDE128),
         .CLK_HZ       (SOC_CLK_HZ),
         .VID_CLK_HZ   (PIX_CLK_HZ),
         .UART_BAUD    (UART_BAUD)

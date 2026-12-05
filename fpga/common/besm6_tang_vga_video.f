@@ -8,6 +8,7 @@ sv/rtl/besm6_pkg.sv
 sv/rtl/besm6_video_pkg.sv
 sv/rtl/besm6_uart.sv
 sv/rtl/besm6_font8x16.sv
+sv/rtl/besm6_font5x10.sv
 sv/rtl/besm6_video_text.sv
 sv/rtl/besm6_ps2_rx.sv
 sv/rtl/besm6_ui_keys.sv

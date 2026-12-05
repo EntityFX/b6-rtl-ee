@@ -22,11 +22,12 @@ RTL = ROOT / "sv" / "rtl"
 TB = ROOT / "sv" / "tb"
 PKG = RTL / "besm6_video_pkg.sv"
 FONT = RTL / "besm6_font8x16.sv"
+FONT5 = RTL / "besm6_font5x10.sv"
 VIDEO = RTL / "besm6_video_text.sv"
 TB_TOP = TB / "tb_besm6_video_text.sv"
 DOC = ROOT / "docs" / "video-text.md"
 
-SOURCES = [PKG, FONT, VIDEO, TB_TOP]
+SOURCES = [PKG, FONT, FONT5, VIDEO, TB_TOP]
 
 DONE_RE = re.compile(r"TB_BESM6_VIDEO_TEXT DONE errors=0")
 CURSOR_RE = re.compile(r"CURSOR ROW=(\d+) COL=(\d+) CELL=([0-9a-fA-F]+)")
@@ -107,7 +108,7 @@ class TestVideoSource:
             assert path.is_file(), f"missing {path}"
 
     def test_include_guards(self) -> None:
-        for path in (PKG, FONT, VIDEO, TB_TOP):
+        for path in (PKG, FONT, FONT5, VIDEO, TB_TOP):
             text = path.read_text(encoding="utf-8")
             guard = re.search(r"`ifndef\s+(\w+)", text)
             assert guard, f"{path.name}: no include guard"

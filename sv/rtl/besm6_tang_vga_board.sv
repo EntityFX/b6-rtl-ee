@@ -18,9 +18,13 @@
 // contains the (tied-low) HDMI wrapper, but its pins are not brought out here.
 //
 // Resource profile:
-//   * 60B default: MEM_PROFILE=0, VIDEO_COMPACT=1  (compact 5-BSRAM video)
+//   * 60B default: MEM_PROFILE=0, VIDEO_COMPACT=1, VIDEO_WIDE128=0
+//                  (80x30, 8x16, compact 5-BSRAM video)
 //   * 138K:        override MEM_PROFILE (0 or 1) and VIDEO_COMPACT=0
-//                  (full 11-BSRAM video core)
+//                  (full three-page video core)
+//   * 138K wide:   add VIDEO_WIDE128=1 for 128x48 cells of 5x10 pixels
+//                  (128-column АЦПУ page).  The wide three-page core is
+//                  18 BSRAM and is not a 60B configuration.
 //
 // The VGA pin map in fpga/common/tang_vga_60k.cst / tang_vga_138k.cst is a
 // PLACEHOLDER derived from the published OV5640 camera-net balls.  The
@@ -39,9 +43,14 @@ module besm6_tang_vga_board #(
   // backend and is outside this VGA bring-up scope.
   parameter int          MEM_PROFILE           = 0,
   // 1 = compact shared video page (60B, 5 BSRAM core), 0 = full three-page
-  // history (138K, 11 BSRAM core).  The inner integration packing may report
-  // a different physical block count; see docs/vga-board.md.
+  // history (138K; 9-block 80x30 / 18-block 128x48 mapping).  The inner
+  // integration packing may report a different physical block count; see
+  // docs/vga-board.md.
   parameter bit          VIDEO_COMPACT         = 1'b1,
+  // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  The 60B default
+  // is 0; a 138K build can set VIDEO_WIDE128=1 with VIDEO_COMPACT=0.  A
+  // 128-column compact page does not fit the 5-BSRAM 60B budget.
+  parameter bit          VIDEO_WIDE128         = 1'b0,
   // The SD menu is a UART-only loader.  It is off by default: the legacy media
   // path is the buildable 60B configuration.  The VGA path only displays the
   // SD/FAT status bits; it does not render the .JOB menu.
@@ -109,6 +118,7 @@ module besm6_tang_vga_board #(
     .SD_MENU              (SD_MENU),
     .VIDEO_ENABLE         (1'b1),
     .VIDEO_COMPACT        (VIDEO_COMPACT),
+    .VIDEO_WIDE128        (VIDEO_WIDE128),
     .PLL_IMPL             (PLL_IMPL)
   ) u_soc_board (
     .clk_50m_i   (clk_50m_i),

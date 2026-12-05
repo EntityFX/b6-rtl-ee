@@ -37,6 +37,8 @@
 
 module besm6_tang_video_ui #(
   parameter bit COMPACT_PAGES = 1'b0,
+  // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page), 0 = 80x30 8x16.
+  parameter bit WIDE128       = 1'b0,
   parameter int CLK_HZ        = 33_000_000,
   parameter int VID_CLK_HZ    = 25_175_000,
   parameter int UART_BAUD     = 115200,
@@ -241,8 +243,12 @@ module besm6_tang_video_ui #(
   end
   assign vid_rst = vid_rst_sync_q[1] | ~(&vid_por_q);
 
-  // The video core initializes its page storage for 1920 (compact) or 2240
-  // (full) pixel clocks after reset.  Gate CDC consumption for a margin.
+  // The video core initializes its page storage for 1920 (80x24 compact),
+  // 2240 (80x28 full), 3072 (128x24 compact) or 5888 (128x46 full) pixel
+  // clocks after reset.  Gate CDC consumption for a margin that covers the
+  // selected geometry; the 80x30 profile keeps the original 4096-clock guard
+  // so existing integration timing is unchanged.
+  localparam logic [12:0] VID_READY_LIMIT = WIDE128 ? 13'd8191 : 13'd4095;
   logic [12:0] vid_ready_cnt_q;
   logic        vid_ready;
 
@@ -251,7 +257,7 @@ module besm6_tang_video_ui #(
       vid_ready_cnt_q <= 13'd0;
       vid_ready       <= 1'b0;
     end else if (!vid_ready) begin
-      if (vid_ready_cnt_q == 13'd4095)
+      if (vid_ready_cnt_q == VID_READY_LIMIT)
         vid_ready <= 1'b1;
       else
         vid_ready_cnt_q <= vid_ready_cnt_q + 13'd1;
@@ -405,6 +411,7 @@ module besm6_tang_video_ui #(
     .V_SYNC       (V_SYNC),
     .V_BACK       (V_BACK),
     .CLK_HZ       (VID_CLK_HZ),
+    .WIDE128      (WIDE128),
     .COMPACT_PAGES(COMPACT_PAGES)
   ) u_video (
     .clk         (vid_clk_i),
