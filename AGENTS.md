@@ -16,6 +16,7 @@
   спецификации микросхем;
 - `tools/rtl_sim.py`, `tools/export_rtl_fixture.py`,
   `tools/rtl_retire_compare.py`, `tools/monsys_retire_compare.py`,
+  `tools/native_monsys_proof.py`, `tools/dub_loader_image.py`,
   `tools/CSharpBridge/`, `tools/besm6tape.py`;
 - `tapes/` и `examples/` — ленты и небольшие задания на разных языках,
   включая Dhrystone;

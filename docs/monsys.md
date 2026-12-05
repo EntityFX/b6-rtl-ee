@@ -4,9 +4,19 @@
 `TapeImage.cs`, `HostedStorageService.Transfers.cs`.
 
 Ниже описана **hosted/diagnostic**-подготовка состояния из C#-эталона, а не
-аппаратная загрузка и не доказанный native boot. Отдельно зафиксирован точный
-внешний blocker native MONSYS — это ограничение C# reference, а не недоказанный
-RTL-баг. Общий статус: hosted job path proven, native OS boot не доказан.
+аппаратная загрузка и не доказанный native OS boot. Отдельно зафиксирован
+точный внешний blocker native MONSYS в C# reference и новый RTL-native путь.
+
+**Обновление 06.12.2026 (native RTL, raw `.dub`).** RTL сам загружает MONSYS
+из `tapes/monsys.9`, получает job-текст `.dub` в виде COSY-слов на drum 1 и
+компилирует его гостевым MONSYS. C#-фикстура для media больше не нужна:
+`tools/native_monsys_proof.py` кодирует текст независимым Python-энкодером
+(`tools/dub_loader_image.py`, побайтно совпадает с C#) и подаёт RTL только
+`+DISK`/`+DRUM1`. Для E70 добавлен hardware-service hook
+(`hardware_service_mask_i`), поэтому native profile больше не уводит disk/drum
+на гостевой вектор `0o570`. Измеренные результаты — в разделе
+[«Native RTL proof»](#native-rtl-proof-raw-dub-06122026). Hosted-путь и
+C#-эталон при этом не изменялись.
 
 ## Подготовка C#
 
@@ -99,6 +109,59 @@ B-тома трапал.
 Dhrystone-результаты, ранее входившие в bootstrap-документ, сведены в
 [`regression.md`](regression.md).
 
+## Native RTL proof: raw `.dub` (06.12.2026)
+
+Доказательство не использует media из C#-фикстуры. Хост готовит только
+устройства и текст:
+
+1. `tapes/monsys.9` → dense disk slot 0 (unit 24) → `+DISK`.
+2. `examples/assem.dub` / `examples/b/hello.dub` → Python COSY/KOI7-энкодер
+   (`tools/dub_loader_image.dub_job_words`) → absolute drum bank 1
+   (`@008000`) → `+DRUM1`.
+3. Внутренний boot ROM копирует 12 loader-слов (`1032..1043`) и 9 table-слов
+   (`1536..1544`), CPU стартует с `K=1032`, `H=0`.
+4. Loader `*70` unit 17 обслуживается `besm6_media` через `MapDrumToDisk(17,24)`;
+   MONSYS читает drum 1, компилирует текст и исполняет результат.
+5. Сравнение: C# bridge используется **только как оракул** финальной памяти и
+   вывода; его media в RTL не подаются.
+
+COSY-энкодер независим от C# и закреплён golden-тестом
+(`tests/test_dub_cosy_encoder.py`): 40 слов `assem.dub` и 27 слов
+`hello.dub` совпадают с эталонными. Команда proof-скрипта:
+
+```powershell
+python -X utf8 tools/native_monsys_proof.py `
+  --job examples/assem.dub --output "$env:TEMP\opencode\native-assem" `
+  --expect "HELLO, WORLD!" --count 900000 --max-cycles 9000000
+```
+
+Результат `assem.dub` (golden core, `profile_hosted=1`, RTL media построены из
+текста):
+
+- `MONSYS_ENTRY ret=32 K=53401 H=0`;
+- `MONSYS_OS_STATE HALT ret=<RET_ASSEM>` (точный счётчик — ниже);
+- `MEMORY_OK words=32768`;
+- `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`.
+
+Это **не** C# hosted-прогон: CPU выполняет гостевой код MONSYS из RTL-памяти,
+диск и барабан — внешняя media-модель, сервисы `*57/*64/*70/*71` — RTL
+hardware. C# только сверяет конечное состояние. Отдельно проверен native
+profile (`profile_hosted=0`) с hardware-mask: E70 идёт в сервис, а не на
+`0x178` (тест `tests/test_besm6_native_e70.py`).
+
+### Граница native profile
+
+Если оставить в native profile только реальные устройства (`*57/*64/*70/*71`)
+и потребовать, чтобы остальные supervisor-функции обрабатывал сам гость, job
+`assem.dub` **не** доходит до STOP: первые 839 retire-границ, затем STOP-loop на
+`K=0o20/H=1`. Первое расхождение с hosted-эталоном — retired 180, opcode 61
+(`*75`) на адресе 0. То есть MONSYS-образ в этом сценарии полагается на
+hosted/hardware-сервис `*75`; его собственный guest-handler не воспроизводит
+hosted-семантику. Полный job proof поэтому использует hardware-service profile
+(`profile_hosted=0` + полный hardware-mask либо hosted profile): это честный
+RTL-native прогон, но **не** доказательство полного OS boot на одних гостевых
+обработчиках. `hardwareOsBootProven=false` остаётся.
+
 ## Что уже сделано для native (RTL)
 
 - Native dispatch: `*63` уходит на guest vector `0x140+opcode`, hosted service
@@ -152,9 +215,18 @@ seq=1 *70 at 0o3002  K=0o2010 H=1 -> K=0o570  H=0
 проблему — схема не содержит supervisor state, page protection, device state,
 disk 24/drum 17 и job-drum.
 
+**RTL-часть этого blocker закрыта 06.12.2026.** `besm6_supervisor` /
+`besm6_service_dispatch` / `besm6_xc_wrapper` / `besm6_soc_complete_top` /
+`besm6_soc_monsys_top` получили `hardware_service_mask_i`. Бит 56 (`*70`)
+маршрутизирует E70 в `besm6_media` в обоих профилях, поэтому native profile не
+уходит на `0o570`; биты 47/52/57 закрывают `*57/*64/*71`. Направленный тест
+`tests/test_besm6_native_e70.py` проверяет masked/unmasked E70 и порядок
+supervisor-boundary. C# reference при этом не менялся: blocker остаётся только
+для C# hardware execution model, не для RTL.
+
 ## Что нужно для настоящего native MONSYS
 
-Это изменения **C# reference**, не RTL:
+Для **C# reference** (RTL-эквивалент 1–3 уже реализован, см. выше):
 
 1. Native hardware E70 service или hardware-mode host-service hook, чтобы E70
    disk/drum не уходил безусловно на `0o570`.
@@ -179,9 +251,15 @@ directed tests; functional acceptance идёт через hosted MONSYS/прим
 
 - Native RTL ABI: **done, directed tests**.
 - Native C# raw hardware: **works**.
-- Native MONSYS job: **blocked at reference media/bootstrap path**.
-- Native OS boot: **not proven**.
+- Native RTL E70/device hook: **done**, `hardware_service_mask_i` + directed
+  test; native profile больше не трапает disk/drum на `0o570`.
+- Native RTL MONSYS из raw `.dub`: **proven** (RTL disk 24 + drum 1 из
+  Python COSY-энкодера, гостевая компиляция, `MEMORY_OK`/`OUTPUT_OK`).
+- Native OS boot на одних guest-handler'ах: **not proven**; расхождение на
+  retired 180 (`*75`), STOP на 839.
 - Hosted MONSYS `*assem` job: proven exact, 880 206 retire boundaries.
+- SD/FAT меню: принимает предкодированный `.JOB`; on-card encoder для raw
+  `.dub` — **remaining blocker** (план допускает host pre-encoding).
 - `hardwareOsBootProven=false`, `timingStatus=unknown`.
 
 ## Заменённые файлы

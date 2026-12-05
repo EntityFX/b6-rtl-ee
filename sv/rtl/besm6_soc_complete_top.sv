@@ -292,6 +292,11 @@ module besm6_soc_complete_top #(
   // Hosted-service policy (preserves the wrapper's hosted/all-present set).
   input  logic        profile_hosted_i = 1'b1,
   input  logic [79:0] service_present_i = {80{1'b1}},
+  // Hardware-backed device map (bit N = canonical opcode N).  A set bit is a
+  // real external device (BESM-6 *57/*64/*70/*71), serviced in either profile.
+  // Zero preserves every existing machine.  A native MONSYS machine sets *70
+  // (and the other device opcodes) instead of letting E70 trap to 0x178/0o570.
+  input  logic [79:0] hardware_service_mask_i = 80'd0,
 
   // Deferred print lifecycle.
   input  logic        print_deferred_i = 1'b0,
@@ -1460,6 +1465,7 @@ module besm6_soc_complete_top #(
     .service_present_i(sup_service_present_i),
     .service_present_we_i(1'b1),
     .service_present_o(sup_service_present_o),
+    .hardware_service_mask_i(hardware_service_mask_i),
 
     .fault_we_i(1'b0),
     .fault_code_i(4'd0),
@@ -1490,6 +1496,7 @@ module besm6_soc_complete_top #(
     .service_present_i(service_present_i),
     .service_present_we_i(1'b1),
     .service_present_o(),
+    .hardware_service_mask_i(hardware_service_mask_i),
 
     // See besm6_soc_full_top: the CPU's xc_supervisor_o is high for every
     // extracode, while the dispatcher's input is the narrower boundary class.

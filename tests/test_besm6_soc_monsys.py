@@ -49,6 +49,7 @@ SOURCES = [
     RTL / "besm6_extracode.sv",
     RTL / "besm6_core.sv",
     RTL / "besm6_cpu_top.sv",
+    RTL / "besm6_cpu_top_pipe.sv",
     RTL / "besm6_boot_rom.sv",
     RTL / "besm6_boot_copy.sv",
     RTL / "besm6_bus.sv",

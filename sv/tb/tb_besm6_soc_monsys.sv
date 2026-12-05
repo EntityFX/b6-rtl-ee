@@ -44,6 +44,8 @@ module tb_besm6_soc_monsys;
   // DUT ports.
   logic        clear_i;
   logic        privileged_i;
+  logic        profile_hosted_i;
+  logic [79:0] hardware_service_mask_i;
   logic        boot_enable_i;
   logic        boot_done_o;
   logic        boot_error_o;
@@ -201,6 +203,8 @@ module tb_besm6_soc_monsys;
     .rst(rst),
     .clear_i(clear_i),
     .privileged_i(privileged_i),
+    .profile_hosted_i(profile_hosted_i),
+    .native_hw_service_mask_i(hardware_service_mask_i),
     .boot_enable_i(boot_enable_i),
     .boot_done_o(boot_done_o),
     .boot_error_o(boot_error_o),
@@ -464,7 +468,7 @@ module tb_besm6_soc_monsys;
       trace_ret = commit_count + 1;
       trace_pc = cur_k;
       trace_h = cur_h;
-      trace_word = dut.u_soc.u_cpu.u_core.w_q;
+      trace_word = dut.u_soc.g_golden_cpu.u_cpu.u_core.w_q;
       #1;
       $display("TRACE ret=%0d PC=%0o H=%0d W=%h K=%0o HH=%0d A=%h Y=%h R=%h C=%0o AC=%0d MFLAT=%h",
                trace_ret, trace_pc, trace_h, trace_word, k_o, h_o, a_o, y_o,
@@ -627,10 +631,10 @@ module tb_besm6_soc_monsys;
         blocker_m15<= m15_now;
         $display("MONSYS_OS_BLOCKER reason=LIVELOCK ret=%0d stall=%0d K=%0o H=%0d op=%0d A=%012h stage=%0d mx=%0d mem_req=%0d mem_ready=%0d bus_state=%0d bus_data_done=%0d",
                  commit_count, stall_cycles, cur_k, cur_h, opcode_o, a_o,
-                 dut.u_soc.u_cpu.u_core.stage_o,
-                 dut.u_soc.u_cpu.u_core.mx_q,
-                 dut.u_soc.u_cpu.u_core.mem_req,
-                 dut.u_soc.u_cpu.u_core.mem_ready,
+                 dut.u_soc.g_golden_cpu.u_cpu.u_core.stage_o,
+                 dut.u_soc.g_golden_cpu.u_cpu.u_core.mx_q,
+                 dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_req,
+                 dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_ready,
                  dut.u_soc.u_bus.state,
                  dut.u_soc.u_bus.data_done_q);
         if (commit_count + 1 < N_EXPECTED)
@@ -666,15 +670,15 @@ module tb_besm6_soc_monsys;
   always @(posedge clk) begin
     if (!rst && dbg_on && entry_seen && (cycles % 20000 == 0))
       $display("MONSYS_DBG cycles=%0d stage=%0d mx=%0d mem_req=%0d wr=%0d rdy=%0d addr=%0o op_done=%0d spop=%0d izop=%0d mc_req=%0d mc_rdy=%0d sram_req=%0d sram_rdy=%0d sram_wr=%0d",
-               cycles, dut.u_soc.u_cpu.u_core.stage_o,
-               dut.u_soc.u_cpu.u_core.mx_q,
-               dut.u_soc.u_cpu.u_core.mem_req,
-               dut.u_soc.u_cpu.u_core.mem_write,
-               dut.u_soc.u_cpu.u_core.mem_ready,
-               dut.u_soc.u_cpu.u_core.mem_addr_o,
-               dut.u_soc.u_cpu.u_core.op_done,
-               dut.u_soc.u_cpu.u_core.spop_o,
-               dut.u_soc.u_cpu.u_core.izop_o,
+               cycles, dut.u_soc.g_golden_cpu.u_cpu.u_core.stage_o,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.mx_q,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_req,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_write,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_ready,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.mem_addr_o,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.op_done,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.spop_o,
+               dut.u_soc.g_golden_cpu.u_cpu.u_core.izop_o,
                dut.u_soc.mc_req, dut.u_soc.mc_ready,
                sram_req_o, sram_ready_i, sram_write_o);
   end
@@ -771,6 +775,15 @@ module tb_besm6_soc_monsys;
     blocker_m15   = 15'd0;
     clear_i       = 1'b0;
     privileged_i  = 1'b0;
+    // Default is the legacy hosted/all-present configuration.  A native run
+    // sets +PROFILE_HOSTED=0 and +HW_MASK=... to route real device extracodes
+    // (notably E70) to hardware while the guest owns the other vectors.
+    profile_hosted_i = 1'b1;
+    if (!$value$plusargs("PROFILE_HOSTED=%d", profile_hosted_i))
+      profile_hosted_i = 1'b1;
+    hardware_service_mask_i = 80'd0;
+    if (!$value$plusargs("HW_MASK=%h", hardware_service_mask_i))
+      hardware_service_mask_i = 80'd0;
     boot_enable_i = 1'b1;
     max_retired = 0;
     if (!$value$plusargs("MAX_RETIRED=%d", max_retired)) max_retired = 0;

@@ -48,6 +48,11 @@ module besm6_soc_monsys_top #(
   // 0x140+opcode; it is not an OS-boot claim.
   input  logic        profile_hosted_i = 1'b1,
   input  logic [79:0] service_present_i = {80{1'b1}},
+  // Hardware-backed device map (bit N = canonical opcode N).  Zero keeps the
+  // pure guest-vector native policy.  A native MONSYS machine sets the device
+  // bits (E57/E64/E70/E71) so disk/drum/print/terminal are real hardware and
+  // E70 no longer traps to vector 0x140+70 (octal 0o570).
+  input  logic [79:0] native_hw_service_mask_i = 80'd0,
   output logic        profile_hosted_o,
   output logic [79:0] service_present_o,
 
@@ -404,6 +409,7 @@ module besm6_soc_monsys_top #(
 
     .profile_hosted_i(profile_hosted_i),
     .service_present_i(service_present_i),
+    .hardware_service_mask_i(native_hw_service_mask_i),
     .print_deferred_i(1'b1),
     .print_finish_now_i(print_finish_req),
     .print_finished_o(print_finished_unused),

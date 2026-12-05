@@ -48,6 +48,11 @@ module besm6_service_dispatch (
   input  logic [79:0] service_present_rst_i = {80{1'b1}},
   output logic [79:0] service_present_o,
 
+  // Hardware-backed device map (bit N = canonical opcode N).  These are real
+  // external devices, not guest handlers, so they select the service in both
+  // profiles; the native E70 disk/drum hook depends on this.
+  input  logic [79:0] hardware_service_mask_i = 80'd0,
+
   // Privilege save/restore around a supervisor transfer.
   input  logic        supervisor_ret_i = 1'b0,
   output logic        privileged_o,
@@ -94,6 +99,7 @@ module besm6_service_dispatch (
     .service_present_i(service_present_i),
     .service_present_we_i(service_present_we_i),
     .service_present_o(service_present_o),
+    .hardware_service_mask_i(hardware_service_mask_i),
     // The dispatcher has no independent fault write port; the supervisor
     // records its own transfer traps.  Read-side state is exported above.
     .fault_we_i(1'b0),

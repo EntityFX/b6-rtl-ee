@@ -83,6 +83,15 @@ module besm6_supervisor (
   input  logic        service_present_we_i,
   output logic [79:0] service_present_o,
 
+  // Hardware-backed device map: bit N set means canonical opcode N is a real
+  // external device (for the BESM-6: *57 tape/files, *64 print, *70 disk/drum,
+  // *71 terminal).  Such a request is answered by the external service in both
+  // profiles; it is never sent to the guest 0x140+N vector.  Defaults to zero,
+  // so the native profile keeps its pure guest-vector policy unless a machine
+  // explicitly declares the hardware.  A supervisor-boundary request still
+  // wins: *20/*21 and the ij/mod/ext/*33/*46/*47 class stay guest vectors.
+  input  logic [79:0] hardware_service_mask_i = 80'd0,
+
   // Fault/trap log write port.
   input  logic        fault_we_i,
   input  logic [3:0]  fault_code_i,
@@ -130,6 +139,7 @@ module besm6_supervisor (
   logic        is_supervisor_boundary;
   logic        opcode_valid;
   logic        service_present;
+  logic        hardware_service_present;
   logic        vector_sel;
   logic        service_sel;
   logic        trap_sel;
@@ -171,8 +181,11 @@ module besm6_supervisor (
     // Guard the variable bitmap select so an out-of-range opcode cannot
     // produce an X read from the 80-bit register.
     service_present = 1'b0;
-    if (opcode_valid)
+    hardware_service_present = 1'b0;
+    if (opcode_valid) begin
       service_present = service_present_q[xc_opcode_i];
+      hardware_service_present = hardware_service_mask_i[xc_opcode_i];
+    end
 
     vector_sel      = 1'b0;
     service_sel     = 1'b0;
@@ -184,6 +197,11 @@ module besm6_supervisor (
     end else if (is_supervisor_boundary) begin
       vector_sel      = 1'b1;
       vector_sel_addr = vector_for(xc_opcode_i);
+    end else if (hardware_service_present) begin
+      // A real device is not a guest handler: disk/drum/print/terminal
+      // extracodes go to the external service in either profile.  This is the
+      // E70 hook that keeps a native boot from trapping to 0x140+70 (0o570).
+      service_sel = 1'b1;
     end else if (!profile_hosted_q) begin
       // Native profile: the guest owns the handler.
       vector_sel      = 1'b1;

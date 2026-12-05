@@ -111,6 +111,10 @@ module besm6_xc_wrapper (
   input  logic        service_present_we_i = 1'b0,
   input  logic [79:0] service_present_rst_i = {80{1'b1}},
   output logic [79:0] service_present_o,
+  // Hardware-backed device map.  A set bit selects the external service in
+  // both profiles (the native E70 disk/drum hook); zero preserves the pure
+  // guest-vector native policy.
+  input  logic [79:0] hardware_service_mask_i = 80'd0,
 
   // CPU supervisor classification for the current extracode request.
   input  logic        xc_supervisor_i = 1'b0,
@@ -410,6 +414,7 @@ module besm6_xc_wrapper (
     .service_present_we_i(service_present_we_i),
     .service_present_rst_i(service_present_rst_i),
     .service_present_o(service_present_o),
+    .hardware_service_mask_i(hardware_service_mask_i),
     .supervisor_ret_i(supervisor_ret_i),
     .privileged_o(privileged_o),
     .saved_privileged_o(saved_privileged_o),
