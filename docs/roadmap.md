@@ -1,4 +1,4 @@
-# Roadmap: 12 phases, gates and quality backlog
+# Roadmap: 13 phases, gates and quality backlog
 
 **Authoritative plan: the 12-phase FPGA programme below.** It supersedes the
 older RTL/SoC roadmap; the old quality/effort backlog is kept as a secondary
@@ -126,7 +126,7 @@ the FPGA reads the same FAT.
 (planned console-min; 138K board-level fmax is not measured). Full 138K machine
 expected ~22–24 MHz ≈ 7.5–8.2 MIPS.
 
-## 5. Twelve phases
+## 5. Thirteen phases
 
 ### Phase 0 — Contract and acceptance (1–2 days)
 
@@ -263,6 +263,41 @@ README.
 
 **Gate:** release tag + artifacts + measurement log.
 
+### Phase 13 — Final integration and simulation screens
+
+**Goal:** glue everything together and "poke" the full machine in simulation,
+capturing screens. Simulation only; no hardware claim.
+
+**Tasks:**
+
+1. **Merge all feature branches into master in a controlled order** —
+   `feat/font-128`, `feat/arrow-menu`, `feat/debug-mem`, `feat/native-monsys`,
+   plus the docs consolidation; resolve conflicts; run the full test suite and
+   the 13/13 hosted `.dub` regression.
+2. **Build a full-machine simulation harness** (SoC + video + keyboard + SD
+   image) that injects a scripted key sequence and captures 640×480 frames to
+   PNG.
+3. **Scripted scenarios and screens:** MENU (list + details + paging, 194
+   entries), LOADING, ERROR, АЦПУ-128 (one 128-column line), TERMINAL, DEBUG
+   (octal exact width, decimal `M0..M15`), MEMORY dump. Keys: F1–F4, arrows,
+   PgUp/PgDn, Home/End, Enter, Esc, R.
+4. **Optional interactive mode:** an SDL/UART live window that feeds keys and
+   shows the framebuffer.
+5. **Acceptance:** a labeled contact sheet under `docs/images/sim/` plus
+   transcripts; every image explicitly marked **"simulation render, not a
+   hardware capture"**. Keep the gallery to images + a short section in
+   [`verification.md`](verification.md) and this phase; no new Markdown sprawl.
+
+**Gate:** full-machine simulation runs the scripted key sequence end to end;
+contact sheet, transcripts and the "simulation render" label are present; 13/13
+hosted `.dub` still exact; no board/physical claim.
+
+**Dependency / in-flight note:** the screens exercise the still-in-flight video/
+UI, input, boot and storage work (`video-text.md`, `tang-video-ui.md`,
+`menu-ui-design.md`, `keyboard-input.md`, `monsys.md`, `dub-loader.md`,
+`edu/**`). This phase adds **text only** here; it does not edit those files or
+create another Markdown document. It is blocked until their merges land.
+
 ## 6. Critical path
 
 1. **Native MONSYS media** (Phase 3) — without it, "the machine compiles
@@ -299,6 +334,7 @@ files and can proceed in separate worktrees.
 | 60K fit | LUT4 ≤ 59 904 + P&R | **not proven** (estimate) |
 | 138K full fit | LUT4 ≤ 138 240 + P&R | **not proven** |
 | Bitstream | `.fs` + SHA | 60K console-min exists |
+| Simulation screens | `docs/images/sim/` contact sheet + transcripts | **planned (Phase 13)**; simulation only |
 | Hardware | board/monitor/SD/keyboard | **not claimed** |
 
 ## 9. Non-claims (plan level)
@@ -310,7 +346,7 @@ files and can proceed in separate worktrees.
 - Full 138K SoC P&R/fmax/bitstream not done.
 - FPU DSP bitstream blocked by `gowin_pack`.
 
-## 10. Next five actions
+## 10. Next actions
 
 1. Merge `feat/font-128` (5×10/128×48), `feat/arrow-menu` (light FAT + BSRAM
    list), `feat/debug-mem` (octal + `M0..M15`); run tests.
@@ -321,13 +357,15 @@ files and can proceed in separate worktrees.
 4. **Full 138K** co-synth (64K + media + real print + 194 + video) → 138C P&R →
    bitstream.
 5. **Teaching guide + lab 1** (arithmetic → `assem` → `hello`).
+6. **Phase 13:** after the merges, build the scripted full-machine simulation
+   and the labeled `docs/images/sim/` contact sheet.
 
 ---
 
 ## 11. Secondary: old roadmap status snapshot
 
 This section is the older RTL/SoC acceptance backlog, retained because it defines
-quality gates; it does not replace the 12 phases above.
+quality gates; it does not replace the 13 phases above.
 
 | Check | Status on 2026-12-02 |
 |---|---|
@@ -538,8 +576,9 @@ media directed test passes; two P0 cases were added.
 
 ## Sources merged
 
-- `docs/besm6-fpga-plan.md` — authoritative 12 phases, profiles, critical path,
-  risks, acceptance matrix and next actions.
+- `docs/besm6-fpga-plan.md` — authoritative phases 0–12, profiles, critical
+  path, risks, acceptance matrix and next actions; **Phase 13** (final
+  integration and simulation screens) is added here as the closing phase.
 - `docs/roadmap.md` — old status snapshot, Definition of Done, F/N/M/Q/S/H
   gates, effort estimate, verification-first principles and P0–P2 quality
   backlog, retained as §11–§14.

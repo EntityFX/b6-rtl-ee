@@ -56,7 +56,7 @@
 | Boards | [`boards.md`](boards.md) | Tang 60K/138K, A200T, Zynq: матрица, пины, MIN/FULL, VGA/HDMI/PS-2, bring-up |
 | Verification | [`verification.md`](verification.md) | regression, CDC, P&R, Verilator, multi-job, RTL/export |
 | Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
-| Roadmap | [`roadmap.md`](roadmap.md) | 12 фаз, gates, MIN/FULL, critical path, quality backlog |
+| Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog |
 | Decisions | [`decisions.md`](decisions.md) | ADR-лог, audit, cleanup, deferred dispatcher |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |
 | Diagrams | [`diagrams/README.md`](diagrams/README.md) | SVG/PNG, генерация, дизайн-система |
@@ -110,7 +110,7 @@ in-flight документ. После его слияния `[planned]` зам�
 3. [`architecture.md`](architecture.md) — соответствие слоёв и non-claims.
 4. [`boards.md`](boards.md) — board-level результаты и границы.
 5. [`performance.md`](performance.md) — area/fmax и что не измерено.
-6. [`roadmap.md`](roadmap.md) §12–§14 — DoD, gates, остаток.
+6. [`roadmap.md`](roadmap.md) §5 и §12–§14 — 13 фаз, DoD, gates, остаток.
 7. [`decisions.md`](decisions.md) — audit/cleanup и отложенные решения.
 8. [`papers/`](papers/paper-fpga-besm6.md) — публикации (не источник текущего
    статуса).

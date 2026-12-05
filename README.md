@@ -209,7 +209,7 @@ Default везде — **32K direct/identity**. Paging включается оп
   DSP, chip economics.
 - [`docs/monsys.md`](docs/monsys.md) — native boot blocker.
 - [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
-- [`docs/roadmap.md`](docs/roadmap.md) — 12 фаз, Definition of Done и backlog.
+- [`docs/roadmap.md`](docs/roadmap.md) — 13 фаз, Definition of Done и backlog.
 - [`docs/decisions.md`](docs/decisions.md) — ADR-лог, audit, cleanup,
   deferred dispatcher.
 - [`docs/papers/paper-fpga-besm6.md`](docs/papers/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.

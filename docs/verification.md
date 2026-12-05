@@ -602,6 +602,18 @@ sign-off; DPI shim is not cycle-accurate, so do not compare cycles/service
 latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
 [`hybrid-media-dpi.md`](hybrid-media-dpi.md).
 
+### 5.1. Simulation screen gallery (Phase 13, planned)
+
+The final integration phase (roadmap §5, Phase 13) will capture a labeled contact
+sheet under `docs/images/sim/` from a full-machine simulation (SoC + video +
+keyboard + SD image). Planned scenarios: MENU (list/details/paging, 194 entries),
+LOADING, ERROR, АЦПУ-128 (one 128-column line), TERMINAL, DEBUG (octal exact
+width, decimal `M0..M15`) and MEMORY dump, driven by F1–F4, arrows, PgUp/PgDn,
+Home/End, Enter, Esc and R. Every image must be marked **"simulation render, not
+a hardware capture"**, and the gallery stays a set of images plus this short
+section — no new Markdown document. The gallery does not exist yet; this is an
+acceptance target, not evidence already produced.
+
 ## 6. Multi-job runner (Phase 0)
 
 `tools/run_jobs.py` is a host-side queue over the existing one-job simulator
