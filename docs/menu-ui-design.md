@@ -43,18 +43,22 @@ views.  It is the reference for the arrow-menu and debug/mem RTL agents.
 
 ```text
 BESM-6  TANG 60K/138K  SD/FAT  MENU
-SD OK  FAT16  CARD 0  3 JOBS  980 MB FREE
+SD OK  FAT16  CARD 0  194 JOBS  980 MB FREE
+MENU 194   PAGE 1/5   SELECT IMAGE   ESC CANCEL
 --------------------------------------------------------------
  #  NAME         TYPE  SIZE   SECT  LOAD
->1  HELLO.DUB    DUB   32 KB  64    100000
- 2  AB.DUB       DUB   16 KB  32    100000
- 3  XYZ.DUB      DUB   16 KB  32    100000
+>1  AI01.DUB     DUB   1 KB   2     100000
+ 2  AI02.DUB     DUB   1 KB   2     100000
+ 3  AI03.DUB     DUB   1 KB   2     100000
+ ...
 --------------------------------------------------------------
- SELECTED 1/3  HELLO.DUB
- DETAILS  NAME HELLO.DUB   TYPE DUB
-          SIZE 32 KB / 64 SEC   LOAD 100000
+ SELECTED 1/194  AI01.DUB
+ DETAILS  NAME AI01.DUB   TYPE DUB
+          SOURCE ai/01_perceptron.dub
+          SIZE 1 KB / 2 SEC   LOAD 100000
           CRC OK   STATE READY
- ENTER load   UP/DOWN select   R rescan   ESC cancel
+ ENTER load   UP/DOWN select   PGUP/PGDN page   HOME/END
+ R rescan   ESC cancel
  ...
 F1 ACPU  F2 TERM  F3 DEBUG  F4 MENU
 ```
@@ -64,7 +68,9 @@ Columns: cursor 0, `#` 2, name 4..15, type 17..20, size 22..27, sectors
 **separate block below the list**, not a side-by-side pane, so no column can
 collide.  Only the selected row is highlighted; the cursor is also `>` so
 color is redundant.  `LOAD` is a BESM-6 address in octal; `SECT`/`SIZE` are
-decimal.
+decimal.  The card holds **all 194 `.dub` examples**; the list is paged
+(`PAGE n/m`), not truncated.  `SOURCE` maps the 8.3 name back to the original
+`examples/...` path from the manifest.
 
 ## 5. States and exact messages
 
@@ -99,10 +105,15 @@ fake percentages are shown if the total is unknown.
 
 The on-board menu lists **8.3 `*.DUB` entries**.  The content is a
 host-prepared, pre-encoded job image; the host converts the `.dub` text with
-the existing C#/COSY path.  The FPGA does not parse `.dub` text on-board.  The
-host image builder stores the job under a `.DUB` name (and may also accept
-`.JOB` for compatibility).  The menu must show the exact name; the detail
-pane may show the source `.dub` name if the manifest carries it.
+the existing C#/COSY path.  The FPGA does not parse `.dub` text on-board.
+
+The card image contains **all 194 `.dub` examples** from
+`C:\projects\besm6.net\examples` (recursive; 194 files, 460,384 B), converted
+to pre-encoded jobs.  The FAT root holds 194 `.DUB` entries; a host-side
+manifest (and optionally `MANIFEST.TXT` on the card) maps each 8.3 name to the
+original `examples/...` path, shown as `SOURCE` in the detail block.  The
+image is 32/64 MiB as required; the media map starts at sector 24576.  The
+list is paged (`MENU 194`, `PAGE n/m`), never truncated to F1/F2/F3.
 
 ## 8. Implementation notes
 
@@ -132,10 +143,18 @@ octal.
 | 48-bit (A/Y/K/H, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
 | 64-bit (RET, CYC) | 22 | `0 000 000 000 000 000 000 000` |
 | 15-bit (M0..M14, PC) | 5 | `00 000` |
-| 6-bit (R, IRQ) | 2 | `000` (padded group) |
+| 6-bit (R, IRQ) | 2 | `00` (one 2-digit group; no padding) |
 | 3-bit stage / 1-bit flags | 1 | `0` / `1` |
-| memory address | 6 | `0100000` |
-| memory row | — | `0100000  0 000 000 000 000 000  …` (4 words) |
+| memory address | varies | 15-bit `00000` (5), 16/17-bit `000000` (6), media 21-bit `0000000` (7) |
+| memory row | — | `000000  0 000 000 000 000 000  …` (3 words per 80-col row) |
+
+The octal digit count is the **exact field width**: 48→16, 64→22, 15→5,
+6→2, 3→1, 1→1.  Group by 3 from the right for readability; the leading group
+is 1–2 digits.  **Never pad to a multiple of 3** (do not print an 18-digit
+48-bit word or a 6-digit 15-bit address).  Grouping is a separator, not a
+leading zero.  A negative register is shown as its raw two's-complement
+48-bit pattern, not a sign.  Register numbers remain decimal `M0..M15`; only
+values are octal.
 
 `RET`/`CYC` in the status bar are octal too; `CPI` may stay decimal/hex if it
 is labelled.  If a 48-bit octal field and its neighbour do not fit on one
