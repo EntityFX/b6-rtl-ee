@@ -27,6 +27,13 @@
     fpu       -> besm6_fpu_unit                 (small)
     core_pipe -> besm6_core_pipe                (medium, no OOC harness)
     core_ooc  -> besm6_core_pipe_ooc            (medium; 24,967-LUT4 P&R baseline)
+    print     -> besm6_print                    (hosted *64 service block)
+    print_noreal -> besm6_print with BESM6_PRINT_NO_REAL (192-bit real
+                   formatter removed; formats 3/11 trap)
+    media     -> besm6_media                    (hosted *57/*70/*71 service block)
+    wrapper_print -> besm6_print_wrapper_ooc    (small SoC-facing print-only wrapper)
+    wrapper_print_noreal -> print-only wrapper with BESM6_PRINT_NO_REAL
+    wrapper_media -> besm6_media_wrapper_ooc    (small SoC-facing media-only wrapper)
 
 .PARAMETER Share
     none      no share pass (current board flow)
@@ -61,7 +68,9 @@
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('fpu', 'core_pipe', 'core_ooc')]
+  [ValidateSet('fpu', 'core_pipe', 'core_ooc', 'print', 'print_noreal',
+               'media', 'wrapper_print', 'wrapper_print_noreal',
+               'wrapper_media')]
   [string]$Block = 'core_ooc',
 
   [ValidateSet('current', 'official')]
@@ -124,6 +133,53 @@ switch ($Block) {
       'read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/besm6_core_pipe.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_fpu_unit*' }
+  }
+  'print' {
+    # Hosted *64 print/formatting service, module level.  This is the block
+    # that carries the 192-bit decimal real formatter.
+    $top = 'besm6_print'
+    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_print sv/rtl/besm6_print.sv')
+    if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
+  }
+  'print_noreal' {
+    # Print service with the 192-bit decimal real formatter removed.  Formats
+    # 3/11 trap; the rest of *64 is unchanged.  This isolates the formatter as
+    # the module-level synthesis blocker.
+    $top = 'besm6_print'
+    $read = @('read_slang --unroll-limit 16000 -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print sv/rtl/besm6_print.sv')
+    if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
+  }
+  'media' {
+    # Hosted *57/*70/*71 media/terminal service, module level (no storage
+    # arrays: the drum/disk image is external).
+    $top = 'besm6_media'
+    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_media sv/rtl/besm6_media.sv')
+    if (-not $ShareModule) { $ShareModule = 'besm6_media*' }
+  }
+  'wrapper_print' {
+    # SoC-facing *64-only wrapper: dispatch + wrapper FSM + besm6_print, with
+    # math/media tied off.  Exercises the BESM6_PRINT_ONLY build option.
+    $top = 'besm6_print_wrapper_ooc'
+    $read = @(
+      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_print.sv'
+    )
+    if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
+  }
+  'wrapper_print_noreal' {
+    # SoC-facing print-only wrapper with the 192-bit real formatter removed.
+    # This is the reduced print-only build candidate (formats 3/11 trap).
+    $top = 'besm6_print_wrapper_ooc'
+    $read = @(
+      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_print.sv'
+    )
+    if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
+  }
+  'wrapper_media' {
+    $top = 'besm6_media_wrapper_ooc'
+    $read = @(
+      'read_slang --unroll-limit 16000 -DBESM6_MEDIA_ONLY -I sv/rtl --top besm6_media_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_media_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_media.sv'
+    )
+    if (-not $ShareModule) { $ShareModule = 'besm6_media*' }
   }
 }
 

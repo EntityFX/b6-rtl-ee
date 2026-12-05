@@ -34,6 +34,20 @@
 //   *77         -> guest/supervisor MMIO service (see ABI below)
 //   other       -> explicit trap + unsupported
 //
+// Build options (all off by default; no define keeps every service):
+//
+//   BESM6_EXTERNAL_SERVICES  math/print/media all tied off (area/release).
+//   BESM6_NO_HOSTED_MATH     math tied off; print and media stay present.
+//   BESM6_PRINT_ONLY         math and media tied off; print stays present.
+//                            *57/*70/*71 and *50..*56 trap, *64 works.
+//   BESM6_MEDIA_ONLY         math and print tied off; media stays present.
+//                            *64 and *50..*56 trap.  The E71 terminal print
+//                            flush is immediately acked.
+//   BESM6_PRINT_ONLY + BESM6_MEDIA_ONLY are mutually exclusive; defining both
+//   leaves every service tied off (use BESM6_EXTERNAL_SERVICES for that).
+//
+// BESM6_EXTERNAL_SERVICES wins over the fine-grained options.
+//
 // ---------------------------------------------------------------------------
 // *77 guest/supervisor MMIO ABI
 // ---------------------------------------------------------------------------
@@ -1273,8 +1287,19 @@ module besm6_xc_wrapper (
   assign media_mem_wr_wdata_o = '0;
 `else
   `ifdef BESM6_NO_HOSTED_MATH
+    `define BESM6_INTERNAL_MATH_TIED_OFF
+  `endif
+  `ifdef BESM6_PRINT_ONLY
+    `define BESM6_INTERNAL_MATH_TIED_OFF
+  `endif
+  `ifdef BESM6_MEDIA_ONLY
+    `define BESM6_INTERNAL_MATH_TIED_OFF
+  `endif
+
+  `ifdef BESM6_INTERNAL_MATH_TIED_OFF
   // Board build: drop the 192-bit hosted math CORDIC (the alumacc/LUT
-  // bottleneck); *50..*56 trap.  print and media remain.
+  // bottleneck); *50..*56 trap.  The fine-grained PRINT_ONLY/MEDIA_ONLY
+  // options mean "only that service", so math is tied off there too.
   assign math_busy = 1'b0;
   assign math_done = 1'b0;
   assign math_a = 48'd0;
@@ -1329,7 +1354,34 @@ module besm6_xc_wrapper (
     .mem_ready_i(mem_ready_i)
   );
   `endif
+  `undef BESM6_INTERNAL_MATH_TIED_OFF
 
+`ifdef BESM6_MEDIA_ONLY
+  // Fine-grained build: media service only.  Print is tied off exactly like
+  // BESM6_EXTERNAL_SERVICES does for all services, so *64 requests trap and no
+  // print logic is synthesized.  print_finished_o stays high so the E71
+  // terminal flush request is immediately acknowledged (nothing to flush).
+  assign print_busy = 1'b0;
+  assign print_done = 1'b0;
+  assign print_a = 48'd0;
+  assign print_a_we = 1'b0;
+  assign print_y = 48'd0;
+  assign print_y_we = 1'b0;
+  assign print_r = 6'd0;
+  assign print_r_we = 1'b0;
+  assign print_m14 = 15'd0;
+  assign print_m14_we = 1'b0;
+  assign print_halt = 1'b0;
+  assign print_trap = 1'b1;
+  assign print_unsup = 1'b1;
+  assign print_char = 8'd0;
+  assign print_char_we = 1'b0;
+  assign print_mem_req = 1'b0;
+  assign print_mem_write = 1'b0;
+  assign print_mem_addr = 15'd0;
+  assign print_mem_wdata = 48'd0;
+  assign print_finished_o = 1'b1;
+`else
   besm6_print u_print (
     .clk(clk),
     .rst(rst),
@@ -1367,7 +1419,61 @@ module besm6_xc_wrapper (
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i)
   );
+`endif  // BESM6_MEDIA_ONLY
 
+`ifdef BESM6_PRINT_ONLY
+  // Fine-grained build: print service only.  Media is tied off exactly like
+  // BESM6_EXTERNAL_SERVICES does, so *57/*70/*71 trap and no media logic or
+  // external media interface logic is synthesized.  The E71 print-flush request
+  // is unused because the media service cannot run.
+  assign media_busy = 1'b0;
+  assign media_done = 1'b0;
+  assign media_a = 48'd0;
+  assign media_a_we = 1'b0;
+  assign media_y = 48'd0;
+  assign media_y_we = 1'b0;
+  assign media_r = 6'd0;
+  assign media_r_we = 1'b0;
+  assign media_m14 = 15'd0;
+  assign media_m14_we = 1'b0;
+  assign media_halt = 1'b0;
+  assign media_trap = 1'b1;
+  assign media_unsup = 1'b1;
+  assign media_char = 8'd0;
+  assign media_char_we = 1'b0;
+  assign media_mem_req = 1'b0;
+  assign media_mem_write = 1'b0;
+  assign media_mem_addr = 15'd0;
+  assign media_mem_wdata = 48'd0;
+
+  assign volume_query_req_o = 1'b0;
+  assign volume_query_index_o = '0;
+  assign volume_attach_index_o = '0;
+  assign volume_attach_unit_o = '0;
+  assign volume_attach_writable_o = 1'b0;
+  assign file_req_o = 1'b0;
+  assign file_op_o = '0;
+  assign file_disc_o = '0;
+  assign file_name_o = '0;
+  assign file_unit_o = '0;
+  assign file_index_o = '0;
+  assign file_zones_o = '0;
+  assign file_write_o = 1'b0;
+  assign release_pulse_o = 1'b0;
+  assign release_mask_o = '0;
+  assign attach_pulse_o = 1'b0;
+  assign attach_mask_o = '0;
+  assign attach_unit_o = '0;
+  assign attach_slot_o = '0;
+  assign attach_writable_o = 1'b0;
+  assign attach_kind_o = '0;
+  assign attach_zero_o = 1'b0;
+  assign media_mem_rd_req_o = 1'b0;
+  assign media_mem_rd_addr_o = '0;
+  assign media_mem_wr_req_o = 1'b0;
+  assign media_mem_wr_addr_o = '0;
+  assign media_mem_wr_wdata_o = '0;
+`else
 `ifdef BESM6_HYBRID_MEDIA
   // Hybrid speed harness: media semantics live behind a DPI-C model.  The
   // real besm6_media remains the default and the Icarus signoff reference.
@@ -1472,6 +1578,7 @@ module besm6_xc_wrapper (
     .mem_wr_ready_i(media_mem_wr_ready_i),
     .mem_wr_error_i(media_mem_wr_error_i)
   );
+`endif  // BESM6_PRINT_ONLY
 `endif  // BESM6_EXTERNAL_SERVICES
 
 endmodule
