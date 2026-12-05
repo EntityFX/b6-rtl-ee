@@ -17,13 +17,13 @@ hosted-пути MONSYS (см. [`../monsys.md`](../monsys.md)).
 | **[проект]** | зафиксировано в плане или контракте UI, но в текущей сборке может отсутствовать |
 | **[не заявлено]** | нет измерения, платы, битстрима или аппаратной проверки |
 
-Главные источники: [`../besm6-fpga-plan.md`](../besm6-fpga-plan.md),
+Главные источники: [`../roadmap.md`](../roadmap.md),
 [`../menu-ui-design.md`](../menu-ui-design.md),
 [`../video-text.md`](../video-text.md),
 [`../keyboard-input.md`](../keyboard-input.md),
 [`../dub-loader.md`](../dub-loader.md),
 [`../monsys.md`](../monsys.md),
-[`../138k-full-machine.md`](../138k-full-machine.md).
+[`../boards.md`](../boards.md).
 
 ---
 
@@ -112,7 +112,7 @@ hosted-пути MONSYS (см. [`../monsys.md`](../monsys.md)).
 - На Tang 60K банк пользовательских кнопок — **1,5 В**. Не подключайте к нему
   3,3 В/5 В логику и PS/2.
 - Перепрошивка — не студенческая операция. Если плата «пустая», обратитесь к
-  преподавателю и [`../tang60b-bringup.md`](../tang60b-bringup.md).
+  преподавателю и [`../boards.md`](../boards.md).
 
 ### 2.2 Монитор VGA
 
@@ -707,7 +707,7 @@ CRC OK   STATE READY
 - [`lab1.md`](lab1.md) — лабораторная: арифметика → ветвления → функции →
   ассемблер → B.
 - [`quick-reference.md`](quick-reference.md) — шпаргалка на одну страницу.
-- [`../besm6-fpga-plan.md`](../besm6-fpga-plan.md) — полный план и границы.
+- [`../roadmap.md`](../roadmap.md) — полный план и границы.
 - [`../menu-ui-design.md`](../menu-ui-design.md) — контракт экрана и клавиш.
 - [`../dub-loader.md`](../dub-loader.md) — как устроен текущий SD/`.JOB`
   загрузчик.
