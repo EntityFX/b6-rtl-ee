@@ -188,8 +188,19 @@ class IcarusLoaderTests(unittest.TestCase):
 
     def _run(self, vvp: Path, args: list[str], timeout: int = 120):
         _, vvpexe = self._require_sim()
-        return subprocess.run([str(vvpexe), str(vvp), *args], cwd=ROOT,
-                              capture_output=True, text=True, timeout=timeout)
+        try:
+            return subprocess.run([str(vvpexe), str(vvp), *args], cwd=ROOT,
+                                  capture_output=True, text=True,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            out = (exc.stdout or "")
+            err = (exc.stderr or "")
+            if isinstance(out, bytes):
+                out = out.decode(errors="replace")
+            if isinstance(err, bytes):
+                err = err.decode(errors="replace")
+            self.fail(f"simulation watchdog: {vvp.name} exceeded {timeout}s\n"
+                      f"--- last output ---\n{out[-4000:]}{err[-2000:]}")
 
     def test_fat16_root_directory_scan(self):
         tmp = Path(tempfile.mkdtemp(prefix="fat16-dir-"))
@@ -202,7 +213,8 @@ class IcarusLoaderTests(unittest.TestCase):
             sectors = write_sector_hex(hexpath, image)
             vvp = tmp / "tb_fat_dir.vvp"
             self._compile("tb_besm6_fat_dir_reader",
-                          [RTL / "besm6_fat_dir_reader.sv",
+                          [RTL / "besm6_sd_sector_buf.sv",
+                           RTL / "besm6_fat_dir_reader.sv",
                            TB / "tb_besm6_fat_dir_reader.sv"], vvp)
             for delay in (0, 2):
                 run = self._run(vvp, [f"+IMAGE={hexpath}", f"+SECTORS={sectors}",
@@ -234,7 +246,8 @@ class IcarusLoaderTests(unittest.TestCase):
             sectors = write_sector_hex(hexpath, image)
             vvp = tmp / "tb_fat_dir32.vvp"
             self._compile("tb_besm6_fat_dir_reader",
-                          [RTL / "besm6_fat_dir_reader.sv",
+                          [RTL / "besm6_sd_sector_buf.sv",
+                           RTL / "besm6_fat_dir_reader.sv",
                            TB / "tb_besm6_fat_dir_reader.sv"], vvp)
             run = self._run(vvp, [f"+IMAGE={hexpath}", f"+SECTORS={sectors}",
                                   "+DELAY=1"])
@@ -266,7 +279,8 @@ class IcarusLoaderTests(unittest.TestCase):
                 (fat.root_entries * 32 + 511) // 512
             vvp = tmp / "tb_fat_file.vvp"
             self._compile("tb_besm6_fat_file_stream",
-                          [RTL / "besm6_fat_file_stream.sv",
+                          [RTL / "besm6_sd_sector_buf.sv",
+                           RTL / "besm6_fat_file_stream.sv",
                            TB / "tb_besm6_fat_file_stream.sv"], vvp)
             for delay in (0, 3):
                 run = self._run(vvp, [
@@ -298,6 +312,21 @@ class IcarusLoaderTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn("TB_BESM6_JOB_IMAGE_LOADER PASS", run.stdout)
                 self.assertNotIn("JOB_ERROR", run.stdout)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_sector_buffer_512_byte_beat(self):
+        """Directed 512-byte beat: stream fill then byte-addressed readback."""
+        tmp = Path(tempfile.mkdtemp(prefix="sd-buf-"))
+        try:
+            vvp = tmp / "tb_buf.vvp"
+            self._compile("tb_besm6_sd_sector_buf",
+                          [RTL / "besm6_sd_sector_buf.sv",
+                           TB / "tb_besm6_sd_sector_buf.sv"], vvp)
+            run = self._run(vvp, [])
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("TB_BESM6_SD_SECTOR_BUF PASS", run.stdout)
+            self.assertNotIn("SD_BUF_ERROR", run.stdout)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

@@ -43,6 +43,7 @@ sv/rtl/besm6_mem_extsram.sv
 sv/rtl/besm6_mem_ddr3.sv
 sv/rtl/besm6_gowin_ddr3_word_bridge.sv
 sv/rtl/besm6_sd_spi.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_media_router.sv
 sv/rtl/besm6_drum_store.sv

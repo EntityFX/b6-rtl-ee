@@ -55,6 +55,7 @@ class TangSdMenuTests(unittest.TestCase):
                 RTL / "besm6_uart.sv",
                 RTL / "besm6_uart_key.sv",
                 RTL / "besm6_sd_spi.sv",
+                RTL / "besm6_sd_sector_buf.sv",
                 RTL / "besm6_sd_arbiter.sv",
                 RTL / "besm6_fat_dir_reader.sv",
                 RTL / "besm6_fat_file_stream.sv",

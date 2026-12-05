@@ -241,8 +241,11 @@ module besm6_sd_loader_top #(
 
   logic        dir_rd_req;
   logic [31:0] dir_rd_lba;
-  logic        dir_rd_ready;
-  logic [4095:0] dir_rd_data;
+  logic        dir_rd_start;
+  logic        dir_rd_byte_valid;
+  logic [7:0]  dir_rd_byte;
+  logic        dir_rd_byte_ready;
+  logic        dir_rd_done;
   logic        dir_rd_error;
 
   logic        stream_start;
@@ -257,20 +260,31 @@ module besm6_sd_loader_top #(
 
   logic        stream_rd_req;
   logic [31:0] stream_rd_lba;
-  logic        stream_rd_ready;
-  logic [4095:0] stream_rd_data;
+  logic        stream_rd_start;
+  logic        stream_rd_byte_valid;
+  logic [7:0]  stream_rd_byte;
+  logic        stream_rd_byte_ready;
+  logic        stream_rd_done;
   logic        stream_rd_error;
 
   logic        beat_valid;
-  logic [4095:0] beat_data;
   logic        beat_last;
   logic        beat_ready;
+  logic [8:0]  beat_byte_addr;
+  logic [7:0]  beat_byte_data;
 
   logic        loader_rd_req_raw;
   logic [31:0] loader_rd_lba;
+
+  // Shared byte stream from the loader's SD engine.  The FAT directory reader
+  // and the file streamer each stage the sector in their own 512x8 BSRAM; they
+  // are never active together, so one request/byte-stream bus is enough.
   logic        loader_rd_req;
-  logic        loader_rd_ready;
-  logic [4095:0] loader_rd_data;
+  logic        loader_rd_start;
+  logic        loader_rd_byte_valid;
+  logic [7:0]  loader_rd_byte;
+  logic        loader_rd_byte_ready;
+  logic        loader_rd_done;
   logic        loader_rd_error;
 
   logic        loader_grant;
@@ -305,32 +319,29 @@ module besm6_sd_loader_top #(
   logic        sd_miso_bcast;
 
   // The directory reader and the file streamer are never active together, so
-  // they share one loader sector port.
+  // they share one loader sector port.  Each client's 512x8 sector buffer
+  // qualifies its own request (one block session per request); the wrapper only
+  // needs to select the sector number and broadcast the byte stream.
   assign loader_rd_req_raw = dir_rd_req | stream_rd_req;
   assign loader_rd_lba     = stream_rd_req ? stream_rd_lba : dir_rd_lba;
-  assign dir_rd_ready      = loader_rd_ready;
-  assign dir_rd_data       = loader_rd_data;
-  assign dir_rd_error      = loader_rd_error;
-  assign stream_rd_ready   = loader_rd_ready;
-  assign stream_rd_data    = loader_rd_data;
-  assign stream_rd_error   = loader_rd_error;
+  assign loader_rd_req     = loader_rd_req_raw & loader_grant;
 
-  // A client only drives the shared pins while it holds the grant.  The ready
-  // pulse ends a sector transfer; mask the request on that cycle and the next
-  // one so besm6_sd_spi does not immediately launch a second CMD17 with the
-  // previous (still registered) sector number.  The FAT blocks drop rd_req
-  // before they issue the next one, so this is a pure one-cycle bubble.
-  logic loader_rd_holdoff_q;
-  always_ff @(posedge clk or posedge rst) begin
-    if (rst)
-      loader_rd_holdoff_q <= 1'b0;
-    else
-      loader_rd_holdoff_q <= loader_rd_ready;
-  end
-  assign loader_rd_req = loader_rd_req_raw & loader_grant &
-                         ~loader_rd_ready & ~loader_rd_holdoff_q;
+  assign dir_rd_start        = loader_rd_start;
+  assign dir_rd_byte_valid   = loader_rd_byte_valid;
+  assign dir_rd_byte         = loader_rd_byte;
+  assign dir_rd_done         = loader_rd_done;
+  assign dir_rd_error        = loader_rd_error;
 
-  besm6_sd_spi u_loader_sd (
+  assign stream_rd_start      = loader_rd_start;
+  assign stream_rd_byte_valid = loader_rd_byte_valid;
+  assign stream_rd_byte       = loader_rd_byte;
+  assign stream_rd_done       = loader_rd_done;
+  assign stream_rd_error      = loader_rd_error;
+
+  assign loader_rd_byte_ready = dir_rd_byte_ready & stream_rd_byte_ready;
+
+  // Lean streaming SD engine: one byte at a time, no 4096-bit sector register.
+  besm6_sd_spi_stream u_loader_sd (
     .clk(clk),
     .rst(loader_rst),
     .start_i(loader_start),
@@ -340,13 +351,19 @@ module besm6_sd_loader_top #(
     .status_o(),
     .rd_req_i(loader_rd_req),
     .rd_sector_i(loader_rd_lba),
-    .rd_ready_o(loader_rd_ready),
-    .rd_data_o(loader_rd_data),
+    .rd_start_o(loader_rd_start),
+    .rd_byte_valid_o(loader_rd_byte_valid),
+    .rd_byte_o(loader_rd_byte),
+    .rd_byte_ready_i(loader_rd_byte_ready),
+    .rd_done_o(loader_rd_done),
     .rd_error_o(loader_rd_error),
     .wr_req_i(1'b0),
     .wr_sector_i(32'd0),
-    .wr_data_i(4096'd0),
-    .wr_ready_o(),
+    .wr_start_o(),
+    .wr_byte_valid_i(1'b0),
+    .wr_byte_i(8'd0),
+    .wr_byte_ready_o(),
+    .wr_done_o(),
     .wr_error_o(),
     .sd_sclk_o(loader_sclk),
     .sd_mosi_o(loader_mosi),
@@ -375,8 +392,11 @@ module besm6_sd_loader_top #(
     .error_o(dir_error),
     .rd_req_o(dir_rd_req),
     .rd_lba_o(dir_rd_lba),
-    .rd_ready_i(dir_rd_ready),
-    .rd_data_i(dir_rd_data),
+    .rd_start_i(dir_rd_start),
+    .rd_byte_valid_i(dir_rd_byte_valid),
+    .rd_byte_i(dir_rd_byte),
+    .rd_byte_ready_o(dir_rd_byte_ready),
+    .rd_done_i(dir_rd_done),
     .rd_error_i(dir_rd_error),
     .entry_valid_o(entry_valid),
     .entry_name_o(entry_name),
@@ -414,13 +434,17 @@ module besm6_sd_loader_top #(
     .error_o(stream_error),
     .rd_req_o(stream_rd_req),
     .rd_lba_o(stream_rd_lba),
-    .rd_ready_i(stream_rd_ready),
-    .rd_data_i(stream_rd_data),
+    .rd_start_i(stream_rd_start),
+    .rd_byte_valid_i(stream_rd_byte_valid),
+    .rd_byte_i(stream_rd_byte),
+    .rd_byte_ready_o(stream_rd_byte_ready),
+    .rd_done_i(stream_rd_done),
     .rd_error_i(stream_rd_error),
     .beat_valid_o(beat_valid),
-    .beat_data_o(beat_data),
     .beat_last_o(beat_last),
-    .beat_ready_i(beat_ready)
+    .beat_ready_i(beat_ready),
+    .beat_byte_addr_i(beat_byte_addr),
+    .beat_byte_data_o(beat_byte_data)
   );
 
   // ---------------------------------------------------------------------
@@ -453,9 +477,10 @@ module besm6_sd_loader_top #(
     .done_o(job_done),
     .error_o(job_error),
     .beat_valid_i(beat_valid),
-    .beat_data_i(beat_data),
     .beat_last_i(beat_last),
     .beat_ready_o(job_beat_ready),
+    .beat_byte_addr_o(beat_byte_addr),
+    .beat_byte_data_i(beat_byte_data),
     .wr_req_o(job_wr_req),
     .wr_addr_o(job_wr_addr),
     .wr_wdata_o(job_wr_wdata),

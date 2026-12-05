@@ -3,8 +3,13 @@
 // Given the first cluster and byte size from besm6_fat_dir_reader, this block
 // follows the FAT cluster chain and emits whole 512-byte sectors on a
 // valid/ready beat interface.  It is deliberately independent of the SD pin
-// layer: the caller connects rd_* to a sector reader (for example
-// besm6_sd_spi) and consumes beat_*.
+// layer: the caller connects rd_* to the streaming SD engine and consumes
+// beat_*.
+//
+// The sector is staged in an internal 512x8 BSRAM (besm6_sd_sector_buf); the
+// FAT entry is read through a byte port and the data sector is handed to the
+// consumer as a byte-addressed buffer window (beat_byte_addr_i ->
+// beat_byte_data_o) instead of a 4096-bit beat register.
 //
 // The final sector is still a full 512-byte beat; beat_last_o marks it and the
 // consumer uses the file size to ignore the tail padding.  Short/zero-length
@@ -27,24 +32,34 @@ module besm6_fat_file_stream (
   output logic         done_o,
   output logic         error_o,
 
+  // SD sector-stream client.  Hold rd_req_o/rd_lba_o until rd_done_o.
   output logic         rd_req_o,
   output logic [31:0]  rd_lba_o,
-  input  logic         rd_ready_i,
-  input  logic [4095:0] rd_data_i,
+  input  logic         rd_start_i,
+  input  logic         rd_byte_valid_i,
+  input  logic [7:0]   rd_byte_i,
+  output logic         rd_byte_ready_o,
+  input  logic         rd_done_i,
   input  logic         rd_error_i,
 
+  // Data-sector beat.  beat_valid_o says the sector is staged; the consumer
+  // reads bytes through beat_byte_addr_i/beat_byte_data_o and pulses
+  // beat_ready_i when the whole sector has been consumed.
   output logic         beat_valid_o,
-  output logic [4095:0] beat_data_o,
   output logic         beat_last_o,
-  input  logic         beat_ready_i
+  input  logic         beat_ready_i,
+  input  logic [8:0]   beat_byte_addr_i,
+  output logic [7:0]   beat_byte_data_o
 );
   localparam logic [3:0] ST_IDLE      = 4'd0;
   localparam logic [3:0] ST_SEC_REQ   = 4'd1;
   localparam logic [3:0] ST_SEC_WAIT  = 4'd2;
   localparam logic [3:0] ST_FAT_REQ   = 4'd3;
-  localparam logic [3:0] ST_FAT_CHK   = 4'd4;
-  localparam logic [3:0] ST_DONE      = 4'd5;
-  localparam logic [3:0] ST_ERROR     = 4'd6;
+  localparam logic [3:0] ST_FAT_LD    = 4'd4;
+  localparam logic [3:0] ST_FAT_LD2   = 4'd5;
+  localparam logic [3:0] ST_FAT_CHK   = 4'd6;
+  localparam logic [3:0] ST_DONE      = 4'd7;
+  localparam logic [3:0] ST_ERROR     = 4'd8;
 
   logic [3:0]  state;
   logic        done_q;
@@ -61,30 +76,53 @@ module besm6_fat_file_stream (
   logic [31:0] next_cluster_c;
 
   // Held beat.
-  logic         beat_valid_q;
-  logic [4095:0] beat_data_q;
-  logic         beat_last_q;
+  logic        beat_valid_q;
+  logic        beat_last_q;
+
+  // FAT-entry byte loader.
+  logic [2:0]  ld_idx_q;
+  logic [7:0]  fat_q [0:3];
+  logic [8:0]  fat_byte_addr;
+
+  // Sector buffer.
+  logic [8:0]  buf_byte_addr;
+  logic [7:0]  buf_byte_data;
+  logic        sec_req;
+  logic [31:0] sec_lba;
+
+  assign sec_req = (state == ST_SEC_REQ) || (state == ST_FAT_REQ);
+  assign sec_lba = rd_lba_q;
+
+  besm6_sd_sector_buf u_buf (
+    .clk(clk),
+    .rst(rst),
+    .rd_req_i(sec_req),
+    .rd_sector_i(sec_lba),
+    .rd_start_i(rd_start_i),
+    .rd_byte_valid_i(rd_byte_valid_i),
+    .rd_byte_i(rd_byte_i),
+    .rd_byte_ready_o(rd_byte_ready_o),
+    .rd_done_i(rd_done_i),
+    .rd_error_i(rd_error_i),
+    .core_rd_req_o(rd_req_o),
+    .core_rd_sector_o(rd_lba_o),
+    .byte_addr_i(buf_byte_addr),
+    .byte_data_o(buf_byte_data)
+  );
 
   assign busy_o = (state != ST_IDLE) && (state != ST_DONE) &&
                   (state != ST_ERROR);
   assign done_o = done_q;
   assign error_o = error_q;
   assign beat_valid_o = beat_valid_q;
-  assign beat_data_o  = beat_data_q;
   assign beat_last_o  = beat_last_q;
-  assign rd_req_o = (state == ST_SEC_REQ) || (state == ST_FAT_REQ);
-  assign rd_lba_o = rd_lba_q;
 
-  function automatic logic [7:0] sec_byte(
-    input logic [4095:0] s, input int idx);
-    sec_byte = s[idx*8 +: 8];
-  endfunction
-
-  function automatic logic [31:0] sec_le32(
-    input logic [4095:0] s, input int idx);
-    sec_le32 = {sec_byte(s, idx + 3), sec_byte(s, idx + 2),
-                sec_byte(s, idx + 1), sec_byte(s, idx)};
-  endfunction
+  // The buffer byte port is shared: FAT-entry reads while parsing, otherwise
+  // the consumer's data-sector window.
+  assign fat_byte_addr = fat_off_q[8:0] + {6'd0, ld_idx_q};
+  assign buf_byte_addr = (state == ST_FAT_LD) ? fat_byte_addr
+                                              : beat_byte_addr_i;
+  assign beat_byte_data_o = buf_byte_data;
 
   function automatic logic [31:0] cluster_lba(
     input logic [31:0] cluster, input logic [7:0] spc,
@@ -92,9 +130,9 @@ module besm6_fat_file_stream (
     cluster_lba = base + (cluster - 32'd2) * {24'd0, spc} + {24'd0, sec};
   endfunction
 
-  assign next_cluster_c = fat32_q ? sec_le32(rd_data_i, fat_off_q)
-                                  : {16'd0, sec_byte(rd_data_i, fat_off_q + 1),
-                                            sec_byte(rd_data_i, fat_off_q)};
+  assign next_cluster_c = fat32_q
+      ? {fat_q[3], fat_q[2], fat_q[1], fat_q[0]}
+      : {16'd0, fat_q[1], fat_q[0]};
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -111,8 +149,8 @@ module besm6_fat_file_stream (
       fat_off_q        <= 32'd0;
       rd_lba_q         <= 32'd0;
       beat_valid_q     <= 1'b0;
-      beat_data_q      <= 4096'd0;
       beat_last_q      <= 1'b0;
+      ld_idx_q         <= 3'd0;
     end else begin
       case (state)
         ST_IDLE: begin
@@ -140,15 +178,14 @@ module besm6_fat_file_stream (
           end
         end
 
-        // Request one data sector.
+        // Request one data sector; the buffer fills it in the background.
         ST_SEC_REQ: begin
-          if (rd_ready_i) begin
+          if (rd_done_i) begin
             if (rd_error_i) begin
               error_q <= 1'b1;
               state   <= ST_ERROR;
             end else begin
               beat_valid_q <= 1'b1;
-              beat_data_q  <= rd_data_i;
               beat_last_q  <= (remaining_q <= 32'd512);
               state        <= ST_SEC_WAIT;
             end
@@ -182,14 +219,31 @@ module besm6_fat_file_stream (
           end
         end
 
+        // Read the 2/4-byte FAT entry through the buffer byte port.
         ST_FAT_REQ: begin
-          if (rd_ready_i) begin
+          if (rd_done_i) begin
             if (rd_error_i) begin
               error_q <= 1'b1;
               state   <= ST_ERROR;
             end else begin
-              state <= ST_FAT_CHK;
+              ld_idx_q <= 3'd0;
+              state    <= ST_FAT_LD;
             end
+          end
+        end
+
+        ST_FAT_LD: begin
+          state <= ST_FAT_LD2;
+        end
+
+        ST_FAT_LD2: begin
+          fat_q[ld_idx_q[1:0]] <= buf_byte_data;
+          if (ld_idx_q == (fat32_q ? 3'd3 : 3'd1)) begin
+            ld_idx_q <= 3'd0;
+            state    <= ST_FAT_CHK;
+          end else begin
+            ld_idx_q <= ld_idx_q + 3'd1;
+            state    <= ST_FAT_LD;
           end
         end
 
