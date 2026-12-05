@@ -1,0 +1,136 @@
+// ===========================================================================
+// PLACEHOLDER / VERIFY-SCHEMATIC -- NOT A BOARD-VERIFIED VGA PINOUT.
+// ===========================================================================
+//
+// 4-4-4 VGA on the Tang Mega 60K Dock 2x20P / camera header, for
+// `besm6_tang_vga_board` (default 60B profile: MEM_PROFILE=0,
+// VIDEO_COMPACT=1).
+//
+// The fifteen VGA balls below are the OV5640 *camera-net* balls published in
+// the official Sipeed NEO_DOCK.cst and summarised in docs/vga-ps2-pinmap.md.
+// They are NOT a verified physical map of the 2x20P connector: the dockboard
+// schematic / continuity test is still required before programming a board.
+// If the header is a camera FPC, it may not expose these nets as general I/O
+// at all.  See docs/vga-board.md for the caveats and the exact next step.
+//
+// Do not edit fpga/tang60k/tang60k_dock.cst: this is a separate VGA-only file.
+// Standard Dock pins (clock/reset/keys/UART/SD/LEDs) are copied from that
+// real CST; the VGA pins are the placeholder part.
+//
+// Colour mapping in the wrapper (besm6_vga_444):
+//   vga_r_o[3:0] = text-core rgb_o[23:20]
+//   vga_g_o[3:0] = text-core rgb_o[15:12]
+//   vga_b_o[3:0] = text-core rgb_o[7:4]
+//
+// The VGA analog network is external.  A bare 3.3 V R-2R ladder is out of
+// spec for 0.7 Vpp into 75 ohm; use a buffered/attenuated ladder or a video
+// DAC.  hsync/vsync are active low; de is active high.  Use header grounds on
+// the adapter (GND is not an FPGA pin and is not listed below).
+//
+// The 16th camera ball (cmos_scl / AA14) is left unused in this map.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// System clock (V22, 50 MHz oscillator)
+// ---------------------------------------------------------------------------
+IO_LOC  "clk_50m_i" V22;
+IO_PORT "clk_50m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Reset / user keys.  The 60K SOM key bank is 1.5 V.
+// AA13 = reset key (active-low), AB13 / Y12 = next / previous.
+// ---------------------------------------------------------------------------
+IO_LOC  "dock_rst_n_i" AA13;
+IO_PORT "dock_rst_n_i" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+
+IO_LOC  "key_i[0]" AB13;
+IO_PORT "key_i[0]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+IO_LOC  "key_i[1]" Y12;
+IO_PORT "key_i[1]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+
+// ---------------------------------------------------------------------------
+// UART console (Dock revision 31004+; RX=V14, TX=U15)
+// ---------------------------------------------------------------------------
+IO_LOC  "uart_rx_i" V14;
+IO_PORT "uart_rx_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "uart_tx_o" U15;
+IO_PORT "uart_tx_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// SD card in SPI mode (TF socket)
+// ---------------------------------------------------------------------------
+IO_LOC  "sd_sclk_o" V15;
+IO_PORT "sd_sclk_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_mosi_o" Y16;
+IO_PORT "sd_mosi_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_miso_i" AA15;
+IO_PORT "sd_miso_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "sd_cs_n_o" W15;
+IO_PORT "sd_cs_n_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Eight PMOD LEDs
+// ---------------------------------------------------------------------------
+IO_LOC  "led_o[0]" T18;
+IO_PORT "led_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[1]" R18;
+IO_PORT "led_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[2]" R17;
+IO_PORT "led_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[3]" P16;
+IO_PORT "led_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[4]" U21;
+IO_PORT "led_o[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[5]" T21;
+IO_PORT "led_o[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[6]" R19;
+IO_PORT "led_o[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[7]" P19;
+IO_PORT "led_o[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ===========================================================================
+// PLACEHOLDER VGA BALLS -- camera nets, physical header map UNVERIFIED.
+// All camera/TMDS/LED balls are documented as 3.3 V / LVCMOS33.
+// ===========================================================================
+
+// Red: cmos_db[7:4]
+IO_LOC  "vga_r_o[0]" AA20;
+IO_PORT "vga_r_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[1]" AA19;
+IO_PORT "vga_r_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[2]" T20;
+IO_PORT "vga_r_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[3]" N15;
+IO_PORT "vga_r_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Green: cmos_db[3:0]
+IO_LOC  "vga_g_o[0]" R14;
+IO_PORT "vga_g_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[1]" R16;
+IO_PORT "vga_g_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[2]" P15;
+IO_PORT "vga_g_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[3]" P14;
+IO_PORT "vga_g_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Blue: cmos_pclk / cmos_href / cmos_vsync / cmos_xclk
+IO_LOC  "vga_b_o[0]" AB20;
+IO_PORT "vga_b_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[1]" AB21;
+IO_PORT "vga_b_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[2]" Y21;
+IO_PORT "vga_b_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[3]" AA21;
+IO_PORT "vga_b_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Syncs / data enable: cmos_pwdn / cmos_rst_n / cmos_sda
+// de_o is optional for VGA (syncs already define blanking), but mapping it
+// keeps the top-level port constrained.
+IO_LOC  "vga_hsync_o" AB22;
+IO_PORT "vga_hsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_vsync_o" Y22;
+IO_PORT "vga_vsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_de_o" Y13;
+IO_PORT "vga_de_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Unused camera ball in this map: cmos_scl = AA14.
