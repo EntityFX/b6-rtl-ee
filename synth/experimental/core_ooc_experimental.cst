@@ -1,0 +1,8 @@
+// EXPERIMENTAL pin constraints for the GW5AT-60B core_ooc packing check.
+// Only clk/rst exist on the OOC harness; these are arbitrary legal pins so
+// nextpnr can pack the netlist.  This is NOT the Dock pinout and NOT a board
+// constraint file.
+IO_LOC "clk" T1;
+IO_PORT "clk" IO_TYPE=LVCMOS33;
+IO_LOC "rst" T3;
+IO_PORT "rst" IO_TYPE=LVCMOS33;
