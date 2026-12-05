@@ -615,11 +615,11 @@ Hybrid с C++ media через DPI (вариант D: pipeline core + O2) даё
 32. BESM-6 simulator in SIMH. GitHub. URL: <https://github.com/besm6/simh>.
 33. EntityFX. besm6.net: BESM6 .NET implementation + Dubna OS support. GitHub. URL: <https://github.com/EntityFX/besm6.net>.
 34. [`pipeline.md`](../microarchitecture.md) — retimed FPU: multi-cycle DIV/PACK и generic area/FF.
-35. [`hybrid-media-dpi.md`](../hybrid-media-dpi.md) — hybrid Verilator: RTL + C++ media через DPI.
+35. [`hybrid-media-dpi.md`](../verification.md) — hybrid Verilator: RTL + C++ media через DPI.
 36. [`verilator.md`](../verification.md) — full-RTL hierarchical Verilator и его цена.
 37. `besm6.net`: `src/Besm6.Runtime/Profiling/Besm6Timing.cs` (100 нс/такт, per-opcode) и `docs/articles/besm6-performance/real-article.md` (110 нс, УУ/АУ min/avg/max). URL: <https://github.com/EntityFX/besm6.net> (обращение 03.12.2026).
 38. [`../synth/ecp5/README.md`](../../synth/ecp5/README.md) — ECP5-85F post-route timing.
 39. [`../synth/sta/README.md`](../../synth/sta/README.md) — Sky130 HD mapped area.
 40. [`fpga-profiles.md`](../boards.md) — A200T/Zynq-7020/Tang 138K, 32/64/128K, SD, paging.
-41. [`status.md`](../status.md) — матрица verified/measured/estimate/not claimed.
+41. [`status.md`](../verification.md) — матрица verified/measured/estimate/not claimed.
 42. [`architecture-diagrams.md`](../architecture.md) — схемы SoC, процессора и плат.

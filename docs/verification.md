@@ -1,14 +1,237 @@
 # Verification: evidence, regression, flows and RTL status
 
 Canonical verification document. It states what is proven, by which tool, and
-what is **not** claimed. The living snapshot remains [`status.md`](status.md);
-this file holds the detailed regression, CDC, P&R, Verilator, runner and
+what is **not** claimed. It also carries the former living status snapshot
+as §0, plus the detailed regression, CDC, P&R, Verilator, runner and
 RTL/export evidence.
 
 > **Boundaries.** Hosted/diagnostic fixtures, not native MONSYS OS boot and not
 > hardware readiness. `verified=false`, `hardwareOsBootProven=false`,
 > `timingStatus=unknown` except where a specific measured number is labelled
 > **measured**.
+
+## 0. Current status (living snapshot)
+
+This is the consolidated status section that used to live in `status.md`.
+It is a snapshot dated 2026-12-05; the detailed evidence is in the
+sections below. Every number keeps its verified/measured/estimate/
+not-claimed label. Subsection numbers here are the original status-snapshot
+numbering, not this document's §1–§8.
+
+### 0. Что вошло в main 2026-12-05
+
+- Dock CST для 60K/138K: реальные локации пинов Sipeed (`13bbfa7`,
+  `docs/boards.md`).
+- One-write-port SD page cache: 1024×48 кэш страницы маппится в **3 SPX9**
+  (`6020092`).
+- Исправление геометрии страниц: **32 × 1024 слова** (лист = 1024 слова), а не
+  512 × 64 (`818ef34`, `90262ed`; `docs/soc.md`).
+- Tang video/UI + keyboard: ветка `feat/tang-video-ui`, tip `0aca2c1`, merge
+  `9b134bd`; входит в main `2760650`.
+- SD loader/arbiter: ветка `feat/sd-loader-integration`, commit `8072894`,
+  merge `2760650`.
+
+### 1. Сводка
+
+| Направление | Статус | Уровень | Где доказательство |
+|---|---|---|---|
+| Hosted `.dub` (golden) | **13/13 PASS exact** | verified | `docs/verification.md`, gate 2026-12-03 |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/verification.md`, `docs/microarchitecture.md` |
+| Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
+| Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
+| Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
+| Tang 60K profile | 32K wrapper, boot smoke, paging; compact video (`VIDEO_COMPACT=1`); `run_checks.ps1` PASS | verified (RTL) | `fpga/tang60k/README.md` |
+| Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
+| SD FAT/menu `.dub` loader | host image builder + FAT16/32 + RTL directory/file/job loader + UART menu + shared SD arbiter + handover; standalone `besm6_sd_loader_top`; **15 tests** (sd_loader + dub_loader + media_sd_store + media + media_router) | verified (sim) | `tests/test_besm6_sd_loader.py`, `docs/dub-loader.md` |
+| Loader board integration | RTL wrapper simulated; **не подключён** к Tang top; нет реальной карты/платы; интеграционный TB покрывает только sector 0 загруженной страницы | not claimed (board) | `docs/dub-loader.md` §8 |
+| Tang monitor/keyboard | text video/UI + PS/2/UART keys интегрированы в Tang tops (sim); TMDS encoder + 640×480 HDMI wrapper; Dock TMDS/HPD CST; нет PHY/PLL; **34 tests** в группе | verified (sim/RTL); **not board-tested** | `docs/tang-video-ui.md`, `docs/boards.md` |
+| Video/UI integration | `besm6_tang_video_ui` (video core + keyboard/CDC/board glue): compact **4 774 LUT / 5 DPX9B**, full **5 994 LUT / 9 DPX9B**; **7 tests** | measured mapping; verified (sim) | `docs/tang-video-ui.md`, `tests/test_besm6_tang_video_ui.py` |
+| Keyboard input RTL | PS/2 RX + UART terminal + 3 user keys; **10 tests** | verified (sim) | `tests/test_besm6_keyboard.py`, `docs/keyboard-input.md` |
+| Text video/UI core | 80×30, font 8×16, 640×480, status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**; **10 tests** | verified (sim); measured mapping | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
+| Tang Dock CST | реальные пины Sipeed для 60K/138K; tiny-design `nextpnr-himbaechel` parse/pack/place/route проходит | verified (tool); **not board-tested** | `docs/boards.md` |
+| SD page cache | 1024×48, ровно один write port → **3 SPX9**; 2 теста `media_sd_store` | measured mapping; verified (sim) | `fpga/tang60k/README.md` §2 |
+| Geometry fix | лист/страница = **1024 слова**, 32 листа; не 512×64 | documented (spec/RTL model) | `docs/soc.md` |
+| A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
+| Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет**; full-SoC LUT/BSRAM/fmax **не измерены** | not claimed / not measured | нет Vivado / Gowin EDA |
+| GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core OOC, не board top) | `synth/ecp5/README.md` |
+| Tang/60K board-top fmax | **не измерен**; board top по умолчанию pipeline core (`PIPE_CORE=1`, CPI 2,9194), golden `PIPE_CORE=0` — опция; full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
+| GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; default placer failed) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
+| GW5AT-60B **console SoC** fit (no-service) | **32 816 LUT4 (54,8 %), 6 170 DFF, 99/118 BSRAM (83,9 %), 3 024 ALU, fmax 26,55 МГц, WNS +2,33 нс**; bitstream 20 701 118 B, SHA-256 `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` | measured (OSS nextpnr + gowin_pack; `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES`, без print/media; legacy SD store `SD_MENU=0`, в top включён `SD_MENU=1` для следующей сборки) | `fpga/tang60k/logs/pnr-Full-20261205-143854/`, `docs/boards.md` |
+| GW5AT-60B **console-min** (print-only, legacy SD) | **42 662 LUT4 (71,2 %), 7 728 DFF, 99/118 BSRAM (83,9 %), 3 544 ALU, fmax 26,47 МГц, WNS +2,22 нс**; bitstream 20 628 934 B, SHA-256 `D321F3552AB3045E8748508382E1960029D4EA6B59E45EDAE4CA104EC11C28C2` | measured (OSS nextpnr + gowin_pack; `BESM6_PRINT_ONLY`+`BESM6_PRINT_NO_REAL`, `SD_MENU=0`, legacy SD) | `fpga/tang60k/logs/pnr-Full-20261205-165057/`, `docs/boards.md` |
+| GW5AT-60B full console (FAT menu + media) | **не влезает** (print+SD-menu placement fail; media сам 66 943 LUT) → 138K | not claimed for 60B | `docs/performance.md` |
+| ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
+| ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
+| ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
+| ECP5-85F + grouped slow FPU | **22,77 МГц** seed 1; **20,71–22,77 МГц** на seeds 1–3 (медиана 22,03) | measured (ветка `fpu-div-pack`, `378e4fd`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
+| 33 МГц на ECP5 | **не достигнуто** | target | WNS −15,9 нс |
+| 77 МГц | **не продемонстрировано** | target | — |
+| Xilinx / Tang board fmax | **не измерено** (OSS pipeline-core OOC 20,31 МГц на GW5AST-138C — не board) | not claimed (board) | нет vendor STA |
+| Sky130 HD area (pipe core) | **0,507 мм²**, 88 609 cells | measured (area) | `synth/sta/README.md` |
+| Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A); `tests/test_besm6_bsram_gowin.py` | `sv/rtl/besm6_mem_bsram.sv` |
+| ASIC timing | **нет** | not claimed | нет OpenSTA |
+| Native MONSYS OS boot | **не доказан, вне scope**; multiprogramming тоже не заявлен | not claimed | `docs/monsys.md` |
+| Реальная SD-карта | **не проверена**; card handover только в симуляции | not claimed | stub-симуляция |
+| Formal | 26 PASS, 2 UNKNOWN, 8 expected FAIL | verified (safety) | `synth/formal/README.md` |
+| Verilator lint | **0 warnings** | measured | `synth/complete/README.md` |
+| Пост-merge целевые группы (05.12.2026) | **34 passed** (tang_video_ui + video_text + keyboard + hdmi_tx + area_config) + **15 passed** (sd_loader + dub_loader + media_sd_store + media + media_router); Tang 60K/138K `run_checks.ps1` PASS | verified (sim/elaboration) | pytest, logs под `fpga/*/logs/` |
+| Полный unittest (03.12.2026) | **359 ran, OK, 6 skipped** | verified | `unittest discover`, 417 с |
+
+### 2. Функциональный гейт
+
+Hosted `.dub` — главный критерий корректности. PASS означает: RTL дошёл до
+STOP, `K/H/A/Y/R/C` активны, все 32 768 слов памяти и декодированный вывод
+совпали с C#-эталоном.
+
+Состав 13 примеров:
+
+```text
+algol  assem  b/fibonacci  b/hello  bemsh
+dhrystone-baseline-ftn  dhrystone-baseline  dhrystone-num1-ftn
+dhrystone-num10-ftn  forex  fortran  ftn  pascal
+```
+
+Прогон на слитом main (2026-12-03) выполнен тремя группами; уникально все
+13 — PASS. Детальные циклы и CPI — `docs/verification.md`.
+
+### 3. Частота
+
+### Что измерено
+
+| Цель | Конфигурация | fmax | WNS vs 33 МГц |
+|---|---|---:|---:|
+| ECP5-85F | baseline FPU (1-stage) | **7,65 МГц** | −100,3 нс |
+| ECP5-85F | 2-stage FPU fast path | **18,37 МГц** | −24,1 нс |
+| ECP5-85F | + index-order fetch FIFO | **21,65 МГц** | −15,9 нс |
+| ECP5-85F | + grouped slow FPU (`fpu-div-pack`) | **22,77 МГц** (seeds 1–3: 20,71–22,77; медиана 22,03) | −13,6 нс (seed 1) |
+| ECP5-85F | 3-stage FPU (cross-check) | 17,92 МГц | −25,5 нс |
+
+- Инструмент: `nextpnr-ecp5` 0.11.1, post-route, LFE5U-85F CABGA381.
+- Поток: block-level OOC harness, legacy ABC без ECP5 delay model.
+- 21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней подтверждены 13/13 hosted `.dub`.
+- `fpu-div-pack`: seeds 1–3 дают **22,77 / 20,71 / 22,03 МГц** (диапазон 20,71–22,77, медиана 22,03); критический путь во всех трёх — на `u_fetch_fifo.entry_q`, не FPU.
+- После 2-stage FPU критический путь — **fetch FIFO**; после index-order FIFO — EX hazard/flush/redirect-конус.
+- 3-я стадия FPU не дала прироста (лимитер сместился) и не оставлена.
+
+### Что не измерено
+
+- Artix-7 A200T, Zynq-7020 PL, Tang GW5AST-138, Tang GW5AT-60 — нет полного vendor fit; OSS pipeline-core OOC на GW5AST-138C есть.
+- Full-SoC LUT/BSRAM/fmax для Tang **не измерены**: full-Tang synth stalls,
+  отдельный SoC-datapath synth ещё идёт, JSON не получен.
+- Board-level fmax, I/O timing, full-design bitstream.
+- 33 МГц и 77 МГц — **цели**, не результаты.
+
+### 4. Площадь
+
+| Метрика | Значение | Уровень |
+|---|---:|---|
+| `besm6_core_pipe` mapped cells (Sky130 HD) | **88 609** | measured (area) |
+| Sequential | **2 960 FF** | measured |
+| Площадь логики | **507 197,69 µm² = 0,507 мм²** | measured (no timing) |
+| Generic `besm6_core_pipe` | 76 212 cells / 2 960 FF | measured (generic) |
+| Generic `besm6_core` (golden) | 181 304 cells / 1 239 FF | measured (generic) |
+| Generic `besm6_fpu_unit` | 59 821 cells / 633 FF | measured (generic) |
+
+Sky130 — **только area**, без timing/slack/fmax/placement/CTS; ABC без area
+recovery, консервативный mapping. Generic cells — не LUT и не µm².
+
+### 5. FPGA-профили
+
+| Профиль | 32K | 64K | 128K | Paging | Media |
+|---|---|---|---|---|---|
+| A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | opt-in | SD SPI |
+| Zynq-7020 | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
+| Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
+| Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
+
+Default везде — **32K direct/identity**. Paged MMU включается опционально.
+Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают. Барабаны по
+умолчанию на SD (`DRUM_ON_SD=1`), диски/ленты — SD; DDR3/BSRAM — опции.
+Подробности и non-claims — `docs/boards.md`.
+
+### 6. Ресурсный учёт (mapping, не fit)
+
+Ниже — только измеренные mapping-счётчики. Это **не** fit, **не**
+place-and-route, **не** fmax и **не** utilization полного дизайна. Строки
+относятся к разным scope и не складываются.
+
+### 6.1. Измеренные scope
+
+| Scope | Что входит | LUT | FF/DFF | BSRAM | fmax | Класс |
+|---|---|---|---:|---:|---:|---|
+| `besm6_core_pipe_ooc`, GW5AT-60B | только pipeline core; beta=0.8; экспериментальный CST | 24 967 LUT4 | 4 484 FF | 0 | **21,37 МГц** | measured (OOC P&R; default placer failed; hold/timing warnings) |
+| `besm6_core_pipe_ooc`, GW5AST-138C | тот же core | 24 967 LUT4 | 4 484 FF | 0 | **20,31 МГц** | measured (OOC P&R; экспериментальный CST) |
+| `besm6_media_sd_store` | весь SD store + byte-stream `besm6_sd_spi_stream`; page cache 1024×48; без 4096-битных sector beats | 504 LUT4; всего 929 LUT1–4 (66 LUT1 + 175 LUT2 + 184 LUT3 + 504 LUT4) | 466 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping (streaming refactor) |
+| `besm6_tang_video_ui`, compact | video core + keyboard/CDC/board glue, `COMPACT_PAGES=1` | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_tang_video_ui`, full | то же, `COMPACT_PAGES=0` | 5 994 LUT1–4 | 3 034 DFF | **9 DPX9B** | — | measured mapping |
+| `besm6_video_text`, compact | только video core | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_video_text`, full | только video core | 5 312 LUT1–4* | 1 094 DFF | **11** (3 DPX9B + 8 SDPX9B) | — | measured mapping |
+
+\* В текущей таблице `docs/video-text.md` после compact-рефактора стоит **5 236**
+LUT; исходное измерение — 5 312. Оба числа — mapping, разница не влияет на
+BSRAM-бюджет. Здесь для консервативности оставлено 5 312.
+
+**Почему нельзя сложить.** `besm6_core_pipe_ooc` — только ядро, без SoC,
+памяти, media, видео и SD. `besm6_tang_video_ui` — интеграционная обвязка
+(video core + keyboard/CDC/board glue), а `besm6_video_text` — только
+видеоядро. Это альтернативные scope одного и того же дизайна: 4 774 + 3 849
+или 5 994 + 5 312 не имеют смысла. SD store — отдельный media-блок, а не
+часть video scope.
+
+### 6.2. 60K BSRAM budget
+
+| Конфигурация | main 32K | video | SD page cache | Итого | Свободно |
+|---|---:|---:|---:|---:|---:|
+| compact video | 96 | 5 | 3 | **104 / 118** | 14 |
+| full video | 96 | 11 | 3 | **110 / 118** | 8 |
+
+Это арифметика по измеренным mapping-счётчикам, **не fit**. Она не учитывает
+размещение BSRAM-колонок, остальную логику, IO и timing. Полный SoC fit не
+выполнен, поэтому 104/118 — бюджет, а не доказательство влезания.
+
+### 6.3. Что measured, что estimate, что not claimed
+
+| Пункт | Значение | Класс | Комментарий |
+|---|---|---|---|
+| 60B core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **21,37 МГц** | **measured** | OOC, beta=0.8, experimental CST, hold warnings; **не board** |
+| 138C core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **20,31 МГц** | **measured** | OOC, experimental CST; **не board** |
+| SD store mapping | 504 LUT4 / 466 DFF / **3 SPX9** | **measured** | mapping only; 929 LUT1–4 всего; до streaming-рефактора было 10 907 LUT4 / 12 720 DFF |
+| video/UI integration mapping | 4 774–5 994 LUT; 5–9 DPX9B | **measured** | mapping only; alternate scope |
+| text video core mapping | 3 849–5 312 LUT; 5–11 BSRAM | **measured** | mapping only; alternate scope |
+| 60K BSRAM budget | 104/118 (compact) или 110/118 (full) | **estimate** (budget arithmetic) | сумма измеренных mapping-чисел, не fit |
+| Full-SoC LUT/BSRAM/fmax | **не измерены** | **not measured** | full-Tang synth stalls; SoC-datapath synth ещё идёт, JSON не получен |
+| Board fmax, bitstream, PLL lock, HDMI link, monitor, real keyboard, real SD | — | **not claimed** | нет платы/стенда |
+| Native OS boot, multiprogramming | — | **not claimed** | по-прежнему blocked |
+| 34 + 15 tests, Tang `run_checks` | **PASS** | **verified** | sim/elaboration, 2026-12-05 |
+
+### 7. Границы
+
+- Нет native MONSYS OS boot и multiprogramming; hosted-примеры —
+  функциональный гейт.
+- Нет физического ленточного контроллера; media — модель/SD-backend.
+- Нет реальной SD-карты, электрики, hot-plug и board handover; SD loader RTL
+  wrapper не подключён к Tang top.
+- Нет fit/bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K;
+  OSS pipeline-core OOC 20,31 МГц на 138C и tiny bitstream — не board
+  sign-off. Full-SoC LUT/BSRAM/fmax **не измерены**: full-Tang synth stalls,
+  SoC-datapath synth ещё идёт, JSON не получен.
+- Video/UI и keyboard интегрированы в RTL и симуляции, но нет PLL/HDMI PHY,
+  монитора, реальной клавиатуры и board-tested video.
+- Нет ASIC timing.
+- Hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
+
+### 8. Следующий гейт
+
+Merge уже сделан. Дальше — только измеримые шаги, без оценок вместо
+результатов:
+
+1. Дождаться завершения SoC-datapath synth (32K, `PIPE_CORE=1`,
+   `PAGED_MMU=0`) и зафиксировать JSON: LUT/FF/BSRAM. Это всё ещё **не fit**.
+2. P&R на **GW5AST-138C** (340 BSRAM, запас), затем на **GW5AT-60B**
+   (118 BSRAM, tight target; compact video — default для 60K).
+3. Только после P&R — board bring-up: PLL/clock, reset/key polarity, UART, SD,
+   video/HDMI. Board claims требуют железа.
+
+До шага 2 любые «полный SoC влезает / fmax / bitstream» — **not claimed**.
 
 ## 1. Evidence levels
 
@@ -600,7 +823,7 @@ memory and matching output SHA on `assem`; **24.4 s vs 220.3 s** with Icarus
 also passed (with a known one-tick TB artifact). Limits: not full-RTL media
 sign-off; DPI shim is not cycle-accurate, so do not compare cycles/service
 latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
-[`hybrid-media-dpi.md`](hybrid-media-dpi.md).
+[`verification.md`](verification.md) §5.2.
 
 ### 5.1. Simulation screen gallery (Phase 13, planned)
 
@@ -613,6 +836,223 @@ Home/End, Enter, Esc and R. Every image must be marked **"simulation render, not
 a hardware capture"**, and the gallery stays a set of images plus this short
 section — no new Markdown document. The gallery does not exist yet; this is an
 acceptance target, not evidence already produced.
+
+### 5.2. Hybrid media DPI details
+
+This is the former `hybrid-media-dpi.md` note, folded here so the
+verification document owns the full hybrid path.
+
+**Status.** **working hybrid machine** for `smoke`, `hello` and the hosted
+`assem.dub` fixture. The CPU, bus, MMU, print and math are the real RTL; only
+the media service (`*57`, `*70`, `*71`) is the C++ model. The RTL
+`besm6_media` on Icarus is still the media signoff reference.
+
+This note documents the integration and the DPI-C API so the media model can be
+replaced or extended without touching the CPU or the wrapper.
+
+#### Selection and data flow
+
+`sv/rtl/besm6_xc_wrapper.sv` selects the media instance at compile time:
+
+```systemverilog
+`ifdef BESM6_HYBRID_MEDIA
+  besm6_media_dpi u_media (...)
+`else
+  besm6_media     u_media (...)
+`endif
+```
+
+`BESM6_HYBRID_MEDIA` is defined only by the hybrid build. The default compile
+keeps the real RTL media.
+
+```text
+CPU / wrapper
+   |  start_i, opcode, EA, A, R, M0..M15
+   v
+besm6_media_dpi (SV shim)
+   |  1. set_m, guest_begin
+   |  2. upload control word (if needed)
+   |  3. plan(opcode, ea, a) -> guest ranges
+   |  4. upload each range through mem_* (word by word)
+   |  5. optional E64 flush wait
+   |  6. service(...) -> a/a_we/halt/trap/unsupported
+   |  7. write back only dirty guest words
+   |  8. drain take_char() as char_o/char_we_o
+   v
+hybrid/media_dpi.cpp (adapter)
+   v
+hybrid/vendor/media_model.{h,cpp}
+```
+
+The model owns dense drums, disk slots, the physIo clone, the volume catalog,
+the file catalog and units 24..55. The shim owns only the bus handshake and
+guest-memory coherence.
+
+#### Guest memory coherence
+
+The C++ model is synchronous and reads/writes a private 32K-word guest image.
+The shim does not keep a cycle-accurate view:
+
+1. Upload the media control word (EA) when the model needs one (*70 with
+   EA != 0, and *71).
+2. Ask the adapter for a **plan** of guest ranges the model can read:
+   - *70: one 1024-word page (256 for a sector drum transfer);
+   - *71 flags=4: up to the 4096-word runaway guard from the text start;
+   - *57 `077777` file ops: a 1024-word window at `A[14:0]`;
+   - *57 ASSIGN/RELEASE/FIND and floor/delay/Forex: no guest upload.
+3. Upload only those ranges (typically 1-2K words instead of 32K).
+4. Run the model synchronously.
+5. Compare the model image with the uploaded shadow and write back only changed
+   words (typically the 1024-word E70 read destination).
+
+This keeps final memory exact while avoiding a 32768-word upload per service.
+The fast variant **D (pipeline core + O2)** on `assem` is exact on state,
+32768/32768 memory and output SHA: **24.4 s vs 220.3 s** for Icarus on this
+host (~9.0x). Across the full 13 hosted `.dub` set it is **1284.5 s vs
+11717.2 s (~9.1x)**, all 13 exact. Build is ~54-73 s at ~2.0-2.1 GB peak; the
+executable is 3.97 MB. The cycle count is not a signoff metric and the shim is
+not cycle-accurate. The golden-core variant A remains ~99 s on `assem`
+(3,706,434 cycles vs 3,737,457 in the RTL media path).
+
+#### E64 print ordering
+
+Before a *71 flags=4 terminal write the shim reads the control word, sees
+flags=4, asserts `print_flush_req_o`, and waits for `print_flush_ack_i`
+(`print_finished_o` from the print service). Only then does it call the model
+and drain terminal bytes. The wait is bounded and traps after 65535 cycles,
+matching the RTL media watchdog idea. Deferred `*64` output therefore stays in
+C# order.
+
+#### DPI-C ABI
+
+Declared in `hybrid/media_dpi.h`; implemented by `hybrid/media_dpi.cpp`.
+`longint` maps to C `long long`; words are 48-bit and only the low 48 bits are
+used.
+
+### Lifecycle and service
+
+| Function | Meaning |
+| --- | --- |
+| `void besm6_media_dpi_reset(void)` | Reset service state/output. Images, catalog and guest memory persist. Called on `rst`/`clear_i` and at time zero. |
+| `void besm6_media_dpi_set_m(int idx, int value)` | Set M1..M15 (M0 is constant zero). |
+| `void besm6_media_dpi_guest_begin(void)` | Start a new upload/shadow cycle. |
+| `void besm6_media_dpi_guest_write(int addr, int64_t word)` | Upload one guest word (address is 15-bit, wrapped). |
+| `int besm6_media_dpi_plan(int opcode, int ea, int64_t a)` | Compute the guest ranges the model will read. Returns the range count. |
+| `int besm6_media_dpi_plan_count(void)` | Number of planned ranges. |
+| `int besm6_media_dpi_plan_addr(int index)` | Start address of a planned range. |
+| `int besm6_media_dpi_plan_len(int index)` | Word count of a planned range. |
+| `int besm6_media_dpi_service(int opcode, int ea, int64_t a, int r, int64_t *a_out, int *a_we, int *halt, int *trap, int *unsupported)` | Run one service. Returns 0=done, 1=trap, 2=unsupported. Also computes the changed-word list. |
+| `int besm6_media_dpi_dirty_count(void)` | Number of changed guest words after service. |
+| `int besm6_media_dpi_dirty_addr(int index)` | Changed word address. |
+| `int64_t besm6_media_dpi_dirty_word(int index)` | Changed word value. |
+| `int besm6_media_dpi_take_char(void)` | Next *71 terminal byte (0..255), or -1. Includes the final LF. |
+| `int besm6_media_dpi_e71_flags(int ea)` | Control-word flags at guest `ea`, used for the pre-service E64 flush. |
+
+Status mapping is exactly:
+
+```text
+done        = (status == 0)
+trap        = (status != 0)
+unsupported = (status == 2)
+```
+
+The adapter prints one diagnostic line to stderr on a trap/unsupported result
+(opcode, EA, A, model message). Passing runs are quiet.
+
+### Harness configuration
+
+The model has no host file I/O. The testbench reads the usual plusargs and
+calls these loaders/configuration functions:
+
+| Function | Meaning |
+| --- | --- |
+| `besm6_media_dpi_load_drum(int bank, const char *path)` | Load `$readmemh`-style words into drum bank 0..23. Handles absolute (`@bank*32768`) and relative hex images. |
+| `besm6_media_dpi_load_disk(int slot, const char *path)` | Load a dense 288-zone disk image. Handles relative, flat-slot and RTL address-map absolute hex images. |
+| `besm6_media_dpi_load_physio(const char *path)` | Load the physIo clone directly. |
+| `besm6_media_dpi_copy_physio_from_slot(int slot)` | Copy a dense slot to the physIo clone (used by `+DISK`). |
+| `besm6_media_dpi_configure_physio(int present, int mapped_drum)` | Set physIo presence and `MapDrumToDisk` threshold (63 disables). |
+| `besm6_media_dpi_configure_volume(int slot, int64_t id, int present, int writable)` | Volume catalog entry. |
+| `besm6_media_dpi_configure_unit(int unit, int64_t tape_id, int present, int writable)` | Device attachment, mirroring `media_config_we_i`. |
+| `besm6_media_dpi_set_file_catalog(int on)` | Enable the embedded file catalog. |
+| `besm6_media_dpi_add_file(int64_t disc, int64_t name, int slot, int zones)` | Add a file; returns its 1-based index. |
+| `besm6_media_dpi_set_scratch_slot(int slot)` | Force a scratch destination slot. |
+
+The hybrid testbench maps: `+DRUM0/1/14/16/17`, `+DISK`, `+DISK_UNIT`,
+`+DISK_RW`, `+TAPE_ID`, `+MAP_DRUM`, `+VOLUME0..2`, `+VOLUMEn_ID`,
+`+VOLUMEn_RW`, `+VOLUMEn_PRESENT`, `+FILE_CATALOG`, `+FILE_DISC`,
+`+FILE_NAME`, `+FILE_INDEX`, `+FILE_SLOT`, `+FILE_ZONES`.
+
+#### Vendor model integration notes
+
+The source was copied from
+`C:\projects\b6-rtl-ee-media-cpp\media_cpp\`:
+
+- `media_model.h/.cpp` copied unchanged;
+- `media_dpi.h/.cpp` copied as `media_capi.h/.cpp` (only the include name
+  changed) because both the adapter and the vendor C ABI are named
+  `media_dpi.cpp`; Verilator's makefile uses basenames, so the two objects
+  collided.
+
+The vendor model's 211 directed checks remain the model's own validation. The
+hybrid adds: a DPI shim protocol test, smoke/hello exact comparison, and
+`assem` exact state/32768-word memory/1302-byte output comparison.
+
+#### Supported / bounded (summary)
+
+The full table is in `hybrid/vendor/README.md`. Key points:
+
+- *57: floor, delay, Forex, ASSIGN/RELEASE/FIND, `077777` VOLUME_OPEN /
+  FILE_SEARCH / FILE_OPEN / SCRATCH_OPEN.
+- *70: drums 0..23, disk units 24..55, full-zone and sector transfers,
+  physIo `MapDrumToDisk(17,24)`, lazy zero disks, bounds/read-only drops.
+- *71: flags 4 terminal output with NUL/end/LF, flags 0 no-op.
+- Explicit traps: unknown opcodes/units, *57 EA 1/2/4/6/7, *71 puncher/input,
+  invalid catalog/file operations, missing terminator, unwritable private
+  mount, dirty source, no absent slot.
+- Not modelled: host file I/O/creation, physical disk geometry, seek timing,
+  rotation, ECC, DRAM timing, DMA, full C# equivalence.
+
+#### Remaining blockers / next steps
+
+1. **Cycle accuracy**: the shim is not cycle-accurate. Any test that asserts
+   service latency or exact cycle counts must use the RTL media on Icarus.
+2. **Cycle count is not a signoff metric**; final architectural state, memory
+   and output are the checks here.
+3. **Fixture coverage**: `smoke`, `hello` and `assem` are the documented exact
+   fixtures, and the fast D variant has now run all **13/13** hosted `.dub`
+   files exact through `--hybrid-exe` (state, 32768 memory, output). This is a
+   hybrid pre-screen result, not full-RTL media signoff. Some examples need file
+   catalogs, multiple volumes, writable private mounts or physIo bootstraps;
+   the model supports them, but the hybrid harness must be given the matching
+   images and plusargs.
+4. **Plugin/plotter/puncher** and some *57 controls are explicit unsupported
+   traps in the model, as in the RTL boundary.
+5. **Maintenance**: `hybrid/vendor/` is a copy. Re-copy it when the standalone
+   media model changes; keep the `media_capi` rename.
+6. **Windows build plumbing**: the Verilator `--binary` build needs a `make` on
+   PATH and a POSIX `sh`; the scripts provide both. The RTL changes themselves
+   are portable.
+
+#### Reproduction
+
+```powershell
+# Build
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/build_hybrid_machine.ps1
+
+# Smoke/hello exact comparison against Icarus
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/check_hybrid.ps1
+
+# assem exact comparison against Icarus
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/check_assem_hybrid.ps1 `
+  -FixtureDir "$env:TEMP\opencode\assem-hybrid\run1\assem\rtl-fixture"
+
+# DPI shim/model self-test
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/run_media_dpi_selftest.ps1
+```
 
 ## 6. Multi-job runner (Phase 0)
 
@@ -1094,6 +1534,5 @@ boot, electrical measurement or timing closure. `verified` is not raised,
 - `docs/multijob-runner.md` — Phase 0 sequential batch runner.
 - `docs/rtl-status.md` — RTL/hosted/simulation layers, export, lint, generic
   synthesis, mapped/STA gate, KR1554 qualification.
-
-`docs/status.md` remains the living snapshot and is intentionally **not** merged
-here.
+- `docs/status.md` — living evidence snapshot, folded into §0.
+- `docs/hybrid-media-dpi.md` — hybrid C++ media DPI path, folded into §5.2.

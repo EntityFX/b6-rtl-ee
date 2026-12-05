@@ -28,8 +28,7 @@
 | **Boards** | Tang 60K/138K, A200T, Zynq: пины, профили, сборки, bring-up | CST/SDC, VGA/HDMI/PS-2, SD, UART | Board-level fmax/bitstream не заявляются без платы | 60B console fit измерен; 138K full — нет | [`boards.md`](boards.md) |
 | **Verification** | Evidence levels, regression, CDC, P&R, Verilator, RTL status | `.dub`, TB, Icarus/Verilator/Yosys/nextpnr | PASS = STOP + state + 32768 слов + output; skipped/TIMEOUT ≠ PASS | 13/13, 36 formal, 0 lint | [`verification.md`](verification.md) |
 | **Performance** | Площадь, fmax, бюджеты, backlog, экономика | LUT4/ALU/DFF/BSRAM, CPI, MIPS | Generic cells ≠ LUT/µm²/fmax; оценки не складываются | ECP5 OOC, Gowin OOC, Sky130 area | [`performance.md`](performance.md) |
-| **Roadmap** | 13 фаз, gates, MIN/FULL, critical path, risks | фазы/гейты/артефакты | Фаза закрыта только измерением или симуляционным транскриптом | acceptance matrix | [`roadmap.md`](roadmap.md) |
-| **Decisions** | ADR-лог, аудит, cleanup, отложенный dispatcher | решения/статусы/evidence | Решение без evidence — proposal, не факт | audit/cleanup отчёты | [`decisions.md`](decisions.md) |
+| **Roadmap** | 13 фаз, gates, MIN/FULL, critical path, risks; ADR/audit/cleanup/deferred dispatcher | фазы/гейты/артефакты | Фаза закрыта только измерением или симуляционным транскриптом | acceptance matrix | [`roadmap.md`](roadmap.md) |
 | **Education** | Студенческое руководство и лабы | `.dub`, меню, страницы, octal | Учебный пакет не меняет архитектурный контракт | лабы + quick reference | [`edu/README.md`](edu/README.md) |
 
 ## 2. Поток загрузки

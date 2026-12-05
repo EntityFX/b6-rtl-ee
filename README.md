@@ -34,7 +34,7 @@ board top); Sky130 — только площадь.
 
 ¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness; `fpu-div-pack` — seeds 1–3 (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03); не Xilinx/Tang и не ASIC.
 На обеих подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица
-«доказано / измерено / не заявляется» — [`docs/status.md`](docs/status.md).
+«доказано / измерено / не заявляется» — [`docs/verification.md`](docs/verification.md).
 
 ## Что реализовано
 
@@ -195,7 +195,8 @@ Default везде — **32K direct/identity**. Paging включается оп
 ## Документация
 
 - [`docs/README.md`](docs/README.md) — индекс по слоям архитектуры.
-- [`docs/status.md`](docs/status.md) — доказательная база и границы.
+- [`docs/verification.md`](docs/verification.md) — доказательная база, §0
+  и детальные evidence-разделы.
 - [`docs/architecture.md`](docs/architecture.md) — слои, boot, профили, схемы.
 - [`docs/soc.md`](docs/soc.md) — официальный SoC top, карта памяти, extracodes,
   paging/swap.
@@ -208,10 +209,10 @@ Default везде — **32K direct/identity**. Paging включается оп
 - [`docs/performance.md`](docs/performance.md) — area/fmax, бюджеты, backlog,
   DSP, chip economics.
 - [`docs/monsys.md`](docs/monsys.md) — native boot blocker.
-- [`docs/hybrid-media-dpi.md`](docs/hybrid-media-dpi.md) — hybrid media.
+- [`docs/verification.md`](docs/verification.md) — hybrid media (§5.2).
 - [`docs/roadmap.md`](docs/roadmap.md) — 13 фаз, Definition of Done и backlog.
-- [`docs/decisions.md`](docs/decisions.md) — ADR-лог, audit, cleanup,
-  deferred dispatcher.
+- [`docs/roadmap.md`](docs/roadmap.md) — ADR-лог, audit, cleanup и deferred
+  dispatcher (§15–§17).
 - [`docs/papers/paper-fpga-besm6.md`](docs/papers/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
 - [`docs/papers/paper-fpga-besm6-response.md`](docs/papers/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
 - [`docs/papers/paper-besm6-chip.md`](docs/papers/paper-besm6-chip.md) — общий RTL/verification companion.

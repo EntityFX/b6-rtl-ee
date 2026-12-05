@@ -11,8 +11,8 @@
 
 ## С чего начать
 
-1. [`status.md`](status.md) — живой снимок: что доказано, чем измерено и что не
-   заявляется.
+1. [`verification.md`](verification.md) §0 — живой снимок: что доказано, чем
+   измерено и что не заявляется.
 2. [`architecture.md`](architecture.md) — слои, boot dataflow, профили MIN/FULL,
    карта памяти и схемы.
 3. [`verification.md`](verification.md) — evidence levels, 13/13, CPI, CDC, P&R,
@@ -56,8 +56,7 @@
 | Boards | [`boards.md`](boards.md) | Tang 60K/138K, A200T, Zynq: матрица, пины, MIN/FULL, VGA/HDMI/PS-2, bring-up |
 | Verification | [`verification.md`](verification.md) | regression, CDC, P&R, Verilator, multi-job, RTL/export |
 | Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
-| Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog |
-| Decisions | [`decisions.md`](decisions.md) | ADR-лог, audit, cleanup, deferred dispatcher |
+| Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog; ADR/audit/cleanup/deferred dispatcher (§15–§17) |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |
 | Diagrams | [`diagrams/README.md`](diagrams/README.md) | SVG/PNG, генерация, дизайн-система |
 | Publications | [`papers/paper-fpga-besm6.md`](papers/paper-fpga-besm6.md), [`papers/paper-fpga-besm6-response.md`](papers/paper-fpga-besm6-response.md), [`papers/paper-besm6-chip.md`](papers/paper-besm6-chip.md), [`papers/paper-fpga-besm6-peer-review.md`](papers/paper-fpga-besm6-peer-review.md) | препринты и рецензия; не архитектурные документы |
@@ -70,12 +69,12 @@ in-flight документ. После его слияния `[planned]` зам�
 
 Они не являются отдельными архитектурными слоями и не должны разрастаться:
 
-- [`status.md`](status.md) — живой снимок доказательств (не сливается в
-  `verification.md`).
-- [`hybrid-media-dpi.md`](hybrid-media-dpi.md) — hybrid C++ media через DPI;
-  подробность к `verification.md`.
+- [`verification.md`](verification.md) §0 — бывший `status.md`, живой снимок
+  доказательств.
+- [`verification.md`](verification.md) §5.2 — hybrid C++ media через DPI
+  (бывший `hybrid-media-dpi.md`).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
-  SoC-stub; evidence к `boot.md`.
+  SoC-stub; evidence к `boot.md` (временно остаётся до Wave 2).
 - [`diagrams/DESIGN.md`](diagrams/DESIGN.md) — правила схем.
 
 ## Порядок чтения
@@ -100,25 +99,30 @@ in-flight документ. После его слияния `[planned]` зам�
    directed, CDC, P&R).
 6. [`boards.md`](boards.md) — если меняется board top/CST.
 7. [`performance.md`](performance.md) — бюджеты и цена изменения.
-8. [`roadmap.md`](roadmap.md) и [`decisions.md`](decisions.md) — что делать
-   дальше и почему приняты текущие решения.
+8. [`roadmap.md`](roadmap.md) §5 и §15–§17 — что делать дальше, ADR-лог и
+   почему приняты текущие решения.
 
 ### Ревьюер
 
-1. [`status.md`](status.md) — текущая матрица evidence.
+1. [`verification.md`](verification.md) §0 — текущая матрица evidence.
 2. [`verification.md`](verification.md) — чем именно доказано.
 3. [`architecture.md`](architecture.md) — соответствие слоёв и non-claims.
 4. [`boards.md`](boards.md) — board-level результаты и границы.
 5. [`performance.md`](performance.md) — area/fmax и что не измерено.
 6. [`roadmap.md`](roadmap.md) §5 и §12–§14 — 13 фаз, DoD, gates, остаток.
-7. [`decisions.md`](decisions.md) — audit/cleanup и отложенные решения.
+7. [`roadmap.md`](roadmap.md) §15–§17 — audit/cleanup и отложенные решения.
 8. [`papers/`](papers/paper-fpga-besm6.md) — публикации (не источник текущего
    статуса).
 
 ## Правила документации
 
-- **Один слой — один документ.** Новый per-milestone отчёт не создаётся; он
-  сливается в канонический документ, а старый файл удаляется.
+- **Один слой — один документ.** Целевой набор — ровно **14** канонических
+  `.md` в корне `docs/` (см. карту); `edu/`, `diagrams/`, `papers/` — подпапки
+  вне этого счёта. Новый per-milestone отчёт не создаётся; он сливается в
+  канонический документ, а старый файл удаляется.
+- **Wave 1:** 9 канонических root-документов + in-flight документы, которые
+  ещё не слиты. **Wave 2** создаёт `storage.md`/`boot.md`/`video.md`/`input.md`/
+  `debug.md` и удаляет in-flight, после чего root-документов ровно 14.
 - Каждый merged-документ заканчивается списком **Sources merged** с именами
   старых файлов.
 - Любая цифра имеет метку verified/measured/estimate/projection/not claimed.
@@ -130,3 +134,5 @@ in-flight документ. После его слияния `[planned]` зам�
 - In-flight документы (`video-text.md`, `tang-video-ui.md`, `vga-board.md`,
   `menu-ui-design.md`, `keyboard-input.md`, `monsys.md`, `dub-loader.md`,
   `debug-mem.md`, `edu/**`) не редактируются параллельными агентами.
+  `menu-boot-proof.md` временно остаётся как boot-evidence для Wave 2; он не
+  входит в финальные 14 и будет слит в `boot.md`.

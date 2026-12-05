@@ -5,7 +5,7 @@
 слово), не байтовые.
 
 Схемы SoC и процессора — [`architecture.md`](architecture.md); актуальная
-матрица доказательств — [`status.md`](status.md).
+матрица доказательств — [`verification.md`](verification.md).
 
 Источники и их коммит-базы (сохранены по разделам):
 
