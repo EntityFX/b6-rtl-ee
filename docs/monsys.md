@@ -136,12 +136,37 @@ python -X utf8 tools/native_monsys_proof.py `
 ```
 
 Результат `assem.dub` (golden core, `profile_hosted=1`, RTL media построены из
-текста):
+текста, полный прогон 06.12.2026):
 
 - `MONSYS_ENTRY ret=32 K=53401 H=0`;
-- `MONSYS_OS_STATE HALT ret=<RET_ASSEM>` (точный счётчик — ниже);
-- `MEMORY_OK words=32768`;
-- `OUTPUT_OK chars=1302`, включая `HELLO, WORLD!`.
+- `MONSYS_OS_BLOCKER reason=HALT ret=880206 K=1001 H=1`;
+- `MEMORY_OK words=32768` (0 отличий от C# reference memory);
+- `OUTPUT_OK chars=1302`, вывод побайтно совпал с C# и содержит
+  `HELLO, WORLD!`;
+- 7 504 329 тактов, `TB_BESM6_SOC_MONSYS PASS`.
+
+Точная команда (свежий каталог, готовые `disk.hex`/`drum1.hex` из
+`prep_native.py`, ограниченный trace-окном и media-диагностикой):
+
+```powershell
+$d="$env:TEMP\opencode\assem-proof-morning"
+python -X utf8 "$env:TEMP\opencode\prep_native.py" examples/assem.dub $d
+$iv="$env:TEMP\iverilog-portable\app\bin\iverilog.exe"
+& $iv -g2012 -s tb_besm6_soc_monsys -f synth/complete/besm6_complete.f `
+  -o "$d\monsys-final.vvp" sv/rtl/besm6_soc_monsys_top.sv `
+  sv/tb/besm6_media_mem_sim.sv sv/tb/tb_besm6_soc_monsys.sv
+& "$env:TEMP\iverilog-portable\app\bin\vvp.exe" "$d\monsys-final.vvp" `
+  "+DISK=$d\disk.hex" "+DRUM1=$d\drum1.hex" `
+  "+MAX_RETIRED=900000" "+MAX_RUN=9000000" "+PROGRESS=1000" `
+  "+MONSYS_TRACE_ALL" "+TRACE_FROM=129000" "+TRACE_TO=131000" `
+  "+MONSYS_MEDIA_DIAG" "+DUMPMEM=$d\rtl-memory.hex" `
+  "+CHAROUT=$d\rtl-output.chr" | Tee-Object "$d\final.log"
+```
+
+Замечание по Icarus: длинный прогон с `$fwrite` на каждый символ нестабилен
+(падение около 281 000 retire без STOP). TB теперь буферизует поток в памяти и
+пишет `.chr` одним финальным flush; именно этот вариант дал 880 206 и
+`OUTPUT_OK`.
 
 Это **не** C# hosted-прогон: CPU выполняет гостевой код MONSYS из RTL-памяти,
 диск и барабан — внешняя media-модель, сервисы `*57/*64/*70/*71` — RTL

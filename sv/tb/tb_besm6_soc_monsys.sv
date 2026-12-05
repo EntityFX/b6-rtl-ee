@@ -438,6 +438,10 @@ module tb_besm6_soc_monsys;
   logic   cycle_limit_seen;
   logic   stall_seen;
   logic [7:0] chars [0:31];
+  // Buffer the whole output stream in TB memory and write it once at STOP.
+  // Per-character $fwrite during simulation is fragile in Icarus for long
+  // runs; a single final flush keeps the 900k-retire proof stable.
+  logic [7:0] out_chars [0:16383];
   logic [14:0] blocker_k;
   logic        blocker_h;
   logic [6:0]  blocker_op;
@@ -469,10 +473,44 @@ module tb_besm6_soc_monsys;
       trace_pc = cur_k;
       trace_h = cur_h;
       trace_word = dut.u_soc.g_golden_cpu.u_cpu.u_core.w_q;
-      #1;
-      $display("TRACE ret=%0d PC=%0o H=%0d W=%h K=%0o HH=%0d A=%h Y=%h R=%h C=%0o AC=%0d MFLAT=%h",
-               trace_ret, trace_pc, trace_h, trace_word, k_o, h_o, a_o, y_o,
-               r_o, c_o, c_active_o, m_flat_o);
+      if ((trace_ret >= trace_from) &&
+          ((trace_to == 0) || (trace_ret <= trace_to))) begin
+        #1;
+        $display("TRACE ret=%0d PC=%0o H=%0d W=%h K=%0o HH=%0d A=%h Y=%h R=%h C=%0o AC=%0d MFLAT=%h",
+                 trace_ret, trace_pc, trace_h, trace_word, k_o, h_o, a_o, y_o,
+                 r_o, c_o, c_active_o, m_flat_o);
+        $fflush();
+      end
+    end
+  end
+
+  // Optional media transaction trace for a stalled/crashed run.  Prints each
+  // media FSM state change and every 4096th E70 word index, so the last
+  // disk/drum exchange is visible even when the simulator dies mid-transfer.
+  always @(posedge clk) begin
+    if (!rst && $test$plusargs("MONSYS_MEDIA_DIAG")) begin
+      if (dut.u_soc.u_xc.u_media.state_q != prev_media_state) begin
+        prev_media_state <= dut.u_soc.u_xc.u_media.state_q;
+        $display("MONSYS_MEDIA ret=%0d state=%0d opcode=%0d ea=%0o ctrl=%012h count=%0d index=%0d unit=%0d",
+                 commit_count, dut.u_soc.u_xc.u_media.state_q,
+                 dut.u_soc.u_xc.u_media.opcode_q,
+                 dut.u_soc.u_xc.u_media.ea_q,
+                 dut.u_soc.u_xc.u_media.ctrl_q,
+                 dut.u_soc.u_xc.u_media.e70_count_q,
+                 dut.u_soc.u_xc.u_media.index_q,
+                 dut.u_soc.u_xc.u_media.e70_auto_unit_q);
+        $fflush();
+      end
+      if ((dut.u_soc.u_xc.u_media.state_q == 6'd3) &&
+          (dut.u_soc.u_xc.u_media.index_q[11:0] == 12'd0)) begin
+        $display("MONSYS_MEDIA_E70 ret=%0d index=%0d count=%0d read=%0d phase=%0d off=%07h",
+                 commit_count, dut.u_soc.u_xc.u_media.index_q,
+                 dut.u_soc.u_xc.u_media.e70_count_q,
+                 dut.u_soc.u_xc.u_media.e70_is_read_q,
+                 dut.u_soc.u_xc.u_media.e70_phase_q,
+                 dut.u_soc.u_xc.u_media.media_off_q);
+        $fflush();
+      end
     end
   end
 
@@ -497,13 +535,10 @@ module tb_besm6_soc_monsys;
     if (!rst && char_we_o) begin
       if (nchars < 32)
         chars[nchars] <= char_o;
+      if (nchars < 16384)
+        out_chars[nchars] <= char_o;
       nchars <= nchars + 1;
-      if (char_fd != 0) $fwrite(char_fd, "%c", char_o);
     end
-  end
-
-  final begin
-    if (char_fd != 0) $fclose(char_fd);
   end
 
   always_ff @(posedge clk or posedge rst) begin
@@ -569,6 +604,13 @@ module tb_besm6_soc_monsys;
                        exp_m1[commit_count], exp_m15[commit_count]);
             end
           end
+        end
+
+        if ((progress_interval > 0) &&
+            (((commit_count + 1) % progress_interval) == 0)) begin
+          $display("MONSYS_PROGRESS ret=%0d K=%0o H=%0d cycles=%0d",
+                   commit_count + 1, cur_k, cur_h, cycles);
+          $fflush();
         end
 
         if (!entry_seen && (cur_k == MONSYS_ENTRY) && (cur_h == 1'b0)) begin
@@ -745,6 +787,10 @@ module tb_besm6_soc_monsys;
   integer wait_i;
   integer max_retired;
   integer max_run_cycles;
+  integer progress_interval;
+  integer trace_from;
+  integer trace_to;
+  logic [5:0] prev_media_state;
 
   initial begin
     errors        = 0;
@@ -789,6 +835,13 @@ module tb_besm6_soc_monsys;
     if (!$value$plusargs("MAX_RETIRED=%d", max_retired)) max_retired = 0;
     max_run_cycles = MAX_RUN_CYCLES;
     if (!$value$plusargs("MAX_RUN=%d", max_run_cycles)) max_run_cycles = MAX_RUN_CYCLES;
+    progress_interval = 0;
+    if (!$value$plusargs("PROGRESS=%d", progress_interval)) progress_interval = 0;
+    trace_from = 0;
+    if (!$value$plusargs("TRACE_FROM=%d", trace_from)) trace_from = 0;
+    trace_to = 0;
+    if (!$value$plusargs("TRACE_TO=%d", trace_to)) trace_to = 0;
+    prev_media_state = 6'h3F;
     dump_file = "";
     if (!$value$plusargs("DUMPMEM=%s", dump_file)) dump_file = "";
 
@@ -859,6 +912,13 @@ module tb_besm6_soc_monsys;
       chk(dut.print_finished_unused, "deferred print flush completed");
     end
     if (dump_file != "") $writememh(dump_file, mem);
+
+    if (char_fd != 0) begin
+      for (char_i = 0; char_i < nchars && char_i < 16384; char_i = char_i + 1)
+        $fwrite(char_fd, "%c", out_chars[char_i]);
+      $fclose(char_fd);
+      char_fd = 0;
+    end
 
     if (nchars > 0)
       $display("MONSYS_CHARS n=%0d c0=%02x c1=%02x c2=%02x c3=%02x",
