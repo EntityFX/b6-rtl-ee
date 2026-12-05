@@ -24,7 +24,7 @@
 #
 # The active constraints below cover the 50 MHz input and the current stub.
 
-create_clock -name clk_50m -period 20.000 -waveform {0 10.000} [get_ports {clk_50m_i}]
+create_clock -name clk_50m -period 20.000 [get_ports {clk_50m_i}]
 
 # Stub generated clocks (PLL_IMPL=0).  Comment out for a real PLL and use the
 # generated-clock form above.

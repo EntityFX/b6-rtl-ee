@@ -40,6 +40,7 @@ param(
   [string]$Mode = 'Smoke',
 
   [string]$Json = '',
+[string]$Top = '',
   [string]$OutDir = '',
 
   # String[] so `pwsh -File ... -Beta 0.5,0.8,1.0` works: -File does not
@@ -195,7 +196,7 @@ if (-not (Test-Path -LiteralPath $ChipDb -PathType Leaf)) {
 }
 $ChipDb = (Resolve-Path -LiteralPath $ChipDb).Path
 
-$top = if ($Mode -eq 'Smoke') { 'pnr_smoke_counter' } else { 'besm6_tang60k_top' }
+$top = if ($Top) { $Top } elseif ($Mode -eq 'Smoke') { 'pnr_smoke_counter' } else { 'besm6_tang60k_top' }
 $routeComplete = -not ($PackOnly -or $NoRoute)
 $needBitstream = $routeComplete -and -not $NoBitstream
 
