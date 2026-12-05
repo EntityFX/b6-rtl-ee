@@ -42,6 +42,107 @@
 
 `include "besm6_pkg.sv"
 
+// Exact replacement for besm6_fpu_pkg::me_multiply.
+//
+// The FPU multiplier is the single largest combinational cone in the core.
+// The default build keeps the original two-product `man*a + man*b`
+// implementation (bit-identical, and the simulation/equivalence path).
+// Defining BESM6_GOWIN_DSP builds the same 41x41 magnitude product from an
+// array of GW5A MULT12X12 hard multipliers instead:
+//
+//   mag_a = |me_man(acc)|, mag_b = |me_man(val)|
+//   P     = mag_a * mag_b                       (82-bit unsigned product)
+//   man   = P >> 40,  mr = P & (2^40-1)
+//   then the identical sign-completion tail from me_multiply.
+//
+// MULT12X12 is a purely combinational A*B primitive when its register
+// parameters are left at BYPASS.  Yosys' `synth_gowin -family gw5a` does not
+// infer DSP from a behavioral `*` (the mul2dsp/dsp_map path runs only for
+// gw1n/gw2a), so this module is instantiated explicitly.
+module besm6_fpu_mul (
+    input  logic [47:0]  acc,
+    input  logic [47:0]  val,
+    output logic [127:0] p
+);
+    import besm6_fpu_pkg::*;
+
+    logic signed [63:0] man_in, x_in;
+
+    assign man_in = me_man(acc);
+    assign x_in   = me_man(val);
+
+`ifdef BESM6_GOWIN_DSP
+    logic signed [63:0] am, ax;
+    logic        [40:0] a, b;
+    logic               neg;
+
+    assign am  = man_in[63] ? -man_in : man_in;
+    assign ax  = x_in[63]   ? -x_in   : x_in;
+    assign a   = am[40:0];
+    assign b   = ax[40:0];
+    assign neg = man_in[63] ^ x_in[63];
+
+    // Full 12x12 cross terms map to nine MULT12X12 blocks.
+    logic [23:0] q00, q01, q10, q02, q11, q20, q12, q21, q22;
+    // The 5-bit top chunks are cheaper in LUTs.
+    logic [16:0] q03, q30, q13, q31, q23, q32;
+    logic [9:0]  q33;
+
+    MULT12X12 u00(.DOUT(q00), .A(a[11:0]),  .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u01(.DOUT(q01), .A(a[11:0]),  .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u10(.DOUT(q10), .A(a[23:12]), .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u02(.DOUT(q02), .A(a[11:0]),  .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u11(.DOUT(q11), .A(a[23:12]), .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u20(.DOUT(q20), .A(a[35:24]), .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u12(.DOUT(q12), .A(a[23:12]), .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u21(.DOUT(q21), .A(a[35:24]), .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u22(.DOUT(q22), .A(a[35:24]), .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+
+    assign q03 = a[11:0]  * b[40:36];
+    assign q30 = a[40:36] * b[11:0];
+    assign q13 = a[23:12] * b[40:36];
+    assign q31 = a[40:36] * b[23:12];
+    assign q23 = a[35:24] * b[40:36];
+    assign q32 = a[40:36] * b[35:24];
+    assign q33 = a[40:36] * b[40:36];
+
+    logic [25:0] s1, s2, s3, s4;
+    logic [17:0] s5;
+
+    assign s1 = {1'b0, q01} + {1'b0, q10};
+    assign s2 = {2'b0, q02} + {2'b0, q11} + {2'b0, q20};
+    assign s3 = {2'b0, q12} + {2'b0, q21} + {9'd0, q03} + {9'd0, q30};
+    assign s4 = {2'b0, q22} + {9'd0, q13} + {9'd0, q31};
+    assign s5 = {1'b0, q23} + {1'b0, q32};
+
+    logic [81:0] prod;
+    assign prod = {58'd0, q00}
+                + ({57'd0, s1} << 12)
+                + ({56'd0, s2} << 24)
+                + ({56'd0, s3} << 36)
+                + ({56'd0, s4} << 48)
+                + ({64'd0, s5} << 60)
+                + ({72'd0, q33} << 72);
+
+    logic signed [63:0] man, mr;
+
+    always_comb begin
+        man = prod >> 40;
+        mr  = prod & B40;
+        if (neg) begin
+            man = ~man;
+            mr  = mr ^ B40;
+            mr  = mr + 64'd1;
+            man = man + (mr >> 40);
+            mr  = mr & B40;
+        end
+        p = {man, mr};
+    end
+`else
+    assign p = me_multiply(man_in, x_in);
+`endif
+endmodule
+
 module besm6_fpu_unit (
     input  logic        clk,
     input  logic        rst,
@@ -291,7 +392,8 @@ module besm6_fpu_unit (
         input logic [47:0] val,
         input logic [5:0]  r,
         input logic [47:0] prev_y,
-        input logic [14:0] imm
+        input logic [14:0] imm,
+        input logic [127:0] mul_p
     );
         fpu_fast_pre_t s;
         logic signed [63:0] m1, m2, tm;
@@ -388,10 +490,8 @@ module besm6_fpu_unit (
                     if ((acc == 48'd0) || (val == 48'd0)) begin
                         s.bypass = fpu_zero(prev_y);
                     end else begin
-                        m1 = me_man(acc);
-                        m2 = me_man(val);
                         ee = me_exp(acc) + me_exp(val) - 32'd64;
-                        p = me_multiply(m1, m2);
+                        p = mul_p;
                         m1 = p[127:64];
                         yy = p[63:0];
                         if (m1[40] ^ m1[41]) begin
@@ -657,7 +757,16 @@ module besm6_fpu_unit (
 
     logic [96:0] fast_res;
     fpu_fast_pre_t fast_pre_c;
-    assign fast_pre_c = fpu_fast_pre(op_i, acc_i, val_i, r_i, prev_y_i, imm_i);
+    logic [127:0] mul_p;
+
+    // One explicit multiplier instance, shared by every opcode's stage 1.
+    besm6_fpu_mul u_fpu_mul (
+        .acc(acc_i),
+        .val(val_i),
+        .p(mul_p)
+    );
+
+    assign fast_pre_c = fpu_fast_pre(op_i, acc_i, val_i, r_i, prev_y_i, imm_i, mul_p);
     assign fast_res   = fpu_fast_finish(fast_pre_q);
 
     assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q;
