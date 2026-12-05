@@ -199,12 +199,13 @@ they are not board tops and their cells do not simply add (the shared
 dispatcher and bus glue are counted twice if added).
 
 The harness also has a `-Block full` target for the complete
-`besm6_tang138k_full_top`.  That is a full-SoC run (core, MMU, math, print,
-media, SD loader and video); on this shared host it was still in the Yosys
-optimisation prefix after several minutes and outside the measured block
-budget, so it is not reported as a LUT/DFF row here.  The board top is
-elaborated by `run_checks.ps1`, and its BSRAM charges are confirmed per module
-in section 4.1.  The full synth/P&R belongs to the central build.
+`besm6_tang138k_full_top`.  On this shared host that run reached 11.2 GB and
+905 s and was still in the Yosys optimisation prefix (flatten/opt), so it was
+stopped without a mapped netlist.  This is the measured evidence that the
+**full-SoC synthesis** is the next heavy job, not a claim that it cannot fit:
+the board top elaborates under Icarus (`run_checks.ps1`) and its BSRAM charges
+are confirmed per module in section 4.1.  The central build owns the full
+synth/P&R.
 
 ## 6. What synthesizes and what does not
 
@@ -221,8 +222,11 @@ in section 4.1.  The full synth/P&R belongs to the central build.
 **Not yet proven (the remaining blockers):**
 
 1. **Full-SoC synthesis and 138C P&R.**  This task deliberately did not run
-   the full board top through ABC/P&R (host RAM is shared and the central
-   build owns that run).  No packed LUT4, fmax, WNS or bitstream claim follows.
+   the full board top through P&R (host RAM is shared and the central build
+   owns that run).  A `-Block full` synthesis attempt reached 11.2 GB / 905 s
+   in the optimisation prefix and was stopped before mapping; the full-SoC
+   synth is the next heavy job.  No packed LUT4, fmax, WNS or bitstream claim
+   follows.
 2. **Module counts are not additive.**  The Yosys mapped counts above use
    different wrappers and do not include the core, MMU, video, SD loader or
    math.  The full default build includes `besm6_math`; its area was not
@@ -290,7 +294,7 @@ the real engine again; it traps formats 3/11.
 | `flow_opt -Block print -Mapper abc9` | 9,662 LUT1-4 / 1,388 ALU |
 | `flow_opt -Block wrapper_print -Mapper abc9` | 10,524 LUT1-4 / 1,454 ALU |
 | `flow_opt -Block wrapper_media -Mapper abc9` | 26,090 LUT1-4 / 1,720 ALU |
-| `flow_opt -Block full` | full-SoC run; stopped in the optimisation prefix (no LUT/fit claim) |
+| `flow_opt -Block full` | full-SoC attempt: 905 s / 11,228 MB, stopped in the optimisation prefix (no LUT/fit claim) |
 | `synth/experimental/bsram_budget.ys` | 192 main + 3 SD + 9/5 video BSRAM |
 | `pwsh fpga/tang138k/run_checks.ps1` | **ALL REQUESTED TANG CHECKS PASSED** (6 Icarus elaborations, smoke, paging) |
 
