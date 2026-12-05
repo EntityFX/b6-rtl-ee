@@ -1,322 +1,545 @@
-# Roadmap: RTL/SoC, effort и качество
+# Roadmap: 12 phases, gates and quality backlog
 
-Дата: 02.12.2026. Базовая точка: `a02fa64`. Документ сводит в одно место план
-до 100% RTL, оценку остатка и quality-backlog. Это инженерный план приёмки, а
-не обещание даты, не измерение производительности и не отчёт о синтезе.
-«100% RTL» имеет смысл только при выполнении Definition of Done: функциональное
-поведение, синтезируемость, timing и hardware/FPGA-проверка — разные уровни с
-разными зависимостями.
+**Authoritative plan: the 12-phase FPGA programme below.** It supersedes the
+older RTL/SoC roadmap; the old quality/effort backlog is kept as a secondary
+section (§14) because it still governs RTL acceptance. This is an engineering
+acceptance plan, not a date promise, not a performance measurement and not a
+synthesis report.
 
-> **Обновление 03.12.2026.** FPGA-профили A200T/Zynq/Tang и paged MMU уже
-> добавлены; ECP5 timing и Sky130 area измерены. Актуальный статус —
-> [`status.md`](status.md).
+> **Status update 2026-12-03/05.** FPGA profiles A200T/Zynq/Tang and the paged
+> MMU are present; ECP5 timing, Gowin core-only OOC, Sky130 area and the 60B
+> console fits are measured. Current evidence matrix — [`status.md`](status.md).
 
-## Текущий подтверждённый статус
+## 1. Purpose and boundaries
 
-| Проверка | Статус на 02.12.2026 |
-|---|---|
-| Golden hosted `.dub` | **13/13 PASS** exact на `b8b964d` и `97f8a70` (`+EXPECT=3`, без `+DEBUGCONT`, 0 TIMEOUT/UNSUPPORTED/TOOL_ERROR, state/memory/output exact) |
-| Pipeline `.dub` | **13/13 PASS** exact (10 до retimed FPU, 3 Dhrystone после); 80/80 кодов декодера, 30 pipeline-тестов, агрегатный CPI **2,776** |
-| Hybrid Verilator, вариант D | **13/13** exact через `--hybrid-exe`; `assem` 24,4 с против 220,3 с Icarus (~9,0×), суммарно 1284,5 с против 11 717,2 с (~9,1×) |
-| Icarus regression, текущее дерево | **348 ran, 346 OK, 2 skipped, 0 failures/errors**; оба skip — opt-in long pipeline `.dub` (`BESM6_PIPE_DUB=1`, `BESM6_PIPE_DUB_HELLO=1`) |
-| Clean checkout | **345 ran, 337 OK, 8 skipped, 0 failures**; fast CI — **24 ran, 0 skipped** |
-| Formal (`4df9292`, расширен `c4da371`) | **36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 ожидаемых FAIL** (negative controls) |
-| Verilator lint complete-top | **0 warnings** (`c577dcf`); исторические 180/184/204/206 — только исторические снимки |
-| Slang full-top | **1 warning / 0 problems**: async load `p_attach.i`, `sv/rtl/besm6_media.sv:1121`; CPU-only — 0/0 |
-| MONSYS empty-drum cold start | `RETIRE_OK=76174`, `MEMORY_OK=32768`, `OUTPUT_OK=202` |
-| MONSYS + реальный `assem` job | 880 206 retire-границ; память и 1302 символа вывода совпали с C# |
-| BEMSH `tapes/bemsh.739` | STOP, **1 043 000** retired, 0/32768 отличий памяти, **2138/2138** символов вывода |
-| Dhrystone `NUMBER=10` | STOP, **7 018 051** retired, **28 843 429** тактов, 0/32768 отличий, **40 636/40 636** символов |
-| E64 microcode finish | **NO-GO** (+31,7% generic-ячеек, +59,1% FF); трек остановлен |
-| Generic area (word-level, не LUT/µm²) | SoC 218 153 ячейки; CPU 180 831 / 1 238 FF; pipeline с retimed FPU 106 915 / 2 986 FF |
+**Working name:** BESM-6-FPGA — a teaching machine on the BESM-6 core.
+**Goal:** reproduce BESM-6 behaviour (ISA, MONSYS/Dubna, translators,
+extracodes, printer/terminal/drums/disks/tapes) on inexpensive FPGAs, with
+modern peripheral abstraction (VGA, PS/2, SD/FAT, UART) and a student-friendly
+interface.
 
-Границы статуса: golden и pipeline — hosted-прогоны, а не native OS boot.
-MONSYS проверен как hosted job path; native dispatch/IRQ/guest handlers
-доказаны directed-тестами, но полный native boot вне scope. Hybrid — pre-screen,
-не signoff и не cycle-accurate. Formal —
-safety-свойства, не coverage closure. Slang/Yosys `check` — структурная
-проверка word-level, не mapped synthesis и не STA. Icarus wall-clock на раннем
-`assem` (276,22 с против 651,89 с) — исторический, до M4b2c; после retimed FPU
-не перемерялся.
+**Project quality goals:** modular RTL (one module — one responsibility, explicit
+interfaces/parameters, no dead code or hidden globals); readable headers with
+the contract (inputs, outputs, clocks, reset, protocol); documented subsystems
+with measured/estimate/not-claimed; unit/integration TBs, golden transcripts,
+directed exception tests, P&R artifacts, green CI; reproducible scripts, pinned
+toolchain, SHA-256 artifacts; open flow (Yosys/nextpnr/apicula) without vendor
+lock-in, MIN/FULL on one codebase; open licence, contribution rules, lint/width,
+no X, explicit non-claims.
 
-## Definition of Done (обязательно для «100% RTL»)
+**Boundaries:**
 
-1. Все заявленные `.dub` и hosted MONSYS job дают точное совпадение с C# по
-   K/H/A/Y/R/C-active, M0..M15, 32768 словам памяти и выводу, без trap и
-   unsupported; либо для сценария официально принят точный blocker. Full
-   native MONSYS OS boot **вне scope** (решение 01.12.2026): C# reference не
-   меняется, acceptance — hosted boot/job, печать и правильный счёт.
-2. Media/E57 обеспечивает заявленный набор томов, unit'ов, файловых операций и
-   режимов записи; неподдержанное явно трапает, без ложного успеха.
-3. RTL проходит lint без ошибок; текущий Verilator lint — **0 warnings**,
-   width/CDC/initialization waivers оформлены. Slang — 0 errors / 0 problems.
-4. Есть mapped netlist на выбранной библиотеке и STA без violations на целевой
-   частоте; сохранены tool versions и отчёты.
-5. Directed + differential + assertions + coverage закрывают согласованный
-   scope; известные пропуски перечислены и не считаются прохождением.
-6. Целевой сценарий проверен на FPGA/плате, либо scope 100% RTL официально
-   ограничен FPGA-уровнем.
+- ISA exactness is mandatory. Peripherals are abstracted, but their
+  software-visible behaviour (COSY, drum, disk/drum unit, extracodes) is kept.
+- Targets: **Tang Mega 60K (MIN)** and **Tang Mega 138K (FULL)**. Below 60K the
+  machine does not fit: 32K×48 memory = 1,536 Kbit, and a 20K/25K board has less
+  BSRAM and LUT than even the core (24,967 LUT4).
+- Everything claimed must be **measured** (synthesis/P&R/simulation), not
+  "should fit". No hardware claim without a board.
 
-Pinout, BOM, PCB, электрическая квалификация и сертификация — вне scope, если
-не согласованы отдельно.
+## 2. Principles
 
-## Приёмочные ворота по потокам
+1. **Exactness first.** Core and MONSYS bit-for-bit; peripherals abstracted but
+   preserving the guest contract (COSY, `*70`, E70, drums).
+2. **The machine compiles itself.** `.dub` is text; MONSYS (OS on tapes) reads
+   it and compiles with built-in translators. The host does not compile (except
+   three `*ASSEM`-only shortcut cases).
+3. **Measured, not claimed.** Each phase closes with a measurement or a
+   simulation transcript; otherwise `not claimed`.
+4. **Tiered profiles.** MIN (60K, 32K, print-only, compact video) and FULL
+   (138K, 64K, media, real print, 128×48, graphics).
+5. **Understandability.** One menu screen, `F1–F4` pages, arrows/Enter/Esc/R,
+   status bar, octal values, decimal `M0..M15`.
+6. **Reproducibility.** Build scripts, tests, P&R JSON, bitstream SHA.
 
-| Поток | Содержание | Gate |
+## 3. Target architecture
+
+```text
+                 ┌─────────────────────────────────────────────┐
+  50 MHz ───────►│ PLL / clock/reset                           │
+                 └───────────────┬─────────────────────────────┘
+                                 │
+   ┌──────────────┐   ┌──────────▼──────────┐   ┌───────────────┐
+   │ PS/2 + UART  │   │  Pipeline CPU       │   │  Boot ROM     │
+   │ + 3 keys     │──►│  (CPI 2.9194)       │◄──│  K=1032       │
+   └──────────────┘   │  FPU / extracodes   │   └───────────────┘
+                      └──────────┬──────────┘
+                                 │ bus / MMU / supervisor
+              ┌──────────────────┼──────────────────┐
+              │                  │                  │
+    ┌─────────▼────────┐ ┌───────▼────────┐ ┌───────▼─────────┐
+    │ Main memory      │ │ Media          │ │ Video           │
+    │ 32K / 64K BSRAM  │ │ SD/FAT + drum  │ │ VGA 640×480     │
+    │                  │ │ + disk + tape  │ │ 5×10 → 128×48   │
+    └──────────────────┘ └───────┬────────┘ │ pages + font    │
+                                 │          └───────┬─────────┘
+                          ┌──────▼──────┐           │
+                          │ SD card     │           ▼
+                          │ FAT: .dub + │     АЦПУ / ТЕРМИНАЛ /
+                          │ OS tapes    │     DEBUG / МЕМ / МЕНЮ
+                          └─────────────┘
+```
+
+**Boot flow:** menu → select `.dub` → text into COSY on drum #1 → boot ROM
+(`K=1032`) → MONSYS → built-in translator → link → run → output to
+printer/terminal.
+
+**Card:** normal FAT16/32. The folder holds `.dub` (text) and OS tapes
+(`monsys.9`, `b.7`, `librar.12/37`, `bemsh.739`). The PC sees/edits the files;
+the FPGA reads the same FAT.
+
+## 4. Profiles and budgets
+
+| | **MIN — Tang 60K** | **FULL — Tang 138K** |
 |---|---|---|
-| **F** — Functional hosted closure | Golden и pipeline all-`.dub`, media/hybrid acceptance, повтор `NUMBER=10` и MONSYS | Golden-таблица закрыта; pipeline-таблица без «неизвестно»; BEMSH и Dhrystone exact |
-| **N** — Native MONSYS OS job | Hosted job до результата; directed proof RTL dispatch/ABI; full native boot вне scope | Hosted job exact; native dispatch/ABI покрыт; blocker зафиксирован |
-| **M** — Media/E57 scope | `VOLUME_SLOTS`, `FILE_SEARCH`/`FILE_OPEN`/`SCRATCH_OPEN`, release, несколько unit'ов, physIo | Directed + end-to-end media; все неподдержанные режимы трапают |
-| **Q** — RTL quality/verification | Lint/width, scoreboard'ы, SVA, coverage, CI, clean-checkout regression | Lint/assertions/coverage gates; воспроизводимая регрессия |
-| **S** — Synthesis/STA | Target/библиотека, constraints, mapped CPU и complete top, frequency sweep | Mapped netlist + STA clean; structural `check` недостаточен |
-| **H** — FPGA/board | Bitstream, media/UART/timer/DRAM, smoke, MONSYS/Dhrystone/BEMSH | Целевой сценарий работает на hardware/FPGA |
+| LUT4 | 59 904 | 138 240 |
+| ALU | 44 928 | 103 680 |
+| BSRAM | 118 (2 124 Kbit) | 340 (6 120 Kbit) |
+| Memory | 32K (96 BSRAM) | 64K (200 BSRAM) |
+| Core | pipeline, math off | pipeline, media, real print |
+| Print | print-only (formats 3/11 trap) | real print (9 662 LUT) |
+| Video | 80×30 compact (printer-128 window) | 5×10 / 128×48 full |
+| Menu | FAT + list in BSRAM | FAT + 194, paging |
+| MONSYS | lite / hosted proof | native MONSYS + translators |
+| Graphics | none (or 256×192 1-bit) | plotter/bitmap |
+| LUT4 estimate | **~50–55K (84–92 %)** | **~80–100K (58–72 %)** |
 
-Зависимости: F и N параллельны; M зависит от подтверждённых требований F/N; Q
-начинается сразу в части lint/assertions/scoreboard, финальный coverage — после
-стабилизации F/M/N; S требует стабильного RTL и выбранной библиотеки; H зависит
-от S и платы. Synthesis smoke и frequency sweep запускаются до финальной
-functional-приёмки, чтобы не найти timing/area-блокер поздно.
+**Measured anchors (2026-12-05):**
 
-## Оставшаяся трудоёмкость
+| Block | LUT4 | DFF | BSRAM | Class |
+|---|---:|---:|---:|---|
+| Core pipeline OOC | 24 967 | 4 484* | 0 | measured |
+| console-min (32K, print-only, SD stream) | 42 662 | 7 728 | 99 | measured |
+| no-service console | 32 816 | 6 170 | 99 | measured |
+| SD store after streaming | 504 | 466 | 3 SPX9 | measured |
+| print-only | ~9 846 | — | — | measured |
+| real print | 9 662 | 1 388 ALU | — | measured |
+| media (full) | 21 792 | — | — | measured |
+| video compact 80×30 | 4 774 | 2 705 | 5 | measured |
+| video full | 5 994 | 3 034 | 9 | measured |
+| 64K wrapper | — | — | 200/340 | measured |
 
-Оценка в человеко-днях, интервалы широкие и **не складываются механически**.
-Это не календарный прогноз: нет статистики фактической трудоёмкости и
-утверждённой библиотеки/цели синтеза. Один человеко-день — работа одного
-инженера; календарное время зависит от людей, инструментов и последовательных
-зависимостей.
+\* core OOC includes 1 460 harness registers; in-SoC core ~3 024 DFF.
 
-| Работа | Остаток, чел.-дней | Зависимости и граница приёмки |
+**Performance:** `MIPS = fmax / CPI`. At CPI 2.9194: 60K ≈ 26.47 / 2.9194 ≈
+**9.07 MIPS** (measured 60B console-min); 138C ≈ 24.71 / 2.9194 ≈ **8.46 MIPS**
+(planned console-min; 138K board-level fmax is not measured). Full 138K machine
+expected ~22–24 MHz ≈ 7.5–8.2 MIPS.
+
+## 5. Twelve phases
+
+### Phase 0 — Contract and acceptance (1–2 days)
+
+**Tasks:** freeze the ISA matrix (commands, formats, exceptions, extracodes);
+freeze the peripheral-abstraction contract (what the guest sees as drum/disk/
+tape/printer vs what is VGA/SD/PS-2); freeze the UI contract
+([`menu-ui-design.md`](menu-ui-design.md)): pages, keys, octal format,
+`M0..M15`; define MIN/FULL and their DoD; create acceptance scripts and the
+artifact list.
+
+**Gate:** documents + CI skeleton; every item has measured/estimate/not claimed.
+
+### Phase 1 — Core and ISA exactness (mostly done)
+
+**Tasks:** finish the pipeline core (`PIPE_CORE=1`), golden optional; close
+P0-correctness from the quality backlog (§14), width/lint, FPU exactness; run
+13/13 hosted `.dub`, `ISA_SWEEP 80/80`, directed FPU; fix CPI 2.9194.
+
+**Gate:** 13/13 exact, 80/80, no X; core ≤ 25K LUT4.
+**Budget:** 24 967 LUT4, ~3 024 DFF, 0 BSRAM.
+
+### Phase 2 — Memory, MMU, supervisor
+
+**Tasks:** 32K (96 BSRAM) for MIN, 64K (200 BSRAM) for FULL; paging/swap
+optional; protection and supervisor policy; verify `MEMORY_OK words=32768` on
+MONSYS.
+
+**Gate:** memory/MMU/supervisor tests; 32K and 64K configurations.
+**Budget:** 96/200 BSRAM; logic in the glue.
+
+### Phase 3 — Storage: SD/FAT + drum/disk/tape (critical path)
+
+**Tasks:** (1) SD SPI stream — one 512-byte sector buffer in BSRAM, not 4096 FF;
+(2) FAT read-only — MBR/BPB, FAT16/32, 8.3, root or one folder (`BESM6\`), list
+in BSRAM (194×20 B ≈ 2 blocks); (3) file streamer — selected file → 512-byte
+beats → drum; (4) media model — disk/drum/tape, `*70`/E70, COSY; (5) native
+MONSYS media — disk 24 (`monsys.9`), drum 17 → disk 24, job drum 1, extra disks,
+E70 hardware hook, bootstrap hook; (6) COSY encoder text → drum (or host
+pre-encode).
+
+**Gate (simulation):** a normal FAT card is visible on the PC and readable by
+the FPGA; `MENU N` = number of `.dub`; `assem.dub` and `hello.dub` compile and
+run **in MONSYS**; `MEMORY_OK`, `OUTPUT_OK` with `HELLO, WORLD!`.
+**Budget:** FAT/menu ~6–10K LUT + 2 BSRAM; media 21 792 (FULL) / stream (MIN).
+**This is the main area risk.**
+
+### Phase 4 — Video and graphics
+
+**Tasks:** VGA 640×480, PLL or divider; sync/DE without X; font **5×10**, grid
+**128×48**; printer-128 in one line (no wrap); pages **АЦПУ, ТЕРМИНАЛ, DEBUG,
+МЕМ, МЕНЮ**; 2-bit page select; status line; scrolling; 60K window (80 columns,
+`COL n–n/128`); graphics (FULL): plotter/vector page or 1-bit bitmap (256×192 ≈
+3 BSRAM; 512×256 ≈ 8 BSRAM); BSRAM: one page/history; 128×48×3 ≈ 9–11 blocks.
+
+**Gate:** full frame (sync/DE), proof of a 128-character line, page switching;
+module LUT/BSRAM synthesis.
+**Budget:** compact 4 774 / 5; full 5 994 / 9; graphics +3–8 BSRAM.
+
+### Phase 5 — Input
+
+**Tasks:** `besm6_ps2_rx`, `besm6_uart_key`, `besm6_ui_keys` (3 buttons); keys
+`↑/↓`, `PgUp/PgDn`, `Home/End`, `Enter`, `Esc`, `R`, `F1–F4`; a single consumer
+interface; debounce; repeat.
+
+**Gate:** 10 keyboard tests + UI integration. **Budget:** ~1K LUT.
+
+### Phase 6 — Debug and observability
+
+**Tasks:** **DEBUG**: A, Y, K, H, IR, PTE, flags, `M0..M15` (decimal numbers),
+values **octal, exact width** (48→16, 64→22, 15→5, 6→2); **МЕМ**: word dump
+3–4 per line, octal address; status bar: mode, RET/CYC (octal), CPI (signed);
+optional breakpoint/step over UART host.
+
+**Gate:** TB with exact lines; no hex; 80 columns. **Budget:** 0.5–1K LUT.
+
+### Phase 7 — Load and UX
+
+**Tasks:** boot ROM (`K=1032`), menu states SCAN/LIST/LOAD/DONE/EMPTY/ERR_*;
+select `.dub` → COSY → drum → MONSYS; progress by sector; precise errors; `R`
+rescan; `Esc` cancel; recovery; 194 records, paging, `SOURCE` from the 8.3
+manifest.
+
+**Gate:** end-to-end simulation: `assem.dub`, `hello.dub`, deep record;
+transcripts. **Budget:** menu ~2–3K LUT + 2 BSRAM.
+
+### Phase 8 — Area and speed optimization
+
+| Method | Effect | Status |
+|---|---|---|
+| SD 4096-bit FF → stream | −10.4K LUT, −12.3K DFF | done |
+| media 66 943 → 21 792 | −45K LUT | done |
+| real print OOM → 9 662 | fits | done |
+| list 194 → BSRAM | 2 blocks, 0 LUT storage | in progress |
+| video compact vs full | −1 220…−1 463 LUT | measured |
+| FAT: one buffer in BSRAM, 8.3 | −3–6K | plan |
+| gating DEBUG/counters | −0.5–2K | plan |
+| FPU → DSP | −1.5–3.5K | **blocker** `gowin_pack` MULT12X12 |
+| `share`/`abc9` | −0.5–2K | experiment |
+
+**Gate:** co-synth MIN ≤ 59 904 LUT4 and P&R; FULL ≤ 138 240; fmax/WNS.
+**Rule:** one heavy synth/P&R at a time (24 GB host).
+
+### Phase 9 — Board integration
+
+**Tasks:** CST: 50 MHz V22, reset AA13, UART, SD, 3 keys, LEDs; VGA 2×20P
+(verify from schematic), PS/2 (verify), DAC; bitstream via `gowin_pack`;
+SHA-256; P&R log.
+
+**Gate:** P&R + bitstream. **Without a board, no hardware claim.**
+**Risk:** VGA/PS-2 pinout unconfirmed; OSS HDMI blocked.
+
+### Phase 10 — Verification and evidence
+
+**Tasks:** unit/integration TB, menu-boot proof, MONSYS retire compare; P&R
+JSON, routed JSON, bitstream + SHA; simulation transcripts and screenshots
+(labeled "simulation").
+
+**Gate:** all tests PASS; artifact list; honest non-claims.
+
+### Phase 11 — Teaching package
+
+**Tasks:** guide (RU): power-on, menu, keys, pages, octal, `M0..M15`,
+printer-128; labs from `learning-madlen` (`01-arithmetic` … `05-functions`), then
+`assem`, `fortran`, `b/hello`; catalog of 194 examples with 8.3/`SOURCE`;
+recovery instructions (card, flash, errors).
+
+**Gate:** a student loads, debugs and runs a `.dub` without hints.
+
+### Phase 12 — Release and CI
+
+**Tasks:** MIN/FULL profiles, reproducible builds, versions, changelog; CI:
+tests, synth, P&R (scheduled), artifact publication; explicit non-claims in the
+README.
+
+**Gate:** release tag + artifacts + measurement log.
+
+## 6. Critical path
+
+1. **Native MONSYS media** (Phase 3) — without it, "the machine compiles
+   `.dub`" remains a hosted proof, not FPGA operation.
+2. **MIN area** (Phase 8) — FAT + video + print in 60K is tight (~50–55K); solve
+   with light FAT and the BSRAM list.
+3. **Video 128×48** (Phase 4) — BSRAM 9–11; for 60K perhaps an 80-column window.
+4. **Board** (Phase 9) — VGA/PS-2 pinout.
+
+In parallel: video/UI (Phases 4–7) and media/MONSYS (Phase 3) do not overlap in
+files and can proceed in separate worktrees.
+
+## 7. Risks and fallbacks
+
+| Risk | Fallback |
+|---|---|
+| MIN does not fit FAT+video | print-only, 80×30, legacy raw SD, pre-converted jobs |
+| Native MONSYS blocked | hosted job conversion for demos; FULL native |
+| 128×48 does not fit BSRAM (60K) | 80-column window + horizontal scroll |
+| FPU DSP does not pack | LUT path (current) |
+| HDMI does not route | VGA 4-4-4 |
+| VGA/PS-2 pinout wrong | verify from schematic/scope; temporary UART terminal |
+
+## 8. Acceptance matrix
+
+| Capability | Artifact | Class |
+|---|---|---|
+| ISA exact | 13/13 `.dub`, 80/80 sweep | measured (sim) |
+| 32K/64K memory | `MEMORY_OK words=32768/65536` | measured (sim) |
+| FAT card on PC | image + `--list` | measured (host) |
+| MONSYS compiles `.dub` | retire compare, `HELLO, WORLD!` | measured (sim, hosted) |
+| native MONSYS on FPGA | simulation + P&R | **not proven** |
+| Video 128×48 | frame + 128-char line | measured (sim/synth) |
+| 60K fit | LUT4 ≤ 59 904 + P&R | **not proven** (estimate) |
+| 138K full fit | LUT4 ≤ 138 240 + P&R | **not proven** |
+| Bitstream | `.fs` + SHA | 60K console-min exists |
+| Hardware | board/monitor/SD/keyboard | **not claimed** |
+
+## 9. Non-claims (plan level)
+
+- No hardware: board, monitor, real SD, keyboard untested.
+- No HDMI; VGA 2×20P is placeholder until the schematic is checked.
+- Native MONSYS boot not proven (media-mapping blocker).
+- 60K full (FAT+video+MONSYS) is an estimate, not a fit.
+- Full 138K SoC P&R/fmax/bitstream not done.
+- FPU DSP bitstream blocked by `gowin_pack`.
+
+## 10. Next five actions
+
+1. Merge `feat/font-128` (5×10/128×48), `feat/arrow-menu` (light FAT + BSRAM
+   list), `feat/debug-mem` (octal + `M0..M15`); run tests.
+2. **Co-synth 60K MIN** (32K + print-only + video + FAT menu) and measure
+   LUT/BSRAM/fmax — answer "does it fit".
+3. **Native MONSYS media** in a separate worktree: disk 24, drum 17, job drum,
+   E70 hook, COSY text→drum; prove `assem.dub`/`hello.dub` in simulation.
+4. **Full 138K** co-synth (64K + media + real print + 194 + video) → 138C P&R →
+   bitstream.
+5. **Teaching guide + lab 1** (arithmetic → `assem` → `hello`).
+
+---
+
+## 11. Secondary: old roadmap status snapshot
+
+This section is the older RTL/SoC acceptance backlog, retained because it defines
+quality gates; it does not replace the 12 phases above.
+
+| Check | Status on 2026-12-02 |
+|---|---|
+| Golden hosted `.dub` | **13/13 PASS** exact on `b8b964d` and `97f8a70` (`+EXPECT=3`, no `+DEBUGCONT`, 0 TIMEOUT/UNSUPPORTED/TOOL_ERROR) |
+| Pipeline `.dub` | **13/13 PASS** exact (10 before retimed FPU, 3 Dhrystone after); 80/80 decoder codes, 30 pipeline tests, aggregate CPI **2.776** |
+| Hybrid Verilator, variant D | **13/13** exact through `--hybrid-exe`; `assem` 24.4 s vs 220.3 s Icarus (~9.0×), total 1284.5 s vs 11 717.2 s (~9.1×) |
+| Icarus regression, current tree | **348 ran, 346 OK, 2 skipped, 0 failures/errors**; both skips are opt-in long pipeline `.dub` |
+| Clean checkout | **345 ran, 337 OK, 8 skipped, 0 failures**; fast CI **24 ran, 0 skipped** |
+| Formal (`4df9292`, extended `c4da371`) | **36 tasks: 26 PASS, 2 UNKNOWN (SMT induction), 8 expected FAIL** (negative controls) |
+| Verilator lint complete-top | **0 warnings** (`c577dcf`); 180/184/204/206 are historical snapshots |
+| Slang full-top | **1 warning / 0 problems**: async load `p_attach.i`, `besm6_media.sv:1121`; CPU-only 0/0 |
+| MONSYS empty-drum cold start | `RETIRE_OK=76174`, `MEMORY_OK=32768`, `OUTPUT_OK=202` |
+| MONSYS + real `assem` job | 880 206 retire boundaries; memory and 1302 output chars match C# |
+| BEMSH `tapes/bemsh.739` | STOP, **1 043 000** retired, 0/32768 memory differences, **2138/2138** output chars |
+| Dhrystone `NUMBER=10` | STOP, **7 018 051** retired, **28 843 429** cycles, 0/32768 differences, **40 636/40 636** chars |
+| E64 microcode finish | **NO-GO** (+31.7 % generic cells, +59.1 % FF); track stopped |
+| Generic area (word-level, not LUT/µm²) | SoC 218 153 cells; CPU 180 831 / 1 238 FF; pipeline retimed 106 915 / 2 986 FF |
+
+Boundaries: golden and pipeline are hosted runs, not native OS boot. MONSYS is a
+hosted job path; native dispatch/IRQ/guest handlers are directed-tested but full
+native boot is out of scope. Hybrid is a pre-screen, not signoff or cycle-
+accurate. Formal is safety, not coverage closure. Slang/Yosys `check` is
+word-level structural, not mapped synthesis or STA. Icarus wall-clock on early
+`assem` (276.22 s vs 651.89 s) is historical, before M4b2c, not remeasured after
+the retimed FPU.
+
+## 12. Definition of Done ("100 % RTL")
+
+1. All claimed `.dub` and hosted MONSYS jobs exactly match C# on
+   K/H/A/Y/R/C-active, M0..M15, 32768 words and output, without trap/
+   unsupported; or an exact blocker is officially accepted. Full native MONSYS
+   OS boot is **out of scope** (decision 2026-12-01): C# reference unchanged;
+   acceptance is hosted boot/job, print and correct count.
+2. Media/E57 provides the claimed set of volumes, units, file operations and
+   write modes; unsupported modes trap explicitly, no fake success.
+3. RTL lints without errors; current Verilator lint **0 warnings**, width/CDC/
+   initialization waivers documented. Slang 0 errors / 0 problems.
+4. A mapped netlist on the chosen library and STA without violations at the
+   target frequency; tool versions and reports saved.
+5. Directed + differential + assertions + coverage close the agreed scope;
+   known gaps are listed and not counted as pass.
+6. The target scenario is verified on FPGA/board, or the 100 % RTL scope is
+   officially limited to FPGA level.
+
+Pinout, BOM, PCB, electrical qualification and certification are out of scope
+unless separately agreed.
+
+## 13. Acceptance gates by stream
+
+| Stream | Content | Gate |
+|---|---|---|
+| **F** — Functional hosted closure | Golden and pipeline all-`.dub`, media/hybrid acceptance, repeat `NUMBER=10` and MONSYS | Golden table closed; pipeline table has no "unknown"; BEMSH and Dhrystone exact |
+| **N** — Native MONSYS OS job | Hosted job to result; directed proof of RTL dispatch/ABI; full native boot out of scope | Hosted job exact; native dispatch/ABI covered; blocker recorded |
+| **M** — Media/E57 scope | `VOLUME_SLOTS`, `FILE_SEARCH`/`FILE_OPEN`/`SCRATCH_OPEN`, release, multiple units, physIo | Directed + end-to-end media; all unsupported modes trap |
+| **Q** — RTL quality/verification | Lint/width, scoreboards, SVA, coverage, CI, clean-checkout regression | Lint/assertions/coverage gates; reproducible regression |
+| **S** — Synthesis/STA | Target/library, constraints, mapped CPU and complete top, frequency sweep | Mapped netlist + STA clean; structural `check` insufficient |
+| **H** — FPGA/board | Bitstream, media/UART/timer/DRAM, smoke, MONSYS/Dhrystone/BEMSH | Target scenario works on hardware/FPGA |
+
+Dependencies: F and N parallel; M depends on confirmed F/N requirements; Q starts
+immediately for lint/assertions/scoreboards, final coverage after F/M/N stabilise;
+S needs stable RTL and a chosen library; H depends on S and a board. Synthesis
+smoke and frequency sweep start before final functional acceptance, so a timing/
+area blocker is not found late.
+
+## 14. Remaining effort and quality backlog
+
+### 14.1. Effort estimate
+
+Human-days; ranges are wide and **do not add mechanically**. This is not a
+calendar forecast: there is no actual-effort statistics or approved library/
+synthesis target. One human-day is one engineer; calendar time depends on people,
+tools and sequential dependencies.
+
+| Work | Remaining, person-days | Dependencies and acceptance boundary |
 |---|---:|---|
-| Согласовать provisional MMIO/DMA/IRQ ABI и негативные сценарии | 2–6 | Ownership, защита, ошибки, удержание, starvation; версионируемый контракт |
-| Lint/width closure (P0–P2) | 6–15 | P0 1–3, P1 2–6, P2 3–8, верификация 1–3; см. backlog ниже |
-| Расширить assertions/coverage и flow scoreboard'ы | 5–15 | Измеримое покрытие, fault/reset, интеграционные случаи; directed PASS ≠ coverage |
-| RTL hardening/coverage целиком (Q) | 15–40 | Включает пересечение с lint/width; не суммировать с строкой выше |
-| Технологический синтез CPU и complete top | 10–30 | Цель и библиотека, P1/P2 риски, воспроизводимый mapped netlist |
-| Первый STA с условной библиотекой | 5–15 | OpenSTA, совместимая liberty, mapped netlist, корректные constraints; не signoff платы |
-| Media acceptance, E57 filesystem/media-state | 8–25 | Golden и pipeline 13/13 закрыты, hybrid D 13/13 — pre-screen; остаются E57 state и сравнение state/memory/output |
-| Native MONSYS OS boot с заданием | вне scope | При отдельном возврате — 20–60+ и гостевые обработчики/сервисы, не только hosted-модель |
+| Agree provisional MMIO/DMA/IRQ ABI and negative scenarios | 2–6 | ownership, protection, errors, hold, starvation; versioned contract |
+| Lint/width closure (P0–P2) | 6–15 | P0 1–3, P1 2–6, P2 3–8, verification 1–3 |
+| Extend assertions/coverage and flow scoreboards | 5–15 | measurable coverage, fault/reset, integration; directed PASS ≠ coverage |
+| RTL hardening/coverage (Q) | 15–40 | includes overlap with lint/width; do not add to the row above |
+| Technology synthesis of CPU and complete top | 10–30 | target/library, P1/P2 risks, reproducible mapped netlist |
+| First STA with a conditional library | 5–15 | OpenSTA, compatible Liberty, mapped netlist, correct constraints; not board signoff |
+| Media acceptance, E57 filesystem/media-state | 8–25 | golden and pipeline 13/13 closed; hybrid D 13/13 pre-screen; E57 state remains |
+| Native MONSYS OS boot with a job | out of scope | if revisited separately — 20–60+ and guest handlers/services, not only the hosted model |
 
-Сводный ориентир при принятом точном MONSYS blocker: **20–60+ человеко-дней**
-после выбора цели и инструментов. Верхняя граница растёт, если hosted
-math/print попадают в synthesizable scope или новые тома меняют media-state.
-Повторно оценивать после первых mapped netlist и регрессии динамических томов.
-Прежняя общая оценка `~72%` не имеет общей измеряемой шкалы с текущим
-RTL/SoC scope; новую «готовность в процентах» не заявляем до согласования
-весов и критериев каждого gate.
+Summary guide with the accepted MONSYS blocker: **20–60+ person-days** after
+target/tools are chosen. The upper bound grows if hosted math/print enter the
+synthesizable scope or new volumes change media-state. Re-estimate after the
+first mapped netlist and dynamic-volume regression. The old `~72 %` has no
+common measurable scale with the current RTL/SoC scope; a new percentage is not
+claimed until gate weights/criteria are agreed.
 
-## Verification-first принципы
+### 14.2. Verification-first principles
 
-RTL и проверки развиваются вместе; верификацию нельзя откладывать до момента,
-когда блок уже стал сложным. Для каждого нового блока/интерфейса обязательны:
-
-1. **Транзакционная модель/scoreboard** — сравнение не только с финальной
-   C#-фикстурой, но и с независимой моделью транзакций на уровне блока.
-2. **Randomized valid/ready и backpressure** — случайные задержки ready, burst,
-   одновременные read/write, проверка no-loss/no-double-completion/зависаний.
-3. **SVA** — инварианты valid/ready, single-outstanding, owner stability,
+1. **Transactional model/scoreboard** — compare not only with the final C#
+   fixture but with an independent block-level transaction model.
+2. **Randomized valid/ready and backpressure** — random ready delays, bursts,
+   simultaneous read/write, no-loss/no-double-completion/no-hang.
+3. **SVA** — valid/ready invariants, single-outstanding, owner stability,
    no-double-completion, media single-owner, no-fake-success, reset/clear.
-4. **Functional coverage** — bins по media/E57, IRQ/MMIO/DMA, service fabric и
-   отказам; покрытие не заменяется числом directed-тестов.
-5. **CI-контур** — быстрый smoke на коммит, полный differential и long-job
-   отдельно; `skipped`/`TIMEOUT` никогда не PASS.
-6. **Ревью агентских тестов** — сгенерированный тест лишь черновик; семантика
-   проверяется по C#/спецификации, а не по факту «зелёного» прогона.
-7. **Ранний synthesis** — mapped synthesis и frequency sweep до финальной
-   functional-приёмки, чтобы не обнаружить timing/area-блокер поздно.
+4. **Functional coverage** — bins for media/E57, IRQ/MMIO/DMA, service fabric
+   and failures; coverage is not replaced by the number of directed tests.
+5. **CI loop** — fast smoke per commit, full differential and long jobs
+   separately; `skipped`/`TIMEOUT` are never PASS.
+6. **Review agent tests** — a generated test is a draft; semantics are checked
+   against C#/spec, not against a green run.
+7. **Early synthesis** — mapped synthesis and frequency sweep before final
+   functional acceptance, to avoid a late timing/area blocker.
 
-## Quality/lint/width backlog
+### 14.3. P0 — correctness / false-success (closed; keep as regression)
 
-Аудит read-only; текущее дерево после media width cleanup — 0 lint warnings.
-Счётные таблицы 206/204 — pre-fix снимки и доказательством текущего статуса не
-являются.
-
-### P0 — correctness / false-success (закрыты, сохранить как regression)
-
-- **P0-1, M[13] alias.** Было `& 6'h3F`, из-за чего unit 88..103 алиасились в
-  24..39 и могли смонтировать том вместо trap. Исправлено на полное 7-битное
-  поле (`& 7'h7F`); directed test `e57_assign_m13_88_alias_refused`.
-- **P0-2, E57 floor.** 7-битный `ea` переполнялся на отрицательном экспоненте,
-  и floor возвращал большое число вместо нуля с `TRAP=0`. Исправлено signed
+- **P0-1, M[13] alias.** Was `& 6'h3F`, so units 88..103 aliased into 24..39 and
+  could mount a volume instead of trapping. Fixed to the full 7-bit field
+  (`& 7'h7F`); directed test `e57_assign_m13_88_alias_refused`.
+- **P0-2, E57 floor.** 7-bit `ea` overflowed on a negative exponent and floor
+  returned a large number instead of zero with `TRAP=0`. Fixed with signed
   `int ea`; directed test `e57_floor_tiny`.
-- **E71.** После terminal output добавлен C#-эквивалентный LF.
+- **E71.** C#-equivalent LF added after terminal output.
 
-Exit-критерий: directed-тесты на M[13] 88..103 (trap, без mount) и floor с
-экспонентой 0 / старшими битами мантиссы (ноль, без false done); lint не вырос;
-Slang 0 errors / 0 problems; повтор BEMSH и `NUMBER=10` exact. Mapped synthesis
-из этих проверок не следует.
+Exit criterion: directed tests on M[13] 88..103 (trap, no mount) and floor with
+exponent 0 / high mantissa bits (zero, no false done); lint unchanged; Slang 0
+errors/0 problems; repeat BEMSH and `NUMBER=10` exact. Mapped synthesis does not
+follow from these checks.
 
-### P1 — width/address/data-path риски
+### 14.4. P1 — width/address/data-path risks
 
-Не все подтверждённые баги: это места, где ширина выражает реальный адресный
-или data-path замысел и требует явного решения, assertion или equivalence-теста.
+Not all are confirmed bugs: places where width expresses a real address/data-
+path intent and needs an explicit decision, assertion or equivalence test.
 
-- **P1-1, `merge48` → узкие CSR.** 48-битный byte-lane merge присваивается в
-  16-битный `uart_baud_q`, 32-битный `sup_service_q[79:48]` и 13-битный
-  `mmu_page_q`. Запись может пройти `width_ok` и ничего не обновить. Нужен
-  контракт byte lanes: явный slice + assert нулевых невалидных lanes либо merge
-  только полей; directed-тест по каждому byte enable.
-- **P1-2, `A := M[...]`.** 15-битные `selected_m`/`m_read[]` неявно
-  zero-extend'ятся в 48-битный `a_next`. Сверить с C# и сделать расширение
-  явным (`{33'b0, ...}`); sign extension был бы реальной ошибкой.
-- **P1-3, media-адреса.** 21-битный внешний адрес собирается из 32-битной
-  арифметики и сужается; диапазоны сейчас проходят, но доказательство размазано
-  по control-проверкам. Явно задать ширины localparams/времянок, формировать
-  адрес после range-check, добавить assertions: `c_zone < DISK_ZONES`,
+- **P1-1, `merge48` → narrow CSR.** 48-bit byte-lane merge assigned to 16-bit
+  `uart_baud_q`, 32-bit `sup_service_q[79:48]` and 13-bit `mmu_page_q`. A write
+  can pass `width_ok` and update nothing. Needs a byte-lane contract: explicit
+  slice + assert zero invalid lanes, or merge fields only; directed test per byte
+  enable.
+- **P1-2, `A := M[...]`.** 15-bit `selected_m`/`m_read[]` implicitly zero-extend
+  into 48-bit `a_next`. Verify against C# and make the extension explicit
+  (`{33'b0, ...}`); sign extension would be a real bug.
+- **P1-3, media addresses.** 21-bit external address assembled from 32-bit
+  arithmetic and narrowed; ranges pass today but proof is spread across control
+  checks. Set explicit widths for localparams/temporaries, form the address
+  after range-check, add assertions: `c_zone < DISK_ZONES`,
   `c_disk_slot < DISK_SLOTS`, `c_disk_idx < 16`, `e70_cur_addr < MEDIA_WORDS`.
-- **P1-4, делители hosted math.** 82-битные `num / {41'd0, rb}` и `%`, а также
-  192-битные `v / den` и `%` дают риск огромного комбинационного делителя.
-  Решить, входит ли hosted math в synthesizable release; если да —
-  конвейеризовать или заменить bounded restoring divider и перепроверить
-  area/timing. Это отдельно от lint.
+- **P1-4, hosted math dividers.** 82-bit `num / {41'd0, rb}` and `%`, plus
+  192-bit `v / den` and `%`, risk a huge combinational divider. Decide whether
+  hosted math is in the synthesizable release; if yes, pipeline it or use a
+  bounded restoring divider and recheck area/timing.
 
-Exit-критерий: у каждой адресной времянки явная ширина и range assertion;
-поведение byte lanes документировано и покрыто тестами; `A := M` сверен с C#;
-все `WIDTHTRUNC` в address/data-путях удалены или закрыты обоснованным waiver.
+Exit criterion: every address temporary has explicit width and a range
+assertion; byte-lane behavior documented and tested; `A := M` checked against
+C#; all `WIDTHTRUNC` in address/data paths removed or covered by a justified
+waiver.
 
-### P2 — style/noise и waiver debt
+### 14.5. P2 — style/noise and waiver debt
 
-- Slang async-load `p_attach.i`: объявить/инициализировать переменную цикла вне
-  clocked-процесса либо использовать `for (int i = ...)`.
-- `besm6_print.sv:97`: `localparam logic [3:0] LINEW = 128` обрезает 128 в 0;
-  параметр не используется — удалить или расширить.
-- `head + count` и `% QUEUE_DEPTH` в mem_controller: явная 4-битная
-  арифметика/индексы.
-- Age-сравнения в bus/guest_mmio/service_arbiter: sized-константы вместо int.
-- `fault_index_i` vs `fault_count_q`, loop index → 3-битный selector,
-  `LAST_INDEX`: явные slice/zero-extension.
-- Truncation-группы в math/fpu/print/media: явные ширины и assertions вместо
-  неявного доказательства инвариантами.
+- Slang async-load `p_attach.i`: declare/initialize the loop variable outside the
+  clocked process or use `for (int i = ...)`.
+- `besm6_print.sv:97`: `localparam logic [3:0] LINEW = 128` truncates 128 to 0;
+  the parameter is unused — remove or widen.
+- `head + count` and `% QUEUE_DEPTH` in mem_controller: explicit 4-bit
+  arithmetic/indexing.
+- Age comparisons in bus/guest_mmio/service_arbiter: sized constants, not int.
+- `fault_index_i` vs `fault_count_q`, loop index → 3-bit selector, `LAST_INDEX`:
+  explicit slice/zero-extension.
+- Truncation groups in math/fpu/print/media: explicit widths and assertions
+  instead of implicit proof by invariants.
 
-Exit-критерий: `-Strict` проходит при коротком review-списке waivers либо
-достигнут согласованный warning budget; **0 warnings удерживается как
-regression gate**; Slang — 0 errors, 0 problems и 0 warnings либо
-документированный waiver на известный `p_attach.i`; waivers — по классам и
-причинам, без blanket `-Wno-WIDTH`.
+Exit: `-Strict` passes with a short review waiver list or the agreed warning
+budget; **0 warnings kept as a regression gate**; Slang 0 errors/0 problems and
+0 warnings or a documented waiver for the known `p_attach.i`; waivers by class
+and reason, no blanket `-Wno-WIDTH`.
 
-### Проверка после каждой партии изменений
+### 14.6. Checks after each change batch
 
-1. `run_verilator_lint.ps1` — зафиксировать total и счётчики по классам.
-2. `run_slang_check.ps1` — 0 errors и `0 problems`; записать warnings.
-3. `run_yosys.ps1` — зафиксировать ограничение native frontend (`import` в
-   `besm6_decoder.sv`), не называть это mapped synthesis.
-4. `python -X utf8 -m unittest discover -s tests` — полная регрессия.
-5. BEMSH и `NUMBER=10` — сравнить регистры, 32768 слов и вывод с C#.
-6. Только после отдельного решения по target/library — mapped synthesis + STA.
+1. `run_verilator_lint.ps1` — record total and per-class counts.
+2. `run_slang_check.ps1` — 0 errors and 0 problems; record warnings.
+3. `run_yosys.ps1` — record the native-frontend limit (`import` in
+   `besm6_decoder.sv`); do not call it mapped synthesis.
+4. `python -X utf8 -m unittest discover -s tests` — full regression.
+5. BEMSH and `NUMBER=10` — compare registers, 32768 words and output with C#.
+6. Only after a separate target/library decision — mapped synthesis + STA.
 
-### Что уже чисто
+### 14.7. What is already clean
 
-Нет `LATCH`, `BLKSEQ`, `COMBDLY`, `MULTIDRIVEN`, `UNOPTFLAT`, `UNDRIVEN`,
-`CASEINCOMPLETE`, `IMPLICIT` и `%Error` в complete-top lint. Нет
-synthesizable `initial`/`$display`/`$readmem`/file I/O/delay/assertion; единственный
-`initial`/`$value$plusargs` — в `besm6_media.sv:422-462` за
-`BESM6_SIM_PRELOAD`, и complete-top `.f` этот макрос не определяет. У media
-attachment один владелец процесса (`p_attach`); FSM-регистры имеют reset. Media
-directed-тест проходит, но два P0-случая в него не входили — теперь добавлены.
+No `LATCH`, `BLKSEQ`, `COMBDLY`, `MULTIDRIVEN`, `UNOPTFLAT`, `UNDRIVEN`,
+`CASEINCOMPLETE`, `IMPLICIT` or `%Error` in complete-top lint. No synthesizable
+`initial`/`$display`/`$readmem`/file I/O/delay/assertion; the only
+`initial`/`$value$plusargs` is in `besm6_media.sv:422-462` behind
+`BESM6_SIM_PRELOAD`, and the complete-top `.f` does not define it. Media
+attachment has one process owner (`p_attach`); FSM registers have reset. The
+media directed test passes; two P0 cases were added.
 
-## Явные не-заявки
+### 14.8. Explicit non-claims
 
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
-- Нет mapped netlist, STA, timing/area closure, CDC/RDC signoff, fmax и
-  потребления; generic-ячейки — не LUT, не µm² и не площадь кристалла.
-- Нет coverage closure: formal 36 задач — safety-доказательства, а 8 FAIL —
-  ожидаемые negative controls; прямой монолитный PDR очереди памяти остаётся
-  UNKNOWN.
-- Hosted math/print/media не объявляются историческими аппаратными
-  контроллерами; guest MMIO/DMA ABI остаётся provisional.
-- Full native MONSYS OS boot, FPGA/board, pinout, BOM, PCB, электрическая
-  квалификация и сертификация не входят в текущий scope.
-- Микрокодовый E64 finish остановлен и в остаток не входит; прежние 180/184/
-  204/206 lint и старые проценты готовности — исторические, не текущий статус.
+- No mapped netlist, STA, timing/area closure, CDC/RDC signoff, fmax or power;
+  generic cells are not LUT/µm²/silicon area.
+- No coverage closure: 36 formal tasks are safety proofs, 8 FAIL are expected
+  negative controls; the direct monolithic memory-queue PDR remains UNKNOWN.
+- Hosted math/print/media are not historical hardware controllers; guest
+  MMIO/DMA ABI is provisional.
+- Full native MONSYS OS boot, FPGA/board, pinout, BOM, PCB, electrical
+  qualification and certification are out of the current scope.
+- E64 microcode finish is stopped and not in the remaining effort; old
+  180/184/204/206 lint and old readiness percentages are historical.
+- The old optimisation protocol stands: any change that increases CPI/cycles on
+  any of the four reference scenarios (`assem`, `b/hello`, `bemsh`,
+  `Dhrystone NUMBER=10`) or breaks exactness is reverted; "area for cycles" is a
+  separate explicit decision with a recorded baseline.
 
-## Заменённые файлы
+## Sources merged
 
-Настоящий документ заменяет три исторических источника (они слиты сюда и
-удалены из дерева):
-
-- `rtl-100-plan.md` — DoD, потоки F/N/M/Q/S/H, gates, зависимости.
-- `effort-forecast.md` — база, интервалы, критический путь.
-- `rtl-quality-backlog.md` — P0–P2, lint/Slang, проверки.
-
-## Следующий этап: оптимизация без ухудшения производительности
-
-Текущий приоритет — **площадь/транзисторы и чистота docs/artifacts**, а не
-заявка на fmax, timing signoff или рост производительности. Любая оптимизация
-считается улучшением только при сохранении точной функциональности и
-неухудшении CPI/тактов. Golden-прогон — эталон-оракул, а не материал для
-подгонки RTL под его внутренности.
-
-### Протокол измерения
-
-До и после каждого изменения, на одном хосте, с одинаковыми флагами и
-tool versions, измеряются четыре реперные точки:
-
-| Сценарий | Что фиксировать |
-|---|---|
-| `assem` (hosted job) | retired, cycles, CPI = cycles/retired, wall-clock отдельно |
-| `b/hello` | то же; проверить, что это тот же golden-сценарий, не сокращённый |
-| `bemsh` (`tapes/bemsh.739`) | retired, cycles, CPI, STOP, вывод |
-| Dhrystone `NUMBER=10` | retired, cycles, CPI; ожидаемая база 7 018 051 / 28 843 429 |
-
-Требования к зачёту:
-
-1. **13/13 golden `.dub` — exact state / 32768 memory / output**, без
-   TIMEOUT/UNSUPPORTED/TOOL_ERROR и без изменения `+EXPECT`/`+DEBUGCONT`.
-2. Для каждого сценария — before/after таблица с абсолютными значениями и
-   дельтой; CPI и cycles не должны вырасти.
-3. **No PASS without evidence**: без лога, команды, коммита и артефакта
-   сравнения результат не считается прохождением. Повторный прогон обязателен
-   при любом подозрении на шум; wall-clock не подменяет cycles/CPI.
-4. Отдельно фиксируются lint (0 warnings), Slang (0 errors / 0 problems) и
-   отсутствие новых formal-регрессий; functional exactness важнее любого
-   area-выигрыша.
-
-### Кандидатные оптимизации
-
-- Удалить неиспользуемый/мёртвый RTL и дублирующиеся mux'ы; каждое удаление
-  подтверждать reachability-анализом и регрессией, а не только синтезом.
-- Разделять/переиспользовать adders и ALU там, где выигрыш по площади больше
-  стоимости дополнительных mux'ов и удлинения critical path.
-- Уточнить inference памяти: SRAM вместо flop-массивов, проверив порты,
-  byte enables, reset/init и точные 32768 слов; inference не должен менять
-  видимое поведение.
-- Заменить mux-feedback на clock-enable, где это убирает flop'ы/mux'ы и не
-  вносит новых reset/X-различий.
-- Убрать debug-only пути из release-конфигурации (трассы, счётчики,
-  `BESM6_SIM_PRELOAD`-ветки), сохранив их в sim-конфигурациях.
-- Сокращать critical path FPU/ALU ретаймингом/перестройкой **без изменения
-  числа тактов** и без изменения округления/результатов.
-- Golden оставить только эталоном сравнения; не оптимизировать под его
-  внутренние адреса, порядок или тайминги.
-
-### Измеренные выигрыши
-
-| Изменение | Площадь | Проверка |
-|---|---|---|
-| FPU: объединены 4 вызова `fpu_add` и 4 ветви `fpu_add_exponent` (`besm6_fpu_unit.sv`) | **90 176 → 59 840 cells (−30 336, −33,6 %)** | `test_besm6_fpu_unit` 3844 checks, pipeline lockstep 41–49, `assem` PASS, cycles 2 631 970 без изменений |
-| Pipeline: logic-only ALU, FPU width trims, store-tag 15→12 | ожидается ~−1,4K gates и −66 FF | lockstep/units PASS, `assem` PASS, cycles 2 631 970 без изменений |
-
-### Release/area config
-
-В `besm6_xc_wrapper.sv` добавлен `BESM6_EXTERNAL_SERVICES`: при нём
-`besm6_math`, `besm6_print` и `besm6_media` не инстанцируются, их выходы
-tie-off, а dispatcher трапает сервисные extracodes. Default (без define)
-остаётся точной RTL-конфигурацией для 13/13.
-
-| Конфигурация | Defines | Назначение |
-|---|---|---|
-| default/signoff | — (или `BESM6_PIPE_CORE`) | 13/13 exact, реальные math/print/media |
-| area/release | `BESM6_PIPE_CORE` + `BESM6_EXTERNAL_SERVICES` | CPU + dispatch без сервисных блоков |
-
-Площадь area-конфига измеряется generic-синтезом (`synth -noabc -noshare`,
-cells/FF), **не** LUT/fmax. Dense media (1 966 080 слов ≈ 94,4 Mb) в любом
-случае остаётся external/host; на кристалле её нет.
-
-### Жёсткое правило
-
-**Любое изменение, которое увеличивает CPI/cycles хотя бы на одном из
-четырёх сценариев или ломает exactness (state/32768 memory/output, 13/13),
-подлежит откату.** Компромисс «площадь в обмен на такты» не принимается
-молча: он либо отклоняется, либо оформляется отдельным явным решением с
-зафиксированным baseline и повторным замером. Пока такого решения нет,
-действует точная и неизменная по производительности версия; приоритет —
-площадь/транзисторы и приведение docs/artifacts в порядок, а не fmax-заявки.
+- `docs/besm6-fpga-plan.md` — authoritative 12 phases, profiles, critical path,
+  risks, acceptance matrix and next actions.
+- `docs/roadmap.md` — old status snapshot, Definition of Done, F/N/M/Q/S/H
+  gates, effort estimate, verification-first principles and P0–P2 quality
+  backlog, retained as §11–§14.

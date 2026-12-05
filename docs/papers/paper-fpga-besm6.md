@@ -79,9 +79,9 @@
 
 ### 4.1. Историческая машина
 
-БЭСМ-6 разрабатывалась как машина для крупных научно-технических расчётов и прошла государственную приёмку в 1967 году; серийное производство продолжалось с 1968 по 1987 год [1, 2]. Архитектурно это 48-битная машина с 15-битным словным адресом, то есть с адресным пространством 32 768 слов. Слово содержит две 24-битные команды; левая и правая половины выбираются признаком `H`. Регистровый набор включает сумматор `A` (48 бит), регистр младших разрядов `Y` (48), регистр режима `R` (6), регистр изменения команд `C` (15) и **16-регистровое поле** `M0..M15` по 15 бит: `M0` — константа нуль, поэтому реально используются **15** индексных регистров, а `M15` служит указателем стека. Система команд насчитывает 50 архитектурных команд в шести группах; декодер RTL перечисляет 80 кодовых значений — 64 короткоформатных и 16 длинноформатных, включая резервные и экстракодные [`isa.md`](isa.md).
+БЭСМ-6 разрабатывалась как машина для крупных научно-технических расчётов и прошла государственную приёмку в 1967 году; серийное производство продолжалось с 1968 по 1987 год [1, 2]. Архитектурно это 48-битная машина с 15-битным словным адресом, то есть с адресным пространством 32 768 слов. Слово содержит две 24-битные команды; левая и правая половины выбираются признаком `H`. Регистровый набор включает сумматор `A` (48 бит), регистр младших разрядов `Y` (48), регистр режима `R` (6), регистр изменения команд `C` (15) и **16-регистровое поле** `M0..M15` по 15 бит: `M0` — константа нуль, поэтому реально используются **15** индексных регистров, а `M15` служит указателем стека. Система команд насчитывает 50 архитектурных команд в шести группах; декодер RTL перечисляет 80 кодовых значений — 64 короткоформатных и 16 длинноформатных, включая резервные и экстракодные [`isa.md`](../isa.md).
 
-Историческая машина имела два перекрывающихся конвейера — управления и арифметики — и ассоциативную буферную память на 16 слов, которую следует считать кэшем данных, а не TLB. Виртуальная память строилась на регистрах приписки: 32 регистра, по одному на 1024-словный математический лист (старшие 5 разрядов 15-битного адреса); в регистре хранился номер физического листа, более широкий, чем 5 бит (6 бит для 64K, 7 для 128K). Отдельные регистры защиты (4×8 бит) закрывали листы, а нулевой регистр приписки означал «лист закрыт» и давал прерывание. Подкачка выполнялась операционной системой через барабаны и диски; экстракод `*70` обслуживал обмен, а политика замещения принадлежала ОС [`paging-swap.md`](paging-swap.md). Для FPGA-реализации важно, что исторический лист — 1024 слова = 6144 байта = ровно 12 SD-секторов; поэтому выбранная гранулярность **совпадает** с исторической, а современным расширением являются fault-driven PTE с `present`/`modified`/`referenced` (§5.5, §9.1).
+Историческая машина имела два перекрывающихся конвейера — управления и арифметики — и ассоциативную буферную память на 16 слов, которую следует считать кэшем данных, а не TLB. Виртуальная память строилась на регистрах приписки: 32 регистра, по одному на 1024-словный математический лист (старшие 5 разрядов 15-битного адреса); в регистре хранился номер физического листа, более широкий, чем 5 бит (6 бит для 64K, 7 для 128K). Отдельные регистры защиты (4×8 бит) закрывали листы, а нулевой регистр приписки означал «лист закрыт» и давал прерывание. Подкачка выполнялась операционной системой через барабаны и диски; экстракод `*70` обслуживал обмен, а политика замещения принадлежала ОС [`paging-swap.md`](../soc.md). Для FPGA-реализации важно, что исторический лист — 1024 слова = 6144 байта = ровно 12 SD-секторов; поэтому выбранная гранулярность **совпадает** с исторической, а современным расширением являются fault-driven PTE с `present`/`modified`/`referenced` (§5.5, §9.1).
 
 Ориентировочная производительность оригинала — около 1 MIPS. Это не результат единого бенчмарка: исторические оценки относятся к разным нагрузкам и к разным определениям «операции». Поэтому в §8.5 сравнение ведётся пооперационно и отдельно для двух источников, а не через единственную цифру «во сколько раз быстрее».
 
@@ -130,7 +130,7 @@
 
 ### 5.2. Эталонное ядро
 
-Базовое ядро `besm6_core` — явная четырёхфазная машина `RPK → PVR → SPOP → IZOP → RETIRE` (рис. 1, 3). Фаза RPK выбирает половину слова и выдаёт fetch; PVR декодирует слово, захватывает `K/H` и готовит адрес; SPOP читает `A/Y/R/C/M` и memory-операнд; IZOP выполняет ALU/FPU, стековую форму или экстракод; RETIRE публикует `A/Y/R/C/M/K/H` и инкрементирует `retired_o`. За один такт выполняется не более одной фазы, поэтому даже регистровая инструкция стоит около четырёх тактов. Отсюда измеренный CPI golden-ядра 4,110–4,373 и агрегат 4,190 на 13 примерах [`regression.md`](regression.md).
+Базовое ядро `besm6_core` — явная четырёхфазная машина `RPK → PVR → SPOP → IZOP → RETIRE` (рис. 1, 3). Фаза RPK выбирает половину слова и выдаёт fetch; PVR декодирует слово, захватывает `K/H` и готовит адрес; SPOP читает `A/Y/R/C/M` и memory-операнд; IZOP выполняет ALU/FPU, стековую форму или экстракод; RETIRE публикует `A/Y/R/C/M/K/H` и инкрементирует `retired_o`. За один такт выполняется не более одной фазы, поэтому даже регистровая инструкция стоит около четырёх тактов. Отсюда измеренный CPI golden-ядра 4,110–4,373 и агрегат 4,190 на 13 примерах [`regression.md`](../verification.md).
 
 Такое управление прозрачно и упрощает дифференциальную отладку, но ограничивает производительность: резерв находится в самом четырёхфазном расписании, а не в «редких stall». Именно поэтому был разработан конвейер.
 
@@ -160,7 +160,7 @@ Hazard/forwarding реализован комбинационным блоком
 
 **Таблица 3. Историческая и выбранная MMU.**
 
-| Свойство | Историческая БЭСМ-6 [`paging-swap.md`](paging-swap.md) | Выбранная `besm6_mmu_paged` |
+| Свойство | Историческая БЭСМ-6 [`paging-swap.md`](../soc.md) | Выбранная `besm6_mmu_paged` |
 |---|---|---|
 | Размер листа/страницы | 1024 слова (6144 байта = 12 SD-секторов) | 1024 слова (совпадает) |
 | Записей в таблице | 32 регистра приписки (5-битный номер листа + 10-битный offset) | 32 виртуальные страницы (5-битный VPN + 10-битный offset) |
@@ -179,7 +179,7 @@ Hazard/forwarding реализован комбинационным блоком
 
 `besm6_bus` — single-outstanding арбитр с приоритетами `refresh > fetch > data > service/DMA`. Возрастные счётчики и `STARVE_LIMIT` защищают от голодания; `ready` — однотактовый completion pulse, payload стабилен до `ready`, после завершения `req` снимается минимум на такт. `besm6_service_arbiter` владеет единственным service-портом: `boot_copy > xc_wrapper > external DMA`; во время boot активен только boot_copy, для DMA есть starvation escape.
 
-`besm6_mem_controller` обслуживает 32K × 48 при одном SRAM-порте. Очередь записи содержит 8 записей; ready выдаётся, как только есть слот; store-to-load forwarding берёт новейшую совпадающую запись. Fetch имеет приоритет над drain, начатая запись не преемптится. Zero-operand: адрес 0 читается как 0, store отбрасывается. В FPGA-профилях ширина адреса параметризуется (`ADDR_W = 15/16/17`), а шина zero-extend до 24 бит, чтобы физические 15/16/17-битные адреса оставались словными. Карта памяти, MMIO и IRQ/DMA-контракт описаны в [`soc.md`](soc.md).
+`besm6_mem_controller` обслуживает 32K × 48 при одном SRAM-порте. Очередь записи содержит 8 записей; ready выдаётся, как только есть слот; store-to-load forwarding берёт новейшую совпадающую запись. Fetch имеет приоритет над drain, начатая запись не преемптится. Zero-operand: адрес 0 читается как 0, store отбрасывается. В FPGA-профилях ширина адреса параметризуется (`ADDR_W = 15/16/17`), а шина zero-extend до 24 бит, чтобы физические 15/16/17-битные адреса оставались словными. Карта памяти, MMIO и IRQ/DMA-контракт описаны в [`soc.md`](../soc.md).
 
 ### 5.7. Boot, экстракоды и сервисы
 
@@ -195,21 +195,21 @@ E67 реализует one-shot fetch/memory watchpoint: arm, hit, abort без 
 
 ### 5.9. Рисунки RTL-уровня
 
-Схемы построены по фактическим инстансам RTL; их описание — в [`architecture-diagrams.md`](architecture-diagrams.md). Ниже — четыре рисунка RTL-уровня; на каждый есть явная ссылка в тексте (§5.2, §5.3, §5.5, §5.6).
+Схемы построены по фактическим инстансам RTL; их описание — в [`architecture-diagrams.md`](../architecture.md). Ниже — четыре рисунка RTL-уровня; на каждый есть явная ссылка в тексте (§5.2, §5.3, §5.5, §5.6).
 
-![Рис. 1. Общая архитектура SoC: CPU, MMU, шина, память, boot, сервисы и периферия.](diagrams/01-general-soc.png)
+![Рис. 1. Общая архитектура SoC: CPU, MMU, шина, память, boot, сервисы и периферия.](../diagrams/01-general-soc.png)
 
 *Рис. 1. Общий SoC `besm6_soc_complete_top`. Сервисный/DMA-путь идёт через `service_arbiter` в обход MMU, то есть по физическим адресам (см. §5.6). Исходник: `diagrams/01-general-soc.svg`.*
 
-![Рис. 2. Тракт виртуального адреса и paging: PTE, page-fault, direct/identity.](diagrams/02-address-paging.png)
+![Рис. 2. Тракт виртуального адреса и paging: PTE, page-fault, direct/identity.](../diagrams/02-address-paging.png)
 
 *Рис. 2. Тракт адреса и paging (см. §5.5). `PAGE_SIZE = 1024` слова, `PHYS_PAGES = 32/64/128`; две копии MMU получают общие записи PTE/RP/RZ. Исходник: `diagrams/02-address-paging.svg`.*
 
-![Рис. 3. Структура процессора: I/A/D-шины, M[1..15], ALU и FPU.](diagrams/06-processor.png)
+![Рис. 3. Структура процессора: I/A/D-шины, M[1..15], ALU и FPU.](../diagrams/06-processor.png)
 
 *Рис. 3. Структура процессора (см. §5.2, §5.4): fetch/decode, address unit, индексные регистры, ALU, FPU, extracode, supervisor/IRQ. Исходник: `diagrams/06-processor.svg`.*
 
-![Рис. 4. Конвейер IF/ID/EX/MEM-WB: stage-регистры, forwarding/stall, 2-stage FPU, fetch FIFO и flush/redirect.](diagrams/07-pipeline.png)
+![Рис. 4. Конвейер IF/ID/EX/MEM-WB: stage-регистры, forwarding/stall, 2-stage FPU, fetch FIFO и flush/redirect.](../diagrams/07-pipeline.png)
 
 *Рис. 4. Конвейер IF/ID/EX/MEM-WB (см. §5.3): stage-регистры, forwarding/stall, 2-stage FPU, fetch FIFO и flush/redirect. Исходник: `diagrams/07-pipeline.svg`.*
 
@@ -236,7 +236,7 @@ E67 реализует one-shot fetch/memory watchpoint: arm, hit, abort без 
 | **Tang 138K** | GW5AST-LV138PG484A, 6,12 Mb B-SRAM | B-SRAM | B-SRAM | external SRAM / DDR3 seam | opt-in | PL SD SPI / AE350 | да: 4 конфигурации, boot + paging TB | **not claimed** |
 | **Tang 60K** | GW5AT-LV60PG484A, 118 BSRAM ≈2,12 Mb | B-SRAM | — | — | opt-in | PL SD SPI | да: 32K wrapper, boot + paging TB | **not claimed** |
 
-*Таблица 4. FPGA-профили [`fpga-profiles.md`](fpga-profiles.md). Колонка «elaborated + smoke» означает elaboration и directed smoke, а **не** размещение, bitstream или board-level fmax. Ёмкостные оценки — арифметика, не fit; отдельной колонки fit/utilization нет, потому что её значение — **not claimed** для всех четырёх профилей.*
+*Таблица 4. FPGA-профили [`fpga-profiles.md`](../boards.md). Колонка «elaborated + smoke» означает elaboration и directed smoke, а **не** размещение, bitstream или board-level fmax. Ёмкостные оценки — арифметика, не fit; отдельной колонки fit/utilization нет, потому что её значение — **not claimed** для всех четырёх профилей.*
 
 Ключевые ёмкостные ограничения:
 
@@ -281,15 +281,15 @@ Swap-геометрия совпадает с SD-store: страница = 12 с
 
 Три рисунка ниже показывают board-обвязку профилей; каждый обсуждается в §6.2–6.3. Рис. 5 относится к A200T, рис. 6 — к Zynq-7020, рис. 7 — к Tang 138K.
 
-![Рис. 5. A200T: board-обвязка, SoC, 32/64/128K B-SRAM, SD media.](diagrams/03-a200t.png)
+![Рис. 5. A200T: board-обвязка, SoC, 32/64/128K B-SRAM, SD media.](../diagrams/03-a200t.png)
 
 *Рис. 5. A200T (см. §6.2). Все три конфигурации ёмкостно помещаются в B-SRAM; 128K занимает примерно половину. Default — 32K direct/identity. Исходник: `diagrams/03-a200t.svg`.*
 
-![Рис. 6. Zynq-7020: PS (ARM) + PL, AXI-Lite, PS DDR и external SRAM.](diagrams/04-zynq7020.png)
+![Рис. 6. Zynq-7020: PS (ARM) + PL, AXI-Lite, PS DDR и external SRAM.](../diagrams/04-zynq7020.png)
 
 *Рис. 6. Zynq-7020 (см. §6.2). 32/64K — BRAM; 128K — внешняя SRAM, так как 6,29 Mb > 4,9 Mb BRAM. PS владеет SD/FAT и swap-политикой. Исходник: `diagrams/04-zynq7020.svg`.*
 
-![Рис. 7. Tang 138K: B-SRAM 32/64K, external SRAM / DDR3 seam для 128K.](diagrams/05-tang138k.png)
+![Рис. 7. Tang 138K: B-SRAM 32/64K, external SRAM / DDR3 seam для 128K.](../diagrams/05-tang138k.png)
 
 *Рис. 7. Tang 138K (см. §6.2). 128K × 48 = 6,29 Mb > 6,12 Mb B-SRAM, поэтому on-chip массив для 128K не выбирается; DDR3 — явный non-functional seam. Исходник: `diagrams/05-tang138k.svg`.*
 
@@ -297,7 +297,7 @@ Swap-геометрия совпадает с SD-store: страница = 12 с
 
 ### 7.1. Функциональный гейт 13/13
 
-Главный критерий корректности — точное совпадение с независимым C#-эталоном на hosted `.dub`-заданиях. PASS означает: RTL дошёл до STOP; финальные `K/H/A/Y/R/C` и `c_active` совпали; все 32 768 слов памяти совпали; декодированный вывод совпал. Дополнительно в PASS входят `M23/M26/M27` и supervisor-состояние там, где они определены сценарием; `M1..M15` репортируются и дают предупреждение при отличии, но не входят в обязательные проверки PASS. Для runner'а `tools/dub_regression.py` PASS дополнительно требует точного сравнения вывода. Это не пошаговая эквивалентность и не native OS boot: C# и RTL исполняются независимо [`regression.md`](regression.md).
+Главный критерий корректности — точное совпадение с независимым C#-эталоном на hosted `.dub`-заданиях. PASS означает: RTL дошёл до STOP; финальные `K/H/A/Y/R/C` и `c_active` совпали; все 32 768 слов памяти совпали; декодированный вывод совпал. Дополнительно в PASS входят `M23/M26/M27` и supervisor-состояние там, где они определены сценарием; `M1..M15` репортируются и дают предупреждение при отличии, но не входят в обязательные проверки PASS. Для runner'а `tools/dub_regression.py` PASS дополнительно требует точного сравнения вывода. Это не пошаговая эквивалентность и не native OS boot: C# и RTL исполняются независимо [`regression.md`](../verification.md).
 
 Состав 13 примеров: `algol`, `assem`, `b/fibonacci`, `b/hello`, `bemsh`, `dhrystone-baseline-ftn`, `dhrystone-baseline`, `dhrystone-num1-ftn`, `dhrystone-num10-ftn`, `forex`, `fortran`, `ftn`, `pascal`. Финальный gate 03.12.2026 на слитом main выполнен тремя группами; уникально все 13 — PASS exact, 0 TIMEOUT / UNSUPPORTED / TOOL_ERROR. Суммарно измерено 48 575 982 retired и 203 522 738 тактов, агрегатный CPI = 4,190. Ранее те же 13 прошли на снимках `b8b964d` и `97f8a70`; повтор на текущем дереве подтвердил отсутствие регрессии.
 
@@ -307,29 +307,29 @@ Swap-геометрия совпадает с SD-store: страница = 12 с
 
 ### 7.2. Конвейер: два разных снимка
 
-Нужно различать два результата. **Pre-FPU-split baseline** — это конвейер до разделения быстрого пути FPU и до index-order FIFO. На нём end-to-end `.dub` дали **13/13 PASS exact**: STOP, state, память (0/32768 расхождений) и вывод совпали с C#. Доказательство — объединение трёх прогонов: main 6 PASS, small 5 PASS (один дубликат `bemsh`), remaining Dhrystone 3 PASS. Десять примеров сняты до retimed FPU, три Dhrystone — после (`c8d90fc`); агрегатный CPI 2,776 — производное число по 13 строкам, а не чистый retimed-результат [`pipeline.md`](pipeline.md). Именно этот снимок даёт цифру 13/13 и CPI 2,776; её нельзя автоматически переносить на ветку 21,65 МГц.
+Нужно различать два результата. **Pre-FPU-split baseline** — это конвейер до разделения быстрого пути FPU и до index-order FIFO. На нём end-to-end `.dub` дали **13/13 PASS exact**: STOP, state, память (0/32768 расхождений) и вывод совпали с C#. Доказательство — объединение трёх прогонов: main 6 PASS, small 5 PASS (один дубликат `bemsh`), remaining Dhrystone 3 PASS. Десять примеров сняты до retimed FPU, три Dhrystone — после (`c8d90fc`); агрегатный CPI 2,776 — производное число по 13 строкам, а не чистый retimed-результат [`pipeline.md`](../microarchitecture.md). Именно этот снимок даёт цифру 13/13 и CPI 2,776; её нельзя автоматически переносить на ветку 21,65 МГц.
 
 **Новая ветка** с 2-стадийным FPU и index-order FIFO (`3e2cd4c`) проверена полностью: **13/13 PASS exact**. Семь примеров — `assem`, `fortran`, `ftn`, `pascal`, `algol`, `bemsh`, `forex`; `b/hello` — 5 735 543 retired, 18 429 948 тактов; `b/fibonacci` — 7 887 113 retired, 24 168 251 такт; `dhrystone-baseline` — 5 623 553 / 16 253 988; `dhrystone-baseline-ftn` — 6 998 824 / 19 126 795; `dhrystone-num1-ftn` — 7 001 021 / 19 132 890; `dhrystone-num10-ftn` — 7 018 051 / 19 180 298. Все STOP/state/memory/output совпали с C#. CPI-агрегат ветки на 13 не пересчитан; 2,776 остаётся pre-FPU-split baseline.
 
-Второй способ проверки — lockstep golden и pipeline по индексу retired: `K/H/A/Y/R/C/ApplyC`, `M1..M15`, trap/unsupported/halted, supervisor state, упорядоченная трасса записей памяти и финальные 32 768 слов. Канонический sweep — **80/80 кодов декодера** (64 коротких + 16 длинных, включая reserved/trap/extracode; архитектурный набор — 50 команд). Directed-программы 1–40 покрывают ALU, load-use, store, `H`-half, ветвления, стековые формы, `UTC/WTC`, self-modifying code, FPU, extracode, vector, halt/trap, fault, supervisor, IRQ и E67. Seeded-random — 100 × 64 retire для обычного набора, IRQ и E67/IRQ, плюс 100 × 64 с ready-jitter. Negative controls обязательны: directed 6/9 падают при отключённой store-to-fetch coherence; компаратор ловит подмену `A/M5/K`; debug/IRQ-прогоны падают без реального hit/ack [`pipeline.md`](pipeline.md).
+Второй способ проверки — lockstep golden и pipeline по индексу retired: `K/H/A/Y/R/C/ApplyC`, `M1..M15`, trap/unsupported/halted, supervisor state, упорядоченная трасса записей памяти и финальные 32 768 слов. Канонический sweep — **80/80 кодов декодера** (64 коротких + 16 длинных, включая reserved/trap/extracode; архитектурный набор — 50 команд). Directed-программы 1–40 покрывают ALU, load-use, store, `H`-half, ветвления, стековые формы, `UTC/WTC`, self-modifying code, FPU, extracode, vector, halt/trap, fault, supervisor, IRQ и E67. Seeded-random — 100 × 64 retire для обычного набора, IRQ и E67/IRQ, плюс 100 × 64 с ready-jitter. Negative controls обязательны: directed 6/9 падают при отключённой store-to-fetch coherence; компаратор ловит подмену `A/M5/K`; debug/IRQ-прогоны падают без реального hit/ack [`pipeline.md`](../microarchitecture.md).
 
 На новой ветке проходят **30 pipeline-тестов**, `ISA_SWEEP PASS opcodes=80/80`, `FPU_UNIT_TB PASS ops=21 checks=7844`, `RETIMED_FPU_LOCKSTEP programs=41..49` и три random-прогона. Sweep — по одному образу на код, а не 80 разных исторических инструкций; random дополняет directed, но не заменяет coverage. Это функциональная эквивалентность на выбранных сценариях, а не доказательство отсутствия всех hazard'ов ; 13/13 на новой ветке подтверждено.
 
 ### 7.3. Paged MMU: 147 проверок
 
-Standalone-модуль `besm6_mmu_paged` проверен directed testbench'ем: трансляция, `present/modified/referenced`, причины page-fault, защита `r/w/x`, supervisor, `assignment_blocked`, ROM-окно, RP/RZ round-trip, 32/64/128 страниц, identity и remap. Итог — **147 checks**, шесть pytest-тестов; отдельно проверены 32/64/128 конфигурации [`paging-swap.md`](paging-swap.md). В FPGA-профилях paged MMU проверен elaboration и directed smoke: A200T — PTE read-back, direct mode, remap vpage→ppn, OR-merge `modified`, unmapped-page fault; Zynq — 32K/64K/128K direct и 32K/128K paged, включая remap виртуальной страницы 0 на физическую 2 и boot по транслированному адресу; Tang — четыре конфигурации, boot и paging TB.
+Standalone-модуль `besm6_mmu_paged` проверен directed testbench'ем: трансляция, `present/modified/referenced`, причины page-fault, защита `r/w/x`, supervisor, `assignment_blocked`, ROM-окно, RP/RZ round-trip, 32/64/128 страниц, identity и remap. Итог — **147 checks**, шесть pytest-тестов; отдельно проверены 32/64/128 конфигурации [`paging-swap.md`](../soc.md). В FPGA-профилях paged MMU проверен elaboration и directed smoke: A200T — PTE read-back, direct mode, remap vpage→ppn, OR-merge `modified`, unmapped-page fault; Zynq — 32K/64K/128K direct и 32K/128K paged, включая remap виртуальной страницы 0 на физическую 2 и boot по транслированному адресу; Tang — четыре конфигурации, boot и paging TB.
 
 Что это не доказывает: нет page walk, TLB и end-to-end swap-политики; нет native OS handler'а; нет реальной SD-карты. 147 проверок — directed-покрытие механизма, а не исчерпывающая верификация всех комбинаций PTE/RP/RZ. Две копии PTE и OR-merge статусных битов проверены directed, но не формально. **Полный цикл E70-swap с синтетическим handler'ом не реализован**; это явный gap, а не скрытое допущение (S4).
 
 ### 7.4. Формальный контур: 36 задач
 
-Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 ожидаемых FAIL** (negative controls) на снимке `c4da371` [`formal/README.md`](../synth/formal/README.md). Он включает BMC, unbounded PDR, cover и negative controls для шины, арбитра, boot copy, dispatch, памяти, fetch-FIFO и hazard/forwarding. Очередь памяти доказана композиционно: сначала инварианты refinement, затем полный набор с ними как леммами. Для fetch-FIFO unbounded доказаны control/order/slots, но invalidation — только bounded BMC depth 20. Свойства — clocked immediate assertions в formal-копиях, потому что SVA не принимается frontend'ами. PDR доказывает safety после reset; liveness/fair progress не доказываются.
+Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2 UNKNOWN (SMT induction), 8 ожидаемых FAIL** (negative controls) на снимке `c4da371` [`formal/README.md`](../../synth/formal/README.md). Он включает BMC, unbounded PDR, cover и negative controls для шины, арбитра, boot copy, dispatch, памяти, fetch-FIFO и hazard/forwarding. Очередь памяти доказана композиционно: сначала инварианты refinement, затем полный набор с ними как леммами. Для fetch-FIFO unbounded доказаны control/order/slots, но invalidation — только bounded BMC depth 20. Свойства — clocked immediate assertions в formal-копиях, потому что SVA не принимается frontend'ами. PDR доказывает safety после reset; liveness/fair progress не доказываются.
 
 Прямой монолитный PDR остаётся UNKNOWN: 20/22 outputs, frame 17, около 2516 clauses, ~147 с, без counterexample. Это ограничение поиска, а не PASS. **36 задач — safety-доказательства, не coverage closure**; полный SoC, wrapper, DRAM и media не покрыты. Negative controls ловят order bug на шаге 10/frame 10 и occupancy на шаге 16; без них PASS не считался бы доказательством.
 
 ### 7.5. FPGA smoke и модульный набор
 
-Для A200T проверены Slang/Icarus elaboration, directed paging TB, 64K/128K wrappers; Yosys `check` для `besm6_mem_bsram` — 0 структурных проблем, полный flattened check не завершён в локальном бюджете и не заявляется. Для Zynq — Slang 0 ошибок для 32K direct, 32K/64K/128K paged; Icarus elaboration; Yosys `hierarchy -check` PASS; `check -assert` на AXI-Lite блоках; smoke PASS для 32K/64K/128K и paged. Для Tang — Icarus 32K/64K/128K-SRAM/128K-DDR3, boot smoke, paging integration, Yosys/Slang `hierarchy -check; stat` для четырёх профилей, все exit 0 [`fpga/a200t/README.md`](../fpga/a200t/README.md), [`fpga/zynq/README.md`](../fpga/zynq/README.md), [`fpga/tang138k/README.md`](../fpga/tang138k/README.md).
+Для A200T проверены Slang/Icarus elaboration, directed paging TB, 64K/128K wrappers; Yosys `check` для `besm6_mem_bsram` — 0 структурных проблем, полный flattened check не завершён в локальном бюджете и не заявляется. Для Zynq — Slang 0 ошибок для 32K direct, 32K/64K/128K paged; Icarus elaboration; Yosys `hierarchy -check` PASS; `check -assert` на AXI-Lite блоках; smoke PASS для 32K/64K/128K и paged. Для Tang — Icarus 32K/64K/128K-SRAM/128K-DDR3, boot smoke, paging integration, Yosys/Slang `hierarchy -check; stat` для четырёх профилей, все exit 0 [`fpga/a200t/README.md`](../../fpga/a200t/README.md), [`fpga/zynq/README.md`](../../fpga/zynq/README.md), [`fpga/tang138k/README.md`](../../fpga/tang138k/README.md).
 
 Полный `unittest discover` на слитом main — **359 ran, OK, 6 skipped, 0 failures/errors** (417 с, 03.12.2026). Fast CI — PASS. Исторические clean-checkout числа (345 ran / 337 OK / 8 skipped) сохранены как снимок. Число тестов не равно покрытию: functional coverage bins не закрывались; часть тестов — elaboration/directed, а не эквивалентность. Чтобы это не читалось как «359 equivalence tests», ниже приведена разбивка по категориям (табл. 5).
 
@@ -440,7 +440,7 @@ Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2
 
 ### 8.3. Sky130 HD: площадь логики
 
-Sky130 — только **area**, без timing, placement, CTS, parasitics и power. Использован Yosys 0.71+140, Liberty `sky130_fd_sc_hd__tt_025C_1v80.lib`, `read_slang`, `synth -noabc -noshare`, `dfflibmap`, `abc -liberty` с сокращённым скриптом `strash; map` без area recovery. Top — `besm6_core_pipe`, без SRAM и SoC-wrapper'а [`sta/README.md`](../synth/sta/README.md). Результат — в табл. 11.
+Sky130 — только **area**, без timing, placement, CTS, parasitics и power. Использован Yosys 0.71+140, Liberty `sky130_fd_sc_hd__tt_025C_1v80.lib`, `read_slang`, `synth -noabc -noshare`, `dfflibmap`, `abc -liberty` с сокращённым скриптом `strash; map` без area recovery. Top — `besm6_core_pipe`, без SRAM и SoC-wrapper'а [`sta/README.md`](../../synth/sta/README.md). Результат — в табл. 11.
 
 **Таблица 11. Sky130 HD mapped area.**
 
@@ -455,11 +455,11 @@ Sky130 — только **area**, без timing, placement, CTS, parasitics и p
 | Generic `besm6_core_pipe` (ср. точка) | 76 212 cells / 2 960 FF | measured (generic) |
 | Generic golden `besm6_core` | 181 304 cells / 1 239 FF | measured (generic) |
 
-*Таблица 11. Sky130 HD mapped area для `besm6_core_pipe`. **Measured (area only)**. Это один проход ABC без area recovery; число консервативно и не является PPA. SRAM, IO, power и timing не включены. Liberty-корнер — только `tt_025C_1v80`; другие корнеры не запускались. Generic-точки для сравнения — [`stat/README.md`](../synth/stat/README.md).*
+*Таблица 11. Sky130 HD mapped area для `besm6_core_pipe`. **Measured (area only)**. Это один проход ABC без area recovery; число консервативно и не является PPA. SRAM, IO, power и timing не включены. Liberty-корнер — только `tt_025C_1v80`; другие корнеры не запускались. Generic-точки для сравнения — [`stat/README.md`](../../synth/stat/README.md).*
 
 **Чувствительность и граница (M8).** Литеральный default-скрипт `abc -liberty` (с `&fraig -x`, `dretime`, `&dch -f` area recovery) **не завершился** на 81 839-cell combinational cloud: после ~8 минут ABC CPU он не выдал mapped output и был остановлен. Это ограничение runtime на данном хосте, а не отказ дизайна. Поэтому 0,507 мм² — **консервативная верхняя оценка** для этого Liberty/flow: один `strash; map` без area/don't-care recovery. Quality-oriented ABC мог бы дать **меньше**; мы не утверждаем, что 0,507 мм² — минимум. Обратное (что оптимизированный flow даст больше) маловероятно, но не проверено. Это не PPA и не «площадь полной машины».
 
-0,507 мм² — площадь только логики ядра. Память 32K × 48 на 6T-SRAM — порядка 9,4 млн транзисторов и, по грубой оценке, 1,2–1,8 мм², то есть примерно в 2,5–3,5 раза больше логики; это **estimate**, не измерение. 128K × 48 в этот top не входит и в площади не учтён. Поэтому 0,507 мм² нельзя сравнивать с площадью «полной БЭСМ-6» или с кристаллом с памятью. Для ASIC timing нужны OpenSTA/OpenROAD, Liberty/SDC и размещённый netlist; на доступных хостах их нет. Linux OSS CAD Suite содержит yosys/nextpnr/verilator/iverilog, но не `sta`/`openroad`; это зафиксировано в [`sta/README.md`](../synth/sta/README.md).
+0,507 мм² — площадь только логики ядра. Память 32K × 48 на 6T-SRAM — порядка 9,4 млн транзисторов и, по грубой оценке, 1,2–1,8 мм², то есть примерно в 2,5–3,5 раза больше логики; это **estimate**, не измерение. 128K × 48 в этот top не входит и в площади не учтён. Поэтому 0,507 мм² нельзя сравнивать с площадью «полной БЭСМ-6» или с кристаллом с памятью. Для ASIC timing нужны OpenSTA/OpenROAD, Liberty/SDC и размещённый netlist; на доступных хостах их нет. Linux OSS CAD Suite содержит yosys/nextpnr/verilator/iverilog, но не `sta`/`openroad`; это зафиксировано в [`sta/README.md`](../../synth/sta/README.md).
 
 ### 8.4. CPI и IPS
 
@@ -554,7 +554,7 @@ Default остаётся golden, потому что он проще, лучше
 
 ### 9.8. Площадь, fit и экономика
 
-ECP5-85F: ядро занимает 20–25 % LUT4, 5 % FF, 9 % DSP, 0 BRAM (табл. 9). Это позволяет добавить память и периферию, но не доказывает fit полного SoC [`chip-economics.md`](chip-economics.md): 32K × 48 = 1,57 Mb при 3,7 Mb B-SRAM ёмкостно возможно, однако размещение, I/O и timing не проверены. 128K на ECP5 не рассматривается: 6,29 Mb > 3,7 Mb. A200T — единственный профиль, где все три конфигурации ёмкостно помещаются в B-SRAM; Zynq и Tang для 128K требуют внешней памяти.
+ECP5-85F: ядро занимает 20–25 % LUT4, 5 % FF, 9 % DSP, 0 BRAM (табл. 9). Это позволяет добавить память и периферию, но не доказывает fit полного SoC [`chip-economics.md`](../performance.md): 32K × 48 = 1,57 Mb при 3,7 Mb B-SRAM ёмкостно возможно, однако размещение, I/O и timing не проверены. 128K на ECP5 не рассматривается: 6,29 Mb > 3,7 Mb. A200T — единственный профиль, где все три конфигурации ёмкостно помещаются в B-SRAM; Zynq и Tang для 128K требуют внешней памяти.
 
 Sky130: 0,507 мм² — только логика. Память доминирует: 32K × 48 на 6T-SRAM ~9,4 млн транзисторов (estimate) против ~0,5–0,8 млн логики. Это объясняет, почему «полная машина на кристалле» экономически зависит от SRAM-макросов, а не от логики. 128K × 48 на кристалле — ещё дороже; media dense (1 966 080 слов) на кристалле невозможно. Отсюда архитектурный вывод: логика — FPGA/ASIC, память — макросы или внешняя, media — SD/внешняя.
 
@@ -562,7 +562,7 @@ Sky130: 0,507 мм² — только логика. Память доминир�
 
 1. **Нет fit, utilization, bitstream и board-level fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K.** В окружении нет Vivado, Gowin EDA и Petalinux. Профили проверены Slang/Icarus elaboration, Yosys `hierarchy -check` и directed smoke; это не размещение и не битстрим. XDC/CST — placeholder'ы, pinout не подтверждён. OSS nextpnr дал **pipeline-core OOC** fit GW5AST-138C (`besm6_core_pipe_ooc`): **20,31 МГц, 24 967 LUT4, 4 484 FF**, экспериментальный CST, hold/timing warnings — это не golden board top, не board-level и не полный SoC; golden Tang top (`besm6_core`) fmax не измерен. GW5AT-60B fit не прогонялся; 60K — только 32K; барабаны по умолчанию на SD, DDR3 — опция. Утверждение «проект помещается на A200T» было бы **not claimed**, даже если ёмкостная арифметика сходится.
 2. **ECP5 — единственная FPGA с измеренным post-route fmax полного core-harness.** 7,65/18,37/21,65/22,77 МГц — LFE5U-85F, CABGA381, block-level OOC harness, legacy ABC, seed 1 (и seed 2 в этой ревизии для 18,37/21,65). Для `fpu-div-pack` измерены seeds 1–3: 22,77/20,71/22,03 МГц. Это core-internal reg-to-reg, не board I/O и не system fmax. Xilinx/Tang board fmax не измерен; OSS core-only GW5AST-138C (20,31 МГц) — не sign-off, а переносить число на 6-LUT Xilinx нельзя. Для 18,37/21,65 МГц это **два seed'а, а не распределение**; для 22,77 МГц — три seed'а (20,71–22,77), но это малая выборка.
-3. **Нет ASIC timing.** Sky130 даёт только площадь; нет OpenSTA/OpenROAD, Liberty/SDC/mapped netlist для timing, нет placement/CTS/parasitics/power. На Linux OSS CAD Suite есть yosys/nextpnr/verilator/iverilog, но нет `sta`/`openroad`; это зафиксировано в [`sta/README.md`](../synth/sta/README.md). 0,507 мм² — не PPA и не fmax, а консервативная оценка одного ABC-прохода.
+3. **Нет ASIC timing.** Sky130 даёт только площадь; нет OpenSTA/OpenROAD, Liberty/SDC/mapped netlist для timing, нет placement/CTS/parasitics/power. На Linux OSS CAD Suite есть yosys/nextpnr/verilator/iverilog, но нет `sta`/`openroad`; это зафиксировано в [`sta/README.md`](../../synth/sta/README.md). 0,507 мм² — не PPA и не fmax, а консервативная оценка одного ABC-прохода.
 4. **Нет реальной SD-карты.** SD SPI проверен в симуляции; электрика, CMD58/CCS, hot-plug, тайминги и файловая система не проверены. Образ media должен быть подготовлен; репозиторий не поставляет raw card image.
 5. **Нет native MONSYS OS boot.** Hosted job path (`*ASSEM`/`*EXECUTE`, STOP) проверен, но native dispatch/IRQ/guest handlers не доказаны; причина — внешний блокер C#-эталона (disk 24/drum 17, guest vector `0o570`). Это hosted/diagnostic, а не загрузка ОС на плате.
 6. **25/33 МГц не закрыты; 77 МГц не продемонстрированы на ECP5.** После index-order FIFO и grouped slow path лимитер — EX hazard/flush/redirect-конус (43,92 нс на seed 1). 25 МГц повтор на 21,65-снимке дал те же 21,65 МГц. Для 33 МГц нужна регистровая branch/flush-стадия (+1 такт); для 77 МГц потребовались бы другая микроархитектура и/или другой кристалл. Это не утверждение о невозможности, а отсутствие демонстрации.
@@ -579,7 +579,7 @@ Sky130: 0,507 мм² — только логика. Память доминир�
 ### 11.1. Снимки и версии
 
 - Базовая точка документа — `0ecbf53`; RTL/FPGA-профили соответствуют этой линии.
-- ECP5 21,65 МГц — ветка `fpu-pipeline`, снимок `3e2cd4c` («Retime fetch FIFO with index-order storage (18.37 -> 21.65 MHz)»); 18,37 МГц — `23ec906`; baseline 7,65 МГц — [`synth/ecp5/README.md`](../synth/ecp5/README.md) на main-линии.
+- ECP5 21,65 МГц — ветка `fpu-pipeline`, снимок `3e2cd4c` («Retime fetch FIFO with index-order storage (18.37 -> 21.65 MHz)»); 18,37 МГц — `23ec906`; baseline 7,65 МГц — [`synth/ecp5/README.md`](../../synth/ecp5/README.md) на main-линии.
 - Pipeline 13/13 — pre-FPU-split baseline, union трёх прогонов; 10 примеров до retimed FPU, 3 Dhrystone после `c8d90fc`. Новая ветка `3e2cd4c`: 13/13 hosted `.dub`, 30 тестов; CPI-агрегат ветки не пересчитан.
 - `fpu-div-pack` — снимок `378e4fd` (слит в main как experimental, `fc0199a`): ECP5 seeds 1–3 **22,77 / 20,71 / 22,03 МГц**, полный `.dub` gate **13/13**, CPI **2,9194**; summary `%TEMP%\opencode\dub-divpack-final13\run-20261203-195440-12084\summary.json`, ECP5 reports `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed1.json`, `report_33_seed2.json`, `report_33_seed3.json`.
 - Тегов нет; используются commit hash. Рабочее дерево — git worktree `paper-rev`; main и RTL-ветка не изменялись.
@@ -642,7 +642,7 @@ Sky130 area:
 pwsh -NoProfile -File synth/sta/run_liberty_area.ps1
 ```
 
-ECP5 (сокращённо; полные команды — [`synth/ecp5/README.md`](../synth/ecp5/README.md)):
+ECP5 (сокращённо; полные команды — [`synth/ecp5/README.md`](../../synth/ecp5/README.md)):
 
 ```powershell
 $suite = "$env:TEMP\opencode\oss-cad\oss-cad-suite"
@@ -764,7 +764,7 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 ## Литература
 
-Полные BibTeX-записи — в [`paper-besm6-chip.bib`](paper-besm6-chip.bib). В библиографии — только внешние источники; внутренние артефакты репозитория перечислены в §11.5 и не являются рецензированными публикациями.
+Полные BibTeX-записи — в [`paper-besm6-chip.bib`](../paper-besm6-chip.bib). В библиографии — только внешние источники; внутренние артефакты репозитория перечислены в §11.5 и не являются рецензированными публикациями.
 
 1. Russian Virtual Computer Museum. BESM-6 Computer. URL: <http://www.computer-museum.ru/english/besm6.htm> (обращение 02.12.2026).
 2. Malinovsky B. N. Pioneers of Soviet Computing. SIGCIS, 2010. URL: <https://sigcis.org/wp-content/uploads/2026/05/SIGCISMC2010_001.pdf>.

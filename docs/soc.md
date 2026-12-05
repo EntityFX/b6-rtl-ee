@@ -4,8 +4,8 @@
 инвентарь блоков с интеграционным статусом. Адреса — **словные** (48-битное
 слово), не байтовые.
 
-Схемы SoC и процессора — [`architecture-diagrams.md`](architecture-diagrams.md);
-актуальная матрица доказательств — [`status.md`](status.md).
+Схемы SoC и процессора — [`architecture.md`](architecture.md); актуальная
+матрица доказательств — [`status.md`](status.md).
 
 Источники и их коммит-базы (сохранены по разделам):
 
@@ -67,7 +67,7 @@ slice-топы не должны получать новую функциона�
 - Документация не должна называть slice-топ «главным» или «официальным» SoC.
 - Карта памяти, IRQ и DMA-контракт — в разделе 2 этого документа.
 - Разделение synthesizable RTL, hosted-моделей и simulation-only конструкций —
-  в [`rtl-status.md`](rtl-status.md).
+  в [`verification.md`](verification.md).
 
 ### Provisional: service fabric
 
@@ -318,8 +318,7 @@ Golden hosted `.dub`: **13/13 PASS** exact на двух независимых 
 Ключевой результат: полный Dhrystone `NUMBER=1` **без `+DEBUGCONT`** проходит
 через реальные `*67`/E67 watchpoints: 28 631 843 такта, 7 001 021 retired,
 память 32768 слов, 0 отличий, GOST pass line. Это hosted/diagnostic fixture
-boot, не native MONSYS boot. См. [`rtl-status.md`](rtl-status.md)
-и [`regression.md`](regression.md).
+boot, не native MONSYS boot. См. [`verification.md`](verification.md).
 
 BEMSH на hosted machine-стенде с динамическим томом `tapes/bemsh.739` также
 дошёл до STOP: 1 043 000 retired, K/H/A/Y/R/C и M0..M15 совпали, 0 отличий в
@@ -397,14 +396,411 @@ chip/board readiness не заявляются.
 
 ---
 
-## Заменённые файлы
+## 4. Extracodes: контракт CPU ↔ сервисы
 
-Этот документ консолидирует и заменяет три файла:
+Экстракод — единственный механизм, которым CPU выходит за пределы ISA. CPU не
+содержит сервисную семантику: он фиксирует ABI-состояние и передаёт управление
+на гостевой вектор либо на внешнюю сервисную обёртку. Математика, печать,
+ленты/диски и терминал — внешние блоки или гостевые обработчики; в
+`besm6_core` они не инстанцируются.
 
-- `docs/official-top.md` — официальный `besm6_soc_complete_top`, validation/legacy
-  slices, правила согласованности, provisional service fabric;
+### 4.1. Правила
+
+- Все 80 канонических кодов декодера декодируются; архитектурный набор —
+  50 команд.
+- CPU распознаёт экстракод, фиксирует `M14 = EA`, возврат K/H и supervisor,
+  затем передаёт управление:
+  - native profile — гостевой вектор `0x140 + opcode` (`0x170/0x171` для
+    `*20/*21`);
+  - hosted profile — внешний math/print/media service, если service-present
+    bit = 1;
+  - service-present bit = 0 — **trap**, не silent success.
+- `ij`, `mod`, `ext`, `*33`, `*46`, `*47` — supervisor/vector boundary; они не
+  подменяются host-вызовом.
+- Сложные устройства упрощаются до загрузки образов лент/дисков и
+  word/sector-транзакций. `*50..*56` и `*64` обязаны соответствовать C#/Python
+  семантике, а не быть заглушкой.
+
+### 4.2. Общая шина сервиса
+
+`besm6_math`, `besm6_print`, `besm6_media` имеют одинаковые порты:
+
+```systemverilog
+input  logic        clk, rst, clear_i, start_i;
+input  logic [6:0]  opcode_i;
+input  logic [14:0] ea_i, m14_i;
+input  logic [47:0] a_i;
+input  logic [5:0]  r_i;
+
+output logic        busy_o, done_o;
+output logic [47:0] a_o, y_o;
+output logic        a_we_o, y_we_o;
+output logic [5:0]  r_o;
+output logic        r_we_o;
+output logic [14:0] m14_o;
+output logic        m14_we_o, halt_o, trap_o, unsupported_o;
+output logic [7:0]  char_o;
+output logic        char_we_o;
+
+output logic        mem_req_o, mem_write_o;
+output logic [14:0] mem_addr_o;
+output logic [47:0] mem_wdata_o;
+input  logic [47:0] mem_rdata_i;
+input  logic        mem_ready_i;
+```
+
+`besm6_extracode` — диспетчер: владеет общим FSM, выбирает сервис,
+мультиплексирует шину памяти и формирует итоговый `done`.
+
+### 4.3. Разделение файлов
+
+| Владелец | Файлы |
+|---|---|
+| CPU trap/vector | `sv/rtl/besm6_extracode.sv`, правки `besm6_core.sv`, `besm6_control.sv`, `besm6_pkg.sv`, `besm6_arch_regs.sv`, `tests/test_besm6_rtl.py` |
+| external math/print | `sv/rtl/besm6_math.sv`, `sv/rtl/besm6_print.sv`, `sv/tb/tb_besm6_math.sv`, `sv/tb/tb_besm6_print.sv` |
+| external media | `sv/rtl/besm6_media.sv`, `sv/tb/besm6_media_tb.sv`, `sv/tb/fixtures/*` |
+
+`besm6_math/print/media` не инстанцируются внутри `besm6_core`; их подключает
+машинная обёртка или верхний уровень.
+
+### 4.4. Распределение опкодов
+
+CPU trap/vector:
+
+- `*20`, `*21` — vector boundary `0x170/0x171`, без сервисной семантики;
+- `*74` — ABI halt;
+- `*60`, `*62`, `*66` — explicit reserved trap;
+- `mod`, `ext`, `*33`, `*46`, `*47`, `ij` — supervisor/vector boundary;
+- остальные extracode-опкоды — `M14=EA`, сохранение возврата, вектор
+  `0x140 + opcode`, supervisor; без math/print/media логики внутри CPU.
+
+Внешняя обёртка (не CPU):
+
+- `*50..*56` — math, exact `HostedMathService` table/parser/formatter;
+- `*64` — print/formatting;
+- `*57` — simplified tape/file assignment and read/write;
+- `*70` — drum/disk word transfer, units 0/1 drum и 24..39 disk;
+- `*71` — simplified terminal output;
+- `*61`, `*63`, `*65`, `*67`, `*72`, `*73`, `*75`, `*76` — external system
+  service or guest handler, not CPU-internal tables.
+
+### 4.5. `c_active` (историческое ApplyC)
+
+В RTL и внутренних инструментах флаг, который раньше назывался `apply_c`
+(`ApplyC`), переименован в **`c_active`**. Историческое имя остаётся только
+там, где оно является внешним контрактом: JSON-поле `applyC` от C#-эталона,
+исторические отчёты/цитаты и текст с явной пометкой «историческое ApplyC».
+
+Семантика: `C` (в оригинале М16) — регистр изменения следующей команды. Если
+`c_active = 1`, к адресному полю следующей инструкции прибавляется `C`:
+
+```text
+effective_address = ea_field + M[reg] + (c_active ? C : 0)
+c_active_next     = write_c
+```
+
+`c_active` — состояние, а не действие: флаг потребляется следующей инструкцией
+и обновляется только на commit. Поэтому имя точнее глагольного `ApplyC`; оно
+также совпадает с термином микропрограммной модели БЭСМ-6 (в MESM-6
+соответствующий управляющий бит называется `c_active`).
+
+| Было | Стало |
+|---|---|
+| `apply_c_i` / `apply_c_o` | `c_active_i` / `c_active_o` |
+| `apply_c_q` | `c_active_q` |
+| `dbg_hold_apply_c_i` | `dbg_hold_c_active_i` |
+| `sup_irq_apply_c` | `sup_irq_c_active` |
+| `id_apply_c` | `id_c_active` |
+| `arch_apply_c` | `arch_c_active` |
+| `dbg_hold_apply_c` | `dbg_hold_c_active` |
+| Python `apply_c` в snapshot | `c_active` |
+| JSON `applyC` (C#) | **не меняется**, остаётся внешним alias |
+
+Миграция: RTL (`besm6_address_unit.sv`, `besm6_arch_regs.sv`, `besm6_core.sv`,
+`besm6_core_pipe.sv`, `besm6_cpu_top*.sv`) → TB/tests/tools → docs/paper.
+Внешний JSON `applyC` и C#-мост не трогаются; в инструментах остаётся явный
+mapping `applyC → c_active`. Переименование механическое, но затрагивает
+`besm6_core_pipe.sv`, поэтому выполнено после слияния ветки FPU и закрытия
+13/13 pipeline-прогона.
+
+### 4.6. Проверки
+
+- Каждый модуль компилируется Icarus Verilog 12 (`-g2012`).
+- Есть targeted testbench/векторы; сравнение с Python/C# oracle там, где он
+  есть.
+- Неподдержанная операция даёт `trap`/`unsupported`, не `done`.
+- **Не добавлять host-вызовы в RTL.** Сервисная семантика живёт во внешних
+  блоках или гостевых обработчиках; CPU только формирует ABI и вектор.
+
+## 5. Paging / swap
+
+Документ фиксирует, как paging/swapping работал в БЭСМ-6, что реально
+реализует C#-эталон `besm6.net`, и какой дизайн выбран для FPGA-профилей
+(32/64/128K SRAM + SD media).
+
+### 5.1. Историческая БЭСМ-6
+
+Источники: `besm6.net/book/02-architecture.md` §2.2.3, §2.3.2–2.3.3;
+`book/06-peripherals.md` §6.1.2–6.1.3; `book/specs/БЭСМ6-ТО-IX-описание-системы-команд.md`
+§8.32; `book/specs/БЭСМ6-ТО-III.I-часть1-устройство-управления.md` §3.3;
+`book/fortran-1976/01-besm6.md` (`*70`, TAPE, DRUM); `docs/besm6-sdd.md`
+appendix Б.4 (M17).
+
+- 15-битный **математический (виртуальный) адрес** = **5-битный номер листа**
+  (`addr[14:10]`) + **10-битный offset** (`addr[9:0]`).
+- Лист = **1024 слова**; математическое пространство = **32 листа** = 32K слов.
+  В оригинальной спецификации «страница»/«лист» — 1024 слова, не 64.
+- **Регистр приписки (РП)** — 32 регистра, по одному на математический лист.
+  Каждый хранит **физический номер листа**, более широкий, чем 5-битный
+  математический: 6 бит для 64K, 7 бит для 128K.
+- Трансляция: `paddr = (physical_sheet << 10) | offset`.
+- Нулевой регистр приписки означает «лист закрыт»; обращение вызывает
+  protection interrupt. Отдельные 4×8-битные регистры защиты (РЗ) управляют
+  operand/fetch доступом; supervisor загружает РП/РЗ командой `ЗпР (002)`.
+- Более широкий физический номер листа — причина, по которой фиксированный
+  15-битный адрес программы достигает 64K/128K физической памяти: 32K видны
+  напрямую, остальное выбирается регистрами приписки под управлением
+  supervisor.
+- **Ассоциативная память** — 16 записей (tag + 48-битное слово + busy), кэш
+  перед main memory; это не page table.
+
+> Некоторые вторичные описания (например, `besm6.net/book/02-architecture.md`
+> §2.2.3) дают 512 страниц по 64 слова с 9-битным физическим номером. Это
+> противоречит оригинальному ТО и RTL/C#-модели репозитория, которые
+> используют 32 × 1024-словных листа.
+
+Защита и M17:
+
+- Защита page-based: read/write/execute/supervisor. User mode не может менять
+  РПА; только supervisor.
+- `M17` (decimal 17, octal `M21B`): bit 0 `AssignmentBlocked` — direct
+  physical; bit 1 `ProtectionBlocked`; bit 2 `StopOnInternalInterrupt`;
+  bit 3 `StopOnControlInterrupt`; bit 4 `MatchWriteAddress`;
+  bit 10 `ExternalInterruptsBlocked`; bit 11 `AutomaticB`.
+- M17 не содержит bank/page bits; расширение 512K — в таблице приписки
+  (RP/RZ groups).
+
+Барабаны, диски, swapping:
+
+- Барабаны (НМБ-50, 50–500K слов, 10–20 ms) использовались для раннего
+  swapping и системных программ; диски (НМД-50, 30–100 ms) — файлы и page
+  swapping.
+- `*70` (also `TAPE`, `DRUM`) — extracode внешней памяти; политику paging
+  владеет ОС («Дубна»/ДИСПАК).
+- Историческая `033` (`ОВУ`) с EA `0001..0007` несёт exchange control word
+  (`БЭСМ6-ТО-IX` §8.32): bit 18 — direction; **bit 19 — page exchange with
+  drums (1) vs sector exchange (0)**; bits 8–10 — drum number; bits 3–7 —
+  track; bits 1–2 — sector; bits 13–17 — main-memory page; bits 11–12 —
+  paragraph; bit 21 — service words only; bit 22 — block writes on error;
+  bit 23 — overlay read code.
+- Fortran-MADLEN: page array `P` — **1024-aligned**; sector array `S` —
+  **256-aligned**.
+
+### 5.2. Что реализует `besm6.net`
+
+C# reference — **модель**, не историческое 32×1024 assignment hardware.
+
+- `PageAssignment.cs`: `PageSize = 1024`, `PageCount = 32` → 32 × 1024 = 32K
+  virtual; `PhysicalPageCount` = 32 (`Classical32K`) или **512**
+  (`Simh512K`). `SetPhysicalPage`, `ImportAssignmentGroup` (RP0..RP7, four
+  pages per group), `ImportProtectionGroup` (RZ0..RZ3). Translation:
+  `paddr = physical_page * 1024 + (vaddr % 1024)`. `AssignmentBlocked` → direct
+  physical; instruction page 0 closed for fetch; operand protection per page.
+  **Нет present/modified/referenced и page-fault**: назначение задаёт host или
+  guest OS. `Simh512K` использует SIMH RP-кодирование (5 low bits +
+  interleaved high bits, mask 511) — compatibility contract, не историческое
+  wiring.
+- `PhysicalMemory.cs`: 32K или 512K слов; 50-битное storage word (2 control +
+  48 data); без timing/DRAM/automatic swap. `MemoryConfiguration.cs`:
+  `Classical32K` / `Simh512K`; 128K не named configuration, но выражается как
+  128 physical pages.
+- E70 (`HostedStorageService.Transfers.cs`): disk units 24..55 —
+  `zone = ctrl[11:0]`, `page = ctrl[34:30]`, `memAddr = page << 10`, transfer
+  **1024 слова**; drum — `tract = ctrl[4:0]`, `sector = ctrl[7:6]`,
+  `paragraph = ctrl[25:24]`, `sectIo = ctrl[47]`, `physIo = ctrl[38]`,
+  `rawSect = ctrl[35]`; full page или 256-словный sector. `TapeImage`:
+  1024 слова/page, 6 байт/слово; sector = 256 слов; disk = 288 зон.
+- Модель двигает **1024-словные страницы** и **256-словные сектора**;
+  политика paging явная, не fault-driven.
+
+### 5.3. Gap в текущем RTL
+
+- `besm6_mmu.sv`: **32 pages × 1024**, 64 entries, protection и ROM window;
+  paddr 19-битный внутри модуля, но SoC top обрезает до 15 бит.
+- Нет present/modified/referenced, page-fault, swap, TLB.
+- `besm6_media.sv` E70 поддерживает disk zone/sector и drum tract/sector;
+  покрытие control word нужно сверять с C# E70 decoder.
+- M17 `AssignmentBlocked`/`ProtectionBlocked` — не полные RTL-биты.
+- `besm6_mem_controller`/`sram_addr_o` 15-битные; 32/64/128K требует 17-битной
+  физической адресации.
+
+### 5.4. Выбранный дизайн
+
+**Гранулярность:** 1024-словные страницы (C#/media-совместимо), не
+исторические 64 слова. Page = 1024 слова = 6144 B = **12 SD sectors**;
+sector = 256 слов = 1536 B = **3 SD sectors**; disk = 288 zones × 1024 слова.
+Это осознанная модернизация: историческая 64-словная страница меньше одного
+SD-сектора и тратила бы SD-полосу. **Механизм** (fault → swap → PTE update)
+сохранён.
+
+**PTE** для `PHYS_PAGES = 32/64/128`, `PAGE_SIZE = 1024`:
+
+```text
+PTE = { present, modified, referenced, r, w, x, supervisor, ppn[6:0] }
+```
+
+`ppn` width = `$clog2(PHYS_PAGES)` (5/6/7 бит); `present=0` → page fault;
+`modified` set on write; `referenced` set on read/write/fetch; protection
+проверяется, если не `protection_blocked` (M17 bit 1); `assignment_blocked`
+(M17 bit 0) → direct physical address.
+
+**Page-fault и swap:** новые выходы `page_fault_o`, `fault_addr_o[14:0]`,
+`fault_cause_o` (not-present/protection/supervisor/ROM-write). OS/host handler
+меняет страницу через E70: page = 12 SD sectors; write-back только при
+`modified`; сброс `modified` после write-back; загрузка новой страницы и
+`present=1`. CPU-side MMU никогда не выдумывает service result: отсутствующая
+страница — fault.
+
+**RP/RZ import:** CSR/MMIO, совместимые с C#: `RP0..RP7` — четыре 5-битных
+page number на группу (7 бит для 128 страниц); `RZ0..RZ3` — восемь protection
+бит на группу; на запись — flush/invalidate page-translation buffers (если TLB
+есть) и publication buffers.
+
+**TLB:** опциональный 16-entry TLB (tag vpage + PTE), не обязателен для
+функционального paging. Историческая ассоциативная память — data cache, не
+TLB; их не смешивать.
+
+### 5.5. RTL-интерфейс (planned `besm6_mmu_paged`)
+
+```systemverilog
+module besm6_mmu_paged #(
+  parameter int PAGE_SIZE   = 1024,
+  parameter int VIRT_PAGES  = 32,
+  parameter int PHYS_PAGES  = 32,   // 32/64/128
+  parameter int PHYS_ADDR_W = 15    // 15/16/17
+) (
+  input  logic clk, rst, clear_i,
+  input  logic [14:0] vaddr_i,
+  input  logic        fetch_i, write_i,
+  input  logic        supervisor_i,
+  input  logic        assignment_blocked_i,
+  input  logic        protection_blocked_i,
+  output logic [PHYS_ADDR_W-1:0] paddr_o,
+  output logic        fault_o,
+  output logic [1:0]  fault_cause_o,
+  output logic [14:0] fault_addr_o,
+  input  logic        pte_we_i,
+  input  logic [4:0]  pte_index_i,
+  input  logic [15:0] pte_wdata_i,
+  output logic [15:0] pte_rdata_o,
+  input  logic        rp_we_i,
+  input  logic [2:0]  rp_group_i,
+  input  logic [47:0] rp_wdata_i,
+  input  logic        rz_we_i,
+  input  logic [1:0]  rz_group_i,
+  input  logic [47:0] rz_wdata_i
+);
+```
+
+Это **новый модуль**; существующий `besm6_mmu` остаётся default для 13/13.
+Paged SoC top выбирает новый модуль и выводит fault.
+
+### 5.6. FPGA-интеграция (32/64/128K + SD)
+
+| Profile | 32K | 64K | 128K | Paging |
+|---|---|---|---|---|
+| A200T | BSRAM | BSRAM | BSRAM | paged MMU + SD swap |
+| Zynq-7020 | BRAM | BRAM | external SRAM/PS DDR | paged MMU + PS SD |
+| Tang 138K | BSRAM | BSRAM | DDR3/external | paged MMU + RISC-V SD |
+
+Main memory 32/64/128 pages × 1024 слова. Media: `besm6_media` external
+`mem_rd_*`/`mem_wr_*` → SD backend (SPI or RISC-V/ARM service). Page swap: E70
+page (12 sectors) / sector (3 sectors). SD image: 6 байт/слово, 1024 слова/page.
+
+### 5.7. Verification plan
+
+- Directed: translation, present/modified/referenced, page-fault causes,
+  protection, supervisor bypass, assignment_blocked, ROM-window.
+- RP/RZ import: 8 RP groups, 4 RZ groups, round-trip.
+- 32/64/128 pages: identity and remap tests.
+- E70 swap: page read/write, dirty write-back, sector transfer, bounds.
+- Regression: default 32K 13/13 exact remains unchanged; новые paging-тесты
+  аддитивны.
+- No native OS boot claim; paging/swapping — functional mechanism.
+
+### 5.8. Реализованный `besm6_mmu_paged`
+
+`sv/rtl/besm6_mmu_paged.sv` реализует контракт как новый модуль; default
+`besm6_mmu` и `besm6_soc_complete_top` не изменены.
+
+- Parameters: `PAGE_SIZE=1024`, `VIRT_PAGES=32`, `PHYS_PAGES=32/64/128`,
+  `PHYS_ADDR_W=15/16/17`.
+- PTE (low bits 16-битного CSR): `{present, modified, referenced, supervisor,
+  x, w, r, ppn[PPN_W-1:0]}`, `PPN_W = $clog2(PHYS_PAGES)`.
+- Translation: `paddr = ppn*PAGE_SIZE + (vaddr % PAGE_SIZE)`.
+- Fault causes: none, not-present, protection, supervisor, ROM-write, bad
+  access. `paddr_o` = 0 on fault; `fault_addr_o` — virtual address.
+- `protection_blocked_i` skips r/w/x and RZ checks. `supervisor_i` satisfies
+  the PTE supervisor-only bit but does not by itself bypass r/w/x or RZ. ROM
+  window over virtual pages rejects writes regardless of supervisor mode and PTE
+  w bit.
+- `assignment_blocked_i` — compatibility mode (`paddr = vaddr`, no PTE lookup,
+  no faults). Reset default = 1; software инициализирует PTEs/RZ и затем
+  сбрасывает. PTEs reset to present=0 (all unmapped).
+- `referenced` set by any successful paged fetch/read/write, `modified` by a
+  successful paged write. Direct compatibility accesses do not change PTEs.
+- PTE CSR: `pte_we_i`/`pte_index_i`/`pte_wdata_i`/`pte_rdata_o`.
+- RP0..RP7: group `g` covers virtual pages `4g..4g+3`; page `4g+j` takes
+  `rp_wdata_i[j*PPN_W +: PPN_W]` (5 bits for 32 pages, 7 for 128). RP writes
+  only PPN; present/permissions unchanged.
+- RZ0..RZ3: group `g` is `rz_wdata_i[7:0]`, one bit per virtual page; bit `n`
+  protects page `8g+n` for operand reads/writes (fetch unaffected).
+
+Checks: `tests/test_besm6_mmu_paged.py` (Icarus, 32/64/128), plus
+`synth/paging/besm6_paging.f` for standalone Slang/Yosys elaboration.
+
+SoC integration (**не сделана в этой ветке**):
+
+- Заменить две `besm6_mmu` в `besm6_soc_mmu_top`/`besm6_soc_complete_top` на
+  `besm6_mmu_paged` с `PHYS_PAGES`/`PHYS_ADDR_W` выбранного профиля.
+- Zero-extend `paddr_o` до 24-битного bus address; memory controller и SRAM
+  adapter должны принимать широкий физический адрес для 64/128K.
+- Вести оба instance одинаковыми PTE/RP/RZ write ports и SoC CSR
+  `assignment_blocked`/`protection_blocked` (M17 bits 0/1). Reset
+  assignment-blocked = 1.
+- Два instance — две копии PTE array. Data-side write ставит `modified`
+  только в data copy; fetch-side read — `referenced` только в fetch copy.
+  Нужно OR-merge ref/mod на PTE CSR reads (writes broadcast) либо одна общая
+  PTE table с двумя lookup ports. Software не должен видеть половину status
+  bits.
+- Latch `fault_o`/`fault_cause_o`/`fault_addr_o` на fetch/data request,
+  отвечать ready+error (как текущий MMU top), выставлять cause/address
+  page-fault/swap handler.
+- `besm6_mmu` остаётся default для 13/13 regression.
+
+### 5.9. Non-claims
+
+- Это не native OS boot proof.
+- Историческая 32×1024 assignment table **не** воспроизведена бит-в-бит;
+  выбранная модель — 1024-словная C#/media-совместимая страница с добавленным
+  fault/swap.
+- Нет DRAM timing, seek latency, ECC или physical controller claims.
+
+---
+
+## Sources merged
+
+Этот документ консолидирует и заменяет:
+
+- `docs/official-top.md` — официальный `besm6_soc_complete_top`,
+  validation/legacy slices, правила согласованности, provisional service
+  fabric;
 - `docs/memory-map.md` — память CPU, MMU, boot ROM, media, MMIO, IRQ и DMA;
-- `docs/soc-blocks.md` — инвентарь блоков, результаты, non-claims и gate-и.
+- `docs/soc-blocks.md` — инвентарь блоков, результаты, non-claims и gate-и;
+- `docs/extracode.md` — контракт CPU ↔ сервисы, распределение опкодов,
+  переименование C-active → `c_active`;
+- `docs/paging-swap.md` — историческая модель, C#-эталон, выбранный paging
+  design и `besm6_mmu_paged`.
 
 Содержимое сохранено без изменения контрактов: адреса, константы и имена
 блоков перенесены как есть.

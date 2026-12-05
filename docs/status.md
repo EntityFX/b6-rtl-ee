@@ -8,11 +8,11 @@ exact), **measured** (вывод инструмента на указанной 
 ## 0. Что вошло в main 2026-12-05
 
 - Dock CST для 60K/138K: реальные локации пинов Sipeed (`13bbfa7`,
-  `docs/dock-pinout.md`).
+  `docs/boards.md`).
 - One-write-port SD page cache: 1024×48 кэш страницы маппится в **3 SPX9**
   (`6020092`).
 - Исправление геометрии страниц: **32 × 1024 слова** (лист = 1024 слова), а не
-  512 × 64 (`818ef34`, `90262ed`; `docs/paging-swap.md`).
+  512 × 64 (`818ef34`, `90262ed`; `docs/soc.md`).
 - Tang video/UI + keyboard: ветка `feat/tang-video-ui`, tip `0aca2c1`, merge
   `9b134bd`; входит в main `2760650`.
 - SD loader/arbiter: ветка `feat/sd-loader-integration`, commit `8072894`,
@@ -22,8 +22,8 @@ exact), **measured** (вывод инструмента на указанной 
 
 | Направление | Статус | Уровень | Где доказательство |
 |---|---|---|---|
-| Hosted `.dub` (golden) | **13/13 PASS exact** | verified | `docs/regression.md`, gate 2026-12-03 |
-| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/regression.md`, `docs/pipeline.md` |
+| Hosted `.dub` (golden) | **13/13 PASS exact** | verified | `docs/verification.md`, gate 2026-12-03 |
+| Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/verification.md`, `docs/microarchitecture.md` |
 | Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
 | Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
 | Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
@@ -31,21 +31,21 @@ exact), **measured** (вывод инструмента на указанной 
 | Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
 | SD FAT/menu `.dub` loader | host image builder + FAT16/32 + RTL directory/file/job loader + UART menu + shared SD arbiter + handover; standalone `besm6_sd_loader_top`; **15 tests** (sd_loader + dub_loader + media_sd_store + media + media_router) | verified (sim) | `tests/test_besm6_sd_loader.py`, `docs/dub-loader.md` |
 | Loader board integration | RTL wrapper simulated; **не подключён** к Tang top; нет реальной карты/платы; интеграционный TB покрывает только sector 0 загруженной страницы | not claimed (board) | `docs/dub-loader.md` §8 |
-| Tang monitor/keyboard | text video/UI + PS/2/UART keys интегрированы в Tang tops (sim); TMDS encoder + 640×480 HDMI wrapper; Dock TMDS/HPD CST; нет PHY/PLL; **34 tests** в группе | verified (sim/RTL); **not board-tested** | `docs/tang-video-ui.md`, `docs/hdmi-tx.md` |
+| Tang monitor/keyboard | text video/UI + PS/2/UART keys интегрированы в Tang tops (sim); TMDS encoder + 640×480 HDMI wrapper; Dock TMDS/HPD CST; нет PHY/PLL; **34 tests** в группе | verified (sim/RTL); **not board-tested** | `docs/tang-video-ui.md`, `docs/boards.md` |
 | Video/UI integration | `besm6_tang_video_ui` (video core + keyboard/CDC/board glue): compact **4 774 LUT / 5 DPX9B**, full **5 994 LUT / 9 DPX9B**; **7 tests** | measured mapping; verified (sim) | `docs/tang-video-ui.md`, `tests/test_besm6_tang_video_ui.py` |
 | Keyboard input RTL | PS/2 RX + UART terminal + 3 user keys; **10 tests** | verified (sim) | `tests/test_besm6_keyboard.py`, `docs/keyboard-input.md` |
 | Text video/UI core | 80×30, font 8×16, 640×480, status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**; **10 tests** | verified (sim); measured mapping | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
-| Tang Dock CST | реальные пины Sipeed для 60K/138K; tiny-design `nextpnr-himbaechel` parse/pack/place/route проходит | verified (tool); **not board-tested** | `docs/dock-pinout.md` |
+| Tang Dock CST | реальные пины Sipeed для 60K/138K; tiny-design `nextpnr-himbaechel` parse/pack/place/route проходит | verified (tool); **not board-tested** | `docs/boards.md` |
 | SD page cache | 1024×48, ровно один write port → **3 SPX9**; 2 теста `media_sd_store` | measured mapping; verified (sim) | `fpga/tang60k/README.md` §2 |
-| Geometry fix | лист/страница = **1024 слова**, 32 листа; не 512×64 | documented (spec/RTL model) | `docs/paging-swap.md` |
+| Geometry fix | лист/страница = **1024 слова**, 32 листа; не 512×64 | documented (spec/RTL model) | `docs/soc.md` |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
 | Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет**; full-SoC LUT/BSRAM/fmax **не измерены** | not claimed / not measured | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core OOC, не board top) | `synth/ecp5/README.md` |
 | Tang/60K board-top fmax | **не измерен**; board top по умолчанию pipeline core (`PIPE_CORE=1`, CPI 2,9194), golden `PIPE_CORE=0` — опция; full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
 | GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; default placer failed) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
-| GW5AT-60B **console SoC** fit (no-service) | **32 816 LUT4 (54,8 %), 6 170 DFF, 99/118 BSRAM (83,9 %), 3 024 ALU, fmax 26,55 МГц, WNS +2,33 нс**; bitstream 20 701 118 B, SHA-256 `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` | measured (OSS nextpnr + gowin_pack; `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES`, без print/media; legacy SD store `SD_MENU=0`, в top включён `SD_MENU=1` для следующей сборки) | `fpga/tang60k/logs/pnr-Full-20261205-143854/`, `docs/tang60b-final-plan.md` |
-| GW5AT-60B **console-min** (print-only, legacy SD) | **42 662 LUT4 (71,2 %), 7 728 DFF, 99/118 BSRAM (83,9 %), 3 544 ALU, fmax 26,47 МГц, WNS +2,22 нс**; bitstream 20 628 934 B, SHA-256 `D321F3552AB3045E8748508382E1960029D4EA6B59E45EDAE4CA104EC11C28C2` | measured (OSS nextpnr + gowin_pack; `BESM6_PRINT_ONLY`+`BESM6_PRINT_NO_REAL`, `SD_MENU=0`, legacy SD) | `fpga/tang60k/logs/pnr-Full-20261205-165057/`, `docs/tang60b-final-plan.md` |
-| GW5AT-60B full console (FAT menu + media) | **не влезает** (print+SD-menu placement fail; media сам 66 943 LUT) → 138K | not claimed for 60B | `docs/print-media-synth.md` |
+| GW5AT-60B **console SoC** fit (no-service) | **32 816 LUT4 (54,8 %), 6 170 DFF, 99/118 BSRAM (83,9 %), 3 024 ALU, fmax 26,55 МГц, WNS +2,33 нс**; bitstream 20 701 118 B, SHA-256 `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` | measured (OSS nextpnr + gowin_pack; `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES`, без print/media; legacy SD store `SD_MENU=0`, в top включён `SD_MENU=1` для следующей сборки) | `fpga/tang60k/logs/pnr-Full-20261205-143854/`, `docs/boards.md` |
+| GW5AT-60B **console-min** (print-only, legacy SD) | **42 662 LUT4 (71,2 %), 7 728 DFF, 99/118 BSRAM (83,9 %), 3 544 ALU, fmax 26,47 МГц, WNS +2,22 нс**; bitstream 20 628 934 B, SHA-256 `D321F3552AB3045E8748508382E1960029D4EA6B59E45EDAE4CA104EC11C28C2` | measured (OSS nextpnr + gowin_pack; `BESM6_PRINT_ONLY`+`BESM6_PRINT_NO_REAL`, `SD_MENU=0`, legacy SD) | `fpga/tang60k/logs/pnr-Full-20261205-165057/`, `docs/boards.md` |
+| GW5AT-60B full console (FAT menu + media) | **не влезает** (print+SD-menu placement fail; media сам 66 943 LUT) → 138K | not claimed for 60B | `docs/performance.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
@@ -78,7 +78,7 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 ```
 
 Прогон на слитом main (2026-12-03) выполнен тремя группами; уникально все
-13 — PASS. Детальные циклы и CPI — `docs/regression.md`.
+13 — PASS. Детальные циклы и CPI — `docs/verification.md`.
 
 ## 3. Частота
 
@@ -133,7 +133,7 @@ recovery, консервативный mapping. Generic cells — не LUT и н
 Default везде — **32K direct/identity**. Paged MMU включается опционально.
 Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают. Барабаны по
 умолчанию на SD (`DRUM_ON_SD=1`), диски/ленты — SD; DDR3/BSRAM — опции.
-Подробности и non-claims — `docs/fpga-profiles.md`.
+Подробности и non-claims — `docs/boards.md`.
 
 ## 6. Ресурсный учёт (mapping, не fit)
 
@@ -222,12 +222,12 @@ Merge уже сделан. Дальше — только измеримые ша
 
 ## 9. Связанные документы
 
-- [`regression.md`](regression.md) — 13/13, CPI, BEMSH, Dhrystone.
-- [`rtl-status.md`](rtl-status.md) — границы RTL/моделей, synthesis readiness.
-- [`chip-economics.md`](chip-economics.md) — платы, ECP5, Sky130.
-- [`fpga-profiles.md`](fpga-profiles.md) — четыре FPGA-профиля.
+- [`verification.md`](verification.md) — 13/13, CPI, BEMSH, Dhrystone; CDC,
+  P&R, RTL/export status.
+- [`performance.md`](performance.md) — платы, ECP5, Sky130.
+- [`boards.md`](boards.md) — четыре FPGA-профиля.
 - [`tang-video-ui.md`](tang-video-ui.md) — Tang video/UI, CDC, ресурсы.
 - [`dub-loader.md`](dub-loader.md) — SD loader/arbiter, FAT/меню.
 - [`../fpga/tang138k/README.md`](../fpga/tang138k/README.md),
   [`../fpga/tang60k/README.md`](../fpga/tang60k/README.md) — Tang 138K/60K.
-- [`architecture-diagrams.md`](architecture-diagrams.md) — схемы.
+- [`architecture.md`](architecture.md) — схемы.

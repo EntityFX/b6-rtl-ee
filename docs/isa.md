@@ -44,8 +44,8 @@ Sources:
   `besm6_core_pipe.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`;
 - C# reference oracle: `C:\projects\besm6.net\src\Besm6.Architecture\Isa\Opcode.cs`,
   `InstructionCodec.cs`, `RFlags.cs`, `Besm6.Processor\Execution\*`;
-- project notes: [`pipeline.md`](pipeline.md), [`extracode.md`](extracode.md),
-  [`regression.md`](regression.md).
+- project notes: [`microarchitecture.md`](microarchitecture.md),
+  [`soc.md`](soc.md), [`verification.md`](verification.md).
 
 > **Scope.** Hosted/diagnostic RTL. `verified=false`,
 > `hardwareOsBootProven=false`, `timingStatus=unknown`. This is not a
@@ -628,7 +628,7 @@ After a successful extracode the CPU performs `SetLogical()`: the mode bits of
 If no service is present, the result is a trap/unsupported, never a fabricated
 `done`.
 
-See [`extracode.md`](extracode.md) for the full CPU↔service contract.
+See [`soc.md`](soc.md) for the full CPU↔service contract.
 
 ### 2.9. I/O instruction
 
@@ -666,7 +666,7 @@ success.
 | Stack underflow/overflow | modulo-`2^15` pointer, no hardware guard |
 
 Interrupt entry and supervisor return are described in
-[`soc.md`](soc.md) and [`extracode.md`](extracode.md).
+[`soc.md`](soc.md) and [`microarchitecture.md`](microarchitecture.md) §7.
 
 ## 4. Supervisor and extracode model
 
@@ -823,7 +823,7 @@ H=1 -> instruction = word[23:0]    (right half)
   `Besm6.Processor\Execution\*`.
 - Tests: `tests/test_besm6_rtl.py`, `test_besm6_core_pipe_lockstep.py`,
   `test_besm6_core_pipe_isa_sweep.py`, `test_besm6_machine_pipe_dub.py`.
-- End-to-end: 13/13 golden/pipeline exact — see [`regression.md`](regression.md).
+- End-to-end: 13/13 golden/pipeline exact - see [`verification.md`](verification.md).
 
 **Non-claims.** This manual is architectural documentation, not a timing
 sign-off, not a silicon proof and not a native-OS-boot proof.
