@@ -1272,6 +1272,29 @@ module besm6_xc_wrapper (
   assign media_mem_wr_addr_o = '0;
   assign media_mem_wr_wdata_o = '0;
 `else
+  `ifdef BESM6_NO_HOSTED_MATH
+  // Board build: drop the 192-bit hosted math CORDIC (the alumacc/LUT
+  // bottleneck); *50..*56 trap.  print and media remain.
+  assign math_busy = 1'b0;
+  assign math_done = 1'b0;
+  assign math_a = 48'd0;
+  assign math_a_we = 1'b0;
+  assign math_y = 48'd0;
+  assign math_y_we = 1'b0;
+  assign math_r = 6'd0;
+  assign math_r_we = 1'b0;
+  assign math_m14 = 15'd0;
+  assign math_m14_we = 1'b0;
+  assign math_halt = 1'b0;
+  assign math_trap = 1'b1;
+  assign math_unsup = 1'b1;
+  assign math_char = 8'd0;
+  assign math_char_we = 1'b0;
+  assign math_mem_req = 1'b0;
+  assign math_mem_write = 1'b0;
+  assign math_mem_addr = 15'd0;
+  assign math_mem_wdata = 48'd0;
+  `else
   besm6_math u_math (
     .clk(clk),
     .rst(rst),
@@ -1305,6 +1328,7 @@ module besm6_xc_wrapper (
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i)
   );
+  `endif
 
   besm6_print u_print (
     .clk(clk),
