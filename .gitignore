@@ -28,6 +28,29 @@ stdarray.out
 
 # Node helpers for diagram rendering.
 docs/diagrams/node_modules/
+docs/diagrams/*.pdf
 
 tools/CSharpBridge/bin/
 tools/CSharpBridge/obj/
+
+# Additional vendor EDA / Verilator default outputs (future-proofing).
+*.rbf
+*.sof
+*.dcp
+*.jou
+*.str
+.Xil/
+obj_dir/
+*.gch
+
+# Editor / OS / temp files.
+*~
+*.swp
+*.swo
+*.tmp
+*.bak
+*.orig
+*.rej
+.DS_Store
+Thumbs.db
+desktop.ini
