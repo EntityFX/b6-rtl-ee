@@ -23,6 +23,9 @@ module besm6_tang_vga_video #(
   // 1 = compact single shared page (60B budget), 0 = full three-page history
   // (138K budget).  See docs/vga-board.md.
   parameter bit COMPACT_PAGES = 1'b1,
+  // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  This is a 138K
+  // option; the 5-BSRAM 60B profile must keep WIDE128=0.
+  parameter bit WIDE128       = 1'b0,
   parameter int CLK_HZ        = 25_000_000,
   parameter int VID_CLK_HZ    = 25_000_000,
   parameter int UART_BAUD     = 115200,
@@ -96,6 +99,7 @@ module besm6_tang_vga_video #(
 
   besm6_tang_video_ui #(
     .COMPACT_PAGES(COMPACT_PAGES),
+    .WIDE128      (WIDE128),
     .CLK_HZ       (CLK_HZ),
     .VID_CLK_HZ   (VID_CLK_HZ),
     .UART_BAUD    (UART_BAUD),

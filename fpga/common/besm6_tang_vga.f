@@ -58,6 +58,7 @@ sv/rtl/besm6_tang_sd_menu.sv
 
 // Text video/UI, keyboard and clock-domain crossing.
 sv/rtl/besm6_font8x16.sv
+sv/rtl/besm6_font5x10.sv
 sv/rtl/besm6_video_text.sv
 sv/rtl/besm6_tmds_encoder.sv
 sv/rtl/besm6_hdmi_tx.sv

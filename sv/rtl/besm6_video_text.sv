@@ -1,4 +1,4 @@
-// besm6_video_text -- platform-agnostic 80x30 text video / UI core.
+// besm6_video_text -- platform-agnostic text video / UI core.
 //
 // Output is a clean pixel stream for a later VGA or HDMI PHY:
 //
@@ -9,8 +9,16 @@
 //   rgb    24-bit RGB, 8 bits per component
 //
 // The generator defaults to 640x480@60 with the standard 25.175 MHz VGA
-// timing.  The timing parameters may be reduced for simulation; the character
-// geometry remains 80x30 cells of 8x16 pixels.
+// timing.  The timing parameters may be reduced for simulation.  Two character
+// geometries are selectable:
+//
+//   WIDE128 = 0 (default)  80x30 cells of 8x16 pixels (original core).
+//   WIDE128 = 1            128x48 cells of 5x10 pixels.  A 640-pixel line is
+//                          exactly 128 cells and 480 lines are exactly 48
+//                          cells; the glyph is the original 5x7 pattern with a
+//                          3-row vertical gap.  The АЦПУ page is 128 columns
+//                          wide and a 128-character record fills one row with
+//                          no 80-column fold.
 //
 // UI pages (selected with page_sel_i):
 //   0  ACPU  -- printer page, fed by print_char_i/print_we_i.  The input is
@@ -24,16 +32,16 @@
 //   2  DEBUG -- live A/Y/R/C/K/H, M0..M14, PC/opcode/stage, IRQ, MMU fault/PTE,
 //              SD/FAT, retired/cycles, CPI and halt/trap state.
 //
-// Top two character rows are the status area; page text occupies rows 2..29
-// (28 rows).  The page memories are circular row rings, so scrolling is O(1)
-// and a new bottom line is invalidated with an 8-bit generation tag instead of
-// a 2240-cycle erase.
+// Top two character rows are the status area; page text occupies the remaining
+// rows (28 rows at 80x30, 46 rows at 128x48).  The page memories are circular
+// row rings, so scrolling is O(1) and a new bottom line is invalidated with an
+// 8-bit generation tag instead of a full-page erase.
 //
-// The canonical framebuffer is 80x30 x 16 bits (character + attribute) and is
-// inferred as block RAM: one clock, one write port, one read port, no
-// asynchronous reset inside the storage process.  Page text buffers use the
-// same discipline.  The renderer rewrites the framebuffer during vertical
-// blanking, so the visible picture is stable while it is being scanned.
+// The canonical framebuffer is FB_COLS x FB_ROWS x 16 bits (character +
+// attribute) and is inferred as block RAM: one clock, one write port, one read
+// port, no asynchronous reset inside the storage process.  Page text buffers
+// use the same discipline.  The renderer rewrites the framebuffer during
+// vertical blanking, so the visible picture is stable while it is scanned.
 //
 // All UI inputs are synchronous to clk (the pixel clock).  A CPU-side wrapper
 // must synchronize character writes and status/debug fields into this domain.
@@ -53,9 +61,13 @@ module besm6_video_text
   parameter int V_BACK    = 33,
   parameter int CLK_HZ    = 25175000,
   parameter logic [23:0] RGB_STATUS_BG = 24'h000060,
+  // 0 = 80x30 cells of 8x16 pixels (original, default).
+  // 1 = 128x48 cells of 5x10 pixels (1.5x smaller text, 128-column АЦПУ page).
+  parameter bit WIDE128 = 1'b0,
   // 0 = full three-page history (framebuffer + ACPU/TERM rings),
   // 1 = compact single 24-row text page shared by ACPU/TERM.  Debug is
-  //     always generated from the live bundle.
+  //     always generated from the live bundle.  In WIDE128 mode the compact
+  //     page is 128x24 and is a 138K option, not the 5-BSRAM 60B profile.
   parameter bit COMPACT_PAGES = 1'b0
 ) (
   input  logic        clk,
@@ -112,21 +124,36 @@ module besm6_video_text
   localparam int H_TOTAL = H_VISIBLE + H_FRONT + H_SYNC + H_BACK;
   localparam int V_TOTAL = V_VISIBLE + V_FRONT + V_SYNC + V_BACK;
 
-  localparam int FB_COLS = 80;
-  localparam int FB_ROWS = 30;
+  // Character cell geometry.  Both modes are exact at 640x480: 80*8 = 128*5
+  // = 640 and 30*16 = 48*10 = 480.  A testbench may shrink the visible area,
+  // but the cell grid and framebuffer remain these dimensions.
+  localparam int CELL_W = WIDE128 ? 5 : 8;
+  localparam int CELL_H = WIDE128 ? 10 : 16;
+
+  localparam int FB_COLS = WIDE128 ? 128 : 80;
+  localparam int FB_ROWS = WIDE128 ? 48 : 30;
   localparam int FB_CELLS = FB_COLS * FB_ROWS;
 
   localparam int TEXT_TOP = 2;      // first text row below the status area
-  localparam int PAGE_COLS = 80;
-  localparam int PAGE_ROWS = 28;    // rows 2..29
+  localparam int PAGE_COLS = FB_COLS;
+  localparam int PAGE_ROWS = FB_ROWS - TEXT_TOP;  // rows 2..29 or 2..47
   localparam int PAGE_CELLS = PAGE_COLS * PAGE_ROWS;
   localparam int PAGE_ADDR_W = $clog2(PAGE_CELLS);
   localparam int FB_ADDR_W = $clog2(FB_CELLS);
 
-  // Compact mode: one shared text page.  24 rows keeps the 16-bit page at
-  // 1920 words, which maps to two FPGA BSRAM blocks in the measured flow.
+  // 6 bits cover 0..47 (WIDE128) and 5 bits were enough for 0..29.
+  // 7 bits cover both 80 and 128 columns.
+  localparam int ROW_W = 6;
+  localparam int COL_W = 7;
+  localparam int ROW_SUM_W = ROW_W + 1;  // ring wrap sum
+  localparam int COL_SUM_W = COL_W + 1;  // tab stop / 128 compare
+
+  // Compact mode: one shared text page.  24 rows keeps the 80-column 16-bit
+  // page at 1920 words, which maps to two FPGA BSRAM blocks in the measured
+  // flow.  In WIDE128 the same 24 rows are 128 columns wide; that single-page
+  // mode is a 138K option, not the 5-BSRAM 60B profile.
   localparam int CPAGE_ROWS = 24;
-  localparam int CPAGE_COLS = 80;
+  localparam int CPAGE_COLS = WIDE128 ? 128 : 80;
   localparam int CPAGE_CELLS = CPAGE_ROWS * CPAGE_COLS;
   localparam int CPAGE_ADDR_W = $clog2(CPAGE_CELLS);
   localparam int INIT_CELLS = COMPACT_PAGES ? CPAGE_CELLS : PAGE_CELLS;
@@ -152,7 +179,7 @@ module besm6_video_text
                     (vc <  12'(V_VISIBLE + V_FRONT + V_SYNC)));
   assign de_now = (hc < 12'(H_VISIBLE)) && (vc < 12'(V_VISIBLE));
 
-  // ── canonical framebuffer: 80x30 cells, {attr, char} ─────────────────
+  // ── canonical framebuffer: FB_COLS x FB_ROWS cells, {attr, char} ─────
   logic [15:0] fb [0:FB_CELLS-1];
   logic [FB_ADDR_W-1:0] fb_rd_addr, fb_we_addr;
   /* verilator lint_off UNUSEDSIGNAL */
@@ -160,7 +187,7 @@ module besm6_video_text
   /* verilator lint_on UNUSEDSIGNAL */
   logic        fb_we, fb_valid;
 
-  // ── page text rings: 28 rows x 80 columns, {generation, attr, char} ──
+  // ── page text rings: PAGE_ROWS x PAGE_COLS, {generation, attr, char} ─
   /* verilator lint_off UNUSEDSIGNAL */
   /* verilator lint_off UNDRIVEN */
   logic [23:0] page0_mem [0:PAGE_CELLS-1];
@@ -171,18 +198,19 @@ module besm6_video_text
   logic [23:0] p0_wdata, p1_wdata;
   logic        p0_we, p1_we;
 
-  logic [4:0]  top0, row0;
-  logic [6:0]  col0;
-  logic [4:0]  top1, row1;
-  logic [6:0]  col1;
+  logic [ROW_W-1:0] top0, row0;
+  logic [COL_W-1:0] col0;
+  logic [ROW_W-1:0] top1, row1;
+  logic [COL_W-1:0] col1;
   logic [8*PAGE_ROWS-1:0] phys_gen0;
   logic [8*PAGE_ROWS-1:0] phys_gen1;
-  logic [4:0]  p0_next_top, p0_next_row;
-  logic [6:0]  p0_next_col;
-  logic [4:0]  p1_next_top, p1_next_row;
-  logic [6:0]  p1_next_col;
+  logic [ROW_W-1:0] p0_next_top, p0_next_row;
+  logic [COL_W-1:0] p0_next_col;
+  logic [ROW_W-1:0] p1_next_top, p1_next_row;
+  logic [COL_W-1:0] p1_next_col;
   logic        p0_scroll, p1_scroll, p0_ff, p1_ff;
-  logic [4:0]  p0_scroll_phys, p1_scroll_phys;
+  logic        p0_wrapped, p0_next_wrapped;
+  logic [ROW_W-1:0] p0_scroll_phys, p1_scroll_phys;
   /* verilator lint_on UNDRIVEN */
   /* verilator lint_on UNUSEDSIGNAL */
 
@@ -197,20 +225,21 @@ module besm6_video_text
   logic [CPAGE_ADDR_W-1:0] c_raddr, c_waddr;
   logic [15:0] c_wdata;
   logic        c_we;
-  logic [4:0]  c_top, c_row;
-  logic [6:0]  c_col;
+  logic [ROW_W-1:0]  c_top, c_row;
+  logic [COL_W-1:0]  c_col;
   logic [8*CPAGE_ROWS-1:0] c_phys_gen;
-  logic [4:0]  c_next_top, c_next_row;
-  logic [6:0]  c_next_col;
+  logic [ROW_W-1:0]  c_next_top, c_next_row;
+  logic [COL_W-1:0]  c_next_col;
   logic        c_scroll, c_ff, c_clear;
-  logic [4:0]  c_scroll_phys;
+  logic        c_wrapped, c_next_wrapped;
+  logic [ROW_W-1:0]  c_scroll_phys;
   logic [1:0]  c_text_page;
   /* verilator lint_on UNUSEDSIGNAL */
 
   // ── framebuffer renderer ─────────────────────────────────────────────
   logic        rnd_active, rnd_active_d;
-  logic [4:0]  rnd_row, rnd_row_d;
-  logic [6:0]  rnd_col, rnd_col_d;
+  logic [ROW_W-1:0] rnd_row, rnd_row_d;
+  logic [COL_W-1:0] rnd_col, rnd_col_d;
   logic [FB_ADDR_W-1:0] rnd_idx, rnd_idx_d;
   logic [1:0]  rnd_page;
   logic [7:0]  rnd_gen0_cur;
@@ -268,42 +297,42 @@ module besm6_video_text
       hex_at = hex_digit(v[4 * (digits - 1 - idx) +: 4]);
   endfunction
 
-  function automatic logic [4:0] next_top(input logic [4:0] t);
-    next_top = (t == 5'(PAGE_ROWS - 1)) ? 5'd0 : (t + 5'd1);
+  function automatic logic [ROW_W-1:0] next_top(input logic [ROW_W-1:0] t);
+    next_top = (t == ROW_W'(PAGE_ROWS - 1)) ? {ROW_W{1'b0}} : (t + ROW_W'(1));
   endfunction
 
-  function automatic logic [4:0] phys_row(input logic [4:0] t,
-                                          input logic [4:0] logical_row);
-    automatic logic [5:0] s;
+  function automatic logic [ROW_W-1:0] phys_row(input logic [ROW_W-1:0] t,
+                                                input logic [ROW_W-1:0] logical_row);
+    automatic logic [ROW_SUM_W-1:0] s;
     s = {1'b0, t} + {1'b0, logical_row};
-    if (s >= 6'(PAGE_ROWS))
-      s = s - 6'(PAGE_ROWS);
-    phys_row = s[4:0];
+    if (s >= ROW_SUM_W'(PAGE_ROWS))
+      s = s - ROW_SUM_W'(PAGE_ROWS);
+    phys_row = s[ROW_W-1:0];
   endfunction
 
-  function automatic logic [PAGE_ADDR_W-1:0] page_addr(input logic [4:0] t,
-                                                       input logic [4:0] logical_row,
-                                                       input logic [6:0] col);
-    page_addr = PAGE_ADDR_W'({7'd0, phys_row(t, logical_row)} * 7'd80 + col);
+  function automatic logic [PAGE_ADDR_W-1:0] page_addr(input logic [ROW_W-1:0] t,
+                                                       input logic [ROW_W-1:0] logical_row,
+                                                       input logic [COL_W-1:0] col);
+    page_addr = PAGE_ADDR_W'(phys_row(t, logical_row) * PAGE_COLS + col);
   endfunction
 
-  function automatic logic [4:0] cphys_row(input logic [4:0] t,
-                                           input logic [4:0] logical_row);
-    automatic logic [5:0] s;
+  function automatic logic [ROW_W-1:0] cphys_row(input logic [ROW_W-1:0] t,
+                                                 input logic [ROW_W-1:0] logical_row);
+    automatic logic [ROW_SUM_W-1:0] s;
     s = {1'b0, t} + {1'b0, logical_row};
-    if (s >= 6'(CPAGE_ROWS))
-      s = s - 6'(CPAGE_ROWS);
-    cphys_row = s[4:0];
+    if (s >= ROW_SUM_W'(CPAGE_ROWS))
+      s = s - ROW_SUM_W'(CPAGE_ROWS);
+    cphys_row = s[ROW_W-1:0];
   endfunction
 
-  function automatic logic [CPAGE_ADDR_W-1:0] cpage_addr(input logic [4:0] t,
-                                                         input logic [4:0] logical_row,
-                                                         input logic [6:0] col);
-    cpage_addr = CPAGE_ADDR_W'({7'd0, cphys_row(t, logical_row)} * 7'd80 + col);
+  function automatic logic [CPAGE_ADDR_W-1:0] cpage_addr(input logic [ROW_W-1:0] t,
+                                                         input logic [ROW_W-1:0] logical_row,
+                                                         input logic [COL_W-1:0] col);
+    cpage_addr = CPAGE_ADDR_W'(cphys_row(t, logical_row) * CPAGE_COLS + col);
   endfunction
 
-  function automatic logic [4:0] cnext_top(input logic [4:0] t);
-    cnext_top = (t == 5'(CPAGE_ROWS - 1)) ? 5'd0 : (t + 5'd1);
+  function automatic logic [ROW_W-1:0] cnext_top(input logic [ROW_W-1:0] t);
+    cnext_top = (t == ROW_W'(CPAGE_ROWS - 1)) ? {ROW_W{1'b0}} : (t + ROW_W'(1));
   endfunction
 
   assign c_clear = ((page_sel_i == 2'd0) || (page_sel_i == 2'd1)) &&
@@ -428,8 +457,8 @@ module besm6_video_text
   endfunction
 
   // ── status line characters ───────────────────────────────────────────
-  function automatic logic [7:0] status_char(input logic [4:0] row,
-                                             input logic [6:0] col);
+  function automatic logic [7:0] status_char(input logic [ROW_W-1:0] row,
+                                             input logic [COL_W-1:0] col);
     automatic logic [7:0] c;
     automatic logic [7:0] core_0, core_1, core_2, core_3;
     automatic logic [7:0] st_0, st_1, st_2, st_3;
@@ -533,8 +562,8 @@ module besm6_video_text
   endfunction
 
   // ── debug page characters (logical rows 0..27) ───────────────────────
-  function automatic logic [7:0] debug_char(input logic [4:0] row,
-                                            input logic [6:0] col);
+  function automatic logic [7:0] debug_char(input logic [ROW_W-1:0] row,
+                                            input logic [COL_W-1:0] col);
     automatic logic [7:0] c;
     automatic logic [4:0] mi;
     c = SPACE;
@@ -682,17 +711,34 @@ module besm6_video_text
   logic        pixel_on;
   logic [23:0] rgb_next, rgb_q;
 
-  assign fb_rd_addr = de_now ? FB_ADDR_W'((vc[8:4] * 12'd80) + hc[9:3])
-                             : {FB_ADDR_W{1'b0}};
+  // hc/CELL_W and vc/CELL_H are the character coordinates; hc%CELL_W and
+  // vc%CELL_H (registered into hc_d1/vc_d1) are the pixel offset inside the
+  // glyph cell.  For the 80x30 mode these reduce to the original /8 and /16
+  // shifts.
+  assign fb_rd_addr = de_now
+    ? (WIDE128
+       ? FB_ADDR_W'(((vc / CELL_H) * FB_COLS) + (hc / CELL_W))
+       : FB_ADDR_W'((vc[8:4] * 12'd80) + hc[9:3]))
+    : {FB_ADDR_W{1'b0}};
 
-  besm6_font8x16 u_font (
-    .code  (fb_q[7:0]),
-    .row   (vc_d1[3:0]),
-    .bitmap(glyph_bits)
-  );
+  generate
+    if (WIDE128) begin : g_wide_font
+      besm6_font5x10 u_font (
+        .code  (fb_q[7:0]),
+        .row   (vc_d1[3:0]),
+        .bitmap(glyph_bits)
+      );
+    end else begin : g_narrow_font
+      besm6_font8x16 u_font (
+        .code  (fb_q[7:0]),
+        .row   (vc_d1[3:0]),
+        .bitmap(glyph_bits)
+      );
+    end
+  endgenerate
 
   always_comb begin
-    pixel_on = glyph_bits[3'd7 - hc_d1[2:0]];
+    pixel_on = glyph_bits[CELL_W - 1 - hc_d1];
     if (!fb_valid || !de_d1)
       rgb_next = 24'h000000;
     else if (fb_q[15])                       // status bar
@@ -723,8 +769,8 @@ module besm6_video_text
       end else begin
         hc <= hc + 12'd1;
       end
-      hc_d1 <= hc[2:0];
-      vc_d1 <= vc[3:0];
+      hc_d1 <= WIDE128 ? 3'(hc % CELL_W) : hc[2:0];
+      vc_d1 <= WIDE128 ? 4'(vc % CELL_H) : vc[3:0];
       hs_d1 <= hs_now; hs_d2 <= hs_d1;
       vs_d1 <= vs_now; vs_d2 <= vs_d1;
       de_d1 <= de_now; de_d2 <= de_d1;
@@ -802,11 +848,11 @@ module besm6_video_text
   endgenerate
 
   // ── renderer source selection ────────────────────────────────────────
-  logic [4:0] rnd_lrow;
+  logic [ROW_W-1:0] rnd_lrow;
   always_comb begin
-    rnd_lrow = 5'd0;
-    if (rnd_active && (rnd_row >= 5'(TEXT_TOP)))
-      rnd_lrow = rnd_row - 5'(TEXT_TOP);
+    rnd_lrow = {ROW_W{1'b0}};
+    if (rnd_active && (rnd_row >= ROW_W'(TEXT_TOP)))
+      rnd_lrow = rnd_row - ROW_W'(TEXT_TOP);
   end
 
   generate
@@ -814,7 +860,7 @@ module besm6_video_text
       always_comb begin
         page0_raddr = {PAGE_ADDR_W{1'b0}};
         page1_raddr = {PAGE_ADDR_W{1'b0}};
-        if (rnd_active && (rnd_row >= 5'(TEXT_TOP))) begin
+        if (rnd_active && (rnd_row >= ROW_W'(TEXT_TOP))) begin
           page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
           page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
         end
@@ -826,14 +872,14 @@ module besm6_video_text
           rnd_gen0_cur <= 8'd0;
           rnd_gen1_cur <= 8'd0;
         end else if (rnd_active && (rnd_col == 7'd0) &&
-                     (rnd_row >= 5'(TEXT_TOP))) begin
+                     (rnd_row >= ROW_W'(TEXT_TOP))) begin
           rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_lrow)*8 +: 8];
           rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_lrow)*8 +: 8];
         end
       end
 
       always_comb begin
-        logic [4:0] lr;
+        logic [ROW_W-1:0] lr;
         logic [7:0] ch0, ch1;
         logic       v0, v1;
 
@@ -841,17 +887,17 @@ module besm6_video_text
         ch1 = SPACE;
         v0  = 1'b0;
         v1  = 1'b0;
-        lr  = 5'd0;
+        lr  = {ROW_W{1'b0}};
 
-        if (rnd_row_d >= 5'(TEXT_TOP)) begin
-          lr = rnd_row_d - 5'(TEXT_TOP);
+        if (rnd_row_d >= ROW_W'(TEXT_TOP)) begin
+          lr = rnd_row_d - ROW_W'(TEXT_TOP);
           v0 = (p0_q[23:16] == rnd_gen0_cur);
           v1 = (p1_q[23:16] == rnd_gen1_cur);
           if (v0) ch0 = p0_q[7:0];
           if (v1) ch1 = p1_q[7:0];
         end
 
-        if (rnd_row_d < 5'(TEXT_TOP))
+        if (rnd_row_d < ROW_W'(TEXT_TOP))
           fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
         else if (rnd_page == 2'd0)
           fb_wdata = v0 ? {p0_q[15:8], ch0} : {ATTR_ACPU, SPACE};
@@ -867,8 +913,8 @@ module besm6_video_text
     end else begin : g_compact_render_src
       always_comb begin
         c_raddr = {CPAGE_ADDR_W{1'b0}};
-        if (rnd_active && (rnd_row >= 5'(TEXT_TOP)) &&
-            (rnd_lrow < 5'(CPAGE_ROWS)))
+        if (rnd_active && (rnd_row >= ROW_W'(TEXT_TOP)) &&
+            (rnd_lrow < ROW_W'(CPAGE_ROWS)))
           c_raddr = cpage_addr(c_top, rnd_lrow, rnd_col);
       end
 
@@ -878,28 +924,28 @@ module besm6_video_text
           rnd_gen0_cur <= 8'd0;
           rnd_gen1_cur <= 8'd0;
         end else if (rnd_active && (rnd_col == 7'd0) &&
-                     (rnd_row >= 5'(TEXT_TOP)) &&
-                     (rnd_lrow < 5'(CPAGE_ROWS))) begin
+                     (rnd_row >= ROW_W'(TEXT_TOP)) &&
+                     (rnd_lrow < ROW_W'(CPAGE_ROWS))) begin
           rnd_gen0_cur <= c_phys_gen[cphys_row(c_top, rnd_lrow)*8 +: 8];
         end
       end
 
       always_comb begin
-        logic [4:0] lr;
+        logic [ROW_W-1:0] lr;
         logic [7:0] ch;
         logic [7:0] attr;
 
-        lr = 5'd0;
+        lr = {ROW_W{1'b0}};
         ch = SPACE;
         attr = ATTR_ACPU;
-        if (rnd_row_d >= 5'(TEXT_TOP))
-          lr = rnd_row_d - 5'(TEXT_TOP);
+        if (rnd_row_d >= ROW_W'(TEXT_TOP))
+          lr = rnd_row_d - ROW_W'(TEXT_TOP);
 
-        if (rnd_row_d < 5'(TEXT_TOP))
+        if (rnd_row_d < ROW_W'(TEXT_TOP))
           fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
         else if (rnd_page == 2'd2)
           fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
-        else if (lr < 5'(CPAGE_ROWS)) begin
+        else if (lr < ROW_W'(CPAGE_ROWS)) begin
           if (rnd_page == 2'd1) attr = ATTR_TERM;
           if (c_q[15:8] == rnd_gen0_cur) ch = c_q[7:0];
           if ((rnd_page == 2'd1) && (lr == c_row) && (rnd_col_d == c_col))
@@ -918,21 +964,21 @@ module besm6_video_text
     if (rst) begin
       rnd_active <= 1'b0;
       rnd_active_d <= 1'b0;
-      rnd_row <= 5'd0;
-      rnd_col <= 7'd0;
+      rnd_row <= {ROW_W{1'b0}};
+      rnd_col <= {COL_W{1'b0}};
       rnd_idx <= {FB_ADDR_W{1'b0}};
-      rnd_row_d <= 5'd0;
-      rnd_col_d <= 7'd0;
+      rnd_row_d <= {ROW_W{1'b0}};
+      rnd_col_d <= {COL_W{1'b0}};
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= 2'd0;
     end else if (render_start) begin
       rnd_active <= 1'b1;
       rnd_active_d <= 1'b0;
-      rnd_row <= 5'd0;
-      rnd_col <= 7'd0;
+      rnd_row <= {ROW_W{1'b0}};
+      rnd_col <= {COL_W{1'b0}};
       rnd_idx <= {FB_ADDR_W{1'b0}};
-      rnd_row_d <= 5'd0;
-      rnd_col_d <= 7'd0;
+      rnd_row_d <= {ROW_W{1'b0}};
+      rnd_col_d <= {COL_W{1'b0}};
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= page_sel_i;
     end else if (rnd_active) begin
@@ -941,14 +987,14 @@ module besm6_video_text
       rnd_col_d <= rnd_col;
       rnd_idx_d <= rnd_idx;
 
-      if (rnd_col == 7'(FB_COLS - 1)) begin
-        rnd_col <= 7'd0;
-        if (rnd_row == 5'(FB_ROWS - 1))
+      if (rnd_col == COL_W'(FB_COLS - 1)) begin
+        rnd_col <= {COL_W{1'b0}};
+        if (rnd_row == ROW_W'(FB_ROWS - 1))
           rnd_active <= 1'b0;
         else
-          rnd_row <= rnd_row + 5'd1;
+          rnd_row <= rnd_row + ROW_W'(1);
       end else begin
-        rnd_col <= rnd_col + 7'd1;
+        rnd_col <= rnd_col + COL_W'(1);
       end
       rnd_idx <= rnd_idx + 1'b1;
     end else begin
@@ -1021,6 +1067,11 @@ module besm6_video_text
   generate
     if (!COMPACT_PAGES) begin : g_full_write
       // ── ACPU page write engine (GOST stream) ─────────────────────────────
+      // p0_wrapped records that the last printable character auto-wrapped to
+      // the next row.  A following 0xFE must then NOT advance a second row,
+      // otherwise a record that exactly fills the line (128 chars in WIDE128)
+      // would leave a blank line.  A printable character after the wrap
+      // clears the flag because it is written on the new row.
       always_comb begin
         p0_we = 1'b0;
         p0_waddr = {PAGE_ADDR_W{1'b0}};
@@ -1028,43 +1079,50 @@ module besm6_video_text
         p0_next_top = top0;
         p0_next_row = row0;
         p0_next_col = col0;
+        p0_next_wrapped = p0_wrapped;
         p0_scroll = 1'b0;
-        p0_scroll_phys = 5'd0;
+        p0_scroll_phys = {ROW_W{1'b0}};
         p0_ff = 1'b0;
 
         if (!init_busy && print_we_i) begin
           if (print_char_i == 8'hFE) begin
-            p0_next_col = 7'd0;
-            if (row0 == 5'(PAGE_ROWS - 1)) begin
-              p0_next_top = next_top(top0);
-              p0_next_row = 5'(PAGE_ROWS - 1);
-              p0_scroll = 1'b1;
-              p0_scroll_phys = top0;
-            end else begin
-              p0_next_row = row0 + 5'd1;
+            p0_next_col = {COL_W{1'b0}};
+            p0_next_wrapped = 1'b0;
+            if (!p0_wrapped) begin
+              if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
+                p0_next_top = next_top(top0);
+                p0_next_row = ROW_W'(PAGE_ROWS - 1);
+                p0_scroll = 1'b1;
+                p0_scroll_phys = top0;
+              end else begin
+                p0_next_row = row0 + ROW_W'(1);
+              end
             end
           end else if (print_char_i == 8'hFD) begin
             p0_ff = 1'b1;
-            p0_next_top = 5'd0;
-            p0_next_row = 5'd0;
-            p0_next_col = 7'd0;
+            p0_next_top = {ROW_W{1'b0}};
+            p0_next_row = {ROW_W{1'b0}};
+            p0_next_col = {COL_W{1'b0}};
+            p0_next_wrapped = 1'b0;
           end else begin
             p0_we = 1'b1;
             p0_waddr = page_addr(top0, row0, col0);
             p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
                         gost_to_ascii(print_char_i)};
-            if (col0 == 7'(PAGE_COLS - 1)) begin
-              p0_next_col = 7'd0;
-              if (row0 == 5'(PAGE_ROWS - 1)) begin
+            if (col0 == COL_W'(PAGE_COLS - 1)) begin
+              p0_next_col = {COL_W{1'b0}};
+              p0_next_wrapped = 1'b1;
+              if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
                 p0_next_top = next_top(top0);
-                p0_next_row = 5'(PAGE_ROWS - 1);
+                p0_next_row = ROW_W'(PAGE_ROWS - 1);
                 p0_scroll = 1'b1;
                 p0_scroll_phys = top0;
               end else begin
-                p0_next_row = row0 + 5'd1;
+                p0_next_row = row0 + ROW_W'(1);
               end
             end else begin
-              p0_next_col = col0 + 7'd1;
+              p0_next_col = col0 + COL_W'(1);
+              p0_next_wrapped = 1'b0;
             end
           end
         end
@@ -1072,14 +1130,16 @@ module besm6_video_text
 
       always_ff @(posedge clk) begin
         if (rst) begin
-          top0 <= 5'd0;
-          row0 <= 5'd0;
-          col0 <= 7'd0;
+          top0 <= {ROW_W{1'b0}};
+          row0 <= {ROW_W{1'b0}};
+          col0 <= {COL_W{1'b0}};
+          p0_wrapped <= 1'b0;
           phys_gen0 <= {8*PAGE_ROWS{1'b0}};
         end else if (!init_busy) begin
           top0 <= p0_next_top;
           row0 <= p0_next_row;
           col0 <= p0_next_col;
+          p0_wrapped <= p0_next_wrapped;
           if (p0_scroll)
             phys_gen0[p0_scroll_phys*8 +: 8] <=
               phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
@@ -1092,8 +1152,8 @@ module besm6_video_text
 
       // ── terminal page write engine (ASCII stream) ────────────────────────
       always_comb begin
-        logic [6:0] tab_col;
-        tab_col = 7'd0;
+        logic [COL_W:0] tab_col;
+        tab_col = 8'd0;
         p1_we = 1'b0;
         p1_waddr = {PAGE_ADDR_W{1'b0}};
         p1_wdata = {8'h00, ATTR_TERM, SPACE};
@@ -1101,64 +1161,64 @@ module besm6_video_text
         p1_next_row = row1;
         p1_next_col = col1;
         p1_scroll = 1'b0;
-        p1_scroll_phys = 5'd0;
+        p1_scroll_phys = {ROW_W{1'b0}};
         p1_ff = 1'b0;
 
         if (!init_busy && term_we_i) begin
           if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
-            p1_next_col = 7'd0;
-            if (row1 == 5'(PAGE_ROWS - 1)) begin
+            p1_next_col = {COL_W{1'b0}};
+            if (row1 == ROW_W'(PAGE_ROWS - 1)) begin
               p1_next_top = next_top(top1);
-              p1_next_row = 5'(PAGE_ROWS - 1);
+              p1_next_row = ROW_W'(PAGE_ROWS - 1);
               p1_scroll = 1'b1;
               p1_scroll_phys = top1;
             end else begin
-              p1_next_row = row1 + 5'd1;
+              p1_next_row = row1 + ROW_W'(1);
             end
           end else if (term_char_i == 8'h0C) begin
             p1_ff = 1'b1;
-            p1_next_top = 5'd0;
-            p1_next_row = 5'd0;
-            p1_next_col = 7'd0;
+            p1_next_top = {ROW_W{1'b0}};
+            p1_next_row = {ROW_W{1'b0}};
+            p1_next_col = {COL_W{1'b0}};
           end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
-            if (col1 != 7'd0) begin
-              p1_next_col = col1 - 7'd1;
-            end else if (row1 != 5'd0) begin
-              p1_next_row = row1 - 5'd1;
-              p1_next_col = 7'(PAGE_COLS - 1);
+            if (col1 != {COL_W{1'b0}}) begin
+              p1_next_col = col1 - COL_W'(1);
+            end else if (row1 != {ROW_W{1'b0}}) begin
+              p1_next_row = row1 - ROW_W'(1);
+              p1_next_col = COL_W'(PAGE_COLS - 1);
             end
           end else if (term_char_i == 8'h09) begin
-            tab_col = 7'(((col1 >> 3) + 1) << 3);
-            if (tab_col >= 7'(PAGE_COLS)) begin
-              p1_next_col = 7'd0;
-              if (row1 == 5'(PAGE_ROWS - 1)) begin
+            tab_col = COL_SUM_W'(((col1 >> 3) + 1) << 3);
+            if (tab_col >= COL_SUM_W'(PAGE_COLS)) begin
+              p1_next_col = {COL_W{1'b0}};
+              if (row1 == ROW_W'(PAGE_ROWS - 1)) begin
                 p1_next_top = next_top(top1);
-                p1_next_row = 5'(PAGE_ROWS - 1);
+                p1_next_row = ROW_W'(PAGE_ROWS - 1);
                 p1_scroll = 1'b1;
                 p1_scroll_phys = top1;
               end else begin
-                p1_next_row = row1 + 5'd1;
+                p1_next_row = row1 + ROW_W'(1);
               end
             end else begin
-              p1_next_col = tab_col;
+              p1_next_col = COL_W'(tab_col);
             end
           end else begin
             p1_we = 1'b1;
             p1_waddr = page_addr(top1, row1, col1);
             p1_wdata = {phys_gen1[phys_row(top1, row1)*8 +: 8], ATTR_TERM,
                         term_to_ascii(term_char_i)};
-            if (col1 == 7'(PAGE_COLS - 1)) begin
-              p1_next_col = 7'd0;
-              if (row1 == 5'(PAGE_ROWS - 1)) begin
+            if (col1 == COL_W'(PAGE_COLS - 1)) begin
+              p1_next_col = {COL_W{1'b0}};
+              if (row1 == ROW_W'(PAGE_ROWS - 1)) begin
                 p1_next_top = next_top(top1);
-                p1_next_row = 5'(PAGE_ROWS - 1);
+                p1_next_row = ROW_W'(PAGE_ROWS - 1);
                 p1_scroll = 1'b1;
                 p1_scroll_phys = top1;
               end else begin
-                p1_next_row = row1 + 5'd1;
+                p1_next_row = row1 + ROW_W'(1);
               end
             end else begin
-              p1_next_col = col1 + 7'd1;
+              p1_next_col = col1 + COL_W'(1);
             end
           end
         end
@@ -1166,9 +1226,9 @@ module besm6_video_text
 
       always_ff @(posedge clk) begin
         if (rst) begin
-          top1 <= 5'd0;
-          row1 <= 5'd0;
-          col1 <= 7'd0;
+          top1 <= {ROW_W{1'b0}};
+          row1 <= {ROW_W{1'b0}};
+          col1 <= {COL_W{1'b0}};
           phys_gen1 <= {8*PAGE_ROWS{1'b0}};
         end else if (!init_busy) begin
           top1 <= p1_next_top;
@@ -1185,16 +1245,17 @@ module besm6_video_text
       end
     end else begin : g_compact_write
     always_comb begin
-      logic [6:0] tab_col;
-      tab_col = 7'd0;
+      logic [COL_W:0] tab_col;
+      tab_col = 8'd0;
       c_we = 1'b0;
       c_waddr = {CPAGE_ADDR_W{1'b0}};
       c_wdata = {8'h00, SPACE};
       c_next_top = c_top;
       c_next_row = c_row;
       c_next_col = c_col;
+      c_next_wrapped = c_wrapped;
       c_scroll = 1'b0;
-      c_scroll_phys = 5'd0;
+      c_scroll_phys = {ROW_W{1'b0}};
       c_ff = 1'b0;
 
       if (init_busy) begin
@@ -1204,94 +1265,101 @@ module besm6_video_text
       end else if (!c_clear) begin
         if (print_we_i) begin
           if (print_char_i == 8'hFE) begin
-            c_next_col = 7'd0;
-            if (c_row == 5'(CPAGE_ROWS - 1)) begin
-              c_next_top = cnext_top(c_top);
-              c_next_row = 5'(CPAGE_ROWS - 1);
-              c_scroll = 1'b1;
-              c_scroll_phys = c_top;
-            end else begin
-              c_next_row = c_row + 5'd1;
+            c_next_col = {COL_W{1'b0}};
+            c_next_wrapped = 1'b0;
+            if (!c_wrapped) begin
+              if (c_row == ROW_W'(CPAGE_ROWS - 1)) begin
+                c_next_top = cnext_top(c_top);
+                c_next_row = ROW_W'(CPAGE_ROWS - 1);
+                c_scroll = 1'b1;
+                c_scroll_phys = c_top;
+              end else begin
+                c_next_row = c_row + ROW_W'(1);
+              end
             end
           end else if (print_char_i == 8'hFD) begin
             c_ff = 1'b1;
-            c_next_top = 5'd0;
-            c_next_row = 5'd0;
-            c_next_col = 7'd0;
+            c_next_top = {ROW_W{1'b0}};
+            c_next_row = {ROW_W{1'b0}};
+            c_next_col = {COL_W{1'b0}};
+            c_next_wrapped = 1'b0;
           end else begin
             c_we = 1'b1;
             c_waddr = cpage_addr(c_top, c_row, c_col);
             c_wdata = {c_phys_gen[cphys_row(c_top, c_row)*8 +: 8],
                        gost_to_ascii(print_char_i)};
-            if (c_col == 7'(CPAGE_COLS - 1)) begin
-              c_next_col = 7'd0;
-              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+            if (c_col == COL_W'(CPAGE_COLS - 1)) begin
+              c_next_col = {COL_W{1'b0}};
+              c_next_wrapped = 1'b1;
+              if (c_row == ROW_W'(CPAGE_ROWS - 1)) begin
                 c_next_top = cnext_top(c_top);
-                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_next_row = ROW_W'(CPAGE_ROWS - 1);
                 c_scroll = 1'b1;
                 c_scroll_phys = c_top;
               end else begin
-                c_next_row = c_row + 5'd1;
+                c_next_row = c_row + ROW_W'(1);
               end
             end else begin
-              c_next_col = c_col + 7'd1;
+              c_next_col = c_col + COL_W'(1);
+              c_next_wrapped = 1'b0;
             end
           end
         end else if (term_we_i && (page_sel_i == 2'd1)) begin
+          c_next_wrapped = 1'b0;
           if (term_char_i == 8'h0A || term_char_i == 8'h0D) begin
-            c_next_col = 7'd0;
-            if (c_row == 5'(CPAGE_ROWS - 1)) begin
+            c_next_col = {COL_W{1'b0}};
+            if (c_row == ROW_W'(CPAGE_ROWS - 1)) begin
               c_next_top = cnext_top(c_top);
-              c_next_row = 5'(CPAGE_ROWS - 1);
+              c_next_row = ROW_W'(CPAGE_ROWS - 1);
               c_scroll = 1'b1;
               c_scroll_phys = c_top;
             end else begin
-              c_next_row = c_row + 5'd1;
+              c_next_row = c_row + ROW_W'(1);
             end
           end else if (term_char_i == 8'h0C) begin
             c_ff = 1'b1;
-            c_next_top = 5'd0;
-            c_next_row = 5'd0;
-            c_next_col = 7'd0;
+            c_next_top = {ROW_W{1'b0}};
+            c_next_row = {ROW_W{1'b0}};
+            c_next_col = {COL_W{1'b0}};
           end else if (term_char_i == 8'h08 || term_char_i == 8'h7F) begin
-            if (c_col != 7'd0) begin
-              c_next_col = c_col - 7'd1;
-            end else if (c_row != 5'd0) begin
-              c_next_row = c_row - 5'd1;
-              c_next_col = 7'(CPAGE_COLS - 1);
+            if (c_col != {COL_W{1'b0}}) begin
+              c_next_col = c_col - COL_W'(1);
+            end else if (c_row != {ROW_W{1'b0}}) begin
+              c_next_row = c_row - ROW_W'(1);
+              c_next_col = COL_W'(CPAGE_COLS - 1);
             end
           end else if (term_char_i == 8'h09) begin
-            tab_col = 7'(((c_col >> 3) + 1) << 3);
-            if (tab_col >= 7'(CPAGE_COLS)) begin
-              c_next_col = 7'd0;
-              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+            tab_col = COL_SUM_W'(((c_col >> 3) + 1) << 3);
+            if (tab_col >= COL_SUM_W'(CPAGE_COLS)) begin
+              c_next_col = {COL_W{1'b0}};
+              if (c_row == ROW_W'(CPAGE_ROWS - 1)) begin
                 c_next_top = cnext_top(c_top);
-                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_next_row = ROW_W'(CPAGE_ROWS - 1);
                 c_scroll = 1'b1;
                 c_scroll_phys = c_top;
               end else begin
-                c_next_row = c_row + 5'd1;
+                c_next_row = c_row + ROW_W'(1);
               end
             end else begin
-              c_next_col = tab_col;
+              c_next_col = COL_W'(tab_col);
             end
           end else begin
             c_we = 1'b1;
             c_waddr = cpage_addr(c_top, c_row, c_col);
             c_wdata = {c_phys_gen[cphys_row(c_top, c_row)*8 +: 8],
                        term_to_ascii(term_char_i)};
-            if (c_col == 7'(CPAGE_COLS - 1)) begin
-              c_next_col = 7'd0;
-              if (c_row == 5'(CPAGE_ROWS - 1)) begin
+            if (c_col == COL_W'(CPAGE_COLS - 1)) begin
+              c_next_col = {COL_W{1'b0}};
+              if (c_row == ROW_W'(CPAGE_ROWS - 1)) begin
                 c_next_top = cnext_top(c_top);
-                c_next_row = 5'(CPAGE_ROWS - 1);
+                c_next_row = ROW_W'(CPAGE_ROWS - 1);
                 c_scroll = 1'b1;
                 c_scroll_phys = c_top;
               end else begin
-                c_next_row = c_row + 5'd1;
+                c_next_row = c_row + ROW_W'(1);
               end
             end else begin
-              c_next_col = c_col + 7'd1;
+              c_next_col = c_col + COL_W'(1);
             end
           end
         end
@@ -1300,16 +1368,18 @@ module besm6_video_text
 
     always_ff @(posedge clk) begin
       if (rst) begin
-        c_top <= 5'd0;
-        c_row <= 5'd0;
-        c_col <= 7'd0;
+        c_top <= {ROW_W{1'b0}};
+        c_row <= {ROW_W{1'b0}};
+        c_col <= {COL_W{1'b0}};
+        c_wrapped <= 1'b0;
         c_text_page <= 2'd0;
         c_phys_gen <= {8*CPAGE_ROWS{1'b0}};
       end else if (!init_busy) begin
         if (c_clear) begin
-          c_top <= 5'd0;
-          c_row <= 5'd0;
-          c_col <= 7'd0;
+          c_top <= {ROW_W{1'b0}};
+          c_row <= {ROW_W{1'b0}};
+          c_col <= {COL_W{1'b0}};
+          c_wrapped <= 1'b0;
           c_text_page <= page_sel_i;
           for (int i = 0; i < CPAGE_ROWS; i = i + 1)
             c_phys_gen[i*8 +: 8] <= c_phys_gen[i*8 +: 8] + 8'd1;
@@ -1317,6 +1387,7 @@ module besm6_video_text
           c_top <= c_next_top;
           c_row <= c_next_row;
           c_col <= c_next_col;
+          c_wrapped <= c_next_wrapped;
           if (page_sel_i == 2'd0 || page_sel_i == 2'd1)
             c_text_page <= page_sel_i;
           if (c_scroll)

@@ -32,8 +32,10 @@ views.  It is the reference for the arrow-menu and debug/mem RTL agents.
 
 ## 3. Grid, palette, typography
 
-- 80 columns × 30 rows, 8×16 glyphs; rows 0–1 status, row 2 separator,
-  rows 3..26 content, rows 27–29 footer.
+- Default 80 columns × 30 rows, 8×16 glyphs; rows 0–1 status, row 2 separator,
+  rows 3..26 content, rows 27–29 footer.  The `WIDE128` mode is 128×48 cells
+  of 5×10 pixels; the menu can use the same 128×48 grid, and the АЦПУ page is
+  128 columns wide (see §10).
 - Palette: ACPU green, TERM cyan, DEBUG/MEM amber, MENU white/amber,
   status white on dark blue, error red/orange.
 - ASCII only in the 8×16 font (`-`, `=`, `|`, `#`, `>`): no missing glyphs.
@@ -143,22 +145,30 @@ is labelled.  If a 48-bit octal field and its neighbour do not fit on one
 
 ## 10. АЦПУ-128: 128-column printouts
 
-The АЦПУ line is **128 characters**; the monitor text grid is 80×30, so the
-АЦПУ page must **not reflow/wrap** the line.  Two modes:
+The АЦПУ line is **128 characters**.  The implemented monitor grid is 80×30
+(default) or 128×48 (`WIDE128`), so the АЦПУ page must **not reflow/wrap** the
+line at 80 columns.  Two configurations:
 
-- **Window mode (60B, 80 columns).**  The АЦПУ page stores the full 128-character
-  line buffer and shows an 80-column viewport.  `←/→` scroll by 8/16 columns,
-  `Home/End` jump; the status shows `COL nnn-nnn/128`.  The 8×16 font is
-  unchanged.  No character is lost; the line structure is preserved.
-- **Full mode (138K, 128 columns).**  A 5×8 glyph cell (128×5 = 640 px) shows
-  all 128 columns on 640×480; 128×60 cells.  BSRAM cost rises from ~3 blocks
-  (80×30) to ~7 blocks; the 138K (340 BSRAM) has room; the 60B compact video
-  (5 blocks) uses window mode instead.
+- **Window mode (60B, 80 columns).**  The АЦПУ page stores the full
+  128-character line buffer and shows an 80-column viewport on the existing
+  80×30/8×16 grid.  `←/→` scroll by 8/16 columns, `Home/End` jump; the status
+  shows `COL nnn-nnn/128`.  The 8×16 font is unchanged and the video core
+  stays 5 BSRAM.  No character is lost; the line structure is preserved.  The
+  window is a wrapper/UI feature; it is not implemented in the current video
+  core.
+- **Full mode (138K, 128 columns).**  A **5×10** glyph cell
+  (`128×5 = 640 px`, `48×10 = 480 px`) shows all 128 columns and 48 rows on
+  640×480.  A 128-character record fills exactly one text row and `0xFE`
+  advances to the next row with no blank line.  The core is `WIDE128=1`;
+  mapping is **18 BSRAM** for the full three-page history and **9 BSRAM** for
+  a single shared page.  The 138K (340 BSRAM) has room; the 60B compact video
+  (5 BSRAM) uses window mode instead.
 
 The print path writes a 128-character record; `0xFE` ends the record.  The
-line buffer/ring wraps at 128, never at 80.  The other pages (TERM/DEBUG/MEM)
-stay 80×30.  The print stream can also be captured to SD/UART for a full
-128-column printout.
+line buffer/ring wraps at 128, never at 80.  In the implemented full-wide core
+the other pages (TERM/DEBUG) use the same 128×48 grid; the status bar keeps
+its left-aligned fields and has 48 extra blank columns.  The print stream can
+also be captured to SD/UART for a full 128-column printout.
 
 ## 11. Non-claims
 
