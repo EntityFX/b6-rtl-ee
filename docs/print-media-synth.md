@@ -1,5 +1,14 @@
 # Print/media synthesis: which service blocks the 60B console?
 
+> **Update (2026-12-05, `feat/138k-full`):** the two service blockers measured
+> below were refactored.  `besm6_media` no longer replicates the indexed-mask
+> scans inside the 32-way unit-update loops, and the `besm6_print` real
+> formatter is now a sequential decimal engine instead of the 192-bit
+> combinational `pow10_192`/`dec_scale` chain.  The numbers in this document
+> are the historical "before" measurements; see
+> [`docs/138k-full-machine.md`](138k-full-machine.md) for the after areas and
+> the 138K full-machine build.
+
 **Date: 2026-12-05. Base: `c7ced8e` (branch `feat/print-media`).** This is a
 block-level measurement + build-option change.  No full-SoC synth, no P&R, no
 bitstream, no board result was produced.  All runs were one at a time with the

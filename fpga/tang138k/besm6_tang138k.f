@@ -66,3 +66,6 @@ sv/rtl/besm6_tang_input.sv
 sv/rtl/besm6_tang_video_ui.sv
 
 sv/rtl/besm6_tang138k_top.sv
+
+// 138K full-machine board wrapper (MEM_PROFILE=1, SD_MENU=1, full services).
+fpga/tang138k/besm6_tang138k_full_top.sv

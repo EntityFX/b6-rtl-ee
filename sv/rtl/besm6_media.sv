@@ -493,6 +493,12 @@ module besm6_media #(
   localparam logic [4:0] ST_E57_COPY    = 5'd28; // private writable image copy
   localparam logic [4:0] ST_E57_SLOT    = 5'd29; // find a vacant private slot
   localparam logic [4:0] ST_E71_FLUSH   = 5'd30; // flush pending *64 line first
+  // Sequential release of indexed bits: the generic 32-way release mask used
+  // to inline one 32-entry oldest-match scan per released bit.  This state
+  // pair runs one shared scan over several cycles; the commit follows in
+  // ST_E57_REL through p_attach.  See docs/138k-full-machine.md.
+  localparam logic [5:0] ST_E57_REIDX   = 6'd36;
+  localparam logic [5:0] ST_E57_REL     = 6'd37;
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -565,7 +571,7 @@ module besm6_media #(
   logic [SLOT_W-1:0] e70_auto_slot_q;
 
   // -- service FSM registers -------------------------------------------------
-  logic [4:0]  state_q;
+  logic [5:0]  state_q;
   logic [6:0]  opcode_q;
   logic [14:0] ea_q;
   logic [47:0] ctrl_q;
@@ -782,33 +788,40 @@ module besm6_media #(
                                           input logic [31:0] indexed,
                                           input logic [47:0] id);
     integer i;
-    logic   found;
-    logic [SEQ_W-1:0] best;
+    logic   found_i;   // an indexed match wins outright
+    logic   found_a;   // any findable match (fallback)
+    logic [SEQ_W-1:0] best_i, best_a;
+    logic [4:0] idx_i, idx_a;
     begin
       find_unit = 6'd0;
-      found     = 1'b0;
-      best      = '0;
+      found_i   = 1'b0;
+      found_a   = 1'b0;
+      best_i    = '0;
+      best_a    = '0;
+      idx_i     = 5'd0;
+      idx_a     = 5'd0;
+      // One pass computes both classes; the indexed class has priority and
+      // the fallback is only consulted when no indexed match exists.  This
+      // preserves the two-pass C# order while sharing the id comparison.
       for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (valid[i] && findable[i] && indexed[i] &&
-            (id_of(ids, i[4:0]) == id) &&
-            (!found || (seq_of(seqs, i[4:0]) > best))) begin
-          find_unit = 6'd24 + i[5:0];
-          best      = seq_of(seqs, i[4:0]);
-          found     = 1'b1;
-        end
-      end
-      if (!found) begin
-        // Defensive fallback: every live findable mount should carry the
-        // index bit, but never invent a unit or return a stale one.
-        for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id) &&
-              (!found || (seq_of(seqs, i[4:0]) > best))) begin
-            find_unit = 6'd24 + i[5:0];
-            best      = seq_of(seqs, i[4:0]);
-            found     = 1'b1;
+        if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id)) begin
+          if (indexed[i] &&
+              (!found_i || (seq_of(seqs, i[4:0]) > best_i))) begin
+            idx_i  = i[4:0];
+            best_i = seq_of(seqs, i[4:0]);
+            found_i = 1'b1;
+          end
+          if (!found_a || (seq_of(seqs, i[4:0]) > best_a)) begin
+            idx_a  = i[4:0];
+            best_a = seq_of(seqs, i[4:0]);
+            found_a = 1'b1;
           end
         end
       end
+      if (found_i)
+        find_unit = 6'd24 + {1'b0, idx_i};
+      else if (found_a)
+        find_unit = 6'd24 + {1'b0, idx_a};
     end
   endfunction
 
@@ -854,54 +867,51 @@ module besm6_media #(
     end
   endfunction
 
-  // Rebuild _disksByTapeId bits for released units.  A released indexed unit's
-  // id falls back to the oldest remaining findable match; other ids keep their
-  // current index.  Releasing a non-indexed duplicate leaves the index intact.
-  function automatic logic [31:0] release_indexed_mask(
-      input logic [31:0] valid,
-      input logic [31:0] findable,
-      input logic [1535:0] ids,
-      input logic [32*SEQ_W-1:0] seqs,
-      input logic [31:0] indexed,
-      input logic [31:0] released);
-    integer i;
-    integer best;
-    begin
-      release_indexed_mask = indexed & ~released;
-      for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (released[i] && indexed[i]) begin
-          best = oldest_match_index(valid, findable, ids, seqs, released,
-                                    id_of(ids, i[4:0]));
-          if (best >= 0) release_indexed_mask[best] = 1'b1;
-        end
-      end
-    end
+  // Lowest set bit index of a non-zero mask (priority encoder).  Used by the
+  // sequential release engine to walk the released+indexed unit set.
+  function automatic logic [4:0] lowest_set(input logic [31:0] v);
+    lowest_set = 5'd0;
+    for (int i = 31; i >= 0; i = i - 1)
+      if (v[i]) lowest_set = 5'(i);
   endfunction
 
-  // Index-bit update for a new mount on `new_unit`.  The old same-id entry is
-  // replaced, and if the overwritten unit was indexed for a different id the
-  // old id falls back to its oldest remaining findable match.
-  function automatic logic [31:0] mount_indexed_mask(
+  // Unified indexed-bit update for all attach/detach sites.  Sharing one
+  // oldest-match scan between the three mount paths and the host config
+  // detach saves another full 32-entry comparator network.  detach=1 is the
+  // one-hot release used by a configuration detach; detach=0 is a mount.
+  function automatic logic [31:0] indexed_update(
       input logic [31:0] valid,
       input logic [31:0] findable,
       input logic [1535:0] ids,
       input logic [32*SEQ_W-1:0] seqs,
       input logic [31:0] indexed,
+      input logic detach,
       input logic [47:0] new_id,
       input logic [4:0] new_unit);
     logic [31:0] mask;
+    logic [31:0] unit_bit_v;
     logic [47:0] old_id;
-    integer best;
+    logic [47:0] fallback_id;
+    logic        need_fallback;
+    integer      best;
     begin
-      mask      = indexed & ~id_match_mask(ids, new_id);
-      mask[new_unit] = 1'b1;
-      old_id    = id_of(ids, new_unit);
-      if (indexed[new_unit] && (old_id != new_id)) begin
-        best = oldest_match_index(valid, findable, ids, seqs,
-                                  (32'd1 << new_unit), old_id);
+      unit_bit_v = 32'd1 << new_unit;
+      old_id     = id_of(ids, new_unit);
+      if (detach) begin
+        mask          = indexed & ~unit_bit_v;
+        need_fallback = indexed[new_unit];
+      end else begin
+        mask = indexed & ~id_match_mask(ids, new_id);
+        mask[new_unit] = 1'b1;
+        need_fallback = indexed[new_unit] && (old_id != new_id);
+      end
+      fallback_id = old_id;
+      if (need_fallback) begin
+        best = oldest_match_index(valid, findable, ids, seqs, unit_bit_v,
+                                  fallback_id);
         if (best >= 0) mask[best] = 1'b1;
       end
-      mount_indexed_mask = mask;
+      indexed_update = mask;
     end
   endfunction
 
@@ -1116,6 +1126,69 @@ module besm6_media #(
     end
   end
 
+  // Hoisted indexed-mask update.  These calls used to sit inside the 32-way
+  // unit-update loops below; the synthesizer replicated the full id/seq scan
+  // once per loop iteration.  The loop only selects the one matching unit, so
+  // the mask is computed once from the already-decoded unit index instead.
+  //
+  // The three mount sites (host config attach, E57 ASSIGN, E70 lazy mount) and
+  // the host config detach are mutually exclusive in p_attach, so one shared
+  // indexed_update instance serves all four.
+  wire        mount_cfg_active = media_config_we_i;
+  wire        mount_att_active = (state_q == ST_E57_ATT);
+  wire [47:0] mount_new_id    = mount_cfg_active ? media_tape_id_i
+                              : mount_att_active ? att_tape_id_q : 48'd0;
+  wire [4:0]  mount_new_unit  = mount_cfg_active ? media_unit_idx
+                              : mount_att_active ? e57_unit_idx : e70_unit_idx;
+  wire        idx_detach      = media_config_we_i && !media_present_i;
+  wire [31:0] idx_update      = indexed_update(
+      unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
+      unit_indexed_q, idx_detach, mount_new_id, mount_new_unit);
+
+  // Sequential release engine.  It replaces the generic
+  // release_indexed_mask (up to 32 inlined oldest-match scans) with one shared
+  // scan over one cycle per released indexed bit.  The release state waits in
+  // ST_E57_REIDX and commits in ST_E57_REL.
+  logic        reidx_busy;
+  logic        reidx_done;
+  logic [31:0] reidx_mask_q;
+  logic [31:0] reidx_rel_q;
+  logic [31:0] reidx_acc_q;
+
+  always_ff @(posedge clk or posedge rst) begin : p_reidx
+    integer i;
+    integer best;
+    if (rst) begin
+      reidx_busy   <= 1'b0;
+      reidx_done   <= 1'b0;
+      reidx_mask_q <= 32'd0;
+      reidx_rel_q  <= 32'd0;
+      reidx_acc_q  <= 32'd0;
+    end else begin
+      reidx_done <= 1'b0;
+      if (state_q == ST_E57 && !media_config_we_i &&
+          ea_q[11] && !ea_q[5]) begin
+        reidx_mask_q <= release_mask(a_in_q);
+        reidx_acc_q  <= unit_indexed_q & ~release_mask(a_in_q);
+        reidx_rel_q  <= unit_indexed_q & release_mask(a_in_q);
+        reidx_busy   <= 1'b1;
+      end else if (reidx_busy) begin
+        if (reidx_rel_q != 32'd0) begin
+          i    = int'(lowest_set(reidx_rel_q));
+          best = oldest_match_index(
+              unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
+              reidx_mask_q, id_of(unit_tape_ids_q, 5'(i)));
+          if (best >= 0)
+            reidx_acc_q[best] <= 1'b1;
+          reidx_rel_q <= reidx_rel_q & ~(32'd1 << i[4:0]);
+        end else begin
+          reidx_busy <= 1'b0;
+          reidx_done <= 1'b1;
+        end
+      end
+    end
+  end
+
   always_ff @(posedge clk or posedge rst) begin : p_attach
     integer i;
     if (rst) begin
@@ -1197,13 +1270,9 @@ module besm6_media #(
               unit_dirty_q[i]             <= 1'b0;
               if (media_present_i) begin
                 unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
-                unit_indexed_q <= mount_indexed_mask(
-                    unit_valid_q, unit_findable_q, unit_tape_ids_q,
-                    unit_seq_q, unit_indexed_q, media_tape_id_i, i[4:0]);
+                unit_indexed_q <= idx_update;
               end else begin
-                unit_indexed_q <= release_indexed_mask(
-                    unit_valid_q, unit_findable_q, unit_tape_ids_q,
-                    unit_seq_q, unit_indexed_q, (32'd1 << i));
+                unit_indexed_q <= idx_update;
               end
             end
           end
@@ -1238,9 +1307,7 @@ module besm6_media #(
             unit_tape_ids_q[i*48 +: 48] <= att_tape_id_q;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
             unit_dirty_q[i]             <= 1'b0;
-            unit_indexed_q <= mount_indexed_mask(
-                unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
-                unit_indexed_q, att_tape_id_q, i[4:0]);
+            unit_indexed_q <= idx_update;
           end
         end
         disk_unit_q  <= e57_m13_unit[5:0];
@@ -1271,9 +1338,7 @@ module besm6_media #(
             unit_tape_ids_q[i*48 +: 48] <= 48'd0;
             unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
             unit_dirty_q[i]             <= 1'b0;
-            unit_indexed_q <= mount_indexed_mask(
-                unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
-                unit_indexed_q, 48'd0, i[4:0]);
+            unit_indexed_q <= idx_update;
           end
         end
         disk_unit_q   <= e70_auto_unit_q;
@@ -1349,16 +1414,15 @@ module besm6_media #(
         attach_writable_q <= 1'b1;
         attach_kind_q     <= ATT_FILE;
         attach_zero_q     <= 1'b0;
-      end else if (state_q == ST_E57 && ea_q[11] && !ea_q[5] && !ea_q[10]) begin
+      end else if (state_q == ST_E57_REL) begin
         // C# bitmask release over units 24..55.  The physIo clone is
-        // independent and is not cleared.
-        unit_valid_q    <= unit_valid_q & ~release_mask(a_in_q);
-        unit_findable_q <= unit_findable_q & ~release_mask(a_in_q);
-        unit_zero_q     <= unit_zero_q & ~release_mask(a_in_q);
-        unit_dirty_q    <= unit_dirty_q & ~release_mask(a_in_q);
-        unit_indexed_q  <= release_indexed_mask(
-            unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
-            unit_indexed_q, release_mask(a_in_q));
+        // independent and is not cleared.  The sequential engine produced
+        // reidx_acc_q in ST_E57_REIDX.
+        unit_valid_q    <= unit_valid_q & ~reidx_mask_q;
+        unit_findable_q <= unit_findable_q & ~reidx_mask_q;
+        unit_zero_q     <= unit_zero_q & ~reidx_mask_q;
+        unit_dirty_q    <= unit_dirty_q & ~reidx_mask_q;
+        unit_indexed_q  <= reidx_acc_q;
       end
     end
   end
@@ -2390,12 +2454,12 @@ module besm6_media #(
               state_q        <= ST_E57_LOOK;
             end
           end else if (ea_q[11] && !ea_q[5]) begin
-            // RELEASE: C# bitmask over units 24..55.  The owner block applies
-            // unit_valid_q &= ~release_mask; only the acknowledgement and A=0
-            // are produced here.  The physIo clone is not affected.
+            // RELEASE: C# bitmask over units 24..55.  The sequential engine
+            // starts here; p_attach commits in ST_E57_REL after the shared
+            // oldest-match scan has rebuilt the indexed mask.
             a_q         <= 48'd0;
             result_we_q <= 1'b1;
-            state_q     <= ST_DONE;
+            state_q     <= ST_E57_REIDX;
           end else if (ea_q[11]) begin
             // RELEASE: bit 0o40 set means "ready" and skips the release mask.
             a_q         <= 48'd0;
@@ -2568,6 +2632,16 @@ module besm6_media #(
               state_q      <= ST_FAIL;
             end
           end
+        end
+
+        ST_E57_REIDX: if (!reidx_busy) begin
+          state_q <= ST_E57_REL;
+        end
+
+        ST_E57_REL: begin
+          // p_attach commits the unit clears and the rebuilt indexed mask on
+          // this edge; the service then acknowledges normally.
+          state_q <= ST_DONE;
         end
 
         ST_DONE: begin

@@ -34,4 +34,25 @@ module besm6_tang138k_128k_ddr3_check;
   ) dut ();
 endmodule
 
+// 138K full machine: 64K BSRAM, SD menu, full print/media/math, no PLL.
+// VIDEO_ENABLE is selectable; both parameterizations must elaborate.
+module besm6_tang138k_full_video_check;
+  besm6_tang138k_full_top #(
+    .VIDEO_ENABLE(1'b1)
+  ) dut ();
+endmodule
+
+module besm6_tang138k_full_novideo_check;
+  besm6_tang138k_full_top #(
+    .VIDEO_ENABLE(1'b0)
+  ) dut ();
+endmodule
+
+module besm6_tang138k_full_compact_check;
+  besm6_tang138k_full_top #(
+    .VIDEO_ENABLE(1'b1),
+    .VIDEO_COMPACT(1'b1)
+  ) dut ();
+endmodule
+
 `endif  // BESM6_TANG138K_CHECK_WRAPPERS_SV
