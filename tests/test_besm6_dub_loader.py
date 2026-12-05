@@ -142,7 +142,10 @@ class HostImageTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
             data = json.loads(verify.stdout)
-            self.assertIn("ASSEM.DUB", data["rootEntries"])
+            # The menu image intentionally carries the original job card as
+            # .SRC (since baf006d/arrow-menu); .DUB now means a pre-encoded
+            # image to the RTL menu, never raw text.
+            self.assertIn("ASSEM.SRC", data["rootEntries"])
             self.assertIn("ASSEM.JOB", data["rootEntries"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
