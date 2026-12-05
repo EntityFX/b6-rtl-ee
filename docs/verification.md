@@ -568,7 +568,8 @@ are the pixel domain. Inside `besm6_tang_video_ui`,
 `vid_rst_async = vid_rst_i | rst`, so asserting the SoC reset asserts the pixel
 reset too; deassertion is synchronised to the pixel clock through
 `vid_rst_sync_q` and stretched by `vid_por_q`. The board top drives `vid_rst_i`
-from the same board reset.
+from the same board reset. A **one-sided reset** (asserting only one domain) is
+a known hazard and is **not claimed** safe; both domains must be reset together.
 
 ### 3.2. Verilator lint
 

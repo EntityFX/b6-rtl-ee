@@ -117,7 +117,7 @@ def _verilator_env(binary: Path, root: Path) -> dict[str, str]:
 
 class TestCdcSource:
     def test_files_exist(self) -> None:
-        for path in [*CDC_RTL, STRESS_TB, DOCS / "cdc-verification.md"]:
+        for path in [*CDC_RTL, STRESS_TB, DOCS / "verification.md"]:
             assert path.is_file(), f"missing {path}"
 
     def test_char_fifo_policy(self) -> None:
@@ -182,7 +182,7 @@ class TestCdcSource:
         assert "synchronous to clk" in inp
 
     def test_docs_state_limits(self) -> None:
-        text = (DOCS / "cdc-verification.md").read_text(encoding="utf-8")
+        text = (DOCS / "verification.md").read_text(encoding="utf-8")
         for phrase in ("formal", "board", "not claimed", "one-sided reset"):
             assert phrase.lower() in text.lower(), f"docs missing {phrase!r}"
 
