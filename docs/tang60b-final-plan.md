@@ -14,8 +14,9 @@ A 60B release is ready when **all** of these exist and agree:
    LUT4 ≤ 59,904, ALU ≤ 44,928, BSRAM ≤ 118, DFF ≤ 59,904, and a reported
    fmax/WNS.  `--timing-allow-fail` is acceptable only if fmax/WNS are stated.
 3. **Functional RTL configuration**: `MEM_PROFILE=0` (32K), `DRUM_ON_SD=1`,
-   `SD_MENU=1`, `PIPE_CORE=1`, `VIDEO_ENABLE=0` (console build),
-   `BESM6_NO_HOSTED_MATH=1` (no 192-bit CORDIC; print/media retained).
+   `SD_MENU=0` (legacy raw SD; the FAT menu is a 138K feature),
+   `PIPE_CORE=1`, `VIDEO_ENABLE=0`, `BESM6_PRINT_ONLY` +
+   `BESM6_PRINT_NO_REAL` (print without the 192-bit real formatter; media off).
 4. **Tests green**: the SD/media/loader suite, Tang 60K `run_checks.ps1`,
    the core `.dub` regression, and the FPU/CDC suites.
 5. **Bring-up pack**: flash instructions, FAT SD image with a `.JOB`, UART
@@ -33,11 +34,11 @@ listed as the next step and needs hardware.
 |---|---|---|
 | `MEM_PROFILE` | `0` (32K) | 32K = 96 BSRAM; 64K/128K do not fit |
 | `DRUM_ON_SD` | `1` | no DDR3 on the buildable path |
-| `SD_MENU` | `1` | FAT/`.JOB` menu + handover |
+| `SD_MENU` | `0` for 60B | legacy raw SD; FAT/`.JOB` menu is a 138K feature |
 | `PIPE_CORE` | `1` | CPI 2.9194 vs 4.190 |
 | `VIDEO_ENABLE` | `0` for the console build | VGA pin map not verified |
 | `VIDEO_COMPACT` | `1` if the video stretch is built | 5 BSRAM |
-| `BESM6_NO_HOSTED_MATH` | `1` | 192-bit CORDIC was the area/ABC killer |
+| `BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL` | `1` | print `*64` without the 192-bit real formatter; media off |
 | `CLK_HZ` | `25_000_000` | `PLL_IMPL=0` 50/2 stub |
 | `PLL_IMPL` | `0` for OSS | Gowin PLLA is a separate vendor build |
 
@@ -106,6 +107,28 @@ wired in the console top and requires the next build.
 | SHA-256 | `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` |
 
 Artifacts: `fpga/tang60k/logs/pnr-Full-20261205-143854/` (gitignored build
-output).  The full console with `besm6_print`/`besm6_media` still does not
-synthesize in OSS (ABC9 `SCC` stack overflow / legacy ABC OOM); that is the
-remaining blocker for `*64` console output.
+output).  This is the no-service fit proof.
+
+### 7.1 Final 60B console-min (print-only, legacy SD)
+
+Second 60B P&R + `gowin_pack`, 2026-12-05:
+`besm6_tang60k_console_top`, `BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL`,
+`SD_MENU=0` (legacy raw SD), ABC9, `GW5AT-LV60PG484AC1/I0`, Dock CST,
+beta 0.8, seed 1.
+
+| Metric | Value |
+|---|---:|
+| LUT4 | **42 662 / 59 904 (71,2 %)** |
+| DFF | 7 728 / 59 904 (12,9 %) |
+| BSRAM | **99 / 118 (83,9 %)** |
+| ALU | 3 544 / 44 928 (7,9 %) |
+| fmax (SoC clock) | **26,47 МГц** (target 25, WNS **+2,22 нс**) |
+| bitstream | `console_print_abc9-b0.8-s1.fs`, 20 628 934 B |
+| SHA-256 | `D321F3552AB3045E8748508382E1960029D4EA6B59E45EDAE4CA104EC11C28C2` |
+
+Artifacts: `fpga/tang60k/logs/pnr-Full-20261205-165057/`.
+
+The full FAT menu + media console does **not** fit 60B: print + SD-menu
+placement fails, and `besm6_media` alone is 66 943 LUT1-4.  That is the
+138K profile.  The 60B console-min limits are: no FAT/`.JOB` menu (raw SD),
+no media extracodes (`*70`), real number formats 3/11 trap, no video/HDMI.

@@ -9,11 +9,19 @@ This pack targets the **console milestone** bitstream:
 
 ```
 top:          besm6_tang60k_console_top
-configuration: MEM_PROFILE=0 (32K), DRUM_ON_SD=1, SD_MENU=1,
-               PIPE_CORE=1, VIDEO_ENABLE=0, BESM6_NO_HOSTED_MATH=1,
+configuration: MEM_PROFILE=0 (32K), DRUM_ON_SD=1, SD_MENU=0 (legacy raw SD;
+               no on-board FAT menu), PIPE_CORE=1, VIDEO_ENABLE=0,
+               BESM6_PRINT_ONLY + BESM6_PRINT_NO_REAL,
                PLL_IMPL=0 (50 MHz / 2 stub), CLK_HZ=25_000_000
 interfaces:    UART terminal, SPI SD card, AA13 reset, 8 LEDs
 ```
+
+> **60B console-min vs 138K full.**  The 60B bitstream uses `SD_MENU=0`: the
+> SD card must contain the host-prepared raw media image at sector 24576
+> (`tools/make_tang60b_sd.py`), and there is **no on-board F1/F2/F3 menu**.
+> Sections below that describe the FAT/`.JOB` menu apply to the 138K full
+> build (`SD_MENU=1`).  The 60B also has no media extracodes (`*70`), and
+> real number formats 3/11 trap.
 
 The console build deliberately has **no video ports**.  If `VIDEO_ENABLE=1` or
 the fuller `besm6_tang60k_top` is used, the VGA/HDMI caveats in

@@ -22,6 +22,9 @@ module besm6_tang60k_console_top #(
   parameter bit          MEDIA_PRESENT  = 1'b1,
   parameter bit          MEDIA_WRITABLE = 1'b1,
   parameter int          MEDIA_SD_BASE_SECTOR = 24576,
+  // 0 = legacy raw SD media store (fits 60B with print-only).
+  // 1 = FAT/`.JOB` menu + loader (needs the extra ~20K LUT; 138K profile).
+  parameter bit          SD_MENU = 1'b0,
   parameter int          PLL_IMPL = 0
 ) (
   input  logic        clk_50m_i,
@@ -52,7 +55,7 @@ module besm6_tang60k_console_top #(
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
-    .SD_MENU(1'b1),
+    .SD_MENU(SD_MENU),
     .VIDEO_ENABLE(1'b0),
     .VIDEO_COMPACT(1'b1),
     .PLL_IMPL(PLL_IMPL)
