@@ -16,6 +16,15 @@ module besm6_tang_input (
   input  logic       uart_special_valid,
   input  logic [7:0] uart_char,
   input  logic       uart_char_valid,
+  input  logic       uart_menu_up,
+  input  logic       uart_menu_down,
+  input  logic       uart_menu_page_up,
+  input  logic       uart_menu_page_down,
+  input  logic       uart_menu_home,
+  input  logic       uart_menu_end,
+  input  logic       uart_menu_enter,
+  input  logic       uart_menu_rescan,
+  input  logic       uart_menu_cancel,
 
   // PS/2 set-2 events (besm6_ps2_rx).
   input  logic       ps2_key_valid,
@@ -29,7 +38,20 @@ module besm6_tang_input (
   // Unified outputs.
   output logic [1:0] page_sel_o,
   output logic [7:0] term_char_o,
-  output logic       term_we_o
+  output logic       term_we_o,
+
+  // Clean one-cycle file-menu events.  UART pulses come from besm6_uart_key;
+  // PS/2 set-2 E0 75 (up), E0 72 (down), 5A (Enter), R/r and 76 (Esc) are
+  // decoded here.  The loader ORs these with its own UART decoder.
+  output logic       menu_up_o,
+  output logic       menu_down_o,
+  output logic       menu_page_up_o,
+  output logic       menu_page_down_o,
+  output logic       menu_home_o,
+  output logic       menu_end_o,
+  output logic       menu_enter_o,
+  output logic       menu_rescan_o,
+  output logic       menu_cancel_o
 );
   // PS/2 set-2 makes for F1/F2/F3: F1=0x05, F2=0x06, F3=0x04.
   logic       ps2_fkey_valid;
@@ -129,6 +151,41 @@ module besm6_tang_input (
                      (ps2_char != 8'h00);
   end
 
+  // PS/2 set-2 file-menu keys.  Arrows are the extended E0 75 / E0 72 make
+  // codes; Enter is 5A; R/r and Esc ride the existing ASCII decode.  Release
+  // events and auto-repeat are debounced by the keyboard; a break code only
+  // clears the shift latch and never fires a menu pulse.
+  logic ps2_menu_up;
+  logic ps2_menu_down;
+  logic ps2_menu_page_up;
+  logic ps2_menu_page_down;
+  logic ps2_menu_home;
+  logic ps2_menu_end;
+  logic ps2_menu_enter;
+  logic ps2_menu_rescan;
+  logic ps2_menu_cancel;
+
+  always_comb begin
+    ps2_menu_up     = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                      (ps2_key_code == 8'h75);
+    ps2_menu_down   = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                      (ps2_key_code == 8'h72);
+    // Set-2 extended Page Up/Down/Home/End make codes.
+    ps2_menu_page_up   = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                         (ps2_key_code == 8'h7D);
+    ps2_menu_page_down = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                         (ps2_key_code == 8'h7A);
+    ps2_menu_home      = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                         (ps2_key_code == 8'h6C);
+    ps2_menu_end       = ps2_key_valid && !ps2_key_release && ps2_key_ext &&
+                         (ps2_key_code == 8'h69);
+    ps2_menu_enter  = ps2_key_valid && !ps2_key_release && !ps2_key_ext &&
+                      (ps2_key_code == 8'h5A);
+    ps2_menu_rescan = ps2_char_valid &&
+                      ((ps2_char == "R") || (ps2_char == "r"));
+    ps2_menu_cancel = ps2_char_valid && (ps2_char == 8'h1B);
+  end
+
   // ---------------------------------------------------------------------
   // Unified page selection.  UART F1/F2/F3 has priority, then PS/2 F1/F2/F3,
   // then the Dock keys (next / previous / home).
@@ -177,6 +234,18 @@ module besm6_tang_input (
       term_char_o = ps2_char;
     end
   end
+
+  // UART and PS/2 are independent receivers, so a simultaneous event is
+  // legitimate; the pulse is a single-cycle OR of the two sources.
+  assign menu_up_o       = uart_menu_up       | ps2_menu_up;
+  assign menu_down_o     = uart_menu_down     | ps2_menu_down;
+  assign menu_page_up_o  = uart_menu_page_up  | ps2_menu_page_up;
+  assign menu_page_down_o= uart_menu_page_down| ps2_menu_page_down;
+  assign menu_home_o     = uart_menu_home     | ps2_menu_home;
+  assign menu_end_o      = uart_menu_end      | ps2_menu_end;
+  assign menu_enter_o    = uart_menu_enter    | ps2_menu_enter;
+  assign menu_rescan_o   = uart_menu_rescan   | ps2_menu_rescan;
+  assign menu_cancel_o   = uart_menu_cancel   | ps2_menu_cancel;
 
 endmodule
 

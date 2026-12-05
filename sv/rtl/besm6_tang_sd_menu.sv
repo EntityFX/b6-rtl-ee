@@ -58,6 +58,17 @@ module besm6_tang_sd_menu #(
   input  logic        uart_rx_i,
   output logic        uart_tx_o,
 
+  // PS/2-derived menu pulses from the always-on video/keyboard wrapper.
+  input  logic        ext_menu_up_i,
+  input  logic        ext_menu_down_i,
+  input  logic        ext_menu_page_up_i,
+  input  logic        ext_menu_page_down_i,
+  input  logic        ext_menu_home_i,
+  input  logic        ext_menu_end_i,
+  input  logic        ext_menu_enter_i,
+  input  logic        ext_menu_rescan_i,
+  input  logic        ext_menu_cancel_i,
+
   // Media word port to besm6_media_router (disk/dense-media side).
   input  logic                    media_rd_req_i,
   input  logic [MEDIA_ADDR_W-1:0] media_rd_addr_i,
@@ -84,9 +95,11 @@ module besm6_tang_sd_menu #(
   output logic        menu_done_o,       // handover complete; SoC may start
   output logic        menu_error_o,
   output logic        menu_ready_o,      // scan finished, keys accepted
-  output logic [1:0]  menu_job_count_o,
-  output logic [1:0]  menu_selected_o,
+  output logic [7:0]  menu_job_count_o,
+  output logic [7:0]  menu_selected_o,
+  output logic [7:0]  menu_page_o,
   output logic [2:0]  menu_state_o,
+  output logic [8*88-1:0] menu_visible_names_o,
   output logic [1:0]  sd_owner_o,        // 0=idle, 1=loader, 2=media store
   output logic        media_init_done_o,
   output logic        media_init_error_o,
@@ -109,6 +122,16 @@ module besm6_tang_sd_menu #(
 
     .uart_rx_i(uart_rx_i),
     .uart_tx_o(uart_tx_o),
+
+    .ext_menu_up_i       (ext_menu_up_i),
+    .ext_menu_down_i     (ext_menu_down_i),
+    .ext_menu_page_up_i  (ext_menu_page_up_i),
+    .ext_menu_page_down_i(ext_menu_page_down_i),
+    .ext_menu_home_i     (ext_menu_home_i),
+    .ext_menu_end_i      (ext_menu_end_i),
+    .ext_menu_enter_i    (ext_menu_enter_i),
+    .ext_menu_rescan_i   (ext_menu_rescan_i),
+    .ext_menu_cancel_i   (ext_menu_cancel_i),
 
     .media_rd_req_i  (media_rd_req_i),
     .media_rd_addr_i (media_rd_addr_i),
@@ -133,6 +156,8 @@ module besm6_tang_sd_menu #(
     .menu_state_o     (menu_state_o),
     .menu_job_count_o (menu_job_count_o),
     .menu_selected_o  (menu_selected_o),
+    .menu_page_o      (menu_page_o),
+    .menu_visible_names_o(menu_visible_names_o),
     .menu_ready_o     (menu_ready_o),
     .menu_done_o      (menu_done_o),
     .menu_error_o     (menu_error_o),

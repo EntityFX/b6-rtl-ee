@@ -37,11 +37,15 @@
 `ifndef TB_BESM6_MENU_BOOT_SV
 `define TB_BESM6_MENU_BOOT_SV
 
-module tb_besm6_menu_boot;
-  localparam int BASE_SECTOR = 256;
+module tb_besm6_menu_boot #(
+  // Compact proof cards default to LBA 256.  The 194-entry example card uses
+  // 4096 so its larger FAT partition and media page fit; the wrapper below
+  // overrides this parameter.
+  parameter int BASE_SECTOR = 256
+);
   localparam logic [20:0] DEST_WORD = 21'h008000;
-  localparam integer MAX_SECTORS = 2048;
-  localparam integer MAX_WORDS   = 1024;
+  localparam integer MAX_SECTORS = 8192;
+  localparam integer MAX_WORDS   = 4096;
   localparam integer BIT_CYCLES  = 286;   // 33 MHz / 115200
   localparam integer TX_MAX      = 256;
 
@@ -69,8 +73,8 @@ module tb_besm6_menu_boot;
   logic       menu_done;
   logic       menu_error;
   logic       menu_ready;
-  logic [1:0] menu_job_count;
-  logic [1:0] menu_selected;
+  logic [7:0] menu_job_count;
+  logic [7:0] menu_selected;
   logic [2:0] menu_state;
   logic [1:0] sd_owner;
   logic       media_init_done;
@@ -100,6 +104,15 @@ module tb_besm6_menu_boot;
     .rst(rst),
     .uart_rx_i(uart_rx_i),
     .uart_tx_o(uart_tx_o),
+    .ext_menu_up_i(1'b0),
+    .ext_menu_down_i(1'b0),
+    .ext_menu_page_up_i(1'b0),
+    .ext_menu_page_down_i(1'b0),
+    .ext_menu_home_i(1'b0),
+    .ext_menu_end_i(1'b0),
+    .ext_menu_enter_i(1'b0),
+    .ext_menu_rescan_i(1'b0),
+    .ext_menu_cancel_i(1'b0),
     .media_rd_req_i(media_rd_req),
     .media_rd_addr_i(media_rd_addr),
     .media_rd_ready_o(media_rd_ready),
@@ -511,6 +524,7 @@ module tb_besm6_menu_boot;
   integer sel_arg;
   integer jobs_expected;
   integer prog_base;
+  integer skip_soc;
   logic [63:0] out_value;
   integer out_len;
 
@@ -606,6 +620,7 @@ module tb_besm6_menu_boot;
     out_value = 64'd0;
     if (!$value$plusargs("OUT=%h", out_value)) out_value = 64'd0;
     if (!$value$plusargs("MODE=%s", mode_str)) mode_str = "positive";
+    skip_soc = $test$plusargs("SKIPSOC") ? 1 : 0;
     debug_en = $test$plusargs("DEBUG") ? 1 : 0;
 
     $display("MENU_BOOT_START mode=%s jobs=%0d sel=%0d words=%0d outlen=%0d",
@@ -643,7 +658,7 @@ module tb_besm6_menu_boot;
     end
     check(menu_ready, "menu never became ready");
     check(!menu_error, "menu reported an error during scan");
-    check(menu_job_count == jobs_expected[1:0],
+    check(menu_job_count == jobs_expected[7:0],
           "unexpected job count after scan");
     $display("MENU_BOOT_SCAN jobs=%0d state=%0d owner=%0d cycles=%0d",
              menu_job_count, menu_state, sd_owner, cycles);
@@ -691,6 +706,19 @@ module tb_besm6_menu_boot;
         check(menu_selected == 2'd0,
               "out-of-range F3 changed the selection");
         $display("MENU_BOOT_BADSEL ignored F3 selection=%0d", menu_selected);
+      end else if (mode_str == "deep") begin
+        // End -> last entry (the 194-card deep case loads WRCARD.DUB).
+        uart_send(8'h1B); uart_send(8'h5B); uart_send(8'h46);
+        guard = 0;
+        while ((menu_selected != (jobs_expected[7:0] - 8'd1)) &&
+               (guard < 2_000_000)) begin
+          @(posedge clk);
+          guard = guard + 1;
+        end
+        check(menu_selected == (jobs_expected[7:0] - 8'd1),
+              "End did not select the last entry");
+        $display("MENU_BOOT_SELECT deep=1 selected=%0d of %0d",
+                 menu_selected, jobs_expected);
       end else begin
         if (sel_arg == 1) begin
           uart_send(8'h1B); uart_send(8'h4F); uart_send(8'h50);
@@ -754,49 +782,55 @@ module tb_besm6_menu_boot;
       end
       $display("MENU_BOOT_MEDIA words=%0d", words);
 
-      // Copy the menu-loaded image into the SoC stub and release it.
-      for (i = 0; i < words; i = i + 1)
-        u_soc_ram.mem[prog_base + i] = job_words[i];
+      if (skip_soc) begin
+        // The 194-entry card carries real COSY job scripts, not the five-word
+        // SoC-stub program.  The media bytes above are the proof for those.
+        $display("MENU_BOOT_SOC skipped=1 (real .dub job image)");
+      end else begin
+        // Copy the menu-loaded image into the SoC stub and release it.
+        for (i = 0; i < words; i = i + 1)
+          u_soc_ram.mem[prog_base + i] = job_words[i];
 
-      @(negedge clk);
-      soc_rst = 1'b0;
-      repeat (3) @(posedge clk);
-      boot_load = 1'b1;
-      @(posedge clk);
-      boot_load = 1'b0;
-      fetch_valid = 1'b1;
-
-      guard = 0;
-      while (!soc_halted && !soc_trap && !soc_unsupported &&
-             (guard < 200000)) begin
+        @(negedge clk);
+        soc_rst = 1'b0;
+        repeat (3) @(posedge clk);
+        boot_load = 1'b1;
         @(posedge clk);
-        guard = guard + 1;
-      end
-      check(soc_halted, "SoC did not halt");
-      check(!soc_trap, "SoC trapped");
-      check(!soc_unsupported, "SoC hit an unsupported opcode");
-      check(soc_retired == 64'd2, "unexpected retired count");
-      check(soc_a == 48'd0, "unexpected A at STOP");
-      check(soc_k == 15'o1001 && soc_h == 1'b1, "unexpected K/H at STOP");
+        boot_load = 1'b0;
+        fetch_valid = 1'b1;
 
-      if (soc_nchars != out_len) begin
-        errors = errors + 1;
-        $display("MENU_BOOT_ERROR program char count %0d != %0d",
-                 soc_nchars, out_len);
-      end
-      for (i = 0; i < out_len; i = i + 1) begin
-        if (soc_chars[i] !== out_value[8*(out_len-1-i) +: 8]) begin
-          errors = errors + 1;
-          $display("MENU_BOOT_ERROR program char %0d got=%02x want=%02x", i,
-                   soc_chars[i], out_value[8*(out_len-1-i) +: 8]);
+        guard = 0;
+        while (!soc_halted && !soc_trap && !soc_unsupported &&
+               (guard < 200000)) begin
+          @(posedge clk);
+          guard = guard + 1;
         end
+        check(soc_halted, "SoC did not halt");
+        check(!soc_trap, "SoC trapped");
+        check(!soc_unsupported, "SoC hit an unsupported opcode");
+        check(soc_retired == 64'd2, "unexpected retired count");
+        check(soc_a == 48'd0, "unexpected A at STOP");
+        check(soc_k == 15'o1001 && soc_h == 1'b1, "unexpected K/H at STOP");
+
+        if (soc_nchars != out_len) begin
+          errors = errors + 1;
+          $display("MENU_BOOT_ERROR program char count %0d != %0d",
+                   soc_nchars, out_len);
+        end
+        for (i = 0; i < out_len; i = i + 1) begin
+          if (soc_chars[i] !== out_value[8*(out_len-1-i) +: 8]) begin
+            errors = errors + 1;
+            $display("MENU_BOOT_ERROR program char %0d got=%02x want=%02x", i,
+                     soc_chars[i], out_value[8*(out_len-1-i) +: 8]);
+          end
+        end
+        $write("MENU_BOOT_PROGRAM chars=%0d", soc_nchars);
+        for (i = 0; i < soc_nchars && i < 64; i = i + 1)
+          $write(" %02x", soc_chars[i]);
+        $write("\n");
+        $display("MENU_BOOT_SOC halted=%b retired=%0d K=%0o H=%0d A=%012h",
+                 soc_halted, soc_retired, soc_k, soc_h, soc_a);
       end
-      $write("MENU_BOOT_PROGRAM chars=%0d", soc_nchars);
-      for (i = 0; i < soc_nchars && i < 64; i = i + 1)
-        $write(" %02x", soc_chars[i]);
-      $write("\n");
-      $display("MENU_BOOT_SOC halted=%b retired=%0d K=%0o H=%0d A=%012h",
-               soc_halted, soc_retired, soc_k, soc_h, soc_a);
     end
 
     // Let any remaining UART bytes drain, then report the transcript.
@@ -825,3 +859,4 @@ module tb_besm6_menu_boot;
 endmodule
 
 `endif  // TB_BESM6_MENU_BOOT_SV
+

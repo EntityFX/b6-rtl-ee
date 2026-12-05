@@ -48,8 +48,8 @@ module tb_besm6_sd_loader_integration;
   logic sd_sclk_o, sd_mosi_o, sd_miso_i, sd_cs_n_o;
 
   logic [2:0] menu_state;
-  logic [1:0] menu_job_count;
-  logic [1:0] menu_selected;
+  logic [7:0] menu_job_count;
+  logic [7:0] menu_selected;
   logic       menu_ready;
   logic       menu_done;
   logic       menu_error;
@@ -112,6 +112,15 @@ module tb_besm6_sd_loader_integration;
     .rst(rst),
     .uart_rx_i(uart_rx_i),
     .uart_tx_o(uart_tx_o),
+    .ext_menu_up_i(1'b0),
+    .ext_menu_down_i(1'b0),
+    .ext_menu_page_up_i(1'b0),
+    .ext_menu_page_down_i(1'b0),
+    .ext_menu_home_i(1'b0),
+    .ext_menu_end_i(1'b0),
+    .ext_menu_enter_i(1'b0),
+    .ext_menu_rescan_i(1'b0),
+    .ext_menu_cancel_i(1'b0),
     .media_rd_req_i(media_rd_req),
     .media_rd_addr_i(media_rd_addr),
     .media_rd_ready_o(media_rd_ready),
@@ -527,7 +536,7 @@ module tb_besm6_sd_loader_integration;
       errors = errors + 1;
       $display("SD_INT_ERROR menu not ready state=%0d guard=%0d", menu_state, guard);
     end
-    if (menu_job_count !== 2'd1) begin
+    if (menu_job_count !== 8'd1) begin
       errors = errors + 1;
       $display("SD_INT_ERROR job_count=%0d want=1", menu_job_count);
     end
@@ -627,3 +636,4 @@ module tb_besm6_sd_loader_integration;
 endmodule
 
 `endif  // TB_BESM6_SD_LOADER_INTEGRATION_SV
+

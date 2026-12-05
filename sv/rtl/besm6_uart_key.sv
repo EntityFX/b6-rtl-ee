@@ -14,6 +14,8 @@
 //   special_valid_o qualifier for special_o
 //   raw_o/raw_valid_o  raw received byte for diagnostics/menus
 //   frame_error_o one-cycle pulse for a bad UART stop bit
+//   menu_up_o/menu_down_o/menu_enter_o/menu_rescan_o/menu_cancel_o
+//                 clean one-cycle menu events (separate from special_o)
 //
 // Special event encoding (special_o):
 //   0 NONE, 1 ENTER, 2 BACKSPACE, 3 ESC, 4 TAB, 5 F1, 6 F2, 7 F3.
@@ -25,24 +27,34 @@
 //   F1: ESC O P   or  ESC [ 1 1 ~
 //   F2: ESC O Q   or  ESC [ 1 2 ~
 //   F3: ESC O R   or  ESC [ 1 3 ~
-// The first form is the xterm SS3 form; the second is the Linux-console CSI
-// form.  Other CSI sequences (arrows, function keys F4+, modifiers) are
-// consumed and ignored.  A bare ESC followed by an unrecognized byte emits
-// SPECIAL_ESC and drops that byte.  There is no escape timeout: an ESC byte
-// leaves the parser in the escape state until the next byte arrives.
+//   Up: ESC [ A    Down: ESC [ B
+// The first function-key form is the xterm SS3 form; the second is the
+// Linux-console CSI form.  Other CSI sequences (F4+, modifiers) are consumed
+// and ignored.  A bare ESC followed by an unrecognized byte emits
+// SPECIAL_ESC, a menu_cancel pulse and drops that byte.
+//
+// ESC has a timeout (ESC_TIMEOUT clocks, default CLK_HZ/50 = 20 ms) so a
+// single ESC key-press cancels the file menu instead of waiting forever for a
+// following byte.  The timeout applies only while the parser is in the bare
+// ESC state; a partial F-key/arrow sequence is abandoned silently.
 //
 // Enter is CR (0x0D) or LF (0x0A); Backspace is BS (0x08) or DEL (0x7F).
-// Other control bytes (<0x20) are ignored.  The UART itself remains the
-// existing fixed 8N1 block with a two-flop synchronizer and mid-bit sampling.
+// R/r emits menu_rescan_o (and remains a normal printable character for the
+// terminal path).  Other control bytes (<0x20) are ignored.  The UART itself
+// remains the existing fixed 8N1 block with a two-flop synchronizer and
+// mid-bit sampling.
 //
 // No host call, DPI hook or simulation system task is used.
 `ifndef BESM6_UART_KEY_SV
 `define BESM6_UART_KEY_SV
 
 module besm6_uart_key #(
-  parameter int CLK_HZ = 33_000_000,
-  parameter int BAUD   = 115200,
-  parameter int DIV_W  = 16
+  parameter int CLK_HZ      = 33_000_000,
+  parameter int BAUD        = 115200,
+  parameter int DIV_W       = 16,
+  // 0 selects CLK_HZ/50 (20 ms at 33/25/1 MHz).  A non-zero value is an
+  // explicit clock count; testbenches may shorten it.
+  parameter int ESC_TIMEOUT = 0
 ) (
   input  logic       clk,
   input  logic       rst,
@@ -53,6 +65,19 @@ module besm6_uart_key #(
   output logic       char_valid_o,
   output logic [2:0] special_o,
   output logic       special_valid_o,
+
+  // Clean file-menu events.  These are one-cycle pulses and are also emitted
+  // for the normal terminal bytes/keys above, so a caller that wants both
+  // paths can consume whichever interface it needs.
+  output logic       menu_up_o,
+  output logic       menu_down_o,
+  output logic       menu_page_up_o,
+  output logic       menu_page_down_o,
+  output logic       menu_home_o,
+  output logic       menu_end_o,
+  output logic       menu_enter_o,
+  output logic       menu_rescan_o,
+  output logic       menu_cancel_o,
 
   output logic [7:0] raw_o,
   output logic       raw_valid_o,
@@ -72,14 +97,17 @@ module besm6_uart_key #(
   localparam int DIV_INT =
       (CLK_HZ / BAUD_EFF) < 1 ? 1 : (CLK_HZ / BAUD_EFF);
   localparam logic [DIV_W-1:0] BAUD_DIV = DIV_INT;
+  localparam int ESC_DEFAULT = (CLK_HZ / 50) < 16 ? 16 : (CLK_HZ / 50);
+  localparam int ESC_LIMIT   = (ESC_TIMEOUT > 0) ? ESC_TIMEOUT : ESC_DEFAULT;
 
   localparam logic [1:0] ST_NORMAL = 2'd0;
   localparam logic [1:0] ST_ESC    = 2'd1;
   localparam logic [1:0] ST_SS3    = 2'd2;
   localparam logic [1:0] ST_CSI    = 2'd3;
 
-  logic [1:0] esc_state_q;
-  logic [7:0] csi_num_q;
+  logic [1:0]  esc_state_q;
+  logic [7:0]  csi_num_q;
+  logic [31:0] esc_timer_q;
 
   logic       u_rx_valid;
   logic [7:0] u_rx_data;
@@ -118,15 +146,53 @@ module besm6_uart_key #(
       char_valid_o    <= 1'b0;
       special_o       <= SPECIAL_NONE;
       special_valid_o <= 1'b0;
+      menu_up_o       <= 1'b0;
+      menu_down_o     <= 1'b0;
+      menu_page_up_o  <= 1'b0;
+      menu_page_down_o <= 1'b0;
+      menu_home_o     <= 1'b0;
+      menu_end_o      <= 1'b0;
+      menu_enter_o    <= 1'b0;
+      menu_rescan_o   <= 1'b0;
+      menu_cancel_o   <= 1'b0;
       raw_valid_o     <= 1'b0;
       esc_state_q     <= ST_NORMAL;
       csi_num_q       <= 8'd0;
+      esc_timer_q     <= 32'd0;
     end else begin
       // Event outputs are one-cycle pulses by default.
       char_valid_o    <= 1'b0;
       special_valid_o <= 1'b0;
       special_o       <= SPECIAL_NONE;
+      menu_up_o       <= 1'b0;
+      menu_down_o     <= 1'b0;
+      menu_page_up_o  <= 1'b0;
+      menu_page_down_o <= 1'b0;
+      menu_home_o     <= 1'b0;
+      menu_end_o      <= 1'b0;
+      menu_enter_o    <= 1'b0;
+      menu_rescan_o   <= 1'b0;
+      menu_cancel_o   <= 1'b0;
       raw_valid_o     <= 1'b0;
+
+      // A lone ESC is a valid cancel key.  While a sequence is in flight the
+      // timer is reset by every received byte; if the parser stalls in the
+      // bare-ESC state it emits ESC/cancel instead of latching forever.
+      if (esc_state_q == ST_NORMAL) begin
+        esc_timer_q <= 32'd0;
+      end else if (u_rx_valid) begin
+        esc_timer_q <= 32'd0;
+      end else if (esc_timer_q >= 32'(ESC_LIMIT)) begin
+        esc_timer_q <= 32'd0;
+        esc_state_q <= ST_NORMAL;
+        if (esc_state_q == ST_ESC) begin
+          special_o       <= SPECIAL_ESC;
+          special_valid_o <= 1'b1;
+          menu_cancel_o   <= 1'b1;
+        end
+      end else begin
+        esc_timer_q <= esc_timer_q + 32'd1;
+      end
 
       if (u_rx_valid) begin
         raw_valid_o <= 1'b1;
@@ -142,6 +208,7 @@ module besm6_uart_key #(
                            (u_rx_data == 8'h0A)) begin
                 special_o       <= SPECIAL_ENTER;
                 special_valid_o <= 1'b1;
+                menu_enter_o    <= 1'b1;
               end else if ((u_rx_data == 8'h08) ||
                            (u_rx_data == 8'h7F)) begin
                 special_o       <= SPECIAL_BACKSPACE;
@@ -153,6 +220,8 @@ module besm6_uart_key #(
                            (u_rx_data <= 8'h7E)) begin
                 char_o       <= u_rx_data;
                 char_valid_o <= 1'b1;
+                if ((u_rx_data == 8'h52) || (u_rx_data == 8'h72))
+                  menu_rescan_o <= 1'b1;   // 'R' / 'r'
               end
             end
 
@@ -163,9 +232,12 @@ module besm6_uart_key #(
                 esc_state_q <= ST_CSI;
                 csi_num_q   <= 8'd0;
               end else begin
-                // Bare ESC: report it, drop the following byte.
+                // Bare ESC: report it, drop the following byte.  This is the
+                // Alt-key/unrecognized form; a lone ESC is handled by the
+                // timeout above.
                 special_o       <= SPECIAL_ESC;
                 special_valid_o <= 1'b1;
+                menu_cancel_o   <= 1'b1;
                 esc_state_q     <= ST_NORMAL;
               end
             end
@@ -184,6 +256,10 @@ module besm6_uart_key #(
                 special_o       <= SPECIAL_F3;
                 special_valid_o <= 1'b1;
                 page_sel_o      <= 2'd2;
+              end else if (u_rx_data == 8'h48) begin // 'H' Home
+                menu_home_o <= 1'b1;
+              end else if (u_rx_data == 8'h46) begin // 'F' End
+                menu_end_o <= 1'b1;
               end
             end
 
@@ -195,6 +271,22 @@ module besm6_uart_key #(
                                (u_rx_data - 8'h30);
               end else if (u_rx_data == 8'h3B) begin
                 // ';' modifier separator: keep accumulating the first number.
+              end else if (u_rx_data == 8'h41) begin
+                // 'A' = up arrow.
+                esc_state_q <= ST_NORMAL;
+                menu_up_o   <= 1'b1;
+              end else if (u_rx_data == 8'h42) begin
+                // 'B' = down arrow.
+                esc_state_q <= ST_NORMAL;
+                menu_down_o <= 1'b1;
+              end else if (u_rx_data == 8'h48) begin
+                // 'H' = Home.
+                esc_state_q <= ST_NORMAL;
+                menu_home_o <= 1'b1;
+              end else if (u_rx_data == 8'h46) begin
+                // 'F' = End.
+                esc_state_q <= ST_NORMAL;
+                menu_end_o <= 1'b1;
               end else if (u_rx_data == 8'h7E) begin
                 esc_state_q <= ST_NORMAL;
                 if (csi_num_q == 8'd11) begin
@@ -209,6 +301,14 @@ module besm6_uart_key #(
                   special_o       <= SPECIAL_F3;
                   special_valid_o <= 1'b1;
                   page_sel_o      <= 2'd2;
+                end else if (csi_num_q == 8'd5) begin
+                  menu_page_up_o <= 1'b1;
+                end else if (csi_num_q == 8'd6) begin
+                  menu_page_down_o <= 1'b1;
+                end else if ((csi_num_q == 8'd1) || (csi_num_q == 8'd7)) begin
+                  menu_home_o <= 1'b1;
+                end else if ((csi_num_q == 8'd4) || (csi_num_q == 8'd8)) begin
+                  menu_end_o <= 1'b1;
                 end
               end else begin
                 // Arrow/Home/End/etc. terminate the sequence and are ignored.

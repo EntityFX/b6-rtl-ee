@@ -141,6 +141,14 @@ module besm6_tang_vga_video #(
     .key_i       (key_i),
     .ps2_clk_i   (ps2_clk_i),
     .ps2_data_i  (ps2_data_i),
+    // Standalone VGA wrapper: no SD/FAT loader is attached here, so the boot
+    // menu stays inactive.  The Tang board top wires the real snapshot.
+    .menu_names_i    ({8*88{1'b0}}),
+    .menu_job_count_i(8'd0),
+    .menu_selected_i (8'd0),
+    .menu_page_i     (8'd0),
+    .menu_state_i    (3'd0),
+    .menu_active_i   (1'b0),
     .vid_clk_i   (vid_clk_i),
     .vid_rst_i   (vid_rst_i),
     // VGA has no pixel-clock pin; leave the inner pclk unconnected.
@@ -151,6 +159,15 @@ module besm6_tang_vga_video #(
     .rgb_o       (rgb),
     // Page selection stays internal; it is not a VGA port.
     .page_sel_o  (),
+    .menu_up_o       (),
+    .menu_down_o     (),
+    .menu_page_up_o  (),
+    .menu_page_down_o(),
+    .menu_home_o     (),
+    .menu_end_o      (),
+    .menu_enter_o    (),
+    .menu_rescan_o   (),
+    .menu_cancel_o   (),
     .print_idle_o(print_idle_o),
     .term_idle_o (term_idle_o),
     .vid_ready_o (vid_ready_o)

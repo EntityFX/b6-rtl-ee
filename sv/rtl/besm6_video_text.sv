@@ -31,6 +31,9 @@
 //              A visible reverse-video cursor follows the write position.
 //   2  DEBUG -- live A/Y/R/C/K/H, M0..M14, PC/opcode/stage, IRQ, MMU fault/PTE,
 //              SD/FAT, retired/cycles, CPI and halt/trap state.
+//   3  MENU  -- boot file menu: title, SD/FAT job/`.DUB` list, `>` cursor,
+//              key footer and scan/load status.  The list/cursor snapshot is
+//              supplied by the board wrapper after a bundled-data CDC.
 //
 // Top two character rows are the status area; page text occupies the remaining
 // rows (28 rows at 80x30, 46 rows at 128x48).  The page memories are circular
@@ -91,6 +94,14 @@ module besm6_video_text
   input  logic        trap_i,
   input  logic        sd_ok_i,
   input  logic        fat_ok_i,
+
+  // Boot-file menu snapshot (SoC domain; the board wrapper CDC's this into
+  // the pixel domain).  Page 3 renders it as the MENU page.
+  input  logic [8*88-1:0] menu_names_i, // eight 88-bit raw 8.3 names
+  input  logic [7:0]   menu_job_count_i,
+  input  logic [7:0]   menu_selected_i,
+  input  logic [7:0]   menu_page_i,     // first visible slot
+  input  logic [2:0]   menu_state_i,    // 0 idle,1 scan,2 menu,3 div,4 load,5 done,6 err,7 cancel
 
   // Compact debug bundle (see besm6_video_pkg.sv).
   input  logic [544:0] dbg_i,
@@ -162,6 +173,8 @@ module besm6_video_text
   localparam logic [7:0] ATTR_ACPU = 8'h01;  // green
   localparam logic [7:0] ATTR_TERM = 8'h02;  // cyan
   localparam logic [7:0] ATTR_DBG  = 8'h03;  // amber
+  localparam logic [7:0] ATTR_MENU = 8'h00;  // light grey
+  localparam logic [7:0] ATTR_MENU_SEL = 8'h40; // reverse-video selection
   localparam logic [7:0] ATTR_BAR  = 8'h80;  // status bar
   localparam logic [7:0] ATTR_CUR  = 8'h42;  // reverse-video cursor, cyan
   localparam logic [7:0] SPACE     = 8'h20;
@@ -433,6 +446,204 @@ module besm6_video_text
       term_to_ascii = SPACE;
   endfunction
 
+  // ── MENU page helpers ────────────────────────────────────────────────
+  // Index a string literal without relying on a string-returning function.
+  function automatic logic [7:0] text_at(input string s, input int len,
+                                         input int idx);
+    if ((idx >= 0) && (idx < len))
+      text_at = s[idx];
+    else
+      text_at = SPACE;
+  endfunction
+
+  function automatic logic [7:0] menu_state_char(input logic [2:0] st,
+                                                 input int idx);
+    case (st)
+      3'd0: menu_state_char = text_at("IDLE", 4, idx);
+      3'd1: menu_state_char = text_at("SCAN", 4, idx);
+      3'd2: menu_state_char = text_at("MENU", 4, idx);
+      3'd3: menu_state_char = text_at("CALC", 4, idx);
+      3'd4: menu_state_char = text_at("LOAD", 4, idx);
+      3'd5: menu_state_char = text_at("DONE", 4, idx);
+      3'd6: menu_state_char = text_at("ERROR", 5, idx);
+      default: menu_state_char = text_at("CANCEL", 6, idx);
+    endcase
+  endfunction
+
+  function automatic logic [87:0] menu_slot_name(input logic [8*88-1:0] names,
+                                                  input logic [2:0] slot);
+    menu_slot_name = names[slot*88 +: 88];
+  endfunction
+
+  // Three-digit decimal field with leading spaces (0..255).
+  function automatic logic [7:0] dec_at3(input logic [7:0] v,
+                                         input int start,
+                                         input logic [6:0] col);
+    automatic int idx;
+    begin
+      idx = int'(col) - start;
+      if (idx == 0)
+        dec_at3 = (v >= 8'd100) ? (8'h30 + (v / 8'd100)) : SPACE;
+      else if (idx == 1)
+        dec_at3 = (v >= 8'd10) ? (8'h30 + ((v / 8'd10) % 8'd10)) : SPACE;
+      else if (idx == 2)
+        dec_at3 = 8'h30 + (v % 8'd10);
+      else
+        dec_at3 = SPACE;
+    end
+  endfunction
+
+  // Two-digit decimal field with a leading space (0..99).
+  function automatic logic [7:0] dec_at2(input logic [7:0] v,
+                                         input int start,
+                                         input logic [6:0] col);
+    automatic int idx;
+    begin
+      idx = int'(col) - start;
+      if (idx == 0)
+        dec_at2 = (v >= 8'd10) ? (8'h30 + (v / 8'd10)) : SPACE;
+      else if (idx == 1)
+        dec_at2 = 8'h30 + (v % 8'd10);
+      else
+        dec_at2 = SPACE;
+    end
+  endfunction
+
+  // Render a raw 11-byte 8.3 FAT name as "NAME.EXT", trimming the unused
+  // spaces of the 8-character base.  col is relative to the name field.
+  function automatic logic [7:0] fat_name_char(input logic [87:0] nm,
+                                                input logic [6:0] col);
+    automatic int last;
+    begin
+      last = 0;
+      if (nm[7:0]   != SPACE) last = 0;
+      if (nm[15:8]  != SPACE) last = 1;
+      if (nm[23:16] != SPACE) last = 2;
+      if (nm[31:24] != SPACE) last = 3;
+      if (nm[39:32] != SPACE) last = 4;
+      if (nm[47:40] != SPACE) last = 5;
+      if (nm[55:48] != SPACE) last = 6;
+      if (nm[63:56] != SPACE) last = 7;
+
+      if (col <= last)
+        fat_name_char = nm[col*8 +: 8];
+      else if (col == (last + 1))
+        fat_name_char = ".";
+      else if (col == (last + 2))
+        fat_name_char = nm[71:64];   // ext[0]
+      else if (col == (last + 3))
+        fat_name_char = nm[79:72];   // ext[1]
+      else if (col == (last + 4))
+        fat_name_char = nm[87:80];   // ext[2]
+      else
+        fat_name_char = SPACE;
+    end
+  endfunction
+
+  function automatic logic [7:0] menu_char(input logic [4:0] row,
+                                            input logic [6:0] col);
+    automatic logic [7:0] c;
+    automatic logic [2:0] off;
+    automatic logic [7:0] slot;
+    automatic logic [7:0] page_no, total_pages;
+    automatic logic [87:0] nm;
+    begin
+      c = SPACE;
+      off = 3'd0;
+      slot = 8'd0;
+      page_no = (menu_page_i >> 3) + 8'd1;
+      total_pages = (menu_job_count_i == 8'd0) ? 8'd1
+                    : (((menu_job_count_i - 8'd1) >> 3) + 8'd1);
+      nm = 88'd0;
+      case (row)
+        5'd0: c = text_at("BESM-6  SD/FAT  select image", 28, col);
+        5'd2, 5'd3, 5'd4, 5'd5, 5'd6, 5'd7, 5'd8, 5'd9: begin
+          off  = row - 5'd2;
+          slot = menu_page_i + 8'(off);
+          if (slot < menu_job_count_i) begin
+            nm = menu_slot_name(menu_names_i, off);
+            if (col == 7'd0)
+              c = (slot == menu_selected_i) ? ">" : SPACE;
+            else if ((col >= 7'd2) && (col <= 7'd14))
+              c = fat_name_char(nm, col - 7'd2);
+          end
+        end
+        5'd11: begin
+          if (col == 7'd0) c = "S";
+          else if (col == 7'd1) c = "T";
+          else if (col == 7'd2) c = "A";
+          else if (col == 7'd3) c = "T";
+          else if (col == 7'd4) c = "E";
+          else if ((col >= 7'd6) && (col <= 7'd11))
+            c = menu_state_char(menu_state_i, col - 7'd6);
+          else if (col == 7'd13) c = "F";
+          else if (col == 7'd14) c = "I";
+          else if (col == 7'd15) c = "L";
+          else if (col == 7'd16) c = "E";
+          else if (col == 7'd17) c = "S";
+          else if (col >= 7'd19 && col <= 7'd21)
+            c = dec_at3(menu_job_count_i, 19, col);
+          else if (col == 7'd23) c = "S";
+          else if (col == 7'd24) c = "E";
+          else if (col == 7'd25) c = "L";
+          else if (col >= 7'd27 && col <= 7'd29)
+            c = (menu_job_count_i == 8'd0) ? SPACE
+                : dec_at3(menu_selected_i + 8'd1, 27, col);
+          else if (col == 7'd32) c = "P";
+          else if (col == 7'd33) c = "A";
+          else if (col == 7'd34) c = "G";
+          else if (col == 7'd35) c = "E";
+          else if (col >= 7'd37 && col <= 7'd38)
+            c = dec_at2(page_no, 37, col);
+          else if (col == 7'd39) c = "/";
+          else if (col >= 7'd40 && col <= 7'd41)
+            c = dec_at2(total_pages, 40, col);
+        end
+        5'd20: c = text_at("UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel",
+                            68, col);
+        5'd21: c = text_at("F1/F2/F3 shortcuts   HOME/END first/last",
+                            40, col);
+        5'd22: begin
+          if (col == 7'd0) c = "S";
+          else if (col == 7'd1) c = "D";
+          else if (col == 7'd3) c = sd_ok_i ? "O" : "N";
+          else if (col == 7'd4) c = sd_ok_i ? "K" : "O";
+          else if (col == 7'd6) c = "F";
+          else if (col == 7'd7) c = "A";
+          else if (col == 7'd8) c = "T";
+          else if (col == 7'd10) c = fat_ok_i ? "O" : "N";
+          else if (col == 7'd11) c = fat_ok_i ? "K" : "O";
+          else if (col == 7'd14) c = "P";
+          else if (col == 7'd15) c = "A";
+          else if (col == 7'd16) c = "G";
+          else if (col == 7'd17) c = "E";
+          else if (col == 7'd19) c = "3";
+          else if (col == 7'd21) c = "M";
+          else if (col == 7'd22) c = "E";
+          else if (col == 7'd23) c = "N";
+          else if (col == 7'd24) c = "U";
+        end
+        default: c = SPACE;
+      endcase
+      menu_char = c;
+    end
+  endfunction
+
+  function automatic logic [7:0] menu_attr(input logic [4:0] row);
+    automatic logic [7:0] slot;
+    begin
+      slot = 8'd0;
+      if ((row >= 5'd2) && (row <= 5'd9))
+        slot = menu_page_i + 8'(row - 5'd2);
+      if ((row >= 5'd2) && (row <= 5'd9) &&
+          (slot < menu_job_count_i) &&
+          (slot == menu_selected_i))
+        menu_attr = ATTR_MENU_SEL;
+      else
+        menu_attr = ATTR_MENU;
+    end
+  endfunction
+
   function automatic logic [14:0] m_at(input logic [4:0] idx);
     // Icarus does not support a variable base part-select on a struct member;
     // a case with constant selects is equivalent and synthesizes to a mux.
@@ -481,7 +692,8 @@ module besm6_video_text
     case (page_sel_i)
       2'd0: begin pn_0 = "A"; pn_1 = "C"; pn_2 = "P"; pn_3 = "U"; end
       2'd1: begin pn_0 = "T"; pn_1 = "E"; pn_2 = "R"; pn_3 = "M"; end
-      default: begin pn_0 = "D"; pn_1 = "B"; pn_2 = "G"; pn_3 = " "; end
+      2'd2: begin pn_0 = "D"; pn_1 = "B"; pn_2 = "G"; pn_3 = " "; end
+      default: begin pn_0 = "M"; pn_1 = "E"; pn_2 = "N"; pn_3 = "U"; end
     endcase
 
     if (row == 5'd0) begin
@@ -906,8 +1118,10 @@ module besm6_video_text
             fb_wdata = {ATTR_CUR, ch1};
           else
             fb_wdata = v1 ? {p1_q[15:8], ch1} : {ATTR_TERM, SPACE};
-        end else begin
+        end else if (rnd_page == 2'd2) begin
           fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
+        end else begin
+          fb_wdata = {menu_attr(lr), menu_char(lr, rnd_col_d)};
         end
       end
     end else begin : g_compact_render_src
@@ -945,6 +1159,8 @@ module besm6_video_text
           fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
         else if (rnd_page == 2'd2)
           fb_wdata = {ATTR_DBG, debug_char(lr, rnd_col_d)};
+        else if (rnd_page == 2'd3)
+          fb_wdata = {menu_attr(lr), menu_char(lr, rnd_col_d)};
         else if (lr < ROW_W'(CPAGE_ROWS)) begin
           if (rnd_page == 2'd1) attr = ATTR_TERM;
           if (c_q[15:8] == rnd_gen0_cur) ch = c_q[7:0];

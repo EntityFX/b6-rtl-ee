@@ -260,11 +260,25 @@ module besm6_tang138k_top #(
   logic [1:0] sd_menu_owner;
   logic [3:0] sd_menu_loader_state;
   logic [2:0] sd_menu_menu_state;
-  logic [1:0] sd_menu_job_count;
-  logic [1:0] sd_menu_selected;
+  logic [7:0] sd_menu_job_count;
+  logic [7:0] sd_menu_selected;
+  logic [7:0] sd_menu_page;
+  logic [8*88-1:0] sd_menu_visible_names;
   logic       sd_menu_ready;
   logic       sd_menu_error;
   logic       sd_menu_busy;
+
+  // PS/2-derived menu pulses from the always-on video/keyboard wrapper.  They
+  // are in the SoC clock domain and are ORed with the loader's own UART decode.
+  logic       kbd_menu_up;
+  logic       kbd_menu_down;
+  logic       kbd_menu_page_up;
+  logic       kbd_menu_page_down;
+  logic       kbd_menu_home;
+  logic       kbd_menu_end;
+  logic       kbd_menu_enter;
+  logic       kbd_menu_rescan;
+  logic       kbd_menu_cancel;
 
   wire menu_hold = USE_SD_MENU && !sd_menu_done;
   wire soc_rst   = rst | menu_hold;
@@ -794,6 +808,16 @@ module besm6_tang138k_top #(
         .uart_rx_i(uart_rx_i),
         .uart_tx_o(sd_menu_tx),
 
+        .ext_menu_up_i       (kbd_menu_up),
+        .ext_menu_down_i     (kbd_menu_down),
+        .ext_menu_page_up_i  (kbd_menu_page_up),
+        .ext_menu_page_down_i(kbd_menu_page_down),
+        .ext_menu_home_i     (kbd_menu_home),
+        .ext_menu_end_i      (kbd_menu_end),
+        .ext_menu_enter_i    (kbd_menu_enter),
+        .ext_menu_rescan_i   (kbd_menu_rescan),
+        .ext_menu_cancel_i   (kbd_menu_cancel),
+
         .media_rd_req_i  (disk_rd_req),
         .media_rd_addr_i (disk_rd_addr),
         .media_rd_ready_o(disk_rd_ready),
@@ -819,7 +843,9 @@ module besm6_tang138k_top #(
         .menu_ready_o      (sd_menu_ready),
         .menu_job_count_o  (sd_menu_job_count),
         .menu_selected_o   (sd_menu_selected),
+        .menu_page_o       (sd_menu_page),
         .menu_state_o      (sd_menu_menu_state),
+        .menu_visible_names_o(sd_menu_visible_names),
         .sd_owner_o        (sd_menu_owner),
         .media_init_done_o (sd_menu_media_init_done),
         .media_init_error_o(sd_menu_media_init_error),
@@ -836,9 +862,11 @@ module besm6_tang138k_top #(
       assign sd_menu_tx               = 1'b1;
       assign sd_menu_error            = 1'b0;
       assign sd_menu_ready            = 1'b0;
-      assign sd_menu_job_count        = 2'd0;
-      assign sd_menu_selected         = 2'd0;
+      assign sd_menu_job_count        = 8'd0;
+      assign sd_menu_selected         = 8'd0;
+      assign sd_menu_page             = 8'd0;
       assign sd_menu_menu_state       = 3'd0;
+      assign sd_menu_visible_names    = {8*88{1'b0}};
       assign sd_menu_owner            = 2'd0;
       assign sd_menu_media_init_done  = 1'b0;
       assign sd_menu_media_init_error = 1'b0;
@@ -951,6 +979,12 @@ module besm6_tang138k_top #(
         .key_i       (key_i),
         .ps2_clk_i   (ps2_clk_i),
         .ps2_data_i  (ps2_data_i),
+        .menu_names_i    (sd_menu_visible_names),
+        .menu_job_count_i(sd_menu_job_count),
+        .menu_selected_i (sd_menu_selected),
+        .menu_page_i     (sd_menu_page),
+        .menu_state_i    (sd_menu_menu_state),
+        .menu_active_i   (USE_SD_MENU && !sd_menu_done),
         .vid_clk_i   (clk_pix),
         .vid_rst_i   (rst_async),
         .pclk_o      (pclk_o),
@@ -959,6 +993,15 @@ module besm6_tang138k_top #(
         .de_o        (de_o),
         .rgb_o       (rgb_o),
         .page_sel_o  (page_sel_o),
+        .menu_up_o       (kbd_menu_up),
+        .menu_down_o     (kbd_menu_down),
+        .menu_page_up_o  (kbd_menu_page_up),
+        .menu_page_down_o(kbd_menu_page_down),
+        .menu_home_o     (kbd_menu_home),
+        .menu_end_o      (kbd_menu_end),
+        .menu_enter_o    (kbd_menu_enter),
+        .menu_rescan_o   (kbd_menu_rescan),
+        .menu_cancel_o   (kbd_menu_cancel),
         .print_idle_o(video_print_idle),
         .term_idle_o (video_term_idle),
         .vid_ready_o (video_ready)
@@ -970,6 +1013,15 @@ module besm6_tang138k_top #(
       assign de_o       = 1'b0;
       assign rgb_o      = 24'd0;
       assign page_sel_o = 2'd0;
+      assign kbd_menu_up        = 1'b0;
+      assign kbd_menu_down      = 1'b0;
+      assign kbd_menu_page_up   = 1'b0;
+      assign kbd_menu_page_down = 1'b0;
+      assign kbd_menu_home      = 1'b0;
+      assign kbd_menu_end       = 1'b0;
+      assign kbd_menu_enter     = 1'b0;
+      assign kbd_menu_rescan    = 1'b0;
+      assign kbd_menu_cancel    = 1'b0;
       assign video_print_idle = 1'b1;
       assign video_term_idle  = 1'b1;
       assign video_ready      = 1'b0;

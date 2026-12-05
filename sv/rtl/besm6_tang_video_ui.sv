@@ -93,6 +93,19 @@ module besm6_tang_video_ui #(
   input  logic         ps2_data_i,
 
   // ---------------------------------------------------------------------
+  // Boot-file menu snapshot (SoC domain).  While menu_active_i is high the
+  // video page is forced to MENU (page 3); after handover the normal page
+  // selection is used again.  This is the only place the menu enters the
+  // pixel domain, through the existing status bundle CDC.
+  // ---------------------------------------------------------------------
+  input  logic [8*88-1:0] menu_names_i,
+  input  logic [7:0]   menu_job_count_i,
+  input  logic [7:0]   menu_selected_i,
+  input  logic [7:0]   menu_page_i,
+  input  logic [2:0]   menu_state_i,
+  input  logic         menu_active_i,
+
+  // ---------------------------------------------------------------------
   // Pixel-clock domain and VGA pixel stream.
   // ---------------------------------------------------------------------
   input  logic         vid_clk_i,
@@ -105,6 +118,17 @@ module besm6_tang_video_ui #(
 
   // Page selected by the keyboard front-end (SoC domain, for observability).
   output logic [1:0]   page_sel_o,
+  // Clean menu pulses decoded here (PS/2 plus this block's UART receiver).
+  // The board top routes these to the SD/FAT loader while the menu is active.
+  output logic         menu_up_o,
+  output logic         menu_down_o,
+  output logic         menu_page_up_o,
+  output logic         menu_page_down_o,
+  output logic         menu_home_o,
+  output logic         menu_end_o,
+  output logic         menu_enter_o,
+  output logic         menu_rescan_o,
+  output logic         menu_cancel_o,
   // Test/status observability: source queues empty and pixel domain ready.
   output logic         print_idle_o,
   output logic         term_idle_o,
@@ -113,7 +137,8 @@ module besm6_tang_video_ui #(
   import besm6_video_pkg::*;
 
   localparam int DBG_W    = 545;   // $bits(besm6_video_dbg_t)
-  localparam int BUNDLE_W = DBG_W + 64 + 64 + 2 + 5;
+  localparam int MENU_W   = 8*88 + 8 + 8 + 8 + 3 + 1;
+  localparam int BUNDLE_W = DBG_W + 64 + 64 + 2 + 5 + MENU_W;
 
   // ---------------------------------------------------------------------
   // SoC-domain cycle counter (the video status page shows it live).
@@ -172,6 +197,15 @@ module besm6_tang_video_ui #(
   logic       uart_char_valid;
   logic [2:0] uart_special;
   logic       uart_special_valid;
+  logic       uart_menu_up;
+  logic       uart_menu_down;
+  logic       uart_menu_page_up;
+  logic       uart_menu_page_down;
+  logic       uart_menu_home;
+  logic       uart_menu_end;
+  logic       uart_menu_enter;
+  logic       uart_menu_rescan;
+  logic       uart_menu_cancel;
   logic [7:0] uart_raw;
   logic       uart_raw_valid;
   logic       uart_frame_error;
@@ -189,6 +223,15 @@ module besm6_tang_video_ui #(
     .char_valid_o   (uart_char_valid),
     .special_o      (uart_special),
     .special_valid_o(uart_special_valid),
+    .menu_up_o       (uart_menu_up),
+    .menu_down_o     (uart_menu_down),
+    .menu_page_up_o  (uart_menu_page_up),
+    .menu_page_down_o(uart_menu_page_down),
+    .menu_home_o     (uart_menu_home),
+    .menu_end_o      (uart_menu_end),
+    .menu_enter_o    (uart_menu_enter),
+    .menu_rescan_o   (uart_menu_rescan),
+    .menu_cancel_o   (uart_menu_cancel),
     .raw_o          (uart_raw),
     .raw_valid_o    (uart_raw_valid),
     .frame_error_o  (uart_frame_error)
@@ -208,6 +251,15 @@ module besm6_tang_video_ui #(
     .uart_special_valid(uart_special_valid),
     .uart_char        (uart_char),
     .uart_char_valid  (uart_char_valid),
+    .uart_menu_up       (uart_menu_up),
+    .uart_menu_down     (uart_menu_down),
+    .uart_menu_page_up  (uart_menu_page_up),
+    .uart_menu_page_down(uart_menu_page_down),
+    .uart_menu_home     (uart_menu_home),
+    .uart_menu_end      (uart_menu_end),
+    .uart_menu_enter    (uart_menu_enter),
+    .uart_menu_rescan   (uart_menu_rescan),
+    .uart_menu_cancel   (uart_menu_cancel),
     .ps2_key_valid    (ps2_key_valid),
     .ps2_key_code     (ps2_key_code),
     .ps2_key_ext      (ps2_key_ext),
@@ -215,7 +267,16 @@ module besm6_tang_video_ui #(
     .ui_key_pressed   (ui_key_pressed),
     .page_sel_o       (page_q),
     .term_char_o      (term_char_src),
-    .term_we_o        (term_we_src)
+    .term_we_o        (term_we_src),
+    .menu_up_o        (menu_up_o),
+    .menu_down_o      (menu_down_o),
+    .menu_page_up_o   (menu_page_up_o),
+    .menu_page_down_o (menu_page_down_o),
+    .menu_home_o      (menu_home_o),
+    .menu_end_o       (menu_end_o),
+    .menu_enter_o     (menu_enter_o),
+    .menu_rescan_o    (menu_rescan_o),
+    .menu_cancel_o    (menu_cancel_o)
   );
 
   assign page_sel_o = page_q;
@@ -286,19 +347,28 @@ module besm6_tang_video_ui #(
     dbg_src.mmu_fault = mmu_fault_i;
   end
 
+  logic [MENU_W-1:0] menu_src;
+  assign menu_src = {menu_names_i, menu_job_count_i, menu_selected_i,
+                     menu_page_i, menu_state_i, menu_active_i};
+
   logic [BUNDLE_W-1:0] bundle_src;
   assign bundle_src = {dbg_src, retired_i, cycles_q, page_q,
-                       core_mode_i, halt_i, trap_i, sd_ok_i, fat_ok_i};
+                       core_mode_i, halt_i, trap_i, sd_ok_i, fat_ok_i,
+                       menu_src};
 
   logic [11:0] bundle_div_q;
   logic        bundle_tick;
   logic [1:0]  page_sent_q;
+  logic [MENU_W-1:0] menu_sent_q;
   logic        page_changed;
   logic        bundle_send;
   logic [2:0]  bundle_gap_q;
 
   assign bundle_tick  = (bundle_div_q == 12'd0);
-  assign page_changed = (page_q != page_sent_q);
+  // A cursor move or scan update is a "page change" for CDC scheduling: it
+  // must not wait for the 4096-clock tick, but it still goes through the same
+  // gap counter so two toggles are never adjacent.
+  assign page_changed = (page_q != page_sent_q) || (menu_src != menu_sent_q);
   // Two src_send pulses must never be adjacent: the destination toggle has to
   // stay stable for several pixel clocks or a slower pixel domain can miss it.
   // A page change that collides with the 4096-clock tick waits for the gap
@@ -309,11 +379,13 @@ module besm6_tang_video_ui #(
     if (rst) begin
       bundle_div_q <= 12'd4095;
       page_sent_q  <= 2'd0;
+      menu_sent_q  <= {MENU_W{1'b0}};
       bundle_gap_q <= 3'd0;
     end else begin
       bundle_div_q <= bundle_tick ? 12'd4095 : (bundle_div_q - 12'd1);
       if (bundle_send) begin
         page_sent_q  <= page_q;
+        menu_sent_q  <= menu_src;
         bundle_gap_q <= 3'd7;
       end else if (bundle_gap_q != 3'd0) begin
         bundle_gap_q <= bundle_gap_q - 3'd1;
@@ -347,11 +419,27 @@ module besm6_tang_video_ui #(
   logic             sd_ok_vid;
   logic             fat_ok_vid;
   logic [544:0]     dbg_flat;
+  logic [MENU_W-1:0] menu_vid;
+  logic [8*88-1:0]  menu_names_vid;
+  logic [7:0]       menu_job_count_vid;
+  logic [7:0]       menu_selected_vid;
+  logic [7:0]       menu_page_vid;
+  logic [2:0]       menu_state_vid;
+  logic             menu_active_vid;
+  logic [1:0]       display_page;
 
   assign {dbg_vid, retired_vid, cycles_vid, page_vid,
-          core_mode_vid, halt_vid, trap_vid, sd_ok_vid, fat_ok_vid} =
-         bundle_dst;
+          core_mode_vid, halt_vid, trap_vid, sd_ok_vid, fat_ok_vid,
+          menu_vid} = bundle_dst;
   assign dbg_flat = dbg_vid;
+
+  assign {menu_names_vid, menu_job_count_vid, menu_selected_vid,
+          menu_page_vid, menu_state_vid, menu_active_vid} = menu_vid;
+
+  // The boot menu is the selection screen: it overrides the user page until
+  // the loader has handed the card to the SoC.  Afterwards the normal
+  // ACPU/TERM/DEBUG page selection is visible again.
+  assign display_page = menu_active_vid ? 2'd3 : page_vid;
 
   // ---------------------------------------------------------------------
   // Character queues (SoC -> pixel clock; one word per toggle handshake).
@@ -417,7 +505,12 @@ module besm6_tang_video_ui #(
     .clk         (vid_clk_i),
     .rst         (vid_rst),
     .clk_hz_i    (32'(VID_CLK_HZ)),
-    .page_sel_i  (page_vid),
+    .page_sel_i  (display_page),
+    .menu_names_i    (menu_names_vid),
+    .menu_job_count_i(menu_job_count_vid),
+    .menu_selected_i (menu_selected_vid),
+    .menu_page_i     (menu_page_vid),
+    .menu_state_i    (menu_state_vid),
     .print_char_i(print_char_vid),
     .print_we_i  (print_we_vid),
     .term_char_i (term_char_vid),

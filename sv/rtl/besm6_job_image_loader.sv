@@ -55,6 +55,10 @@ module besm6_job_image_loader (
   logic [47:0] wdata_q;
   logic        end_seen_q;
   logic        beat_ready_q;
+  // One-cycle gap after the 511th byte: beat_ready is registered, so the
+  // source's old beat_valid is still high in the following cycle.  Without
+  // this gap the loader consumes byte 0 of the old beat twice.
+  logic        beat_gap_q;
 
   assign busy_o = (state != ST_IDLE) && (state != ST_DONE) &&
                   (state != ST_ERROR);
@@ -82,6 +86,7 @@ module besm6_job_image_loader (
       wdata_q      <= 48'd0;
       end_seen_q   <= 1'b0;
       beat_ready_q <= 1'b0;
+      beat_gap_q   <= 1'b0;
     end else begin
       beat_ready_q <= 1'b0;
       case (state)
@@ -107,7 +112,8 @@ module besm6_job_image_loader (
 
         ST_FETCH: begin
           beat_ready_q <= 1'b0;
-          if (beat_valid_i && !end_seen_q) begin
+          beat_gap_q   <= 1'b0;
+          if (beat_valid_i && !end_seen_q && !beat_gap_q) begin
             // Consume one byte.
             if (acc_count_q == 3'd5) begin
               wdata_q     <= acc_q | ({40'd0, cur_byte_c} << 40);
@@ -122,6 +128,7 @@ module besm6_job_image_loader (
             if (beat_pos_q == 9'd511) begin
               beat_pos_q   <= 9'd0;
               beat_ready_q <= 1'b1;
+              beat_gap_q   <= 1'b1;
               if (beat_last_i) end_seen_q <= 1'b1;
             end else begin
               beat_pos_q <= beat_pos_q + 9'd1;

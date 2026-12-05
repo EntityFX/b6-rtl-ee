@@ -60,6 +60,7 @@ class TangSdMenuTests(unittest.TestCase):
                 RTL / "besm6_fat_file_stream.sv",
                 RTL / "besm6_job_image_loader.sv",
                 RTL / "besm6_media_sd_store.sv",
+                RTL / "besm6_file_list.sv",
                 RTL / "besm6_dub_menu.sv",
                 RTL / "besm6_sd_loader_top.sv",
                 RTL / "besm6_tang_sd_menu.sv",
@@ -107,3 +108,5 @@ class TangSdMenuTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+

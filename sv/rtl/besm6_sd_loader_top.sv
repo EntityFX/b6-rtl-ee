@@ -51,6 +51,18 @@ module besm6_sd_loader_top #(
   input  logic        uart_rx_i,
   output logic        uart_tx_o,
 
+  // Additional menu pulses from the board keyboard path (PS/2 via
+  // besm6_tang_input).  UART keys are decoded locally; these are ORed in.
+  input  logic        ext_menu_up_i,
+  input  logic        ext_menu_down_i,
+  input  logic        ext_menu_page_up_i,
+  input  logic        ext_menu_page_down_i,
+  input  logic        ext_menu_home_i,
+  input  logic        ext_menu_end_i,
+  input  logic        ext_menu_enter_i,
+  input  logic        ext_menu_rescan_i,
+  input  logic        ext_menu_cancel_i,
+
   // External media word port (besm6_media after the loader has finished).
   input  logic                    media_rd_req_i,
   input  logic [MEDIA_ADDR_W-1:0] media_rd_addr_i,
@@ -75,11 +87,13 @@ module besm6_sd_loader_top #(
 
   // Menu / ownership observability.
   output logic [2:0]  menu_state_o,
-  output logic [1:0]  menu_job_count_o,
-  output logic [1:0]  menu_selected_o,
+  output logic [7:0]  menu_job_count_o,
+  output logic [7:0]  menu_selected_o,
+  output logic [7:0]  menu_page_o,
   output logic        menu_ready_o,
   output logic        menu_done_o,
   output logic        menu_error_o,
+  output logic [8*88-1:0] menu_visible_names_o,
   output logic [1:0]  sd_owner_o,
   output logic        media_init_done_o,
   output logic        media_init_error_o,
@@ -114,6 +128,7 @@ module besm6_sd_loader_top #(
   logic        menu_load_done;
   logic        menu_load_error;
   logic        menu_internal_error;
+  logic        menu_cancel_start;
   logic [7:0]  menu_tx_data;
   logic        menu_tx_valid;
 
@@ -127,6 +142,35 @@ module besm6_sd_loader_top #(
   logic       key_char_valid;
   logic [2:0] key_special;
   logic       key_special_valid;
+  logic       key_menu_up;
+  logic       key_menu_down;
+  logic       key_menu_page_up;
+  logic       key_menu_page_down;
+  logic       key_menu_home;
+  logic       key_menu_end;
+  logic       key_menu_enter;
+  logic       key_menu_rescan;
+  logic       key_menu_cancel;
+
+  logic       menu_up;
+  logic       menu_down;
+  logic       menu_page_up;
+  logic       menu_page_down;
+  logic       menu_home;
+  logic       menu_end;
+  logic       menu_enter;
+  logic       menu_rescan;
+  logic       menu_cancel;
+
+  assign menu_up        = key_menu_up        | ext_menu_up_i;
+  assign menu_down      = key_menu_down      | ext_menu_down_i;
+  assign menu_page_up   = key_menu_page_up   | ext_menu_page_up_i;
+  assign menu_page_down = key_menu_page_down | ext_menu_page_down_i;
+  assign menu_home      = key_menu_home      | ext_menu_home_i;
+  assign menu_end       = key_menu_end       | ext_menu_end_i;
+  assign menu_enter     = key_menu_enter     | ext_menu_enter_i;
+  assign menu_rescan    = key_menu_rescan    | ext_menu_rescan_i;
+  assign menu_cancel    = key_menu_cancel    | ext_menu_cancel_i;
 
   besm6_uart_key #(
     .CLK_HZ(CLK_HZ),
@@ -141,6 +185,15 @@ module besm6_sd_loader_top #(
     .char_valid_o(key_char_valid),
     .special_o(key_special),
     .special_valid_o(key_special_valid),
+    .menu_up_o(key_menu_up),
+    .menu_down_o(key_menu_down),
+    .menu_page_up_o(key_menu_page_up),
+    .menu_page_down_o(key_menu_page_down),
+    .menu_home_o(key_menu_home),
+    .menu_end_o(key_menu_end),
+    .menu_enter_o(key_menu_enter),
+    .menu_rescan_o(key_menu_rescan),
+    .menu_cancel_o(key_menu_cancel),
     .raw_o(),
     .raw_valid_o(),
     .frame_error_o()
@@ -579,17 +632,29 @@ module besm6_sd_loader_top #(
     .key_special_valid_i(key_special_valid),
     .key_char_i(key_char),
     .key_char_valid_i(key_char_valid),
+    .menu_up_i(menu_up),
+    .menu_down_i(menu_down),
+    .menu_page_up_i(menu_page_up),
+    .menu_page_down_i(menu_page_down),
+    .menu_home_i(menu_home),
+    .menu_end_i(menu_end),
+    .menu_enter_i(menu_enter),
+    .menu_rescan_i(menu_rescan),
+    .menu_cancel_i(menu_cancel),
     .load_start_o(menu_load_start),
     .load_cluster_o(menu_load_cluster),
     .load_size_o(menu_load_size),
     .load_word_count_o(menu_load_word_count),
     .load_done_i(menu_load_done),
     .load_error_i(menu_load_error),
+    .cancel_o(menu_cancel_start),
     .job_count_o(menu_job_count_o),
     .selected_o(menu_selected_o),
+    .page_o(menu_page_o),
     .state_o(menu_state_o),
     .ready_o(menu_ready_o),
     .error_o(menu_internal_error),
+    .visible_names_o(menu_visible_names_o),
     .tx_data_o(menu_tx_data),
     .tx_valid_o(menu_tx_valid),
     .tx_ready_i(tx_ready)
@@ -662,6 +727,12 @@ module besm6_sd_loader_top #(
             job_start    <= 1'b1;
             top_state_q  <= T_LOAD;
             timer_q      <= 32'd0;
+          end else if (menu_cancel_start) begin
+            // Esc on the boot menu skips the job load.  Flush cached media,
+            // re-initialise the store and hand the card to the SoC; the normal
+            // ACPU/TERM pages then show.
+            top_state_q <= T_FLUSH;
+            timer_q     <= 32'd0;
           end else if (menu_internal_error) begin
             top_state_q <= T_ERROR;
           end
