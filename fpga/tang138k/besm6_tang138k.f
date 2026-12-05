@@ -36,6 +36,7 @@ sv/rtl/besm6_cpu_top_pipe.sv
 sv/rtl/besm6_soc_complete_top.sv
 
 // Tang memory profiles and media.
+sv/rtl/besm6_mem_debug_mux.sv
 sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_mem_extsram.sv
 sv/rtl/besm6_mem_ddr3.sv
@@ -62,7 +63,9 @@ sv/rtl/besm6_video_text.sv
 sv/rtl/besm6_tmds_encoder.sv
 sv/rtl/besm6_hdmi_tx.sv
 sv/rtl/besm6_cdc_char_fifo.sv
+sv/rtl/besm6_cdc_word_fifo.sv
 sv/rtl/besm6_cdc_bundle.sv
+sv/rtl/besm6_debug_mem.sv
 sv/rtl/besm6_tang_clock.sv
 sv/rtl/besm6_tang_input.sv
 sv/rtl/besm6_tang_video_ui.sv

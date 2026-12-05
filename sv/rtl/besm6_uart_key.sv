@@ -61,6 +61,11 @@ module besm6_uart_key #(
   input  logic       uart_rx_i,
 
   output logic [1:0] page_sel_o,
+  // Direct function-key page request (0..3) and cursor/navigation events.
+  output logic [1:0] page_key_o,
+  output logic       page_key_valid_o,
+  output logic [2:0] nav_o,
+  output logic       nav_valid_o,
   output logic [7:0] char_o,
   output logic       char_valid_o,
   output logic [2:0] special_o,
@@ -92,6 +97,12 @@ module besm6_uart_key #(
   localparam logic [2:0] SPECIAL_F1        = 3'd5;
   localparam logic [2:0] SPECIAL_F2        = 3'd6;
   localparam logic [2:0] SPECIAL_F3        = 3'd7;
+
+  localparam logic [2:0] NAV_UP    = 3'd1;
+  localparam logic [2:0] NAV_DOWN  = 3'd2;
+  localparam logic [2:0] NAV_PGUP  = 3'd3;
+  localparam logic [2:0] NAV_PGDN  = 3'd4;
+  localparam logic [2:0] NAV_HOME  = 3'd5;
 
   localparam int BAUD_EFF = (BAUD < 1) ? 1 : BAUD;
   localparam int DIV_INT =
@@ -141,39 +152,46 @@ module besm6_uart_key #(
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
-      page_sel_o      <= 2'd0;
-      char_o          <= 8'd0;
-      char_valid_o    <= 1'b0;
-      special_o       <= SPECIAL_NONE;
-      special_valid_o <= 1'b0;
-      menu_up_o       <= 1'b0;
-      menu_down_o     <= 1'b0;
-      menu_page_up_o  <= 1'b0;
+      page_sel_o       <= 2'd0;
+      page_key_o       <= 2'd0;
+      page_key_valid_o <= 1'b0;
+      nav_o            <= 3'd0;
+      nav_valid_o      <= 1'b0;
+      char_o           <= 8'd0;
+      char_valid_o     <= 1'b0;
+      special_o        <= SPECIAL_NONE;
+      special_valid_o  <= 1'b0;
+      menu_up_o        <= 1'b0;
+      menu_down_o      <= 1'b0;
+      menu_page_up_o   <= 1'b0;
       menu_page_down_o <= 1'b0;
-      menu_home_o     <= 1'b0;
-      menu_end_o      <= 1'b0;
-      menu_enter_o    <= 1'b0;
-      menu_rescan_o   <= 1'b0;
-      menu_cancel_o   <= 1'b0;
-      raw_valid_o     <= 1'b0;
-      esc_state_q     <= ST_NORMAL;
-      csi_num_q       <= 8'd0;
-      esc_timer_q     <= 32'd0;
+      menu_home_o      <= 1'b0;
+      menu_end_o       <= 1'b0;
+      menu_enter_o     <= 1'b0;
+      menu_rescan_o    <= 1'b0;
+      menu_cancel_o    <= 1'b0;
+      raw_valid_o      <= 1'b0;
+      esc_state_q      <= ST_NORMAL;
+      csi_num_q        <= 8'd0;
+      esc_timer_q      <= 32'd0;
     end else begin
       // Event outputs are one-cycle pulses by default.
-      char_valid_o    <= 1'b0;
-      special_valid_o <= 1'b0;
-      special_o       <= SPECIAL_NONE;
-      menu_up_o       <= 1'b0;
-      menu_down_o     <= 1'b0;
-      menu_page_up_o  <= 1'b0;
+      char_valid_o     <= 1'b0;
+      special_valid_o  <= 1'b0;
+      special_o        <= SPECIAL_NONE;
+      page_key_valid_o <= 1'b0;
+      nav_valid_o      <= 1'b0;
+      nav_o            <= 3'd0;
+      menu_up_o        <= 1'b0;
+      menu_down_o      <= 1'b0;
+      menu_page_up_o   <= 1'b0;
       menu_page_down_o <= 1'b0;
-      menu_home_o     <= 1'b0;
-      menu_end_o      <= 1'b0;
-      menu_enter_o    <= 1'b0;
-      menu_rescan_o   <= 1'b0;
-      menu_cancel_o   <= 1'b0;
-      raw_valid_o     <= 1'b0;
+      menu_home_o      <= 1'b0;
+      menu_end_o       <= 1'b0;
+      menu_enter_o     <= 1'b0;
+      menu_rescan_o    <= 1'b0;
+      menu_cancel_o    <= 1'b0;
+      raw_valid_o      <= 1'b0;
 
       // A lone ESC is a valid cancel key.  While a sequence is in flight the
       // timer is reset by every received byte; if the parser stalls in the
@@ -248,18 +266,38 @@ module besm6_uart_key #(
                 special_o       <= SPECIAL_F1;
                 special_valid_o <= 1'b1;
                 page_sel_o      <= 2'd0;
+                page_key_o      <= 2'd0;
+                page_key_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h51) begin // 'Q'
                 special_o       <= SPECIAL_F2;
                 special_valid_o <= 1'b1;
                 page_sel_o      <= 2'd1;
+                page_key_o      <= 2'd1;
+                page_key_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h52) begin // 'R'
                 special_o       <= SPECIAL_F3;
                 special_valid_o <= 1'b1;
                 page_sel_o      <= 2'd2;
+                page_key_o      <= 2'd2;
+                page_key_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h48) begin // 'H' Home
                 menu_home_o <= 1'b1;
+                nav_o       <= NAV_HOME;
+                nav_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h46) begin // 'F' End
                 menu_end_o <= 1'b1;
+              end else if (u_rx_data == 8'h53) begin // 'S' -> F4 (MENU)
+                page_sel_o      <= 2'd3;
+                page_key_o      <= 2'd3;
+                page_key_valid_o <= 1'b1;
+              end else if (u_rx_data == 8'h41) begin // 'A' -> Up
+                menu_up_o   <= 1'b1;
+                nav_o       <= NAV_UP;
+                nav_valid_o <= 1'b1;
+              end else if (u_rx_data == 8'h42) begin // 'B' -> Down
+                menu_down_o <= 1'b1;
+                nav_o       <= NAV_DOWN;
+                nav_valid_o <= 1'b1;
               end
             end
 
@@ -275,14 +313,20 @@ module besm6_uart_key #(
                 // 'A' = up arrow.
                 esc_state_q <= ST_NORMAL;
                 menu_up_o   <= 1'b1;
+                nav_o       <= NAV_UP;
+                nav_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h42) begin
                 // 'B' = down arrow.
                 esc_state_q <= ST_NORMAL;
                 menu_down_o <= 1'b1;
+                nav_o       <= NAV_DOWN;
+                nav_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h48) begin
                 // 'H' = Home.
                 esc_state_q <= ST_NORMAL;
                 menu_home_o <= 1'b1;
+                nav_o       <= NAV_HOME;
+                nav_valid_o <= 1'b1;
               end else if (u_rx_data == 8'h46) begin
                 // 'F' = End.
                 esc_state_q <= ST_NORMAL;
@@ -293,25 +337,41 @@ module besm6_uart_key #(
                   special_o       <= SPECIAL_F1;
                   special_valid_o <= 1'b1;
                   page_sel_o      <= 2'd0;
+                  page_key_o      <= 2'd0;
+                  page_key_valid_o <= 1'b1;
                 end else if (csi_num_q == 8'd12) begin
                   special_o       <= SPECIAL_F2;
                   special_valid_o <= 1'b1;
                   page_sel_o      <= 2'd1;
+                  page_key_o      <= 2'd1;
+                  page_key_valid_o <= 1'b1;
                 end else if (csi_num_q == 8'd13) begin
                   special_o       <= SPECIAL_F3;
                   special_valid_o <= 1'b1;
                   page_sel_o      <= 2'd2;
+                  page_key_o      <= 2'd2;
+                  page_key_valid_o <= 1'b1;
+                end else if (csi_num_q == 8'd14) begin
+                  page_sel_o      <= 2'd3;
+                  page_key_o      <= 2'd3;
+                  page_key_valid_o <= 1'b1;
                 end else if (csi_num_q == 8'd5) begin
                   menu_page_up_o <= 1'b1;
+                  nav_o       <= NAV_PGUP;
+                  nav_valid_o <= 1'b1;
                 end else if (csi_num_q == 8'd6) begin
                   menu_page_down_o <= 1'b1;
+                  nav_o       <= NAV_PGDN;
+                  nav_valid_o <= 1'b1;
                 end else if ((csi_num_q == 8'd1) || (csi_num_q == 8'd7)) begin
                   menu_home_o <= 1'b1;
+                  nav_o       <= NAV_HOME;
+                  nav_valid_o <= 1'b1;
                 end else if ((csi_num_q == 8'd4) || (csi_num_q == 8'd8)) begin
                   menu_end_o <= 1'b1;
                 end
               end else begin
-                // Arrow/Home/End/etc. terminate the sequence and are ignored.
+                // Arrow/Home/End/etc. terminate the sequence.
                 esc_state_q <= ST_NORMAL;
               end
             end

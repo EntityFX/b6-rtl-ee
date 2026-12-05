@@ -50,7 +50,9 @@ UI_SOURCES = [
     RTL / "besm6_ui_keys.sv",
     RTL / "besm6_uart_key.sv",
     RTL / "besm6_cdc_char_fifo.sv",
+    RTL / "besm6_cdc_word_fifo.sv",
     RTL / "besm6_cdc_bundle.sv",
+    RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
     RTL / "besm6_tang_video_ui.sv",
 ]
@@ -169,9 +171,10 @@ class TestCdcSource:
         # pixel clock misses.
         assert "bundle_gap_q" in text
         assert (
-            "bundle_send  = (bundle_tick | page_changed) && (bundle_gap_q == 3'd0)"
+            "bundle_send  = (bundle_tick | page_changed | mem_view_changed) &&"
             in text
         )
+        assert "bundle_gap_q == 3'd0" in text
 
     def test_clock_and_input_coupling(self) -> None:
         clk = (RTL / "besm6_tang_clock.sv").read_text(encoding="utf-8")

@@ -68,7 +68,7 @@ them and the media path uses the safe "card present / not protected" values.
 | `pclk_o` | out | Pixel clock from `besm6_tang_clock`. |
 | `hsync_o`, `vsync_o`, `de_o` | out | VGA-style active-low syncs and display enable. |
 | `rgb_o[23:0]` | out | 8:8:8 RGB; zero while `de_o` is low. |
-| `page_sel_o[1:0]` | out | Current page (0 ACPU, 1 TERM, 2 DEBUG), SoC domain. |
+| `page_sel_o[1:0]` | out | Current page (0 ACPU, 1 TERM, 2 DEBUG, 3 MENU), SoC domain.  MEMORY is a DEBUG sub-view (`mem_view_o`). |
 | `tmds_d_p_o[2:0]`, `tmds_d_n_o[2:0]`, `tmds_clk_p_o`, `tmds_clk_n_o`, `hpd_en_o` | out | Optional HDMI/DVI wrapper pins; tied low/inactive unless `HDMI_PHY_IMPL=1`. |
 
 The existing UART pins (`uart_rx_i`/`uart_tx_o`) are unchanged.  `uart_rx_i` is
@@ -101,12 +101,21 @@ from a PS/2 or UART pin is used directly in the pixel domain.
 
 3. **Status/debug bundle and page selection.**
    One wide bundled-data CDC (`besm6_cdc_bundle`).  The source registers a
-   680-bit bundle (545-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
+   696-bit bundle (560-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
    cycle counters, page, core mode, halt/trap, SD/FAT) and toggles one control
    bit.  The destination synchronizes that bit through two flops and captures
    the bundle when it changes.  The source sends at most once per 4096 SoC
    clocks, or immediately on a page change.  Only the toggle can be metastable;
    the wide bus is not synchronized bit-by-bit.
+
+4. **MEMORY window (DEBUG sub-view).**
+   `besm6_debug_mem` scans a 48-word window through the idle-cycle main-memory
+   debug mux and sends an ordered HEADER/DATA/COMMIT stream through
+   `besm6_cdc_word_fifo`.  The pixel domain writes the inactive bank of a small
+   2 x 48 x 48-bit RAM and switches banks only on COMMIT.  The CPU port keeps
+   priority; a debug read only uses an idle memory cycle.  The `M` key on the
+   DEBUG page toggles registers/MEMORY.  The page/key contract is in
+   [`menu-ui-design.md`](menu-ui-design.md) §9.
 
 Reset policy: `vid_rst_i` and the SoC reset are ORed to assert the pixel-domain
 reset asynchronously; it is released through a two-flop synchronizer and a
@@ -124,7 +133,8 @@ together.  The board top ties the pixel reset to the same board reset.
 | `dbg.h` | zero-extended `h_o` (H is one bit; the UI field is 48 bits) |
 | `dbg.opcode` | zero-extended 7-bit `opcode_o` |
 | `dbg.pte` | zero-extended 16-bit `pte_rdata_o` |
-| `dbg.m` | `m_flat_o` (M0..M14) |
+| `dbg.m` | `m_flat_o` (M1..M15; M0 is constant zero) |
+| `dbg.ea` | `effective_addr_o` (15-bit data effective address) |
 | `dbg.stage` | zero-extended 2-bit `stage_o` |
 | `dbg.irq` | low six bits of `irq_vector_o` |
 | `dbg.mmu_fault` | `mmu_data_fault_o \| mmu_page_fault_o` |
@@ -137,9 +147,16 @@ together.  The board top ties the pixel reset to the same board reset.
 
 All input paths drive one page register in `besm6_tang_input`:
 
-1. UART `F1`/`F2`/`F3` (`ESC O P/Q/R` or `ESC [ 1 1..13 ~`) has priority.
-2. PS/2 set-2 `F1=0x05`, `F2=0x06`, `F3=0x04` (make only, non-extended).
+1. UART `F1..F4` (`ESC O P/Q/R/S` or `ESC [ 1 1..14 ~`) has priority.
+2. PS/2 set-2 `F1=0x05`, `F2=0x06`, `F3=0x04`, `F4=0x0B` (make only,
+   non-extended).
 3. Dock keys: `key_i[0]` next, `key_i[1]` previous, `key_i[2]` home.
+
+Dock next/previous cycle all four pages: ACPU -> TERM -> DEBUG -> MENU ->
+ACPU.  On DEBUG, `M` toggles the register/MEMORY sub-view.  In the MEMORY
+sub-view, UART/PS/2 arrow keys and Page Up/Down navigate; `P`/`E`/`N` jump to
+PC/EA/the selected M register and `R` refreshes.  `N` cycles the decimal
+sequence M1..M15.  Page 3 remains the arrow-menu page.
 
 The page register is part of the bundled CDC, so the video core sees the new
 page on the next transfer.
@@ -218,7 +235,7 @@ integration scopes; do not add them together.
 ### Integration module (`besm6_tang_video_ui`)
 
 This scope is the video core plus the keyboard receivers, character CDC, the
-680-bit status CDC and board glue, excluding the SoC and all memory.
+696-bit status CDC and board glue, excluding the SoC and all memory.
 
 | Mode | BSRAM | LUT1..LUT4 | DFF | ALU | MUX2_LUT5..8 |
 | --- | ---: | ---: | ---: | ---: | ---: |

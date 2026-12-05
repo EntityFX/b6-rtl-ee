@@ -31,6 +31,8 @@ module besm6_tang_vga_video #(
   parameter int UART_BAUD     = 115200,
   parameter int UART_DIV_W    = 16,
   parameter int KEY_DEBOUNCE  = 330_000,
+  parameter int MEM_WORDS     = 32768,
+  parameter int MEM_ADDR_W    = 15,
   // Video timing passthrough; defaults are 640x480@60.  A testbench may
   // shrink them, exactly like the standalone video testbenches.
   parameter int H_VISIBLE = 640,
@@ -56,6 +58,7 @@ module besm6_tang_vga_video #(
   input  logic [47:0]  pte_i,
   input  logic [224:0] m_i,
   input  logic [14:0]  pc_i,
+  input  logic [14:0]  ea_i = 15'd0,
   input  logic [5:0]   r_i,
   input  logic [5:0]   irq_i,
   input  logic [2:0]   stage_i,
@@ -70,6 +73,12 @@ module besm6_tang_vga_video #(
   // Print/terminal streams and board inputs.
   input  logic [7:0]   print_char_i,
   input  logic         print_we_i,
+  // Idle-cycle debug memory port.  A VGA-only build without a memory backend
+  // leaves ack high and data zero; the board top connects the real mux.
+  output logic         dbg_mem_req_o,
+  output logic [16:0]  dbg_mem_addr_o,
+  input  logic         dbg_mem_ack_i = 1'b1,
+  input  logic [47:0]  dbg_mem_rdata_i = 48'd0,
   input  logic         uart_rx_i,
   input  logic [2:0]   key_i,
   input  logic         ps2_clk_i,
@@ -105,6 +114,8 @@ module besm6_tang_vga_video #(
     .UART_BAUD    (UART_BAUD),
     .UART_DIV_W   (UART_DIV_W),
     .KEY_DEBOUNCE (KEY_DEBOUNCE),
+    .MEM_WORDS    (MEM_WORDS),
+    .MEM_ADDR_W   (MEM_ADDR_W),
     .H_VISIBLE    (H_VISIBLE),
     .H_FRONT      (H_FRONT),
     .H_SYNC       (H_SYNC),
@@ -125,6 +136,7 @@ module besm6_tang_vga_video #(
     .pte_i       (pte_i),
     .m_i         (m_i),
     .pc_i        (pc_i),
+    .ea_i        (ea_i),
     .r_i         (r_i),
     .irq_i       (irq_i),
     .stage_i     (stage_i),
@@ -137,6 +149,10 @@ module besm6_tang_vga_video #(
     .core_mode_i (core_mode_i),
     .print_char_i(print_char_i),
     .print_we_i  (print_we_i),
+    .dbg_mem_req_o(dbg_mem_req_o),
+    .dbg_mem_addr_o(dbg_mem_addr_o),
+    .dbg_mem_ack_i(dbg_mem_ack_i),
+    .dbg_mem_rdata_i(dbg_mem_rdata_i),
     .uart_rx_i   (uart_rx_i),
     .key_i       (key_i),
     .ps2_clk_i   (ps2_clk_i),

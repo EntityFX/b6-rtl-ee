@@ -133,6 +133,6 @@ in-flight документ. После его слияния `[planned]` зам�
   файл; после слияния ссылка обновляется.
 - In-flight документы (`video-text.md`, `tang-video-ui.md`, `vga-board.md`,
   `menu-ui-design.md`, `keyboard-input.md`, `monsys.md`, `dub-loader.md`,
-  `debug-mem.md`, `edu/**`) не редактируются параллельными агентами.
+  `edu/**`) не редактируются параллельными агентами.
   `menu-boot-proof.md` временно остаётся как boot-evidence для Wave 2; он не
   входит в финальные 14 и будет слит в `boot.md`.

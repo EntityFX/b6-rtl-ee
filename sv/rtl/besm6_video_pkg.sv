@@ -12,8 +12,9 @@
 //   h            48-bit H
 //   opcode       48-bit instruction word / opcode
 //   pte          48-bit MMU PTE (or PTE payload)
-//   m            M0..M14, 15 bits each, M0 at m[14:0]
-//   pc           15-bit PC
+//   m            M1..M15, 15 bits each, M1 at m[14:0] (M0 is constant zero)
+//   pc           15-bit PC / instruction address (K)
+//   ea           15-bit effective address (data-memory EA)
 //   r            6-bit R
 //   irq          6-bit IRQ bitmap
 //   stage        3-bit pipeline stage (PIPE core; 0 for GOLDEN)
@@ -33,6 +34,7 @@ package besm6_video_pkg;
     logic [47:0]  pte;
     logic [224:0] m;          // M0..M14, 15 bits each
     logic [14:0]  pc;
+    logic [14:0]  ea;         // effective address (0 when unavailable)
     logic [5:0]   r;
     logic [5:0]   irq;
     logic [2:0]   stage;

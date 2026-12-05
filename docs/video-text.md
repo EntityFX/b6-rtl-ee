@@ -87,7 +87,12 @@ row 0 and rows 8..9 blank (a 3-row vertical gap), so a 128-character line is
 | --- | --- | --- |
 | 0 | ACPU (printer) | `print_char_i` / `print_we_i` |
 | 1 | TERM (terminal) | `term_char_i` / `term_we_i` |
-| 2 | DEBUG | live `dbg_i` and status inputs |
+| 2 | DEBUG (registers) | live `dbg_i` and status inputs; `mem_view_i=1` selects the MEMORY sub-view |
+| 3 | MENU | reserved for the arrow-menu SD/FAT image menu |
+
+The MEMORY dump is a **sub-view of DEBUG**, selected by `mem_view_i` (the `M`
+key in the Tang integration).  It uses `dump_base_i`, `dump_rdata_i`,
+`dump_valid_i` and `dump_idx_o`.  Page 3 stays free for the arrow-menu page.
 
 The top two character rows are the status area.  The text area starts at row
 2.  Storage modes differ below that:
@@ -101,12 +106,13 @@ The top two character rows are the status area.  The text area starts at row
   page (rows 2..25; the remaining text rows are blank for text pages).
   The page is 80 columns wide by default and 128 columns wide in `WIDE128`.
   Switching between ACPU and TERM clears the shared page.  Switching to DEBUG
-  and back preserves the active shared page.  The DEBUG page still uses all
-  live text rows.  Vertical scroll depth is 24 rows.  The 80-column compact
-  mode is the 5-BSRAM 60B profile; the 128-column compact mode is a 138K
-  single-page option (9 BSRAM) and must not be used for the 60B build.
-  ACPU/printer input is accepted in the background; TERM/keyboard input is
-  accepted while page 1 is selected.
+  or MEMORY and back preserves the active shared page.  The DEBUG and MEMORY
+  pages are generated from live data and use all live text rows.  Vertical
+  scroll depth is 24 rows.  The 80-column compact mode is the 5-BSRAM 60B
+  profile; the 128-column compact mode is a 138K single-page option (9 BSRAM)
+  and must not be used for the 60B build.  The MEMORY window adds one small
+  pixel-clock RAM in the integration wrapper.  ACPU/printer input is accepted
+  in the background; TERM/keyboard input is accepted while page 1 is selected.
 
 ### ACPU input
 
@@ -155,65 +161,127 @@ shared ACPU/TERM page and is shown when `page_sel_i=1`.
 Rows 0 and 1 are:
 
 ```text
-BESM-6  UP HH:MM:SS  RET ................  CYC ................  CPI ....
-CORE PIPE  SD OK  FAT NO  RUN   PAGE 0 ACPU
+BESM-6  UP HH:MM:SS  RET 0 104 421 464 212 531 473 610  CPI(h) 0008
+CORE PIPE  SD OK  FAT NO  RUN   PAGE 3 MEM   CYC 1 146 525 674 633 573 577 400
 ```
 
 * `UP` is the uptime from the `clk_hz_i` divider (24-hour wrap).
-* `RET` and `CYC` are 64-bit hexadecimal, MSB first, updated live.
-* `CPI` is a 4-digit hexadecimal average `cycles / retired`, computed by a
-  64-step sequential divider once per 1 Hz tick.  It saturates at `FFFF`; a zero
-  retired count displays `0000`.
+* `RET` and `CYC` are 64-bit **grouped octal**, 22 digits, MSB first, updated
+  live.  A 64-bit field is `0 000 000 000 000 000 000 000`.
+* `CPI(h)` is a 4-digit **hexadecimal** average `cycles / retired`, computed by
+  a 64-step sequential divider once per 1 Hz tick.  It saturates at `FFFF`; a
+  zero retired count displays `0000`.  The `(h)` label makes the base explicit
+  now that the counters are octal.
 * `CORE` is `PIPE` when `core_mode_i=1`, otherwise `GOLD`.
 * `SD` and `FAT` show `OK` or `NO` from `sd_ok_i` / `fat_ok_i`.
 * The state field is `TRAP`, `HALT` or `RUN `.
-* `PAGE` shows the current page number and name (`ACPU`, `TERM`, `DBG`).
+* `PAGE` shows the current page number and name (`ACPU`, `TERM`, `DBG`, `MEM`).
+
+### Number format
+
+All DEBUG/MEMORY register and memory values use the BESM-6 monitor convention:
+octal, grouped in threes from the right, with the leading group shortened to the
+exact field width (never padded to a multiple of three).
+
+| Field | Digits | Example |
+| --- | ---: | --- |
+| 48-bit A/Y/K/H/IR/PTE | 16 | `0 000 000 000 000 000` |
+| 64-bit RET/CYC | 22 | `0 000 000 000 000 000 000 000` |
+| 15-bit M/PC/EA | 5 | `00 000` |
+| 6-bit R/IRQ | 2 | `00` |
+| 3-bit stage / 1-bit flag | 1 | `0` / `1` |
+| 15-bit main-memory address | 5 | `00000` |
+| 16/17-bit main-memory address | 6 | `010000` |
+| 21-bit media address | 7 | `0100000` |
+
+Memory-dump words use the same 48-bit 21-character form.  The 80-column page
+uses **three words per row** (address + 3 x (21 + 2) columns); four words do not
+fit.  A 128-column/5x10 mode could fit more, but is not implemented here.
+
+Register **indices remain decimal**: M0..M15.  M0 is the architectural
+constant zero and is shown as `M0 00 000`; the 225-bit bundle carries M1..M15.
+M15 is the stack pointer.  Only values are octal.
 
 ## Debug page
 
 The DEBUG page is generated combinationally from the bundle; it is not a
-writable text page.  Layout (logical rows 0..11 shown):
+writable text page.  Values are grouped octal (see the number-format table);
+register numbers are decimal M0..M15.  Layout (logical rows 0..17 shown):
 
 ```text
 BESM-6 DEBUG
-A  ............  Y ............
-R .. C . K ............ H ............
-M0 .... M1 .... M2 .... M3 .... M4 ....
-M5 .... M6 .... M7 .... M8 .... M9 ....
-MA .... MB .... MC .... MD .... ME ....
-PC ....  IR ............  STG .
-IRQ ..  MMU .  PTE ............
-RET ................
-CYC ................
-CPI ....  CORE ....  SD ..  FAT ..
-HALT .  TRAP .  PAGE . ....
+A 0 022 150 531 704 653  Y 7 755 627 246 073 124
+R 52 C 1  K 0 000 000 000 000 012  H 0 000 000 000 000 365
+M0  00 000  M1  00 001  M2  00 002  M3  00 003
+M4  00 004  M5  00 005  M6  00 006  M7  00 007
+M8  00 010  M9  00 011  M10 00 012  M11 00 013
+M12 00 014  M13 00 015  M14 00 016  M15 00 017
+PC 11 064  STG 3  IRQ 05  MMU 1
+IR 0 443 212 636 115 274
+PTE 0 000 000 000 137 357
+RET 0 000 000 000 000 000 001 750
+CYC 0 000 000 000 000 000 005 322
+CPI(h) 0002  CORE PIPE  SD OK  FAT NO
+HALT 0  TRAP 1  PAGE 2 DBG
+EA 00 000
+M0 = 0 (CONSTANT ZERO NOT AN INDEX)
 ```
 
-`MA..ME` are the hexadecimal labels for M10..M14.  A/Y/K/H are 48-bit
-hexadecimal; M0..M14 are 15-bit; PC is 15-bit; opcode/PTE are 48-bit; IRQ is
-6-bit; stage is 3-bit; R is 6-bit; C, MMU fault, halt and trap are one bit.
+A/Y/K/H are 48-bit octal (16 digits / 21 characters).  Two 48-bit fields fit
+side by side; the 64-bit RET/CYC fields get one row each (29 characters).
+M0..M15 are 15-bit (5 digits / 6 characters), four per row.  PC is 15-bit;
+opcode/PTE are 48-bit; IRQ and R are 6-bit (2 digits); stage is 3-bit; C, MMU
+fault, halt and trap are one bit.  EA is the 15-bit data effective address.
+M0 is the constant zero; the bundle carries M1..M15.  M15 is the stack pointer.
+
+## MEMORY page (DEBUG sub-view)
+
+The MEMORY page is a pure view inside DEBUG (`mem_view_i=1`).  The integration
+reads the SoC main memory through the idle-cycle debug mux and presents a
+48-word window:
+
+```text
+BESM-6 MEMORY DUMP  BASE 00020  PC 00 020  EA 00 000
+ADDR     +0                    +1                    +2
+00020  0 022 150 531 704 653  7 755 627 246 073 124  0 000 000 000 000 001
+00023  0 000 000 000 125 715  . ... ... ... ... ...  . ... ... ... ... ...
+...
+```
+
+* 16 data rows x 3 words, 48 words per window.  Row stride is 3 words.
+* The address is octal at the view's width: 5 digits for a 15-bit main memory,
+  6 digits for 16/17-bit, 7 for a 21-bit media view.
+* The dot cells in the example are octal-group placeholders for a word the test
+  did not initialise; a real page shows `0 000 000 000 000 000` for zero.
+* Controls and the seam are documented in
+  [`menu-ui-design.md`](menu-ui-design.md) §9 and
+  [`tang-video-ui.md`](tang-video-ui.md) §CDC.
 
 ## Debug bundle
 
-The core takes one flat 545-bit `dbg_i` bus.  `besm6_video_pkg.sv` provides the
+The core takes one flat 560-bit `dbg_i` bus.  `besm6_video_pkg.sv` provides the
 matching packed `besm6_video_dbg_t` for wrappers and tests.  The field order
 (both representations) is:
 
 | Bits | Field |
 | --- | --- |
-| `[544:497]` | `a` (48) |
-| `[496:449]` | `y` (48) |
-| `[448:401]` | `k` (48) |
-| `[400:353]` | `h` (48) |
-| `[352:305]` | `opcode` / IR (48) |
-| `[304:257]` | `pte` (48) |
-| `[256:32]` | `m` (M0..M14, 15 bits each, M0 in `[46:32]`) |
-| `[31:17]` | `pc` (15) |
+| `[559:512]` | `a` (48) |
+| `[511:464]` | `y` (48) |
+| `[463:416]` | `k` (48) |
+| `[415:368]` | `h` (48) |
+| `[367:320]` | `opcode` / IR (48) |
+| `[319:272]` | `pte` (48) |
+| `[271:47]` | `m` (M1..M15, 15 bits each, M1 in `[61:47]`) |
+| `[46:32]` | `pc` (15) |
+| `[31:17]` | `ea` (15) |
 | `[16:11]` | `r` (6) |
 | `[10:5]` | `irq` (6) |
 | `[4:2]` | `stage` (3) |
 | `[1]` | `c` |
 | `[0]` | `mmu_fault` |
+
+The M field is M1..M15 (15 registers); M0 is the constant zero and is not
+carried.  This matches `besm6_arch_regs.sv`, which packs `m_q[1]..m_q[15]`.
 
 ## Font and attributes
 
@@ -395,11 +463,12 @@ python -X utf8 -m pytest tests/test_besm6_video_text_wide.py -q
 ```
 
 The simulation covers ACPU transliteration, terminal write/wrap/scroll, page
-switching, status/CPI formatting, all debug fields, the terminal cursor,
-640x480 hsync/vsync/de timing, and a nonzero RGB stream with no non-black
-pixels outside `de`.  The compact testbench additionally covers the shared
-24-row page, clear-on-text-page-switch, preserve-on-debug-switch, compact
-scroll, cursor and real-timing pixel stream.
+switching, status/CPI formatting, all debug fields in grouped octal, decimal
+M0..M15 labels, the memory-dump page, the terminal cursor, 640x480
+hsync/vsync/de timing, and a nonzero RGB stream with no non-black pixels
+outside `de`.  The compact testbench additionally covers the shared 24-row
+page, clear-on-text-page-switch, preserve-on-debug-switch, compact scroll,
+cursor and real-timing pixel stream.
 
 The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
 
@@ -417,7 +486,9 @@ Result (2026-12): **10 passed** for `tests/test_besm6_video_text.py`; the
 testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
 `TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
 passes the source, simulation and core-mapping checks and prints
-`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`.  The VGA board suite
+`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`.  The separate MEMORY-page
+integration test is `tb_besm6_debug_mem`; its page/key contract lives in
+`docs/menu-ui-design.md`.  The VGA board suite
 (`tests/test_besm6_vga_board.py`) also passes.
 
 ## Limitations

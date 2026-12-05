@@ -99,8 +99,10 @@ fake percentages are shown if the total is unknown.
 | PgUp/PgDn | page the list | — | address ∓ page | — | — |
 | Enter | load selected | — | — | send line | — |
 | R | rescan | — | refresh | — | — |
-| Esc | cancel → ACPU | — | close MEM | — | — |
+| P / E | — | — | jump to PC / EA | — | — |
+| N | — | — | jump to selected M; advances M1..M15 | — | — |
 | M | — | toggle MEM | toggle registers | — | — |
+| Esc | cancel → ACPU | — | close MEM | — | — |
 | F1..F4 | pages | pages | pages | pages | page select |
 
 ## 7. `.DUB` vs `.JOB` contract
@@ -155,11 +157,11 @@ octal.
 |---|---:|---|
 | 48-bit (A/Y/K/H, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
 | 64-bit (RET, CYC) | 22 | `0 000 000 000 000 000 000 000` |
-| 15-bit (M0..M14, PC) | 5 | `00 000` |
+| 15-bit (M0..M15, PC/EA) | 5 | `00 000` |
 | 6-bit (R, IRQ) | 2 | `00` (one 2-digit group; no padding) |
 | 3-bit stage / 1-bit flags | 1 | `0` / `1` |
 | memory address | varies | 15-bit `00000` (5), 16/17-bit `000000` (6), media 21-bit `0000000` (7) |
-| memory row | — | `000000  0 000 000 000 000 000  …` (3 words per 80-col row) |
+| memory row | — | `000000  0 000 000 000 000 000  …` (3 words per 80-col row; 5 per 128-col row) |
 
 The octal digit count is the **exact field width**: 48→16, 64→22, 15→5,
 6→2, 3→1, 1→1.  Group by 3 from the right for readability; the leading group
@@ -197,8 +199,12 @@ line at 80 columns.  Two configurations:
 The print path writes a 128-character record; `0xFE` ends the record.  The
 line buffer/ring wraps at 128, never at 80.  In the implemented full-wide core
 the other pages (TERM/DEBUG) use the same 128×48 grid; the status bar keeps
-its left-aligned fields and has 48 extra blank columns.  The print stream can
-also be captured to SD/UART for a full 128-column printout.
+its left-aligned fields and has 48 extra blank columns.  The DEBUG register
+page keeps its 80-column grouped-octal contract (left-aligned); the MEMORY
+sub-view uses five 48-bit words per row (address + 5×21 + separators fits 128
+columns) and 24 data rows.  The 80-column build keeps three words per row and
+16 data rows.  The print stream can also be captured to SD/UART for a full
+128-column printout.
 
 ## 11. Non-claims
 

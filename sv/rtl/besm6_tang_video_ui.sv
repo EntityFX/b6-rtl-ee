@@ -24,7 +24,7 @@
 //     source-clock queue plus a two-phase bundled-data toggle handshake.  The
 //     word bus is held stable from send to acknowledge; only the toggle bits
 //     are synchronized.
-//   * page selection, retired/cycles, flags and the 545-bit debug bundle cross
+//   * page selection, retired/cycles, flags and the 560-bit debug bundle cross
 //     in one bundled-data toggle CDC (besm6_cdc_bundle) sent at most once per
 //     4096 SoC clocks or on a page change.
 //   * keyboard and UART receivers run entirely in the SoC domain.
@@ -44,6 +44,10 @@ module besm6_tang_video_ui #(
   parameter int UART_BAUD     = 115200,
   parameter int UART_DIV_W    = 16,
   parameter int KEY_DEBOUNCE  = 330_000,
+  // Main-memory size for the debug-read window.  MEM_ADDR_W is the physical
+  // word-address width of the selected board profile (15/16/17).
+  parameter int MEM_WORDS     = 32768,
+  parameter int MEM_ADDR_W    = 15,
   // Video timing passthrough.  Defaults are 640x480@60; a testbench may
   // shrink them, exactly like the standalone video testbenches.
   parameter int H_VISIBLE = 640,
@@ -70,6 +74,7 @@ module besm6_tang_video_ui #(
   input  logic [47:0]  pte_i,
   input  logic [224:0] m_i,
   input  logic [14:0]  pc_i,
+  input  logic [14:0]  ea_i = 15'd0,
   input  logic [5:0]   r_i,
   input  logic [5:0]   irq_i,
   input  logic [2:0]   stage_i,
@@ -86,6 +91,14 @@ module besm6_tang_video_ui #(
   // ---------------------------------------------------------------------
   input  logic [7:0]   print_char_i,
   input  logic         print_we_i,
+
+  // Idle-cycle main-memory debug port, SoC domain.  The board top wraps the
+  // single CPU memory port with besm6_mem_debug_mux and connects this req/ack
+  // pair.  The CPU port keeps priority; debug reads only use idle cycles.
+  output logic         dbg_mem_req_o,
+  output logic [16:0]  dbg_mem_addr_o,
+  input  logic         dbg_mem_ack_i,
+  input  logic [47:0]  dbg_mem_rdata_i,
 
   input  logic         uart_rx_i,
   input  logic [2:0]   key_i,
@@ -129,6 +142,8 @@ module besm6_tang_video_ui #(
   output logic         menu_enter_o,
   output logic         menu_rescan_o,
   output logic         menu_cancel_o,
+  // DEBUG sub-view: 0 = registers, 1 = MEMORY dump.
+  output logic         mem_view_o,
   // Test/status observability: source queues empty and pixel domain ready.
   output logic         print_idle_o,
   output logic         term_idle_o,
@@ -136,9 +151,9 @@ module besm6_tang_video_ui #(
 );
   import besm6_video_pkg::*;
 
-  localparam int DBG_W    = 545;   // $bits(besm6_video_dbg_t)
+  localparam int DBG_W    = 560;   // $bits(besm6_video_dbg_t)
   localparam int MENU_W   = 8*88 + 8 + 8 + 8 + 3 + 1;
-  localparam int BUNDLE_W = DBG_W + 64 + 64 + 2 + 5 + MENU_W;
+  localparam int BUNDLE_W = DBG_W + 64 + 64 + 2 + 5 + MENU_W + 1;  // + mem_view
 
   // ---------------------------------------------------------------------
   // SoC-domain cycle counter (the video status page shows it live).
@@ -193,6 +208,10 @@ module besm6_tang_video_ui #(
   );
 
   logic [1:0] uart_page;
+  logic [1:0] uart_page_key;
+  logic       uart_page_key_valid;
+  logic [2:0] uart_nav;
+  logic       uart_nav_valid;
   logic [7:0] uart_char;
   logic       uart_char_valid;
   logic [2:0] uart_special;
@@ -217,12 +236,16 @@ module besm6_tang_video_ui #(
   ) u_uart_key (
     .clk            (clk),
     .rst            (rst),
-    .uart_rx_i      (uart_rx_i),
-    .page_sel_o     (uart_page),
-    .char_o         (uart_char),
-    .char_valid_o   (uart_char_valid),
-    .special_o      (uart_special),
-    .special_valid_o(uart_special_valid),
+    .uart_rx_i       (uart_rx_i),
+    .page_sel_o      (uart_page),
+    .page_key_o      (uart_page_key),
+    .page_key_valid_o(uart_page_key_valid),
+    .nav_o           (uart_nav),
+    .nav_valid_o     (uart_nav_valid),
+    .char_o          (uart_char),
+    .char_valid_o    (uart_char_valid),
+    .special_o       (uart_special),
+    .special_valid_o (uart_special_valid),
     .menu_up_o       (uart_menu_up),
     .menu_down_o     (uart_menu_down),
     .menu_page_up_o  (uart_menu_page_up),
@@ -232,9 +255,9 @@ module besm6_tang_video_ui #(
     .menu_enter_o    (uart_menu_enter),
     .menu_rescan_o   (uart_menu_rescan),
     .menu_cancel_o   (uart_menu_cancel),
-    .raw_o          (uart_raw),
-    .raw_valid_o    (uart_raw_valid),
-    .frame_error_o  (uart_frame_error)
+    .raw_o           (uart_raw),
+    .raw_valid_o     (uart_raw_valid),
+    .frame_error_o   (uart_frame_error)
   );
 
   // ---------------------------------------------------------------------
@@ -243,10 +266,19 @@ module besm6_tang_video_ui #(
   logic [1:0] page_q;
   logic [7:0] term_char_src;
   logic       term_we_src;
+  logic [2:0] nav_src;
+  logic       nav_valid_src;
+  logic [7:0] mem_key_src;
+  logic       mem_key_valid_src;
+  logic       mem_view_src;
 
   besm6_tang_input u_input (
     .clk              (clk),
     .rst              (rst),
+    .uart_page_key    (uart_page_key),
+    .uart_page_key_valid(uart_page_key_valid),
+    .uart_nav         (uart_nav),
+    .uart_nav_valid   (uart_nav_valid),
     .uart_special     (uart_special),
     .uart_special_valid(uart_special_valid),
     .uart_char        (uart_char),
@@ -276,8 +308,15 @@ module besm6_tang_video_ui #(
     .menu_end_o       (menu_end_o),
     .menu_enter_o     (menu_enter_o),
     .menu_rescan_o    (menu_rescan_o),
-    .menu_cancel_o    (menu_cancel_o)
+    .menu_cancel_o    (menu_cancel_o),
+    .nav_o            (nav_src),
+    .nav_valid_o      (nav_valid_src),
+    .mem_key_o        (mem_key_src),
+    .mem_key_valid_o  (mem_key_valid_src),
+    .mem_view_o       (mem_view_src)
   );
+
+  assign mem_view_o = mem_view_src;
 
   assign page_sel_o = page_q;
 
@@ -340,6 +379,7 @@ module besm6_tang_video_ui #(
     dbg_src.pte       = pte_i;
     dbg_src.m         = m_i;
     dbg_src.pc        = pc_i;
+    dbg_src.ea        = ea_i;
     dbg_src.r         = r_i;
     dbg_src.irq       = irq_i;
     dbg_src.stage     = stage_i;
@@ -354,39 +394,47 @@ module besm6_tang_video_ui #(
   logic [BUNDLE_W-1:0] bundle_src;
   assign bundle_src = {dbg_src, retired_i, cycles_q, page_q,
                        core_mode_i, halt_i, trap_i, sd_ok_i, fat_ok_i,
-                       menu_src};
+                       menu_src, mem_view_src};
 
   logic [11:0] bundle_div_q;
   logic        bundle_tick;
   logic [1:0]  page_sent_q;
   logic [MENU_W-1:0] menu_sent_q;
   logic        page_changed;
+  logic        mem_view_sent_q;
+  logic        mem_view_changed;
   logic        bundle_send;
   logic [2:0]  bundle_gap_q;
 
   assign bundle_tick  = (bundle_div_q == 12'd0);
-  // A cursor move or scan update is a "page change" for CDC scheduling: it
-  // must not wait for the 4096-clock tick, but it still goes through the same
-  // gap counter so two toggles are never adjacent.
-  assign page_changed = (page_q != page_sent_q) || (menu_src != menu_sent_q);
+  // A cursor move, scan update, page change or DEBUG sub-view change is a
+  // "page change" for CDC scheduling: it must not wait for the 4096-clock
+  // tick, but it still goes through the same gap counter so two toggles are
+  // never adjacent.
+  assign page_changed     = (page_q != page_sent_q) ||
+                            (menu_src != menu_sent_q);
+  assign mem_view_changed = (mem_view_src != mem_view_sent_q);
   // Two src_send pulses must never be adjacent: the destination toggle has to
   // stay stable for several pixel clocks or a slower pixel domain can miss it.
   // A page change that collides with the 4096-clock tick waits for the gap
   // counter instead of forming a one-SoC-clock toggle pulse.
-  assign bundle_send  = (bundle_tick | page_changed) && (bundle_gap_q == 3'd0);
+  assign bundle_send  = (bundle_tick | page_changed | mem_view_changed) &&
+                        (bundle_gap_q == 3'd0);
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
-      bundle_div_q <= 12'd4095;
-      page_sent_q  <= 2'd0;
-      menu_sent_q  <= {MENU_W{1'b0}};
-      bundle_gap_q <= 3'd0;
+      bundle_div_q    <= 12'd4095;
+      page_sent_q     <= 2'd0;
+      menu_sent_q     <= {MENU_W{1'b0}};
+      mem_view_sent_q <= 1'b0;
+      bundle_gap_q    <= 3'd0;
     end else begin
       bundle_div_q <= bundle_tick ? 12'd4095 : (bundle_div_q - 12'd1);
       if (bundle_send) begin
-        page_sent_q  <= page_q;
-        menu_sent_q  <= menu_src;
-        bundle_gap_q <= 3'd7;
+        page_sent_q     <= page_q;
+        menu_sent_q     <= menu_src;
+        mem_view_sent_q <= mem_view_src;
+        bundle_gap_q    <= 3'd7;
       end else if (bundle_gap_q != 3'd0) begin
         bundle_gap_q <= bundle_gap_q - 3'd1;
       end
@@ -418,7 +466,8 @@ module besm6_tang_video_ui #(
   logic             trap_vid;
   logic             sd_ok_vid;
   logic             fat_ok_vid;
-  logic [544:0]     dbg_flat;
+  logic             mem_view_vid;
+  logic [559:0]     dbg_flat;
   logic [MENU_W-1:0] menu_vid;
   logic [8*88-1:0]  menu_names_vid;
   logic [7:0]       menu_job_count_vid;
@@ -430,7 +479,7 @@ module besm6_tang_video_ui #(
 
   assign {dbg_vid, retired_vid, cycles_vid, page_vid,
           core_mode_vid, halt_vid, trap_vid, sd_ok_vid, fat_ok_vid,
-          menu_vid} = bundle_dst;
+          menu_vid, mem_view_vid} = bundle_dst;
   assign dbg_flat = dbg_vid;
 
   assign {menu_names_vid, menu_job_count_vid, menu_selected_vid,
@@ -440,6 +489,134 @@ module besm6_tang_video_ui #(
   // the loader has handed the card to the SoC.  Afterwards the normal
   // ACPU/TERM/DEBUG page selection is visible again.
   assign display_page = menu_active_vid ? 2'd3 : page_vid;
+
+  // ---------------------------------------------------------------------
+  // Memory-dump window: SoC-side scan engine -> word CDC -> pixel RAM.
+  //
+  // The 26-word window is sent as an ordered HEADER/DATA/COMMIT stream.  The
+  // pixel domain writes the inactive bank and switches only on COMMIT, so a
+  // partial scan is never visible.  Both banks live in one small inferable
+  // BSRAM (2 x 26 x 48 bits).
+  // ---------------------------------------------------------------------
+  localparam int DUMP_WPR   = WIDE128 ? 5 : 3;
+  localparam int DUMP_ROWS  = WIDE128 ? 24 : 16;
+  localparam int DUMP_WORDS = DUMP_WPR * DUMP_ROWS;
+  localparam int DUMP_IDX_W = (DUMP_WORDS <= 64) ? 6 : 7;
+  localparam int DUMP_RAM_AW = (2 * DUMP_WORDS <= 128) ? 7 : 8;
+  localparam int DUMP_FIFO_W = 51;  // {kind[1:0], bank, data[47:0]}
+
+  logic        dump_fifo_we;
+  logic [50:0] dump_fifo_wdata;
+  logic        dump_fifo_full;
+  logic        dump_fifo_valid;
+  logic [50:0] dump_fifo_rdata;
+  logic        dump_busy;
+  logic [3:0]  dump_m_sel;
+
+  besm6_debug_mem #(
+    .WORDS    (MEM_WORDS),
+    .ADDR_W   (MEM_ADDR_W),
+    .WPR      (DUMP_WPR),
+    .ROWS     (DUMP_ROWS)
+  ) u_debug_mem (
+    .clk        (clk),
+    .rst        (rst),
+    .active_i   ((page_q == 2'd2) && mem_view_src),
+    .nav_valid_i(nav_valid_src),
+    .nav_i      (nav_src),
+    .key_valid_i(mem_key_valid_src),
+    .key_i      (mem_key_src),
+    .pc_i       (pc_i),
+    .ea_i       (ea_i),
+    .m_i        (m_i),
+    .mem_req_o  (dbg_mem_req_o),
+    .mem_addr_o (dbg_mem_addr_o),
+    .mem_ack_i  (dbg_mem_ack_i),
+    .mem_rdata_i(dbg_mem_rdata_i),
+    .fifo_we_o  (dump_fifo_we),
+    .fifo_data_o(dump_fifo_wdata),
+    .fifo_full_i(dump_fifo_full),
+    .busy_o     (dump_busy),
+    .m_sel_o    (dump_m_sel)
+  );
+
+  besm6_cdc_word_fifo #(
+    .WIDTH (DUMP_FIFO_W),
+    .ADDR_W(2)
+  ) u_dump_fifo (
+    .src_clk (clk),
+    .src_rst (rst),
+    .src_we  (dump_fifo_we),
+    .src_data(dump_fifo_wdata),
+    .src_full(dump_fifo_full),
+    .src_idle(),
+    .dst_clk (vid_clk_i),
+    .dst_rst (vid_rst),
+    .dst_ready(1'b1),
+    .dst_valid(dump_fifo_valid),
+    .dst_data (dump_fifo_rdata)
+  );
+
+  logic [47:0] dump_ram [0:2*DUMP_WORDS-1];
+  logic [47:0] dump_q;
+  logic [6:0]  dump_idx;
+  logic [DUMP_IDX_W-1:0] dump_wr_idx;
+  logic        dump_pend_bank;
+  logic        dump_rd_bank;
+  logic [16:0] dump_pend_base;
+  logic [16:0] dump_base_q;
+  logic        dump_ready_q;
+  logic [1:0]  dump_kind;
+  logic        dump_bank;
+  logic [47:0] dump_data;
+  logic [DUMP_RAM_AW-1:0] dump_waddr;
+  logic [DUMP_RAM_AW-1:0] dump_raddr;
+
+  assign dump_kind = dump_fifo_rdata[50:49];
+  assign dump_bank = dump_fifo_rdata[48];
+  assign dump_data = dump_fifo_rdata[47:0];
+  // Two banks of DUMP_WORDS words.  DUMP_WORDS is not a power of two, so use
+  // an arithmetic bank offset rather than {bank, index}.
+  assign dump_waddr = dump_pend_bank
+                      ? (DUMP_RAM_AW'(DUMP_WORDS) +
+                         {{(DUMP_RAM_AW-DUMP_IDX_W){1'b0}}, dump_wr_idx})
+                      : {{(DUMP_RAM_AW-DUMP_IDX_W){1'b0}}, dump_wr_idx};
+  assign dump_raddr = dump_rd_bank
+                      ? (DUMP_RAM_AW'(DUMP_WORDS) +
+                         {{(DUMP_RAM_AW-DUMP_IDX_W){1'b0}},
+                          dump_idx[DUMP_IDX_W-1:0]})
+                      : {{(DUMP_RAM_AW-DUMP_IDX_W){1'b0}},
+                         dump_idx[DUMP_IDX_W-1:0]};
+
+  // RAM read/write process: no reset on the array (BSRAM inference).
+  always_ff @(posedge vid_clk_i) begin
+    if (dump_fifo_valid && (dump_kind == 2'd0))
+      dump_ram[dump_waddr] <= dump_data;
+    dump_q <= dump_ram[dump_raddr];
+  end
+
+  always_ff @(posedge vid_clk_i) begin
+    if (vid_rst) begin
+      dump_wr_idx    <= {DUMP_IDX_W{1'b0}};
+      dump_pend_bank <= 1'b0;
+      dump_rd_bank   <= 1'b0;
+      dump_pend_base <= 17'd0;
+      dump_base_q    <= 17'd0;
+      dump_ready_q   <= 1'b0;
+    end else if (dump_fifo_valid) begin
+      if (dump_kind == 2'd0) begin
+        dump_wr_idx <= dump_wr_idx + {{(DUMP_IDX_W-1){1'b0}}, 1'b1};
+      end else if (dump_kind == 2'd1) begin
+        dump_pend_bank <= dump_bank;
+        dump_pend_base <= dump_fifo_rdata[16:0];
+        dump_wr_idx    <= {DUMP_IDX_W{1'b0}};
+      end else if (dump_kind == 2'd2) begin
+        dump_rd_bank <= dump_pend_bank;
+        dump_base_q  <= dump_pend_base;
+        dump_ready_q <= 1'b1;
+      end
+    end
+  end
 
   // ---------------------------------------------------------------------
   // Character queues (SoC -> pixel clock; one word per toggle handshake).
@@ -500,12 +677,14 @@ module besm6_tang_video_ui #(
     .V_BACK       (V_BACK),
     .CLK_HZ       (VID_CLK_HZ),
     .WIDE128      (WIDE128),
-    .COMPACT_PAGES(COMPACT_PAGES)
+    .COMPACT_PAGES(COMPACT_PAGES),
+    .MEM_ADDR_W   (MEM_ADDR_W)
   ) u_video (
     .clk         (vid_clk_i),
     .rst         (vid_rst),
     .clk_hz_i    (32'(VID_CLK_HZ)),
     .page_sel_i  (display_page),
+    .mem_view_i  (mem_view_vid),
     .menu_names_i    (menu_names_vid),
     .menu_job_count_i(menu_job_count_vid),
     .menu_selected_i (menu_selected_vid),
@@ -523,6 +702,10 @@ module besm6_tang_video_ui #(
     .sd_ok_i     (sd_ok_vid),
     .fat_ok_i    (fat_ok_vid),
     .dbg_i       (dbg_flat),
+    .dump_base_i (dump_base_q),
+    .dump_rdata_i(dump_q),
+    .dump_valid_i(dump_ready_q),
+    .dump_idx_o  (dump_idx),
     .pclk        (pclk_o),
     .hsync       (hsync_o),
     .vsync       (vsync_o),
@@ -536,7 +719,8 @@ module besm6_tang_video_ui #(
                       uart_page[0] ^ uart_page[1] ^
                       uart_raw[0] ^ uart_raw_valid ^ uart_frame_error ^
                       ps2_frame_error ^ bundle_valid ^
-                      print_fifo_full ^ term_fifo_full;
+                      print_fifo_full ^ term_fifo_full ^
+                      dump_busy ^ dump_m_sel[0] ^ dump_fifo_valid;
 
 endmodule
 

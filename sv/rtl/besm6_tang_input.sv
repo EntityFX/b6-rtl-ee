@@ -12,6 +12,10 @@ module besm6_tang_input (
   input  logic       rst,
 
   // UART terminal key events (besm6_uart_key).
+  input  logic [1:0] uart_page_key,
+  input  logic       uart_page_key_valid,
+  input  logic [2:0] uart_nav,
+  input  logic       uart_nav_valid,
   input  logic [2:0] uart_special,
   input  logic       uart_special_valid,
   input  logic [7:0] uart_char,
@@ -39,7 +43,6 @@ module besm6_tang_input (
   output logic [1:0] page_sel_o,
   output logic [7:0] term_char_o,
   output logic       term_we_o,
-
   // Clean one-cycle file-menu events.  UART pulses come from besm6_uart_key;
   // PS/2 set-2 E0 75 (up), E0 72 (down), 5A (Enter), R/r and 76 (Esc) are
   // decoded here.  The loader ORs these with its own UART decoder.
@@ -51,9 +54,17 @@ module besm6_tang_input (
   output logic       menu_end_o,
   output logic       menu_enter_o,
   output logic       menu_rescan_o,
-  output logic       menu_cancel_o
+  output logic       menu_cancel_o,
+
+  // Memory-page navigation (up/down/page/home) and jump/refresh keys.
+  output logic [2:0] nav_o,
+  output logic       nav_valid_o,
+  output logic [7:0] mem_key_o,
+  output logic       mem_key_valid_o,
+  // DEBUG sub-view: 0 = registers, 1 = MEMORY dump (M toggles on page 2).
+  output logic       mem_view_o
 );
-  // PS/2 set-2 makes for F1/F2/F3: F1=0x05, F2=0x06, F3=0x04.
+  // PS/2 set-2 makes for F1..F4: F1=0x05, F2=0x06, F3=0x04, F4=0x0B.
   logic       ps2_fkey_valid;
   logic [1:0] ps2_fkey_page;
   assign ps2_fkey_valid = ps2_key_valid && !ps2_key_release &&
@@ -64,9 +75,39 @@ module besm6_tang_input (
       8'h05:   ps2_fkey_page = 2'd0;  // F1
       8'h06:   ps2_fkey_page = 2'd1;  // F2
       8'h04:   ps2_fkey_page = 2'd2;  // F3
+      8'h0B:   ps2_fkey_page = 2'd3;  // F4 -> MEMORY
       default: ps2_fkey_page = 2'd0;
     endcase
   end
+
+  // PS/2 extended cursor/navigation keys (E0-prefixed make codes).
+  logic       ps2_nav_valid;
+  logic [2:0] ps2_nav;
+  always_comb begin
+    ps2_nav_valid = 1'b0;
+    ps2_nav = 3'd0;
+    if (ps2_key_valid && ps2_key_ext && !ps2_key_release) begin
+      case (ps2_key_code)
+        8'h75: begin ps2_nav_valid = 1'b1; ps2_nav = 3'd1; end // Up
+        8'h72: begin ps2_nav_valid = 1'b1; ps2_nav = 3'd2; end // Down
+        8'h7D: begin ps2_nav_valid = 1'b1; ps2_nav = 3'd3; end // Page Up
+        8'h7A: begin ps2_nav_valid = 1'b1; ps2_nav = 3'd4; end // Page Down
+        8'h6C: begin ps2_nav_valid = 1'b1; ps2_nav = 3'd5; end // Home
+        default: ;
+      endcase
+    end
+  end
+
+  function automatic logic is_mem_key(input logic [7:0] c);
+    is_mem_key = (c == "P") || (c == "p") ||
+                 (c == "E") || (c == "e") ||
+                 (c == "N") || (c == "n") ||
+                 (c == "R") || (c == "r");
+  endfunction
+
+  function automatic logic is_mem_toggle(input logic [7:0] c);
+    is_mem_toggle = (c == "M") || (c == "m");
+  endfunction
 
   // Shift state for the convenience ASCII table.
   logic ps2_shift_q;
@@ -187,25 +228,25 @@ module besm6_tang_input (
   end
 
   // ---------------------------------------------------------------------
-  // Unified page selection.  UART F1/F2/F3 has priority, then PS/2 F1/F2/F3,
-  // then the Dock keys (next / previous / home).
+  // Unified page selection.  UART F1..F4 has priority, then PS/2 F1..F4,
+  // then the Dock keys (next / previous / home).  Page 3 is MENU; the
+  // MEMORY dump is the DEBUG page's mem_view sub-view.
   // ---------------------------------------------------------------------
   logic [1:0] page_q;
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       page_q <= 2'd0;
-    end else if (uart_special_valid &&
-                 (uart_special >= 3'd5) && (uart_special <= 3'd7)) begin
-      page_q <= uart_special[1:0] - 2'd1;  // 5->0, 6->1, 7->2
+    end else if (uart_page_key_valid) begin
+      page_q <= uart_page_key;             // F1->0, F2->1, F3->2, F4->3
     end else if (ps2_fkey_valid &&
                  ((ps2_key_code == 8'h05) || (ps2_key_code == 8'h06) ||
-                  (ps2_key_code == 8'h04))) begin
+                  (ps2_key_code == 8'h04) || (ps2_key_code == 8'h0B))) begin
       page_q <= ps2_fkey_page;
     end else if (ui_key_pressed[0]) begin
-      page_q <= (page_q == 2'd2) ? 2'd0 : (page_q + 2'd1);
+      page_q <= (page_q == 2'd3) ? 2'd0 : (page_q + 2'd1);
     end else if (ui_key_pressed[1]) begin
-      page_q <= (page_q == 2'd0) ? 2'd2 : (page_q - 2'd1);
+      page_q <= (page_q == 2'd0) ? 2'd3 : (page_q - 2'd1);
     end else if (ui_key_pressed[2]) begin
       page_q <= 2'd0;
     end
@@ -213,16 +254,61 @@ module besm6_tang_input (
 
   assign page_sel_o = page_q;
 
+  // DEBUG sub-view.  M toggles registers/MEMORY on page 2 only.  The
+  // arrow-menu integration owns page 3; MEMORY is not a top-level page.
+  logic mem_view_q;
+  logic mem_view_toggle;
+  always_comb begin
+    mem_view_toggle = 1'b0;
+    if (page_q == 2'd2) begin
+      if (uart_char_valid && is_mem_toggle(uart_char))
+        mem_view_toggle = 1'b1;
+      else if (ps2_char_valid && is_mem_toggle(ps2_char))
+        mem_view_toggle = 1'b1;
+    end
+  end
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      mem_view_q <= 1'b0;
+    else if (mem_view_toggle)
+      mem_view_q <= ~mem_view_q;
+  end
+
+  assign mem_view_o = mem_view_q;
+
+  // Navigation has UART priority, then PS/2.  The debug-memory engine only
+  // acts on these when page 2 and the MEMORY sub-view are selected.
+  always_comb begin
+    nav_valid_o = uart_nav_valid;
+    nav_o       = uart_nav;
+    if (!uart_nav_valid && ps2_nav_valid) begin
+      nav_valid_o = 1'b1;
+      nav_o       = ps2_nav;
+    end
+  end
+
   // ---------------------------------------------------------------------
   // Terminal character stream (UART and PS/2).  UART has priority over PS/2
-  // in the rare cycle where both produce a byte.
+  // in the rare cycle where both produce a byte.  On the DEBUG page M toggles
+  // registers/MEMORY; in the MEMORY sub-view P/E/N/R are consumed as commands
+  // instead of being typed into the terminal page.
   // ---------------------------------------------------------------------
   always_comb begin
-    term_we_o   = 1'b0;
-    term_char_o = 8'h00;
+    term_we_o       = 1'b0;
+    term_char_o     = 8'h00;
+    mem_key_o       = 8'h00;
+    mem_key_valid_o = 1'b0;
     if (uart_char_valid) begin
-      term_we_o   = 1'b1;
-      term_char_o = uart_char;
+      if ((page_q == 2'd2) && is_mem_toggle(uart_char)) begin
+        // consumed by the mem_view toggle
+      end else if ((page_q == 2'd2) && mem_view_q && is_mem_key(uart_char)) begin
+        mem_key_o       = uart_char;
+        mem_key_valid_o = 1'b1;
+      end else begin
+        term_we_o   = 1'b1;
+        term_char_o = uart_char;
+      end
     end else if (uart_special_valid &&
                  ((uart_special == 3'd1) || (uart_special == 3'd2) ||
                   (uart_special == 3'd4))) begin
@@ -230,8 +316,15 @@ module besm6_tang_input (
       term_char_o = (uart_special == 3'd1) ? 8'h0D :
                     (uart_special == 3'd2) ? 8'h08 : 8'h09;
     end else if (ps2_char_valid) begin
-      term_we_o   = 1'b1;
-      term_char_o = ps2_char;
+      if ((page_q == 2'd2) && is_mem_toggle(ps2_char)) begin
+        // consumed by the mem_view toggle
+      end else if ((page_q == 2'd2) && mem_view_q && is_mem_key(ps2_char)) begin
+        mem_key_o       = ps2_char;
+        mem_key_valid_o = 1'b1;
+      end else begin
+        term_we_o   = 1'b1;
+        term_char_o = ps2_char;
+      end
     end
   end
 

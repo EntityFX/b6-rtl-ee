@@ -265,6 +265,13 @@ module tb_besm6_tang_video_ui;
     repeat (10000) @(posedge vid_clk);
     $display("TB: term done idle=%b", term_idle_o); $fflush();
     chk(term_idle_o, "terminal CDC returned to idle");
+    $display("TERMROW %c%c", dut.u_video.fb[2 * 80 + 0][7:0],
+             dut.u_video.fb[2 * 80 + 1][7:0]);
+    $display("TERMCUR %04x", dut.u_video.fb[2 * 80 + 2]);
+    $fflush();
+    chk(dut.u_video.fb[2 * 80 + 0][7:0] == "H", "typed H is visible");
+    chk(dut.u_video.fb[2 * 80 + 1][7:0] == "i", "typed i is visible");
+    chk(dut.u_video.fb[2 * 80 + 2][14] == 1'b1, "cursor follows typed line");
 
     // ---- Dock key home -> ACPU page, write new print bytes -------------
     key_press(2);                       // key_i[2] home
@@ -280,10 +287,13 @@ module tb_besm6_tang_video_ui;
     chk(page_sel_o == 2'd2, "UART F3 selects DEBUG page");
     repeat (10000) @(posedge vid_clk);
 
-    // ---- Dock key next from DEBUG wraps to ACPU ------------------------
-    key_press(0);                       // key_i[0] next: 2 -> 0
+    // ---- Dock key next from DEBUG goes to MEM, then wraps to ACPU -------
+    key_press(0);                       // key_i[0] next: 2 -> 3
     $display("TB: next page=%0d", page_sel_o); $fflush();
-    chk(page_sel_o == 2'd0, "next key wraps DEBUG to ACPU");
+    chk(page_sel_o == 2'd3, "next key selects MENU after DEBUG");
+    key_press(0);                       // key_i[0] next: 3 -> 0
+    $display("TB: next page=%0d", page_sel_o); $fflush();
+    chk(page_sel_o == 2'd0, "next key wraps MENU to ACPU");
 
     // ---- Pixel stream and timing --------------------------------------
     $display("TB: measuring timing"); $fflush();

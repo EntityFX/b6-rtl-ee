@@ -297,6 +297,14 @@ module besm6_tang138k_top #(
   logic [47:0]             sram_rdata;
   logic                    sram_error;
 
+  // Idle-cycle debug-memory port (video MEMORY page).  besm6_mem_debug_mux
+  // shares the single CPU memory port and only issues a debug read when the
+  // CPU is not requesting.  No second BSRAM read port is inferred.
+  logic                    dbg_mem_req;
+  logic [16:0]             dbg_mem_addr;
+  logic                    dbg_mem_ack;
+  logic [47:0]             dbg_mem_rdata;
+
   logic                    uart_tx;
 
   logic                    media_rd_req;
@@ -323,6 +331,7 @@ module besm6_tang138k_top #(
   logic [47:0]  soc_a;
   logic [47:0]  soc_y;
   logic [5:0]   soc_r;
+  logic [14:0]  soc_ea;
   logic [14:0]  soc_k;
   logic         soc_h;
   logic [14:0]  soc_c;
@@ -509,6 +518,7 @@ module besm6_tang138k_top #(
     .a_o(soc_a),
     .y_o(soc_y),
     .r_o(soc_r),
+    .effective_addr_o(soc_ea),
     .k_o(soc_k),
     .h_o(soc_h),
     .c_o(soc_c),
@@ -553,19 +563,52 @@ module besm6_tang138k_top #(
 
   generate
     if (MEM_PROFILE < 2) begin : g_bsram
+      logic                    mem_req;
+      logic                    mem_write;
+      logic [PHYS_ADDR_W-1:0]  mem_addr;
+      logic [47:0]             mem_wdata;
+      logic                    mem_ready;
+      logic [47:0]             mem_rdata;
+      logic                    mem_error;
+
+      besm6_mem_debug_mux #(
+        .ADDR_W(PHYS_ADDR_W)
+      ) u_mem_mux (
+        .clk          (clk_soc),
+        .rst          (rst),
+        .cpu_req_i    (sram_req),
+        .cpu_write_i  (sram_write),
+        .cpu_addr_i   (sram_addr),
+        .cpu_wdata_i  (sram_wdata),
+        .cpu_ready_o  (sram_ready),
+        .cpu_rdata_o  (sram_rdata),
+        .cpu_error_o  (sram_error),
+        .dbg_req_i    (dbg_mem_req),
+        .dbg_addr_i   (dbg_mem_addr[PHYS_ADDR_W-1:0]),
+        .dbg_ack_o    (dbg_mem_ack),
+        .dbg_rdata_o  (dbg_mem_rdata),
+        .mem_req_o    (mem_req),
+        .mem_write_o  (mem_write),
+        .mem_addr_o   (mem_addr),
+        .mem_wdata_o  (mem_wdata),
+        .mem_ready_i  (mem_ready),
+        .mem_rdata_i  (mem_rdata),
+        .mem_error_i  (mem_error)
+      );
+
       besm6_mem_bsram #(
         .WORDS(MEM_WORDS),
         .ADDR_W(PHYS_ADDR_W)
       ) u_mem (
         .clk(clk_soc),
         .rst(rst),
-        .req_i(sram_req),
-        .write_i(sram_write),
-        .addr_i(sram_addr),
-        .wdata_i(sram_wdata),
-        .ready_o(sram_ready),
-        .rdata_o(sram_rdata),
-        .error_o(sram_error)
+        .req_i(mem_req),
+        .write_i(mem_write),
+        .addr_i(mem_addr),
+        .wdata_i(mem_wdata),
+        .ready_o(mem_ready),
+        .rdata_o(mem_rdata),
+        .error_o(mem_error)
       );
 
       assign ddr3_a       = 14'd0;
@@ -627,6 +670,11 @@ module besm6_tang138k_top #(
       assign ext_sram_cs_n_o = 1'b1;
       assign ext_sram_oe_n_o = 1'b1;
       assign ext_sram_we_n_o = 1'b1;
+      // The debug word window is only offered by the on-chip BSRAM profiles;
+      // external backends acknowledge immediately with zero and are
+      // documented as not observable.
+      assign dbg_mem_ack   = dbg_mem_req;
+      assign dbg_mem_rdata = 48'd0;
     end else begin : g_extsram
       besm6_mem_extsram #(
         .WORDS(MEM_WORDS),
@@ -668,6 +716,8 @@ module besm6_tang138k_top #(
       assign ddr3_dq      = 16'bz;
       assign ddr3_dqs_p   = 2'bz;
       assign ddr3_dqs_n   = 2'bz;
+      assign dbg_mem_ack   = dbg_mem_req;
+      assign dbg_mem_rdata = 48'd0;
     end
   endgenerate
 
@@ -950,7 +1000,9 @@ module besm6_tang138k_top #(
         .WIDE128      (VIDEO_WIDE128),
         .CLK_HZ       (SOC_CLK_HZ),
         .VID_CLK_HZ   (PIX_CLK_HZ),
-        .UART_BAUD    (UART_BAUD)
+        .UART_BAUD    (UART_BAUD),
+        .MEM_WORDS    (MEM_WORDS),
+        .MEM_ADDR_W   (PHYS_ADDR_W)
       ) u_video_ui (
         .clk         (clk_soc),
         .rst         (rst),
@@ -963,6 +1015,7 @@ module besm6_tang138k_top #(
         .pte_i       ({32'd0, pte_rdata_o}),
         .m_i         (soc_m),
         .pc_i        (soc_k),
+        .ea_i        (soc_ea),
         .r_i         (soc_r),
         .irq_i       (soc_irq_vector[5:0]),
         .stage_i     ({1'b0, soc_stage}),
@@ -975,6 +1028,10 @@ module besm6_tang138k_top #(
         .core_mode_i (PIPE_CORE),
         .print_char_i(soc_char),
         .print_we_i  (soc_char_we),
+        .dbg_mem_req_o(dbg_mem_req),
+        .dbg_mem_addr_o(dbg_mem_addr),
+        .dbg_mem_ack_i(dbg_mem_ack),
+        .dbg_mem_rdata_i(dbg_mem_rdata),
         .uart_rx_i   (uart_rx_soc),
         .key_i       (key_i),
         .ps2_clk_i   (ps2_clk_i),
@@ -1025,6 +1082,8 @@ module besm6_tang138k_top #(
       assign video_print_idle = 1'b1;
       assign video_term_idle  = 1'b1;
       assign video_ready      = 1'b0;
+      assign dbg_mem_en       = 1'b0;
+      assign dbg_mem_addr     = 17'd0;
     end
   endgenerate
 

@@ -34,7 +34,9 @@ VIDEO_SOURCES = [
     RTL / "besm6_ui_keys.sv",
     RTL / "besm6_uart_key.sv",
     RTL / "besm6_cdc_char_fifo.sv",
+    RTL / "besm6_cdc_word_fifo.sv",
     RTL / "besm6_cdc_bundle.sv",
+    RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
     RTL / "besm6_tang_video_ui.sv",
     RTL / "besm6_vga_444.sv",
@@ -374,12 +376,13 @@ def test_vga_video_simulation(tmp_path: Path) -> None:
 # Module-level synthesis (mapping only, no fit/P&R)
 # ---------------------------------------------------------------------------
 
-def test_vga_video_wrapper_synth_compact_is_5_bsram(tmp_path: Path) -> None:
+def test_vga_video_wrapper_synth_compact_is_7_bsram(tmp_path: Path) -> None:
     counts, output = _run_synth(tmp_path, mode=1)
     lut = _lut4_counts(counts)
     blocks = _bsram_blocks(counts)
-    assert blocks == 5, (blocks, counts)
-    assert 4000 <= lut <= 6000, (lut, counts)
+    # 5 text-core blocks + 2 SDPX9B for the 2 x 48 x 48-bit MEMORY window RAM.
+    assert blocks == 7, (blocks, counts)
+    assert 9000 <= lut <= 12000, (lut, counts)
     assert "DPX9B" in output
 
 
@@ -390,8 +393,8 @@ def test_vga_video_wrapper_synth_full_is_9_or_11_bsram(tmp_path: Path) -> None:
     # The wrapper packs the full core into 9 DPX9B blocks; the core alone maps
     # to 11 blocks (3 DPX9B + 8 SDPX9B).  Both are the same COMPACT_PAGES=0
     # parameterisation; see docs/vga-board.md.
-    assert blocks in (9, 11), (blocks, counts)
-    assert 5000 <= lut <= 7000, (lut, counts)
+    assert blocks in (11,), (blocks, counts)
+    assert 10000 <= lut <= 14000, (lut, counts)
 
 
 if __name__ == "__main__":
