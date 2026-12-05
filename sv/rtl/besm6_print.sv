@@ -43,6 +43,12 @@
 // Output protocol on char_o/char_we_o: one GOST code byte per cycle.  Line
 // boundaries use 8'hFE, form feeds 8'hFD; both are outside the GOST text byte
 // range emitted here.  A wrapper/terminal maps GOST to Unicode.
+//
+// BESM6_PRINT_NO_REAL is a reduced build option: the 192-bit decimal real
+// formatter (formats 3/11) is removed and those formats raise unsupported_o.
+// Every other format and the default build are unchanged.  It exists because
+// the real normalizer/divider is the module-level synthesis blow-up; see
+// docs/print-media-synth.md.
 `ifndef BESM6_PRINT_SV
 `define BESM6_PRINT_SV
 
@@ -287,6 +293,9 @@ module besm6_print (
 
   // Real-format scratch is combinational, not clocked state. The formatter
   // accepts 4..20 digits; its state machine captures these computed values.
+  // BESM6_PRINT_NO_REAL removes the 192-bit decimal normalizer/divider that is
+  // the module-level synthesis blow-up; real formats (3/11) then trap in
+  // S_INFO_DEC and this scratch is forced to zero so no formatter logic maps.
   logic [191:0] real_v_c, real_d_c, real_limit_c;
   logic [79:0] real_digits_c;
   integer real_de_c, real_k_c, real_exp_c, real_abs_c, real_digit_index_c;
@@ -294,6 +303,13 @@ module besm6_print (
   assign real_abs_c = (real_exp < 0) ? -real_exp : real_exp;
   assign real_digit_index_c = $signed({27'd0, real_dcount}) - 32'sd1
                             - ($signed({26'd0, real_idx}) - 32'sd2);
+`ifdef BESM6_PRINT_NO_REAL
+  always @* begin
+    real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
+    real_digits_c = 80'd0;
+    real_de_c = 0; real_k_c = 0; real_exp_c = 0; real_i_c = 0;
+  end
+`else
   always @* begin
     real_v_c = 192'd0; real_d_c = 192'd0; real_limit_c = 192'd0;
     real_digits_c = 80'd0;
@@ -330,6 +346,7 @@ module besm6_print (
       end
     end
   end
+`endif
 
   function automatic logic [7:0] line_limit();
     logic [7:0] lim;
@@ -656,10 +673,18 @@ module besm6_print (
                 state       <= S_NUM_FETCH;
               end
               4'd3, 4'd11: begin
+`ifdef BESM6_PRINT_NO_REAL
+                // Reduced print build: the 192-bit decimal real formatter is
+                // not synthesized.  Real formats (3/11) are an explicit
+                // unsupported trap instead of silent wrong text.
+                unsupported_o <= 1'b1;
+                state <= S_IDLE;
+`else
                 num_mode   <= 2'd3;
                 num_digits <= (cur_word[30:24] < 4) ? 4 :
                               ((cur_word[30:24] > 20) ? 20 : cur_word[30:24]);
                 state      <= S_NUM_FETCH;
+`endif
               end
               4'd4, 4'd12: begin
                 ds_mode      <= DSM_ITM;

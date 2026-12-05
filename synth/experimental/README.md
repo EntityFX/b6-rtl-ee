@@ -10,6 +10,8 @@ top, and they do not edit RTL.
 | `flow_opt.ps1` | Run one block-level synthesis variant: `share` mode, legacy `abc -lut 4`, or official `abc9 -maxlut 8 -W 500`; records mapped cells, wall time and peak process-tree RAM. |
 | `pack_only.ps1` | Pack one synth JSON with `nextpnr-himbaechel --pack-only` and report packed LUT4/ALU/MUX2. No place, no route. |
 | `core_ooc_experimental.cst` | Arbitrary legal `clk`/`rst` pins for the OOC packing check. Not the Dock pinout. |
+| `besm6_print_wrapper_ooc.sv` | Small SoC-facing print-only harness (`-Block wrapper_print` / `wrapper_print_noreal`). |
+| `besm6_media_wrapper_ooc.sv` | Small SoC-facing media-only harness (`-Block wrapper_media`). |
 
 ## Safety behaviour
 
@@ -38,6 +40,12 @@ pwsh -NoProfile -File synth/experimental/flow_opt.ps1 `
 # Pack one produced JSON (cheap LUT4/ALU/MUX2 check)
 pwsh -NoProfile -File synth/experimental/pack_only.ps1 `
   -Json <out-dir>\besm6_core_pipe_ooc.json -Tag my-variant
+
+# Hosted service blocks (print/media synthesis investigation)
+pwsh -NoProfile -File synth/experimental/flow_opt.ps1 -Block print -Mapper abc9
+pwsh -NoProfile -File synth/experimental/flow_opt.ps1 -Block media -Mapper abc
+pwsh -NoProfile -File synth/experimental/flow_opt.ps1 -Block print_noreal -Mapper abc9
+pwsh -NoProfile -File synth/experimental/flow_opt.ps1 -Block wrapper_print_noreal -Mapper abc9
 ```
 
 `-Coarse official` additionally uses the GW5A strict DFF legalization
