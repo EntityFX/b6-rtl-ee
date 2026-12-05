@@ -84,4 +84,26 @@ compact video → **104/118**.
 - No HDMI on the OSS flow.
 - No hosted transcendental math (`*50..*56`) with `BESM6_NO_HOSTED_MATH`.
 - No native OS boot; the hosted `.dub` path is the target.
-- 60B fmax/placement are unproven until the P&R report exists.
+- 60B fmax/placement are now measured for the **no-service** console build;
+  the full print/media console is still unproven.
+
+## 7. Measured 60B result (no-service console)
+
+First successful 60B P&R + `gowin_pack`, 2026-12-05:
+`besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES=1` (print/media tied
+off), ABC9 flow, `GW5AT-LV60PG484AC1/I0`, Dock CST, beta 0.8, seed 1.
+
+| Metric | Value |
+|---|---:|
+| LUT4 | **32 816 / 59 904 (54,8 %)** |
+| DFF | 6 170 / 59 904 (10,3 %) |
+| BSRAM | **99 / 118 (83,9 %)** |
+| ALU | 3 024 / 44 928 (6,7 %) |
+| fmax (SoC clock) | **26,55 МГц** (target 25, WNS **+2,33 нс**) |
+| bitstream | `console_svc_abc9-b0.8-s1.fs`, 20 701 118 B |
+| SHA-256 | `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` |
+
+Artifacts: `fpga/tang60k/logs/pnr-Full-20261205-143854/` (gitignored build
+output).  The full console with `besm6_print`/`besm6_media` still does not
+synthesize in OSS (ABC9 `SCC` stack overflow / legacy ABC OOM); that is the
+remaining blocker for `*64` console output.

@@ -43,7 +43,8 @@ exact), **measured** (вывод инструмента на указанной 
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core OOC, не board top) | `synth/ecp5/README.md` |
 | Tang/60K board-top fmax | **не измерен**; board top по умолчанию pipeline core (`PIPE_CORE=1`, CPI 2,9194), golden `PIPE_CORE=0` — опция; full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
 | GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; default placer failed) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
-| GW5AT-60B full SoC fit | **не измерен**: full-Tang synth stalls; SoC-datapath synth ещё идёт, JSON не получен; 32K-only, 118 BSRAM | not measured / not claimed | `fpga/tang60k/README.md` |
+| GW5AT-60B **console SoC** fit (no-service) | **32 816 LUT4 (54,8 %), 6 170 DFF, 99/118 BSRAM (83,9 %), 3 024 ALU, fmax 26,55 МГц, WNS +2,33 нс**; bitstream 20 701 118 B, SHA-256 `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` | measured (OSS nextpnr + gowin_pack; `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES`, без print/media) | `fpga/tang60k/logs/pnr-Full-20261205-143854/`, `docs/tang60b-final-plan.md` |
+| GW5AT-60B full console (print/media) | **не синтезируется в OSS**: ABC9 `SCC` stack overflow / legacy ABC OOM; SD-refactor убрал главный hog | not claimed (блокер) | `docs/area-breakdown.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
