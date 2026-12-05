@@ -21,6 +21,8 @@ Related documents:
 - [`hdmi-tx.md`](hdmi-tx.md) — TMDS wrapper, PHY, PLL and the OSS blocker.
 - [`keyboard-input.md`](keyboard-input.md) — PS/2, UART and user-key RTL.
 - [`dub-loader.md`](dub-loader.md) — FAT16/FAT32 menu, `.JOB`, SD layout.
+- [`tang60b-bringup.md`](tang60b-bringup.md) — Tang 60B console flash/SD/UART
+  bring-up pack and host image helper (host-side; no board result).
 - [`fpga-profiles.md`](fpga-profiles.md) — memory/BSRAM profiles.
 - There is **no separate `docs/sd-*.md`** in this tree; all SD material lives in
   [`dub-loader.md`](dub-loader.md) and [`fpga-profiles.md`](fpga-profiles.md).
