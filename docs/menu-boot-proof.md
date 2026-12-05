@@ -308,6 +308,19 @@ simulator log and raw UART transcript.
 | `tests/test_besm6_menu_boot.py` | fast deterministic build/checker tests (no simulator) |
 | `docs/menu-boot-proof.md` | this document |
 
+## 11. Rendered screenshots (simulation)
+
+These are renders of the exact simulation transcript, **not hardware
+captures**.  The first is the UART SD menu after selecting F1; the second is
+the loaded `HELLO.JOB` program output captured from the SoC stub.
+
+![SD menu simulation](images/menu-sim.png)
+
+![Loaded program simulation](images/program-sim.png)
+
+The menu bytes are `MENU 3\r\nSEL  1\r\nLOAD  \r\nDONE  \r\n`; the program
+output is `2d 42 fe` (`-B` + `0xFE` newline).
+
 Regression runs used while producing this proof:
 
 ```powershell
