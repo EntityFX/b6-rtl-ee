@@ -85,7 +85,7 @@ class TestClockSource:
         assert ".CLK_HZ(CLK_HZ)" in text
 
     def test_sd_divider_is_derived_from_clock(self) -> None:
-        spi = (RTL / "besm6_sd_spi.sv").read_text(encoding="utf-8")
+        spi = (RTL / "besm6_sd_spi_stream.sv").read_text(encoding="utf-8")
         assert "ceil(CLK_HZ / 800_000)" in spi
         store = (RTL / "besm6_media_sd_store.sv").read_text(encoding="utf-8")
         loader = (RTL / "besm6_sd_loader_top.sv").read_text(encoding="utf-8")

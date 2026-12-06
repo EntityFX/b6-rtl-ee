@@ -337,19 +337,19 @@ module besm6_machine_tb;
   // TB-only probes with BESM6_TB_NO_MEDIA_PROBES.
   always @(posedge clk) begin
     if (!rst && e71diag_arg != 0 &&
-        dut.u_wrapper.u_media.state_q == 4'd4 && opcode == 7'd57)
+        dut.u_wrapper.g_media.u_media.state_q == 4'd4 && opcode == 7'd57)
       begin
         $display("E71_DIAG ctrl=%012h start_reg=%0d end_reg=%0d start=%0o end=%0o M12=%0o M14=%0o",
-                 dut.u_wrapper.u_media.ctrl_q,
-                 dut.u_wrapper.u_media.e71_start_reg,
-                 dut.u_wrapper.u_media.e71_end_reg,
-                 dut.u_wrapper.u_media.e71_start_abs,
-                 dut.u_wrapper.u_media.e71_end_abs,
+                 dut.u_wrapper.g_media.u_media.ctrl_q,
+                 dut.u_wrapper.g_media.u_media.e71_start_reg,
+                 dut.u_wrapper.g_media.u_media.e71_end_reg,
+                 dut.u_wrapper.g_media.u_media.e71_start_abs,
+                 dut.u_wrapper.g_media.u_media.e71_end_abs,
                  m_flat[165 +: 15], m_flat[195 +: 15]);
         for (int j = 0; j < 8; j = j + 1)
           $display("E71_MEM addr=%0o word=%012h",
-                   (dut.u_wrapper.u_media.e71_start_abs + j) & 15'h7FFF,
-                   ram.mem[(dut.u_wrapper.u_media.e71_start_abs + j) & 15'h7FFF]);
+                   (dut.u_wrapper.g_media.u_media.e71_start_abs + j) & 15'h7FFF,
+                   ram.mem[(dut.u_wrapper.g_media.u_media.e71_start_abs + j) & 15'h7FFF]);
       end
   end
 `endif
@@ -696,21 +696,21 @@ module besm6_machine_tb;
 `ifndef BESM6_TB_NO_MEDIA_PROBES
         if (opcode == 7'd56)
           $display("E70_DIAG ctrl=%012h unit=%0d valid=%0d unsup=%0d present=%0d mounted=%0d disk_unit=%0d writable=%0d mapped=%0d threshold=%0d",
-                   dut.u_wrapper.u_media.ctrl_q, dut.u_wrapper.u_media.ctrl_unit,
-                   dut.u_wrapper.u_media.c_valid, dut.u_wrapper.u_media.c_unsup,
-                   dut.u_wrapper.u_media.present_q, dut.u_wrapper.u_media.mounted_q,
-                   dut.u_wrapper.u_media.disk_unit_q, dut.u_wrapper.u_media.writable_q,
-                   dut.u_wrapper.u_media.mapped_valid_q, dut.u_wrapper.u_media.mapped_drum_q);
+                   dut.u_wrapper.g_media.u_media.ctrl_q, dut.u_wrapper.g_media.u_media.ctrl_unit,
+                   dut.u_wrapper.g_media.u_media.c_valid, dut.u_wrapper.g_media.u_media.c_unsup,
+                   dut.u_wrapper.g_media.u_media.present_q, dut.u_wrapper.g_media.u_media.mounted_q,
+                   dut.u_wrapper.g_media.u_media.disk_unit_q, dut.u_wrapper.g_media.u_media.writable_q,
+                   dut.u_wrapper.g_media.u_media.mapped_valid_q, dut.u_wrapper.g_media.u_media.mapped_drum_q);
         if (opcode == 7'd47)
           $display("E57_DIAG ea=%0o requested_id=%012h requested_unit=%0d disk_unit=%0d attach_slot=%0d attach_unit=%0d unit_valid=%h image_id=%012h writable=%0d",
-                   dut.u_wrapper.u_media.ea_q, dut.u_wrapper.u_media.a_in_q,
-                   dut.u_wrapper.u_media.e57_m13_unit,
-                   dut.u_wrapper.u_media.disk_unit_q,
+                   dut.u_wrapper.g_media.u_media.ea_q, dut.u_wrapper.g_media.u_media.a_in_q,
+                   dut.u_wrapper.g_media.u_media.e57_m13_unit,
+                   dut.u_wrapper.g_media.u_media.disk_unit_q,
                    volume_attach_index, volume_attach_unit,
-                   (dut.u_wrapper.u_media.disk_unit_q >= 6'd24 &&
-                    dut.u_wrapper.u_media.disk_unit_q <= 6'd39),
-                   dut.u_wrapper.u_media.tape_id_q,
-                   dut.u_wrapper.u_media.writable_q);
+                   (dut.u_wrapper.g_media.u_media.disk_unit_q >= 6'd24 &&
+                    dut.u_wrapper.g_media.u_media.disk_unit_q <= 6'd39),
+                   dut.u_wrapper.g_media.u_media.tape_id_q,
+                   dut.u_wrapper.g_media.u_media.writable_q);
 `endif
         if (dumpmem != "")
           $writememh(dumpmem, ram.mem);

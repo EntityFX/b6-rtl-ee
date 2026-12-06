@@ -689,7 +689,7 @@ class TestMathServiceIcarus(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="besm6_math_"))
         vvp_file = tmp / "tb_besm6_math.vvp"
         sources = [RTL / "besm6_math.sv", TB / "tb_besm6_math.sv"]
-        cmd = [str(iverilog), "-g2012", "-s", "tb_besm6_math",
+        cmd = [str(iverilog), "-g2012", "-I", str(RTL), "-s", "tb_besm6_math",
                "-o", str(vvp_file), *map(str, sources)]
         compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True,
                                   text=True)

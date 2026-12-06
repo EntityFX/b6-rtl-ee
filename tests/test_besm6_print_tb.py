@@ -51,7 +51,7 @@ class PrintServiceIcarus(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="besm6_print_"))
         vvp_file = tmp / "tb_besm6_print.vvp"
         compiled = subprocess.run(
-            [str(iverilog), "-g2012", "-s", "tb_besm6_print",
+            [str(iverilog), "-g2012", "-I", str(RTL), "-s", "tb_besm6_print",
              "-o", str(vvp_file),
              str(RTL / "besm6_print.sv"), str(TB / "tb_besm6_print.sv")],
             cwd=ROOT, capture_output=True, text=True,

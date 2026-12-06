@@ -489,26 +489,26 @@ module tb_besm6_soc_monsys;
   // disk/drum exchange is visible even when the simulator dies mid-transfer.
   always @(posedge clk) begin
     if (!rst && $test$plusargs("MONSYS_MEDIA_DIAG")) begin
-      if (dut.u_soc.u_xc.u_media.state_q != prev_media_state) begin
-        prev_media_state <= dut.u_soc.u_xc.u_media.state_q;
+      if (dut.u_soc.u_xc.g_media.u_media.state_q != prev_media_state) begin
+        prev_media_state <= dut.u_soc.u_xc.g_media.u_media.state_q;
         $display("MONSYS_MEDIA ret=%0d state=%0d opcode=%0d ea=%0o ctrl=%012h count=%0d index=%0d unit=%0d",
-                 commit_count, dut.u_soc.u_xc.u_media.state_q,
-                 dut.u_soc.u_xc.u_media.opcode_q,
-                 dut.u_soc.u_xc.u_media.ea_q,
-                 dut.u_soc.u_xc.u_media.ctrl_q,
-                 dut.u_soc.u_xc.u_media.e70_count_q,
-                 dut.u_soc.u_xc.u_media.index_q,
-                 dut.u_soc.u_xc.u_media.e70_auto_unit_q);
+                 commit_count, dut.u_soc.u_xc.g_media.u_media.state_q,
+                 dut.u_soc.u_xc.g_media.u_media.opcode_q,
+                 dut.u_soc.u_xc.g_media.u_media.ea_q,
+                 dut.u_soc.u_xc.g_media.u_media.ctrl_q,
+                 dut.u_soc.u_xc.g_media.u_media.e70_count_q,
+                 dut.u_soc.u_xc.g_media.u_media.index_q,
+                 dut.u_soc.u_xc.g_media.u_media.e70_auto_unit_q);
         $fflush();
       end
-      if ((dut.u_soc.u_xc.u_media.state_q == 6'd3) &&
-          (dut.u_soc.u_xc.u_media.index_q[11:0] == 12'd0)) begin
+      if ((dut.u_soc.u_xc.g_media.u_media.state_q == 6'd3) &&
+          (dut.u_soc.u_xc.g_media.u_media.index_q[11:0] == 12'd0)) begin
         $display("MONSYS_MEDIA_E70 ret=%0d index=%0d count=%0d read=%0d phase=%0d off=%07h",
-                 commit_count, dut.u_soc.u_xc.u_media.index_q,
-                 dut.u_soc.u_xc.u_media.e70_count_q,
-                 dut.u_soc.u_xc.u_media.e70_is_read_q,
-                 dut.u_soc.u_xc.u_media.e70_phase_q,
-                 dut.u_soc.u_xc.u_media.media_off_q);
+                 commit_count, dut.u_soc.u_xc.g_media.u_media.index_q,
+                 dut.u_soc.u_xc.g_media.u_media.e70_count_q,
+                 dut.u_soc.u_xc.g_media.u_media.e70_is_read_q,
+                 dut.u_soc.u_xc.g_media.u_media.e70_phase_q,
+                 dut.u_soc.u_xc.g_media.u_media.media_off_q);
         $fflush();
       end
     end

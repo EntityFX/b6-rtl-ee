@@ -58,6 +58,16 @@ sv/rtl/
 `besm6_extracode.sv`, `besm6_xc_wrapper.sv`, `besm6_math.sv`,
 `besm6_print.sv`, `besm6_media.sv`, `besm6_media_router.sv`,
 `besm6_service_arbiter.sv`, `besm6_service_dispatch.sv`.
+`besm6_fp_core.sv` содержит отдельно вынесенный комбинаторный блок hosted math;
+`besm6_math.sv` включает его через `services/besm6_fp_core.sv`, сохраняя
+standalone-сборку при `-I sv/rtl`. Это структурное разделение, не оптимизация
+арифметики или подтверждение FPGA timing.
+Таблица CORDIC и десятичные функции вынесены в `services/math/*.svh` и
+включаются внутри `besm6_math`, оставаясь в прежней области имён. Это текстовые
+фрагменты, не самостоятельные модули и не границы отдельного синтеза.
+Там же лежат арифметические и elementary-функции, используемые сервисом.
+Функции media и print находятся в `services/media/*.svh` и
+`services/print/*.svh`; они также включаются внутри своих прежних владельцев.
 `besm6_media_dpi.sv` — только simulation blackbox (hybrid), остаётся рядом с
 media и явно помечается как sim-only.
 
@@ -68,11 +78,15 @@ media и явно помечается как sim-only.
 `besm6_file_list.sv`, `besm6_job_image_loader.sv`,
 `besm6_media_sd_store.sv`, `besm6_drum_store.sv`, `besm6_dram_ctrl.sv`,
 `besm6_dub_menu.sv` (boot/меню-сторона storage; UI-часть — в video/platform).
+Потоковый SD SPI engine отдельно лежит в `storage/besm6_sd_spi_stream.sv`;
+`besm6_sd_spi.sv` включает его, сохраняя старую точку входа и wrapper.
 
 ### video
 `besm6_video_pkg.sv`, `besm6_video_text.sv`, `besm6_font5x10.sv`,
 `besm6_font8x16.sv`, `besm6_vga_444.sv`, `besm6_tmds_encoder.sv`,
 `besm6_hdmi_tx.sv`, `besm6_tang_vga_video.sv`, `besm6_tang_video_ui.sv`.
+Числовые функции renderer выделены в `video/besm6_video_number_functions.svh`,
+но по-прежнему принадлежат `besm6_video_text`.
 
 ### input
 `besm6_ps2_rx.sv`, `besm6_uart_key.sv`, `besm6_ui_keys.sv`,

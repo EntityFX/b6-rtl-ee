@@ -1,0 +1,83 @@
+"""Check text fragments and standalone SD-stream compilation after splitting.
+
+The include fragments remain inside their owning module. These source and
+Icarus checks do not replace timing, synthesis or differential verification.
+"""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from tests.test_besm6_rtl import find_iverilog
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RTL = ROOT / "sv" / "rtl"
+FRAGMENTS = {
+    "services/besm6_math.sv": {
+        "services/math/besm6_math_arith_functions.svh": ("hb192", "f_scale2"),
+        "services/math/besm6_math_elementary_functions.svh": ("b6_to_fp", "b6_exp"),
+    },
+    "video/besm6_video_text.sv": {
+        "video/besm6_video_number_functions.svh": ("hex_digit", "hex_at"),
+    },
+    "services/besm6_media.sv": {
+        "services/media/besm6_media_floor_functions.svh": ("hb41_floor", "b6_floor"),
+        "services/media/besm6_media_catalog_functions.svh": ("slot_of", "seq_of"),
+    },
+    "services/besm6_print.sv": {
+        "services/print/besm6_print_bcd_functions.svh": ("bcd_add3", "bcd_high"),
+        "services/print/besm6_print_code_functions.svh": ("itm_map", "instr_char"),
+    },
+}
+
+
+class FunctionSplitSourceTests(unittest.TestCase):
+    def test_fragments_are_included_once_in_owner(self):
+        for owner, fragments in FRAGMENTS.items():
+            source = (RTL / owner).read_text(encoding="utf-8")
+            for relative, names in fragments.items():
+                with self.subTest(owner=owner, fragment=relative):
+                    self.assertEqual(source.count(f'`include "{relative}"'), 1)
+                    fragment = (RTL / relative).read_text(encoding="utf-8")
+                    self.assertNotRegex(fragment, r"(?m)^\s*(module|always|always_ff)\b")
+                    self.assertNotIn("`ifndef", fragment)
+                    for name in names:
+                        self.assertRegex(fragment, rf"\b{re.escape(name)}\s*\(")
+
+    def test_stream_engine_has_one_guarded_implementation(self):
+        wrapper = (RTL / "storage" / "besm6_sd_spi.sv").read_text(encoding="utf-8")
+        stream = (RTL / "storage" / "besm6_sd_spi_stream.sv").read_text(encoding="utf-8")
+        self.assertIn('`include "storage/besm6_sd_spi_stream.sv"', wrapper)
+        self.assertNotRegex(wrapper, r"(?m)^module\s+besm6_sd_spi_stream\b")
+        self.assertEqual(len(re.findall(r"(?m)^module\s+besm6_sd_spi_stream\b", stream)), 1)
+        self.assertIn("`ifndef BESM6_SD_SPI_STREAM_SV", stream)
+        self.assertIn("`define BESM6_SD_SPI_STREAM_SV", stream)
+
+
+class SdStreamCompileTests(unittest.TestCase):
+    def test_engine_and_wrapper_compile_in_both_orders(self):
+        sim = find_iverilog()
+        if sim is None:
+            self.skipTest("Icarus not found; set IVERILOG_BIN")
+        iverilog, _ = sim
+        engine = RTL / "storage" / "besm6_sd_spi_stream.sv"
+        wrapper = RTL / "storage" / "besm6_sd_spi.sv"
+        cases = (("besm6_sd_spi_stream", [engine]),
+                 ("besm6_sd_spi_stream", [wrapper]),
+                 ("besm6_sd_spi", [engine, wrapper]),
+                 ("besm6_sd_spi", [wrapper, engine]))
+        with tempfile.TemporaryDirectory(prefix="besm6_sd_split_") as tmp:
+            for index, (top, sources) in enumerate(cases):
+                with self.subTest(top=top, sources=[p.name for p in sources]):
+                    cmd = [str(iverilog), "-g2012", "-I", str(RTL), "-s", top,
+                           "-o", str(Path(tmp) / f"case-{index}.vvp"),
+                           *(str(source) for source in sources)]
+                    result = subprocess.run(cmd, cwd=ROOT, capture_output=True,
+                                            text=True, errors="replace", timeout=60)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
