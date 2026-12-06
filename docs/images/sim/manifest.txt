@@ -10,7 +10,7 @@ Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 2400000
 
 Resolved capture source (absolute path used by both compiles):
   C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv
-  sha256=b7d3b3509941ddc8ca2edf5e1841fadeadaad9e2a8d8daf40fb5eb40ff358e1f  guard=PASS
+  sha256=f7dbbe7720184f4e068edb5703e8f2be1f70fe0c38759c73dd42759477f299c5  guard=PASS
 
 Compile commands (Icarus Verilog, absolute paths):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I C:\projects\b6-rtl-ee-integ\sv\rtl -s tb_besm6_sim_capture -o C:\projects\b6-rtl-ee-integ\artifacts\sim_capture\capture_wide.vvp C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_pkg.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_pkg.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_uart.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_font8x16.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_font5x10.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_debug_mem.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_cdc_word_fifo.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_ps2_rx.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_ui_keys.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_uart_key.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_cdc_char_fifo.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_cdc_bundle.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_tang_input.sv C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_tang_video_ui.sv C:\projects\b6-rtl-ee-integ\sv\tb\tb_besm6_sim_capture.sv
@@ -18,11 +18,11 @@ Compile commands (Icarus Verilog, absolute paths):
 Run commands (one bounded run per geometry):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe C:\projects\b6-rtl-ee-integ\artifacts\sim_capture\capture_wide.vvp +MAX_VID_CYCLES=24000000
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe C:\projects\b6-rtl-ee-integ\artifacts\sim_capture\capture_narrow.vvp +MAX_VID_CYCLES=24000000
-Compile peak RSS: 18.2 MiB
-Run peak RSS [wide]: 10.7 MiB (wall 424.7 s)
-Run peak RSS [narrow]: 10.4 MiB (wall 119.3 s)
-Overall run peak RSS: 10.7 MiB
-Peak generated-file footprint before PPM cleanup: 10.42 MiB
+Compile peak RSS: 18.8 MiB
+Run peak RSS [wide]: 10.6 MiB (wall 669.1 s)
+Run peak RSS [narrow]: 10.5 MiB (wall 199.9 s)
+Overall run peak RSS: 10.6 MiB
+Peak generated-file footprint before PPM cleanup: 10.44 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
 Measured summary: SIM_CAPTURE summary frames=6 total_de=2457600 total_X=0 failures=0
