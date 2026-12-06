@@ -94,6 +94,11 @@ in-flight документ. После его слияния `[planned]` зам�
 - [`tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md) — публичный
   pinout-ресёрч Sipeed для Dock/Console 138K: точные HDMI/RGB666-LCD balls,
   PMOD/Console UNKNOWN, proposed `tang138k_dock_rgb666_lcd.cst`; не fit.
+- [`pipe-if-redirect-analysis.md`](pipe-if-redirect-analysis.md) — карта
+  комбинационного пути `if_redirect` → `besm6_pipe_if` → `u_fetch_fifo`
+  push/pop/PC, сравнение с branch-decision конусом, разбор flag-forwarding и
+  ranked options; **анализ**, не STA/fmax. Рекомендация: fetch-работы
+  припаркованы, пока лимитер — `besm6_media`.
 - [`diagrams/DESIGN.md`](diagrams/DESIGN.md) — правила схем.
 
 ## Порядок чтения
