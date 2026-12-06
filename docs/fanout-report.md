@@ -6,6 +6,10 @@ Top module: `besm6_tang138k_full_meas_8m33_top`
 Loads are input-pin connections in the mapped Yosys netlist. This is a
 static structural count, not a delay or fmax measurement.
 
+The table is the **pre-replication** mapped netlist (`_8m33.json`), not the
+routed timing report.  The load counts below therefore show what the router
+had to distribute before the RTL changes described later in this document.
+
 | # | loads | class | clock | net | driver | source |
 |---:|---:|---|---|---|---|---|
 | 1 | 15,290 | clock | `dut.dut.clk_50m_i` | `dut.dut.clk_soc` | `DFF dut.dut.u_clock.g_stub.g_soc_div.soc_clk_q_DFF_Q.Q` | `besm6_tang_clock.sv` |
