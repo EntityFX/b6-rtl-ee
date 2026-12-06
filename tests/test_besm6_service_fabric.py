@@ -104,7 +104,15 @@ class ServiceFabricSourceTests(unittest.TestCase):
             if not path.is_file():
                 raise AssertionError(f"missing {path}")
         cls.top = TOP.read_text(encoding="utf-8")
+        cls.top += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("*.svh"))
+        )
         cls.wrapper = WRAPPER.read_text(encoding="utf-8")
+        cls.wrapper += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "services").glob("besm6_xc_*.svh"))
+        )
         cls.arbiter = ARBITER.read_text(encoding="utf-8")
         cls.mmio = GUEST_MMIO.read_text(encoding="utf-8")
         cls.tb = TB_TOP.read_text(encoding="utf-8")

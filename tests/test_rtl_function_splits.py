@@ -60,9 +60,16 @@ class FunctionSplitSourceTests(unittest.TestCase):
     def test_fragments_are_included_once_in_owner(self):
         for owner, fragments in FRAGMENTS.items():
             source = (RTL / owner).read_text(encoding="utf-8")
+            owner_dir = (RTL / owner).parent
+            # A fragment may itself be included from another fragment in the
+            # same layer (for example the *77 tables inside the wrapper FSM).
+            layer_text = source + "\n" + "\n".join(
+                path.read_text(encoding="utf-8")
+                for path in sorted(owner_dir.rglob("*.svh"))
+            )
             for relative, names in fragments.items():
                 with self.subTest(owner=owner, fragment=relative):
-                    self.assertEqual(source.count(f'`include "{relative}"'), 1)
+                    self.assertEqual(layer_text.count(f'`include "{relative}"'), 1)
                     fragment = (RTL / relative).read_text(encoding="utf-8")
                     self.assertNotRegex(fragment, r"(?m)^\s*(module|always|always_ff)\b")
                     self.assertNotIn("`ifndef", fragment)

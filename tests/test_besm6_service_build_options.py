@@ -70,6 +70,10 @@ class ServiceBuildOptionSourceTests(unittest.TestCase):
 
     def test_print_noreal_is_opt_in(self):
         text = (RTL / "besm6_print.sv").read_text(encoding="utf-8")
+        text += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "services" / "print").glob("*.svh"))
+        )
         self.assertIn("BESM6_PRINT_NO_REAL", text)
         # The default block carries the sequential decimal real engine (the
         # 192-bit combinational dec_scale chain was replaced; see
