@@ -33,6 +33,37 @@ V22 50 MHz
 * The stub clocks free-run through reset.  A gated clock would leave the reset
   synchroniser with no edge to initialise on power-up.
 
+### Board synthesis: hardware HCLK divider for the pixel clock
+
+The generic stub is fabric logic (a toggle FF for `/2` and a small counter for
+`/N`).  For board synthesis the Tang recipes define `BESM6_GOWIN_CLKDIV2`, and
+`besm6_tang_clock.sv` uses the GW5A hardware divider for the fixed pixel clock:
+
+| Clock | N | Source |
+|---|---|---|
+| `clk_pix` | 2 | `CLKDIV2` from the 50 MHz pin |
+| `clk_soc` | 2 | the same `CLKDIV2` output |
+| `clk_soc` | >2 | glitch-free registered counter from the 50 MHz pin |
+
+This keeps the 25 MHz pixel clock on the HCLK/global clock network and removes
+the only raw `DFF` in the 138K full-machine netlist (the `/2` toggle fed by an
+inverter `LUT1`).  That pair was what OSS nextpnr could not place at this
+density: once legalisation separated the LUT from the DFF,
+`create_passthrough_luts()` asserted (`d_net != nullptr`).  The SoC divider is
+the same registered counter used by the generic path, so the only vendor
+primitive added is the parameterless `CLKDIV2`.
+
+`read_slang` requires the primitive to be defined at elaboration time, so the
+file list includes `fpga/tang138k/gowin_clkdiv_blackbox.sv` (a parameterless
+`(* blackbox *)` `CLKDIV2`).  The normal `read_verilog -lib
++/gowin/cells_xtra_gw5a.v` load afterwards replaces it with the vendor
+blackbox of the same port shape.  Do not add a `DIV_MODE` parameter: the
+`-lib` loader does not preserve named parameters.
+
+The generic toggle/counter path remains for Icarus, Verilator and any flow that
+does not define `BESM6_GOWIN_CLKDIV2`, so simulation does not depend on vendor
+primitives.
+
 ## 2. Why the clocks are independent
 
 The 138K full machine does not close at 25 MHz.  The mapped co-synthesis and

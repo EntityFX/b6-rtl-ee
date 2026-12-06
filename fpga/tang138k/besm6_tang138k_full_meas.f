@@ -3,6 +3,9 @@
 // Paths are relative to the repository root.
 +incdir+sv/rtl
 
+// read_slang blackbox for the CLKDIV2 board-clock primitive (BESM6_GOWIN_CLKDIV2).
+fpga/tang138k/gowin_clkdiv_blackbox.sv
+
 sv/rtl/besm6_pkg.sv
 sv/rtl/besm6_video_pkg.sv
 sv/rtl/besm6_decoder.sv

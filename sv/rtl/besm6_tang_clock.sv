@@ -140,19 +140,16 @@ module besm6_tang_clock #(
     end else begin : g_stub
 `ifdef BESM6_GOWIN_CLKDIV2
       // ------------------------------------------------------------------
-      // Board synthesis: Gowin GW5A HCLK hardware dividers.
+      // Board synthesis: Gowin GW5A HCLK hardware divide-by-2 for the fixed
+      // 25 MHz pixel clock.  The SoC clock stays on the portable counter (it
+      // is a fabric clock, not the clock pin divider), so no parameterized
+      // vendor primitive is needed.
       //
-      //   clk_pix = CLKDIV2(50 MHz)          = 25 MHz
-      //   clk_soc = N=2  : CLKDIV2 output
-      //             N=4  : CLKDIV2 -> CLKDIV(2)
-      //             N=5  : CLKDIV(5) from the 50 MHz pin
-      //             N=6  : CLKDIV2 -> CLKDIV(3)
-      //             N=8  : CLKDIV2 -> CLKDIV(4)
-      //             N=10 : CLKDIV2 -> CLKDIV(5)
-      //
-      // place_5a_hclks() sees the CLKDIV2 -> CLKDIV connection and places the
-      // pair in one HCLK section, which is the configuration the vendor IDE
-      // uses.  Other divisors keep the portable counter below.
+      // The pixel divider is the one that used to be a raw fabric DFF fed by
+      // an inverter LUT1; that lone DFF+LUT pair is what OSS nextpnr could not
+      // place on the dense 138K full machine (create_passthrough_luts:
+      // d_net != nullptr).  CLKDIV2 removes it and puts the pixel clock on
+      // the HCLK/global network.
       // ------------------------------------------------------------------
       logic pix_clk_hw;
 
@@ -167,59 +164,25 @@ module besm6_tang_clock #(
       assign pll_locked_o = 1'b1;
       assign clock_stub_o = 1'b1;
 
-      if (SOC_CLK_DIV == 2) begin : g_soc_hw_shared
+      if (SOC_CLK_DIV == PIX_CLK_DIV) begin : g_soc_hw_shared
         assign clk_soc_o = pix_clk_hw;
-      end else if (SOC_CLK_DIV == 4) begin : g_soc_hw_div4
-        CLKDIV #(.DIV_MODE("2")) u_soc_clkdiv (
-          .HCLKIN (pix_clk_hw),
-          .RESETN (1'b1),
-          .CALIB  (1'b0),
-          .CLKOUT (clk_soc_o)
-        );
-      end else if (SOC_CLK_DIV == 6) begin : g_soc_hw_div6
-        CLKDIV #(.DIV_MODE("3")) u_soc_clkdiv (
-          .HCLKIN (pix_clk_hw),
-          .RESETN (1'b1),
-          .CALIB  (1'b0),
-          .CLKOUT (clk_soc_o)
-        );
-      end else if (SOC_CLK_DIV == 8) begin : g_soc_hw_div8
-        CLKDIV #(.DIV_MODE("4")) u_soc_clkdiv (
-          .HCLKIN (pix_clk_hw),
-          .RESETN (1'b1),
-          .CALIB  (1'b0),
-          .CLKOUT (clk_soc_o)
-        );
-      end else if (SOC_CLK_DIV == 10) begin : g_soc_hw_div10
-        CLKDIV #(.DIV_MODE("5")) u_soc_clkdiv (
-          .HCLKIN (pix_clk_hw),
-          .RESETN (1'b1),
-          .CALIB  (1'b0),
-          .CLKOUT (clk_soc_o)
-        );
-      end else if (SOC_CLK_DIV == 5) begin : g_soc_hw_div5
-        // Odd divisor: a single /5 from the 50 MHz pin (25 MHz is 2.5x).
-        CLKDIV #(.DIV_MODE("5")) u_soc_clkdiv (
-          .HCLKIN (clk_50m_i),
-          .RESETN (1'b1),
-          .CALIB  (1'b0),
-          .CLKOUT (clk_soc_o)
-        );
-      end else begin : g_soc_sw
+      end else begin : g_soc_div
         logic [SOC_CNT_W-1:0] soc_cnt_q = '0;
         logic                 soc_clk_q = 1'b0;
 
-        always_ff @(posedge pix_clk_hw) begin
+        always_ff @(posedge clk_50m_i) begin
           if (soc_cnt_q == SOC_CNT_W'(SOC_LAST)) begin
             soc_cnt_q <= '0;
           end else begin
             soc_cnt_q <= soc_cnt_q + 1'b1;
           end
 
+          // Register the comparator so the clock net is driven by a single
+          // flop and cannot glitch when the counter changes several bits.
           if (soc_cnt_q == SOC_CNT_W'(SOC_LAST)) begin
-            soc_clk_q <= 1'b1;
+            soc_clk_q <= 1'b1;                 // period boundary: high phase
           end else if (soc_cnt_q == SOC_CNT_W'(SOC_HI - 1)) begin
-            soc_clk_q <= 1'b0;
+            soc_clk_q <= 1'b0;                 // after ceil(N/2) high cycles
           end
         end
 
