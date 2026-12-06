@@ -95,38 +95,40 @@ The official `lcd_rgb666_screen` example drives a 40-pin RGB666 TN LCD in
 SYNC-DE mode.  The same `lcd_*` balls appear in the DVP example CST.  All are
 LVCMOS33, 3.3 V, drive 24.
 
-| LCD signal | Board-top port | Ball | Source |
+| LCD signal | Wrapper port | Ball | Source |
 |---|---|---|---|
 | Pixel clock (`sc_clk`) | `pclk_o` | **L19** | LCD CST / DVP CST (`lcd_dclk`) |
 | Data enable (`sc_de`) | `de_o` | **L14** | LCD CST / DVP CST (`lcd_de`) |
 | Horizontal sync (`sc_hs`) | `hsync_o` | **N20** | LCD CST / DVP CST (`lcd_hs`) |
 | Vertical sync (`sc_vs`) | `vsync_o` | **L15** | LCD CST / DVP CST (`lcd_vs`) |
-| Red bit 5 (MSB) | `rgb_o[23]` | **K21** | LCD CST (`r_out[5]`) |
-| Red bit 4 | `rgb_o[22]` | **K22** | LCD CST |
-| Red bit 3 | `rgb_o[21]` | **J22** | LCD CST |
-| Red bit 2 | `rgb_o[20]` | **H22** | LCD CST |
-| Red bit 1 | `rgb_o[19]` | **G17** | LCD CST |
-| Red bit 0 (LSB) | `rgb_o[18]` | **G18** | LCD CST |
-| Green bit 5 (MSB) | `rgb_o[15]` | **L18** | LCD CST (`g_out[5]`) |
-| Green bit 4 | `rgb_o[14]` | **N22** | LCD CST |
-| Green bit 3 | `rgb_o[13]` | **M22** | LCD CST |
-| Green bit 2 | `rgb_o[12]` | **M21** | LCD CST |
-| Green bit 1 | `rgb_o[11]` | **L21** | LCD CST |
-| Green bit 0 (LSB) | `rgb_o[10]` | **K18** | LCD CST |
-| Blue bit 5 (MSB) | `rgb_o[7]` | **M20** | LCD CST (`b_out[5]`) |
-| Blue bit 4 | `rgb_o[6]` | **L16** | LCD CST |
-| Blue bit 3 | `rgb_o[5]` | **K16** | LCD CST |
-| Blue bit 2 | `rgb_o[4]` | **N18** | LCD CST |
-| Blue bit 1 | `rgb_o[3]` | **N19** | LCD CST |
-| Blue bit 0 (LSB) | `rgb_o[2]` | **M18** | LCD CST |
+| Red bit 5 (MSB, `rgb_o[23]`) | `rgb6_r[5]` | **K21** | LCD CST (`r_out[5]`) |
+| Red bit 4 (`rgb_o[22]`) | `rgb6_r[4]` | **K22** | LCD CST |
+| Red bit 3 (`rgb_o[21]`) | `rgb6_r[3]` | **J22** | LCD CST |
+| Red bit 2 (`rgb_o[20]`) | `rgb6_r[2]` | **H22** | LCD CST |
+| Red bit 1 (`rgb_o[19]`) | `rgb6_r[1]` | **G17** | LCD CST |
+| Red bit 0 (LSB, `rgb_o[18]`) | `rgb6_r[0]` | **G18** | LCD CST |
+| Green bit 5 (MSB, `rgb_o[15]`) | `rgb6_g[5]` | **L18** | LCD CST (`g_out[5]`) |
+| Green bit 4 (`rgb_o[14]`) | `rgb6_g[4]` | **N22** | LCD CST |
+| Green bit 3 (`rgb_o[13]`) | `rgb6_g[3]` | **M22** | LCD CST |
+| Green bit 2 (`rgb_o[12]`) | `rgb6_g[2]` | **M21** | LCD CST |
+| Green bit 1 (`rgb_o[11]`) | `rgb6_g[1]` | **L21** | LCD CST |
+| Green bit 0 (LSB, `rgb_o[10]`) | `rgb6_g[0]` | **K18** | LCD CST |
+| Blue bit 5 (MSB, `rgb_o[7]`) | `rgb6_b[5]` | **M20** | LCD CST (`b_out[5]`) |
+| Blue bit 4 (`rgb_o[6]`) | `rgb6_b[4]` | **L16** | LCD CST |
+| Blue bit 3 (`rgb_o[5]`) | `rgb6_b[3]` | **K16** | LCD CST |
+| Blue bit 2 (`rgb_o[4]`) | `rgb6_b[2]` | **N18** | LCD CST |
+| Blue bit 1 (`rgb_o[3]`) | `rgb6_b[1]` | **N19** | LCD CST |
+| Blue bit 0 (LSB, `rgb_o[2]`) | `rgb6_b[0]` | **M18** | LCD CST |
 
 Caveats:
 
 - The Dock wiki says "RGB888 screen"; the public example is **RGB666**.  Only
   18 colour balls are documented.  The extra 6 balls for a true 8:8:8 path are
-  **UNKNOWN**.  A 6:6:6 wrapper (or a 24-bit top with six unused outputs
-  tied/constrained) is required; the 24-bit `full_top` cannot be fitted with
-  only this fragment.
+  **UNKNOWN**.  The board wrapper
+  `fpga/tang138k/besm6_tang138k_vga_board_top.sv` exposes exactly 18 colour
+  bits (`rgb6_r/g/b[5:0]` = the upper six bits of each 8-bit channel) plus
+  `pclk_o`/`de_o`/`hsync_o`/`vsync_o`; the lower bits are not board ports, so
+  there are no unconstrained RGB outputs.
 - There is **no VGA connector**.  A VGA monitor needs an external
   **RGB-to-VGA converter**.  The Console wiki explicitly lists that converter;
   the Dock wiki only says "RGB888 screen".  Do not call this a VGA port.
@@ -218,13 +220,26 @@ If HDMI is out of scope for the first board test, the assignable set is
 **40/60** (18 standard + 22 RGB666) and the 5 HDMI P/PSV bits are tied/removed
 with the other 15.
 
+**Implemented wrapper:** `fpga/tang138k/besm6_tang138k_vga_board_top.sv` is the
+full-machine board top for this 40-bit VGA path.  It exposes the 18 standard
+Dock pins (clock/reset/UART/SD/2 keys/8 LEDs) and the 22 RGB666/sync/clock
+pins, i.e. **40 / 60** bits.  The missing five are the HDMI P/PSV bits:
+`tmds_d_p_o[2:0]`, `tmds_clk_p_o` and `hpd_en_o`.  The wrapper deliberately
+does **not** include HDMI because the current tree has no vendor TMDS PHY
+(`HDMI_PHY_IMPL=0` ties TMDS low); a real HDMI build is a separate wrapper.
+It has the same feature profile as `besm6_tang138k_full_8m33_top` (64K,
+SD/FAT menu + media, print, full 128×48 video, UART/keys/timer/RTC, portable
+clock, default `SOC_CLK_DIV=6`).
+
 ## 4. Proposed CST and the PMOD question
 
 **`fpga/tang138k/tang138k_dock_rgb666_lcd.cst`** is the proposed companion
 fragment for the documented 40-pin RGB666 LCD interface.  It maps
-`pclk_o`/`de_o`/`hsync_o`/`vsync_o` and `rgb_o[23:18]`, `[15:10]`, `[7:2]` to
-the exact Sipeed balls.  It is marked **PROPOSAL / VERIFY-SCHEMATIC**; it is
-not a VGA connector and not a board-verified map.
+`pclk_o`/`de_o`/`hsync_o`/`vsync_o` and `rgb6_r/g/b[5:0]` to the exact Sipeed
+balls.  It is marked **PROPOSAL / VERIFY-SCHEMATIC**; it is not a VGA connector
+and not a board-verified map.  The names match the wrapper ports, so it can be
+combined with the real `tang138k_dock.cst` without renaming or duplicating the
+18 standard pins.
 
 **No `tang138k_dock_vga_pmod.cst` was written.**  The public sources do not
 support "VGA only via PMOD": the documented RGB output is the 40-pin RGB666 LCD
@@ -239,13 +254,16 @@ token-only template.
    documented set; HDMI is separate.
 2. **Use one standard CST:** `tang138k_dock.cst` (18 pins) plus the proposed
    `tang138k_dock_rgb666_lcd.cst` (22 pins, no duplicates).
-3. **Make a board wrapper** that exposes only the 45 assignable bits, or
-   explicitly ties/removes:
-   - `key_i[2]`, `ps2_clk_i`, `ps2_data_i` (no verified pins);
-   - `page_sel_o` (no physical pin);
-   - `tmds_d_n_o`, `tmds_clk_n_o` unless using a vendor differential wrapper;
-   - the lower two bits of each RGB channel, or use a 6:6:6 wrapper;
-   - `tmds_*`/`hpd_en_o` if HDMI is out of scope.
+3. **Use the implemented board wrapper** `besm6_tang138k_vga_board_top` (or
+   clone it for HDMI).  It exposes the 40 documented VGA-path bits and ties /
+   removes:
+   - `key_i[2]` -> `1'b1` (released; the Dock has key 0/1 plus reset AA13);
+   - `ps2_clk_i`, `ps2_data_i` -> `1'b1` (idle high; no verified pins);
+   - `page_sel_o` -> open (no physical pin; status is on screen/UART);
+   - `tmds_d_p_o`, `tmds_d_n_o`, `tmds_clk_p_o`, `tmds_clk_n_o`, `hpd_en_o` ->
+     open (no vendor PHY in this wrapper);
+   - the lower two bits of each RGB channel -> not exposed (no documented
+     balls).
 4. **For HDMI**, use the documented P/N pairs and **K14 high** (not K13); add
    the vendor differential/OSER10 PHY (`HDMI_PHY_IMPL=1`), the 5× clock and
    the Gowin constraints.  The current `HDMI_PHY_IMPL=0` path is tied low.

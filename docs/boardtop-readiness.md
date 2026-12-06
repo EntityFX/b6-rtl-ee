@@ -152,6 +152,12 @@ the 40-pin RGB666 LCD balls (L14/L15/N20/L19 plus 18 colour bits).  With those,
 UNKNOWN or need a wrapper/tie (key2, PS/2, page_sel, TMDS N-side, lower RGB
 bits).  The proposed companion CST is
 `fpga/tang138k/tang138k_dock_rgb666_lcd.cst` (PROPOSAL / VERIFY-SCHEMATIC).
+The corresponding board top is
+`fpga/tang138k/besm6_tang138k_vga_board_top.sv`: the full-machine profile with
+a 6:6:6 RGB output, exposing **40/60** bits (18 standard + 22 RGB666/sync).
+The five omitted bits are the HDMI P/PSV signals; HDMI needs the vendor TMDS
+PHY and is a separate wrapper.  The wrapper ties `key_i[2]`, `ps2_clk_i` and
+`ps2_data_i` high and leaves `page_sel_o`/TMDS/HPD unconnected.
 No PMOD VGA CST is proposed: the documented RGB path is the 40-pin RGB666 LCD,
 not the PMOD headers, and the PMOD header ball map is not public.
 
