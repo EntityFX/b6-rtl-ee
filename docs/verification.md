@@ -366,11 +366,38 @@ Key flags:
 | `--iverilog-bin DIR` | — | directory with `iverilog.exe`/`vvp.exe` |
 | `--hybrid-exe PATH` | — | prebuilt hybrid Verilator executable |
 | `--pipe-core` | off | compile with `-DBESM6_PIPE_CORE` |
-| `--define NAME` | — | extra Verilog define; repeatable |
+| `--define NAME` | - | extra Verilog define; repeatable |
 | `--max-report N` | 10 | max diff lines per comparison |
+| `--jobs N` | 1 | bounded concurrent jobs (start at 2; A/B 4) |
+| `--cache-dir PATH` | `%TEMP%\opencode\besm6-dub-cache` | C# reference cache |
+| `--no-cache` | off | disable the C# reference cache |
+| `--no-build-csharp` | off | skip the once-per-run bridge build |
+| `--csharp-build-timeout S` | 300 | timeout for the bridge build |
+| `--trace-on-fail` | off | bounded trace rerun of a non-PASS job |
+| `--trace-window N` | 20000 | retired instructions covered by the trace |
+| `--trace-max-lines N` | 4000 | trace line budget (implemented as a stride) |
 
 `--pipe-core`/`--define` are Icarus build options; with `--hybrid-exe` they are
 ignored with a warning (rebuild the hybrid exe).
+
+**Fast-path setup.** Before launching any worker the runner builds the C#
+bridge once (`dotnet build -c Release`) and, on the Icarus path, compiles
+`besm6_machine_tb` once. `--jobs N` then starts up to N independent jobs, each
+in its own directory. The hybrid executable is built once by
+`verilator/hybrid/build_hybrid_machine.ps1`; its fingerprint covers RTL,
+includes, the file list, defines, parameters, the C++ media sources and the
+tool versions, so a worktree with changed inputs cannot reuse a stale exe.
+
+The C# reference result is content-addressed under `--cache-dir`: the key is
+the `.dub` bytes, the tape images, the reference source/executable identity,
+the instruction limit and `BESM6_EXECUTION_MODEL`/`BESM6_MONBOOT_ONLY`. A hit
+restores the exact `csharp-fixture` directory and leaves export, media
+planning and comparisons unchanged. Diagnostics stay cheap by default: no
+VCD/FST, no per-instruction trace and no periodic memory dump; the required
+evidence is the final state line, one final 32768-word image and the decoded
+output. `--trace-on-fail` opts into a single bounded rerun anchored at the
+failure's retired count. See [`simulation-loops.md`](simulation-loops.md) for
+the four loops and the media-signoff rule.
 
 Statuses:
 
@@ -825,6 +852,13 @@ also passed (with a known one-tick TB artifact). Limits: not full-RTL media
 sign-off; DPI shim is not cycle-accurate, so do not compare cycles/service
 latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
 [`verification.md`](verification.md) §5.2.
+
+The numbers above are historical (pre-merge math/print/media/video changes).
+The coordinated re-measurement, the fingerprinted build cache and the bounded
+`--jobs` regression are described in `verilator/hybrid/README.md`; the four
+simulation loops and the media-signoff rule are in
+[`simulation-loops.md`](simulation-loops.md). A hybrid PASS does not replace
+real-RTL media tests, board-top integration, the SD protocol or video.
 
 ### 5.1. Simulation screen gallery (partial, Phase 13)
 
