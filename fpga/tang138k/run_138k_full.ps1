@@ -49,6 +49,11 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Per-profile timing SDC.  Empty selects the profile default.  The SDC is
+  # mandatory for the full-machine profiles: a missing clock target fails the
+  # run rather than falling back to --freq.
+  [string]$Sdc = '',
+  [switch]$RequireTimingGate,
   # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
   # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
@@ -96,6 +101,14 @@ $pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
 $top = 'besm6_tang138k_full_meas_top'
 
 if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
+if (-not $Sdc) {
+  $Sdc = switch ($Profile) {
+    '8m33'   { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '6m25'   { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
+    '5m'     { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
+    default  { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
+  }
+}
 switch ($Profile) {
   '8m33' {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33.ys'
@@ -322,6 +335,7 @@ function Show-MappedCounts([string]$statJson) {
 
 $ownLock = $false
 $pnrOut = ''
+$timingGateFailed = $false
 try {
   $ownLock = Acquire-Lock
 
@@ -358,6 +372,21 @@ try {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $pnrOut = Join-Path $OutDir "pnr-$stamp"
     New-Item -ItemType Directory -Force -Path $pnrOut | Out-Null
+    # Fail-closed: every create_clock target must exist in this exact JSON.
+    if (-not (Test-Path -LiteralPath $Sdc -PathType Leaf)) {
+      throw "profile SDC not found: $Sdc"
+    }
+    $pythonExe = Join-Path $Suite 'bin\python.exe'
+    if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { $pythonExe = 'python' }
+    $sdcCheck = Join-Path $repo 'tools\check_sdc_pins.py'
+    if (Test-Path -LiteralPath $sdcCheck -PathType Leaf) {
+      Write-Host ''
+      Write-Host "=== SDC clock-binding check: $Sdc"
+      & $pythonExe $sdcCheck --json $Json --sdc $Sdc
+      if ($LASTEXITCODE -ne 0) {
+        throw "SDC create_clock target not bound for this netlist; refusing to fall back to --freq"
+      }
+    }
     $pnrArgs = @(
       '-NoProfile', '-File', $pnr,
       '-Mode', 'Full',
@@ -365,7 +394,7 @@ try {
       '-Top', $top,
       '-Cst', $cst,
       '-OutDir', $pnrOut,
-      '-NoSdc',
+      '-Sdc', $Sdc,
       '-Beta', ($Beta -join ','),
       '-Seed', "$Seed",
       '-Freq', "$Freq",
@@ -395,6 +424,25 @@ try {
       Write-Host ''
       Write-Host "=== Bitstream: $($bit.FullName)  ($($bit.Length) bytes)"
       Write-Host "SHA256: $hash"
+    }
+
+    # Accept/reject gate: per-domain constraints from the profile SDC.  The
+    # checker fails on a missing/ambiguous domain, a wrong applied period, or a
+    # silent --freq fallback.  It is recorded even when the route succeeds.
+    $timingGateFailed = $false
+    if ($Sdc) {
+      $report = Get-ChildItem -LiteralPath $pnrOut -Filter '*-report-*.json' -File | Select-Object -First 1
+      $log = Get-ChildItem -LiteralPath $pnrOut -Filter '*-pnr-*.log' -File | Select-Object -First 1
+      $gateProfile = if ($Profile -in @('full', 'nomath')) { '25m' } else { $Profile }
+      $checkT = Join-Path $repo 'tools\check_timing_domains.py'
+      if ($report -and $log -and (Test-Path -LiteralPath $checkT -PathType Leaf)) {
+        Write-Host ''
+        Write-Host "=== Timing-domain gate ($gateProfile)"
+        $gateOut = & $pythonExe $checkT --report $report.FullName --log $log.FullName --profile $gateProfile --freq $Freq 2>&1
+        $gateOut | ForEach-Object { Write-Host $_ }
+        $gateOut | Set-Content -LiteralPath (Join-Path $pnrOut 'timing-gate.txt') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { $timingGateFailed = $true }
+      }
     }
 
     # ------------------------------------------------------------------
@@ -467,6 +515,9 @@ try {
     Write-Host ("=== Disk: peak {0:N1} MiB, removed {1:N1} MiB, kept {2:N1} MiB" -f ($peakBytes / 1MB), ($removedBytes / 1MB), ($afterBytes / 1MB))
   }
 
+  if ($RequireTimingGate -and $timingGateFailed) {
+    throw "timing gate failed; see $pnrOut\timing-gate.txt"
+  }
   Write-Host ''
   Write-Host 'RESULT: OK'
 } finally {
