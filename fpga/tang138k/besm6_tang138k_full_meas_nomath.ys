@@ -61,6 +61,9 @@ techmap -map +/gowin/cells_map.v
 opt_lut_ins -tech gowin
 hilomap -singleton -hicell VCC V -locell GND G
 clean
+# x is a don't-care; tie it to 0 so every DFF D has a real driver. This
+# removes the zero-driver DFFs that trip nextpnr create_passthrough_luts.
+setundef -zero
 autoname
 hierarchy -check
 check -noinit
@@ -68,5 +71,6 @@ tee -q -o fpga/tang138k/logs/138k-full/stat-nomath.json stat -json
 stat
 blackbox =A:whitebox
 write_json fpga/tang138k/logs/138k-full/besm6_tang138k_full_meas_nomath.json
+
 
 

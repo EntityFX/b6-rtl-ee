@@ -312,26 +312,27 @@ BSRAM splits exactly as predicted: 64K main = 192 `SP`, SD page cache = 3
 
 The `opt/138k-lut` merge (`5412fab`: synchronous-reset RTC, media comparator
 sharing, video registered counters) remeasured the same full-machine
-configuration.  These are **measured mapping** numbers.  The 14:46 run used the
-CLKDIV2-variant pixel clock; the portable toggle-FF variant differs by about
-one `LUT1` + one `DFF` and is the one used for the final P&R.
+configuration.  These are **measured mapping** numbers.  The table is the
+final **portable-divider** netlist used for P&R; the earlier CLKDIV2-variant
+run measured 60 566 LUT1-4 / 72 718 packed LUT4, i.e. about one `LUT1` + one
+`DFF` more (the CLKDIV2 primitive is not placeable with this chipdb).
 
-| Metric | Pre-merge | Post-merge | Delta |
+| Metric | Pre-merge | Post-merge (portable) | Delta |
 |---|---:|---:|---:|
-| `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 | 3 933 / 6 748 / 20 154 / 29 731 | - |
-| **LUT1-4 cells** | **69 923** | **60 566** | **-9 357 (-13.4 %)** |
-| `ALU` | 9 851 | 11 246 | +1 395 |
-| DFF (`DFF*` total) | 22 175 | 17 750 | -4 425 |
+| `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 | 4 177 / 6 883 / 19 988 / 29 386 | - |
+| **LUT1-4 cells** | **69 923** | **60 434** | **-9 489 (-13.6 %)** |
+| `ALU` | 9 851 | 11 233 | +1 382 |
+| DFF (`DFF*` total) | 22 175 | 17 751 | -4 424 |
 | BSRAM | 213 | **222** = 192 `SP` + 8 `SPX9` + 20 `DPX9B` + 2 `SDPX9B` | +9 |
-| `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 | 7 291 / 662 / 241 / 75 | - |
-| **Packed LUT4** | **80 581** (58.3 %) | **72 718** (52.6 %) | **-7 863 (-9.8 %)** |
-| Packed ALU | 10 658 | 12 152 | +1 494 |
+| `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 | 7 204 / 691 / 257 / 89 | - |
+| **Packed LUT4** | **80 581** (58.3 %) | **72 574** (52.5 %) | **-8 007 (-9.9 %)** |
+| Packed ALU | 10 658 | 12 140 | +1 482 |
 | Packed BSRAM | 213 / 340 (62.6 %) | 222 / 340 (65.3 %) | +9 |
 
 The BSRAM count grows because the new video memory infers `SDPX9B`/more `SPX9`
 blocks, but 222/340 leaves the planned +1 history ring (~8 blocks) well inside
-headroom.  The LUT reduction is the main placement enabler: 52.6 % packed LUT4
-instead of 58.3 %.
+headroom.  The LUT reduction is large but did **not** by itself remove the
+`create_passthrough_luts` abort (see below).
 
 GW5AST-138C placement (`beta 0.5`, seed 1, target 25 MHz,
 `--timing-allow-fail`, `--placer-heap-cell-placement-timeout 0`):
