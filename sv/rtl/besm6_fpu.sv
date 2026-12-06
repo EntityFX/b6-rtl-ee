@@ -60,11 +60,23 @@ package besm6_fpu_pkg;
 
   function automatic int hb64(input logic [63:0] v);
     int h;
-    h = -1;
-    for (int j = 63; j >= 0; j = j - 1)
-      if (v[j] && h < 0)
-        h = j;
-    hb64 = h;
+    logic [63:0] t;
+    begin
+      // Balanced leading-one encoder: six binary steps instead of a 64-deep
+      // priority chain.  The bit position is unchanged (63..0, or -1 for 0).
+      h = -1;
+      t = v;
+      if (t != 64'd0) begin
+        h = 0;
+        if (|t[63:32]) begin h = h + 32; t = t >> 32; end
+        if (|t[31:16]) begin h = h + 16; t = t >> 16; end
+        if (|t[15:8])  begin h = h + 8;  t = t >> 8;  end
+        if (|t[7:4])   begin h = h + 4;  t = t >> 4;  end
+        if (|t[3:2])   begin h = h + 2;  t = t >> 2;  end
+        if (t[1])      h = h + 1;
+      end
+      hb64 = h;
+    end
   endfunction
 
   function automatic logic signed [63:0] me_man(input logic [47:0] w);

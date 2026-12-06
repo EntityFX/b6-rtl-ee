@@ -369,6 +369,97 @@ Artifacts (git-ignored): `fpga/tang138k/logs/138k-full/` — `stat-nomath.json`,
 multi-hundred-MB routed JSON and synth JSON are deleted after P&R; only the
 summary, report, bitstream/SHA and small logs are kept.
 
+### 2.10. 138K static critical-path decomposition (`opt/138k-timing`)
+
+The 9.09 MHz figure is an **unrouted nextpnr placement estimate**.  Until a
+full P&R produces a report there is no routed WNS.  To rank the RTL changes
+without another full P&R, `tools/netlist_ltp.py` walks the mapped Yosys JSON
+(registers, I/O and BSRAM are path boundaries) and reports the longest
+register-to-register cell chain.  It is a cell-count proxy, not ns or fmax.
+
+Measured on the 00fce95 full-machine mapped netlist (110 838 cells), the
+longest chains are:
+
+| Scope | Longest chain | Where |
+|---|---:|---|
+| Full machine | **308 cells** (≈300 series ALU) | `u_video_ui.u_video` — text-video pixel/render path |
+| Full machine, video excluded | **185 cells** | `g_sd_menu.u_sd_menu.u_loader.u_store.page_buf` |
+| Full machine, video + print excluded | **185 cells** | same SD loader/store cone |
+| Full machine, video + SD menu excluded | 34 cells | LED/status glue |
+| `besm6_print` OOC | 185 cells | 160-bit decimal `mul10_160` adder |
+| `besm6_fpu_unit` OOC | 134 cells | mantissa multiplier/divider (unchanged) |
+
+The ordering explains why the full machine is slower than the 20.31 MHz
+core-only OOC and the ~25 MHz console builds: the added video path is ~1.7×
+the core/FPU chain, and the SD loader/store is the next limiter.  The video
+chain is consistent with the 12-bit `vc / CELL_H`, `hc / CELL_W` and modulo
+operations in `fb_rd_addr`/`hc_d1`/`vc_d1`; the LUT-hunter branch replaces
+those with registered counters and removes the divider from the pixel path.
+That is the highest-impact timing change and should remove the 308-cell cone.
+
+Target framing: 8.33 MHz is the first bitstream profile; 20 MHz requires the
+vendor PLLA (`PLL_IMPL=1`), because a 50 MHz-edge integer stub cannot make a
+20 MHz period (2.5 input cycles).  The exact 8.33/20 MHz UART, SD and RTC
+dividers are in the `opt/138k-clock` branch (`docs/tang138k-clocking.md`) and
+are already propagated there.
+
+Measured block-level changes in this branch:
+
+| Block | LUT1–4 before | LUT1–4 after | ΔLUT | ALU | DFF |
+|---|---:|---:|---:|---:|---:|
+| `besm6_print` (abc9) | 9 662 | **9 023** | **−639** | +25 | +26 |
+| `besm6_fpu_unit` (abc9) | 15 335 | **14 889** | **−446** | +158 | 0 |
+
+`besm6_print` replaces the 128-entry `line_limit()` priority scan with an
+incremental `line_high_q` register (`−639 LUT`); `besm6_fpu.sv` replaces the
+64-deep `hb64` leading-one chain with a six-step binary encoder (`−446 LUT`).
+Both preserve behavior: the print line-buffer/flow-control tests pass, and the
+FPU unit test passes 23 844 checks (plus the 43 FPU DSP/latency tests).  After
+the print change the block's longest chain is the 185-cell 160-bit decimal
+`mul10_160` adder, so print fmax is now adder-limited, not `line_limit`-limited.
+The FPU OOC longest chain stays 134 cells because the multiplier/divider, not
+`hb64`, is its block limiter; the `hb64` edit is an area/secondary-path win.
+
+**Not measured:** a full 138K synth after these edits.  The first 8.33 MHz
+bitstream build owns the shared heavy-job slot, so the full count is deferred.
+The block deltas are measured; the combined full-machine LUT estimate (with
+the LUT-hunter media/RTC/video changes) is **≈75–76k packed LUT4**, an
+estimate, not a routed utilisation figure.
+
+**Path to 20 MHz (estimated):**
+
+1. Video: remove the 12-bit divider/modulo from the pixel path (LUT-hunter
+   branch).  If the 300-ALU cone remains, pre-render the DEBUG/MENU pages into
+   a small BSRAM (128×48×16 ≈ 6 BSRAM) and let the renderer read a page RAM
+   instead of calling `debug_char`/`menu_char` combinationally.
+2. SD loader/store: register the page-buffer address/data or the FAT address
+   calculation one cycle before the `page_buf` write.  The loader is not
+   latency-critical (SD SCLK is 2–5 MHz), so one extra cycle per byte is free.
+   Target: 185 → <100 cells.
+3. Print: if 20 MHz still misses, split the 160-bit `mul10_160` add into two
+   registered 80-bit halves (one extra cycle per decimal step).  Print is not
+   on a latency-critical path.
+
+No routed fmax/WNS is claimed for any of these.  The next measurement must be
+a completed P&R of the 8.33 MHz (or later 20 MHz PLL) profile.
+
+Clock-profile consequences (the divider logic is on `opt/138k-clock`; values
+are derived there and must not be hard-coded independently):
+
+| SoC clock | UART div @115200 | actual baud | SD init half / SCLK | SD fast SCLK | RTC div | timer compare scale vs 25 MHz |
+|---:|---:|---:|---:|---:|---:|---:|
+| 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 / 384.6 kHz | 6.25 MHz | 2 500 000 | 1.00 |
+| 20.000 MHz (PLL) | 173 | 115 607 (+0.35 %) | 25 / 392.2 kHz | 5.00 MHz | 2 000 000 | 0.80 |
+| 12.500 MHz | 108 | 115 740 (+0.47 %) | 16 / 378.8 kHz | 3.125 MHz | 1 250 000 | 0.50 |
+| 10.000 MHz | 86 | 116 279 (+0.94 %) | 13 / 370.4 kHz | 2.50 MHz | 1 000 000 | 0.40 |
+| 8.333 MHz | 72 | 115 740 (+0.47 %) | 11 / 362.3 kHz | 2.08 MHz | 833 333 | 0.33 |
+
+`CLK_HZ` must equal the actual SoC clock for the RTC 10 Hz tick; the
+`opt/138k-clock` top propagates it to `besm6_soc_complete_top`/`besm6_xc_wrapper`.
+The raw `besm6_timer` has no divider: software must scale its compare value by
+the last column.  UART/key/SD dividers are derived from `SOC_CLK_HZ`; do not
+set them by hand.
+
 ## 3. Optimization backlog
 
 Savings are **estimates**, not measured results, and are not additive: several

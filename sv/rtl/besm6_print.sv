@@ -214,6 +214,10 @@ module besm6_print (
   logic [7:0]  position;
   logic        line_dirty, overprint;
   logic [7:0]  fl_idx, fl_limit;
+  // Highest written line-buffer index + 1.  lbuf cells start as spaces and
+  // are only ever written with a non-space character, so this register is
+  // exactly line_limit() without a 128-entry priority scan on the flush path.
+  logic [7:0]  line_high_q;
   logic [4:0]  flush_resume;
   logic        flush_keep;    // 1 = E64FlushLine only (position/flags survive)
   logic [7:0]  put_save;      // saved E64 position around the dirty-line emit
@@ -424,15 +428,6 @@ module besm6_print (
   // the real formatter.  Formats 3/11 trap in S_INFO_DEC.
 `endif
 
-  function automatic logic [7:0] line_limit();
-    logic [7:0] lim;
-    lim = 8'd0;
-    for (int i = 0; i < 128; i = i + 1)
-      if (lbuf[i] != G_SPACE)
-        lim = 8'(i + 1);
-    return lim;
-  endfunction
-
   // ITM -> GOST mapping (HostedPrintService.Print.cs ItmToGost).
   function automatic logic [7:0] itm_map(input logic [7:0] c);
     case (c)
@@ -596,6 +591,7 @@ module besm6_print (
       do_done     <= 1'b0;
       for (int i = 0; i < 128; i = i + 1)
         lbuf[i] <= G_SPACE;
+      line_high_q <= 8'd0;
       position    <= 8'd0;
       line_dirty  <= 1'b0;
       overprint   <= 1'b0;
@@ -652,6 +648,7 @@ module besm6_print (
         fn_resume_q <= 1'b0;
         for (int i = 0; i < 128; i = i + 1)
           lbuf[i] <= G_SPACE;
+        line_high_q <= 8'd0;
       end else begin
         case (state)
           S_IDLE: begin
@@ -1294,6 +1291,8 @@ module besm6_print (
               state        <= S_FLUSH_SEP;
             end else begin
               lbuf[position[6:0]] <= pending_ch;
+              if (({1'b0, position[6:0]} + 8'd1) > line_high_q)
+                line_high_q <= {1'b0, position[6:0]} + 8'd1;
               position <= position + 8'd1;
               state    <= put_cont;
             end
@@ -1301,6 +1300,8 @@ module besm6_print (
 
           S_PUT_REST: begin
             lbuf[put_save[6:0]] <= pending_ch;
+            if (({1'b0, put_save[6:0]} + 8'd1) > line_high_q)
+              line_high_q <= {1'b0, put_save[6:0]} + 8'd1;
             position <= put_save + 8'd1;
             state    <= put_cont;
           end
@@ -1311,6 +1312,8 @@ module besm6_print (
             char_o    <= 8'h5C;
             char_we_o <= 1'b1;
             lbuf[position[6:0]] <= pending_ch;
+            if (({1'b0, position[6:0]} + 8'd1) > line_high_q)
+              line_high_q <= {1'b0, position[6:0]} + 8'd1;
             position  <= position + 8'd1;
             state     <= put_cont;
           end
@@ -1332,7 +1335,7 @@ module besm6_print (
               char_we_o <= 1'b1;
               skip_lines <= 0;
             end else begin
-              fl_limit <= line_limit();
+              fl_limit <= line_high_q;
               fl_idx   <= 8'd0;
               state    <= S_FLUSH_CH;
             end
@@ -1351,6 +1354,7 @@ module besm6_print (
           S_FLUSH_END: begin
             for (int i = 0; i < 128; i = i + 1)
               lbuf[i] <= G_SPACE;
+            line_high_q <= 8'd0;
             skip_lines <= 1;
             if (fl_limit != 8'd0)
               line_count <= line_count + 1;

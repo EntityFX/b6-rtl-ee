@@ -49,6 +49,10 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Placement-only timing probe: stop before routing and still write the
+  # nextpnr report (critical paths + pre-route fmax).  Used when the router
+  # aborts in create_passthrough_luts on the full design.
+  [switch]$NoRoute,
   # Disk hygiene: after P&R keep summary.md, the report JSON, the .fs + SHA.
   # The multi-hundred-MB routed JSON and the synth JSON are reproducible and
   # are deleted unless these switches are set.
@@ -305,6 +309,7 @@ try {
     if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
     if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }
     if ($NoBitstream) { $pnrArgs += '-NoBitstream' }
+    if ($NoRoute) { $pnrArgs += '-NoRoute' }
     Write-Host ''
     Write-Host '=== P&R: GW5AST-138C'
     Write-Host ("pwsh " + ($pnrArgs -join ' '))
