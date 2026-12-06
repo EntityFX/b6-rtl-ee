@@ -125,7 +125,7 @@ def test_32k_profile_is_in_build_checks_and_harness() -> None:
     assert "$RequireTimingGate = $true" in harness
     assert "$KeepRoutedJson = $true" in harness
     # The timing-domain gate reuses the 8m33 clock table.
-    assert "elseif ($Profile -eq '8m33_32k') { '8m33' }" in harness
+    assert "$Profile -eq '8m33_vga' -or $Profile -eq '8m33_32k') { '8m33' }" in harness
 
     # No clock change: the 8m33 SDC still declares the 25 MHz pixel clock.
     sdc = SDC.read_text(encoding="utf-8")

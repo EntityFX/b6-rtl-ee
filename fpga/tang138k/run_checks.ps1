@@ -2,8 +2,10 @@
 #
 # Runs Icarus elaboration for all memory profiles, the BESM6_SIM boot smoke,
 # and the paged-MMU integration test.  With -Yosys it also runs the Slang/Yosys
-# word-level hierarchy/check/stat pass for the selected profiles.  No Gowin EDA
-# is invoked; no fit, fmax, timing or bitstream claim is made.
+# word-level hierarchy/check/stat pass for the selected profiles.  The VGA
+# board path also checks the merged 40-pin CST and elaborates
+# besm6_tang138k_vga_board_top directly.  No Gowin EDA is invoked; no fit,
+# fmax, timing or bitstream claim is made.
 #
 # Usage:
 #   pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
@@ -43,6 +45,9 @@ $vvp = Find-Exe 'vvp' @(
   (Join-Path $env:TEMP 'iverilog-portable\app\bin\vvp.exe'),
   'C:\iverilog\bin\vvp.exe'
 )
+$pythonExe = Find-Exe 'python' @(
+  (Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite\bin\python.exe')
+)
 $yosysExe = Find-Exe 'yosys' @(
   (Join-Path $env:TEMP 'opencode\oss-cad\oss-cad-suite\bin\yosys.exe')
 )
@@ -72,6 +77,21 @@ if (-not $SkipIcarus) {
     exit 127
   }
 
+  # Merged 40-pin VGA/RGB666 CST: fail loudly on a duplicate ball or a
+  # missing/extra wrapper port before any elaboration or fit.
+  $cstChecker = Join-Path $root 'tools/check_board_cst.py'
+  if (-not $pythonExe) {
+    throw 'BLOCKED: Python not found; cannot verify the merged VGA CST.'
+  }
+  if (-not (Test-Path -LiteralPath $cstChecker -PathType Leaf)) {
+    throw "CST checker not found: $cstChecker"
+  }
+  $cstLog = Join-Path $logDir "cst-vga-board-$stamp.log"
+  Write-Host '=== 138K VGA board CST coverage'
+  & $pythonExe $cstChecker 2>&1 | Tee-Object -FilePath $cstLog | ForEach-Object { Write-Host $_ }
+  if ($LASTEXITCODE -ne 0) { throw "VGA board CST check failed; see $cstLog" }
+  Write-Host 'PASS: 138K VGA board CST (40 pins, no duplicates, all ports covered)'
+
   $elabTargets = @(
     @{ Name = 'icarus-32k';        Top = 'besm6_tang138k_top';             Extra = @() },
     @{ Name = 'icarus-64k';        Top = 'besm6_tang138k_64k_check';        Extra = @('fpga/tang138k/check_wrappers.sv') },
@@ -80,6 +100,7 @@ if (-not $SkipIcarus) {
     @{ Name = 'icarus-138k-full';  Top = 'besm6_tang138k_full_video_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-vga-board'; Top = 'besm6_tang138k_vga_board_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-vga-board-top'; Top = 'besm6_tang138k_vga_board_top'; Extra = @() },
     @{ Name = 'icarus-138k-full-8m33'; Top = 'besm6_tang138k_full_8m33_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-8m33-32k'; Top = 'besm6_tang138k_full_8m33_32k_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-16m67'; Top = 'besm6_tang138k_full_16m67_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },

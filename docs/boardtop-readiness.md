@@ -1,7 +1,16 @@
 # Board-top readiness — Tang 138K full machine
 
 **Status: static analysis only. This is not a fit, bitstream, timing or board
-claim.**  The current `.fs` is from the **measurement** top
+claim.**
+
+**Status update (2026-12-06): the first board-top artifact candidate is now
+prepared.**  `besm6_tang138k_vga_board_top` exposes 40 bits and the merged
+`tang138k_dock_vga_rgb666.cst` assigns all 40 (18 standard Dock + 22
+RGB666/sync/clock).  The build recipe and harness path exist, but they have
+**not been run**: no synthesis, fit, bitstream or timing claim is made yet.
+See §7 for the exact command and §8 for the remaining hardware UNKNOWNs.
+
+The original 60-bit full-top audit still applies to the non-VGA wrapper:  The current `.fs` is from the **measurement** top
 (`besm6_tang138k_full_meas_8m33_top`) with the placeholder VGA CST
 (`tang138k_full_meas_vga.cst`).  Its manifest records a `-NoSdc` run in which
 all clocks were compared to 8.333 MHz and the pixel domain **fails** the
@@ -110,6 +119,11 @@ pins.
   project; adding two produces duplicate `IO_LOC`s for the same ball.
 - `tang_vga_138k.cst` and `tang138k_full_meas_vga.cst` define the **same 15**
   placeholder VGA balls; do not add both.
+- `tang138k_dock_vga_rgb666.cst` is the single merged file for the VGA board
+  top (18 standard + 22 RGB666).  Do **not** add `tang138k_dock.cst` or
+  `tang138k_dock_rgb666_lcd.cst` together with it: the standard or RGB
+  `IO_LOC`s would be repeated.  `tools/check_board_cst.py` fails on any
+  duplicate ball or uncovered wrapper port.
 - The Dock CST's HDMI block is **commented**.  If it is uncommented, do not
   also add `tang60k_hdmi.cst` (duplicate TMDS `IO_LOC`s).
 - `tang_pmod_ps2.cst` uses token names (`PMOD_PS2_CLK`, …), not real balls; it
@@ -161,7 +175,87 @@ PHY and is a separate wrapper.  The wrapper ties `key_i[2]`, `ps2_clk_i` and
 No PMOD VGA CST is proposed: the documented RGB path is the 40-pin RGB666 LCD,
 not the PMOD headers, and the PMOD header ball map is not public.
 
-## 7. Non-claims
+The merged build artifact is now `tang138k_dock_vga_rgb666.cst` (18 + 22 = 40
+pins) plus the recipe `besm6_tang138k_vga_board_8m33.ys`; see §7.
+
+## 7. First board-top artifact candidate (VGA/RGB666)
+
+This is the **first board-top artifact candidate**, not a fitted artifact.
+
+| Item | Path |
+|---|---|
+| Board top | `fpga/tang138k/besm6_tang138k_vga_board_top.sv` |
+| Merged CST | `fpga/tang138k/tang138k_dock_vga_rgb666.cst` |
+| Synth recipe | `fpga/tang138k/besm6_tang138k_vga_board_8m33.ys` |
+| Harness | `fpga/tang138k/run_138k_full.ps1` |
+| SDC | `fpga/tang138k/tang138k_8m33.sdc` |
+| CST checker | `tools/check_board_cst.py` |
+| Source test | `tests/test_tang138k_board_cst.py` |
+
+The wrapper exposes **40 bits**: 18 standard Dock (clock, reset, key0/1, UART,
+SD, eight LEDs) + 22 RGB666 (pclk, DE, HS, VS, 6:6:6 RGB).  The merged CST
+assigns all 40, with **40 distinct balls**.  `key_i[2]`, PS/2, `page_sel_o`,
+TMDS/HPD and the lower two bits of each RGB channel are deliberately not
+exposed.
+
+Exact build command (**not run in this change**):
+
+```pwsh
+pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
+  -Stage All -Top vga_board -Profile 8m33_vga `
+  -RequireTimingGate -KeepRoutedJson
+```
+
+`-Top vga_board` is an alias for `-Profile 8m33_vga`.  The path selects:
+
+- recipe `besm6_tang138k_vga_board_8m33.ys`: full `besm6_tang138k.f`, top
+  `besm6_tang138k_vga_board_top`, `BESM6_NO_HOSTED_MATH=1`, the Gowin GW5A
+  BRAM map, ABC9 `-maxlut 8 -W 500`, and `setundef -zero`;
+- merged CST `tang138k_dock_vga_rgb666.cst`;
+- SDC `tang138k_8m33.sdc` (50 MHz input, 8.333 MHz SoC, 25 MHz pixel), applied
+  with `-Sdc` (not `-NoSdc`); `tools/check_sdc_pins.py` must bind every exact
+  clock pin before P&R;
+- `-RequireTimingGate` (fatal on a missing/ambiguous domain, a wrong applied
+  period, or a silent `--freq` fallback) and `-KeepRoutedJson`.
+
+Outputs are distinct from the measurement build:
+
+- `fpga/tang138k/logs/138k-8m33-vga-board/besm6_tang138k_vga_board_8m33.json`
+- `fpga/tang138k/logs/138k-8m33-vga-board/stat-8m33-vga-board.json`
+- `fpga/tang138k/logs/138k-8m33-vga-board/pnr-<stamp>/...` summaries/reports.
+
+Preparation checks that **were** run (no Yosys/P&R/fit):
+
+- `python tools/check_board_cst.py` -> **PASS**: 40 pins = 18 + 22, 40
+  distinct balls, 40 wrapper bits covered, no duplicate port.
+- Icarus elaboration of `besm6_tang138k_vga_board_top` and
+  `besm6_tang138k_vga_board_check` from the full 68-file list -> **pass**.
+- `tests/test_tang138k_board_cst.py`, `tests/test_tangconsole_pinout.py` and
+  `tests/test_pnr_harness.py` -> **17 passed**.
+
+## 8. Remaining hardware UNKNOWNs
+
+1. **RGB666 adapter/FPC schematic and continuity.**  The 22 balls are the
+   Sipeed example balls, not a VGA-connector map.  Confirm the 40-pin
+   FPC/header order, the 3.3 V bank, the panel reset/backlight/ground pins and
+   the external RGB-to-VGA adapter before connecting a monitor or panel.
+2. **PMOD header map.**  It is not part of the public all-pin CST, so no PMOD
+   VGA or PS/2 pins are assigned.  Do not guess header balls.
+3. **PS/2.**  No physical Dock PS/2 pins are documented;
+   `ps2_clk_i`/`ps2_data_i` are tied high in this wrapper.
+4. **True RGB888.**  The Dock wiki calls the interface "RGB888", but the
+   public example uses RGB666.  The lower two bits per channel
+   (`rgb_o[17:16]`, `rgb_o[9:8]`, `rgb_o[1:0]`) have no documented balls.  A
+   true RGB888 build needs a verified 24-bit map and is not this wrapper.
+5. **UART RX board revision.**  V14 is for the 31004+ Dock; older 31002 boards
+   used Y14.  Confirm the revision before relying on the UART.
+6. **HDMI / PSV.**  The five HDMI P/PSV bits (including the K14 `tmds_psv`
+   correction) are omitted.  HDMI needs the vendor TMDS PHY/OSER10 path and a
+   separate wrapper; it is not this VGA board top.
+7. **No board test.**  There is no fitted `.fs` for this wrapper, no
+   programming, and no monitor/SD/UART/key exercise on hardware.
+
+## 9. Non-claims
 
 This is a static comparison of RTL port names, CST files and the existing
 measurement-top artifacts.  It does not claim a board fit, `.fs`, pinout
