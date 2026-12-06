@@ -175,6 +175,24 @@ values are octal.
 is labelled.  If a 48-bit octal field and its neighbour do not fit on one
 80-column row, use one field per row.
 
+### Incremental cost, compact 60K profile
+
+Measured with `synth_gowin -family gw5a` on `besm6_tang_video_ui`
+(`COMPACT_PAGES=1`, module mapping only, not a fit):
+
+| Build | LUT1-4 | BSRAM |
+| --- | ---: | ---: |
+| pre-debug wrapper (`44c0aff`, MENU + 6-bit row) | 6,898 | 5 `DPX9B` |
+| DEBUG/MEMORY wrapper | 11,446 | 7 (5 `DPX9B` + 2 `SDPX9B`) |
+| **delta** | **+4,548** | **+2 `SDPX9B`** |
+| idle-cycle debug mux (`besm6_mem_debug_mux`) | +21 | 0 |
+| **total debug/mem delta** | **+4,569** | **+2** |
+
+The main memory stays single-port (96 BSRAM); the rejected second read port
+mapped to 192 `DPB` and did not fit the 60K.  Applying the delta to the measured
+60K baseline (47,805 LUT1-4 / 111 BSRAM) gives **52,374 / 113**, inside the
+**59,904 / 118** budget (7,530 LUT1-4 and 5 BSRAM headroom).
+
 ## 10. АЦПУ-128: 128-column printouts
 
 The АЦПУ line is **128 characters**.  The implemented monitor grid is 80×30
