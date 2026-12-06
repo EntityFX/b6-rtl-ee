@@ -1174,12 +1174,24 @@ module besm6_math (
     return f_scale2(sum, k);
   endfunction
 
+  // ── Shared elementary-function results ───────────────────────────────
+  // Each call also appears in the *5x dispatch arm.  Evaluating it once on
+  // a_lat shares one inlined CORDIC/series/divider chain instead of
+  // duplicating it in both arms; the functions are pure and a_lat is stable
+  // for the whole M_EXEC request.
+  logic [47:0] b6_sin_r, b6_cos_r, b6_atan_r, b6_asin_r, b6_log_r, b6_exp_r;
+  assign b6_sin_r  = b6_sin(a_lat);
+  assign b6_cos_r  = b6_cos(a_lat);
+  assign b6_atan_r = b6_atan(a_lat);
+  assign b6_asin_r = b6_asin(a_lat);
+  assign b6_log_r  = b6_log(a_lat);
+  assign b6_exp_r  = b6_exp(a_lat);
 
   // ── BESM-6 decimal formatter for E50 017 ─────────────────────────────
   // Value = M * 2^(e-104).  V = |value| * 2^96 (192-bit fixed point).
   // de = floor(log10|value|), D = round(|value| * 10^k) via dec_scale.
-  localparam logic [191:0] P20 = 192'h2f394219; // round(2^96 / 10^20)
-
+  // 10^-20 scaled by 2^96 was the old p10 chain seed; the exact folded
+  // thresholds below start with round(2^96 / 10^20) = 0x2f394219.
   function automatic logic [191:0] pow10_192(input int k);
     logic [191:0] p;
     p = 192'd1;
@@ -1199,32 +1211,175 @@ module besm6_math (
     pow10_192 = p;
   endfunction
 
+  // Formatter-only exact power-of-ten tables.  fmt_prec is 4 bits (0..15)
+  // and |p-de| is 0..35 for every reachable BESM-6 word, so two small case
+  // muxes replace two inlined pow10_192 multiply chains.  pow10_192 remains
+  // the exact reference used by the unit bench.
+  function automatic logic [191:0] pow10_p16(input logic [3:0] k);
+    case (k)
+      4'd0 : pow10_p16 = 192'h000000000000000000000000000000000000000000000001;
+      4'd1 : pow10_p16 = 192'h00000000000000000000000000000000000000000000000a;
+      4'd2 : pow10_p16 = 192'h000000000000000000000000000000000000000000000064;
+      4'd3 : pow10_p16 = 192'h0000000000000000000000000000000000000000000003e8;
+      4'd4 : pow10_p16 = 192'h000000000000000000000000000000000000000000002710;
+      4'd5 : pow10_p16 = 192'h0000000000000000000000000000000000000000000186a0;
+      4'd6 : pow10_p16 = 192'h0000000000000000000000000000000000000000000f4240;
+      4'd7 : pow10_p16 = 192'h000000000000000000000000000000000000000000989680;
+      4'd8 : pow10_p16 = 192'h000000000000000000000000000000000000000005f5e100;
+      4'd9 : pow10_p16 = 192'h00000000000000000000000000000000000000003b9aca00;
+      4'd10: pow10_p16 = 192'h0000000000000000000000000000000000000002540be400;
+      4'd11: pow10_p16 = 192'h00000000000000000000000000000000000000174876e800;
+      4'd12: pow10_p16 = 192'h00000000000000000000000000000000000000e8d4a51000;
+      4'd13: pow10_p16 = 192'h00000000000000000000000000000000000009184e72a000;
+      4'd14: pow10_p16 = 192'h0000000000000000000000000000000000005af3107a4000;
+      4'd15: pow10_p16 = 192'h0000000000000000000000000000000000038d7ea4c68000;
+      default: pow10_p16 = 192'd1;
+    endcase
+  endfunction
+
+  function automatic logic [191:0] pow10_k36(input logic [5:0] k);
+    case (k)
+      6'd0 : pow10_k36 = 192'h000000000000000000000000000000000000000000000001;
+      6'd1 : pow10_k36 = 192'h00000000000000000000000000000000000000000000000a;
+      6'd2 : pow10_k36 = 192'h000000000000000000000000000000000000000000000064;
+      6'd3 : pow10_k36 = 192'h0000000000000000000000000000000000000000000003e8;
+      6'd4 : pow10_k36 = 192'h000000000000000000000000000000000000000000002710;
+      6'd5 : pow10_k36 = 192'h0000000000000000000000000000000000000000000186a0;
+      6'd6 : pow10_k36 = 192'h0000000000000000000000000000000000000000000f4240;
+      6'd7 : pow10_k36 = 192'h000000000000000000000000000000000000000000989680;
+      6'd8 : pow10_k36 = 192'h000000000000000000000000000000000000000005f5e100;
+      6'd9 : pow10_k36 = 192'h00000000000000000000000000000000000000003b9aca00;
+      6'd10: pow10_k36 = 192'h0000000000000000000000000000000000000002540be400;
+      6'd11: pow10_k36 = 192'h00000000000000000000000000000000000000174876e800;
+      6'd12: pow10_k36 = 192'h00000000000000000000000000000000000000e8d4a51000;
+      6'd13: pow10_k36 = 192'h00000000000000000000000000000000000009184e72a000;
+      6'd14: pow10_k36 = 192'h0000000000000000000000000000000000005af3107a4000;
+      6'd15: pow10_k36 = 192'h0000000000000000000000000000000000038d7ea4c68000;
+      6'd16: pow10_k36 = 192'h00000000000000000000000000000000002386f26fc10000;
+      6'd17: pow10_k36 = 192'h00000000000000000000000000000000016345785d8a0000;
+      6'd18: pow10_k36 = 192'h000000000000000000000000000000000de0b6b3a7640000;
+      6'd19: pow10_k36 = 192'h000000000000000000000000000000008ac7230489e80000;
+      6'd20: pow10_k36 = 192'h000000000000000000000000000000056bc75e2d63100000;
+      6'd21: pow10_k36 = 192'h0000000000000000000000000000003635c9adc5dea00000;
+      6'd22: pow10_k36 = 192'h0000000000000000000000000000021e19e0c9bab2400000;
+      6'd23: pow10_k36 = 192'h0000000000000000000000000000152d02c7e14af6800000;
+      6'd24: pow10_k36 = 192'h0000000000000000000000000000d3c21bcecceda1000000;
+      6'd25: pow10_k36 = 192'h00000000000000000000000000084595161401484a000000;
+      6'd26: pow10_k36 = 192'h0000000000000000000000000052b7d2dcc80cd2e4000000;
+      6'd27: pow10_k36 = 192'h000000000000000000000000033b2e3c9fd0803ce8000000;
+      6'd28: pow10_k36 = 192'h000000000000000000000000204fce5e3e25026110000000;
+      6'd29: pow10_k36 = 192'h000000000000000000000001431e0fae6d7217caa0000000;
+      6'd30: pow10_k36 = 192'h00000000000000000000000c9f2c9cd04674edea40000000;
+      6'd31: pow10_k36 = 192'h00000000000000000000007e37be2022c0914b2680000000;
+      6'd32: pow10_k36 = 192'h0000000000000000000004ee2d6d415b85acef8100000000;
+      6'd33: pow10_k36 = 192'h00000000000000000000314dc6448d9338c15b0a00000000;
+      6'd34: pow10_k36 = 192'h00000000000000000001ed09bead87c0378d8e6400000000;
+      6'd35: pow10_k36 = 192'h00000000000000000013426172c74d822b878fe800000000;
+      default: pow10_k36 = 192'd1;
+    endcase
+  endfunction
+
   function automatic int dec_digits192(input logic [191:0] d);
-    logic [191:0] t;
     int n;
-    t = d; n = 1;
-    // A 192-bit unsigned value has at most 58 decimal digits.
-    for (int i = 0; i < 58; i = i + 1) begin
-      if (t >= 192'd10) begin
-        t = t / 192'd10;
-        n = n + 1;
-      end
-    end
+    // Digit count by exact 10^k threshold comparison.  A 192-bit unsigned
+    // value has at most 58 decimal digits, so 10^1..10^57 decide the count.
+    // This is the same result as the former 58-step divide-by-10 loop but
+    // without 58 combinational 192-bit dividers.
+    n = 1;
+    if (d >= 192'h00000000000000000000000000000000000000000000000a) n = 2;
+    if (d >= 192'h000000000000000000000000000000000000000000000064) n = 3;
+    if (d >= 192'h0000000000000000000000000000000000000000000003e8) n = 4;
+    if (d >= 192'h000000000000000000000000000000000000000000002710) n = 5;
+    if (d >= 192'h0000000000000000000000000000000000000000000186a0) n = 6;
+    if (d >= 192'h0000000000000000000000000000000000000000000f4240) n = 7;
+    if (d >= 192'h000000000000000000000000000000000000000000989680) n = 8;
+    if (d >= 192'h000000000000000000000000000000000000000005f5e100) n = 9;
+    if (d >= 192'h00000000000000000000000000000000000000003b9aca00) n = 10;
+    if (d >= 192'h0000000000000000000000000000000000000002540be400) n = 11;
+    if (d >= 192'h00000000000000000000000000000000000000174876e800) n = 12;
+    if (d >= 192'h00000000000000000000000000000000000000e8d4a51000) n = 13;
+    if (d >= 192'h00000000000000000000000000000000000009184e72a000) n = 14;
+    if (d >= 192'h0000000000000000000000000000000000005af3107a4000) n = 15;
+    if (d >= 192'h0000000000000000000000000000000000038d7ea4c68000) n = 16;
+    if (d >= 192'h00000000000000000000000000000000002386f26fc10000) n = 17;
+    if (d >= 192'h00000000000000000000000000000000016345785d8a0000) n = 18;
+    if (d >= 192'h000000000000000000000000000000000de0b6b3a7640000) n = 19;
+    if (d >= 192'h000000000000000000000000000000008ac7230489e80000) n = 20;
+    if (d >= 192'h000000000000000000000000000000056bc75e2d63100000) n = 21;
+    if (d >= 192'h0000000000000000000000000000003635c9adc5dea00000) n = 22;
+    if (d >= 192'h0000000000000000000000000000021e19e0c9bab2400000) n = 23;
+    if (d >= 192'h0000000000000000000000000000152d02c7e14af6800000) n = 24;
+    if (d >= 192'h0000000000000000000000000000d3c21bcecceda1000000) n = 25;
+    if (d >= 192'h00000000000000000000000000084595161401484a000000) n = 26;
+    if (d >= 192'h0000000000000000000000000052b7d2dcc80cd2e4000000) n = 27;
+    if (d >= 192'h000000000000000000000000033b2e3c9fd0803ce8000000) n = 28;
+    if (d >= 192'h000000000000000000000000204fce5e3e25026110000000) n = 29;
+    if (d >= 192'h000000000000000000000001431e0fae6d7217caa0000000) n = 30;
+    if (d >= 192'h00000000000000000000000c9f2c9cd04674edea40000000) n = 31;
+    if (d >= 192'h00000000000000000000007e37be2022c0914b2680000000) n = 32;
+    if (d >= 192'h0000000000000000000004ee2d6d415b85acef8100000000) n = 33;
+    if (d >= 192'h00000000000000000000314dc6448d9338c15b0a00000000) n = 34;
+    if (d >= 192'h00000000000000000001ed09bead87c0378d8e6400000000) n = 35;
+    if (d >= 192'h00000000000000000013426172c74d822b878fe800000000) n = 36;
+    if (d >= 192'h000000000000000000c097ce7bc90715b34b9f1000000000) n = 37;
+    if (d >= 192'h00000000000000000785ee10d5da46d900f436a000000000) n = 38;
+    if (d >= 192'h00000000000000004b3b4ca85a86c47a098a224000000000) n = 39;
+    if (d >= 192'h0000000000000002f050fe938943acc45f65568000000000) n = 40;
+    if (d >= 192'h000000000000001d6329f1c35ca4bfabb9f5610000000000) n = 41;
+    if (d >= 192'h0000000000000125dfa371a19e6f7cb54395ca0000000000) n = 42;
+    if (d >= 192'h0000000000000b7abc627050305adf14a3d9e40000000000) n = 43;
+    if (d >= 192'h00000000000072cb5bd86321e38cb6ce6682e80000000000) n = 44;
+    if (d >= 192'h0000000000047bf19673df52e37f2410011d100000000000) n = 45;
+    if (d >= 192'h00000000002cd76fe086b93ce2f768a00b22a00000000000) n = 46;
+    if (d >= 192'h0000000001c06a5ec5433c60ddaa16406f5a400000000000) n = 47;
+    if (d >= 192'h00000000118427b3b4a05bc8a8a4de845986800000000000) n = 48;
+    if (d >= 192'h00000000af298d050e4395d69670b12b7f41000000000000) n = 49;
+    if (d >= 192'h00000006d79f82328ea3da61e066ebb2f88a000000000000) n = 50;
+    if (d >= 192'h000000446c3b15f9926687d2c40534fdb564000000000000) n = 51;
+    if (d >= 192'h000002ac3a4edbbfb8014e3ba83411e915e8000000000000) n = 52;
+    if (d >= 192'h00001aba4714957d300d0e549208b31adb10000000000000) n = 53;
+    if (d >= 192'h00010b46c6cdd6e3e0828f4db456ff0c8ea0000000000000) n = 54;
+    if (d >= 192'h000a70c3c40a64e6c51999090b65f67d9240000000000000) n = 55;
+    if (d >= 192'h006867a5a867f103b2fffa5a71fba0e7b680000000000000) n = 56;
+    if (d >= 192'h04140c78940f6a24fdffc78873d4490d2100000000000000) n = 57;
+    if (d >= 192'h28c87cb5c89a2571ebfdcb54864ada834a00000000000000) n = 58;
     dec_digits192 = n;
   endfunction
 
+  // Formatter-only digit count, saturated at 8.  In the fixed-notation branch
+  // flen <= slen <= 23 bounds int_len at 7, and any value of 8 or more forces
+  // scientific notation in the use_sci test, so the exact count above 7 is not
+  // observable.  Keeping this helper separate lets synthesis drop the 57-wide
+  // exact threshold tree (it is retained for the unit bench).
+  function automatic int dec_digits8(input logic [191:0] d);
+    int n;
+    n = 1;
+    if (d >= 192'd10)       n = 2;
+    if (d >= 192'd100)      n = 3;
+    if (d >= 192'd1000)     n = 4;
+    if (d >= 192'd10000)    n = 5;
+    if (d >= 192'd100000)   n = 6;
+    if (d >= 192'd1000000)  n = 7;
+    if (d >= 192'd10000000) n = 8;
+    dec_digits8 = n;
+  endfunction
+
+  // dec_scale with the 10^|k| value supplied by the caller.  The two call
+  // sites in the formatter reuse 10^p and 10^|p-de| instead of instantiating
+  // a separate pow10_192 multiplier bank for every branch and call.
   function automatic logic [191:0] dec_scale(input logic [191:0] v,
-                                              input int k);
+                                              input int k,
+                                              input logic [191:0] pwk);
     logic [383:0] prod;
     logic [191:0] den, d, rem;
     if (k >= 0) begin
-      prod = {192'd0, v} * {192'd0, pow10_192(k)};
+      prod = {192'd0, v} * {192'd0, pwk};
       d    = prod[287:96];
       rem  = {96'd0, prod[95:0]};
       if (rem >= (192'd1 << 95))
         d = d + 192'd1;
     end else begin
-      den = pow10_192(-k) << 96;
+      den = pwk << 96;
       d   = v / den;
       rem = v % den;
       if (({1'b0, rem} << 1) >= {1'b0, den})
@@ -1233,9 +1388,12 @@ module besm6_math (
     dec_scale = d;
   endfunction
 
-  logic [7:0]  fbuf [0:63];
-  logic [7:0]  ftmp [0:63];
-  logic [3:0]  fdig [0:63];
+  // Bounded formatter scratch.  fmt_width is 5 bits (<=31), so fbuf only
+  // needs 0..35 (six 6-byte words, the last partially used).  In the fixed
+  // notation branch int_len <= 7 (see flen <= slen), so ftmp/fdig are smaller.
+  logic [7:0]  fbuf [0:35];
+  logic [7:0]  ftmp [0:23];
+  logic [3:0]  fdig [0:15];
   logic [47:0] fmt_word;
   logic [3:0]  fmt_prec;
   logic [4:0]  fmt_width;
@@ -1249,24 +1407,28 @@ module besm6_math (
   assign fbase = fmt_widx * 6;
 
   always @* begin
-    logic [191:0] V, Df, Ds, p10, intp, fracp, prod, lim, dtmp, thr;
+    logic [191:0] V, Df, Ds, intp, fracp, p10p;
+    logic [127:0] thr, thr_num;
+    logic [63:0]  fracq, p10q, Dsq, limq, dtmp;
+    logic [31:0]  intq;
+    logic [191:0] pmd;
     logic [40:0]  mag;
     int           e, de, p, w, i, n, pos, int_len, flen, slen, clen, off, absde;
+    int           kabs;
     logic         neg, good, use_sci, ovf;
 
     // The formatter is combinational; its temporary arrays and branch-local
     // values must not retain data from a previous request.
-    V = '0; Df = '0; Ds = '0; p10 = '0; intp = '0; fracp = '0;
-    prod = '0; lim = '0; dtmp = '0; thr = '0; mag = '0;
+    V = '0; Df = '0; Ds = '0; intp = '0; fracp = '0;
+    fracq = '0; p10q = '0; Dsq = '0; limq = '0; intq = '0; p10p = '0;
+    pmd = '0; thr_num = '0; thr = '0; dtmp = '0; mag = '0;
     e = 0; de = 0; p = 0; w = 0; i = 0; n = 0; pos = 0;
-    int_len = 0; flen = 0; slen = 0; clen = 0; off = 0; absde = 0;
+    int_len = 0; flen = 0; slen = 0; clen = 0; off = 0; absde = 0; kabs = 0;
     neg = 1'b0; good = 1'b0; use_sci = 1'b0; ovf = 1'b0;
     fmt_len = 8'd0; fmt_ovf = 1'b0;
-    for (i = 0; i < 64; i = i + 1) begin
-      fbuf[i] = 8'h20;
-      ftmp[i] = 8'h20;
-      fdig[i] = 4'd0;
-    end
+    for (i = 0; i < 36; i = i + 1) fbuf[i] = 8'h20;
+    for (i = 0; i < 24; i = i + 1) ftmp[i] = 8'h20;
+    for (i = 0; i < 16; i = i + 1) fdig[i] = 4'd0;
 
     neg = fmt_word[40];
     e   = {25'd0, fmt_word[47:41]};
@@ -1278,28 +1440,75 @@ module besm6_math (
     if (mag == 0) begin
       de = 0;
     end else begin
-      p10 = P20; de = -20;
-      for (i = -20; i <= 19; i = i + 1) begin
-        if (V >= p10) de = i;
-        p10 = p10 * 192'd10;
-      end
+      // Exact fold of the former p10 = P20; p10 = p10*10 chain (mod 2^192).
+      // 40 constant comparators replace 40 combinational 192x192 multipliers.
+      de = -20;
+      if (V >= 192'h00000000000000000000000000000000000000002f394219) de = -20;
+      if (V >= 192'h0000000000000000000000000000000000000001d83c94fa) de = -19;
+      if (V >= 192'h0000000000000000000000000000000000000012725dd1c4) de = -18;
+      if (V >= 192'h00000000000000000000000000000000000000b877aa31a8) de = -17;
+      if (V >= 192'h0000000000000000000000000000000000000734aca5f090) de = -16;
+      if (V >= 192'h000000000000000000000000000000000000480ebe7b65a0) de = -15;
+      if (V >= 192'h000000000000000000000000000000000002d09370d1f840) de = -14;
+      if (V >= 192'h00000000000000000000000000000000001c25c26833b280) de = -13;
+      if (V >= 192'h00000000000000000000000000000000011979981204f900) de = -12;
+      if (V >= 192'h000000000000000000000000000000000afebff0b431ba00) de = -11;
+      if (V >= 192'h000000000000000000000000000000006df37f6709f14400) de = -10;
+      if (V >= 192'h000000000000000000000000000000044b82fa06636ca800) de = -9;
+      if (V >= 192'h0000000000000000000000000000002af31dc43fe23e9000) de = -8;
+      if (V >= 192'h000000000000000000000000000001ad7f29aa7ed671a000) de = -7;
+      if (V >= 192'h000000000000000000000000000010c6f7a0a8f460704000) de = -6;
+      if (V >= 192'h0000000000000000000000000000a7c5ac46998bc4628000) de = -5;
+      if (V >= 192'h00000000000000000000000000068db8bac1ff75abd90000) de = -4;
+      if (V >= 192'h000000000000000000000000004189374b93fa98b67a0000) de = -3;
+      if (V >= 192'h000000000000000000000000028f5c28f3c7c9f720c40000) de = -2;
+      if (V >= 192'h0000000000000000000000001999999985cde3a747a80000) de = -1;
+      if (V >= 192'h000000000000000000000000ffffffff3a0ae488cc900000) de = 0;
+      if (V >= 192'h000000000000000000000009fffffff8446ced57fda00000) de = 1;
+      if (V >= 192'h000000000000000000000063ffffffb2ac41456fe8400000) de = 2;
+      if (V >= 192'h0000000000000000000003e7fffffcfaba8cb65f12800000) de = 3;
+      if (V >= 192'h00000000000000000000270fffffe1cb497f1fb6b9000000) de = 4;
+      if (V >= 192'h00000000000000000001869ffffed1f0def73d233a000000) de = 5;
+      if (V >= 192'h0000000000000000000f423ffff43368b5a8636044000000) de = 6;
+      if (V >= 192'h00000000000000000098967fff8a02171893e1c2a8000000) de = 7;
+      if (V >= 192'h000000000000000005f5e0fffb6414e6f5c6d19a90000000) de = 8;
+      if (V >= 192'h00000000000000003b9ac9ffd1e8d10599c43009a0000000) de = 9;
+      if (V >= 192'h0000000000000002540be3fe33182a3801a9e06040000000) de = 10;
+      if (V >= 192'h00000000000000174876e7edfef1a63010a2c3c280000000) de = 11;
+      if (V >= 192'h00000000000000e8d4a50f4bf5707de0a65ba59900000000) de = 12;
+      if (V >= 192'h00000000000009184e7298f79664eac67f9477fa00000000) de = 13;
+      if (V >= 192'h0000000000005af31079f9abdff12bc0fbccafc400000000) de = 14;
+      if (V >= 192'h0000000000038d7ea4c3c0b6bf6bb589d5fedda800000000) de = 15;
+      if (V >= 192'h00000000002386f26fa587237a3517625bf4a89000000000) de = 16;
+      if (V >= 192'h00000000016345785c774762c612e9d7978e95a000000000) de = 17;
+      if (V >= 192'h000000000de0b6b39ca8c9dbbcbd226beb91d84000000000) de = 18;
+      if (V >= 192'h000000008ac723041e97e2955f63583733b2728000000000) de = 19;
     end
 
     p = {28'd0, fmt_prec};
     w = {27'd0, fmt_width};
-    Df   = dec_scale(V, p);
-    lim  = pow10_192(p);
-    thr  = ((192'd1 << 96) + lim - 192'd1) / lim;
-    good = (mag == 0) || (de >= 0) || (V >= thr);
-    Ds   = dec_scale(V, p - de);
-    lim  = pow10_192(p + 1);
-    if (Ds >= lim) begin
-      Ds = Ds / 192'd10;
+    // 10^p is a pure function of the 4-bit precision; evaluate it once.
+    p10p = pow10_p16(p[3:0]);
+    p10q = p10p[63:0];              // p <= 15, so 10^p < 2^50
+    Df   = dec_scale(V, p, p10p);
+    // The threshold numerator is < 2^97 and 10^p < 2^50, so this is a
+    // 128/64 divider, not 192/192.
+    thr_num = (128'd1 << 96) + {64'd0, p10q} - 128'd1;
+    thr  = thr_num / {64'd0, p10q};
+    good = (mag == 0) || (de >= 0) || (V >= {64'd0, thr});
+    kabs = (p >= de) ? (p - de) : (de - p);
+    pmd  = pow10_k36(kabs[5:0]);
+    Ds   = dec_scale(V, p - de, pmd);
+    // de is floor(log10|value|), so Ds < 10^(p+2) <= 10^17 < 2^57.
+    Dsq  = Ds[63:0];
+    limq = (p10q << 3) + (p10q << 1); // exact 10*10^p = 10^(p+1)
+    if (Dsq >= limq) begin
+      Dsq = Dsq / 64'd10;
       de = de + 1;
     end
 
-    intp    = (p == 0) ? Df : Df / pow10_192(p);
-    int_len = dec_digits192(intp);
+    intp    = (p == 0) ? Df : Df / p10p;
+    int_len = dec_digits8(intp);
     flen    = (neg ? 1 : 0) + int_len + ((p > 0) ? (1 + p) : 0);
     slen    = (neg ? 1 : 0) + ((p > 0) ? (2 + p) : 1) + 5;
     use_sci = !(good && (flen <= slen));
@@ -1309,24 +1518,28 @@ module besm6_math (
     pos = 0;
     if (neg) begin ftmp[pos] = 8'h2D; pos = pos + 1; end
     if (!use_sci) begin
-      fracp = (p == 0) ? 192'd0 : Df % pow10_192(p);
-      dtmp = intp; n = int_len;
-      for (i = 0; i < 64; i = i + 1) begin
+      fracp = (p == 0) ? 192'd0 : Df % p10p;
+      // This branch is reachable only when flen <= slen <= 23, which bounds
+      // int_len at 7 (intp < 10^7).  Narrowing after the wide Df/pow10_192
+      // division keeps the digit extraction 32-bit instead of 192-bit.
+      intq = intp[31:0]; n = int_len;
+      for (i = 0; i < 8; i = i + 1) begin
         if (i < n) begin
-          fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
+          fdig[i] = 4'(intq % 32'd10); intq = intq / 32'd10;
         end
       end
-      for (i = 63; i >= 0; i = i - 1) begin
+      for (i = 7; i >= 0; i = i - 1) begin
         if (i < n) begin
           ftmp[pos] = 8'h30 + {4'd0, fdig[i]}; pos = pos + 1;
         end
       end
       if (p > 0) begin
         ftmp[pos] = 8'h2E; pos = pos + 1;
-        dtmp = fracp;
+        // fracp < 10^p <= 10^15 < 2^50, so a 64-bit extraction is exact.
+        fracq = fracp[63:0];
         for (i = 0; i < 16; i = i + 1) begin
           if (i < p) begin
-            fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
+            fdig[i] = 4'(fracq % 64'd10); fracq = fracq / 64'd10;
           end
         end
         for (i = 15; i >= 0; i = i - 1) begin
@@ -1336,14 +1549,17 @@ module besm6_math (
         end
       end
     end else begin
-      dtmp = Ds / pow10_192(p);
+      // After the de adjustment Ds < 10^(p+1) <= 10^16, so both the integer
+      // digit and the fractional remainder fit in 64 bits.
+      fracq = Dsq;
+      dtmp  = fracq / p10q;
       ftmp[pos] = 8'h30 + dtmp[7:0]; pos = pos + 1;
       if (p > 0) begin
         ftmp[pos] = 8'h2E; pos = pos + 1;
-        dtmp = Ds % pow10_192(p);
+        fracq = fracq % p10q;
         for (i = 0; i < 16; i = i + 1) begin
           if (i < p) begin
-            fdig[i] = 4'(dtmp % 192'd10); dtmp = dtmp / 192'd10;
+            fdig[i] = 4'(fracq % 64'd10); fracq = fracq / 64'd10;
           end
         end
         for (i = 15; i >= 0; i = i - 1) begin
@@ -1365,7 +1581,7 @@ module besm6_math (
       if (ovf) begin
         for (i = 0; i < 32; i = i + 1) if (i < w) fbuf[i] = ftmp[i];
       end else begin
-        for (i = 0; i < 64; i = i + 1) if (i < clen) fbuf[i] = ftmp[i];
+        for (i = 0; i < 24; i = i + 1) if (i < clen) fbuf[i] = ftmp[i];
       end
     end else begin
       if (ovf) begin
@@ -1373,7 +1589,7 @@ module besm6_math (
         for (i = 0; i < 32; i = i + 1) if (i < w) fbuf[i] = ftmp[off + i];
       end else begin
         off = w - clen;
-        for (i = 0; i < 64; i = i + 1) if (i < clen) fbuf[off + i] = ftmp[i];
+        for (i = 0; i < 24; i = i + 1) if (i < clen) fbuf[off + i] = ftmp[i];
       end
     end
     fmt_len = w[7:0];
@@ -1529,27 +1745,27 @@ module besm6_math (
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd1) begin
-                  a_o  <= b6_sin(a_lat);
+                  a_o  <= b6_sin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd2) begin
-                  a_o  <= b6_cos(a_lat);
+                  a_o  <= b6_cos_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd3) begin
-                  a_o  <= b6_atan(a_lat);
+                  a_o  <= b6_atan_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd4) begin
-                  a_o  <= b6_asin(a_lat);
+                  a_o  <= b6_asin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd5) begin
-                  a_o  <= b6_log(a_lat);
+                  a_o  <= b6_log_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd6) begin
-                  a_o  <= b6_exp(a_lat);
+                  a_o  <= b6_exp_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd7) begin
@@ -1638,28 +1854,28 @@ module besm6_math (
 
               C_S51, C_S52, C_S53, C_S54, C_S55, C_S56: begin
                 if (op_lat == C_S51 && m14_lat == 15'd0) begin
-                  a_o  <= b6_sin(a_lat);
+                  a_o  <= b6_sin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if ((op_lat == C_S51 && m14_lat == 15'd1) ||
                              (op_lat == C_S52 && m14_lat == 15'd0)) begin
-                  a_o  <= b6_cos(a_lat);
+                  a_o  <= b6_cos_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S53 && m14_lat == 15'd0) begin
-                  a_o  <= b6_atan(a_lat);
+                  a_o  <= b6_atan_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S54 && m14_lat == 15'd0) begin
-                  a_o  <= b6_asin(a_lat);
+                  a_o  <= b6_asin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S55 && m14_lat == 15'd0) begin
-                  a_o  <= b6_log(a_lat);
+                  a_o  <= b6_log_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S56 && m14_lat == 15'd0) begin
-                  a_o  <= b6_exp(a_lat);
+                  a_o  <= b6_exp_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else begin
