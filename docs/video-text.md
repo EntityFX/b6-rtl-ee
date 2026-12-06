@@ -243,11 +243,14 @@ M1..M15.  M15 is the stack pointer.  Only values are octal.
 
 ## Debug page
 
-The DEBUG page is generated combinationally from the bundle; it is not a
-writable text page.  It follows the historical monitor/dialog practice of
+The DEBUG page follows the historical monitor/dialog practice of
 **one register per line** and shows the main registers first, then the auxiliary
-state after a separator.  Values are grouped octal (see the number-format
-table); register numbers are decimal M0..M15.  Layout at 128x48:
+state after a separator.  It is **pre-rendered**: `debug_char` / `mem_char` /
+`menu_char` run in a small format engine while the framebuffer renderer is
+idle, and the vblank scan reads a shared 16-bit `page_ram` exactly like the
+ACPU/TERM rings.  The pixel scan path no longer evaluates the formatter muxes.
+Values are grouped octal (see the number-format table); register numbers are
+decimal M0..M15.  Layout at 128x48:
 
 ```text
 BESM-6 DEBUG
@@ -401,6 +404,13 @@ it from 80x30 = 2,400 cells to 128x48 = 6,144 cells.  The page rings are
 | Compact page cells | 24x80 = 1,920 | 24x128 = 3,072 |
 | Compact page bits | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
 | Compact 1-page total | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
+| DEBUG/MENU page RAM bits | 30 x 80 x 16 = 38,400 | 48 x 128 x 16 = 98,304 |
+
+The DEBUG/MENU page RAM is one shared 16-bit array; 128x48 is
+98,304 bits (about 6 `DPX9B`), 80x30 is 38,400 bits (about 3 `DPX9B`).  This is
+an estimate; module mapping is deferred while the 8.33 MHz P&R owns the heavy
+lock.  With the gathered 222/340 baseline plus status (1), ACPU scrollback (6)
+and this page RAM (6), the arithmetic budget is **235/340**, 105 free.
 
 Full mode:
 
@@ -478,7 +488,18 @@ Drive `retired_i`, `cycles_i`, the flags and the flat debug bundle from the
 CPU/pipeline.  These inputs are sampled directly on `pclk`; crossing from
 another clock domain requires synchronizers or an async FIFO.  The status text
 is refreshed every 1 Hz for uptime/CPI and every framebuffer redraw for the
-live RET/CYC and debug fields.
+live RET/CYC and debug fields.  DEBUG/MENU are snapshotted by the page-RAM
+format pass before the vblank render; a very recent live-register change can
+therefore appear one frame later than in the old combinational scan.
+
+## BSRAM / timing note
+
+The DEBUG/MENU page RAM is **98,304 bits** at 128x48 (about **6 DPX9B**) and
+38,400 bits at 80x30 (about **3 DPX9B**).  This is an estimate, not a mapped
+result: module-level Yosys is deferred while the 8.33 MHz P&R owns the heavy
+lock.  The page formatter runs three clocks per cell (18,432 clocks for wide)
+and the framebuffer scan 6,144 clocks, fitting inside the ~36,000-clock
+vblank.  fmax is **not measured** until the next routed build.
 
 ## Resource estimate
 
@@ -568,7 +589,8 @@ The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
   `DE=307200`, no non-black pixels outside `de`, and no `X`;
 * the captured 5x10 glyph has rows 1..7 used and rows 0/8/9 blank.
 
-Result (2026-12): **10 passed** for `tests/test_besm6_video_text.py`; the
+Result (2026-12): **11 passed** for `tests/test_besm6_video_text.py` (including
+the page-RAM/scan-path source check); the
 testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
 `TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
 passes the source, simulation and core-mapping checks and prints
