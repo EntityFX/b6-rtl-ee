@@ -59,7 +59,7 @@ are **never** inferred from simulation or from a `.fs` file.
 | Gate | Requirement | Status | Evidence |
 |---|---|---|---|
 | **R0.1** | Clean/dirty provenance, SHA, params/defines/seed/threads, chipdb/packer versions, input JSON SHA; `.fs` byte-identical over two builds. | **NOT CHECKED** | One routed `.fs` with a full manifest; no second build. See §4.1. |
-| **R0.2** | Three independent `create_clock` domains (50 MHz / 8.333 MHz / 25.000 MHz), automatic binding, per-domain WNS >= 0, intra/inter separated, hold explicit. | **FAIL** | Constraints and binding PASS; routed pixel 19.206 MHz is below 25 MHz; 50 MHz and the constrained run are NOT CHECKED; hold FAIL. See §4.2 and [`timing-gate.md`](timing-gate.md). |
+| **R0.2** | Three independent `create_clock` domains (50 MHz / 8.333 MHz / 25.000 MHz), automatic binding, per-domain WNS >= 0, intra/inter separated, hold explicit. | **FAIL** | Constraints and binding **PASS**. Routed no-SDC: `clk_soc` **8.603 MHz / 8.333** → **PASS**, ~3.2 % margin; `clk_pix` **19.206 MHz** → **FAIL vs 25 MHz**; `clk_50m` 471 MHz but **unconstrained / NOT CHECKED**. Constrained SDC run **in progress / NOT CHECKED**; hold **FAIL**. See §4.2 and [`timing-gate.md`](timing-gate.md). |
 | **R0.3** | CDC register, synchronizer chains, reset release, bundled-data payload setup, explicit list of what STA does not check; zero unexplained unconstrained paths in the supported STA scope. | **NOT CHECKED** | Register and directed CDC stress PASS; no routed per-domain STA/CDC run. See §4.3 and [`cdc-register.md`](cdc-register.md). |
 | **R0.4** | Power -> menu -> select job -> automatic run of the selected job (selection itself manual). | **NOT CHECKED** | Simulation reaches menu, selection, loader handover and 70,747 retired instructions; the math-off build then traps at `*50`. No power-on or board run. See §4.4. |
 | **R0.5** | At least 3 verified jobs compatible with math-off. | **FAIL** | 0/3. `assem.dub` is proven math-off-incompatible: it traps at `*50` after 70,747 retired. The other two jobs were not run. The hosted 13/13 regression is default-service, not math-off and not this path. See §4.5. |
@@ -119,7 +119,9 @@ The host job/card path itself is deterministic: rebuilding the ASSEM card
 twice produces the same card SHA-256 (`0036c86b...`) and the same 40-word job
 image (`b82d5ad2...`), covered by
 `tests/test_besm6_menu_job_run.py`. That is input reproducibility, not the
-`.fs` criterion.
+`.fs` criterion. This manifest is for the pre-optimization netlist; the merged
+fanout/page-RAM RTL needs a new manifest and `.fs` before R0.1 can be
+re-opened.
 
 ### 4.2 R0.2 per-domain timing
 
@@ -146,29 +148,36 @@ Result: all three `create_clock` targets bound (`clk_50m_i`, `pix_clk_q/Q`,
 `soc_clk_q/Q`). A missing/renamed target exits non-zero and refuses the
 `--freq` fallback.
 
-**Routed run caveat:** the available routed artifact is explicitly a
-`-NoSdc` run with global `--freq 8.333` (manifest §"No-SDC routed timing").
-The gate tool reports:
+**Routed no-SDC report (corrected numbers):** the available routed artifact
+is explicitly a `-NoSdc` run with a single global `--freq 8.333` constraint
+(manifest §"No-SDC routed timing"). It does not apply the per-domain SDC. The
+corrected achieved numbers are:
 
-| Domain | Required period | Applied constraint | Routed fmax | Slack | Verdict |
+| Domain | Required period | Applied constraint (no-SDC run) | Routed fmax | Slack | Verdict |
 |---|---:|---:|---:|---:|---|
-| `clk_50m` | 20.000 ns | 120.005 ns | 471.254 MHz | — | **NOT CHECKED** (`--freq` fallback) |
-| `clk_pix` | 40.000 ns | 120.005 ns | 19.206 MHz | -12.06 ns vs 25 MHz | **FAIL** |
-| `clk_soc` | 120.000 ns | 120.005 ns | 8.603 MHz | +3.762 ns | **PASS** |
+| `clk_soc` | 120.000 ns (8.333 MHz) | 120.005 ns (8.333 MHz) | **8.603 MHz** | **+3.762 ns** | **PASS**, ~3.2 % above 8.333 MHz |
+| `clk_pix` | 40.000 ns (25.000 MHz) | 120.005 ns (8.333 MHz) | **19.206 MHz** | -12.06 ns vs 25 MHz | **FAIL vs 25 MHz** |
+| `clk_50m` | 20.000 ns (50 MHz) | 120.005 ns (8.333 MHz) | 471.254 MHz | — | **unconstrained / NOT CHECKED** |
+
+`clk_soc` is the only domain the no-SDC run actually constrained at its
+profile period; it passes with about 3 % margin. `clk_pix` was compared
+against the global 8.333 MHz period, not 40 ns; its achieved 19.206 MHz is
+still below the 25 MHz requirement, so the pixel gate is **FAIL** regardless
+of the `PASS at 8.33` line in the log. `clk_50m` was not constrained at 20 ns;
+its 471 MHz is informational only and the domain is **NOT CHECKED**.
 
 The pre-route estimate for the same attempt was 21.58 MHz on `clk_pix`
 (10.01 MHz `clk_soc`, 639.80 MHz `clk_50m`); both pre-route and routed pixel
-numbers are below 25 MHz, so the pixel gate is FAIL regardless of the global
-`PASS at 8.33` line in the log. The constrained per-domain run (SDC applied,
-no `--freq`) is **NOT CHECKED**. The same gate tool with both `--report` and
-`--log` reports the three domains as ambiguous because the log adds a second
-clock object and exits 1; the report-only table above is used for the achieved
-fmax, and the log is used only for the constraint caveat. Hold: the routed
-report/log has 10 hold/min warnings with negative `clk_soc` slack; this is
-recorded as **FAIL (reported negative hold slack, not a full hold signoff)**,
-with the flow caveats in [`timing-gate.md`](timing-gate.md). Intra-domain fmax
-and inter-domain max delays are printed separately by the gate tool; that
-separation is **PASS**.
+numbers are below 25 MHz. The **constrained per-domain SDC run is still in
+progress**; its per-domain WNS is **NOT CHECKED until it lands**. The same
+gate tool with both `--report` and `--log` reports the three domains as
+ambiguous because the log adds a second clock object and exits 1; the
+report-only table above is used for the achieved fmax, and the log is used
+only for the constraint caveat. Hold: the routed report/log has 10 hold/min
+warnings with negative `clk_soc` slack; this is recorded as **FAIL (reported
+negative hold slack, not a full hold signoff)**, with the flow caveats in
+[`timing-gate.md`](timing-gate.md). Intra-domain fmax and inter-domain max
+delays are printed separately by the gate tool; that separation is **PASS**.
 
 Therefore R0.2 is **FAIL**: the 25.000 MHz pixel domain is not met.
 `clk_50m` and the full constrained run remain NOT CHECKED.
@@ -395,7 +404,9 @@ a board load or a RAM/clock electrical test.
 mapping is recorded for the measurement top. **The board-top `.fs`, loading it
 on a board, and any RAM/clock electrical behavior are NOT CHECKED.** Route
 completion alone was not treated as the gate; the `.fs` and pack report are
-the extra evidence.
+the extra evidence. This `.fs` predates the merged `perf/fanout-reset` and
+`perf/video-page-ram` RTL, so it is not evidence for their timing or area; the
+next routed build must re-measure them.
 
 ### 4.10 Test results
 
@@ -409,6 +420,43 @@ the extra evidence.
 | `python -X utf8 tools/prove_menu_job_run.py ...` (math on) | attempt stopped at 403 s, no machine result; NOT CHECKED (§4.6.2) |
 
 These are simulations and host checks. They do not replace the hardware gates.
+
+### 4.11 Landed RTL optimizations and held experiment
+
+These changes are RTL-merged (except the last) but **none has a routed
+timing/fmax result yet**. "Merged" means the RTL and directed tests are in
+master; it is not a timing claim.
+
+| Branch | Landed commits | Status | Evidence |
+|---|---|---|---|
+| `perf/fanout-reset` | `426b43f` RTL, `e2289f3` fanout tool; merged via `5f73483`/`1528e6a` | **RTL merged; timing not measured.** 8 `clk_soc` reset copies + 4 `clk_pix` reset copies; pre-replication nets of **8,912 / 5,062 / 2,611** loads are split across domains. Logic function unchanged; no fmax/WNS claim. | [`fanout-report.md`](fanout-report.md) (load table, replication, verification) |
+| `perf/video-page-ram` | `cdbef12` RTL, `6adfea2` docs; merged via `acd7362`/`d05eae1` | **RTL merged; timing not measured.** DEBUG/MENU page-RAM pre-render removes the formatter from the pixel scan path; directed framebuffer compare gives **0 differing cells** for DEBUG, MEMORY and MENU at both 128x48 and 80x30. Estimate ~**6 DPX9B** for 128x48; arithmetic budget **235/340**, 105 free. | [`video-prerender-fallback.md`](video-prerender-fallback.md) §4, [`video-text.md`](video-text.md) |
+| `perf/core-fetch` | `be7b538` RTL, `3a3cc68` `+CYCLE_REPORT` test | **Held as an experiment, not merged.** Registers the EX branch redirect one cycle before IF; `assem` CPI **+0.213** (3.0373 → 3.2503). No timing measurement; not part of R0. | Branch `perf/core-fetch`, commits `be7b538`, `3a3cc68` |
+
+### 4.12 Throughput reference
+
+The `assem.dub` baseline is **CPI 3.0373**, from **2,673,469 cycles /
+880,206 retired** (pipeline-core Icarus run). Use this as the throughput
+reference for future routed-build and fetch/redirect experiments; it is a
+simulation CPI, not a hardware MIPS number. Real-job execution remains
+**R1-MATH**: the math-off run traps at `*50` (R0.5/R0.6 are **FAIL**).
+Evidence: [`microarchitecture.md`](microarchitecture.md) §13.
+
+### 4.13 What the next routed build must show
+
+- **Per-domain WNS** for `clk_50m` (20 ns), `clk_soc` (120 ns) and `clk_pix`
+  (40 ns), with the profile SDC applied and `check_sdc_pins.py` passing; no
+  `--freq` fallback. Report intra-domain and inter-domain separately.
+- **BSRAM X9 normalization**: one normalized resource count against 340,
+  covering `SP`/`SPX9`/`DPX9B`/`SDPX9B`/`DPB` consistently, including the
+  status-bar block and the ~6-block DEBUG/MENU page RAM; state the normalized
+  total and the free headroom.
+- **Single BUFG** (or the exact clock-resource count) with no duplicated
+  clock net; the portable divider must still be the sourced clock.
+- **Board-top `.fs`** with the real Dock CST/VGA pins, not only the
+  measurement top; route completion alone is not the gate.
+- **Hold** report and the open reset-replication/page-RAM timing effect, so
+  "RTL merged" becomes a measured result.
 
 ## 5. R0.10 disabled list
 
