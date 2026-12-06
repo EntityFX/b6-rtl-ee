@@ -110,25 +110,97 @@ def _active_lines(text: str) -> str:
                      if not line.lstrip().startswith(("#", "//")))
 
 
+def _sv_code(text: str) -> str:
+    return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+
+
+def _parenthesized(text: str, opening: int, target: str) -> str:
+    depth = 0
+    for index in range(opening, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[opening + 1:index]
+    raise ProfileError(f"{target}: unbalanced parameter list")
+
+
+def _module_parameters(source: str, module: str, target: str) -> str:
+    code = _sv_code(source)
+    matches = list(re.finditer(rf"\bmodule\s+{re.escape(module)}\s*#\s*\(", code))
+    if len(matches) != 1:
+        raise ProfileError(f"{target}: expected one {module} parameter list")
+    return _parenthesized(code, matches[0].end() - 1, target)
+
+
+def _instance_parameters(source: str, module: str, target: str) -> str:
+    code = _sv_code(source)
+    matches = list(re.finditer(rf"\b{re.escape(module)}\s*#\s*\(", code))
+    if len(matches) != 1:
+        raise ProfileError(f"{target}: expected one {module} instance")
+    return _parenthesized(code, matches[0].end() - 1, target)
+
+
 def _expect_int_parameter(source: str, name: str, expected: int, target: str) -> None:
-    match = re.search(rf"\bparameter\s+int\s+{name}\s*=\s*([0-9_]+)\b", source)
-    if match is None or int(match.group(1).replace("_", "")) != expected:
+    matches = re.findall(rf"\bparameter\s+int\s+{name}\s*=\s*([^,\n]+)", source)
+    if len(matches) != 1 or not re.fullmatch(r"[0-9_]+", matches[0].strip()) or int(matches[0].strip().replace("_", "")) != expected:
         raise ProfileError(f"{target}: {name} default changed; update profile")
 
 
 def _expect_bit_connection(source: str, name: str, value: int, target: str) -> None:
-    if not re.search(rf"\.{name}\s*\(\s*1'b{value}\s*\)", source):
+    matches = re.findall(rf"\.{name}\s*\(([^()]*)\)", source)
+    if len(matches) != 1 or matches[0].strip() != f"1'b{value}":
         raise ProfileError(f"{target}: {name} connection changed; update profile")
 
 
 def _expect_enabled_parameter(source: str, name: str, target: str) -> None:
-    if not re.search(rf"\bparameter\s+bit\s+{name}\s*=\s*1'b1\b", source):
+    matches = re.findall(rf"\bparameter\s+bit\s+{name}\s*=\s*([^,\n]+)", source)
+    if len(matches) != 1 or matches[0].strip() != "1'b1":
         raise ProfileError(f"{target}: {name} default changed; update profile")
 
 
 def _expect_parameter_forward(source: str, name: str, target: str) -> None:
-    if not re.search(rf"\.{name}\s*\(\s*{name}\s*\)", source):
+    matches = re.findall(rf"\.{name}\s*\(([^()]*)\)", source)
+    if len(matches) != 1 or matches[0].strip() != name:
         raise ProfileError(f"{target}: {name} propagation changed; update profile")
+
+
+def _validate_legacy_precedence(wrapper: str, target: str) -> None:
+    # Fail closed if compatibility precedence changes; parameters are ANDed
+    # with these legacy restrictions at the actual service generate blocks.
+    code = _sv_code(wrapper)
+    expected = """`ifdef BESM6_EXTERNAL_SERVICES
+localparam bit LEGACY_MATH_ENABLED = 1'b0;
+localparam bit LEGACY_PRINT_ENABLED = 1'b0;
+localparam bit LEGACY_MEDIA_ENABLED = 1'b0;
+`else
+`ifdef BESM6_NO_HOSTED_MATH
+localparam bit LEGACY_MATH_ENABLED = 1'b0;
+`elsif BESM6_PRINT_ONLY
+localparam bit LEGACY_MATH_ENABLED = 1'b0;
+`elsif BESM6_MEDIA_ONLY
+localparam bit LEGACY_MATH_ENABLED = 1'b0;
+`else
+localparam bit LEGACY_MATH_ENABLED = 1'b1;
+`endif
+`ifdef BESM6_MEDIA_ONLY
+localparam bit LEGACY_PRINT_ENABLED = 1'b0;
+`else
+localparam bit LEGACY_PRINT_ENABLED = 1'b1;
+`endif
+`ifdef BESM6_PRINT_ONLY
+localparam bit LEGACY_MEDIA_ENABLED = 1'b0;
+`else
+localparam bit LEGACY_MEDIA_ENABLED = 1'b1;
+`endif
+`endif"""
+    normalize = lambda text: re.sub(r"\s+", "", text)
+    if normalize(expected) not in normalize(code):
+        raise ProfileError(f"{target}: legacy service precedence changed")
+    for service in ("MATH", "PRINT", "MEDIA"):
+        if not re.search(rf"\bif\s*\(\s*ENABLE_{service}\s*&&\s*LEGACY_{service}_ENABLED\s*\)\s*begin\s*:\s*g_{service.lower()}\b", code):
+            raise ProfileError(f"{target}: {service} legacy service gate changed")
 
 
 def _validate_binding(target: str, binding: dict[str, Any]) -> None:
@@ -144,18 +216,39 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         return
 
     recipe = _active_lines(_source(binding["recipe"]))
-    _source(binding["filelist"])
-    if f'-f {binding["filelist"]}' not in recipe:
-        raise ProfileError(f"{target}: recipe filelist differs from binding")
-    if f'--top {binding["top"]}' not in recipe:
-        raise ProfileError(f"{target}: recipe top differs from binding")
     # The bindings below describe wrapper defaults.  Any parameter override
     # must be explicitly incorporated into the binding before it is accepted.
-    if re.search(r"(?m)^\s*chparam\b|(?<!\S)-G(?:\s|[A-Za-z_])", recipe):
+    if re.search(r"(?m)^\s*(?:chparam|script)\b|(?<!\S)-G(?:\s|[A-Za-z_])", recipe):
         raise ProfileError(f"{target}: recipe overrides parameters; update binding")
-    math_off = bool(re.search(r"-D\s+BESM6_NO_HOSTED_MATH(?:=1)?\b", recipe))
-    if math_off != binding["math_off"]:
-        raise ProfileError(f"{target}: hosted math define differs from binding")
+    lines = recipe.replace("\\\n", " ").splitlines()
+    reads = [line.split() for line in lines if re.match(r"\s*read_slang\b", line)]
+    expected_read = ["read_slang", "--single-unit", "--unroll-limit", "16000"]
+    if binding["math_off"]:
+        expected_read += ["-D", "BESM6_NO_HOSTED_MATH=1"]
+    expected_read += ["-f", binding["filelist"], "--top", binding["top"]]
+    if reads != [expected_read]:
+        raise ProfileError(f"{target}: recipe read_slang/hosted math options differ from binding")
+
+    entries = _active_lines(_source(binding["filelist"])).splitlines()
+    entries = [line.strip() for line in entries if line.strip()]
+    if any(entry.startswith(("-", "+")) and entry != "+incdir+sv/rtl" for entry in entries):
+        raise ProfileError(f"{target}: unsupported filelist option")
+    required_sources = [binding["boundary"], "sv/rtl/besm6_tang138k_top.sv",
+                        "sv/rtl/besm6_soc_complete_top.sv", "sv/rtl/besm6_xc_wrapper.sv"]
+    if target == "tang138k-vga-8m33":
+        required_sources.append("fpga/tang138k/besm6_tang138k_full_top.sv")
+    for path in required_sources:
+        if entries.count(path) != 1:
+            raise ProfileError(f"{target}: filelist missing or duplicates {path}")
+    for shim, implementation in (("sv/rtl/besm6_tang138k_top.sv", "platform/besm6_tang138k_top.sv"),
+                                 ("sv/rtl/besm6_soc_complete_top.sv", "soc/besm6_soc_complete_top.sv"),
+                                 ("sv/rtl/besm6_xc_wrapper.sv", "services/besm6_xc_wrapper.sv")):
+        if _sv_code(_source(shim)).strip() != f'`include "{implementation}"':
+            raise ProfileError(f"{target}: compatibility entry point changed: {shim}")
+    legacy_define = r"`(?:define|undef)\s+BESM6_(?:EXTERNAL_SERVICES|NO_HOSTED_MATH|PRINT_ONLY|MEDIA_ONLY|PRINT_NO_REAL)\b"
+    for path in (entry for entry in entries if not entry.startswith("+")):
+        if re.search(legacy_define, _sv_code(_source(path))):
+            raise ProfileError(f"{target}: source overrides legacy service defines: {path}")
 
     harness = _source("fpga/tang138k/run_138k_full.ps1")
     validate = re.search(r"\[ValidateSet\(([^\n]+)\)\]\s*\[string\]\$Profile", harness)
@@ -173,24 +266,32 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         raise ProfileError(f"{target}: runner profile selects a different recipe")
 
     # PS/2 is connected in the shared RTL but not at either selected boundary.
-    boundary = _source(binding["boundary"])
+    boundary = _sv_code(_source(binding["boundary"]))
     for signal in ("ps2_clk_i", "ps2_data_i"):
         if not re.search(rf"\.{signal}\s*\(\s*1'b1\s*\)", boundary):
             raise ProfileError(f"{target}: {signal} boundary changed; update profile")
-    _expect_int_parameter(boundary, "MEM_PROFILE", 1, target)
-    _expect_int_parameter(boundary, "CLK_HZ", binding["clock_hz"]["soc_nominal"], target)
-    _expect_int_parameter(boundary, "SOC_CLK_DIV", 6 if binding["math_off"] else 2, target)
-    _expect_int_parameter(boundary, "PLL_IMPL", 0, target)
-    _expect_bit_connection(boundary, "VIDEO_ENABLE", 1, target)
-    _expect_bit_connection(boundary, "VIDEO_WIDE128", 1, target)
+    boundary_params = _module_parameters(boundary, binding["top"], target)
+    _expect_int_parameter(boundary_params, "MEM_PROFILE", 1, target)
+    _expect_int_parameter(boundary_params, "CLK_HZ", binding["clock_hz"]["soc_nominal"], target)
+    _expect_int_parameter(boundary_params, "SOC_CLK_DIV", 6 if binding["math_off"] else 2, target)
+    _expect_int_parameter(boundary_params, "PLL_IMPL", 0, target)
+    child = "besm6_tang138k_full_top" if target == "tang138k-vga-8m33" else "besm6_tang138k_top"
+    boundary_instance = _instance_parameters(boundary, child, target)
+    _expect_bit_connection(boundary_instance, "VIDEO_ENABLE", 1, target)
+    _expect_bit_connection(boundary_instance, "VIDEO_WIDE128", 1, target)
 
     machine = (boundary if target == "tang138k-full-measurement" else
                _source("fpga/tang138k/besm6_tang138k_full_top.sv"))
+    machine_instance = _instance_parameters(machine, "besm6_tang138k_top", target)
     for name in ("PIPE_CORE", "DRUM_ON_SD", "SD_MENU"):
-        _expect_bit_connection(machine, name, 1, target)
-    shared = _source("sv/rtl/platform/besm6_tang138k_top.sv")
-    _expect_int_parameter(shared, "BOARD_CLK_HZ", binding["clock_hz"]["board"], target)
-    clock = _source("sv/rtl/platform/besm6_tang_clock.sv")
+        _expect_bit_connection(machine_instance, name, 1, target)
+    for name in ("MEM_PROFILE", "CLK_HZ", "SOC_CLK_DIV", "PLL_IMPL"):
+        _expect_parameter_forward(boundary_instance, name, target)
+        if machine is not boundary:
+            _expect_parameter_forward(machine_instance, name, target)
+    shared = _sv_code(_source("sv/rtl/platform/besm6_tang138k_top.sv"))
+    _expect_int_parameter(_module_parameters(shared, "besm6_tang138k_top", target), "BOARD_CLK_HZ", binding["clock_hz"]["board"], target)
+    clock = _sv_code(_source("sv/rtl/platform/besm6_tang_clock.sv"))
     if not re.search(r"pix_clk_q\s*<=\s*~pix_clk_q", clock):
         raise ProfileError(f"{target}: pixel divider changed; update profile")
     if not re.search(r"\.PAGED_MMU\s*\(\s*1'b1\s*\)", shared):
@@ -199,16 +300,23 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         raise ProfileError(f"{target}: paging default changed")
     if not re.search(r"mmu_bypass_i\s*=\s*1'b1", shared):
         raise ProfileError(f"{target}: default MMU bypass changed")
-    soc = _source("sv/rtl/soc/besm6_soc_complete_top.sv")
-    wrapper = _source("sv/rtl/services/besm6_xc_wrapper.sv")
+    soc = _sv_code(_source("sv/rtl/soc/besm6_soc_complete_top.sv"))
+    wrapper = _sv_code(_source("sv/rtl/services/besm6_xc_wrapper.sv"))
+    modules = [(boundary, binding["top"])]
+    instances = [boundary_instance]
+    if target == "tang138k-vga-8m33":
+        modules.append((machine, "besm6_tang138k_full_top"))
+        instances.append(machine_instance)
+    modules.extend([(shared, "besm6_tang138k_top"),
+                    (soc, "besm6_soc_complete_top"), (wrapper, "besm6_xc_wrapper")])
+    instances.extend([_instance_parameters(shared, "besm6_soc_complete_top", target),
+                      _instance_parameters(soc, "besm6_xc_wrapper", target)])
     for name in ("ENABLE_MATH", "ENABLE_PRINT", "ENABLE_MEDIA"):
-        for source in (boundary, machine, shared, soc, wrapper):
-            _expect_enabled_parameter(source, name, target)
-        for source in (boundary, machine, shared, soc):
+        for source, module in modules:
+            _expect_enabled_parameter(_module_parameters(source, module, target), name, target)
+        for source in instances:
             _expect_parameter_forward(source, name, target)
-    for legacy in ("BESM6_EXTERNAL_SERVICES", "BESM6_PRINT_ONLY", "BESM6_MEDIA_ONLY"):
-        if re.search(rf"-D\s+{legacy}\b", recipe):
-            raise ProfileError(f"{target}: unexpected legacy service define {legacy}")
+    _validate_legacy_precedence(wrapper, target)
 
 
 def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:

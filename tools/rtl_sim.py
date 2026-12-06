@@ -66,12 +66,14 @@ def locate_simulator(explicit: str | None = None) -> tuple[Path, Path] | None:
 
 
 def cpu_sources() -> list[Path]:
+    # Filelist entries are relative to sv/rtl, not the caller's cwd.  Resolve
+    # ../tb/system as well so callers receive canonical absolute paths.
     files = []
     for raw in (RTL / "besm6_rtl.f").read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("//"):
             continue
-        files.append(RTL / line)
+        files.append((RTL / line).resolve())
     return files
 
 

@@ -1516,10 +1516,6 @@ module besm6_xc_wrapper #(
   assign attach_writable_o = 1'b0;
   assign attach_kind_o = '0;
   assign attach_zero_o = 1'b0;
-  assign media_valid_mask_o = '0;
-  assign media_writable_mask_o = '0;
-  assign media_findable_mask_o = '0;
-  assign media_slot_owned_mask_o = '0;
   assign media_mem_rd_req_o = 1'b0;
   assign media_mem_rd_addr_o = '0;
   assign media_mem_wr_req_o = 1'b0;

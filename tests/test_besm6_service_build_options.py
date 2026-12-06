@@ -83,6 +83,15 @@ class ServiceBuildOptionSourceTests(unittest.TestCase):
         self.assertIn("S_REAL_EXP", post)
         self.assertIn("unsupported_o <= 1'b1", post)
 
+    def test_disabled_media_does_not_create_implicit_probe_nets(self):
+        wrapper = (RTL / "besm6_xc_wrapper.sv").read_text(encoding="utf-8")
+        disabled = wrapper.split("begin : g_media_disabled", 1)[1].split("endgenerate", 1)[0]
+        # Probe masks are not ports of the wrapper. Assigning to those names
+        # here would silently create implicit one-bit nets in permissive tools.
+        for name in ("media_valid_mask_o", "media_writable_mask_o",
+                     "media_findable_mask_o", "media_slot_owned_mask_o"):
+            self.assertNotIn(f"assign {name}", disabled)
+
 
 class ServiceBuildOptionElaborationTests(unittest.TestCase):
     @classmethod

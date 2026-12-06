@@ -111,8 +111,10 @@ function Get-FileSha256([string]$Path) {
 }
 
 # Resolve Verilog `include and C/C++ #include "..." closure from the files
-# actually compiled.  Missing includes are ignored: Verilator will report them
-# if they matter.
+# actually compiled. Hash every existing candidate, since Verilator and C++
+# can search source and include directories in different orders. This also
+# captures compatibility facades and their transitive includes. Missing includes
+# are ignored: Verilator will report them if they matter.
 function Add-IncludeClosure {
     param(
         [System.Collections.Generic.List[string]]$Files,
@@ -131,14 +133,13 @@ function Add-IncludeClosure {
             $candidates = @((Join-Path (Split-Path -Parent $file) $name))
             foreach ($dir in $SearchDirs) { $candidates += (Join-Path $dir $name) }
             foreach ($candidate in $candidates) {
-                if (Test-Path -LiteralPath $candidate) {
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                     $full = [IO.Path]::GetFullPath($candidate)
                     if (-not $Seen.Contains($full)) {
                         $Seen.Add($full) | Out-Null
                         $Files.Add($full)
                         $queue.Enqueue($full)
                     }
-                    break
                 }
             }
         }
@@ -147,29 +148,33 @@ function Add-IncludeClosure {
             $candidates = @((Join-Path (Split-Path -Parent $file) $name))
             foreach ($dir in $SearchDirs) { $candidates += (Join-Path $dir $name) }
             foreach ($candidate in $candidates) {
-                if (Test-Path -LiteralPath $candidate) {
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                     $full = [IO.Path]::GetFullPath($candidate)
                     if (-not $Seen.Contains($full)) {
                         $Seen.Add($full) | Out-Null
                         $Files.Add($full)
                         $queue.Enqueue($full)
                     }
-                    break
                 }
             }
         }
     }
 }
 
-# RTL from the canonical filelist, with besm6_media replaced by the DPI shim.
+# RTL from the canonical filelist; entries are relative to sv/rtl, not cwd.
 $rtl = Get-Content (Join-Path $Repo "sv\rtl\besm6_rtl.f") |
     Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("//") } |
-    ForEach-Object { (Join-Path $Repo ("sv\rtl\" + $_.Trim())) }
+    ForEach-Object { [IO.Path]::GetFullPath((Join-Path $Repo ("sv\rtl\" + $_.Trim()))) }
 # Replace the RTL media block with the DPI shim, keeping compile order so
 # the shim's BESM6_MEDIA_PRINT_FLUSH macro is visible to the wrapper.
+$mediaRtl = [IO.Path]::GetFullPath((Join-Path $Repo "sv\rtl\services\besm6_media.sv"))
+$mediaDpi = Join-Path $Repo "sv\rtl\services\besm6_media_dpi.sv"
+if (@($rtl | Where-Object { $_ -eq $mediaRtl }).Count -ne 1) {
+    throw "expected exactly one canonical media source in besm6_rtl.f"
+}
 $rtl = $rtl | ForEach-Object {
-    if ($_ -match '[\\/]besm6_media\.sv$') {
-        Join-Path $Repo "sv\rtl\besm6_media_dpi.sv"
+    if ($_ -eq $mediaRtl) {
+        $mediaDpi
     } else {
         $_
     }
@@ -200,6 +205,7 @@ if ($MyInvocation.MyCommand.Path) {
     if ($seenFiles.Add($scriptPath)) { $allFiles.Add($scriptPath) }
 }
 Add-IncludeClosure $allFiles $seenFiles @(
+    $Repo,
     (Join-Path $Repo "sv\rtl"),
     (Join-Path $Repo "sv\tb"),
     (Join-Path $Repo "hybrid"),

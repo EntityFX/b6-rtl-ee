@@ -120,8 +120,9 @@ class MachinePipeSourceTests(unittest.TestCase):
             line.strip() for line in filelist.splitlines()
             if line.strip() and not line.strip().startswith("//")
         ]
-        self.assertIn("besm6_core_pipe.sv", entries)
-        self.assertIn("besm6_cpu_top_pipe.sv", entries)
+        basenames = {Path(entry).name for entry in entries}
+        self.assertIn("besm6_core_pipe.sv", basenames)
+        self.assertIn("besm6_cpu_top_pipe.sv", basenames)
 
     def test_machine_switch_keeps_golden_as_default(self) -> None:
         source = MACHINE.read_text(encoding="utf-8")
