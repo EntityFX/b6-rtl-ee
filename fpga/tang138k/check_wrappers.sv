@@ -116,6 +116,11 @@ module besm6_tang138k_clk_profiles_check;
     .clk_pix_5x_o(p5d), .pll_locked_o(lk6), .clock_stub_o(st6));
 endmodule
 
+// 138K VGA board top: full machine, 6:6:6 RGB, HDMI/PS2/page_sel dropped.
+module besm6_tang138k_vga_board_check;
+  besm6_tang138k_vga_board_top dut ();
+endmodule
+
 // Recommended first-bitstream profile wrapper.
 module besm6_tang138k_full_8m33_check;
   besm6_tang138k_full_8m33_top dut ();

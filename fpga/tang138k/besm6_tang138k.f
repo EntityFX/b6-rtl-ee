@@ -76,6 +76,8 @@ sv/rtl/besm6_tang138k_top.sv
 
 // 138K full-machine board wrapper (MEM_PROFILE=1, SD_MENU=1, full services).
 fpga/tang138k/besm6_tang138k_full_top.sv
+// 138K VGA board top: full machine with a 6:6:6 RGB LCD path (no HDMI/PS2).
+fpga/tang138k/besm6_tang138k_vga_board_top.sv
 // Recommended first-bitstream profile: full machine at 8.33 MHz SoC / 25 MHz pix.
 fpga/tang138k/besm6_tang138k_full_8m33_top.sv
 // Intermediate 16.667 MHz integer profile (50/3), no vendor PLL.
