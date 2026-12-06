@@ -41,6 +41,12 @@ param(
   [int]$Threads = 0,
   [double]$Freq = 25.0,
 
+  # Placer knobs for dense designs (passed through to run_pnr.ps1).
+  [ValidateSet('heap', 'sa', 'static')]
+  [string]$Placer = 'heap',
+  [switch]$PlacerNoCtrlSet,
+  [int]$PlacerCellTimeout = -1,
+
   [string]$Json = '',
   [switch]$NoBitstream,
   # Disk hygiene: after P&R keep summary.md, the report JSON, the .fs + SHA.
@@ -292,9 +298,12 @@ try {
       '-NoSdc',
       '-Beta', ($Beta -join ','),
       '-Seed', "$Seed",
-      '-Freq', "$Freq"
+      '-Freq', "$Freq",
+      '-Placer', $Placer
     )
     if ($Threads -gt 0) { $pnrArgs += @('-Threads', "$Threads") }
+    if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
+    if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }
     if ($NoBitstream) { $pnrArgs += '-NoBitstream' }
     Write-Host ''
     Write-Host '=== P&R: GW5AST-138C'

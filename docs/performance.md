@@ -276,6 +276,99 @@ scenario is `51 038 + 4 774 = 55 812 LUT4 (93.2 % of 60K)`,
 **scenario arithmetic, not a fit**. On the unmapped 62 727 build the addition is
 67 501 LUT4 = 112.7 % — over budget.
 
+### 2.9. 138K full machine (`meas/138k-full`, 2026-12-06)
+
+Measured on `GW5AST-LV138PG484AC1/I0` from master `a0392fd` with the mapped
+Gowin ABC9 recipe (`synth_gowin` prefix, `abc9 -maxlut 8 -W 500`) and
+`nextpnr-himbaechel`. The DUT is the shared `besm6_tang138k_top`; the
+measurement wrapper `fpga/tang138k/besm6_tang138k_full_meas_top.sv` only trims
+board I/O with no verified Dock pin map (24-bit RGB, pclk, page_sel, TMDS).
+The VGA balls in `tang138k_full_meas_vga.cst` are **placeholders**.
+
+Configuration: 64K main (`MEM_PROFILE=1`), `SD_MENU=1`, `DRUM_ON_SD=1`,
+`PIPE_CORE=1`, `VIDEO_ENABLE=1`, `VIDEO_COMPACT=0`, `VIDEO_WIDE128=1`
+(128×48, three-page history), `HDMI_PHY_IMPL=0`, `PLL_IMPL=0`. Real
+`besm6_print` and real `besm6_media`; **hosted math tied off** with
+`BESM6_NO_HOSTED_MATH` (see the blocker below). The 194-entry menu
+(`feat/arrow-menu`, WIP `0fb5655`) and octal DEBUG/MEMORY pages
+(`feat/debug-mem`, WIP `fc88ec3`) are **not merged into master** and are not in
+this build.
+
+Mapped co-synthesis, before nextpnr packing:
+
+| Metric | Measured |
+|---|---:|
+| `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 |
+| **LUT1–4 cells** | **69 923** |
+| `ALU` | **9 851** |
+| DFF (`DFF*` total) | **22 175** |
+| BSRAM | **213** = 192 `SP` + 3 `SPX9` + 18 `DPX9B` |
+| `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 |
+
+BSRAM splits exactly as predicted: 64K main = 192 `SP`, SD page cache = 3
+`SPX9`, 128×48 full three-page video = 18 `DPX9B`.
+
+GW5AST-138C placement (`beta 0.5`, seed 1, target 25 MHz,
+`--timing-allow-fail`, `--placer-heap-cell-placement-timeout 0`):
+
+| Metric | Used | Available | % |
+|---|---:|---:|---:|
+| LUT4 | 80 581 | 138 240 | 58.3 % |
+| ALU | 10 658 | 103 680 | 10.3 % |
+| DFF | 22 175 | 138 240 | 16.0 % |
+| BSRAM | 213 | 340 | 62.6 % |
+| fmax (SoC clock, pre-route) | **9.09 MHz** | 25 MHz target | FAIL |
+| routed JSON / bitstream | **none** | — | nextpnr assertion |
+
+**P&R blocker (tool, not fit).** The default heap placer (beta 1.0 or 0.8)
+reports `Unable to find legal placement` even at 58 % LUT4. With
+`--placer-heap-cell-placement-timeout 0` and beta 0.5 a legal placement is
+found (HeAP ~420 s, SA refinement ~490 s), but nextpnr then aborts in
+`create_passthrough_luts`:
+
+```text
+Assertion failure: d_net != nullptr
+  (himbaechel/uarch/gowin/gowin.cc:1224)
+```
+
+No routed JSON and no `.fs` are produced, so this is **not a fit claim** and
+not a bitstream. The pre-route timing estimate before the abort is
+**9.09 MHz** for `dut.clk_soc` against the 25 MHz target, with a large
+negative-slack histogram. Even if the nextpnr assertion is worked around, the
+full machine needs pipelining (or a lower SoC clock) before it can be called
+timing-closed.
+
+**Full machine with real math: synthesis blocker (measured).** The same netlist
+with the default services (real `besm6_math` + print + media) ran for about
+80 minutes and aborted in `techmap`:
+
+```text
+terminate called after throwing an instance of 'std::bad_alloc'
+  what():  std::bad_alloc
+```
+
+Yosys exit code **3**, last pass `23. Executing TECHMAP`, while mapping
+`_80_gw1n_alu` templates for `$alu` cells. No JSON, routed design, fmax or
+bitstream was produced. Cause: `besm6_math.sv` has combinational 192-bit
+arithmetic in the E50 017 formatter (`dec_scale` variable 192×192 multiply,
+`pow10_192` multiply chain, 192-bit divide/modulo) plus the combinational
+82-bit multiply/divide in `besm6_fp_core`; Gowin `arith_map.v` expands every
+`$alu` to per-bit `ALU` primitives. `besm6_xc_wrapper.sv` documents the same
+bottleneck. This is a **synthesis blocker, not a measured LUT overage** — do
+not report it as a fit.
+
+Reproduce (shared heavy-job lock; 60K MIN has priority):
+
+```powershell
+pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
+  -Stage All -NoMath -Beta 1.0 -Seed 1 -LockWaitSeconds 7200
+```
+
+Artifacts (git-ignored): `fpga/tang138k/logs/138k-full/` — `stat-nomath.json`,
+`pnr-<stamp>/summary.md`, `*-report-b1.0-s1.json`, `*-b1.0-s1.fs` + SHA. The
+multi-hundred-MB routed JSON and synth JSON are deleted after P&R; only the
+summary, report, bitstream/SHA and small logs are kept.
+
 ## 3. Optimization backlog
 
 Savings are **estimates**, not measured results, and are not additive: several

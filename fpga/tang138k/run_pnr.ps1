@@ -56,6 +56,14 @@ param(
   [int]$Threads = 0,
   [double]$Freq = 25.0,
 
+  # Placer knobs for dense/high-utilisation experiments: the default heap
+  # cell-placement timeout (8) and control-set awareness can fail to legalise
+  # an otherwise fitting design.  -1 leaves the timeout at the tool default.
+  [ValidateSet('heap', 'sa', 'static')]
+  [string]$Placer = 'heap',
+  [switch]$PlacerNoCtrlSet,
+  [int]$PlacerCellTimeout = -1,
+
   [string]$Sdc = '',
   [switch]$NoSdc,
 
@@ -309,10 +317,16 @@ foreach ($betaValue in $Beta) {
     '--log', $log,
     '--seed', "$Seed",
     '--threads', "$Threads",
-    '--placer', 'heap',
-    '--placer-heap-beta', $betaText,
+    '--placer', $Placer,
     '--top', $top
   )
+  if ($Placer -eq 'heap') {
+    $pnrArgs += @('--placer-heap-beta', $betaText)
+    if ($PlacerNoCtrlSet) { $pnrArgs += '--placer-heap-no-ctrl-set' }
+    if ($PlacerCellTimeout -ge 0) {
+      $pnrArgs += @('--placer-heap-cell-placement-timeout', "$PlacerCellTimeout")
+    }
+  }
   if ($useSdc) { $pnrArgs += @('--sdc', $Sdc) }
   if ($PackOnly) { $pnrArgs += '--pack-only' }
   elseif ($NoRoute) { $pnrArgs += '--no-route' }
