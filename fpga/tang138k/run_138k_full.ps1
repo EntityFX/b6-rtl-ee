@@ -49,11 +49,23 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Per-profile timing SDC.  Empty selects the profile default.  The VGA board
+  # path uses the 8m33 SDC (8.333 MHz SoC / 25 MHz pixel) and runs P&R with
+  # -Sdc, not -NoSdc.  -RequireTimingGate makes a missing/ambiguous domain or
+  # a silent --freq fallback fatal.
+  [string]$Sdc = '',
+  [switch]$RequireTimingGate,
   # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
-  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
+  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (measurement top);
+  # 8m33_vga = the same clocks on the full 40-pin VGA/RGB666 board top;
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
-  [ValidateSet('full', 'nomath', '8m33', '6m25', '5m')]
+  [ValidateSet('full', 'nomath', '8m33', '8m33_vga', '6m25', '5m')]
   [string]$Profile = 'full',
+  # Board-top selector.  -Top vga_board is an alias for -Profile 8m33_vga and
+  # selects besm6_tang138k_vga_board_8m33.ys plus the merged 40-pin CST.  The
+  # default keeps the trimmed measurement top.
+  [ValidateSet('meas', 'vga_board')]
+  [string]$Top = 'meas',
   # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
   # placer internals.  Use only for investigations; logs get large.
   [switch]$PnrDebug,
@@ -93,18 +105,54 @@ $synthLogName = if ($NoMath) { 'synth-nomath.log' } else { 'synth.log' }
 $suffix = if ($NoMath) { '-nomath' } else { '' }
 $cst = Join-Path $PSScriptRoot 'tang138k_full_meas_vga.cst'
 $pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
-$top = 'besm6_tang138k_full_meas_top'
+$topModule = 'besm6_tang138k_full_meas_top'
 
 if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
+
+# -Top vga_board is an alias for -Profile 8m33_vga.  Do not silently mix the
+# board top with a measurement profile.
+if ($Top -eq 'vga_board') {
+  if ($Profile -eq 'full') {
+    $Profile = '8m33_vga'
+  } elseif ($Profile -ne '8m33_vga') {
+    throw "-Top vga_board requires -Profile 8m33_vga (got '$Profile')."
+  }
+}
+if ($Profile -eq '8m33_vga') { $Top = 'vga_board' }
+
+if (-not $Sdc) {
+  $Sdc = switch ($Profile) {
+    '8m33'     { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '8m33_vga' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '6m25'     { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
+    '5m'       { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
+    default    { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
+  }
+}
+
 switch ($Profile) {
   '8m33' {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33.ys'
     $statName = 'stat-8m33.json'
     $synthLogName = 'synth-8m33.log'
     $suffix = '-8m33'
-    $top = 'besm6_tang138k_full_meas_8m33_top'
+    $topModule = 'besm6_tang138k_full_meas_8m33_top'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_vga' {
+    # First board-top artifact candidate: full machine, 40-pin VGA/RGB666
+    # wrapper, merged standard+RGB666 CST, 8.333 MHz SoC / 25 MHz pixel.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_vga_board_8m33.ys'
+    $statName = 'stat-8m33-vga-board.json'
+    $synthLogName = 'synth-8m33-vga-board.log'
+    $suffix = '-8m33-vga-board'
+    $topModule = 'besm6_tang138k_vga_board_top'
+    $cst = Join-Path $PSScriptRoot 'tang138k_dock_vga_rgb666.cst'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-board'
     }
     if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
   }
@@ -113,14 +161,14 @@ switch ($Profile) {
     $statName = 'stat-nomath.json'
     $synthLogName = 'synth-nomath.log'
     $suffix = '-nomath'
-    $top = 'besm6_tang138k_full_meas_top'
+    $topModule = 'besm6_tang138k_full_meas_top'
   }
   '6m25' {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_6m25.ys'
     $statName = 'stat-6m25.json'
     $synthLogName = 'synth-6m25.log'
     $suffix = '-6m25'
-    $top = 'besm6_tang138k_full_meas_8m33_top'
+    $topModule = 'besm6_tang138k_full_meas_8m33_top'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-6m25'
     }
@@ -131,7 +179,7 @@ switch ($Profile) {
     $statName = 'stat-5m.json'
     $synthLogName = 'synth-5m.log'
     $suffix = '-5m'
-    $top = 'besm6_tang138k_full_meas_8m33_top'
+    $topModule = 'besm6_tang138k_full_meas_8m33_top'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-5m'
     }
@@ -142,12 +190,14 @@ switch ($Profile) {
     $statName = 'stat.json'
     $synthLogName = 'synth.log'
     $suffix = ''
-    $top = 'besm6_tang138k_full_meas_top'
+    $topModule = 'besm6_tang138k_full_meas_top'
   }
 }
 
 $yosys = Join-Path $Suite 'bin\yosys.exe'
 $abc = Join-Path $Suite 'bin\yosys-abc.exe'
+$pythonExe = (Get-Command python -CommandType Application -ErrorAction SilentlyContinue |
+  Select-Object -First 1).Source
 if (-not (Test-Path -LiteralPath $yosys -PathType Leaf)) {
   throw "yosys not found at $yosys (pass -Suite)"
 }
@@ -161,11 +211,12 @@ if (-not $Json) {
   # The synthesis scripts name the JSON with an underscore suffix
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
   $jsonName = switch ($Profile) {
-    '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
-    '6m25'   { 'besm6_tang138k_full_meas_6m25.json' }
-    '5m'     { 'besm6_tang138k_full_meas_5m.json' }
-    'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
-    default  { 'besm6_tang138k_full_meas.json' }
+    '8m33'     { 'besm6_tang138k_full_meas_8m33.json' }
+    '8m33_vga' { 'besm6_tang138k_vga_board_8m33.json' }
+    '6m25'     { 'besm6_tang138k_full_meas_6m25.json' }
+    '5m'       { 'besm6_tang138k_full_meas_5m.json' }
+    'nomath'   { 'besm6_tang138k_full_meas_nomath.json' }
+    default    { 'besm6_tang138k_full_meas.json' }
   }
   $Json = Join-Path $OutDir $jsonName
 }
@@ -299,7 +350,7 @@ function Show-MappedCounts([string]$statJson) {
   $lutTotal = $lut1 + $lut2 + $lut3 + $lut4
 
   $out = [ordered]@{
-    top = $top
+    top = $topModule
     stat_json = $statJson
     lut1 = $lut1; lut2 = $lut2; lut3 = $lut3; lut4 = $lut4
     lut1_4_cells = $lutTotal
@@ -322,6 +373,9 @@ function Show-MappedCounts([string]$statJson) {
 
 $ownLock = $false
 $pnrOut = ''
+# Fail-closed default: -RequireTimingGate only clears this after a routed
+# report passes the per-domain checker.
+$timingGateFailed = $true
 try {
   $ownLock = Acquire-Lock
 
@@ -355,6 +409,24 @@ try {
     if (-not (Test-Path -LiteralPath $cst -PathType Leaf)) {
       throw "CST not found: $cst"
     }
+    if ($Profile -eq '8m33_vga') {
+      # The profile SDC binds exact flattened cell/pin names.  A renamed
+      # divider silently drops the clock and leaves nextpnr on --freq, so
+      # refuse to continue unless every create_clock target exists.
+      $checkS = Join-Path $repo 'tools\check_sdc_pins.py'
+      if (-not $pythonExe) {
+        throw 'Python not found; cannot run the SDC pin check.'
+      }
+      if (-not (Test-Path -LiteralPath $checkS -PathType Leaf)) {
+        throw "SDC pin checker not found: $checkS"
+      }
+      Write-Host ''
+      Write-Host '=== SDC pin check (exact create_clock targets)'
+      & $pythonExe $checkS --json $Json --sdc $Sdc 2>&1 | ForEach-Object { Write-Host $_ }
+      if ($LASTEXITCODE -ne 0) {
+        throw 'SDC pin check failed; refusing the --freq fallback.'
+      }
+    }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $pnrOut = Join-Path $OutDir "pnr-$stamp"
     New-Item -ItemType Directory -Force -Path $pnrOut | Out-Null
@@ -362,15 +434,23 @@ try {
       '-NoProfile', '-File', $pnr,
       '-Mode', 'Full',
       '-Json', $Json,
-      '-Top', $top,
+      '-Top', $topModule,
       '-Cst', $cst,
       '-OutDir', $pnrOut,
-      '-NoSdc',
       '-Beta', ($Beta -join ','),
       '-Seed', "$Seed",
       '-Freq', "$Freq",
       '-Placer', $Placer
     )
+    if ($Profile -eq '8m33_vga') {
+      # Board-top path: keep the 8.333 MHz SoC / 25 MHz pixel profile SDC.
+      # run_pnr.ps1 resolves the exact clock pins; a renamed divider is a
+      # fatal check_sdc_pins failure, not a --freq fallback.
+      $pnrArgs += @('-Sdc', $Sdc)
+    } else {
+      # Measurement path keeps its existing --freq behaviour.
+      $pnrArgs += '-NoSdc'
+    }
     if ($Threads -gt 0) { $pnrArgs += @('-Threads', "$Threads") }
     if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
     if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }
@@ -395,6 +475,37 @@ try {
       Write-Host ''
       Write-Host "=== Bitstream: $($bit.FullName)  ($($bit.Length) bytes)"
       Write-Host "SHA256: $hash"
+    }
+
+    # Accept/reject gate: per-domain constraints from the profile SDC.  The
+    # checker fails on a missing/ambiguous domain, a wrong applied period, or a
+    # silent --freq fallback.  It is recorded even when the route succeeds.
+    if ($RequireTimingGate) {
+      $timingGateFailed = $true
+      $report = Get-ChildItem -LiteralPath $pnrOut -Filter '*-report-*.json' -File | Select-Object -First 1
+      $log = Get-ChildItem -LiteralPath $pnrOut -Filter '*-pnr-*.log' -File | Select-Object -First 1
+      # 8m33_vga uses the same 8.333 MHz SoC / 25 MHz pixel domain table as
+      # 8m33; the full/nomath profiles use the combined 25m table.
+      $gateProfile = if ($Profile -eq '8m33_vga') { '8m33' }
+                     elseif ($Profile -in @('full', 'nomath')) { '25m' }
+                     else { $Profile }
+      $checkT = Join-Path $repo 'tools\check_timing_domains.py'
+      if ($NoRoute) {
+        Write-Host 'ERROR: -RequireTimingGate needs a routed result; -NoRoute was set.'
+      } elseif (-not $pythonExe) {
+        Write-Host 'ERROR: Python not found; cannot run -RequireTimingGate.'
+      } elseif (-not (Test-Path -LiteralPath $checkT -PathType Leaf)) {
+        Write-Host "ERROR: timing gate tool not found: $checkT"
+      } elseif (-not $report -or -not $log) {
+        Write-Host "ERROR: timing gate report/log not found under $pnrOut"
+      } else {
+        Write-Host ''
+        Write-Host "=== Timing-domain gate ($gateProfile)"
+        $gateOut = & $pythonExe $checkT --report $report.FullName --log $log.FullName --profile $gateProfile --freq $Freq 2>&1
+        $gateOut | ForEach-Object { Write-Host $_ }
+        $gateOut | Set-Content -LiteralPath (Join-Path $pnrOut 'timing-gate.txt') -Encoding utf8
+        if ($LASTEXITCODE -eq 0) { $timingGateFailed = $false }
+      }
     }
 
     # ------------------------------------------------------------------
@@ -465,6 +576,15 @@ try {
     Set-Content -LiteralPath (Join-Path $OutDir 'cleanup.md') -Value $cleanup
     Write-Host ''
     Write-Host ("=== Disk: peak {0:N1} MiB, removed {1:N1} MiB, kept {2:N1} MiB" -f ($peakBytes / 1MB), ($removedBytes / 1MB), ($afterBytes / 1MB))
+  }
+
+  if ($RequireTimingGate) {
+    if ($Stage -eq 'Synth') {
+      throw '-RequireTimingGate needs the P&R stage (use -Stage All or -Stage Pnr).'
+    }
+    if ($timingGateFailed) {
+      throw "timing gate failed; see $pnrOut\timing-gate.txt"
+    }
   }
 
   Write-Host ''
