@@ -500,6 +500,8 @@ module besm6_media #(
   localparam logic [5:0] ST_E57_REIDX   = 6'd36;
   localparam logic [5:0] ST_E57_REL     = 6'd37;
   localparam logic [5:0] ST_E57_FIND_SCAN = 6'd38;
+  localparam logic [5:0] ST_E57_RB_WAIT  = 6'd39;
+  localparam logic [5:0] ST_E70_RB_WAIT  = 6'd40;
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -828,17 +830,6 @@ module besm6_media #(
     end
   endfunction
 
-  // One bit per unit whose stored volume id equals `id`.
-  function automatic logic [31:0] id_match_mask(input logic [1535:0] ids,
-                                                input logic [47:0] id);
-    integer i;
-    begin
-      id_match_mask = 32'd0;
-      for (i = 0; i < DISK_UNITS; i = i + 1)
-        if (id_of(ids, i[4:0]) == id) id_match_mask[i] = 1'b1;
-    end
-  endfunction
-
   // C# fallback after releasing the indexed unit: walk the remaining findable
   // units in insertion (mount) order and take the first match.  Returns
   // 0..31 or -1 when no unit with `id` remains.
@@ -874,44 +865,6 @@ module besm6_media #(
     lowest_set = 5'd0;
     for (int i = 31; i >= 0; i = i - 1)
       if (v[i]) lowest_set = 5'(i);
-  endfunction
-
-  // Unified indexed-bit update for all attach/detach sites.  Sharing one
-  // oldest-match scan between the three mount paths and the host config
-  // detach saves another full 32-entry comparator network.  detach=1 is the
-  // one-hot release used by a configuration detach; detach=0 is a mount.
-  function automatic logic [31:0] indexed_update(
-      input logic [31:0] valid,
-      input logic [31:0] findable,
-      input logic [32*SEQ_W-1:0] seqs,
-      input logic [31:0] indexed,
-      input logic detach,
-      input logic [47:0] new_id,
-      input logic [47:0] old_id,
-      input logic [4:0] new_unit,
-      input logic [31:0] new_match_mask,
-      input logic [31:0] fallback_match_mask);
-    logic [31:0] mask;
-    logic [31:0] unit_bit_v;
-    logic        need_fallback;
-    integer      best;
-    begin
-      unit_bit_v = 32'd1 << new_unit;
-      if (detach) begin
-        mask          = indexed & ~unit_bit_v;
-        need_fallback = indexed[new_unit];
-      end else begin
-        mask = indexed & ~new_match_mask;
-        mask[new_unit] = 1'b1;
-        need_fallback = indexed[new_unit] && (old_id != new_id);
-      end
-      if (need_fallback) begin
-        best = oldest_match_index_mask(valid, findable, seqs, unit_bit_v,
-                                       fallback_match_mask);
-        if (best >= 0) mask[best] = 1'b1;
-      end
-      indexed_update = mask;
-    end
   endfunction
 
   // Bounded read of a small one-bit-per-slot mask.  A size cast keeps the
@@ -1125,18 +1078,12 @@ module besm6_media #(
     end
   end
 
-  // Hoisted indexed-mask update.  These calls used to sit inside the 32-way
-  // unit-update loops below; the synthesizer replicated the full id/seq scan
-  // once per loop iteration.  The loop only selects the one matching unit, so
-  // the mask is computed once from the already-decoded unit index instead.
-  //
-  // The three mount sites (host config attach, E57 ASSIGN, E70 lazy mount) and
-  // the host config detach are mutually exclusive in p_attach, so one shared
-  // indexed_update instance serves all four.
-  // ── E1 sequential catalog scan ───────────────────────────────────────
+  // ── Sequential catalog scan / index rebuild ──────────────────────────
   // One 48-bit comparator walks slots 0..31 and builds a registered match
-  // mask.  FIND, mount and release share this engine; the former two 32x48
-  // combinational equality networks are gone.
+  // mask.  FIND, release and the post-mount index rebuild share this engine;
+  // the parallel 32x48 mount/find/release equality networks are all gone.  A
+  // mount still commits slot/attach state in its event cycle; only
+  // unit_indexed_q is corrected afterwards while the service is stalled.
   logic        scan_busy_q;
   logic        scan_done_q;
   logic [4:0]  scan_idx_q;
@@ -1151,6 +1098,14 @@ module besm6_media #(
   logic        reidx_scan_go_q;
   logic        reidx_scan_active_q;
 
+  // Pending service command.  A start pulse that arrives while a catalog scan
+  // or index rebuild owns the engine is latched instead of being dropped; it
+  // dispatches as soon as the engine is idle.  busy_o stays asserted meanwhile.
+  logic        pend_valid_q;
+  logic [6:0]  pend_opcode_q;
+  logic [14:0] pend_ea_q;
+  logic [47:0] pend_a_q;
+
   logic        reidx_busy;
   logic        reidx_done;
   logic [31:0] reidx_mask_q;
@@ -1158,43 +1113,43 @@ module besm6_media #(
   logic [31:0] reidx_acc_q;
   wire  [4:0]  reidx_unit_i = lowest_set(reidx_rel_q);
 
-  // Pending mount descriptor.  Config, E57 ASSIGN and E70 lazy mount share one
-  // two-phase scan (new id, then the old id if the remounted unit was the
-  // indexed entry) and one generic commit in p_attach.
+  // Mount commits in the event cycle.  The indexed mask is rebuilt by the
+  // sequential scan engine after the commit; the service is stalled while the
+  // rebuild runs, so FIND/ASSIGN never observe the intermediate mask.
   localparam logic [1:0] MK_CFG = 2'd0;
   localparam logic [1:0] MK_ATT = 2'd1;
   localparam logic [1:0] MK_E70 = 2'd2;
 
-  // A mount commits in the event cycle.  Only the rare "the remounted unit
-  // was the indexed entry for a different id" case takes one extra cycle: the
-  // same 32x48 comparator network is reused for the old id then.
-  logic        fb_scan_q;
-  // One-entry host-config queue: a config write that arrives while the
-  // one-cycle fallback scan is running must not be lost.
+  // One-entry host-config queue: a configuration pulse arriving while a scan
+  // or rebuild owns the catalog is processed afterwards, never dropped.
   logic        cfg_q_valid_q;
   logic [5:0]  cfg_q_unit6;
   logic [4:0]  cfg_q_idx;
   logic [47:0] cfg_q_id;
   logic        cfg_q_present_q;
   logic        cfg_q_writable_q;
-  logic [1:0]  mount_kind_q;
-  logic [4:0]  mount_idx_q;
-  logic [5:0]  mount_unit6_q;
-  logic [47:0] mount_id_q;
-  logic [47:0] mount_old_id_q;
-  logic        mount_present_q;
-  logic        mount_writable_q;
-  logic        mount_zero_q;
-  logic        mount_findable_q;
-  logic [SLOT_W-1:0] mount_slot_q;
-  logic [31:0] mount_new_mask_q;
+
+  logic        rb_busy_q;
+  logic [1:0]  rb_phase_q;       // 0 new-id cleanup, 1 old-id fallback, 2 done
+  logic [4:0]  rb_unit_q;
+  logic [47:0] rb_new_id_q;
+  logic [47:0] rb_old_id_q;
+  logic        rb_need_old_q;
+  logic        rb_scan_go_q;
+  logic        rb_scan_active_q;
+  logic [31:0] rb_clear_mask_q;
+  logic        rb_apply_clear_q;
+  logic        rb_apply_set_q;
+  logic [4:0]  rb_set_idx_q;
 
   wire        cfg_from_q = cfg_q_valid_q;
-  wire        cfg_ev = (cfg_from_q || media_config_we_i) && !fb_scan_q;
-  wire        att_ev = !cfg_ev && (state_q == ST_E57_ATT) && !fb_scan_q;
+  wire        cfg_ev = (cfg_from_q || media_config_we_i) && !rb_busy_q &&
+                       !scan_busy_q && !reidx_busy;
+  wire        att_ev = !cfg_ev && (state_q == ST_E57_ATT) && !rb_busy_q &&
+                       !scan_busy_q;
   wire        e70_ev = !cfg_ev && !att_ev && (state_q == ST_E70_AMT) &&
-                       !fb_scan_q;
-  wire        mount_ev_raw = cfg_ev | att_ev | e70_ev;
+                       !rb_busy_q && !scan_busy_q;
+  wire        mount_ev = cfg_ev | att_ev | e70_ev;
   wire [1:0]  ev_kind  = cfg_ev ? MK_CFG : att_ev ? MK_ATT : MK_E70;
   wire [4:0]  ev_idx   = cfg_from_q ? cfg_q_idx
                      : cfg_ev ? media_unit_idx
@@ -1216,33 +1171,15 @@ module besm6_media #(
   wire [SLOT_W-1:0] ev_slot = cfg_ev ? '0
                      : att_ev ? att_slot_q : e70_auto_slot_q;
   wire [47:0] ev_old_id = id_of(unit_tape_ids_q, ev_idx);
-  wire        ev_need_fb = unit_indexed_q[ev_idx] &&
-                           ((cfg_ev && !ev_present) || (ev_old_id != ev_id));
-  wire        mount_ev = mount_ev_raw && !fb_scan_q;
+  wire        ev_need_old = unit_indexed_q[ev_idx] &&
+                            ((cfg_ev && !ev_present) || (ev_old_id != ev_id));
+  wire        rb_required = mount_ev && (ev_present || ev_need_old);
 
-  // One muxed comparator network: the new id in the event cycle, the old id in
-  // the one-cycle fallback cycle.
-  wire [31:0] mount_match_mask = id_match_mask(
-      unit_tape_ids_q, fb_scan_q ? mount_old_id_q : ev_id);
-  wire [31:0] mount_new_mask_sel = fb_scan_q ? mount_new_mask_q
-                                             : mount_match_mask;
-  wire [31:0] mount_fb_mask_sel  = fb_scan_q ? mount_match_mask : 32'd0;
-  wire        mount_commit = (mount_ev && !ev_need_fb) || fb_scan_q;
-
-  wire [1:0]  commit_kind  = fb_scan_q ? mount_kind_q : ev_kind;
-  wire [4:0]  commit_idx   = fb_scan_q ? mount_idx_q : ev_idx;
-  wire [5:0]  commit_unit6 = fb_scan_q ? mount_unit6_q : ev_unit6;
-  wire [47:0] commit_id    = fb_scan_q ? mount_id_q : ev_id;
-  wire [47:0] commit_old_id= fb_scan_q ? mount_old_id_q : ev_old_id;
-  wire        commit_present  = fb_scan_q ? mount_present_q : ev_present;
-  wire        commit_writable = fb_scan_q ? mount_writable_q : ev_writable;
-  wire        commit_zero     = fb_scan_q ? mount_zero_q : ev_zero;
-  wire        commit_findable = fb_scan_q ? mount_findable_q : ev_findable;
-  wire [SLOT_W-1:0] commit_slot = fb_scan_q ? mount_slot_q : ev_slot;
-
-  assign scan_req = find_scan_go_q | reidx_scan_go_q;
+  assign scan_req = find_scan_go_q | reidx_scan_go_q |
+                    (rb_scan_go_q && !scan_busy_q);
   assign scan_req_id = find_scan_go_q ? find_scan_id_q
-                     : id_of(unit_tape_ids_q, reidx_unit_i);
+                     : reidx_scan_go_q ? id_of(unit_tape_ids_q, reidx_unit_i)
+                     : (rb_phase_q == 2'd0) ? rb_new_id_q : rb_old_id_q;
 
   always_ff @(posedge clk or posedge rst) begin : p_scan
     if (rst) begin
@@ -1273,32 +1210,34 @@ module besm6_media #(
     end
   end
 
-  always_ff @(posedge clk or posedge rst) begin : p_mount_latch
+  always_ff @(posedge clk or posedge rst) begin : p_rebuild
+    integer best;
     if (rst) begin
-      fb_scan_q       <= 1'b0;
       cfg_q_valid_q   <= 1'b0;
       cfg_q_unit6     <= 6'd0;
       cfg_q_idx       <= 5'd0;
       cfg_q_id        <= 48'd0;
       cfg_q_present_q <= 1'b0;
       cfg_q_writable_q<= 1'b0;
-      mount_kind_q    <= MK_CFG;
-      mount_idx_q     <= 5'd0;
-      mount_unit6_q   <= 6'd0;
-      mount_id_q      <= 48'd0;
-      mount_old_id_q  <= 48'd0;
-      mount_present_q <= 1'b0;
-      mount_writable_q<= 1'b0;
-      mount_zero_q    <= 1'b0;
-      mount_findable_q<= 1'b0;
-      mount_slot_q    <= '0;
-      mount_new_mask_q<= 32'd0;
+      rb_busy_q       <= 1'b0;
+      rb_phase_q      <= 2'd2;
+      rb_unit_q       <= 5'd0;
+      rb_new_id_q     <= 48'd0;
+      rb_old_id_q     <= 48'd0;
+      rb_need_old_q   <= 1'b0;
+      rb_scan_go_q    <= 1'b0;
+      rb_scan_active_q<= 1'b0;
+      rb_clear_mask_q <= 32'd0;
+      rb_apply_clear_q<= 1'b0;
+      rb_apply_set_q  <= 1'b0;
+      rb_set_idx_q    <= 5'd0;
     end else begin
-      if (mount_ev && cfg_from_q)
-        cfg_q_valid_q <= 1'b0;
-      // A configuration pulse during the one-cycle fallback scan is queued
-      // and processed immediately afterwards, so it cannot be lost.
-      if (media_config_we_i && fb_scan_q && !cfg_q_valid_q) begin
+      rb_apply_clear_q<= 1'b0;
+      rb_apply_set_q  <= 1'b0;
+
+      // A configuration pulse during a scan/rebuild is queued.
+      if (media_config_we_i && (rb_busy_q || scan_busy_q || reidx_busy) &&
+          !cfg_q_valid_q) begin
         cfg_q_valid_q   <= 1'b1;
         cfg_q_unit6     <= media_unit_i[5:0];
         cfg_q_idx       <= media_unit_idx;
@@ -1306,30 +1245,52 @@ module besm6_media #(
         cfg_q_present_q <= media_present_i;
         cfg_q_writable_q<= media_writable_i;
       end
-      if (mount_ev && ev_need_fb) begin
-        fb_scan_q        <= 1'b1;
-        mount_kind_q     <= ev_kind;
-        mount_idx_q      <= ev_idx;
-        mount_unit6_q    <= ev_unit6;
-        mount_id_q       <= ev_id;
-        mount_old_id_q   <= ev_old_id;
-        mount_present_q  <= ev_present;
-        mount_writable_q <= ev_writable;
-        mount_zero_q     <= ev_zero;
-        mount_findable_q <= ev_findable;
-        mount_slot_q     <= ev_slot;
-        mount_new_mask_q <= mount_match_mask;
-      end else if (fb_scan_q) begin
-        fb_scan_q <= 1'b0;
+
+      if (mount_ev) begin
+        if (cfg_from_q)
+          cfg_q_valid_q <= 1'b0;
+        rb_busy_q    <= 1'b1;
+        rb_unit_q    <= ev_idx;
+        rb_new_id_q  <= ev_id;
+        rb_old_id_q  <= ev_old_id;
+        rb_need_old_q<= ev_need_old;
+        rb_phase_q   <= (cfg_ev && !ev_present)
+                        ? (ev_need_old ? 2'd1 : 2'd2) : 2'd0;
+        rb_scan_go_q <= (cfg_ev && !ev_present) ? ev_need_old : 1'b1;
+        rb_scan_active_q <= 1'b0;
+      end else if (rb_busy_q) begin
+        if (rb_scan_go_q && !scan_busy_q) begin
+          rb_scan_go_q     <= 1'b0;
+          rb_scan_active_q <= 1'b1;
+        end
+        if (rb_scan_active_q && scan_done_q) begin
+          rb_scan_active_q <= 1'b0;
+          if (rb_phase_q == 2'd0) begin
+            rb_clear_mask_q  <= scan_mask_q & ~(32'd1 << rb_unit_q);
+            rb_apply_clear_q <= 1'b1;
+            if (rb_need_old_q) begin
+              rb_phase_q   <= 2'd1;
+              rb_scan_go_q <= 1'b1;
+            end else begin
+              rb_phase_q <= 2'd2;
+            end
+          end else if (rb_phase_q == 2'd1) begin
+            best = oldest_match_index_mask(
+                unit_valid_q, unit_findable_q, unit_seq_q,
+                32'd1 << rb_unit_q, scan_mask_q);
+            if (best >= 0) begin
+              rb_set_idx_q   <= 5'(best);
+              rb_apply_set_q <= 1'b1;
+            end
+            rb_phase_q <= 2'd2;
+          end
+        end
+        if (rb_phase_q == 2'd2) begin
+          rb_busy_q <= 1'b0;
+        end
       end
     end
   end
-
-  wire [31:0] idx_update = indexed_update(
-      unit_valid_q, unit_findable_q, unit_seq_q, unit_indexed_q,
-      (commit_kind == MK_CFG) && !commit_present,
-      commit_id, commit_old_id, commit_idx,
-      mount_new_mask_sel, mount_fb_mask_sel);
 
   // Sequential release engine.  One 32-cycle scan per released indexed bit;
   // the release state waits in ST_E57_REIDX and commits in ST_E57_REL.
@@ -1452,41 +1413,43 @@ module besm6_media #(
         // unit 24..55 is already range-checked by e70_unit_write_commit; the
         // low five bits minus 24 give the 32-entry bank index.
         unit_dirty_q[ctrl_q[16:12] - DISK_BASE[4:0]] <= 1'b1;
-      if (mount_commit) begin
+      if (mount_ev) begin
         // Generic commit for a host configuration write, E57 ASSIGN and the
-        // E70 lazy mount.  The normal case commits in the event cycle; the
-        // fallback case uses the latched new-id mask and the old-id match.
+        // E70 lazy mount.  Slot/attach state commits in this cycle; the
+        // indexed mask is corrected afterwards by p_rebuild.
         for (i = 0; i < DISK_UNITS; i = i + 1) begin
-          if (i[4:0] == commit_idx) begin
-            unit_valid_q[i]             <= commit_present;
-            unit_writable_q[i]          <= commit_writable;
-            unit_slots_q[i*SLOT_W +: SLOT_W] <= commit_slot;
+          if (i[4:0] == ev_idx) begin
+            unit_valid_q[i]             <= ev_present;
+            unit_writable_q[i]          <= ev_writable;
+            unit_slots_q[i*SLOT_W +: SLOT_W] <= ev_slot;
             unit_zones_q[i*9 +: 9]      <= 9'd288;
-            unit_zero_q[i]              <= commit_zero;
-            unit_findable_q[i]          <= commit_findable;
-            unit_tape_ids_q[i*48 +: 48] <= commit_id;
+            unit_zero_q[i]              <= ev_zero;
+            unit_findable_q[i]          <= ev_findable;
+            unit_tape_ids_q[i*48 +: 48] <= ev_id;
             unit_dirty_q[i]             <= 1'b0;
-            if (commit_present)
+            if (ev_present)
               unit_seq_q[i*SEQ_W +: SEQ_W] <= mount_seq_q + 8'd1;
           end
         end
-        unit_indexed_q <= idx_update;
-        disk_unit_q    <= commit_unit6;
-        tape_id_q      <= commit_id;
-        writable_q     <= commit_writable;
-        active_slot_q  <= commit_slot;
-        if (commit_present) begin
+        // Immediate index entry for the mounted unit; p_rebuild then clears
+        // the other same-id entries and restores the old-id fallback.
+        unit_indexed_q[ev_idx] <= ev_present;
+        disk_unit_q    <= ev_unit6;
+        tape_id_q      <= ev_id;
+        writable_q     <= ev_writable;
+        active_slot_q  <= ev_slot;
+        if (ev_present) begin
           mount_seq_q       <= mount_seq_q + 8'd1;
           attach_pulse_q    <= 1'b1;
-          attach_mask_q     <= unit_bit(commit_unit6);
-          attach_unit_q     <= commit_unit6;
-          attach_slot_q     <= commit_slot;
-          attach_writable_q <= commit_writable;
-          attach_kind_q     <= (commit_kind == MK_CFG) ? ATT_CONFIG
-                             : (commit_kind == MK_ATT) ? ATT_ASSIGN
+          attach_mask_q     <= unit_bit(ev_unit6);
+          attach_unit_q     <= ev_unit6;
+          attach_slot_q     <= ev_slot;
+          attach_writable_q <= ev_writable;
+          attach_kind_q     <= (ev_kind == MK_CFG) ? ATT_CONFIG
+                             : (ev_kind == MK_ATT) ? ATT_ASSIGN
                              : ATT_LAZY;
-          attach_zero_q     <= commit_zero;
-          if (commit_kind == MK_CFG && commit_unit6 == MAPPED_DISK_UNIT)
+          attach_zero_q     <= ev_zero;
+          if (ev_kind == MK_CFG && ev_unit6 == MAPPED_DISK_UNIT)
             physio_present_q <= 1'b1;
         end
       end else if (file_open_bind) begin
@@ -1560,6 +1523,11 @@ module besm6_media #(
         unit_dirty_q    <= unit_dirty_q & ~reidx_mask_q;
         unit_indexed_q  <= reidx_acc_q;
       end
+      // Background index rebuild applies after the single-cycle commit.
+      if (rb_apply_clear_q)
+        unit_indexed_q <= unit_indexed_q & ~rb_clear_mask_q;
+      if (rb_apply_set_q)
+        unit_indexed_q[rb_set_idx_q] <= 1'b1;
     end
   end
 
@@ -2012,7 +1980,7 @@ module besm6_media #(
     end
   end
 
-  assign busy_o    = busy_q | fb_scan_q | cfg_q_valid_q;
+  assign busy_o    = busy_q | rb_busy_q | cfg_q_valid_q | pend_valid_q;
   assign done_o    = done_q;
   assign a_o       = a_q;
   assign a_we_o    = done_q && result_we_q;
@@ -2025,6 +1993,14 @@ module besm6_media #(
   assign halt_o    = 1'b0;
   assign trap_o    = trap_q;
   assign unsupported_o = unsup_q;
+
+  // Service dispatch: a latched command (or a fresh one) starts as soon as the
+  // catalog scan/rebuild and any queued host configuration are idle.
+  wire        svc_go     = !rb_busy_q && !cfg_q_valid_q &&
+                           (pend_valid_q || start_i);
+  wire [6:0]  svc_opcode = pend_valid_q ? pend_opcode_q : opcode_i;
+  wire [14:0] svc_ea     = pend_valid_q ? pend_ea_q     : ea_i;
+  wire [47:0] svc_a      = pend_valid_q ? pend_a_q      : a_i;
 
   // -- FSM -------------------------------------------------------------------
   always_ff @(posedge clk or posedge rst) begin
@@ -2044,6 +2020,10 @@ module besm6_media #(
       find_scan_go_q <= 1'b0;
       find_scan_active_q <= 1'b0;
       find_scan_id_q <= 48'd0;
+      pend_valid_q <= 1'b0;
+      pend_opcode_q <= 7'd0;
+      pend_ea_q <= 15'd0;
+      pend_a_q <= 48'd0;
       e70_count_q  <= 11'd0;
       mem_base_q   <= 15'd0;
       media_off_q  <= '0;
@@ -2093,6 +2073,7 @@ module besm6_media #(
       fail_unsup_q <= 1'b0;
       look_index_q   <= '0;
       look_timeout_q <= 8'd0;
+      pend_valid_q   <= 1'b0;
       att_slot_q     <= '0;
       att_writable_q <= 1'b0;
       att_tape_id_q  <= 48'd0;
@@ -2107,12 +2088,12 @@ module besm6_media #(
 
       case (state_q)
         ST_IDLE: begin
-          if (start_i && !fb_scan_q && !cfg_q_valid_q) begin
+          if (svc_go) begin
             busy_q      <= 1'b1;
-            opcode_q    <= opcode_i;
-            ea_q        <= ea_i;
-            a_in_q      <= a_i;
-            ctrl_q      <= a_i;   // used directly when *70 ea_i == 0
+            opcode_q    <= svc_opcode;
+            ea_q        <= svc_ea;
+            a_in_q      <= svc_a;
+            ctrl_q      <= svc_a;   // used directly when *70 ea == 0
             index_q     <= 11'd0;
             byte_q      <= 3'd0;
             e71_words_q <= 13'd0;
@@ -2120,35 +2101,36 @@ module besm6_media #(
             fail_unsup_q <= 1'b0;
             look_index_q   <= '0;
             look_timeout_q <= 8'd0;
-            case (opcode_i)
+            pend_valid_q   <= 1'b0;
+            case (svc_opcode)
               OP_S70: begin
-                state_q <= (ea_i == 15'd0) ? ST_E70_CHK : ST_CTRL;
+                state_q <= (svc_ea == 15'd0) ? ST_E70_CHK : ST_CTRL;
               end
               OP_S71: begin
                 state_q <= ST_CTRL;
               end
               OP_S57: begin
-                if (ea_i == 15'd0) begin
+                if (svc_ea == 15'd0) begin
                   // C# E57 case 0: floor(A).  The E50 floor path uses the same
                   // semantics; BEMSH reaches this hosted entry directly.
-                  a_q         <= b6_floor(a_i);
+                  a_q         <= b6_floor(svc_a);
                   result_we_q <= 1'b1;
                   state_q     <= ST_DONE;
-                end else if (ea_i == 15'd3) begin
+                end else if (svc_ea == 15'd3) begin
                   // C# E57 delay: a hosted no-op, not a real timer.
                   state_q <= ST_DONE;
-                end else if (ea_i == 15'd5) begin
+                end else if (svc_ea == 15'd5) begin
                   // C# E57 Forex compatibility call returns zero in A.
                   a_q <= 48'd0;
                   result_we_q <= 1'b1;
                   state_q <= ST_DONE;
-                end else if (ea_i == E57_FILE_ADDR) begin
-                  if ((a_i & E57_KEY_MASK) != E57_KEY_VALUE) begin
+                end else if (svc_ea == E57_FILE_ADDR) begin
+                  if ((svc_a & E57_KEY_MASK) != E57_KEY_VALUE) begin
                     fail_unsup_q <= 1'b0;   // wrong access key: explicit trap
                     state_q      <= ST_FAIL;
                   end else begin
-                    info_addr_q <= a_i[14:0] & 15'h7FFF;
-                    case ((a_i >> 15) & 48'h1F)
+                    info_addr_q <= svc_a[14:0] & 15'h7FFF;
+                    case ((svc_a >> 15) & 48'h1F)
                       48'd0: begin
                         // VOLUME_OPEN: existing read of info_addr+1.
                         state_q <= ST_E57_VOL;
@@ -2177,7 +2159,7 @@ module besm6_media #(
                       end
                     endcase
                   end
-                end else if (ea_i >= 15'o10) begin
+                end else if (svc_ea >= 15'o10) begin
                   // ea >= 0o10: tape ASSIGN/RELEASE/FIND.  ea 0..7 is
                   // plotter/delay/floor territory owned by other services.
                   state_q <= ST_E57;
@@ -2191,6 +2173,13 @@ module besm6_media #(
                 state_q      <= ST_FAIL;
               end
             endcase
+          end else if (start_i && !pend_valid_q) begin
+            // The catalog engine or a queued host configuration is busy:
+            // hold the command instead of dropping it.
+            pend_valid_q  <= 1'b1;
+            pend_opcode_q <= opcode_i;
+            pend_ea_q     <= ea_i;
+            pend_a_q      <= a_i;
           end
         end
 
@@ -2244,9 +2233,14 @@ module besm6_media #(
         end
 
         ST_E70_AMT: begin
-          // p_attach commits the lazy bind when the mount scan finishes;
-          // re-evaluate the control word once the unit table has the image.
-          if (mount_commit)
+          // p_attach commits the lazy bind on this edge; the indexed mask is
+          // rebuilt in the background, then the control word is re-evaluated.
+          if (mount_ev)
+            state_q <= rb_required ? ST_E70_RB_WAIT : ST_E70_CHK;
+        end
+
+        ST_E70_RB_WAIT: begin
+          if (!rb_busy_q)
             state_q <= ST_E70_CHK;
         end
 
@@ -2766,12 +2760,17 @@ module besm6_media #(
           end
         end
 
-        ST_E57_ATT: if (mount_commit) begin
-          // The sequential mount scan committed this pending match on this
-          // edge (single-owner policy: configuration has priority).
+        ST_E57_ATT: if (mount_ev) begin
+          // The attachment commits on this edge; the indexed mask rebuild
+          // runs while the service waits, then DONE is reported.
           a_q          <= {41'd0, e57_m13_unit};
           result_we_q <= 1'b1;
-          state_q     <= ST_DONE;
+          state_q     <= rb_required ? ST_E57_RB_WAIT : ST_DONE;
+        end
+
+        ST_E57_RB_WAIT: begin
+          if (!rb_busy_q)
+            state_q <= ST_DONE;
         end
 
         ST_E57_VOL: begin

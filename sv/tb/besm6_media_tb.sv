@@ -2243,7 +2243,12 @@ module besm6_media_tb #(
       media_writable_i  = 1'b0;
       @(posedge clk); #1;
       media_config_we_i = 1'b0;
+      // The detach arrives while the previous attach's background index
+      // rebuild is running, so it is queued behind it.  Wait for busy_o to
+      // clear before sampling the committed catalog state.
       @(posedge clk); #1;
+      while (busy_o) @(posedge clk);
+      #1;
       check48("e57_residual_config_detach_release", releases_before + 1,
               release_count);
       check48("e57_residual_config_detach_mask", 48'd1,
