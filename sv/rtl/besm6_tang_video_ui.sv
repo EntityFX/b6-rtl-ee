@@ -24,7 +24,7 @@
 //     source-clock queue plus a two-phase bundled-data toggle handshake.  The
 //     word bus is held stable from send to acknowledge; only the toggle bits
 //     are synchronized.
-//   * page selection, retired/cycles, flags and the 560-bit debug bundle cross
+//   * page selection, retired/cycles, flags and the 575-bit debug bundle cross
 //     in one bundled-data toggle CDC (besm6_cdc_bundle) sent at most once per
 //     4096 SoC clocks or on a page change.
 //   * keyboard and UART receivers run entirely in the SoC domain.
@@ -78,7 +78,8 @@ module besm6_tang_video_ui #(
   input  logic [5:0]   r_i,
   input  logic [5:0]   irq_i,
   input  logic [2:0]   stage_i,
-  input  logic         c_i,
+  input  logic [14:0]  c_i,
+  input  logic         c_active_i = 1'b0,
   input  logic         halt_i,
   input  logic         trap_i,
   input  logic         sd_ok_i,
@@ -151,7 +152,7 @@ module besm6_tang_video_ui #(
 );
   import besm6_video_pkg::*;
 
-  localparam int DBG_W    = 560;   // $bits(besm6_video_dbg_t)
+  localparam int DBG_W    = 575;   // $bits(besm6_video_dbg_t)
   localparam int MENU_W   = 8*88 + 8 + 8 + 8 + 3 + 1;
   localparam int BUNDLE_W = DBG_W + 64 + 64 + 2 + 5 + MENU_W + 1;  // + mem_view
 
@@ -383,7 +384,8 @@ module besm6_tang_video_ui #(
     dbg_src.r         = r_i;
     dbg_src.irq       = irq_i;
     dbg_src.stage     = stage_i;
-    dbg_src.c         = c_i;
+    dbg_src.c_o       = c_i;
+    dbg_src.c_active  = c_active_i;
     dbg_src.mmu_fault = mmu_fault_i;
   end
 
@@ -467,7 +469,7 @@ module besm6_tang_video_ui #(
   logic             sd_ok_vid;
   logic             fat_ok_vid;
   logic             mem_view_vid;
-  logic [559:0]     dbg_flat;
+  logic [574:0]     dbg_flat;
   logic [MENU_W-1:0] menu_vid;
   logic [8*88-1:0]  menu_names_vid;
   logic [7:0]       menu_job_count_vid;

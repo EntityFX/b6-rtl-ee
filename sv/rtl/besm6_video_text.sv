@@ -29,11 +29,11 @@
 //              8-bit ASCII.  LF/CR start a new line, BS backs up, TAB advances
 //              to the next 8-column stop, FF clears the page, DEL is backspace.
 //              A visible reverse-video cursor follows the write position.
-//   2  DEBUG -- live A/Y/R/C/K/H, M0..M15, PC/EA/opcode/stage, IRQ, MMU
-//              fault/PTE, SD/FAT, retired/cycles, CPI and halt/trap state.
-//              mem_view_i=1 selects the MEMORY dump sub-view (3 words x 16
-//              rows at 80x30, 5 words x 24 rows at 128x48).  It never writes
-//              memory.
+//   2  DEBUG -- one register per line: A, Y, R (six bits + octal), C (15-bit
+//              value + ACT), K, H, M0..M15, then auxiliary PC/EA/STG/IRQ/MMU,
+//              IR/PTE, RET/CYC, CPI/halt/trap/page.  mem_view_i=1 selects the
+//              MEMORY dump sub-view (3 words x 16 rows at 80x30, 5 x 24 at
+//              128x48).  It never writes memory.
 //   3  MENU  -- boot file menu: title, SD/FAT job/`.DUB` list, `>` cursor,
 //              key footer and scan/load status.  The list/cursor snapshot is
 //              supplied by the board wrapper after a bundled-data CDC.
@@ -113,7 +113,7 @@ module besm6_video_text
   input  logic [2:0]   menu_state_i,    // 0 idle,1 scan,2 menu,3 div,4 load,5 done,6 err,7 cancel
 
   // Compact debug bundle (see besm6_video_pkg.sv).
-  input  logic [559:0] dbg_i,
+  input  logic [574:0] dbg_i,
 
   // Memory-dump window (pixel domain).  The integration owns the safe CDC and
   // places the committed 80-word snapshot in a small pixel-clock RAM.  These
@@ -132,23 +132,24 @@ module besm6_video_text
 );
 
   // Flat debug bundle, matching besm6_video_pkg::besm6_video_dbg_t:
-  //   [559:512] a, [511:464] y, [463:416] k, [415:368] h,
-  //   [367:320] opcode, [319:272] pte, [271:47] M0..M14,
-  //   [46:32] pc, [31:17] ea, [16:11] r, [10:5] irq, [4:2] stage,
-  //   [1] c, [0] mmu_fault.
-  wire [47:0]  dbg_a          = dbg_i[559:512];
-  wire [47:0]  dbg_y          = dbg_i[511:464];
-  wire [47:0]  dbg_k          = dbg_i[463:416];
-  wire [47:0]  dbg_h          = dbg_i[415:368];
-  wire [47:0]  dbg_opcode     = dbg_i[367:320];
-  wire [47:0]  dbg_pte        = dbg_i[319:272];
-  wire [224:0] dbg_m          = dbg_i[271:47];
-  wire [14:0]  dbg_pc         = dbg_i[46:32];
-  wire [14:0]  dbg_ea         = dbg_i[31:17];
-  wire [5:0]   dbg_r          = dbg_i[16:11];
-  wire [5:0]   dbg_irq        = dbg_i[10:5];
-  wire [2:0]   dbg_stage      = dbg_i[4:2];
-  wire         dbg_c          = dbg_i[1];
+  //   [574:527] a, [526:479] y, [478:431] k, [430:383] h,
+  //   [382:335] opcode, [334:287] pte, [286:62] M0..M14,
+  //   [61:47] pc, [46:32] ea, [31:26] r, [25:20] irq, [19:17] stage,
+  //   [16:2] c_o (15-bit register C), [1] c_active, [0] mmu_fault.
+  wire [47:0]  dbg_a          = dbg_i[574:527];
+  wire [47:0]  dbg_y          = dbg_i[526:479];
+  wire [47:0]  dbg_k          = dbg_i[478:431];
+  wire [47:0]  dbg_h          = dbg_i[430:383];
+  wire [47:0]  dbg_opcode     = dbg_i[382:335];
+  wire [47:0]  dbg_pte        = dbg_i[334:287];
+  wire [224:0] dbg_m          = dbg_i[286:62];
+  wire [14:0]  dbg_pc         = dbg_i[61:47];
+  wire [14:0]  dbg_ea         = dbg_i[46:32];
+  wire [5:0]   dbg_r          = dbg_i[31:26];
+  wire [5:0]   dbg_irq        = dbg_i[25:20];
+  wire [2:0]   dbg_stage      = dbg_i[19:17];
+  wire [14:0]  dbg_c_o        = dbg_i[16:2];
+  wire         dbg_c_active   = dbg_i[1];
   wire         dbg_mmu_fault  = dbg_i[0];
 
   localparam int H_TOTAL = H_VISIBLE + H_FRONT + H_SYNC + H_BACK;
@@ -905,208 +906,301 @@ module besm6_video_text
     status_char = c;
   endfunction
 
-  // ── debug page characters (logical rows 0..27) ───────────────────────
-  // All register values are grouped octal (BESM-6 monitor convention).  Two
-  // 21-character 48-bit fields fit side by side; the 29-character 64-bit
-  // counters get their own rows.  The 80-column contract is unchanged in
-  // WIDE128 mode (it occupies the left 80 of 128 columns).
+  // ── debug page characters ────────────────────────────────────────────
+  // The wide (128-column) page has room for one register per line, which is
+  // the historical monitor/dialog layout: A, Y, R, C, K, H, then M0..M15,
+  // a separator, and the auxiliary state.  Register numbers are DECIMAL; only
+  // values are octal.  The 80-column geometry has only 28 text rows for 36
+  // lines, so it uses a documented second column: main registers stay
+  // one-per-line in the left column, auxiliary state moves to the right.
+  // Values are still one register per line.
+  localparam logic [8*80-1:0] TXT_DBG_TITLE = "BESM-6 DEBUG";
+  localparam logic [8*80-1:0] TXT_DBG_AUX   = "AUXILIARY";
+  localparam logic [8*80-1:0] TXT_DBG_RLEG  =
+      "R bits 6..1: NORM ROUND LOG MUL ADD OVFL";
+  localparam logic [8*80-1:0] TXT_DBG_CLEG  =
+      "C = 15-bit change register; ACT = apply flag";
+  localparam logic [8*80-1:0] TXT_DBG_CLEG80 = "C 15-bit; ACT=apply";
+  localparam logic [8*80-1:0] TXT_DBG_M0LEG =
+      "M0 = 0 (CONSTANT ZERO, NOT AN INDEX)";
+  localparam logic [8*80-1:0] TXT_DBG_HLEG  =
+      "H = half-word selector";
+  localparam logic [8*80-1:0] TXT_DBG_SEP   =
+      "----------- AUXILIARY -----------";
+
+  function automatic logic [7:0] debug_cpi_char(input logic [6:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (col == 7'd0) c = "C";
+    else if (col == 7'd1) c = "P";
+    else if (col == 7'd2) c = "I";
+    else if (col == 7'd3) c = "(";
+    else if (col == 7'd4) c = "h";
+    else if (col == 7'd5) c = ")";
+    else if (col >= 7'd7 && col <= 7'd10)
+      c = hex_at({48'd0, cpi_value}, 7, 4, col);
+    else if (col == 7'd13) c = "C";
+    else if (col == 7'd14) c = "O";
+    else if (col == 7'd15) c = "R";
+    else if (col == 7'd16) c = "E";
+    else if (col == 7'd18) c = core_mode_i ? "P" : "G";
+    else if (col == 7'd19) c = core_mode_i ? "I" : "O";
+    else if (col == 7'd20) c = core_mode_i ? "P" : "L";
+    else if (col == 7'd21) c = core_mode_i ? "E" : "D";
+    else if (col == 7'd24) c = "S";
+    else if (col == 7'd25) c = "D";
+    else if (col == 7'd27) c = sd_ok_i ? "O" : "N";
+    else if (col == 7'd28) c = sd_ok_i ? "K" : "O";
+    else if (col == 7'd31) c = "F";
+    else if (col == 7'd32) c = "A";
+    else if (col == 7'd33) c = "T";
+    else if (col == 7'd35) c = fat_ok_i ? "O" : "N";
+    else if (col == 7'd36) c = fat_ok_i ? "K" : "O";
+    debug_cpi_char = c;
+  endfunction
+
+  function automatic logic [7:0] debug_halt_char(input logic [6:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (col == 7'd0) c = "H";
+    else if (col == 7'd1) c = "A";
+    else if (col == 7'd2) c = "L";
+    else if (col == 7'd3) c = "T";
+    else if (col == 7'd5) c = halt_i ? "1" : "0";
+    else if (col == 7'd7) c = "T";
+    else if (col == 7'd8) c = "R";
+    else if (col == 7'd9) c = "A";
+    else if (col == 7'd10) c = "P";
+    else if (col == 7'd12) c = trap_i ? "1" : "0";
+    else if (col == 7'd14) c = "P";
+    else if (col == 7'd15) c = "A";
+    else if (col == 7'd16) c = "G";
+    else if (col == 7'd17) c = "E";
+    else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
+    else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
+                               (page_sel_i == 2'd1) ? "T" :
+                               (page_sel_i == 2'd2) ? "D" : "M";
+    else if (col == 7'd22) c = (page_sel_i == 2'd0) ? "C" :
+                               (page_sel_i == 2'd1) ? "E" :
+                               (page_sel_i == 2'd2) ? "B" : "E";
+    else if (col == 7'd23) c = (page_sel_i == 2'd0) ? "P" :
+                               (page_sel_i == 2'd1) ? "R" :
+                               (page_sel_i == 2'd2) ? "G" : "N";
+    else if (col == 7'd24) c = (page_sel_i == 2'd0) ? "U" :
+                               (page_sel_i == 2'd1) ? "M" :
+                               (page_sel_i == 2'd2) ? " " : "U";
+    debug_halt_char = c;
+  endfunction
+
+  // C: 15-bit register value plus the apply-C flag.  R: all six bits in two
+  // groups of three, with the historical two-digit octal value alongside.
+  function automatic logic [7:0] debug_small_char(input logic [ROW_W-1:0] row,
+                                                  input logic [COL_W-1:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (row == 6'd3) begin
+      if (col == 7'd0) c = "R";
+      else if (col >= 7'd2 && col <= 7'd4)
+        c = dbg_r[5'd7 - col] ? "1" : "0";
+      else if (col == 7'd5) c = SPACE;
+      else if (col >= 7'd6 && col <= 7'd8)
+        c = dbg_r[5'd8 - col] ? "1" : "0";
+      else if (col == 7'd10) c = "=";
+      else if (col >= 7'd12 && col <= 7'd13)
+        c = oct_field_char({58'd0, dbg_r}, 2, 12, col);
+    end else if (row == 6'd4) begin
+      if (col == 7'd0) c = "C";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_c_o}, 5, 2, col);
+      else if (col == 7'd9) c = "A";
+      else if (col == 7'd10) c = "C";
+      else if (col == 7'd11) c = "T";
+      else if (col == 7'd13) c = dbg_c_active ? "1" : "0";
+    end else if (row == 6'd5) begin
+      if (col == 7'd0) c = "K";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_k[14:0]}, 5, 2, col);
+    end else if (row == 6'd6) begin
+      if (col == 7'd0) c = "H";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_h[14:0]}, 5, 2, col);
+    end
+    debug_small_char = c;
+  endfunction
+
   function automatic logic [7:0] debug_char(input logic [ROW_W-1:0] row,
                                             input logic [COL_W-1:0] col);
     automatic logic [7:0] c;
     automatic logic [4:0] mi;
+    automatic int rcol;
     c = SPACE;
+    rcol = int'(col) - 40;
 
-    case (row)
-      5'd0: begin
-        case (col)
-          7'd0: c = "B"; 7'd1: c = "E"; 7'd2: c = "S"; 7'd3: c = "M";
-          7'd4: c = "-"; 7'd5: c = "6"; 7'd7: c = "D"; 7'd8: c = "E";
-          7'd9: c = "B"; 7'd10: c = "U"; 7'd11: c = "G";
-          default: c = SPACE;
-        endcase
-      end
-      5'd1: begin
-        // A <21>  Y <21>
+    if (!WIDE128) begin
+      // 80-column fallback: main registers left, auxiliary right.  This is a
+      // second column, not a second register on the same line: every entry
+      // still has its own line in its own column.
+      if (col == 7'd38 && row <= 6'd24) c = "|";
+
+      if (row == 6'd0) begin
+        if (col <= 7'd11) c = text_at(TXT_DBG_TITLE, 12, int'(col));
+        else if (col >= 7'd40 && col <= 7'd48)
+          c = text_at(TXT_DBG_AUX, 9, rcol);
+      end else if (row == 6'd1) begin
         if (col == 7'd0) c = "A";
         else if (col >= 7'd2 && col <= 7'd22)
           c = oct_field_char({16'd0, dbg_a}, 16, 2, col);
-        else if (col == 7'd24) c = "Y";
-        else if (col >= 7'd26 && col <= 7'd46)
-          c = oct_field_char({16'd0, dbg_y}, 16, 26, col);
+        else if (col == 7'd40) c = "P";
+        else if (col == 7'd41) c = "C";
+        else if (col >= 7'd43 && col <= 7'd48)
+          c = oct_field_char({49'd0, dbg_pc}, 5, 43, col);
+      end else if (row == 6'd2) begin
+        if (col == 7'd0) c = "Y";
+        else if (col >= 7'd2 && col <= 7'd22)
+          c = oct_field_char({16'd0, dbg_y}, 16, 2, col);
+        else if (col == 7'd40) c = "E";
+        else if (col == 7'd41) c = "A";
+        else if (col >= 7'd43 && col <= 7'd48)
+          c = oct_field_char({49'd0, dbg_ea}, 5, 43, col);
+      end else if (row >= 6'd3 && row <= 6'd6) begin
+        if (col <= 7'd13) c = debug_small_char(row, col);
+        else if (row != 6'd6 && col == 7'd40) c = (row == 6'd3) ? "S" :
+                                                  (row == 6'd4) ? "I" : "M";
+        else if (row != 6'd6 && col == 7'd41) c = (row == 6'd3) ? "T" :
+                                                  (row == 6'd4) ? "R" : "M";
+        else if (row != 6'd6 && col == 7'd42) c = (row == 6'd3) ? "G" :
+                                                  (row == 6'd4) ? "Q" : "U";
+        else if (row == 6'd3 && col == 7'd44) c = oct_digit(dbg_stage);
+        else if (row == 6'd4 && col >= 7'd44 && col <= 7'd45)
+          c = oct_field_char({58'd0, dbg_irq}, 2, 44, col);
+        else if (row == 6'd5 && col == 7'd44)
+          c = dbg_mmu_fault ? "1" : "0";
+        else if (row == 6'd6 && col >= 7'd40 && col <= 7'd61)
+          c = text_at(TXT_DBG_HLEG, 22, rcol);
+      end else if (row >= 6'd7 && row <= 6'd22) begin
+        mi = 5'(int'(row) - 7);
+        if (col == 7'd0) c = "M";
+        else if (col == 7'd1) c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
+        else if (col == 7'd2) c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
+        else if (col >= 7'd5 && col <= 7'd10)
+          c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
+                             5, 5, col);
+        else if (row == 6'd7 && col == 7'd40) c = "I";
+        else if (row == 6'd7 && col == 7'd41) c = "R";
+        else if (row == 6'd7 && col >= 7'd43 && col <= 7'd63)
+          c = oct_field_char({16'd0, dbg_opcode}, 16, 43, col);
+        else if (row == 6'd8 && col == 7'd40) c = "P";
+        else if (row == 6'd8 && col == 7'd41) c = "T";
+        else if (row == 6'd8 && col == 7'd42) c = "E";
+        else if (row == 6'd8 && col >= 7'd44 && col <= 7'd64)
+          c = oct_field_char({16'd0, dbg_pte}, 16, 44, col);
+        else if (row == 6'd10 && col == 7'd40) c = "R";
+        else if (row == 6'd10 && col == 7'd41) c = "E";
+        else if (row == 6'd10 && col == 7'd42) c = "T";
+        else if (row == 6'd10 && col >= 7'd44 && col <= 7'd72)
+          c = oct_field_char(retired_i, 22, 44, col);
+        else if (row == 6'd11 && col == 7'd40) c = "C";
+        else if (row == 6'd11 && col == 7'd41) c = "Y";
+        else if (row == 6'd11 && col == 7'd42) c = "C";
+        else if (row == 6'd11 && col >= 7'd44 && col <= 7'd72)
+          c = oct_field_char(cycles_i, 22, 44, col);
+        else if (row == 6'd13 && col >= 7'd40)
+          c = debug_cpi_char(7'(rcol));
+        else if (row == 6'd14 && col >= 7'd40)
+          c = debug_halt_char(7'(rcol));
+      end else if (row == 6'd23) begin
+        c = text_at(TXT_DBG_M0LEG, 36, int'(col));
+      end else if (row == 6'd24) begin
+        c = text_at(TXT_DBG_CLEG80, 18, int'(col));
       end
-      5'd2: begin
-        // Main flags: R as explicit bits (6 bits, groups 3+3), C as one bit.
-        // Then the two 48-bit K/H registers, aligned at fixed columns.
-        if (col == 7'd0) c = "R";
-        else if (col == 7'd2) c = dbg_r[5] ? "1" : "0";
-        else if (col == 7'd3) c = dbg_r[4] ? "1" : "0";
-        else if (col == 7'd4) c = dbg_r[3] ? "1" : "0";
-        else if (col == 7'd5) c = SPACE;
-        else if (col == 7'd6) c = dbg_r[2] ? "1" : "0";
-        else if (col == 7'd7) c = dbg_r[1] ? "1" : "0";
-        else if (col == 7'd8) c = dbg_r[0] ? "1" : "0";
-        else if (col == 7'd10) c = "C";
-        else if (col == 7'd12) c = dbg_c ? "1" : "0";
-        else if (col == 7'd14) c = "K";
-        else if (col >= 7'd16 && col <= 7'd36)
-          c = oct_field_char({16'd0, dbg_k}, 16, 16, col);
-        else if (col == 7'd38) c = "H";
-        else if (col >= 7'd40 && col <= 7'd60)
-          c = oct_field_char({16'd0, dbg_h}, 16, 40, col);
-      end
-      5'd3, 5'd4, 5'd5, 5'd6: begin
-        // Main index registers: four per row, fixed 20-column fields so the
-        // values line up for both M0..M9 and the wider M10..M15 labels.
-        // Register numbers are DECIMAL; values are grouped octal.
-        for (int j = 0; j < 4; j = j + 1) begin
-          mi = 5'((row - 5'd3) * 4 + j);
-          if (col == 7'(j * 20))
-            c = "M";
-          else if (col == 7'((j * 20) + 1))
-            c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
-          else if (col == 7'((j * 20) + 2))
-            c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
-          else if (col >= 7'((j * 20) + 6) &&
-                   col <= 7'((j * 20) + 11))
-            c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
-                               5, (j * 20) + 6, col);
-        end
-      end
-      5'd7: begin
-        // Auxiliary row: PC, EA, stage, IRQ, MMU.  These are not main
-        // architectural registers; they are grouped below the A/Y/R/K/H/M
-        // block so the main state stays visually dominant.
-        if (col == 7'd0) c = "P";
-        else if (col == 7'd1) c = "C";
-        else if (col >= 7'd3 && col <= 7'd8)
-          c = oct_field_char({49'd0, dbg_pc}, 5, 3, col);
-        else if (col == 7'd11) c = "E";
-        else if (col == 7'd12) c = "A";
-        else if (col >= 7'd15 && col <= 7'd20)
-          c = oct_field_char({49'd0, dbg_ea}, 5, 15, col);
-        else if (col == 7'd23) c = "S";
-        else if (col == 7'd24) c = "T";
-        else if (col == 7'd25) c = "G";
-        else if (col == 7'd28) c = oct_digit(dbg_stage);
-        else if (col == 7'd30) c = "I";
-        else if (col == 7'd31) c = "R";
-        else if (col == 7'd32) c = "Q";
-        else if (col >= 7'd34 && col <= 7'd35)
-          c = oct_field_char({58'd0, dbg_irq}, 2, 34, col);
-        else if (col == 7'd38) c = "M";
-        else if (col == 7'd39) c = "M";
-        else if (col == 7'd40) c = "U";
-        else if (col == 7'd42) c = dbg_mmu_fault ? "1" : "0";
-      end
-      5'd8: begin
-        // IR (instruction word) <21>
-        if (col == 7'd0) c = "I";
-        else if (col == 7'd1) c = "R";
-        else if (col >= 7'd3 && col <= 7'd23)
-          c = oct_field_char({16'd0, dbg_opcode}, 16, 3, col);
-      end
-      5'd9: begin
-        // PTE <21>
-        if (col == 7'd0) c = "P";
-        else if (col == 7'd1) c = "T";
-        else if (col == 7'd2) c = "E";
-        else if (col >= 7'd4 && col <= 7'd24)
-          c = oct_field_char({16'd0, dbg_pte}, 16, 4, col);
-      end
-      5'd10: begin
-        // RET <22>
-        if (col == 7'd0) c = "R";
-        else if (col == 7'd1) c = "E";
-        else if (col == 7'd2) c = "T";
-        else if (col >= 7'd4 && col <= 7'd32)
-          c = oct_field_char(retired_i, 22, 4, col);
-      end
-      5'd11: begin
-        // CYC <22>
-        if (col == 7'd0) c = "C";
-        else if (col == 7'd1) c = "Y";
-        else if (col == 7'd2) c = "C";
-        else if (col >= 7'd4 && col <= 7'd32)
-          c = oct_field_char(cycles_i, 22, 4, col);
-      end
-      5'd12: begin
-        // CPI(h) <4 hex>  CORE PIPE  SD OK  FAT NO
-        if (col == 7'd0) c = "C";
-        else if (col == 7'd1) c = "P";
-        else if (col == 7'd2) c = "I";
-        else if (col == 7'd3) c = "(";
-        else if (col == 7'd4) c = "h";
-        else if (col == 7'd5) c = ")";
-        else if (col >= 7'd7 && col <= 7'd10)
-          c = hex_at({48'd0, cpi_value}, 7, 4, col);
-        else if (col == 7'd13) c = "C";
-        else if (col == 7'd14) c = "O";
-        else if (col == 7'd15) c = "R";
-        else if (col == 7'd16) c = "E";
-        else if (col == 7'd18) c = core_mode_i ? "P" : "G";
-        else if (col == 7'd19) c = core_mode_i ? "I" : "O";
-        else if (col == 7'd20) c = core_mode_i ? "P" : "L";
-        else if (col == 7'd21) c = core_mode_i ? "E" : "D";
-        else if (col == 7'd24) c = "S";
-        else if (col == 7'd25) c = "D";
-        else if (col == 7'd27) c = sd_ok_i ? "O" : "N";
-        else if (col == 7'd28) c = sd_ok_i ? "K" : "O";
-        else if (col == 7'd31) c = "F";
-        else if (col == 7'd32) c = "A";
-        else if (col == 7'd33) c = "T";
-        else if (col == 7'd35) c = fat_ok_i ? "O" : "N";
-        else if (col == 7'd36) c = fat_ok_i ? "K" : "O";
-      end
-      5'd13: begin
-        // HALT 0  TRAP 0  PAGE 3 MENU (or PAGE 2 DBG on the register view)
-        if (col == 7'd0) c = "H";
-        else if (col == 7'd1) c = "A";
-        else if (col == 7'd2) c = "L";
-        else if (col == 7'd3) c = "T";
-        else if (col == 7'd5) c = halt_i ? "1" : "0";
-        else if (col == 7'd7) c = "T";
-        else if (col == 7'd8) c = "R";
-        else if (col == 7'd9) c = "A";
-        else if (col == 7'd10) c = "P";
-        else if (col == 7'd12) c = trap_i ? "1" : "0";
-        else if (col == 7'd14) c = "P";
-        else if (col == 7'd15) c = "A";
-        else if (col == 7'd16) c = "G";
-        else if (col == 7'd17) c = "E";
-        else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
-        else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
-                                   (page_sel_i == 2'd1) ? "T" :
-                                   (page_sel_i == 2'd2) ? "D" : "M";
-        else if (col == 7'd22) c = (page_sel_i == 2'd0) ? "C" :
-                                   (page_sel_i == 2'd1) ? "E" :
-                                   (page_sel_i == 2'd2) ? "B" : "E";
-        else if (col == 7'd23) c = (page_sel_i == 2'd0) ? "P" :
-                                   (page_sel_i == 2'd1) ? "R" :
-                                   (page_sel_i == 2'd2) ? "G" : "N";
-        else if (col == 7'd24) c = (page_sel_i == 2'd0) ? "U" :
-                                   (page_sel_i == 2'd1) ? "M" :
-                                   (page_sel_i == 2'd2) ? " " : "U";
-      end
-      5'd14: begin
-        // Spare row between the auxiliary block and the M0 legend.
-        c = SPACE;
-      end
-      5'd15: begin
-        // M0 is the architectural constant zero; it is not an index register
-        // and is not carried in the 225-bit M1..M15 bundle.
-        case (col)
-          7'd0: c = "M"; 7'd1: c = "0"; 7'd3: c = "="; 7'd5: c = "0";
-          7'd7: c = "("; 7'd8: c = "C"; 7'd9: c = "O"; 7'd10: c = "N";
-          7'd11: c = "S"; 7'd12: c = "T"; 7'd13: c = "A"; 7'd14: c = "N";
-          7'd15: c = "T"; 7'd17: c = "Z"; 7'd18: c = "E"; 7'd19: c = "R";
-          7'd20: c = "O"; 7'd22: c = "N"; 7'd23: c = "O"; 7'd24: c = "T";
-          7'd26: c = "A"; 7'd27: c = "N"; 7'd29: c = "I"; 7'd30: c = "N";
-          7'd31: c = "D"; 7'd32: c = "E"; 7'd33: c = "X"; 7'd34: c = ")";
-          default: c = SPACE;
-        endcase
-      end
-      default: c = SPACE;
-    endcase
+    end
+
+    if (WIDE128) begin
+    // 128-column single-column layout: one register per line.
+    if (row == 6'd0) begin
+      c = text_at(TXT_DBG_TITLE, 12, int'(col));
+    end else if (row == 6'd1) begin
+      if (col == 7'd0) c = "A";
+      else if (col >= 7'd2 && col <= 7'd22)
+        c = oct_field_char({16'd0, dbg_a}, 16, 2, col);
+    end else if (row == 6'd2) begin
+      if (col == 7'd0) c = "Y";
+      else if (col >= 7'd2 && col <= 7'd22)
+        c = oct_field_char({16'd0, dbg_y}, 16, 2, col);
+    end else if (row >= 6'd3 && row <= 6'd6) begin
+      if (col <= 7'd13) c = debug_small_char(row, col);
+    end else if (row >= 6'd7 && row <= 6'd22) begin
+      mi = 5'(int'(row) - 7);
+      if (col == 7'd0) c = "M";
+      else if (col == 7'd1) c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
+      else if (col == 7'd2) c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
+      else if (col >= 7'd5 && col <= 7'd10)
+        c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
+                           5, 5, col);
+    end else if (row == 6'd23) begin
+      c = text_at(TXT_DBG_SEP, 33, int'(col));
+    end else if (row == 6'd24) begin
+      if (col == 7'd0) c = "P";
+      else if (col == 7'd1) c = "C";
+      else if (col >= 7'd3 && col <= 7'd8)
+        c = oct_field_char({49'd0, dbg_pc}, 5, 3, col);
+    end else if (row == 6'd25) begin
+      if (col == 7'd0) c = "E";
+      else if (col == 7'd1) c = "A";
+      else if (col >= 7'd3 && col <= 7'd8)
+        c = oct_field_char({49'd0, dbg_ea}, 5, 3, col);
+    end else if (row == 6'd26) begin
+      case (col)
+        7'd0: c = "S"; 7'd1: c = "T"; 7'd2: c = "G";
+        7'd4: c = oct_digit(dbg_stage);
+        default: c = SPACE;
+      endcase
+    end else if (row == 6'd27) begin
+      if (col == 7'd0) c = "I";
+      else if (col == 7'd1) c = "R";
+      else if (col == 7'd2) c = "Q";
+      else if (col >= 7'd4 && col <= 7'd5)
+        c = oct_field_char({58'd0, dbg_irq}, 2, 4, col);
+    end else if (row == 6'd28) begin
+      if (col == 7'd0) c = "M";
+      else if (col == 7'd1) c = "M";
+      else if (col == 7'd2) c = "U";
+      else if (col == 7'd4) c = dbg_mmu_fault ? "1" : "0";
+    end else if (row == 6'd29) begin
+      if (col == 7'd0) c = "I";
+      else if (col == 7'd1) c = "R";
+      else if (col >= 7'd3 && col <= 7'd23)
+        c = oct_field_char({16'd0, dbg_opcode}, 16, 3, col);
+    end else if (row == 6'd30) begin
+      if (col == 7'd0) c = "P";
+      else if (col == 7'd1) c = "T";
+      else if (col == 7'd2) c = "E";
+      else if (col >= 7'd4 && col <= 7'd24)
+        c = oct_field_char({16'd0, dbg_pte}, 16, 4, col);
+    end else if (row == 6'd31) begin
+      if (col == 7'd0) c = "R";
+      else if (col == 7'd1) c = "E";
+      else if (col == 7'd2) c = "T";
+      else if (col >= 7'd4 && col <= 7'd32)
+        c = oct_field_char(retired_i, 22, 4, col);
+    end else if (row == 6'd32) begin
+      if (col == 7'd0) c = "C";
+      else if (col == 7'd1) c = "Y";
+      else if (col == 7'd2) c = "C";
+      else if (col >= 7'd4 && col <= 7'd32)
+        c = oct_field_char(cycles_i, 22, 4, col);
+    end else if (row == 6'd33) begin
+      c = debug_cpi_char(col);
+    end else if (row == 6'd34) begin
+      c = debug_halt_char(col);
+    end else if (row == 6'd35) begin
+      c = text_at(TXT_DBG_RLEG, 40, int'(col));
+    end else if (row == 6'd36) begin
+      c = text_at(TXT_DBG_CLEG, 44, int'(col));
+    end else if (row == 6'd37) begin
+      c = text_at(TXT_DBG_M0LEG, 36, int'(col));
+    end
+    end
 
     debug_char = c;
   endfunction

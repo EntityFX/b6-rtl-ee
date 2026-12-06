@@ -20,52 +20,48 @@ sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes 
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1404: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1636: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1715: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1498: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1730: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1809: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 SIM_CAPTURE config max_vid_cycles=16000000
-SIM_CAPTURE start acpu_line_len=13
+SIM_CAPTURE start acpu_lines=60
 SIM_CAPTURE vid_ready vid_clk=8282 geometry=1
 SIM_CAPTURE wait_frames n=2 vid_clk=8282
 SIM_CAPTURE wait_frames_done vid_clk=813692
@@ -92,23 +88,32 @@ SIM_CAPTURE term_line=6 vid_clk=1085995
 SIM_CAPTURE term_line=7 vid_clk=1113495
 SIM_CAPTURE term_done vid_clk=1121195
 SIM_CAPTURE key F1 -> page=0
-SIM_CAPTURE acpu_done vid_clk=1126245
-SIM_CAPTURE wait_frames n=2 vid_clk=1126245
+SIM_CAPTURE wait_frames n=2 vid_clk=1168305
 SIM_CAPTURE wait_frames_done vid_clk=1653692
+SIM_CAPTURE acpu_early_done vid_clk=1653692
 SIM_CAPTURE capture_start file=artifacts/sim_capture/acpu.ppm vid_clk=2073692
 SIM_CAPTURE progress file=artifacts/sim_capture/acpu.ppm vid_clk=2173691 rows=92
 SIM_CAPTURE progress file=artifacts/sim_capture/acpu.ppm vid_clk=2273691 rows=217
 SIM_CAPTURE progress file=artifacts/sim_capture/acpu.ppm vid_clk=2373691 rows=342
 SIM_CAPTURE progress file=artifacts/sim_capture/acpu.ppm vid_clk=2473691 rows=467
-SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=13099 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
-SIM_CAPTURE key F2 -> page=1
-SIM_CAPTURE wait_frames n=2 vid_clk=2497195
+SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=20237 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
+SIM_CAPTURE acpu_done vid_clk=2545585
+SIM_CAPTURE wait_frames n=2 vid_clk=2545585
 SIM_CAPTURE wait_frames_done vid_clk=3333692
-SIM_CAPTURE capture_start file=artifacts/sim_capture/terminal.ppm vid_clk=3753692
-SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=3853691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=3953691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=4053691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=4153691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/acpu_scroll.ppm vid_clk=3753692
+SIM_CAPTURE progress file=artifacts/sim_capture/acpu_scroll.ppm vid_clk=3853691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/acpu_scroll.ppm vid_clk=3953691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/acpu_scroll.ppm vid_clk=4053691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/acpu_scroll.ppm vid_clk=4153691 rows=467
+SIM_CAPTURE frame file=artifacts/sim_capture/acpu_scroll.ppm de=307200 nz=28937 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
+SIM_CAPTURE key F2 -> page=1
+SIM_CAPTURE wait_frames n=2 vid_clk=4177195
+SIM_CAPTURE wait_frames_done vid_clk=5013692
+SIM_CAPTURE capture_start file=artifacts/sim_capture/terminal.ppm vid_clk=5433692
+SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=5533691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=5633691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=5733691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/terminal.ppm vid_clk=5833691 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/terminal.ppm de=307200 nz=15758 blank_nz=0 X=0 rows=480 cells_lit=28 last_cell=0
 SIM_CAPTURE key Enter -> terminal CR
 SIM_CAPTURE key Esc (bare)
@@ -116,47 +121,47 @@ SIM_CAPTURE key R -> terminal char
 SIM_CAPTURE key R -> terminal char
 SIM_CAPTURE key Enter/Esc/R on TERM page -> page=1
 SIM_CAPTURE key F3 -> page=2
-SIM_CAPTURE wait_frames n=2 vid_clk=4182595
-SIM_CAPTURE wait_frames_done vid_clk=5013692
-SIM_CAPTURE capture_start file=artifacts/sim_capture/debug.ppm vid_clk=5433692
-SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5533691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5633691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5733691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5833691 rows=467
-SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19108 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
+SIM_CAPTURE wait_frames n=2 vid_clk=5862595
+SIM_CAPTURE wait_frames_done vid_clk=6693692
+SIM_CAPTURE capture_start file=artifacts/sim_capture/debug.ppm vid_clk=7113692
+SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=7213691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=7313691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=7413691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=7513691 rows=467
+SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19983 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
 SIM_CAPTURE key M -> MEMORY -> mem_view=1
-SIM_CAPTURE wait_frames n=4 vid_clk=5854995
-SIM_CAPTURE wait_frames_done vid_clk=7533692
+SIM_CAPTURE wait_frames n=4 vid_clk=7534995
+SIM_CAPTURE wait_frames_done vid_clk=9213692
 SIM_CAPTURE memory sub-view mem_view=1 base=0 geometry=1
-SIM_CAPTURE capture_start file=artifacts/sim_capture/mem128.ppm vid_clk=7953692
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8053691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8153691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8253691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8353691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/mem128.ppm vid_clk=9633692
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=9733691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=9833691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=9933691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=10033691 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/mem128.ppm de=307200 nz=45865 blank_nz=0 X=0 rows=480 cells_lit=39 last_cell=0
 SIM_CAPTURE key F1 -> page=0
-SIM_CAPTURE wait_frames n=2 vid_clk=8377195
-SIM_CAPTURE wait_frames_done vid_clk=9213692
+SIM_CAPTURE wait_frames n=2 vid_clk=10057195
+SIM_CAPTURE wait_frames_done vid_clk=10893692
 SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
-SIM_CAPTURE capture_start file=artifacts/sim_capture/fullframe.ppm vid_clk=10053692
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10153691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10253691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10353691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10453691 rows=467
-SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=13099 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
+SIM_CAPTURE capture_start file=artifacts/sim_capture/fullframe.ppm vid_clk=11733692
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=11833691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=11933691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=12033691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=12133691 rows=467
+SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=28937 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
 SIM_CAPTURE menu snapshot 194 entries, FAT OK (simulated)
-SIM_CAPTURE wait_frames n=2 vid_clk=10473885
-SIM_CAPTURE wait_frames_done vid_clk=11313692
+SIM_CAPTURE wait_frames n=2 vid_clk=12153885
+SIM_CAPTURE wait_frames_done vid_clk=12993692
 SIM_CAPTURE menu active display_page=3 geometry=1
-SIM_CAPTURE capture_start file=artifacts/sim_capture/menu128.ppm vid_clk=11733692
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11833691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11933691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=12033691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=12133691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/menu128.ppm vid_clk=13413692
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=13513691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=13613691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=13713691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=13813691 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22132 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
-SIM_CAPTURE summary frames=6 total_de=1843200 total_X=0 failures=0
+SIM_CAPTURE summary frames=6 total_de=2150400 total_X=0 failures=0
 TB_BESM6_SIM_CAPTURE PASS
-sv\tb\tb_besm6_sim_capture.sv:884: $finish called at 121536915000 (1ps)
+sv\tb\tb_besm6_sim_capture.sv:962: $finish called at 138336915000 (1ps)
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
@@ -179,52 +184,48 @@ sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes 
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_cdc_char_fifo.sv:84: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1404: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1425: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1636: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1715: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
-sv\rtl\besm6_video_text.sv:1280: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1498: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1519: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1730: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1809: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
+sv\rtl\besm6_video_text.sv:1374: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 SIM_CAPTURE config max_vid_cycles=16000000
-SIM_CAPTURE start acpu_line_len=13
+SIM_CAPTURE start acpu_lines=60
 SIM_CAPTURE vid_ready vid_clk=4186 geometry=0
 SIM_CAPTURE wait_frames n=2 vid_clk=4186
 SIM_CAPTURE wait_frames_done vid_clk=813692
@@ -253,4 +254,4 @@ SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=5833691 rows=4
 SIM_CAPTURE frame file=artifacts/sim_capture/mem80.ppm de=307200 nz=50508 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
 SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
 TB_BESM6_SIM_CAPTURE PASS
-sv\tb\tb_besm6_sim_capture.sv:727: $finish called at 58536915000 (1ps)
+sv\tb\tb_besm6_sim_capture.sv:785: $finish called at 58536915000 (1ps)

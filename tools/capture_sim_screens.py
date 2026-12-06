@@ -64,8 +64,14 @@ FRAMES = [
     (
         "acpu",
         "acpu-128col-sim.png",
-        "ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.",
-        "ACPU page  |  MONSYS/assem.dub print stream  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+        "ACPU page, early record: MONSYS/assem.dub listing head (*ASSEM / PROGRAM) on the full 128-column printer page, 128x48 WIDE128.",
+        "ACPU early  |  MONSYS/assem.dub listing head  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "acpu_scroll",
+        "acpu-128col-scroll-sim.png",
+        "ACPU page after 60 records: the 46-row ring shows records 14..59, *EXECUTE and STOP; records 0..13 scrolled off. There is no off-screen history.",
+        "ACPU tail  |  records 14..59, STOP visible, 0..13 rolled off  |  128x48  |  Icarus RTL sim",
     ),
     (
         "terminal",
@@ -115,23 +121,40 @@ FRAMES = [
 # the narrow run captures MENU-80.  Both use the same bounded-run guard.
 RUN_SPECS = [
     {"name": "wide", "define": None,
-     "frames": ["acpu", "terminal", "debug", "mem128", "fullframe", "menu128"]},
+     "frames": ["acpu", "acpu_scroll", "terminal", "debug", "mem128", "fullframe", "menu128"]},
     {"name": "narrow", "define": "TB_BESM6_SIM_CAPTURE_NARROW",
      "frames": ["menu80", "mem80"]},
 ]
 
 GAP_TEXT = """\
 Captured pages:
-  ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-  DEBUG > MEMORY in both geometries (3 octal words x 16 rows at 80x30,
-  5 x 24 at 128x48), and MENU in both geometries (simulated 194-entry
-  FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer
-  lines).  The full-frame sync/DE/zero-X proof is also retained.
+  ACPU-128 early and after a 60-record MONSYS/assem.dub-style listing (the
+  46-row ring shows records 14..59 with STOP; 0..13 rolled off), TERM,
+  DEBUG (one register per line, octal A/Y/R/C/K/H/M0..M15 with decimal M
+  indices and grouped octal aux state), DEBUG > MEMORY in both geometries
+  (3 octal words x 16 rows at 80x30, 5 x 24 at 128x48), and MENU in both
+  geometries (simulated 194-entry FAT-OK snapshot, > cursor,
+  STATE/FILES/SEL/PAGE line and both footer lines).  The full-frame
+  sync/DE/zero-X proof is also retained.
+
+Retained ACPU history:
+  The ACPU text page is a circular ring whose depth equals the visible page:
+  46 rows in 128x48 full mode, 28 rows in 80x30 full mode and 24 rows in
+  compact mode.  Every retained row is on screen.  There is no hidden ring
+  bank, so PgUp/PgDn/Home/End do not reveal older ACPU lines: records older
+  than the last 46 (or 28/24) are overwritten.  The directed test
+  tb_besm6_video_text_scroll feeds 60 records and checks exactly that.
+  A second 128x48 ACPU ring would add 141,312 bits (about 8 BSRAM blocks);
+  it is not part of this change.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
     FAT scan is present in this bench; the snapshot is what the board
     wrapper would supply to page 3.
+  * ACPU uses a scripted MONSYS/assem.dub-style listing stream.  It is not
+    a live hosted-job capture; it exercises the printer text path and the
+    page ring.  Latin H is not in the display transliteration table, so the
+    scripted text uses GOST-safe words.
   * DEBUG and MEMORY read a behavioral 32768 x 48 read-only memory model
     behind the idle-cycle debug port.  It is not a CPU/DRAM run; it exists
     so the octal DEBUG and MEMORY pages have deterministic contents.
@@ -556,8 +579,8 @@ def main() -> int:
     lines_out.append("  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.")
     lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
     lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
-    lines_out.append("  text row.  The wide ACPU frame checks that the MONSYS/assem.dub")
-    lines_out.append("  text row is populated; it is not a full 128-cell fill.")
+    lines_out.append("  text row.  The ACPU early frame checks the listing head and the late")
+    lines_out.append("  frame checks records 14..59 plus STOP after the ring wrapped.")
     lines_out.append("")
     lines_out.append(GAP_TEXT.rstrip())
     lines_out.append("")

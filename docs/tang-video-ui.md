@@ -101,12 +101,13 @@ from a PS/2 or UART pin is used directly in the pixel domain.
 
 3. **Status/debug bundle and page selection.**
    One wide bundled-data CDC (`besm6_cdc_bundle`).  The source registers a
-   696-bit bundle (560-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
-   cycle counters, page, core mode, halt/trap, SD/FAT) and toggles one control
-   bit.  The destination synchronizes that bit through two flops and captures
-   the bundle when it changes.  The source sends at most once per 4096 SoC
-   clocks, or immediately on a page change.  Only the toggle can be metastable;
-   the wide bus is not synchronized bit-by-bit.
+   1,443-bit bundle (575-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
+   cycle counters, page, core mode, halt/trap, SD/FAT, the menu snapshot and the
+   MEMORY sub-view bit) and toggles one control bit.  The destination
+   synchronizes that bit through two flops and captures the bundle when it
+   changes.  The source sends at most once per 4096 SoC clocks, or immediately
+   on a page change.  Only the toggle can be metastable; the wide bus is not
+   synchronized bit-by-bit.
 
 4. **MEMORY window (DEBUG sub-view).**
    `besm6_debug_mem` scans a 48-word window through the idle-cycle main-memory

@@ -22,6 +22,12 @@
 
 ### Changed
 
+- DEBUG page is now one register per line at 128 columns (80-column
+  second-column fallback), with a real 15-bit C value + `ACT`, six R bits plus
+  octal, and 5-digit K/H/C/PC/EA/M fields; the debug bundle/CDC widened from
+  560 to 575 bits (`c_o` + `c_active`).
+- ACPU captures now use a 60-record MONSYS-style listing; the 46-row ring is
+  documented as having no off-screen history, with a directed scroll test.
 - SD media store: sector beats переведены на потоковый byte valid/ready
   (`besm6_sd_spi_stream` + тонкий legacy-адаптер `besm6_sd_spi`). Убраны два
   4096-битных буфера в SPI и `work_buf_q` в store; page cache остался

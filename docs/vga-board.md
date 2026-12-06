@@ -91,14 +91,16 @@ The path reuses the platform-agnostic `besm6_video_text` core:
 
 * ACPU page: GOST print stream from `besm6_print`;
 * TERM page: UART/PS/2 terminal input;
-* DEBUG page: live A/BESM-6 registers, PC/opcode/stage, IRQ, MMU, halt/trap,
+* DEBUG page: live BESM-6 registers one per line (A/Y/R/C/K/H/M0..M15 plus
+  PC/EA/STG/IRQ/MMU/IR/PTE/RET/CYC and halt/trap/page),
   SD/FAT and retired/cycle/CPI counters.
 
 `VIDEO_WIDE128=1` selects the 128x48 grid of 5x10 cells.  The АЦПУ page then
 stores 128-character rows; `0xFE` ends a record and a 128-character record
-fills exactly one 640-pixel row with no 80-column fold.  The status bar and
-the debug rows keep their existing column layout and simply have 48 extra
-blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
+fills exactly one 640-pixel row with no 80-column fold.  The status bar keeps
+its left-aligned fields; the DEBUG page switches from the 80-column
+second-column fallback to the 128-column one-register-per-line layout and
+simply has 48 extra blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
 138K configuration.
 
 The two status rows already carry the requested status/menu information:

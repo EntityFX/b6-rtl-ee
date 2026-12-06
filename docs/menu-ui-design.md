@@ -155,13 +155,20 @@ octal.
 
 | Field | Digits | Example |
 |---|---:|---|
-| 48-bit (A/Y/K/H, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
+| 48-bit (A/Y, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
 | 64-bit (RET, CYC) | 22 | `0 000 000 000 000 000 000 000` |
-| 15-bit (M0..M15, PC/EA) | 5 | `00 000` |
-| 6-bit (R, IRQ) | 2 | `00` (one 2-digit group; no padding) |
+| 15-bit (C/K/H, M0..M15, PC/EA) | 5 | `00 000` |
+| 6-bit R | 6 bits + octal | `101 010 = 52` |
+| 6-bit IRQ | 2 | `00` (one 2-digit group; no padding) |
 | 3-bit stage / 1-bit flags | 1 | `0` / `1` |
 | memory address | varies | 15-bit `00000` (5), 16/17-bit `000000` (6), media 21-bit `0000000` (7) |
 | memory row | — | `000000  0 000 000 000 000 000  …` (3 words per 80-col row; 5 per 128-col row) |
+
+C is the **15-bit register value** plus `ACT`; R shows all six named bits in two
+groups of three and the two-digit octal equivalent.  The DEBUG page is
+one-register-per-line at 128 columns.  At 80 columns the same main block stays
+in the left column and the auxiliary block moves to a second column (separator
+at column 38), because 36 lines do not fit in 28 rows.
 
 The octal digit count is the **exact field width**: 48→16, 64→22, 15→5,
 6→2, 3→1, 1→1.  Group by 3 from the right for readability; the leading group
@@ -218,11 +225,12 @@ The print path writes a 128-character record; `0xFE` ends the record.  The
 line buffer/ring wraps at 128, never at 80.  In the implemented full-wide core
 the other pages (TERM/DEBUG) use the same 128×48 grid; the status bar keeps
 its left-aligned fields and has 48 extra blank columns.  The DEBUG register
-page keeps its 80-column grouped-octal contract (left-aligned); the MEMORY
-sub-view uses five 48-bit words per row (address + 5×21 + separators fits 128
-columns) and 24 data rows.  The 80-column build keeps three words per row and
-16 data rows.  The print stream can also be captured to SD/UART for a full
-128-column printout.
+page uses one register per line at 128 columns and the documented second-column
+fallback at 80 columns; the MEMORY sub-view uses five 48-bit words per row
+(address + 5×21 + separators fits 128 columns) and 24 data rows.  The 80-column
+build keeps three words per row and 16 data rows.  The АЦПУ ring depth equals
+the visible page (46 rows at 128×48), so there is no off-screen scrollback.  The
+print stream can also be captured to SD/UART for a full 128-column printout.
 
 ## 11. Non-claims
 

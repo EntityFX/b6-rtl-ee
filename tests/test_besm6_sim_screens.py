@@ -16,6 +16,7 @@ SIM = ROOT / "docs" / "images" / "sim"
 
 IMAGES = [
     "acpu-128col-sim.png",
+    "acpu-128col-scroll-sim.png",
     "terminal-sim.png",
     "debug-sim.png",
     "mem-sim.png",
@@ -39,9 +40,11 @@ def test_gallery_files_and_labels() -> None:
     lowered = manifest.lower()
     assert "simulation render, not a hardware capture" in lowered
     assert "python -X utf8 tools/capture_sim_screens.py" in manifest
-    assert "MENU in both geometries" in manifest
+    assert "MENU in both" in manifest
     assert "simulated 194-entry snapshot with FAT OK" in manifest
     assert "DEBUG > MEMORY in both geometries" in manifest
+    assert "46-row ring shows records 14..59" in manifest
+    assert "no hidden ring" in manifest
     assert "octal" in manifest
     assert "pre-octal" not in manifest
     assert "3 octal words x 16 rows" in manifest

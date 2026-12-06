@@ -834,19 +834,26 @@ A partial gallery now exists under
 Verilog, 640x480). The exact commands, per-image descriptions and measured
 values are in [`manifest.txt`](images/sim/manifest.txt).
 
-Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
-**TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-**DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at 80x30,
-5 x 24 at 128x48), **MENU** in both geometries (simulated 194-entry FAT-OK
-snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and a
-full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
-render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
-`800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
+Captured: **АЦПУ-128** early and after a 60-record MONSYS/assem.dub-style
+listing (the 46-row ring shows records 14..59 with `STOP`; 0..13 rolled off),
+**TERMINAL**, **DEBUG** (one register per line, octal A/Y/R/C/K/H/M0..M15 with
+decimal M indices and grouped-octal aux state), **DEBUG > MEMORY** in both
+geometries (3 octal words x 16 rows at 80x30, 5 x 24 at 128x48), **MENU** in
+both geometries (simulated 194-entry FAT-OK snapshot, `>` cursor,
+STATE/FILES/SEL/PAGE line and both footer lines), and a full-frame
+**sync/DE/zero-X** proof. Every image is marked **"simulation render, not a
+hardware capture"**. The measured frame is `DE=307200`, hsync `800/96`, vsync
+`525/2`, zero `X`, and zero non-black pixels outside `DE`.
+
+The ACPU page has no off-screen history: the ring depth equals the visible page
+(46/28/24 rows). The capture and the directed `tb_besm6_video_text_scroll` test
+document this explicitly.
 
 The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
 behind the idle-cycle debug port; it is a deterministic capture stub, not a
 CPU/DRAM run. The MENU page uses a simulated 194-entry FAT-OK snapshot; no SD
-card or FAT scan is present in the bench.
+card or FAT scan is present in the bench. The ACPU stream is a scripted listing,
+not a live hosted-job capture.
 
 The 128x48 MENU capture exposed a real rendering defect: `menu_char` and
 `menu_attr` took a 5-bit row while WIDE128 has 48 rows (0..45), so rows 32..45

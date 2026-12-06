@@ -20,8 +20,10 @@ wrapper; it contains no vendor primitives.
 | `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
 | `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
 | `sv/tb/tb_besm6_video_text_wide.sv` | WIDE128 testbench: 128-char record, 128-column wrap/scroll, 5x10 line/glyph pixel capture, real timing |
+| `sv/tb/tb_besm6_video_text_scroll.sv` | Directed 60-record ACPU ring test (46 rows retained, records 14..59 visible) |
 | `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for the 80x30 and compact modes |
 | `tests/test_besm6_video_text_wide.py` | Pytest checks for the 128x48 mode, including module-level synthesis |
+| `tests/test_besm6_video_text_scroll.py` | Pytest directed check of the ACPU long-output ring depth |
 | `docs/video-text.md` | This document |
 
 ## Pixel-stream interface
@@ -140,7 +142,20 @@ before.  The simulation proof writes 128 characters, then `0xFE`, then a short
 
 At the bottom text row (27 in default full mode, 45 in wide full mode; 23 in
 either compact mode) the display scrolls instead of writing below the visible
-text area.
+text area.  The page is a circular row ring whose depth **equals the visible
+page**: 46 rows at 128x48, 28 rows at 80x30, 24 rows in compact mode.  All
+retained rows are on screen, so there is **no off-screen history and no
+PgUp/PgDn/Home/End scrollback on the ACPU page**.  A record older than the last
+46 (or 28/24) is overwritten and cannot be reviewed.  The directed test
+`tb_besm6_video_text_scroll` feeds 60 records and checks that the page shows
+14..59 with the oldest 14 gone; a larger history bank is a future option, not
+part of this core.  A second 128x48 ACPU ring would add 141,312 bits (about
+8 BSRAM blocks) and is not included in this change.
+
+The print path is the GOST stream from `besm6_print`: `0xFE` ends a record and
+`0xFD` clears the page.  The capture bench feeds a scripted 60-record
+MONSYS/assem.dub-style listing, so the tail frame demonstrates the ring scroll
+and the early frame shows the listing head.
 
 ### TERM input
 
@@ -185,54 +200,95 @@ exact field width (never padded to a multiple of three).
 
 | Field | Digits | Example |
 | --- | ---: | --- |
-| 48-bit A/Y/K/H/IR/PTE | 16 | `0 000 000 000 000 000` |
+| 48-bit A/Y/IR/PTE | 16 | `0 000 000 000 000 000` |
 | 64-bit RET/CYC | 22 | `0 000 000 000 000 000 000 000` |
-| 15-bit M/PC/EA | 5 | `00 000` |
-| 6-bit R/IRQ | 2 | `00` |
+| 15-bit C/K/H/M/PC/EA | 5 | `00 000` |
+| 6-bit R | 6 bits | `101 010` (`= 52` octal) |
+| 6-bit IRQ | 2 | `00` |
 | 3-bit stage / 1-bit flag | 1 | `0` / `1` |
 | 15-bit main-memory address | 5 | `00000` |
 | 16/17-bit main-memory address | 6 | `010000` |
 | 21-bit media address | 7 | `0100000` |
 
-Memory-dump words use the same 48-bit 21-character form.  The 80-column page
-uses **three words per row** (address + 3 x (21 + 2) columns); four words do not
-fit.  A 128-column/5x10 mode could fit more, but is not implemented here.
+R is shown as **all six bits in two groups of three** plus its two-digit octal
+value; the bits are the `R` register described in the textbook (§4): bit 6 =
+normalization lock, 5 = rounding lock, 4/3/2 = logic/multiply/add group, 1 =
+overflow-interrupt lock.  C is the real **15-bit change register value** plus
+the separate `ACT` (apply-C) flag, not the one-bit carry/active state.  K and
+H are printed as 15-bit fields; the core stores H as the one-bit half-word
+selector, zero-extended into that field.  Register indices stay decimal
+(M0..M15).  Memory-dump words use the same 48-bit 21-character form; the
+80-column page shows three words per row and the 128-column page five.
 
 Register **indices remain decimal**: M0..M15.  M0 is the architectural
-constant zero and is shown as `M0 00 000`; the 225-bit bundle carries M1..M15.
-M15 is the stack pointer.  Only values are octal.
+constant zero and is shown as `M0   00 000`; the 225-bit bundle carries
+M1..M15.  M15 is the stack pointer.  Only values are octal.
 
 ## Debug page
 
 The DEBUG page is generated combinationally from the bundle; it is not a
-writable text page.  Values are grouped octal (see the number-format table);
-register numbers are decimal M0..M15.  Layout (logical rows 0..17 shown):
+writable text page.  It follows the historical monitor/dialog practice of
+**one register per line** and shows the main registers first, then the auxiliary
+state after a separator.  Values are grouped octal (see the number-format
+table); register numbers are decimal M0..M15.  Layout at 128x48:
 
 ```text
 BESM-6 DEBUG
-A 0 022 150 531 704 653  Y 7 755 627 246 073 124
-R 52 C 1  K 0 000 000 000 000 012  H 0 000 000 000 000 365
-M0  00 000  M1  00 001  M2  00 002  M3  00 003
-M4  00 004  M5  00 005  M6  00 006  M7  00 007
-M8  00 010  M9  00 011  M10 00 012  M11 00 013
-M12 00 014  M13 00 015  M14 00 016  M15 00 017
-PC 11 064  STG 3  IRQ 05  MMU 1
+A 0 022 150 531 704 653
+Y 7 755 627 246 073 124
+R 101 010 = 52
+C 11 064 ACT 1
+K 00 012
+H 00 365
+M0   00 000
+M1   00 001
+...
+M15  00 017
+----------- AUXILIARY -----------
+PC 11 064
+EA 00 000
+STG 3
+IRQ 05
+MMU 1
 IR 0 443 212 636 115 274
 PTE 0 000 000 000 137 357
-RET 0 000 000 000 000 000 001 750
-CYC 0 000 000 000 000 000 005 322
-CPI(h) 0002  CORE PIPE  SD OK  FAT NO
-HALT 0  TRAP 1  PAGE 2 DBG
-EA 00 000
-M0 = 0 (CONSTANT ZERO NOT AN INDEX)
+RET 0 104 421 464 212 531 473 610
+CYC 1 146 525 674 633 573 577 400
+CPI(h) 0008  CORE PIPE  SD OK  FAT NO
+HALT 0 TRAP 1 PAGE 2 DBG
+R bits 6..1: NORM ROUND LOG MUL ADD OVFL
+C = 15-bit change register; ACT = apply flag
+M0 = 0 (CONSTANT ZERO, NOT AN INDEX)
 ```
 
-A/Y/K/H are 48-bit octal (16 digits / 21 characters).  Two 48-bit fields fit
-side by side; the 64-bit RET/CYC fields get one row each (29 characters).
-M0..M15 are 15-bit (5 digits / 6 characters), four per row.  PC is 15-bit;
-opcode/PTE are 48-bit; IRQ and R are 6-bit (2 digits); stage is 3-bit; C, MMU
-fault, halt and trap are one bit.  EA is the 15-bit data effective address.
-M0 is the constant zero; the bundle carries M1..M15.  M15 is the stack pointer.
+At 128 columns that is 38 text rows, well inside the 46 rows below the status
+bar.  The 80-column geometry has only 28 text rows, so it uses the documented
+**second-column fallback**: A/Y/R/C/K/H and M0..M15 stay one-per-line in the
+left column (rows 0..22), and the auxiliary block moves to the right column at
+column 40 with a `|` separator at column 38.  Every register still has its own
+line; no line carries two unrelated registers.
+
+A/Y are 48-bit octal (16 digits / 21 characters), grouped in threes (the
+project contract, *not* the Android formatter's 4x4 grouping).  K/H/C/M/PC/EA
+are 15-bit (5 digits / 6 characters); R is six bits in two groups of three plus
+the two-digit octal equivalent.  C is the 15-bit value plus `ACT`; the one-bit
+apply flag is not substituted for the register.  IR/PTE are 48-bit; RET/CYC are
+64-bit confined octal; IRQ is 6-bit; stage is 3-bit; MMU fault, halt and trap
+are one bit.  M0 is the constant zero; the bundle carries M1..M15.  M15 is the
+stack pointer.
+
+### Historical note
+
+The available textbook sources (`fortran-1976/01-besm6.md` §3-§4 and
+`09-execution-madlen.md`) describe A/Y as 48-bit, R as six named bits, C and
+M1..M15 as 15-bit, and print R in octal (for example `23B`); they do not
+contain a complete old monitor dump layout.  The modern register dialog in
+`besm6.net/src/Besm6.Android/Services/RegisterFormatter.cs` is the closest
+one-register-per-line reference: K/C address rows, one A/Y row each, R as a
+two-digit octal field, a separate ApplyC line, and one M per line.  The
+project's grouped-by-three contract and the two-group R bits above are display
+choices layered on those descriptions, not a claim about one exact historic
+printout.
 
 ## MEMORY page (DEBUG sub-view)
 
@@ -259,29 +315,32 @@ ADDR     +0                    +1                    +2
 
 ## Debug bundle
 
-The core takes one flat 560-bit `dbg_i` bus.  `besm6_video_pkg.sv` provides the
+The core takes one flat 575-bit `dbg_i` bus.  `besm6_video_pkg.sv` provides the
 matching packed `besm6_video_dbg_t` for wrappers and tests.  The field order
 (both representations) is:
 
 | Bits | Field |
 | --- | --- |
-| `[559:512]` | `a` (48) |
-| `[511:464]` | `y` (48) |
-| `[463:416]` | `k` (48) |
-| `[415:368]` | `h` (48) |
-| `[367:320]` | `opcode` / IR (48) |
-| `[319:272]` | `pte` (48) |
-| `[271:47]` | `m` (M1..M15, 15 bits each, M1 in `[61:47]`) |
-| `[46:32]` | `pc` (15) |
-| `[31:17]` | `ea` (15) |
-| `[16:11]` | `r` (6) |
-| `[10:5]` | `irq` (6) |
-| `[4:2]` | `stage` (3) |
-| `[1]` | `c` |
+| `[574:527]` | `a` (48) |
+| `[526:479]` | `y` (48) |
+| `[478:431]` | `k` (48) |
+| `[430:383]` | `h` (48) |
+| `[382:335]` | `opcode` / IR (48) |
+| `[334:287]` | `pte` (48) |
+| `[286:62]` | `m` (M1..M15, 15 bits each, M1 in `[76:62]`) |
+| `[61:47]` | `pc` (15) |
+| `[46:32]` | `ea` (15) |
+| `[31:26]` | `r` (6) |
+| `[25:20]` | `irq` (6) |
+| `[19:17]` | `stage` (3) |
+| `[16:2]` | `c_o` (15-bit change register C) |
+| `[1]` | `c_active` (apply-C flag; was the old 1-bit `c`) |
 | `[0]` | `mmu_fault` |
 
 The M field is M1..M15 (15 registers); M0 is the constant zero and is not
 carried.  This matches `besm6_arch_regs.sv`, which packs `m_q[1]..m_q[15]`.
+The Tang packing/CDC and the testbenches carry the same 575-bit bundle;
+`besm6_tang_video_ui` takes a 15-bit `c_i` plus `c_active_i`.
 
 ## Font and attributes
 
@@ -460,15 +519,18 @@ counts from mapping, not a fit, placement, routing or board result.
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
 python -X utf8 -m pytest tests/test_besm6_video_text.py -q
 python -X utf8 -m pytest tests/test_besm6_video_text_wide.py -q
+python -X utf8 -m pytest tests/test_besm6_video_text_scroll.py -q
 ```
 
 The simulation covers ACPU transliteration, terminal write/wrap/scroll, page
-switching, status/CPI formatting, all debug fields in grouped octal, decimal
-M0..M15 labels, the memory-dump page, the terminal cursor, 640x480
-hsync/vsync/de timing, and a nonzero RGB stream with no non-black pixels
-outside `de`.  The compact testbench additionally covers the shared 24-row
-page, clear-on-text-page-switch, preserve-on-debug-switch, compact scroll,
-cursor and real-timing pixel stream.
+switching, status/CPI formatting, the one-register-per-line DEBUG page (and the
+80-column second-column fallback), decimal M0..M15 labels, the memory-dump
+page, the terminal cursor, 640x480 hsync/vsync/de timing, and a nonzero RGB
+stream with no non-black pixels outside `de`.  The compact testbench
+additionally covers the shared 24-row page, clear-on-text-page-switch,
+preserve-on-debug-switch, compact scroll, cursor and real-timing pixel stream.
+`tests/test_besm6_video_text_scroll.py` feeds 60 ACPU records and proves the
+46-row ring retains exactly records 14..59.
 
 The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
 
@@ -486,7 +548,8 @@ Result (2026-12): **10 passed** for `tests/test_besm6_video_text.py`; the
 testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
 `TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
 passes the source, simulation and core-mapping checks and prints
-`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`.  The separate MEMORY-page
+`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`; the scroll test prints
+`TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0`.  The separate MEMORY-page
 integration test is `tb_besm6_debug_mem`; its page/key contract lives in
 `docs/menu-ui-design.md`.  The VGA board suite
 (`tests/test_besm6_vga_board.py`) also passes.
@@ -506,6 +569,9 @@ integration test is `tb_besm6_debug_mem`; its page/key contract lives in
   between ACPU and TERM clears the shared page; switching to/from DEBUG keeps
   it.  Text depth is 24 rows (2..25); remaining text rows are blank for text
   pages.
+* The ACPU ring depth equals the visible page (46/28/24 rows).  There is no
+  off-screen scrollback bank; PgUp/PgDn/Home/End only drive the MENU and the
+  MEMORY address window, not the ACPU page.
 * The 128-column compact mode is a 138K single-page option, not the 5-BSRAM
   60B build.  The 60B АЦПУ-128 path is the 80-column window proposal above and
   is not implemented in this video core.
