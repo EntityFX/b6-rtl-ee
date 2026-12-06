@@ -6,6 +6,14 @@ Source evidence: routed report
 DEBUG/MENU page pre-renders.  It is **evidence for the pre-render path**, not a
 claim about the current build.
 
+> **Status: rank 1 (formatter split) is implemented** in `opt/138k-timing`
+> (`a9f9237`).  It removes the measured 64-bit RET/CYC shift from the per-cell
+> formatter and splits the CPI divider into two registered 32-bit phases; the
+> page engine stays at 3 clocks/cell, with 0 new BSRAM and ~103 DFF.  A
+> directed cell dump gives 0 differing DEBUG/MEMORY/MENU cells at both
+> geometries.  The effect on fmax is **not yet measured**; the next routed
+> build is the measurement.  See the W2 note in `docs/performance.md`.
+
 ## 1. What the old routed report says
 
 | Metric | Value |
