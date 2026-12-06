@@ -17,7 +17,9 @@ SIM = ROOT / "docs" / "images" / "sim"
 IMAGES = [
     "acpu-128col-sim.png",
     "terminal-sim.png",
-    "debug-pre-octal-hex-sim.png",
+    "debug-sim.png",
+    "mem-sim.png",
+    "mem-80x30-sim.png",
     "menu-128x48-sim.png",
     "menu-80x30-sim.png",
     "full-frame-sync-de-zero-x-sim.png",
@@ -39,9 +41,11 @@ def test_gallery_files_and_labels() -> None:
     assert "python -X utf8 tools/capture_sim_screens.py" in manifest
     assert "MENU in both geometries" in manifest
     assert "simulated 194-entry snapshot with FAT OK" in manifest
-    assert "pre-octal" in manifest
-    assert "MEMORY dump" in manifest
-    assert "feat/debug-mem" in manifest
+    assert "DEBUG > MEMORY in both geometries" in manifest
+    assert "octal" in manifest
+    assert "pre-octal" not in manifest
+    assert "3 octal words x 16 rows" in manifest
+    assert "5 x 24" in manifest
 
     for name in IMAGES:
         path = SIM / name

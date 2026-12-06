@@ -48,6 +48,8 @@ SOURCES = [
     RTL / "besm6_font8x16.sv",
     RTL / "besm6_font5x10.sv",
     RTL / "besm6_video_text.sv",
+    RTL / "besm6_debug_mem.sv",
+    RTL / "besm6_cdc_word_fifo.sv",
     RTL / "besm6_ps2_rx.sv",
     RTL / "besm6_ui_keys.sv",
     RTL / "besm6_uart_key.sv",
@@ -73,9 +75,21 @@ FRAMES = [
     ),
     (
         "debug",
-        "debug-pre-octal-hex-sim.png",
-        "DEBUG page (pre-octal hex): A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI. Octal/M0..M15/MEMORY dump is pending feat/debug-mem.",
-        "DEBUG (pre-octal hex)  |  A/Y/K/H, M0..ME  |  128x48  |  Icarus RTL sim",
+        "debug-sim.png",
+        "DEBUG page (octal): grouped-octal A/Y/K/H/IR/PC/RET/CYC and decimal M0..M15 indices, with EA and the DEBUG/MEMORY sub-view.",
+        "DEBUG (octal)  |  A/Y/K/H/IR/PC/RET/CYC  |  decimal M0..M15  |  Icarus RTL sim",
+    ),
+    (
+        "mem128",
+        "mem-sim.png",
+        "DEBUG > MEMORY sub-view (M) at 128x48: 5 octal words per row x 24 rows, base/PC/EA header and MEMORY legend.",
+        "MEMORY (M)  |  5 octal words x 24 rows  |  128x48  |  Icarus RTL sim",
+    ),
+    (
+        "mem80",
+        "mem-80x30-sim.png",
+        "DEBUG > MEMORY sub-view (M) at 80x30: 3 octal words per row x 16 rows, base/PC/EA header and MEMORY legend.",
+        "MEMORY (M)  |  3 octal words x 16 rows  |  80x30  |  Icarus RTL sim",
     ),
     (
         "menu128",
@@ -101,29 +115,28 @@ FRAMES = [
 # the narrow run captures MENU-80.  Both use the same bounded-run guard.
 RUN_SPECS = [
     {"name": "wide", "define": None,
-     "frames": ["acpu", "terminal", "debug", "menu128", "fullframe"]},
+     "frames": ["acpu", "terminal", "debug", "mem128", "fullframe", "menu128"]},
     {"name": "narrow", "define": "TB_BESM6_SIM_CAPTURE_NARROW",
-     "frames": ["menu80"]},
+     "frames": ["menu80", "mem80"]},
 ]
 
 GAP_TEXT = """\
 Captured pages:
-  ACPU-128, TERM, DEBUG (WIDE128=1) and MENU in both geometries
-  (WIDE128=1 128x48 and WIDE128=0 80x30).  The MENU page is page 3 and
-  shows a 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both
-  footer lines.  menu_active_i forces page 3 through the existing bundled
-  data CDC; no per-entry list crosses the clock boundary.
+  ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
+  DEBUG > MEMORY in both geometries (3 octal words x 16 rows at 80x30,
+  5 x 24 at 128x48), and MENU in both geometries (simulated 194-entry
+  FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer
+  lines).  The full-frame sync/DE/zero-X proof is also retained.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
     FAT scan is present in this bench; the snapshot is what the board
     wrapper would supply to page 3.
-  * DEBUG is the current pre-octal hex page (A/Y/K/H and M0..ME in hex).
-    After feat/debug-mem merges, re-capture the octal/M0..M15/MEMORY view.
+  * DEBUG and MEMORY read a behavioral 32768 x 48 read-only memory model
+    behind the idle-cycle debug port.  It is not a CPU/DRAM run; it exists
+    so the octal DEBUG and MEMORY pages have deterministic contents.
 
 Still pending:
-  * MEMORY dump (octal-width debug memory page) remains on the unmerged
-    feat/debug-mem branch.  This branch does not contain it.
   * MENU SCAN/LOAD/DONE/ERROR state variants are supported by the page
     (state characters) but are not separately captured here; the captured
     state is MENU.

@@ -19,10 +19,9 @@
 //   * a frame with no DE progress is padded black and reported, not left open.
 //
 // The scripted key sequence is sent on the UART receiver, which is the primary
-// keyboard path.  F1/F2/F3 select ACPU/TERM/DEBUG.  F4, arrows, PgUp/PgDn,
-// Home/End are consumed by the current besm6_uart_key decoder but have no page
-// action in this core (the arrow-menu work is on an unmerged branch).  Enter,
-// Esc and R exercise the terminal path.
+// keyboard path.  F1/F2/F3/F4 select ACPU/TERM/DEBUG/MENU; arrows and
+// PgUp/PgDn/Home/End drive the MENU and DEBUG>MEMORY navigation; M toggles the
+// DEBUG register/MEMORY sub-view.  Enter, Esc and R exercise the terminal path.
 `timescale 1ns/1ps
 `ifndef TB_BESM6_SIM_CAPTURE_SV
 `define TB_BESM6_SIM_CAPTURE_SV
@@ -37,8 +36,8 @@ module tb_besm6_sim_capture;
   localparam int KEY_HOLD     = 20;
 
   // The driver compiles this bench twice: the default wide run captures
-  // ACPU/TERM/DEBUG/MENU at 128x48; -DTB_BESM6_SIM_CAPTURE_NARROW captures
-  // only MENU at 80x30.
+  // ACPU/TERM/DEBUG/MEMORY/MENU at 128x48; -DTB_BESM6_SIM_CAPTURE_NARROW
+  // captures MENU and DEBUG>MEMORY at 80x30.
 `ifdef TB_BESM6_SIM_CAPTURE_NARROW
   localparam bit WIDE128   = 1'b0;
   localparam bit MENU_ONLY = 1'b1;
@@ -74,6 +73,7 @@ module tb_besm6_sim_capture;
                            15'd10, 15'd9, 15'd8, 15'd7, 15'd6,
                            15'd5, 15'd4, 15'd3, 15'd2, 15'd1};
   logic [14:0]  pc_reg  = 15'h1234;
+  logic [14:0]  ea_reg  = 15'h0020;
   logic [5:0]   r_reg   = 6'h2A;
   logic [5:0]   irq_reg = 6'h05;
   logic [2:0]   stage   = 3'd3;
@@ -100,9 +100,35 @@ module tb_besm6_sim_capture;
   logic [2:0]      menu_state    = 3'd0;
   logic            menu_active   = 1'b0;
 
+  // Idle-cycle debug-memory port (SoC domain).  A simple one-cycle-latency
+  // read-only model stands in for the board's BSRAM debug port.
+  localparam int MEM_WORDS  = 32768;
+  localparam int MEM_ADDR_W = 15;
+  logic [47:0] dbg_mem_model [0:MEM_WORDS-1];
+  logic        dbg_mem_req;
+  logic [16:0] dbg_mem_addr;
+  logic        dbg_mem_ack_q;
+  logic [47:0] dbg_mem_rdata_q;
+  logic        dbg_mem_ack;
+  logic [47:0] dbg_mem_rdata;
+
+  always_ff @(posedge clk) begin
+    dbg_mem_ack_q <= dbg_mem_req;
+    if (dbg_mem_req)
+      dbg_mem_rdata_q <= dbg_mem_model[dbg_mem_addr[MEM_ADDR_W-1:0]];
+  end
+  assign dbg_mem_ack   = dbg_mem_ack_q;
+  assign dbg_mem_rdata = dbg_mem_rdata_q;
+
+  initial begin
+    for (int i = 0; i < MEM_WORDS; i = i + 1)
+      dbg_mem_model[i] = 48'h0123456789AB + i;
+  end
+
   logic        pclk_o, hsync_o, vsync_o, de_o;
   logic [23:0] rgb_o;
   logic [1:0]  page_sel_o;
+  logic        mem_view_o;
   logic        menu_up_o, menu_down_o, menu_page_up_o, menu_page_down_o;
   logic        menu_home_o, menu_end_o, menu_enter_o, menu_rescan_o, menu_cancel_o;
   logic        print_idle_o, term_idle_o, vid_ready_o;
@@ -134,6 +160,7 @@ module tb_besm6_sim_capture;
     .pte_i       (pte),
     .m_i         (m_reg),
     .pc_i        (pc_reg),
+    .ea_i        (ea_reg),
     .r_i         (r_reg),
     .irq_i       (irq_reg),
     .stage_i     (stage),
@@ -146,6 +173,10 @@ module tb_besm6_sim_capture;
     .core_mode_i (core_mode),
     .print_char_i(print_char_i),
     .print_we_i  (print_we_i),
+    .dbg_mem_req_o (dbg_mem_req),
+    .dbg_mem_addr_o(dbg_mem_addr),
+    .dbg_mem_ack_i (dbg_mem_ack),
+    .dbg_mem_rdata_i(dbg_mem_rdata),
     .uart_rx_i   (uart_rx_i),
     .key_i       (key_i),
     .ps2_clk_i   (ps2_clk_i),
@@ -164,6 +195,7 @@ module tb_besm6_sim_capture;
     .de_o        (de_o),
     .rgb_o       (rgb_o),
     .page_sel_o  (page_sel_o),
+    .mem_view_o  (mem_view_o),
     .menu_up_o       (menu_up_o),
     .menu_down_o     (menu_down_o),
     .menu_page_up_o  (menu_page_up_o),
@@ -440,9 +472,9 @@ module tb_besm6_sim_capture;
   task automatic key_f3; begin uart_send(8'h1B); uart_send(8'h4F); uart_send("R"); repeat (20) @(posedge clk); wait_page(2, "F3"); end endtask
   task automatic key_f4;
     begin
-      uart_send(8'h1B); uart_send(8'h5B); uart_send("1"); uart_send("4"); uart_send("~");
+      uart_send(8'h1B); uart_send(8'h4F); uart_send("S"); // F4 -> MENU
       repeat (20) @(posedge clk);
-      wait_page(2, "F4 (consumed, no page action)");
+      wait_page(3, "F4 -> MENU");
     end
   endtask
   task automatic key_arrow(input logic [7:0] code);
@@ -459,6 +491,24 @@ module tb_besm6_sim_capture;
   task automatic key_enter; begin uart_send(8'h0D); repeat (20) @(posedge clk); $display("SIM_CAPTURE key Enter -> terminal CR"); $fflush(); end endtask
   task automatic key_esc; begin uart_send(8'h1B); repeat (20) @(posedge clk); $display("SIM_CAPTURE key Esc (bare)"); $fflush(); end endtask
   task automatic key_r; begin uart_send("R"); repeat (20) @(posedge clk); $display("SIM_CAPTURE key R -> terminal char"); $fflush(); end endtask
+  task automatic wait_mem_view(input logic want, input string what);
+    int guard;
+    begin
+      guard = 0;
+      while ((mem_view_o != want) && (guard < 2000)) begin
+        @(posedge clk);
+        guard = guard + 1;
+      end
+      if (mem_view_o != want) begin
+        $display("SIM_CAPTURE FAIL: mem_view mismatch after %s", what);
+        $fflush();
+        failures = failures + 1;
+      end else
+        $display("SIM_CAPTURE key %s -> mem_view=%0d", what, mem_view_o);
+      $fflush();
+    end
+  endtask
+  task automatic key_mem; begin uart_send("M"); repeat (20) @(posedge clk); wait_mem_view(1'b1, "M -> MEMORY"); end endtask
 
   task automatic wait_print_idle;
     int guard;
@@ -645,7 +695,27 @@ module tb_besm6_sim_capture;
       if (blank_nz != 0) fail("MENU-80 frame has non-black pixels outside DE");
       total_de = de_count;
       total_x  = x_count;
-      $display("SIM_CAPTURE summary frames=1 total_de=%0d total_X=%0d failures=%0d",
+
+      // ---- DEBUG MEMORY sub-view (M) at 80x30 -------------------------
+      menu_active = 1'b0;
+      repeat (20) @(posedge clk);
+      key_f3;
+      wait_frames(2);
+      key_mem;
+      wait_frames(4);
+      $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
+               mem_view_o, dut.dump_base_q, WIDE128);
+      $fflush();
+      if (!mem_view_o) fail("MEMORY-80 sub-view is not selected");
+      capture_frame("artifacts/sim_capture/mem80.ppm",
+                    de_count, nz_count, blank_nz, x_count,
+                    rows_done, cells_lit, last_cell_lit);
+      if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-80 frame DE is not 640x480");
+      if (x_count != 0) fail("MEM-80 frame contains X");
+      if (blank_nz != 0) fail("MEM-80 frame has non-black pixels outside DE");
+      total_de = total_de + de_count;
+      total_x  = total_x + x_count;
+      $display("SIM_CAPTURE summary frames=2 total_de=%0d total_X=%0d failures=%0d",
                total_de, total_x, failures);
       if (failures == 0)
         $display("TB_BESM6_SIM_CAPTURE PASS");
@@ -666,7 +736,7 @@ module tb_besm6_sim_capture;
     key_home;
     key_end;
     repeat (20) @(posedge clk);
-    wait_page(2, "page/arrow keys complete (still DEBUG)");
+    wait_page(3, "page/arrow keys complete (still MENU)");
 
     // ---- TERM page content --------------------------------------------
     key_f2;
@@ -748,6 +818,22 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
+    // ---- DEBUG MEMORY sub-view (M) ------------------------------------
+    key_mem;
+    wait_frames(4);
+    $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
+             mem_view_o, dut.dump_base_q, WIDE128);
+    $fflush();
+    if (!mem_view_o) fail("MEMORY sub-view is not selected");
+    capture_frame("artifacts/sim_capture/mem128.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-128 frame DE is not 640x480");
+    if (x_count != 0) fail("MEM-128 frame contains X");
+    if (blank_nz != 0) fail("MEM-128 frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
     // ---- Full-frame sync/DE/zero-X proof image ------------------------
     key_f1;
     wait_frames(2);
@@ -784,7 +870,7 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
-    $display("SIM_CAPTURE summary frames=5 total_de=%0d total_X=%0d failures=%0d",
+    $display("SIM_CAPTURE summary frames=6 total_de=%0d total_X=%0d failures=%0d",
              total_de, total_x, failures);
     if (failures == 0)
       $display("TB_BESM6_SIM_CAPTURE PASS");
