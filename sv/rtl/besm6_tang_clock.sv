@@ -72,6 +72,41 @@
 `ifndef BESM6_TANG_CLOCK_SV
 `define BESM6_TANG_CLOCK_SV
 
+// ---------------------------------------------------------------------------
+// Reset synchroniser / power-on stretch.
+//
+// This used to be an inline always_ff in the Tang top.  Gowin cannot be
+// relied on to replicate a high-fan-out reset, so the top and the video UI
+// instantiate several identical copies and give each one to a different
+// subsystem.  Every copy is clocked by the same clock and asynchronously
+// asserted by the same raw reset, so all copies release on the same edge;
+// only the physical fan-out changes.  (* keep *) keeps Yosys opt_merge from
+// folding the identical registers back into one net.
+// ---------------------------------------------------------------------------
+module besm6_reset_sync (
+  input  logic clk,
+  input  logic rst_async,
+  output logic rst_o
+);
+
+  (* keep = "true" *) logic [1:0] sync_q;
+  (* keep = "true" *) logic [3:0] por_q;
+
+  (* keep = "true" *) always_ff @(posedge clk or posedge rst_async) begin
+    if (rst_async) begin
+      sync_q <= 2'b11;
+      por_q  <= 4'd0;
+    end else begin
+      sync_q <= {sync_q[0], 1'b0};
+      if (!(&por_q))
+        por_q <= por_q + 4'd1;
+    end
+  end
+
+  assign rst_o = sync_q[1] | ~(&por_q);
+
+endmodule
+
 module besm6_tang_clock #(
   // 0 = integer-divider stub, 1 = use the generated Gowin PLLA wrapper.
   parameter int PLL_IMPL = 0,

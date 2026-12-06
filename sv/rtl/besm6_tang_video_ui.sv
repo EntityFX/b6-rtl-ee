@@ -328,21 +328,30 @@ module besm6_tang_video_ui #(
   logic vid_rst_async;
   assign vid_rst_async = vid_rst_i | rst;
 
-  logic [1:0] vid_rst_sync_q;
-  logic [3:0] vid_por_q;
-  logic       vid_rst;
+  // Replicate the pixel-domain reset synchronizer.  The routed 8.33 MHz
+  // netlist had one vid_rst net with ~2.6k loads (the video core plus the
+  // bundled-data / character CDC destinations).  All copies are clocked by
+  // vid_clk_i and asynchronously asserted by the same vid_rst_async, so they
+  // release on the same pixel-clock edge; only the physical fan-out changes.
+  localparam int VID_RST_COPIES = 4;
+  logic [VID_RST_COPIES-1:0] vid_rst_copy;
 
-  always_ff @(posedge vid_clk_i or posedge vid_rst_async) begin
-    if (vid_rst_async) begin
-      vid_rst_sync_q <= 2'b11;
-      vid_por_q      <= 4'd0;
-    end else begin
-      vid_rst_sync_q <= {vid_rst_sync_q[0], 1'b0};
-      if (!(&vid_por_q))
-        vid_por_q <= vid_por_q + 4'd1;
+  genvar vid_rst_gi;
+  generate
+    for (vid_rst_gi = 0; vid_rst_gi < VID_RST_COPIES; vid_rst_gi++) begin
+      : g_vid_rst_sync
+      (* keep = "true" *) besm6_reset_sync u_sync (
+        .clk       (vid_clk_i),
+        .rst_async (vid_rst_async),
+        .rst_o     (vid_rst_copy[vid_rst_gi])
+      );
     end
-  end
-  assign vid_rst = vid_rst_sync_q[1] | ~(&vid_por_q);
+  endgenerate
+
+  wire vid_rst        = vid_rst_copy[0];  // scroll/ready/dump control
+  wire vid_rst_bundle = vid_rst_copy[1];  // status bundle CDC
+  wire vid_rst_fifo   = vid_rst_copy[2];  // dump/print/term FIFO CDC
+  wire vid_rst_video  = vid_rst_copy[3];  // besm6_video_text core
 
   // ---------------------------------------------------------------------
   // ACPU scrollback keys: PgUp/PgDn/Home/End while page 0 is visible.
@@ -502,7 +511,7 @@ module besm6_tang_video_ui #(
     .src_data(bundle_src),
     .src_send(bundle_send),
     .dst_clk (vid_clk_i),
-    .dst_rst (vid_rst),
+    .dst_rst (vid_rst_bundle),
     .dst_data(bundle_dst),
     .dst_valid(bundle_valid)
   );
@@ -601,7 +610,7 @@ module besm6_tang_video_ui #(
     .src_full(dump_fifo_full),
     .src_idle(),
     .dst_clk (vid_clk_i),
-    .dst_rst (vid_rst),
+    .dst_rst (vid_rst_fifo),
     .dst_ready(1'b1),
     .dst_valid(dump_fifo_valid),
     .dst_data (dump_fifo_rdata)
@@ -688,7 +697,7 @@ module besm6_tang_video_ui #(
     .src_full(print_fifo_full),
     .src_idle(print_idle_o),
     .dst_clk (vid_clk_i),
-    .dst_rst (vid_rst),
+    .dst_rst (vid_rst_fifo),
     .dst_ready(vid_ready),
     .dst_valid(print_we_vid),
     .dst_data (print_char_vid)
@@ -704,7 +713,7 @@ module besm6_tang_video_ui #(
     .src_full(term_fifo_full),
     .src_idle(term_idle_o),
     .dst_clk (vid_clk_i),
-    .dst_rst (vid_rst),
+    .dst_rst (vid_rst_fifo),
     // In compact mode the terminal page shares the text storage with the print
     // page and only accepts term writes while page 1 is selected.  The source
     // queue holds typed bytes until then instead of dropping them.
@@ -731,7 +740,7 @@ module besm6_tang_video_ui #(
     .MEM_ADDR_W   (MEM_ADDR_W)
   ) u_video (
     .clk         (vid_clk_i),
-    .rst         (vid_rst),
+    .rst         (vid_rst_video),
     .clk_hz_i    (32'(VID_CLK_HZ)),
     .page_sel_i  (display_page),
     .mem_view_i  (mem_view_vid),

@@ -268,22 +268,45 @@ module besm6_tang138k_top #(
   );
 
   // ---------------------------------------------------------------------
-  // Reset synchroniser + power-on stretch.
+  // Reset synchroniser + power-on stretch, replicated per distribution
+  // region.
+  //
+  // The 486Tang port showed that Gowin does not replicate a reset net on its
+  // own: one reset synchronizer output dominated the routed delay.  Keep the
+  // logic identical but build eight independent synchronizer copies, all
+  // clocked by clk_soc and asynchronously asserted by rst_async.  Because the
+  // copies see the same clock and the same raw reset they release on the same
+  // edge; only the physical net that reaches each subsystem changes.
+  //
+  //   rst_copy[0..3]  SoC reset copies (soc_rst + menu_hold)
+  //   rst_copy[4]     memory (BSRAM/DDR3/ext SRAM) reset
+  //   rst_copy[5]     SD menu / loader / media-store reset
+  //   rst_copy[6]     video/UI reset
+  //   rst_copy[7]     media router / drum reset
+  //
+  // `rst` stays as the local compatibility name used by the few top-level
+  // registers and by the soc_rst OR; it is no longer handed to the large
+  // subsystems directly.
   // ---------------------------------------------------------------------
-  logic [1:0] rst_sync_q;
-  logic [3:0] por_cnt_q;
-  logic       rst;
-  always_ff @(posedge clk_soc or posedge rst_async) begin
-    if (rst_async) begin
-      rst_sync_q <= 2'b11;
-      por_cnt_q  <= 4'd0;
-    end else begin
-      rst_sync_q <= {rst_sync_q[0], 1'b0};
-      if (!(&por_cnt_q))
-        por_cnt_q <= por_cnt_q + 4'd1;
+  localparam int RST_COPIES = 8;
+  logic [RST_COPIES-1:0] rst_copy;
+
+  genvar rst_gi;
+  generate
+    for (rst_gi = 0; rst_gi < RST_COPIES; rst_gi++) begin : g_rst_sync
+      (* keep = "true" *) besm6_reset_sync u_sync (
+        .clk       (clk_soc),
+        .rst_async (rst_async),
+        .rst_o     (rst_copy[rst_gi])
+      );
     end
-  end
-  assign rst = rst_sync_q[1] | ~(&por_cnt_q);
+  endgenerate
+
+  wire rst       = rst_copy[0];   // top-level local registers / soc_rst base
+  wire rst_mem   = rst_copy[4];
+  wire rst_menu  = rst_copy[5];
+  wire rst_video = rst_copy[6];
+  wire rst_aux   = rst_copy[7];
 
   // ---------------------------------------------------------------------
   // FAT/.JOB menu boot gate (SD_MENU=1).
@@ -323,7 +346,15 @@ module besm6_tang138k_top #(
   logic       kbd_menu_cancel;
 
   wire menu_hold = USE_SD_MENU && !sd_menu_done;
-  wire soc_rst   = rst | menu_hold;
+  wire soc_rst   = rst_copy[0] | menu_hold;
+  // Four independent, functionally identical SoC reset copies.  The SoC top
+  // hands a different copy to each submodule group; see besm6_soc_complete_top.
+  wire [3:0] soc_rst_rep = {
+    rst_copy[3] | menu_hold,
+    rst_copy[2] | menu_hold,
+    rst_copy[1] | menu_hold,
+    rst_copy[0] | menu_hold
+  };
   wire uart_rx_soc = USE_SD_MENU ? (sd_menu_done ? uart_rx_i : 1'b1)
                                  : uart_rx_i;
 
@@ -508,6 +539,7 @@ module besm6_tang138k_top #(
   ) u_soc (
     .clk(clk_soc),
     .rst(soc_rst),
+    .rst_repl_i(soc_rst_rep),
     .clear_i(1'b0),
     .privileged_i(1'b1),
 
@@ -624,7 +656,7 @@ module besm6_tang138k_top #(
         .ADDR_W(PHYS_ADDR_W)
       ) u_mem_mux (
         .clk          (clk_soc),
-        .rst          (rst),
+        .rst          (rst_mem),
         .cpu_req_i    (sram_req),
         .cpu_write_i  (sram_write),
         .cpu_addr_i   (sram_addr),
@@ -650,7 +682,7 @@ module besm6_tang138k_top #(
         .ADDR_W(PHYS_ADDR_W)
       ) u_mem (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_mem),
         .req_i(mem_req),
         .write_i(mem_write),
         .addr_i(mem_addr),
@@ -688,7 +720,7 @@ module besm6_tang138k_top #(
         .ADDR_W(PHYS_ADDR_W)
       ) u_mem (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_mem),
         .req_i(sram_req),
         .write_i(sram_write),
         .addr_i(sram_addr),
@@ -730,7 +762,7 @@ module besm6_tang138k_top #(
         .ADDR_W(PHYS_ADDR_W)
       ) u_mem (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_mem),
         .req_i(sram_req),
         .write_i(sram_write),
         .addr_i(sram_addr),
@@ -852,7 +884,7 @@ module besm6_tang138k_top #(
         .ALIAS_BANKS(DRUM_ALIAS_BANKS)
       ) u_drum_store (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_aux),
         .rd_req_i(drum_rd_req),
         .rd_addr_i(drum_rd_addr),
         .rd_ready_o(drum_rd_ready),
@@ -903,7 +935,7 @@ module besm6_tang138k_top #(
         .DEST_WORD_BASE(21'h008000)
       ) u_sd_menu (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_menu),
         .uart_rx_i(uart_rx_i),
         .uart_tx_o(sd_menu_tx),
 
@@ -975,7 +1007,7 @@ module besm6_tang138k_top #(
 `ifdef BESM6_SIM
       besm6_media_stub u_disk_store (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_menu),
         .init_start_i(sd_start_q),
         .init_done_o(sd_init_done),
         .init_error_o(sd_init_error),
@@ -1004,7 +1036,7 @@ module besm6_tang138k_top #(
         .CLK_HZ(SOC_CLK_HZ)
       ) u_disk_store (
         .clk(clk_soc),
-        .rst(rst),
+        .rst(rst_menu),
         .init_start_i(sd_start_q),
         .init_done_o(sd_init_done),
         .init_error_o(sd_init_error),
@@ -1055,7 +1087,7 @@ module besm6_tang138k_top #(
         .MEM_ADDR_W   (PHYS_ADDR_W)
       ) u_video_ui (
         .clk         (clk_soc),
-        .rst         (rst),
+        .rst         (rst_video),
         .retired_i   (soc_retired),
         .a_i         (soc_a),
         .y_i         (soc_y),

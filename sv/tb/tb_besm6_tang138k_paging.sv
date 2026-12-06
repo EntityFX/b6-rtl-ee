@@ -44,6 +44,7 @@ module tb_besm6_tang138k_paging;
   ) dut (
     .clk(clk),
     .rst(rst),
+    .rst_repl_i({4{rst}}),
     .clear_i(1'b0),
     .privileged_i(1'b1),
     .boot_enable_i(1'b0),

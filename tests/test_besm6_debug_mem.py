@@ -40,6 +40,7 @@ SOURCES = [
     RTL / "besm6_cdc_bundle.sv",
     RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
+    RTL / "besm6_tang_clock.sv",
     RTL / "besm6_tang_video_ui.sv",
     TB / "tb_besm6_debug_mem.sv",
 ]
