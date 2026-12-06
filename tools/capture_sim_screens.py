@@ -348,6 +348,42 @@ def add_label(img: Image.Image, title: str, out_path: Path, partial: bool) -> No
     canvas.save(out_path, optimize=True)
 
 
+def verify_menu_png(path: Path) -> tuple[bool, dict[str, list[int]], int, int]:
+    """Verify the actual 128x48 MENU PNG, not just the simulation transcript.
+
+    Each 7-row strip of the title, the first three list rows, the state line
+    and the three footer lines must occur exactly once in the 640x480 frame.
+    Any duplicate strip means the list repeated; any non-black row at or below
+    y=250 means stale rows survived below the footer.
+    """
+    img = Image.open(path).convert("RGB").crop((0, 0, 640, 480))
+    px = img.load()
+
+    def strip(y0: int) -> tuple:
+        return tuple(px[x, y] for y in range(y0, y0 + 7) for x in range(640))
+
+    checks = {
+        "title": 21,
+        "list0": 41,
+        "list1": 51,
+        "list2": 61,
+        "state": 131,
+        "footer0": 221,
+        "footer1": 231,
+        "footer2": 241,
+    }
+    positions: dict[str, list[int]] = {}
+    for name, y0 in checks.items():
+        t = strip(y0)
+        positions[name] = [y for y in range(0, 480 - 6) if strip(y) == t]
+    rows = [y for y in range(480)
+            if any(px[x, y] != (0, 0, 0) for x in range(640))]
+    max_row = max(rows) if rows else 0
+    below = sum(1 for y in rows if y >= 250)
+    ok = all(len(v) == 1 for v in positions.values()) and below == 0
+    return ok, positions, max_row, below
+
+
 def parse_measurements(lines: list[str]) -> dict:
     result: dict[str, str] = {}
     for line in lines:
@@ -471,6 +507,11 @@ def main() -> int:
         generated.append(png_name)
 
     png_bytes = sum((OUT / name).stat().st_size for name in generated)
+    menu_check: tuple[bool, dict[str, list[int]], int, int] | None = None
+    try:
+        menu_check = verify_menu_png(OUT / "menu-128x48-sim.png")
+    except Exception as exc:  # pragma: no cover - defensive
+        print(f"could not verify menu-128x48-sim.png: {exc}", file=sys.stderr)
     manifest_bytes = 0
     transcript_bytes = 0
     peak_disk = ppm_bytes + vvp_bytes + png_bytes
@@ -488,10 +529,11 @@ def main() -> int:
         for name, res in run_results.items()
     ]
     verdicts = measurements.get("verdicts", [])
+    menu_ok = menu_check is not None and menu_check[0]
     status = "PASS"
-    if timed_out or len(verdicts) < len(RUN_SPECS) or not all(
-        "PASS" in v for v in verdicts
-    ):
+    if (timed_out or len(verdicts) < len(RUN_SPECS)
+            or not all("PASS" in v for v in verdicts)
+            or not menu_ok):
         status = "FAILED / PARTIAL"
 
     compile_peak = max((r["peak_rss"] for r in compile_results.values()), default=0)
@@ -528,6 +570,14 @@ def main() -> int:
         lines_out.append(f"Measured timing: {measurements['timing']}")
     for summary in measurements.get("summaries", []):
         lines_out.append(f"Measured summary: {summary}")
+    if menu_check is not None:
+        ok, positions, maxrow, below = menu_check
+        lines_out.append(
+            "Actual-PNG MENU-128 check: "
+            + ", ".join(f"{k}={v}" for k, v in positions.items())
+            + f"; max_nonblack_row={maxrow}; nonblack_rows_>=250={below}; "
+            + ("PASS" if ok else "FAIL")
+        )
     if stall_cycle is not None and timed_out:
         lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
     lines_out.append("")

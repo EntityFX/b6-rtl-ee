@@ -118,39 +118,46 @@ SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5633691 rows=2
 SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5733691 rows=342
 SIM_CAPTURE progress file=artifacts/sim_capture/debug.ppm vid_clk=5833691 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19052 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
-SIM_CAPTURE key M -> MEMORY -> mem_view=1
-SIM_CAPTURE wait_frames n=4 vid_clk=5854995
-SIM_CAPTURE wait_frames_done vid_clk=7533692
-SIM_CAPTURE memory sub-view mem_view=1 base=0 geometry=1
-SIM_CAPTURE capture_start file=artifacts/sim_capture/mem128.ppm vid_clk=7953692
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8053691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8153691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8253691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=8353691 rows=467
-SIM_CAPTURE frame file=artifacts/sim_capture/mem128.ppm de=307200 nz=45865 blank_nz=0 X=0 rows=480 cells_lit=39 last_cell=0
 SIM_CAPTURE key F1 -> page=0
-SIM_CAPTURE wait_frames n=2 vid_clk=8377195
-SIM_CAPTURE wait_frames_done vid_clk=9213692
+SIM_CAPTURE wait_frames n=2 vid_clk=5857195
+SIM_CAPTURE wait_frames_done vid_clk=6693692
 SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
-SIM_CAPTURE capture_start file=artifacts/sim_capture/fullframe.ppm vid_clk=10053692
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10153691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10253691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10353691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=10453691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/fullframe.ppm vid_clk=7533692
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=7633691 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=7733691 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=7833691 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/fullframe.ppm vid_clk=7933691 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=14869 blank_nz=0 X=0 rows=480 cells_lit=128 last_cell=1
+SIM_CAPTURE video reset vid_ready vid_clk=7961987
+SIM_CAPTURE key F3 -> page=2
+SIM_CAPTURE key M -> MEMORY -> mem_view=1
+SIM_CAPTURE wait_frames n=2 vid_clk=7966785
+SIM_CAPTURE wait_frames_done vid_clk=8767397
+SIM_CAPTURE full_render MEM-128 page=2 mem=1 fb_valid=1 rnd_idx=6144
+SIM_CAPTURE wait_frames n=2 vid_clk=9183940
+SIM_CAPTURE wait_frames_done vid_clk=9607397
+SIM_CAPTURE memory sub-view mem_view=1 base=0 geometry=1
+SIM_CAPTURE capture_start file=artifacts/sim_capture/mem128.ppm vid_clk=10027397
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=10127396 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=10227396 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=10327396 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/mem128.ppm vid_clk=10427396 rows=467
+SIM_CAPTURE frame file=artifacts/sim_capture/mem128.ppm de=307200 nz=45865 blank_nz=0 X=0 rows=480 cells_lit=39 last_cell=0
 SIM_CAPTURE menu snapshot 194 entries, FAT OK (simulated)
-SIM_CAPTURE wait_frames n=2 vid_clk=10473885
-SIM_CAPTURE wait_frames_done vid_clk=11313692
+SIM_CAPTURE video reset vid_ready vid_clk=10455687
+SIM_CAPTURE full_render MENU-128 page=3 mem=0 fb_valid=1 rnd_idx=6144
+SIM_CAPTURE wait_frames n=2 vid_clk=10837641
+SIM_CAPTURE wait_frames_done vid_clk=11261097
 SIM_CAPTURE menu active display_page=3 geometry=1
-SIM_CAPTURE capture_start file=artifacts/sim_capture/menu128.ppm vid_clk=11733692
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11833691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11933691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=12033691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=12133691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/menu128.ppm vid_clk=11681097
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11781096 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11881096 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=11981096 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/menu128.ppm vid_clk=12081096 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22132 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
 SIM_CAPTURE summary frames=6 total_de=1843200 total_X=0 failures=0
 TB_BESM6_SIM_CAPTURE PASS
-sv\tb\tb_besm6_sim_capture.sv:880: $finish called at 121536915000 (1ps)
+sv\tb\tb_besm6_sim_capture.sv:976: $finish called at 121010965000 (1ps)
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
 sv\rtl\besm6_debug_mem.sv:146: sorry: constant selects in always_* processes are not currently supported (all bits will be included).
@@ -217,28 +224,32 @@ SIM_CAPTURE vid_ready vid_clk=4186 geometry=0
 SIM_CAPTURE wait_frames n=2 vid_clk=4186
 SIM_CAPTURE wait_frames_done vid_clk=813692
 SIM_CAPTURE menu snapshot 194 entries, FAT OK (simulated)
-SIM_CAPTURE wait_frames n=2 vid_clk=813885
-SIM_CAPTURE wait_frames_done vid_clk=1653692
+SIM_CAPTURE video reset vid_ready vid_clk=817891
+SIM_CAPTURE full_render MENU-80 page=3 mem=0 fb_valid=1 rnd_idx=2400
+SIM_CAPTURE wait_frames n=2 vid_clk=1200197
+SIM_CAPTURE wait_frames_done vid_clk=1627397
 SIM_CAPTURE menu active display_page=3 geometry=0
-SIM_CAPTURE capture_start file=artifacts/sim_capture/menu80.ppm vid_clk=2073692
-SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2173691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2273691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2373691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2473691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/menu80.ppm vid_clk=2047397
+SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2147396 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2247396 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2347396 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/menu80.ppm vid_clk=2447396 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/menu80.ppm de=307200 nz=36584 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
+SIM_CAPTURE video reset vid_ready vid_clk=2471591
 SIM_CAPTURE key F3 -> page=2
-SIM_CAPTURE wait_frames n=2 vid_clk=2497385
-SIM_CAPTURE wait_frames_done vid_clk=3333692
 SIM_CAPTURE key M -> MEMORY -> mem_view=1
-SIM_CAPTURE wait_frames n=4 vid_clk=3334995
-SIM_CAPTURE wait_frames_done vid_clk=5013692
+SIM_CAPTURE wait_frames n=2 vid_clk=2476395
+SIM_CAPTURE wait_frames_done vid_clk=3281097
+SIM_CAPTURE full_render MEM-80 page=2 mem=1 fb_valid=1 rnd_idx=2400
+SIM_CAPTURE wait_frames n=2 vid_clk=3693896
+SIM_CAPTURE wait_frames_done vid_clk=4121097
 SIM_CAPTURE memory sub-view mem_view=1 base=0 geometry=0
-SIM_CAPTURE capture_start file=artifacts/sim_capture/mem80.ppm vid_clk=5433692
-SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=5533691 rows=92
-SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=5633691 rows=217
-SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=5733691 rows=342
-SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=5833691 rows=467
+SIM_CAPTURE capture_start file=artifacts/sim_capture/mem80.ppm vid_clk=4541097
+SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=4641096 rows=92
+SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=4741096 rows=217
+SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=4841096 rows=342
+SIM_CAPTURE progress file=artifacts/sim_capture/mem80.ppm vid_clk=4941096 rows=467
 SIM_CAPTURE frame file=artifacts/sim_capture/mem80.ppm de=307200 nz=50508 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
 SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
 TB_BESM6_SIM_CAPTURE PASS
-sv\tb\tb_besm6_sim_capture.sv:725: $finish called at 58536915000 (1ps)
+sv\tb\tb_besm6_sim_capture.sv:812: $finish called at 49610965000 (1ps)
