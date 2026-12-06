@@ -179,7 +179,9 @@ class TestCdcSource:
     def test_clock_and_input_coupling(self) -> None:
         clk = (RTL / "besm6_tang_clock.sv").read_text(encoding="utf-8")
         assert "free-run through reset" in clk
-        assert "div2_q <= ~div2_q" in clk
+        # The stub pixel divider is the free-running 50/2 register; the SoC
+        # divider is separate (see tests/test_besm6_tang_clock.py).
+        assert "pix_clk_q <= ~pix_clk_q" in clk
         inp = (RTL / "besm6_tang_input.sv").read_text(encoding="utf-8")
         assert "All ports are" in inp
         assert "synchronous to clk" in inp

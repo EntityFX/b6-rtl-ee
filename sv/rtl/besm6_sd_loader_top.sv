@@ -101,6 +101,21 @@ module besm6_sd_loader_top #(
 );
   localparam int BAUD_DIV = (CLK_HZ / UART_BAUD) < 1 ? 1 : (CLK_HZ / UART_BAUD);
 
+  // SD SPI dividers derived from the actual SoC clock, not a fixed 33 MHz
+  // assumption.  Init SCLK <= 400 kHz (SD identification), fast SCLK = clk/4.
+  localparam int SD_INIT_HZ       = 400_000;
+  localparam int SD_DIV_INIT_HALF =
+      (CLK_HZ + 2 * SD_INIT_HZ - 1) / (2 * SD_INIT_HZ);
+  localparam int SD_DIV_FAST_HALF = 2;
+
+  // Timeouts are wall-clock budgets, not a fixed cycle count, so the menu stays
+  // usable and a large .JOB still fits the load window when the SoC clock is
+  // lowered.  The old fixed 8_000_000 was 0.32 s at 25 MHz: shorter than the
+  // SD spec init limit and shorter than a multi-MB job at 2 MHz SPI.
+  localparam longint INIT_CYCLES = 64'(CLK_HZ) * 2;    // 2 s init/flush
+  localparam longint MENU_CYCLES = 64'(CLK_HZ) * 60;   // 60 s menu wait
+  localparam longint JOB_CYCLES  = 64'(CLK_HZ) * 60;   // 60 s job load
+
   // Loader sequencer states.
   localparam logic [3:0] T_INIT_MEDIA  = 4'd0;
   localparam logic [3:0] T_INIT_LOADER = 4'd1;
@@ -112,7 +127,15 @@ module besm6_sd_loader_top #(
   localparam logic [3:0] T_DONE        = 4'd7;
   localparam logic [3:0] T_ERROR       = 4'd8;
 
-  localparam logic [31:0] LOAD_TIMEOUT = 32'd8_000_000;
+  localparam logic [31:0] INIT_TIMEOUT_C =
+      (INIT_CYCLES > 64'h0000_0000_FFFF_FFFF) ? 32'hFFFF_FFFF
+                                              : 32'(INIT_CYCLES);
+  localparam logic [31:0] MENU_TIMEOUT_C =
+      (MENU_CYCLES > 64'h0000_0000_FFFF_FFFF) ? 32'hFFFF_FFFF
+                                              : 32'(MENU_CYCLES);
+  localparam logic [31:0] JOB_TIMEOUT_C =
+      (JOB_CYCLES > 64'h0000_0000_FFFF_FFFF) ? 32'hFFFF_FFFF
+                                             : 32'(JOB_CYCLES);
 
   logic [3:0]  top_state_q;
   logic        init_issued_q;
@@ -341,7 +364,10 @@ module besm6_sd_loader_top #(
   assign loader_rd_byte_ready = dir_rd_byte_ready & stream_rd_byte_ready;
 
   // Lean streaming SD engine: one byte at a time, no 4096-bit sector register.
-  besm6_sd_spi_stream u_loader_sd (
+  besm6_sd_spi_stream #(
+    .DIV_INIT_HALF(SD_DIV_INIT_HALF),
+    .DIV_FAST_HALF(SD_DIV_FAST_HALF)
+  ) u_loader_sd (
     .clk(clk),
     .rst(loader_rst),
     .start_i(loader_start),
@@ -546,7 +572,8 @@ module besm6_sd_loader_top #(
 
   besm6_media_sd_store #(
     .MEDIA_ADDR_W(MEDIA_ADDR_W),
-    .BASE_SECTOR(BASE_SECTOR)
+    .BASE_SECTOR(BASE_SECTOR),
+    .CLK_HZ(CLK_HZ)
   ) u_store (
     .clk(clk),
     .rst(media_rst),
@@ -721,7 +748,7 @@ module besm6_sd_loader_top #(
               timer_q       <= 32'd0;
             end
           end
-          if (timer_q >= LOAD_TIMEOUT)
+          if (timer_q >= INIT_TIMEOUT_C)
             top_state_q <= T_ERROR;
         end
 
@@ -736,7 +763,7 @@ module besm6_sd_loader_top #(
           end else if (init_issued_q && !loader_start && loader_init_error) begin
             top_state_q <= T_ERROR;
           end
-          if (timer_q >= LOAD_TIMEOUT)
+          if (timer_q >= INIT_TIMEOUT_C)
             top_state_q <= T_ERROR;
         end
 
@@ -761,7 +788,7 @@ module besm6_sd_loader_top #(
           end else if (menu_internal_error) begin
             top_state_q <= T_ERROR;
           end
-          if (timer_q >= LOAD_TIMEOUT)
+          if (timer_q >= MENU_TIMEOUT_C)
             top_state_q <= T_ERROR;
         end
 
@@ -771,7 +798,7 @@ module besm6_sd_loader_top #(
             timer_q     <= 32'd0;
           end else if (job_error || stream_error) begin
             top_state_q <= T_ERROR;
-          end else if (timer_q >= LOAD_TIMEOUT) begin
+          end else if (timer_q >= JOB_TIMEOUT_C) begin
             top_state_q <= T_ERROR;
           end
         end
@@ -781,7 +808,7 @@ module besm6_sd_loader_top #(
             top_state_q   <= T_REINIT;
             init_issued_q <= 1'b0;
             timer_q       <= 32'd0;
-          end else if (timer_q >= LOAD_TIMEOUT) begin
+          end else if (timer_q >= INIT_TIMEOUT_C) begin
             top_state_q <= T_ERROR;
           end
         end
@@ -799,7 +826,7 @@ module besm6_sd_loader_top #(
               timer_q     <= 32'd0;
             end
           end
-          if (timer_q >= LOAD_TIMEOUT)
+          if (timer_q >= INIT_TIMEOUT_C)
             top_state_q <= T_ERROR;
         end
 

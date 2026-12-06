@@ -12,7 +12,9 @@
 //   * VIDEO_COMPACT=0      full three-page ACPU/TERM history
 //   * VIDEO_WIDE128=1      128x48 cells of 5x10 pixels (18 BSRAM)
 //   * HDMI_PHY_IMPL=0      TMDS tied low (OSS flow has no vendor PHY)
-//   * PLL_IMPL=0           50/2 = 25 MHz stub
+//   * PLL_IMPL=0           integer-divider stub: clk_pix = 25 MHz and
+//                          clk_soc = 50/SOC_CLK_DIV (default 25 MHz; set
+//                          SOC_CLK_DIV=6 + CLK_HZ=8333333 for 8.33 MHz)
 //   * hosted services      default besm6_xc_wrapper: real math, real print,
 //                          real media (no BESM6_* define)
 //
@@ -33,6 +35,8 @@
 module besm6_tang138k_full_meas_top #(
   // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).
   parameter int          CLK_HZ         = 25_000_000,
+  // Stub SoC divider: 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.
+  parameter int          SOC_CLK_DIV    = 2,
   parameter int          UART_BAUD      = 115200,
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
@@ -75,6 +79,7 @@ module besm6_tang138k_full_meas_top #(
     .MEM_PROFILE(1),          // 64K main, 192 BSRAM
     .MEM_128K_BACKEND(1),     // unused at 64K
     .CLK_HZ(CLK_HZ),
+    .SOC_CLK_DIV(SOC_CLK_DIV),
     .UART_BAUD(UART_BAUD),
     .MEDIA_UNIT(MEDIA_UNIT),
     .MEDIA_TAPE_ID(MEDIA_TAPE_ID),

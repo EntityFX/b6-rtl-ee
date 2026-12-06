@@ -7,9 +7,21 @@
 #   The Dock oscillator on V22 is 50 MHz.  The top port is clk_50m_i and the
 #   internal besm6_tang_clock wrapper generates the SoC and pixel clocks.
 #
-# PLL_IMPL=0 (default, OSS-buildable stub)
-#   50 MHz / 2 = 25 MHz for both clk_soc and clk_pix.  This is not a PLL and
-#   not a monitor-certified VGA clock; see docs/tang-video-ui.md.
+# PLL_IMPL=0 (default, OSS-buildable integer dividers)
+#   clk_pix = 50 MHz / 2        = 25.000 MHz   (always)
+#   clk_soc = 50 MHz / SOC_CLK_DIV
+#
+#   Profile table (see docs/tang138k-clocking.md):
+#     SOC_CLK_DIV=2 -> 25.000 MHz   legacy stub (clk_soc == clk_pix)
+#     SOC_CLK_DIV=4 -> 12.500 MHz
+#     SOC_CLK_DIV=5 -> 10.000 MHz
+#     SOC_CLK_DIV=6 ->  8.333 MHz   recommended first-bitstream profile
+#
+#   The generated-clock lines below match the DEFAULT profile (div 2).  For a
+#   lower SoC clock change `-divide_by` on clk_soc_stub to SOC_CLK_DIV and use
+#   the g_soc_div pin.  Example for the recommended 8.33 MHz profile:
+#     create_generated_clock -name clk_soc_stub -source [get_ports {clk_50m_i}] \
+#       -divide_by 6 [get_pins {u_clock/g_soc_div.soc_clk_q}]
 #
 # PLL_IMPL=1 (Gowin EDA)
 #   Replace the stub branch with the generated PLLA wrapper.  Suggested
@@ -22,16 +34,16 @@
 #     create_generated_clock -name clk_pix -source [get_ports {clk_50m_i}] \
 #       -divide_by 200 -multiply_by 1007 [get_pins {pll/CLKOUT1}]
 #
-# The active constraints below cover the 50 MHz input and the current stub.
+# The active constraints below cover the 50 MHz input and the default stub.
 
 create_clock -name clk_50m -period 20.000 [get_ports {clk_50m_i}]
 
-# Stub generated clocks (PLL_IMPL=0).  Comment out for a real PLL and use the
-# generated-clock form above.
+# Stub generated clocks (PLL_IMPL=0, SOC_CLK_DIV=2).  Replace the clk_soc line
+# for another divider as shown above.  At div 2 both domains share pix_clk_q.
 create_generated_clock -name clk_soc_stub -source [get_ports {clk_50m_i}] \
-  -divide_by 2 [get_pins {u_clock/div2_q}]
+  -divide_by 2 [get_pins {u_clock/pix_clk_q}]
 create_generated_clock -name clk_pix_stub -source [get_ports {clk_50m_i}] \
-  -divide_by 2 [get_pins {u_clock/div2_q}]
+  -divide_by 2 [get_pins {u_clock/pix_clk_q}]
 
 # Reset and keyboard/PS2 inputs are asynchronous and synchronised inside the
 # top or the keyboard blocks.

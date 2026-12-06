@@ -14,9 +14,15 @@
 // bridge; it is deliberately a non-functional placeholder in this repository.
 // No fit, fmax or bitstream claim follows from either choice.
 //
-// Clocking: a 33 MHz board clock is assumed.  The startup sequencer programs
-// the real UART divider (0xFF0B00 + 0x00) to the requested baud before the
-// guest can use it; the reset input is synchronised and stretched.
+// Clocking: the Dock oscillator is 50 MHz (V22).  PLL_IMPL=0 builds the SoC and
+// pixel clocks as independent integer dividers of that oscillator:
+// clk_pix = 50/2 = 25 MHz and clk_soc = 50/SOC_CLK_DIV.  SOC_CLK_DIV=2 is the
+// legacy 25 MHz stub; 4/5/6 select 12.5/10/8.33 MHz for timing closure (see
+// docs/tang138k-clocking.md).  SOC_CLK_HZ is propagated to the UART divider,
+// the SD init/fast dividers, the RTC and the video/UI keyboard timing.  The
+// startup sequencer programs the real UART divider (0xFF0B00 + 0x00) to the
+// requested baud before the guest can use it; the reset input is synchronised
+// and stretched.  PLL_IMPL=1 keeps the vendor PLLA path.
 //
 // Media: besm6_media's external mem_rd_*/mem_wr_* word port is split by
 // besm6_media_router.  The first 24*32768 words (drum controllers 0..23) go
@@ -35,16 +41,27 @@
 // and a sticky page-fault cause/address latch for a future AE350 swap handler.
 // Do not duplicate besm6_mmu_paged in this file.
 //
-// This top is structural RTL and contains no vendor primitive, no simulation
-// task and no initial block.  The BESM6_SIM stub replaces only the SD backend
-// for simulation; it is not part of a synthesis build.
+// This top is structural RTL and contains no vendor primitive and no simulation
+// task.  The only initial blocks are elaboration-time parameter checks
+// ($error, ignored by synthesis); the BESM6_SIM stub replaces only the SD
+// backend for simulation and is not part of a synthesis build.
 `ifndef BESM6_TANG138K_TOP_SV
 `define BESM6_TANG138K_TOP_SV
 
 module besm6_tang138k_top #(
   parameter int MEM_PROFILE       = 0,   // 0=32K, 1=64K, 2=128K
   parameter int MEM_128K_BACKEND  = 1,   // 0=DDR3 seam, 1=external SRAM
-  parameter int CLK_HZ            = 33_000_000,
+  // Board oscillator frequency (Dock V22).  The stub divides this; the PLL
+  // path is defined by the generated IP, not by this parameter.
+  parameter int BOARD_CLK_HZ      = 50_000_000,
+  // PLL_IMPL=0 stub only: clk_soc = BOARD_CLK_HZ / SOC_CLK_DIV, while
+  // clk_pix stays BOARD_CLK_HZ / 2.  Supported profiles: 2 (25 MHz),
+  // 4 (12.5 MHz), 5 (10 MHz), 6 (8.33 MHz, recommended for the full machine).
+  parameter int SOC_CLK_DIV       = 2,
+  // Actual SoC clock for PLL_IMPL=1.  For PLL_IMPL=0 it must equal the derived
+  // BOARD_CLK_HZ/SOC_CLK_DIV; the elaboration check below enforces that so a
+  // build cannot quietly use the wrong UART/SD/RTC divider.
+  parameter int CLK_HZ            = 25_000_000,
   parameter int UART_BAUD         = 115200,
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
@@ -81,8 +98,9 @@ module besm6_tang138k_top #(
   // 0 ties the TMDS pins low (no PLL/vendor PHY in the OSS flow).  A board
   // build can set 1 only after adding the Gowin PLLA / OSER10 constraints.
   parameter int          HDMI_PHY_IMPL     = 0,
-  // 50 MHz Dock oscillator wrapper.  0 = divide-by-2 25 MHz stub (no vendor
-  // IP); 1 = generated Gowin PLLA wrapper, which must be supplied separately.
+  // 50 MHz Dock oscillator wrapper.  0 = integer-divider stub (no vendor IP;
+  // clk_pix = 50/2, clk_soc = 50/SOC_CLK_DIV); 1 = generated Gowin PLLA
+  // wrapper, which must be supplied separately.
   parameter int          PLL_IMPL          = 0
 ) (
   // 50 MHz Dock oscillator (V22) and active-low reset/user key (AA13).
@@ -196,10 +214,29 @@ module besm6_tang138k_top #(
   // own integration TB.
   localparam bit USE_SD_MENU = SD_MENU && !SIM_BUILD;
 
-  // PLL_IMPL=0 is the documented divide-by-2 stub: both internal clocks run at
-  // 25 MHz.  PLL_IMPL=1 uses the nominal parameters supplied by the caller.
-  localparam int SOC_CLK_HZ = (PLL_IMPL == 0) ? 25_000_000 : CLK_HZ;
-  localparam int PIX_CLK_HZ = (PLL_IMPL == 0) ? 25_000_000 : VIDEO_CLK_HZ;
+  // PLL_IMPL=0 is the documented integer-divider stub: the pixel clock is
+  // always 50/2 = 25 MHz, and the SoC clock is 50/SOC_CLK_DIV.  PLL_IMPL=1
+  // uses the nominal parameters supplied by the caller (CLK_HZ / VIDEO_CLK_HZ).
+  localparam int STUB_SOC_CLK_HZ = BOARD_CLK_HZ / SOC_CLK_DIV;
+  localparam int STUB_PIX_CLK_HZ = BOARD_CLK_HZ / 2;
+  localparam int SOC_CLK_HZ = (PLL_IMPL == 0) ? STUB_SOC_CLK_HZ : CLK_HZ;
+  localparam int PIX_CLK_HZ = (PLL_IMPL == 0) ? STUB_PIX_CLK_HZ : VIDEO_CLK_HZ;
+
+  // Elaboration checks.  They reject a profile whose advertised SoC frequency
+  // disagrees with the stub divider, and a UART baud that would not be
+  // oversampled.  Icarus/Verilator evaluate these; synthesis ignores them.
+  initial begin
+    if (PLL_IMPL == 0 && CLK_HZ != STUB_SOC_CLK_HZ) begin
+      $error("besm6_tang138k_top: PLL_IMPL=0 ignores CLK_HZ for frequency; set CLK_HZ=%0d (BOARD_CLK_HZ/SOC_CLK_DIV) or use PLL_IMPL=1",
+             STUB_SOC_CLK_HZ);
+    end
+    if (PLL_IMPL == 0 && (SOC_CLK_DIV < 2 || SOC_CLK_DIV > 64)) begin
+      $error("besm6_tang138k_top: SOC_CLK_DIV must be in 2..64");
+    end
+    if (UART_BAUD < 1 || (SOC_CLK_HZ / UART_BAUD) < 16) begin
+      $error("besm6_tang138k_top: UART_BAUD too high for SOC_CLK_HZ (need >=16 clocks/bit)");
+    end
+  end
 
   // ---------------------------------------------------------------------
   // Board 50 MHz oscillator -> SoC and pixel clocks.
@@ -214,7 +251,8 @@ module besm6_tang138k_top #(
   assign rst_async = ~dock_rst_n_i;
 
   besm6_tang_clock #(
-    .PLL_IMPL(PLL_IMPL)
+    .PLL_IMPL(PLL_IMPL),
+    .SOC_CLK_DIV(SOC_CLK_DIV)
   ) u_clock (
     .clk_50m_i   (clk_50m_i),
     .rst_i       (rst_async),
@@ -455,7 +493,9 @@ module besm6_tang138k_top #(
     // paging_enable_i=0 or mmu_bypass_i=1 the paged MMU's assignment_blocked
     // compatibility mode keeps the default direct/identity behavior.
     .PAGED_MMU(1'b1),
-    .PIPE_CORE(PIPE_CORE)
+    .PIPE_CORE(PIPE_CORE),
+    // Time-of-day RTC divider and any other clock-derived service timing.
+    .CLK_HZ(SOC_CLK_HZ)
   ) u_soc (
     .clk(clk_soc),
     .rst(soc_rst),
@@ -951,7 +991,8 @@ module besm6_tang138k_top #(
 `else
       besm6_media_sd_store #(
         .MEDIA_ADDR_W(21),
-        .BASE_SECTOR(MEDIA_SD_BASE_SECTOR)
+        .BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
+        .CLK_HZ(SOC_CLK_HZ)
       ) u_disk_store (
         .clk(clk_soc),
         .rst(rst),

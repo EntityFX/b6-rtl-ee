@@ -493,7 +493,8 @@ module besm6_a200t_top #(
   besm6_soc_complete_top #(
     .MEM_WORDS(MEM_WORDS),
     .PHYS_ADDR_W(PHYS_ADDR_W),
-    .PAGED_MMU(PAGED_MMU)
+    .PAGED_MMU(PAGED_MMU),
+    .CLK_HZ(CLK_HZ)
   ) u_soc (
     .clk(clk),
     .rst(rst),
