@@ -254,6 +254,10 @@ pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
      -Profile 8m33_32k -Stage All -RequireTimingGate -KeepRoutedJson
 ```
 
+The `8m33_32k` profile enables `-RequireTimingGate` and `-KeepRoutedJson` by
+default (they are routing/fmax-experiment safeguards); pass
+`-RequireTimingGate:$false` or `-KeepRoutedJson:$false` to opt out.
+
 ## 5. CDC and reset
 
 `besm6_tang_video_ui` is the only SoC↔pixel boundary:

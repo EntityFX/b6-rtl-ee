@@ -130,6 +130,15 @@ switch ($Profile) {
     $synthLogName = 'synth-8m33-32k.log'
     $suffix = '-8m33-32k'
     $top = 'besm6_tang138k_full_meas_8m33_top'
+    # This profile is a routing/fmax experiment: fail closed on the per-domain
+    # timing gate and keep the routed JSON for analysis by default.  An
+    # explicit -RequireTimingGate:$false / -KeepRoutedJson:$false still wins.
+    if (-not $PSBoundParameters.ContainsKey('RequireTimingGate')) {
+      $RequireTimingGate = $true
+    }
+    if (-not $PSBoundParameters.ContainsKey('KeepRoutedJson')) {
+      $KeepRoutedJson = $true
+    }
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-32k'
     }

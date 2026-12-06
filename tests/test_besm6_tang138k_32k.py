@@ -121,6 +121,9 @@ def test_32k_profile_is_in_build_checks_and_harness() -> None:
     assert "'8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }" in harness
     assert "[switch]$RequireTimingGate" in harness
     assert "$KeepRoutedJson" in harness
+    # The 32K experiment defaults both on, with an explicit opt-out.
+    assert "$RequireTimingGate = $true" in harness
+    assert "$KeepRoutedJson = $true" in harness
     # The timing-domain gate reuses the 8m33 clock table.
     assert "elseif ($Profile -eq '8m33_32k') { '8m33' }" in harness
 
