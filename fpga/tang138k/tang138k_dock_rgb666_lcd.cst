@@ -1,0 +1,95 @@
+// ===========================================================================
+// PROPOSAL / VERIFY-SCHEMATIC -- NOT A VERIFIED VGA OR BOARD PINOUT.
+// ===========================================================================
+//
+// Tang Mega 138K Dock: RGB666 LCD interface, not a VGA connector.
+//
+// Source (exact balls):
+//   Sipeed TangMega-138K-example
+//   lcd_rgb666_screen/eda_proj/src/eda_proj.cst
+//   dvp_rgb/ov5640_480_272/src/top.cst (lcd_* section, 3.3 V)
+//   https://github.com/sipeed/TangMega-138K-example
+//
+// The official example drives a 40-pin RGB666 TN LCD in SYNC-DE mode:
+//   sc_clk / sc_de / sc_hs / sc_vs, r_out[5:0], g_out[5:0], b_out[5:0]
+// The Dock wiki calls this the "RGB Interface (RGB888 screen)"; the public
+// example uses RGB666.  VGA is NOT a Dock connector: a VGA monitor needs an
+// external RGB-to-VGA converter (the Tang Console wiki explicitly mentions
+// such a converter; the Dock wiki only says "RGB888 screen").
+//
+// This fragment maps the board top's 24-bit rgb_o/pclk/hsync/vsync/de to the
+// 18 documented RGB666 balls + 4 sync/clock/DE balls.  It maps only
+// rgb_o[23:18], rgb_o[15:10] and rgb_o[7:2]; the lower two bits of each
+// channel are NOT mapped.  A 24-bit top left as-is would therefore still
+// have six unconstrained outputs and fail a fit.  Use a wrapper that exposes
+// 18 RGB bits (or constrain the unused bits to verified spare pins).
+//
+// Add this fragment together with the real tang138k_dock.cst.  It repeats no
+// standard Dock pin, so it does not create duplicate IO_LOCs.  Do not add the
+// old tang138k_full_meas_vga.cst / tang_vga_138k.cst at the same time: those
+// repeat the standard pins and use camera-net ball names.
+//
+// The example's `reset` F4 (LVCMOS15 / 1.5 V) is an LCD-panel reset input in
+// that project, not the Dock key AA13.  It is intentionally not mapped here.
+//
+// PENDING: confirm the 40-pin FPC/header pinout, the 3.3 V bank, the LCD
+// reset/backlight/ground pins and the adapter schematic.  Do not program a
+// board from this file until that check is complete.
+// ===========================================================================
+
+// Pixel clock / data enable and syncs (RGB666 SYNC-DE interface).
+IO_LOC  "pclk_o"  L19;
+IO_PORT "pclk_o"  IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "de_o"    L14;
+IO_PORT "de_o"    IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "hsync_o" N20;
+IO_PORT "hsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "vsync_o" L15;
+IO_PORT "vsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+
+// Red: rgb_o[23:18] -> r_out[5:0] (MSB first)
+IO_LOC  "rgb_o[23]" K21;
+IO_PORT "rgb_o[23]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[22]" K22;
+IO_PORT "rgb_o[22]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[21]" J22;
+IO_PORT "rgb_o[21]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[20]" H22;
+IO_PORT "rgb_o[20]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[19]" G17;
+IO_PORT "rgb_o[19]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[18]" G18;
+IO_PORT "rgb_o[18]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+
+// Green: rgb_o[15:10] -> g_out[5:0]
+IO_LOC  "rgb_o[15]" L18;
+IO_PORT "rgb_o[15]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[14]" N22;
+IO_PORT "rgb_o[14]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[13]" M22;
+IO_PORT "rgb_o[13]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[12]" M21;
+IO_PORT "rgb_o[12]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[11]" L21;
+IO_PORT "rgb_o[11]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[10]" K18;
+IO_PORT "rgb_o[10]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+
+// Blue: rgb_o[7:2] -> b_out[5:0]
+IO_LOC  "rgb_o[7]" M20;
+IO_PORT "rgb_o[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[6]" L16;
+IO_PORT "rgb_o[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[5]" K16;
+IO_PORT "rgb_o[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[4]" N18;
+IO_PORT "rgb_o[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[3]" N19;
+IO_PORT "rgb_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb_o[2]" M18;
+IO_PORT "rgb_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+
+// UNMAPPED, needs a 6:6:6 wrapper or verified spare pins:
+//   rgb_o[17:16], rgb_o[9:8], rgb_o[1:0].
+// Also still unresolved for this board top: page_sel_o, key_i[2], PS/2,
+// TMDS N-side, the lower RGB bits.

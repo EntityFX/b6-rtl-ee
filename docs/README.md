@@ -91,6 +91,9 @@ in-flight документ. После его слияния `[planned]` зам�
 - [`boardtop-readiness.md`](boardtop-readiness.md) — статический аудит
   board-top портов против реального Dock CST: 18/60 назначено, VGA/RGB/TMDS/
   PS-2 gaps, дубликаты CST и checklist; не является fit/bitstream.
+- [`tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md) — публичный
+  pinout-ресёрч Sipeed для Dock/Console 138K: точные HDMI/RGB666-LCD balls,
+  PMOD/Console UNKNOWN, proposed `tang138k_dock_rgb666_lcd.cst`; не fit.
 - [`diagrams/DESIGN.md`](diagrams/DESIGN.md) — правила схем.
 
 ## Порядок чтения

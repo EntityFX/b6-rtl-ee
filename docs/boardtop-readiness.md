@@ -142,6 +142,19 @@ pins.
 8. **No board/hardware claim** until the fitted `.fs` is programmed and the
    UART, SD, VGA and keys are exercised on the real Dock.
 
+## 6.1 Public-source follow-up
+
+`docs/tangconsole-138k-pinout.md` records the public Sipeed balls found after
+this audit.  It resolves the Dock HDMI P/N pairs (J14/H14, J15/H15, K17/J17,
+G15/G16), the official `tmds_psv` **K14** (not the repo's commented K13), and
+the 40-pin RGB666 LCD balls (L14/L15/N20/L19 plus 18 colour bits).  With those,
+**45/60** board-top bits are assignable from public sources; **15/60** remain
+UNKNOWN or need a wrapper/tie (key2, PS/2, page_sel, TMDS N-side, lower RGB
+bits).  The proposed companion CST is
+`fpga/tang138k/tang138k_dock_rgb666_lcd.cst` (PROPOSAL / VERIFY-SCHEMATIC).
+No PMOD VGA CST is proposed: the documented RGB path is the 40-pin RGB666 LCD,
+not the PMOD headers, and the PMOD header ball map is not public.
+
 ## 7. Non-claims
 
 This is a static comparison of RTL port names, CST files and the existing
