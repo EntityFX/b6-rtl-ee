@@ -50,6 +50,10 @@ module besm6_media_sd_store #(
   // original media-only card layout.  The FAT/menu loader layout sets this to
   // 24576 (12 MiB) so an MBR/FAT partition can live below the media map.
   parameter int BASE_SECTOR  = 0,
+  // SoC clock driving `clk`.  The SPI init divider is derived from it so the
+  // card always sees <= 400 kHz during identification (SD spec), independent
+  // of the selected SoC clock profile.  The fast divider is 2 (clk/4).
+  parameter int CLK_HZ       = 33_000_000,
   // The page geometry is fixed by the BESM media format and the paging spec.
   parameter int PAGE_WORDS   = 1024,
   parameter int E70_SECTOR_WORDS = 256
@@ -92,6 +96,15 @@ module besm6_media_sd_store #(
   localparam int PAGE_AW      = (PAGE_WORDS <= 1) ? 1 : $clog2(PAGE_WORDS);
   localparam int SEC_IDX_W    = (PAGE_SECTORS <= 1) ? 1 : $clog2(PAGE_SECTORS);
 
+  // SD init clock: ceil(CLK_HZ / (2 * 400 kHz)) half-period cycles, so the
+  // resulting SCLK is at or below the 400 kHz identification limit for every
+  // supported SoC divider (8.33/10/12.5/25/33 MHz).  The fast phase keeps the
+  // historical 2-cycle half period (clk/4).
+  localparam int SD_INIT_HZ     = 400_000;
+  localparam int SD_DIV_INIT_HALF =
+      (CLK_HZ + 2 * SD_INIT_HZ - 1) / (2 * SD_INIT_HZ);
+  localparam int SD_DIV_FAST_HALF = 2;
+
   // Raw SD sector device, streaming byte port.
   logic          sd_rd_req;
   logic [31:0]   sd_rd_sector;
@@ -110,7 +123,10 @@ module besm6_media_sd_store #(
   logic          sd_wr_done;
   logic          sd_wr_error;
 
-  besm6_sd_spi_stream u_sd (
+  besm6_sd_spi_stream #(
+    .DIV_INIT_HALF(SD_DIV_INIT_HALF),
+    .DIV_FAST_HALF(SD_DIV_FAST_HALF)
+  ) u_sd (
     .clk(clk),
     .rst(rst),
     .start_i(init_start_i),

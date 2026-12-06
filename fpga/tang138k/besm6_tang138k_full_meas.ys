@@ -26,6 +26,10 @@ read_slang --single-unit --unroll-limit 16000 \
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
 hierarchy -check -top besm6_tang138k_full_meas_top
+# To measure the recommended 8.33 MHz SoC profile (25 MHz pixel clock stays),
+# insert these two lines before `proc` and use a matching nextpnr target:
+#   chparam -set SOC_CLK_DIV 6 -set CLK_HZ 8333333 besm6_tang138k_full_meas_top
+#   hierarchy -top besm6_tang138k_full_meas_top
 proc
 check
 opt_expr

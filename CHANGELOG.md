@@ -19,6 +19,11 @@
 - ECP5-85F post-route timing: 7,65 МГц baseline; 18,37 МГц с 2-stage FPU;
   fetch-FIFO retime — 21,65 МГц (ветка).
 - Sky130 HD mapped area: 88 609 cells / 2 960 FF / 0,507 мм².
+- Tang 138K clocking profiles: независимые SoC/pixel делители от 50 МГц
+  (`clk_pix` всегда 50/2 = 25 МГц, `clk_soc` = 50/`SOC_CLK_DIV`:
+  25/12,5/10/8,33 МГц).  Профиль `8,33 МГц` (`besm6_tang138k_full_8m33_top`)
+  — рекомендуемый первый bitstream; UART/SD/RTC/timer и таймауты загрузчика
+  выводятся из `SOC_CLK_HZ`.  `docs/tang138k-clocking.md`.
 
 ### Changed
 

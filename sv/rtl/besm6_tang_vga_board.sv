@@ -56,6 +56,9 @@ module besm6_tang_vga_board #(
   // SD/FAT status bits; it does not render the .JOB menu.
   parameter bit          SD_MENU               = 1'b0,
   parameter int          CLK_HZ                = 25_000_000,
+  // Stub SoC divider (PLL_IMPL=0): 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.
+  // clk_pix remains 50/2 = 25 MHz.
+  parameter int          SOC_CLK_DIV           = 2,
   parameter int          UART_BAUD             = 115200,
   parameter logic [5:0]  MEDIA_UNIT            = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID         = 48'd0,
@@ -105,6 +108,7 @@ module besm6_tang_vga_board #(
     .MEM_PROFILE          (MEM_PROFILE),
     .MEM_128K_BACKEND     (1),
     .CLK_HZ               (CLK_HZ),
+    .SOC_CLK_DIV          (SOC_CLK_DIV),
     .UART_BAUD            (UART_BAUD),
     .MEDIA_UNIT           (MEDIA_UNIT),
     .MEDIA_TAPE_ID        (MEDIA_TAPE_ID),

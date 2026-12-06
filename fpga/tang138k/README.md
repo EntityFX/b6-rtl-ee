@@ -183,27 +183,35 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 
 ## 5. Clock, reset and startup
 
-- `clk_33m_i`: the Dock oscillator on V22 is **50 MHz**, not 33 MHz.  The port
-  name and `CLK_HZ=33_000_000` default are historical.  `tang138k.sdc` now
-  constrains the active port at 20 ns (50 MHz) for the direct-feed case.  For
-  a 33 MHz SoC clock, insert a 50 -> 33 MHz PLL; for a direct 50 MHz feed,
-  override `CLK_HZ=50_000_000` (and fix the SD `DIV_INIT_HALF`).  See
-  [`docs/dock-pinout.md`](../../docs/dock-pinout.md).
-- `rst_btn_i`: asynchronous active-high reset; synchronised and stretched
-  on-chip.  The Dock keys are active-low, so a board wrapper must invert the
-  key before this port.
+- The Dock oscillator on V22 is **50 MHz**, not 33 MHz.  `besm6_tang_clock`
+  generates two independent stub clocks: `clk_pix = 50/2 = 25 MHz` (VGA pixel
+  clock, never lowered) and `clk_soc = 50/SOC_CLK_DIV` (SoC/UART/SD/RTC/timer).
+  The profiles are 25/12.5/10/8.33 MHz for `SOC_CLK_DIV=2/4/5/6`; see
+  [`docs/tang138k-clocking.md`](../../docs/tang138k-clocking.md).  The
+  recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz SoC, 25 MHz pixel)
+  via `besm6_tang138k_full_8m33_top`; the full-machine pre-route estimate is
+  9.09 MHz, so this is a starting point, not a timing-closure claim.
+- `tang138k.sdc` constrains the 50 MHz input and the stub generated clocks.
+  For `SOC_CLK_DIV!=2` change the `clk_soc_stub` `-divide_by` and use the
+  `u_clock/g_soc_div.soc_clk_q` pin (see the comment in the SDC).  For a
+  33 MHz PLL SoC clock, set `PLL_IMPL=1` and supply the generated PLLA.
+- `rst_btn_i`/`dock_rst_n_i`: asynchronous active-low reset key (AA13) is
+  inverted, synchronised and stretched on-chip.
 - After reset the startup FSM writes the real UART divider at `0xFF0B00`
-  (offset 0) so the default 115200 baud matches the actual clock.  Change
-  `UART_BAUD` or `CLK_HZ` if the board clock differs.
+  (offset 0) from `SOC_CLK_HZ/UART_BAUD`, so the default 115200 baud follows
+  the selected SoC clock.  The SD init divider is also derived from
+  `SOC_CLK_HZ` (`ceil(CLK_HZ/800000)`), and the RTC gets the real clock.
 - The SD card receives an init pulse after reset; `media_present` is gated by
-  `sd_init_done`.  `besm6_sd_spi`'s `DIV_INIT_HALF=41` assumes 33 MHz; at
-  50 MHz use 62/63 (see `docs/dock-pinout.md`).
+  `sd_init_done`.  `besm6_sd_spi`'s standalone defaults (41/2) are the legacy
+  33 MHz values; the board modules pass the derived values.
 
 ## 6. Files
 
 | File | Purpose |
 |---|---|
 | `sv/rtl/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
+| `besm6_tang138k_full_top.sv` | full-machine board wrapper (64K, SD menu, 128x48 video) |
+| `besm6_tang138k_full_8m33_top.sv` | recommended 8.33 MHz SoC / 25 MHz pixel profile |
 | `sv/rtl/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
 | `sv/rtl/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
 | `sv/rtl/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
@@ -219,7 +227,7 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 | `tang138k.gowin.tcl` | Gowin project template (uses `tang138k_dock.cst`) |
 | `tang138k_dock.cst` | **real Dock pin locations** from Sipeed (not board-tested) |
 | `tang138k_placeholder.cst` | legacy fake pins; not used by the template |
-| `tang138k.sdc` | 50 MHz board clock constraint + 50->33 MHz PLL note |
+| `tang138k.sdc` | 50 MHz input + stub generated clocks (pixel /2, SoC /N); PLL notes |
 | `run_checks.ps1` | Icarus + optional Yosys/Slang checks |
 
 ## 7. Checks
@@ -234,12 +242,15 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1 -Yosys -YosysProfiles 32k,64k
 ```
 
 The Icarus checks compile `besm6_tang138k_top` and the 64K/128K wrappers,
-run the `BESM6_SIM` boot smoke, and run the forced paged-MMU integration test.
-The Yosys/Slang pass reads `besm6_tang138k.f`, runs `hierarchy -check` and
-`stat` with `--no-proc`; it is word-level elaboration only and produces no
-area/fmax claim.  A full `proc`/`check -assert` pass over the whole board top
-(hosted services + media + SD + memory) is extremely memory-hungry in this
-environment; the core SoC's `check -assert` remains in `synth/complete`.
+elaborate the four clock profiles and the 8.33 MHz full-machine wrapper, run the
+`BESM6_SIM` boot smoke at both 25 MHz and 8.33 MHz, and run the forced paged-MMU
+integration test.  `tests/test_besm6_tang_clock.py` adds the directed clock/UART
+and SD-init divider simulations.  The Yosys/Slang pass reads
+`besm6_tang138k.f`, runs `hierarchy -check` and `stat` with `--no-proc`; it is
+word-level elaboration only and produces no area/fmax claim.  A full
+`proc`/`check -assert` pass over the whole board top (hosted services + media +
+SD + memory) is extremely memory-hungry in this environment; the core SoC's
+`check -assert` remains in `synth/complete`.
 
 The checked run for this profile is logged under
 `fpga/tang138k/logs/` (ignored by git): Icarus 32K/64K/128K-SRAM/128K-DDR3
@@ -258,6 +269,10 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
   experimental CST, hold/timing warnings); the board top uses the **golden**
   `besm6_core`, whose full-SoC fmax is not measured.  `gowin_pack` produces a
   bitstream on a tiny design.  Neither is a board sign-off.
+- **No P&R at the recommended 8.33 MHz profile yet.** The full-machine
+  pre-route estimate is 9.09 MHz (`docs/performance.md` §2.9), so
+  `SOC_CLK_DIV=6` is the first profile below it, but the 8.33 MHz netlist has
+  not been routed.  Treat it as the first P&R attempt, not a closure claim.
 - No module-level LUT/DFF/BSRAM count is claimed for `besm6_tang_sd_menu` yet:
   the `synth_gowin` attempt was stopped to protect a concurrent full-SoC
   synthesis that owns the host RAM.

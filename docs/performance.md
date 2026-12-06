@@ -338,6 +338,15 @@ negative-slack histogram. Even if the nextpnr assertion is worked around, the
 full machine needs pipelining (or a lower SoC clock) before it can be called
 timing-closed.
 
+The clock architecture now supports that lower SoC clock **without lowering the
+VGA pixel clock** (`docs/tang138k-clocking.md`): `clk_pix` stays 50/2 = 25 MHz,
+while `clk_soc = 50/SOC_CLK_DIV` for 25/12.5/10/8.33 MHz
+(`SOC_CLK_DIV=2/4/5/6`). The recommended first-bitstream profile is
+`SOC_CLK_DIV=6` = **8.33 MHz** (`besm6_tang138k_full_8m33_top`), the first
+supported profile below the 9.09 MHz estimate. It is a starting point for a
+P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
+yet.
+
 **Full machine with real math: synthesis blocker (measured).** The same netlist
 with the default services (real `besm6_math` + print + media) ran for about
 80 minutes and aborted in `techmap`:

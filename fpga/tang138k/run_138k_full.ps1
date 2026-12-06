@@ -49,6 +49,10 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
+  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile).
+  [ValidateSet('full', 'nomath', '8m33')]
+  [string]$Profile = 'full',
   # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
   # placer internals.  Use only for investigations; logs get large.
   [switch]$PnrDebug,
@@ -86,6 +90,35 @@ $cst = Join-Path $PSScriptRoot 'tang138k_full_meas_vga.cst'
 $pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
 $top = 'besm6_tang138k_full_meas_top'
 
+if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
+switch ($Profile) {
+  '8m33' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33.ys'
+    $statName = 'stat-8m33.json'
+    $synthLogName = 'synth-8m33.log'
+    $suffix = '-8m33'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  'nomath' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_nomath.ys'
+    $statName = 'stat-nomath.json'
+    $synthLogName = 'synth-nomath.log'
+    $suffix = '-nomath'
+    $top = 'besm6_tang138k_full_meas_top'
+  }
+  default {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas.ys'
+    $statName = 'stat.json'
+    $synthLogName = 'synth.log'
+    $suffix = ''
+    $top = 'besm6_tang138k_full_meas_top'
+  }
+}
+
 $yosys = Join-Path $Suite 'bin\yosys.exe'
 $abc = Join-Path $Suite 'bin\yosys-abc.exe'
 if (-not (Test-Path -LiteralPath $yosys -PathType Leaf)) {
@@ -100,7 +133,11 @@ $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 if (-not $Json) {
   # The synthesis scripts name the JSON with an underscore suffix
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
-  $jsonName = if ($NoMath) { 'besm6_tang138k_full_meas_nomath.json' } else { 'besm6_tang138k_full_meas.json' }
+  $jsonName = switch ($Profile) {
+    '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
+    'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
+    default  { 'besm6_tang138k_full_meas.json' }
+  }
   $Json = Join-Path $OutDir $jsonName
 }
 

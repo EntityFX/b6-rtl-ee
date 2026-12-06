@@ -124,12 +124,21 @@ copied into this MIT tree. The pin tables remain subject to CC BY-SA 4.0.
 examples call the same pin `clk_50M`.
 
 The board top exposes `clk_50m_i` (V22) and drives `besm6_tang_clock`.
-`PLL_IMPL=0` is a documented divide-by-2 25 MHz stub; `PLL_IMPL=1` expects a
-generated Gowin PLLA wrapper.
+`PLL_IMPL=0` is a documented integer-divider stub: `clk_pix = 50/2 = 25 MHz`
+and `clk_soc = 50/SOC_CLK_DIV` (25/12.5/10/8.33 MHz for 2/4/5/6).
+`PLL_IMPL=1` expects a generated Gowin PLLA wrapper.  The recommended first
+bitstream uses the stub at `SOC_CLK_DIV=6` (8.33 MHz SoC / 25 MHz pixel); see
+[`tang138k-clocking.md`](tang138k-clocking.md).
 
-**Option A (recommended): 50 → 33 MHz PLL.** Feed V22 to a Gowin PLLA and use
-33.0 MHz. Example (regenerate and check the VCO range in Gowin IP Core
-Generator; not blindly copyable):
+**Option A (recommended first bitstream): 8.33 MHz stub.** No vendor IP. The
+full-machine pre-route estimate is 9.09 MHz, so 8.33 MHz is the first supported
+profile below it; the pixel clock stays 25 MHz. Use
+`besm6_tang138k_full_8m33_top` or set `SOC_CLK_DIV=6, CLK_HZ=8_333_333`.
+This is not a timing-closure claim until P&R completes.
+
+**Option B: vendor PLLA 50 → 33 MHz.** Feed V22 to a Gowin PLLA and use
+33.0 MHz once the design closes at that rate. Example (regenerate and check the
+VCO range in Gowin IP Core Generator; not blindly copyable):
 
 ```text
 fclkin = 50 MHz
@@ -144,12 +153,11 @@ create_generated_clock -name clk_33m -source [get_ports {clk_50m_i}] \
   -divide_by 50 -multiply_by 33 [get_pins {pll/CLKOUT0}]
 ```
 
-**Option B: feed 50 MHz directly.** `CLK_HZ=50_000_000` (UART divider 434
-instead of 286); timing must close at 20 ns. SD caveat: `DIV_INIT_HALF=41` was
-chosen for 33 MHz (≈402 kHz); at 50 MHz it gives ≈610 kHz, above the SD SPI
-init limit (100–400 kHz). For a direct-50 build set `DIV_INIT_HALF=63`
-(≈397 kHz) and plumb it through `besm6_media_sd_store`, or divide the SD clock
-separately. This RTL change is **not** made.
+**Direct 50 MHz feed** is also expressible (`SOC_CLK_DIV=1` is rejected by the
+elaboration check; use the PLL path or extend the divider).  The SD init
+divider is now derived from `CLK_HZ` (`ceil(CLK_HZ/800000)`), so a 50 MHz SoC
+clock gets `DIV_INIT_HALF=63` automatically (≈397 kHz), and the UART divider
+follows too.
 
 ### 2.2. Dock signals used by the current tops
 
@@ -473,17 +481,22 @@ Everything else (GOST 0/8, ITM 4/12, octal 2/10, hex 6/7/14/15, instruction
 ### 4.1. VGA path — OSS-safe (`PLL_IMPL=0`)
 
 `PLL_IMPL=0` is the only path buildable with the OSS tools in this repo. It is
-a **divide-by-2 stub**, not a PLL:
+an **integer-divider stub**, not a PLL.  The pixel clock is fixed at /2 and the
+SoC clock is an independent /N:
 
 ```text
-V22 50 MHz  ->  /2  ->  clk_soc = 25.0 MHz
-                     ->  clk_pix = 25.0 MHz
-                     ->  clk_pix_5x = 0   (HDMI PHY unusable)
+V22 50 MHz  ->  /2      ->  clk_pix = 25.0 MHz      (always)
+            ->  /N      ->  clk_soc  = 25/12.5/10/8.33 MHz (N=2/4/5/6)
+            ->  clk_pix_5x = 0   (HDMI PHY unusable)
 ```
 
-`besm6_tang138k_top` computes `SOC_CLK_HZ = 25_000_000` and
-`PIX_CLK_HZ = 25_000_000` when `PLL_IMPL=0`, so UART (25e6/115200 = 217) and SD
-init (`DIV_INIT_HALF=41` → ≈305 kHz) are in range.
+`besm6_tang138k_top` computes `SOC_CLK_HZ = 50_000_000/SOC_CLK_DIV` and
+`PIX_CLK_HZ = 25_000_000` when `PLL_IMPL=0`, so the UART, SD init, RTC and
+video/keyboard timing all follow the selected profile.  At 25 MHz the UART
+divider is 217 and the SD init half-period is 32 (≈385 kHz, below the SD
+400 kHz limit).  See [`tang138k-clocking.md`](tang138k-clocking.md) for the
+profile table; the recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz
+SoC, 25 MHz pixel).
 
 The video core (`sv/rtl/besm6_video_text.sv`) generates 640×480@60:
 
@@ -867,9 +880,9 @@ Power/clock/reset:
 | I/O banks | 3.3 V for clock, UART, SD, PMOD LEDs | never 5 V on an FPGA pin |
 | Key bank | **1.5 V** on 60K | AB13/Y12/AA13; never 3.3 V/PS-2 on that bank |
 | VCCX | **1.8 V only for HDMI/DVI vendor flow** | not a bank VCCIO; unused by console |
-| Oscillator | **V22 = 50 MHz** | `PLL_IMPL=0` → 25.0 MHz stub |
-| UART divider | 25 000 000 / 115200 = **217** | `CLK_HZ` must be 25_000_000 |
-| SD init clock | 25 MHz / (2 × 41) ≈ **305 kHz** | `DIV_INIT_HALF=41` |
+| Oscillator | **V22 = 50 MHz** | `PLL_IMPL=0` → clk_pix 25.0 MHz, clk_soc 50/N |
+| UART divider | `SOC_CLK_HZ/115200`: 217 @25 MHz, 72 @8.33 MHz | follows the selected profile |
+| SD init clock | `CLK_HZ/(2*DIV_INIT_HALF+1)` ≈ 362–385 kHz | divider = `ceil(CLK_HZ/800000)` |
 
 `PLL_IMPL=0` is a stub, not a PLL; `pll_locked_o` ties high. LED2 heartbeat is
 the practical "clock alive" indicator. AA13 is active-low reset; the top

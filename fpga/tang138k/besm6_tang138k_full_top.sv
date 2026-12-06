@@ -7,16 +7,22 @@
 //   * SD_MENU=1:     FAT/.JOB menu + loader, then card handover
 //   * PIPE_CORE=1:   pipelined CPU
 //   * DRUM_ON_SD=1:  drums, disks and tapes all live on the SD-backed store
+//   * VIDEO_WIDE128=1: full 128x48 text grid (VIDEO_COMPACT=0 keeps three pages)
 //   * full hosted services: besm6_math, besm6_print (real formatter) and
 //     besm6_media are instantiated by the default besm6_xc_wrapper build;
 //     no BESM6_PRINT_ONLY / BESM6_PRINT_NO_REAL / BESM6_MEDIA_ONLY define is
 //     required or implied here
-//   * PLL_IMPL=0:    divide-by-2 25 MHz clock stub (no vendor PLL)
+//   * PLL_IMPL=0:    integer-divider stub; clk_pix = 25 MHz and
+//                    clk_soc = 50/SOC_CLK_DIV (25/12.5/10/8.33 MHz)
 //   * VIDEO_ENABLE selectable; VIDEO_COMPACT selects the smaller page store
+//
+// The recommended first-bitstream clock profile is SOC_CLK_DIV=6 (8.33 MHz
+// SoC / 25 MHz pixel); see fpga/tang138k/besm6_tang138k_full_8m33_top.sv and
+// docs/tang138k-clocking.md.
 //
 // The 138K has 340 BSRAM and 138,240 LUT4.  The 64K main store is 192 BSRAM;
 // the SD-menu store and the text-video history add the rest.  See
-// docs/138k-full-machine.md for the measured module areas and the exact
+// docs/performance.md §2.9 for the measured module areas and the exact
 // remaining blockers.
 //
 // Only the Dock ports that are actually constrained are exposed.  The shared
@@ -26,9 +32,14 @@
 `define BESM6_TANG138K_FULL_TOP_SV
 
 module besm6_tang138k_full_top #(
-  // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).  Override to
-  // 33_000_000 only together with a generated Gowin PLLA.
+  // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).  For a lower SoC
+  // clock use SOC_CLK_DIV and set CLK_HZ to the same derived value (the top
+  // has an elaboration check).  Override to 33_000_000 only together with a
+  // generated Gowin PLLA.
   parameter int          CLK_HZ         = 25_000_000,
+  // Stub SoC divider: 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.  clk_pix always
+  // stays 50/2 = 25 MHz.
+  parameter int          SOC_CLK_DIV    = 2,
   parameter int          UART_BAUD      = 115200,
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
@@ -41,6 +52,9 @@ module besm6_tang138k_full_top #(
   parameter bit          VIDEO_ENABLE   = 1'b1,
   // 1 = 2-page compact history (6 BSRAM fewer); 0 = full three-page history.
   parameter bit          VIDEO_COMPACT  = 1'b0,
+  // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  This is the full
+  // 138K video profile; set 0 for the smaller 80x30 8x16 page.
+  parameter bit          VIDEO_WIDE128  = 1'b1,
   parameter int          PLL_IMPL       = 0
 ) (
   input  logic        clk_50m_i,
@@ -75,6 +89,7 @@ module besm6_tang138k_full_top #(
     .MEM_PROFILE(1),
     .MEM_128K_BACKEND(1),
     .CLK_HZ(CLK_HZ),
+    .SOC_CLK_DIV(SOC_CLK_DIV),
     .UART_BAUD(UART_BAUD),
     .MEDIA_UNIT(MEDIA_UNIT),
     .MEDIA_TAPE_ID(MEDIA_TAPE_ID),
@@ -88,6 +103,7 @@ module besm6_tang138k_full_top #(
     .SD_MENU(1'b1),
     .VIDEO_ENABLE(VIDEO_ENABLE),
     .VIDEO_COMPACT(VIDEO_COMPACT),
+    .VIDEO_WIDE128(VIDEO_WIDE128),
     .HDMI_PHY_IMPL(0),
     .PLL_IMPL(PLL_IMPL)
   ) dut (

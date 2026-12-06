@@ -37,11 +37,13 @@ sv/rtl/besm6_cpu_top_pipe.sv
 sv/rtl/besm6_soc_complete_top.sv
 
 // Tang memory profiles and media.
+sv/rtl/besm6_mem_debug_mux.sv
 sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_mem_extsram.sv
 sv/rtl/besm6_mem_ddr3.sv
 sv/rtl/besm6_gowin_ddr3_word_bridge.sv
 sv/rtl/besm6_sd_spi.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_media_router.sv
 sv/rtl/besm6_drum_store.sv
@@ -51,6 +53,7 @@ sv/rtl/besm6_sd_arbiter.sv
 sv/rtl/besm6_fat_dir_reader.sv
 sv/rtl/besm6_fat_file_stream.sv
 sv/rtl/besm6_job_image_loader.sv
+sv/rtl/besm6_file_list.sv
 sv/rtl/besm6_dub_menu.sv
 sv/rtl/besm6_sd_loader_top.sv
 sv/rtl/besm6_tang_sd_menu.sv
@@ -62,7 +65,9 @@ sv/rtl/besm6_video_text.sv
 sv/rtl/besm6_tmds_encoder.sv
 sv/rtl/besm6_hdmi_tx.sv
 sv/rtl/besm6_cdc_char_fifo.sv
+sv/rtl/besm6_cdc_word_fifo.sv
 sv/rtl/besm6_cdc_bundle.sv
+sv/rtl/besm6_debug_mem.sv
 sv/rtl/besm6_tang_clock.sv
 sv/rtl/besm6_tang_input.sv
 sv/rtl/besm6_tang_video_ui.sv
@@ -71,3 +76,6 @@ sv/rtl/besm6_tang138k_top.sv
 
 // Full-machine measurement wrapper (64K, wide full video, real services).
 fpga/tang138k/besm6_tang138k_full_meas_top.sv
+
+// 8.33 MHz SoC / 25 MHz pixel first-bitstream profile.
+fpga/tang138k/besm6_tang138k_full_meas_8m33_top.sv
