@@ -321,6 +321,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--iverilog-bin", default=None)
     parser.add_argument("--no-hosted-math", action="store_true",
                         help="compile with -DBESM6_NO_HOSTED_MATH")
+    parser.add_argument("--trace", action="store_true",
+                        help="emit the full retire trace (+MONSYS_TRACE_ALL)")
+    parser.add_argument("--trace-from", type=int, default=0)
+    parser.add_argument("--trace-to", type=int, default=0)
+    parser.add_argument("--media-diag", action="store_true",
+                        help="log every media read/write transaction")
     parser.add_argument("--keep", action="store_true",
                         help="keep the compiled .vvp (always kept in --out)")
     args = parser.parse_args(argv)
@@ -361,6 +367,14 @@ def main(argv: list[str] | None = None) -> int:
         f"+DUMPMEM={dump}",
         f"+TRANSCRIPT={transcript}",
     ]
+    if args.trace:
+        run_cmd.append("+MONSYS_TRACE_ALL")
+        if args.trace_from:
+            run_cmd.append(f"+TRACE_FROM={args.trace_from}")
+        if args.trace_to:
+            run_cmd.append(f"+TRACE_TO={args.trace_to}")
+    if args.media_diag:
+        run_cmd.append("+MEDIA_DIAG")
     run_started = time.monotonic()
     try:
         proc = subprocess.run(run_cmd, cwd=ROOT, capture_output=True,

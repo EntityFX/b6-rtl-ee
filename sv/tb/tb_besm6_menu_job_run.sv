@@ -267,6 +267,18 @@ module tb_besm6_menu_job_run #(
   assign media_wr_ready = drum1_wr ? loader_wr_ready : memsim_wr_ready;
   assign media_wr_error = drum1_wr ? loader_wr_error : memsim_wr_error;
 
+  // Optional media transaction log (diagnostic only).
+  always @(posedge clk) begin
+    if (!soc_rst && $test$plusargs("MEDIA_DIAG")) begin
+      if (media_rd_req && media_rd_ready)
+        $display("MEDIA_RD addr=%h data=%012h drum1=%b err=%b",
+                 media_rd_addr, media_rd_rdata, drum1_rd, media_rd_error);
+      if (media_wr_req && media_wr_ready)
+        $display("MEDIA_WR addr=%h data=%012h drum1=%b err=%b",
+                 media_wr_addr, media_wr_wdata, drum1_wr, media_wr_error);
+    end
+  end
+
   // ---------------------------------------------------------------------
   // Behavioural SPI-mode SD card (read/write), same contract as the loader
   // and Tang-menu benches.  This is a card model, not a real-card claim.
@@ -521,7 +533,7 @@ module tb_besm6_menu_job_run #(
     .clk(clk),
     .rst(soc_rst),
     .clear_i(1'b0),
-    .privileged_i(1'b1),
+    .privileged_i(1'b0),
     .profile_hosted_i(1'b1),
     .native_hw_service_mask_i(80'd0),
     .boot_enable_i(1'b1),
@@ -670,7 +682,9 @@ module tb_besm6_menu_job_run #(
   );
 
   // ---------------------------------------------------------------------
-  // *64 character capture.
+  // *64 character capture and first-blocker latch.  The SoC trap/unsupported
+  // outputs are pulses, so a raw level test at the end of the run would hide
+  // the actual blocker and report CYCLE_LIMIT.
   // ---------------------------------------------------------------------
   localparam integer OUT_MAX = 8192;
   logic [7:0] out_chars [0:OUT_MAX-1];
@@ -679,10 +693,92 @@ module tb_besm6_menu_job_run #(
   string      char_path;
   string      dump_path;
 
+  logic        halt_l = 1'b0;
+  logic        trap_l = 1'b0;
+  logic        unsup_l = 1'b0;
+  integer      blk_ret = 0;
+  logic [14:0] blk_k = 15'd0;
+  logic        blk_h = 1'b0;
+  logic [6:0]  blk_op = 7'd0;
+
+  // ---------------------------------------------------------------------
+  // Optional full retire trace, same format as tb_besm6_soc_monsys.sv.
+  // This is diagnostic only; it is not enabled in the acceptance run.
+  // ---------------------------------------------------------------------
+  integer trace_from = 0;
+  integer trace_to = 0;
+  integer commit_count = 0;
+  integer trace_ret;
+  logic [14:0] trace_pc;
+  logic trace_h;
+  logic [23:0] trace_word;
+  logic [14:0] cur_k;
+  logic        cur_h;
+  logic [14:0] m1_now;
+  logic [14:0] m15_now;
+
+  assign m1_now  = m_flat_o[0  +: 15];
+  assign m15_now = m_flat_o[210 +: 15];
+  assign cur_k = h_o ? k_o : (k_o - 15'd1);
+  assign cur_h = ~h_o;
+
+  initial begin
+    if (!$value$plusargs("TRACE_FROM=%d", trace_from)) trace_from = 0;
+    if (!$value$plusargs("TRACE_TO=%d", trace_to)) trace_to = 0;
+  end
+
+  always @(posedge clk) begin
+    if (!soc_rst && commit_o) begin
+      commit_count = commit_count + 1;
+      if ($test$plusargs("MONSYS_TRACE_ALL")) begin
+        trace_ret = commit_count;
+        trace_pc = cur_k;
+        trace_h = cur_h;
+        trace_word = u_soc.u_soc.g_golden_cpu.u_cpu.u_core.w_q;
+        if ((trace_ret >= trace_from) &&
+            ((trace_to == 0) || (trace_ret <= trace_to))) begin
+          #1;
+          $display("TRACE ret=%0d PC=%0o H=%0d W=%h K=%0o HH=%0d A=%h Y=%h R=%h C=%0o AC=%0d MFLAT=%h",
+                   trace_ret, trace_pc, trace_h, trace_word, k_o, h_o,
+                   a_o, y_o, r_o, c_o, c_active_o, m_flat_o);
+        end
+      end
+    end
+  end
+
   always_ff @(posedge clk) begin
-    if (!soc_rst && char_we_o) begin
-      if (out_len < OUT_MAX) out_chars[out_len] <= char_o;
-      out_len <= out_len + 1;
+    if (!soc_rst) begin
+      if (char_we_o) begin
+        if (out_len < OUT_MAX) out_chars[out_len] <= char_o;
+        out_len <= out_len + 1;
+      end
+      if (!halt_l && halt_o) begin
+        halt_l  <= 1'b1;
+        blk_ret <= retired_o;
+        blk_k   <= k_o;
+        blk_h   <= h_o;
+        blk_op  <= opcode_o;
+        $display("MENU_JOB_BLOCK reason=HALT ret=%0d K=%0o H=%0d op=%0d",
+                 retired_o, k_o, h_o, opcode_o);
+      end
+      if (!trap_l && trap_o) begin
+        trap_l  <= 1'b1;
+        blk_ret <= retired_o;
+        blk_k   <= k_o;
+        blk_h   <= h_o;
+        blk_op  <= opcode_o;
+        $display("MENU_JOB_BLOCK reason=TRAP ret=%0d K=%0o H=%0d op=%0d",
+                 retired_o, k_o, h_o, opcode_o);
+      end
+      if (!unsup_l && unsupported_o) begin
+        unsup_l <= 1'b1;
+        blk_ret <= retired_o;
+        blk_k   <= k_o;
+        blk_h   <= h_o;
+        blk_op  <= opcode_o;
+        $display("MENU_JOB_BLOCK reason=UNSUPPORTED ret=%0d K=%0o H=%0d op=%0d",
+                 retired_o, k_o, h_o, opcode_o);
+      end
     end
   end
 
@@ -827,7 +923,7 @@ module tb_besm6_menu_job_run #(
 
     // 4. Run the machine.  soc_rst is released by menu_done.
     guard = 0;
-    while (!halt_o && !trap_o && !unsupported_o && (guard < max_cycles)) begin
+    while (!halt_l && !trap_l && !unsup_l && (guard < max_cycles)) begin
       @(posedge clk);
       guard = guard + 1;
       if (debug_en && (guard % 1000000 == 0))
@@ -848,17 +944,17 @@ module tb_besm6_menu_job_run #(
     $display("MENU_JOB_CHARS n=%0d", out_len);
     $display("MENU_JOB_REG K=%0o H=%0d A=%012h Y=%012h R=%0o C=%0o MFLAT=%045h",
              k_o, h_o, a_o, y_o, r_o, c_o, m_flat_o);
-    if (halt_o)
-      $display("MENU_JOB_STOP reason=HALT retired=%0d cycles=%0d",
-               retired_o, guard);
-    else if (trap_o)
-      $display("MENU_JOB_STOP reason=TRAP retired=%0d cycles=%0d K=%0o H=%0d op=%0d",
-               retired_o, guard, k_o, h_o, opcode_o);
-    else if (unsupported_o)
-      $display("MENU_JOB_STOP reason=UNSUPPORTED retired=%0d cycles=%0d K=%0o H=%0d op=%0d",
-               retired_o, guard, k_o, h_o, opcode_o);
+    if (halt_l)
+      $display("MENU_JOB_STOP reason=HALT ret=%0d cycles=%0d K=%0o H=%0d op=%0d",
+               blk_ret, guard, blk_k, blk_h, blk_op);
+    else if (trap_l)
+      $display("MENU_JOB_STOP reason=TRAP ret=%0d cycles=%0d K=%0o H=%0d op=%0d",
+               blk_ret, guard, blk_k, blk_h, blk_op);
+    else if (unsup_l)
+      $display("MENU_JOB_STOP reason=UNSUPPORTED ret=%0d cycles=%0d K=%0o H=%0d op=%0d",
+               blk_ret, guard, blk_k, blk_h, blk_op);
     else
-      $display("MENU_JOB_STOP reason=CYCLE_LIMIT retired=%0d cycles=%0d K=%0o H=%0d op=%0d",
+      $display("MENU_JOB_STOP reason=CYCLE_LIMIT ret=%0d cycles=%0d K=%0o H=%0d op=%0d",
                retired_o, guard, k_o, h_o, opcode_o);
 
     $write("MENU_JOB_TX_BYTES=%0d hex=", tx_len);
@@ -866,14 +962,14 @@ module tb_besm6_menu_job_run #(
       $write("%02x", tx_bytes[i]);
     $write("\n");
 
-    check(halt_o, "SoC did not reach STOP");
-    check(!trap_o, "SoC trapped");
-    check(!unsupported_o, "SoC hit an unsupported opcode");
+    check(halt_l, "SoC did not reach STOP");
+    check(!trap_l, "SoC trapped");
+    check(!unsup_l, "SoC hit an unsupported opcode");
     check(out_len > 0, "SoC produced no *64 output");
 
     if (errors == 0)
       $display("TB_BESM6_MENU_JOB_RUN PASS cycles=%0d retired=%0d chars=%0d",
-               cycles, retired_o, out_len);
+               cycles, blk_ret, out_len);
     else
       $display("TB_BESM6_MENU_JOB_RUN FAIL errors=%0d cycles=%0d retired=%0d",
                errors, cycles, retired_o);
