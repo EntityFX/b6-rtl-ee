@@ -20,6 +20,9 @@
 4. [`edu/README.md`](edu/README.md) — руководство студента,
    [`edu/quick-reference.md`](edu/quick-reference.md) и
    [`edu/lab1.md`](edu/lab1.md).
+5. [`release-checklist.md`](release-checklist.md) — единственный документ
+   приёмки R0: таблица гейтов, evidence и открытые NOT CHECKED; R1-MATH и
+   R1-FAST — отдельные релизы.
 
 ## Легенда доказательств
 
@@ -71,6 +74,10 @@ in-flight документ. После его слияния `[planned]` зам�
 
 - [`verification.md`](verification.md) §0 — бывший `status.md`, живой снимок
   доказательств.
+- [`release-checklist.md`](release-checklist.md) — единственная приёмка R0:
+  PASS/FAIL/NOT CHECKED по гейтам, SHA артефактов и открытые пункты; не
+  дублирует `performance.md`/`boards.md`. R1-MATH и R1-FAST — отдельные
+  релизы.
 - [`verification.md`](verification.md) §5.2 — hybrid C++ media через DPI
   (бывший `hybrid-media-dpi.md`).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
@@ -107,14 +114,16 @@ in-flight документ. После его слияния `[planned]` зам�
 
 ### Ревьюер
 
-1. [`verification.md`](verification.md) §0 — текущая матрица evidence.
-2. [`verification.md`](verification.md) — чем именно доказано.
-3. [`architecture.md`](architecture.md) — соответствие слоёв и non-claims.
-4. [`boards.md`](boards.md) — board-level результаты и границы.
-5. [`performance.md`](performance.md) — area/fmax и что не измерено.
-6. [`roadmap.md`](roadmap.md) §5 и §12–§14 — 13 фаз, DoD, gates, остаток.
-7. [`roadmap.md`](roadmap.md) §15–§17 — audit/cleanup и отложенные решения.
-8. [`papers/`](papers/paper-fpga-besm6.md) — публикации (не источник текущего
+1. [`release-checklist.md`](release-checklist.md) — таблица гейтов R0 и что
+   остаётся NOT CHECKED.
+2. [`verification.md`](verification.md) §0 — текущая матрица evidence.
+3. [`verification.md`](verification.md) — чем именно доказано.
+4. [`architecture.md`](architecture.md) — соответствие слоёв и non-claims.
+5. [`boards.md`](boards.md) — board-level результаты и границы.
+6. [`performance.md`](performance.md) — area/fmax и что не измерено.
+7. [`roadmap.md`](roadmap.md) §5 и §12–§14 — 13 фаз, DoD, gates, остаток.
+8. [`roadmap.md`](roadmap.md) §15–§17 — audit/cleanup и отложенные решения.
+9. [`papers/`](papers/paper-fpga-besm6.md) — публикации (не источник текущего
    статуса).
 
 ## Правила документации
@@ -123,6 +132,9 @@ in-flight документ. После его слияния `[planned]` зам�
   `.md` в корне `docs/` (см. карту); `edu/`, `diagrams/`, `papers/` — подпапки
   вне этого счёта. Новый per-milestone отчёт не создаётся; он сливается в
   канонический документ, а старый файл удаляется.
+  Исключение — [`release-checklist.md`](release-checklist.md): это
+  единственный документ приёмки R0 (гейты и evidence), а не архитектурный
+  слой; он не разрастается в per-milestone отчёты.
 - **Wave 1:** 9 канонических root-документов + in-flight документы, которые
   ещё не слиты. **Wave 2** создаёт `storage.md`/`boot.md`/`video.md`/`input.md`/
   `debug.md` и удаляет in-flight, после чего root-документов ровно 14.
