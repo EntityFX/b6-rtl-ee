@@ -1339,9 +1339,9 @@ module besm6_math (
   assign fbase = fmt_widx * 6;
 
   always @* begin
-    logic [191:0] V, Df, Ds, intp, fracp, prod, dtmp, thr, p10p;
-    logic [127:0] thr_num;
-    logic [63:0]  fracq, p10q, Dsq, limq;
+    logic [191:0] V, Df, Ds, intp, fracp, p10p;
+    logic [127:0] thr, thr_num;
+    logic [63:0]  fracq, p10q, Dsq, limq, dtmp;
     logic [31:0]  intq;
     logic [191:0] pmd;
     logic [40:0]  mag;
@@ -1353,7 +1353,7 @@ module besm6_math (
     // values must not retain data from a previous request.
     V = '0; Df = '0; Ds = '0; intp = '0; fracp = '0;
     fracq = '0; p10q = '0; Dsq = '0; limq = '0; intq = '0; p10p = '0;
-    pmd = '0; thr_num = '0; prod = '0; dtmp = '0; thr = '0; mag = '0;
+    pmd = '0; thr_num = '0; thr = '0; dtmp = '0; mag = '0;
     e = 0; de = 0; p = 0; w = 0; i = 0; n = 0; pos = 0;
     int_len = 0; flen = 0; slen = 0; clen = 0; off = 0; absde = 0; kabs = 0;
     neg = 1'b0; good = 1'b0; use_sci = 1'b0; ovf = 1'b0;
@@ -1427,7 +1427,7 @@ module besm6_math (
     // 128/64 divider, not 192/192.
     thr_num = (128'd1 << 96) + {64'd0, p10q} - 128'd1;
     thr  = thr_num / {64'd0, p10q};
-    good = (mag == 0) || (de >= 0) || (V >= thr);
+    good = (mag == 0) || (de >= 0) || (V >= {64'd0, thr});
     kabs = (p >= de) ? (p - de) : (de - p);
     pmd  = pow10_192(kabs);
     Ds   = dec_scale(V, p - de, pmd);
