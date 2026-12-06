@@ -37,7 +37,7 @@ class ResetSemanticsTests(unittest.TestCase):
             out = Path(tmp) / "test.vvp"
             build = subprocess.run(
                 [str(sim[0]), "-g2012", "-s", "tb_besm6_fpu_norm", "-o", str(out),
-                 str(ROOT / "sv/rtl/besm6_fpu.sv"), str(ROOT / "sv/tb/tb_besm6_fpu_norm.sv")],
+                 str(ROOT / "sv/rtl/cpu/besm6_fpu.sv"), str(ROOT / "sv/tb/tb_besm6_fpu_norm.sv")],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             run = subprocess.run([str(sim[1]), str(out)], cwd=ROOT,

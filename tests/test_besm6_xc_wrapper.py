@@ -30,7 +30,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 FIXTURE_200 = ROOT / "reports" / "csharp-dhrystone-ref200-20261130"
 EXPORTER = ROOT / "tools" / "export_rtl_fixture.py"

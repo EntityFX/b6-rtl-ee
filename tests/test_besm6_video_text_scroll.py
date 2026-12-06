@@ -20,7 +20,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 PKG = RTL / "besm6_video_pkg.sv"
 FONT8 = RTL / "besm6_font8x16.sv"

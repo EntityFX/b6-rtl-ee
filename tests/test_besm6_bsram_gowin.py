@@ -25,7 +25,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BSRAM = ROOT / "sv" / "rtl" / "besm6_mem_bsram.sv"
+BSRAM = ROOT / "sv" / "rtl" / "soc" / "besm6_mem_bsram.sv"
 TOP = "besm6_mem_bsram"
 
 SMALL_TIMEOUT_S = 180

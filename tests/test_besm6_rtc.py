@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 
 
@@ -72,7 +73,7 @@ def test_rtc_survives_gowin_dff_legalization(tmp_path: Path) -> None:
     script = tmp_path / "rtc_dff.ys"
     script.write_text(
         "\n".join([
-            "read_verilog -sv sv/rtl/besm6_rtc.sv",
+            "read_verilog -sv sv/rtl/soc/besm6_rtc.sv",
             "hierarchy -top besm6_rtc",
             "proc",
             "opt",

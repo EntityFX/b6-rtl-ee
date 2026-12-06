@@ -13,7 +13,8 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -40,7 +41,7 @@ class ArrowMenuSourceTests(unittest.TestCase):
         self.assertNotIn("slot_name_q[0:2]", menu)
 
     def test_arrow_paging_and_video_menu(self):
-        key = (RTL / "besm6_uart_key.sv").read_text(encoding="utf-8")
+        key = (RTL / "input" / "besm6_uart_key.sv").read_text(encoding="utf-8")
         for token in ("menu_page_up_o", "menu_page_down_o", "menu_home_o",
                       "menu_end_o", "menu_up_o", "menu_down_o"):
             self.assertIn(token, key)

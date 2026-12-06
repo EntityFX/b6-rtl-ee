@@ -7,5 +7,5 @@ abc pdr
 read_slang --std 1800-2017 -D PIPE_FIFO_SPLIT -D PIPE_FIFO_ON_STRUCT -D PIPE_FIFO_ON_ORDER besm6_fetch_fifo.sv besm6_pipe_fetch_fifo_fv_top.sv
 prep -top besm6_pipe_fetch_fifo_fv_top
 [files]
-../../sv/rtl/besm6_fetch_fifo.sv
+../../sv/rtl/cpu/besm6_fetch_fifo.sv
 besm6_pipe_fetch_fifo_fv_top.sv

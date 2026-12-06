@@ -7,6 +7,6 @@ smtbmc yices
 read_verilog -formal -sv besm6_boot_rom.sv besm6_boot_copy.sv besm6_boot_copy_fv_top.sv
 prep -top besm6_boot_copy_fv_top
 [files]
-../../sv/rtl/besm6_boot_rom.sv
-../../sv/rtl/besm6_boot_copy.sv
+../../sv/rtl/soc/besm6_boot_rom.sv
+../../sv/rtl/soc/besm6_boot_copy.sv
 besm6_boot_copy_fv_top.sv

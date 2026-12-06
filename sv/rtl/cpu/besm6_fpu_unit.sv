@@ -1,0 +1,920 @@
+// Retimed FPU execution unit for the four-stage pipeline core.
+//
+// This module is *not* used by the golden besm6_core.  It replaces the
+// unconditional combinational `fpu_exec` call in besm6_core_pipe.sv.
+//
+// Structure:
+//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a two-stage
+//     registered fast path.  Stage 1 reproduces the fpu_add/fpu_multiply/
+//     fpu_add_exponent/fpu_change_sign prologue and registers the exact
+//     (exponent, mantissa, remainder, rounding flag) tuple handed to fpu_norm;
+//     stage 2 runs the unchanged fpu_norm/round/overflow/SAT tail.  This is
+//     still one outstanding operation; the only cost is one additional
+//     result-ready cycle.
+//   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
+//     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
+//     runs two iterations per clock (radix-4 grouping, same `stop`/2^39
+//     shortcut); PACK/UNPACK consume 8 bits per clock; COUNT and ANX are
+//     fully parallel popcount / leading-one operators.  The grouped helpers
+//     below replay the package loops bit-for-bit, so the architectural result
+//     is unchanged while the slow-op latency drops from 42/50 cycles.
+//
+// The architectural result is bit-identical to the package-level `fpu_exec`:
+// the same intermediate representation, the same early-stop divider, the same
+// fpu_norm/round/overflow path and the same SAT/zero rules are used.  The
+// fast path mirrors the non-slow branches of `fpu_exec`; the slow path
+// reproduces `nr_div`, `fpu_pack`, `fpu_unpack`, `fpu_count_ones`,
+// `fpu_highest_bit` and the `ANX` wrapper sequentially.
+//
+// Handshake:
+//   * issue_valid_i / issue_ready_o: accept one operation when idle;
+//   * result_valid_o is a held level: it rises when the result register is
+//     valid and stays set until the consumer asserts ack_i (or clear_i);
+//   * busy_o is high only while a slow operation is still iterating (the
+//     fast path's second cycle is signalled by issue_ready_o going low, not
+//     by busy_o).
+//
+// clear_i/reset cancel an unfinished operation without publishing a partial
+// result.  The core asserts ack_i exactly when it commits or aborts the owning
+// instruction, so a held result is never lost and never committed twice.
+`ifndef BESM6_FPU_UNIT_SV
+`define BESM6_FPU_UNIT_SV
+
+`include "besm6_pkg.sv"
+
+// Exact replacement for besm6_fpu_pkg::me_multiply.
+//
+// The FPU multiplier is the single largest combinational cone in the core.
+// The default build keeps the original two-product `man*a + man*b`
+// implementation (bit-identical, and the simulation/equivalence path).
+// Defining BESM6_GOWIN_DSP builds the same 41x41 magnitude product from an
+// array of GW5A MULT12X12 hard multipliers instead:
+//
+//   mag_a = |me_man(acc)|, mag_b = |me_man(val)|
+//   P     = mag_a * mag_b                       (82-bit unsigned product)
+//   man   = P >> 40,  mr = P & (2^40-1)
+//   then the identical sign-completion tail from me_multiply.
+//
+// MULT12X12 is a purely combinational A*B primitive when its register
+// parameters are left at BYPASS.  Yosys' `synth_gowin -family gw5a` does not
+// infer DSP from a behavioral `*` (the mul2dsp/dsp_map path runs only for
+// gw1n/gw2a), so this module is instantiated explicitly.
+module besm6_fpu_mul (
+    input  logic [47:0]  acc,
+    input  logic [47:0]  val,
+    output logic [127:0] p
+);
+    import besm6_fpu_pkg::*;
+
+    logic signed [63:0] man_in, x_in;
+
+    assign man_in = me_man(acc);
+    assign x_in   = me_man(val);
+
+`ifdef BESM6_GOWIN_DSP
+    logic signed [63:0] am, ax;
+    logic        [40:0] a, b;
+    logic               neg;
+
+    assign am  = man_in[63] ? -man_in : man_in;
+    assign ax  = x_in[63]   ? -x_in   : x_in;
+    assign a   = am[40:0];
+    assign b   = ax[40:0];
+    assign neg = man_in[63] ^ x_in[63];
+
+    // Full 12x12 cross terms map to nine MULT12X12 blocks.
+    logic [23:0] q00, q01, q10, q02, q11, q20, q12, q21, q22;
+    // The 5-bit top chunks are cheaper in LUTs.
+    logic [16:0] q03, q30, q13, q31, q23, q32;
+    logic [9:0]  q33;
+
+    MULT12X12 u00(.DOUT(q00), .A(a[11:0]),  .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u01(.DOUT(q01), .A(a[11:0]),  .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u10(.DOUT(q10), .A(a[23:12]), .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u02(.DOUT(q02), .A(a[11:0]),  .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u11(.DOUT(q11), .A(a[23:12]), .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u20(.DOUT(q20), .A(a[35:24]), .B(b[11:0]),  .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u12(.DOUT(q12), .A(a[23:12]), .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u21(.DOUT(q21), .A(a[35:24]), .B(b[23:12]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+    MULT12X12 u22(.DOUT(q22), .A(a[35:24]), .B(b[35:24]), .CLK(1'b0), .CE(1'b1), .RESET(1'b0));
+
+    assign q03 = a[11:0]  * b[40:36];
+    assign q30 = a[40:36] * b[11:0];
+    assign q13 = a[23:12] * b[40:36];
+    assign q31 = a[40:36] * b[23:12];
+    assign q23 = a[35:24] * b[40:36];
+    assign q32 = a[40:36] * b[35:24];
+    assign q33 = a[40:36] * b[40:36];
+
+    logic [25:0] s1, s2, s3, s4;
+    logic [17:0] s5;
+
+    assign s1 = {1'b0, q01} + {1'b0, q10};
+    assign s2 = {2'b0, q02} + {2'b0, q11} + {2'b0, q20};
+    assign s3 = {2'b0, q12} + {2'b0, q21} + {9'd0, q03} + {9'd0, q30};
+    assign s4 = {2'b0, q22} + {9'd0, q13} + {9'd0, q31};
+    assign s5 = {1'b0, q23} + {1'b0, q32};
+
+    logic [81:0] prod;
+    assign prod = {58'd0, q00}
+                + ({57'd0, s1} << 12)
+                + ({56'd0, s2} << 24)
+                + ({56'd0, s3} << 36)
+                + ({56'd0, s4} << 48)
+                + ({64'd0, s5} << 60)
+                + ({72'd0, q33} << 72);
+
+    logic signed [63:0] man, mr;
+
+    always_comb begin
+        man = prod >> 40;
+        mr  = prod & B40;
+        if (neg) begin
+            man = ~man;
+            mr  = mr ^ B40;
+            mr  = mr + 64'd1;
+            man = man + (mr >> 40);
+            mr  = mr & B40;
+        end
+        p = {man, mr};
+    end
+`else
+    assign p = me_multiply(man_in, x_in);
+`endif
+endmodule
+
+module besm6_fpu_unit (
+    input  logic        clk,
+    input  logic        rst,
+    input  logic        clear_i = 1'b0,
+
+    input  logic        issue_valid_i = 1'b0,
+    output logic        issue_ready_o,
+    input  logic [4:0]  op_i = 5'd31,
+    input  logic [47:0] acc_i = 48'd0,
+    input  logic [47:0] val_i = 48'd0,
+    input  logic [47:0] prev_y_i = 48'd0,
+    input  logic [5:0]  r_i = 6'd0,
+    input  logic [14:0] imm_i = 15'd0,
+
+    input  logic        ack_i = 1'b0,
+    output logic        result_valid_o,
+    output logic        busy_o,
+    output logic [96:0] result_o
+);
+    import besm6_fpu_pkg::*;
+
+    // The five operations moved off the unrolled combinational path.
+    function automatic logic fpu_is_slow(input logic [4:0] op);
+        fpu_is_slow = (op == FPU_DIV) || (op == FPU_PACK) ||
+                      (op == FPU_UNPACK) || (op == FPU_COUNT) ||
+                      (op == FPU_ANX);
+    endfunction
+
+    // ------------------------------------------------------------------
+    // Exact grouped replicas of the package slow-path loops.
+    //
+    // The architecture is defined by the bit-serial loops in
+    // besm6_fpu_pkg / fpu_exec.  The helpers below evaluate several loop
+    // iterations per clock but keep the exact per-iteration data flow, so
+    // the result is bit-identical to the package oracle:
+    //
+    //   * DIV: the non-restoring `nr_div` step is applied
+    //     DIV_STEPS_PER_CYCLE times per clock with the same early `stop`
+    //     and 2^39 shortcut.  Only exponent/quotient are architecturally
+    //     visible, so the extra zero-weight steps used when 40 is not a
+    //     multiple of the group size cannot change the result.
+    //   * PACK / UNPACK: the 48-bit conditional-shift loops are applied in
+    //     six 8-bit groups (ascending for PACK, descending for UNPACK),
+    //     preserving the original mask/val consumption order.  One shared
+    //     group datapath per operation keeps the area near the bit-serial
+    //     baseline.
+    //   * COUNT / ANX: parallel popcount / leading-one encoder replaces the
+    //     48-iteration loops.
+    // ------------------------------------------------------------------
+    localparam int DIV_STEPS_PER_CYCLE = 2;
+`ifdef BESM6_GOWIN_DSP
+    // Gowin area build: the divider remainder/quotient are provably bounded
+    // by +/-3*2^41, so 45 bits are sufficient (the package oracle uses 64).
+    localparam int DIV_W = 45;
+`else
+    localparam int DIV_W = 64;
+`endif
+    localparam logic signed [DIV_W-1:0] DIV_BIT40 = BIT40;
+    localparam logic        [DIV_W-1:0] DIV_2BIT40_M1 = 64'd2 * BIT40 - 64'd1;
+    localparam int DIV_ITERATIONS =
+        (40 + DIV_STEPS_PER_CYCLE - 1) / DIV_STEPS_PER_CYCLE;
+    localparam logic [5:0] DIV_ITERATIONS_Q = DIV_ITERATIONS;
+    localparam logic [5:0] PACK_GROUPS = 6'd6;
+
+    typedef struct packed {
+        logic signed [DIV_W-1:0] rem;
+        logic signed [DIV_W-1:0] quot;
+        logic [39:0]        bitmask;
+        logic               stop;
+    } div_state_t;
+
+    typedef struct packed {
+        logic [47:0] res;
+        logic [47:0] v;
+    } unpack_state_t;
+
+    // One `nr_div` loop body.  This is a literal copy of the body in
+    // besm6_fpu_pkg::nr_div (same unsigned tmp compare, same signed xor
+    // sign test, same quotient/remainder updates).
+    function automatic div_state_t fpu_div_one_step(
+        input div_state_t s,
+        input logic signed [DIV_W-1:0] d
+    );
+        div_state_t n;
+        logic [DIV_W-1:0] tmp;
+        begin
+            n = s;
+            if (!n.stop) begin
+                if (n.rem == 64'sd0) begin
+                    n.stop = 1'b1;
+                end else begin
+                    tmp = n.rem + DIV_BIT40 - 1;
+                    if (tmp < DIV_2BIT40_M1) begin
+                        n.rem = n.rem * 2;
+                    end else if ($signed(n.rem ^ d) >= 0) begin
+                        n.quot = n.quot + n.bitmask;
+                        n.rem  = n.rem * 2 - d;
+                    end else begin
+                        n.quot = n.quot - n.bitmask;
+                        n.rem  = n.rem * 2 + d;
+                    end
+                    n.bitmask = n.bitmask >> 1;
+                end
+            end
+            fpu_div_one_step = n;
+        end
+    endfunction
+
+    function automatic div_state_t fpu_div_group_step(
+        input div_state_t s,
+        input logic signed [DIV_W-1:0] d
+    );
+        div_state_t n;
+        begin
+            n = s;
+            for (int i = 0; i < DIV_STEPS_PER_CYCLE; i = i + 1)
+                n = fpu_div_one_step(n, d);
+            fpu_div_group_step = n;
+        end
+    endfunction
+
+    // PACK loop, 8 ascending iterations.  mask bit selects; data bit is
+    // inserted at bit 47 after the conditional right shift.
+    function automatic logic [47:0] fpu_pack_group8(
+        input logic [47:0] res,
+        input logic [7:0] data,
+        input logic [7:0] mask
+    );
+        logic [47:0] t;
+        begin
+            t = res;
+            for (int j = 0; j < 8; j = j + 1) begin
+                if (mask[j]) begin
+                    t = t >> 1;
+                    t[47] = data[j];
+                end
+            end
+            fpu_pack_group8 = t;
+        end
+    endfunction
+
+    // UNPACK loop, 8 descending iterations (mask MSB first).  Result shifts
+    // every bit; a set mask bit consumes the current top bit of v.
+    function automatic unpack_state_t fpu_unpack_group8(
+        input logic [47:0] res,
+        input logic [47:0] v,
+        input logic [7:0] mask
+    );
+        unpack_state_t s;
+        begin
+            s.res = res;
+            s.v = v;
+            for (int j = 0; j < 8; j = j + 1) begin
+                s.res = s.res << 1;
+                if (mask[7 - j]) begin
+                    s.res[0] = s.v[47];
+                    s.v = s.v << 1;
+                end
+            end
+            fpu_unpack_group8 = s;
+        end
+    endfunction
+
+    // Popcount of one byte with a small balanced adder tree.
+    function automatic logic [3:0] fpu_pop8(input logic [7:0] w);
+        logic [1:0] a, b, c, d;
+        logic [2:0] e, f;
+        begin
+            a = {1'b0, w[0]} + {1'b0, w[1]};
+            b = {1'b0, w[2]} + {1'b0, w[3]};
+            c = {1'b0, w[4]} + {1'b0, w[5]};
+            d = {1'b0, w[6]} + {1'b0, w[7]};
+            e = a + b;
+            f = c + d;
+            fpu_pop8 = e + f;
+        end
+    endfunction
+
+    function automatic logic [5:0] fpu_popcount48(input logic [47:0] w);
+        logic [3:0] p0, p1, p2, p3, p4, p5;
+        logic [4:0] q0, q1, q2;
+        logic [5:0] r0;
+        begin
+            p0 = fpu_pop8(w[7:0]);
+            p1 = fpu_pop8(w[15:8]);
+            p2 = fpu_pop8(w[23:16]);
+            p3 = fpu_pop8(w[31:24]);
+            p4 = fpu_pop8(w[39:32]);
+            p5 = fpu_pop8(w[47:40]);
+            q0 = p0 + p1;
+            q1 = p2 + p3;
+            q2 = p4 + p5;
+            r0 = q0 + q1;
+            fpu_popcount48 = r0 + q2;
+        end
+    endfunction
+
+    // Highest set-bit index (0 = LSB), or 48 for zero.  Six 8-bit
+    // priority encoders selected high-to-low; shorter than a 48-deep chain.
+    function automatic logic [3:0] fpu_msb8(input logic [7:0] w);
+        begin
+            if (w[7]) fpu_msb8 = 4'd7;
+            else if (w[6]) fpu_msb8 = 4'd6;
+            else if (w[5]) fpu_msb8 = 4'd5;
+            else if (w[4]) fpu_msb8 = 4'd4;
+            else if (w[3]) fpu_msb8 = 4'd3;
+            else if (w[2]) fpu_msb8 = 4'd2;
+            else if (w[1]) fpu_msb8 = 4'd1;
+            else if (w[0]) fpu_msb8 = 4'd0;
+            else fpu_msb8 = 4'd8;
+        end
+    endfunction
+
+    function automatic logic [5:0] fpu_msb48(input logic [47:0] w);
+        logic [3:0] h5, h4, h3, h2, h1, h0;
+        begin
+            h5 = fpu_msb8(w[47:40]);
+            h4 = fpu_msb8(w[39:32]);
+            h3 = fpu_msb8(w[31:24]);
+            h2 = fpu_msb8(w[23:16]);
+            h1 = fpu_msb8(w[15:8]);
+            h0 = fpu_msb8(w[7:0]);
+            if (h5 != 4'd8)      fpu_msb48 = 6'd40 + h5;
+            else if (h4 != 4'd8) fpu_msb48 = 6'd32 + h4;
+            else if (h3 != 4'd8) fpu_msb48 = 6'd24 + h3;
+            else if (h2 != 4'd8) fpu_msb48 = 6'd16 + h2;
+            else if (h1 != 4'd8) fpu_msb48 = 6'd8 + h1;
+            else if (h0 != 4'd8) fpu_msb48 = h0;
+            else                 fpu_msb48 = 6'd48;
+        end
+    endfunction
+
+    // Two-cycle fast path.  Stage 1 produces exactly the (exponent, mantissa,
+    // remainder, rounding flag) tuple that the corresponding package function
+    // would hand to fpu_norm, or a finished bypass word for the operations
+    // that do not normalize.  Stage 2 runs the unchanged fpu_norm and applies
+    // the YTA/SAT fixups.  Registering this tuple is equivalent to cutting
+    // fpu_add/fpu_multiply immediately before their fpu_norm call; the
+    // arithmetic below is a line-for-line copy of those prologues, so the
+    // stage-2 result is bit-identical to the one-cycle fpu_exec path.
+    typedef struct packed {
+        logic               use_norm;
+        logic               yta;
+        logic [31:0]        ex;
+        logic signed [63:0] man;
+        logic [47:0]        y;
+        logic               rflag;
+        logic [5:0]         r;
+        logic [47:0]        prev_y;
+        logic [96:0]        bypass;
+    } fpu_fast_pre_t;
+
+    function automatic fpu_fast_pre_t fpu_fast_pre(
+        input logic [4:0]  op,
+        input logic [47:0] acc,
+        input logic [47:0] val,
+        input logic [5:0]  r,
+        input logic [47:0] prev_y,
+        input logic [14:0] imm,
+        input logic [127:0] mul_p
+    );
+        fpu_fast_pre_t s;
+        logic signed [63:0] m1, m2, tm;
+        logic signed [63:0] mm;
+        logic [31:0] e1, e2, te, ee;
+        int diff, d2, nbits, delta;
+        logic [47:0] y, a0;
+        logic [63:0] yy, a64;
+        logic [95:0] sh;
+        logic [127:0] p;
+        logic rflag, neg;
+        logic [6:0] src;
+        begin
+            s.use_norm = 1'b0;
+            s.yta      = 1'b0;
+            s.ex       = 32'd0;
+            s.man      = 64'sd0;
+            s.y        = 48'd0;
+            s.rflag    = 1'b0;
+            s.r        = r;
+            s.prev_y   = prev_y;
+            s.bypass   = {1'b0, prev_y, acc};
+
+            case (op)
+                FPU_ADD, FPU_SUB, FPU_REVSUB, FPU_AMX: begin
+                    // fpu_add prologue up to (but excluding) fpu_norm.
+                    m1 = me_man(acc);
+                    e1 = me_exp(acc);
+                    m2 = me_man(val);
+                    e2 = me_exp(val);
+                    if (!((op == FPU_REVSUB) || (op == FPU_AMX))) begin
+                        if ((op == FPU_SUB) || (op == FPU_AMX))
+                            m2 = -m2;
+                    end else begin
+                        if (!((op == FPU_SUB) || (op == FPU_AMX))) begin
+                            m1 = -m1;
+                        end else begin
+                            if (m1[41])
+                                m1 = -m1;
+                            if (!m2[41])
+                                m2 = -m2;
+                        end
+                    end
+                    diff = 32'($signed({1'b0, e1}) - $signed({1'b0, e2}));
+                    if (diff < 0) begin
+                        diff = -diff;
+                    end else begin
+                        tm = m1; m1 = m2; m2 = tm;
+                        te = e1; e1 = e2; e2 = te;
+                    end
+                    y = 48'd0;
+                    rflag = 1'b0;
+                    neg = m1[41];
+                    if (diff == 0) begin
+                        // No alignment or remainder.
+                    end else if (diff <= 40) begin
+                        yy = (m1 << (40 - diff)) & B40;
+                        y = yy[47:0];
+                        rflag = (y != 48'd0);
+                        m1 = ((m1 >>> diff) |
+                              (neg ? (-64'sd1 << (40 - diff)) : 64'sd0)) & B42;
+                    end else if (diff <= 80) begin
+                        d2 = diff - 40;
+                        rflag = (m1 != 0);
+                        yy = ((m1 >>> d2) |
+                              (neg ? (-64'sd1 << (40 - d2)) : 64'sd0)) & B40;
+                        y = yy[47:0];
+                        m1 = neg ? $signed(B42) : 64'sd0;
+                    end else begin
+                        rflag = (m1 != 0);
+                        if (neg) begin
+                            y = 48'hFFFFFFFFFF;
+                            m1 = $signed(B42);
+                        end else begin
+                            y = 48'd0;
+                            m1 = 64'sd0;
+                        end
+                    end
+                    m1 = m1 + m2;
+                    if (m1[40] ^ m1[41]) begin
+                        rflag = rflag | m1[0];
+                        y = (y >> 1) | (m1[0] ? 48'h8000000000 : 48'd0);
+                        m1 = m1 >>> 1;
+                        e2 = e2 + 32'd1;
+                    end
+                    s.use_norm = 1'b1;
+                    s.ex       = e2;
+                    s.man      = m1;
+                    s.y        = y;
+                    s.rflag    = rflag;
+                end
+                FPU_MUL: begin
+                    // fpu_multiply prologue up to (but excluding) fpu_norm.
+                    if ((acc == 48'd0) || (val == 48'd0)) begin
+                        s.bypass = fpu_zero(prev_y);
+                    end else begin
+                        ee = me_exp(acc) + me_exp(val) - 32'd64;
+                        p = mul_p;
+                        m1 = p[127:64];
+                        yy = p[63:0];
+                        if (m1[40] ^ m1[41]) begin
+                            m1 = m1 >>> 1;
+                            ee = ee + 32'd1;
+                        end
+                        s.use_norm = 1'b1;
+                        s.ex       = ee;
+                        s.man      = m1;
+                        s.y        = yy[47:0];
+                        s.rflag    = (yy != 64'd0);
+                    end
+                end
+                FPU_EXP_MEM_ADD, FPU_EXP_MEM_SUB,
+                FPU_EXP_IMM_ADD, FPU_EXP_IMM_SUB: begin
+                    src = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_MEM_SUB)
+                          ? val[47:41] : imm[6:0];
+                    delta = (op == FPU_EXP_MEM_ADD || op == FPU_EXP_IMM_ADD)
+                            ? ($signed({25'd0, src}) - 64)
+                            : (64 - $signed({25'd0, src}));
+                    s.use_norm = 1'b1;
+                    s.ex       = me_exp(acc) + delta[31:0];
+                    s.man      = me_man(acc);
+                    s.y        = 48'd0;
+                    s.rflag    = 1'b0;
+                end
+                FPU_CHSIGN: begin
+                    mm = me_man(acc);
+                    ee = me_exp(acc);
+                    if (val[40]) begin
+                        mm = -mm;
+                        if (mm[40] ^ mm[41]) begin
+                            mm = mm >>> 1;
+                            ee = ee + 32'd1;
+                        end
+                    end
+                    s.use_norm = 1'b1;
+                    s.ex       = ee;
+                    s.man      = mm;
+                    s.y        = 48'd0;
+                    s.rflag    = 1'b0;
+                end
+                FPU_SHIFT_MEM, FPU_SHIFT_IMM: begin
+                    nbits = (op == FPU_SHIFT_MEM)
+                            ? ($signed({25'd0, val[47:41]}) - 64)
+                            : ($signed({25'd0, imm[6:0]}) - 64);
+                    sh = fpu_shift(acc, prev_y, nbits);
+                    s.bypass = {1'b0, sh[47:0], sh[95:48]};
+                end
+                FPU_CYCLIC: s.bypass = {1'b0, 48'd0,
+                                        fpu_cyclic_add(acc, val)};
+                FPU_YTA: begin
+                    if ((r & R_LOG) != 6'd0) begin
+                        s.bypass = {1'b0, prev_y, prev_y};
+                    end else begin
+                        a0 = (acc & 48'hFE0000000000) |
+                             (prev_y & 48'hFFFFFFFFFF);
+                        delta = $signed({25'd0, imm[6:0]}) - 64;
+                        s.use_norm = 1'b1;
+                        s.yta      = 1'b1;
+                        s.ex       = me_exp(a0) + delta[31:0];
+                        s.man      = me_man(a0);
+                        s.y        = 48'd0;
+                        s.rflag    = 1'b0;
+                    end
+                end
+                FPU_RTE: begin
+                    a64 = ({57'd0, ({1'b0, r} & imm[6:0])} << 41) & M48;
+                    s.bypass = {1'b0, prev_y, a64[47:0]};
+                end
+                default: s.bypass = {1'b0, prev_y, acc};
+            endcase
+            fpu_fast_pre = s;
+        end
+    endfunction
+
+    function automatic logic [96:0] fpu_fast_finish(
+        input fpu_fast_pre_t s
+    );
+        logic [96:0] res;
+        begin
+            res = s.use_norm
+                  ? fpu_norm(s.ex, s.man, s.y, s.rflag, s.r, s.prev_y)
+                  : s.bypass;
+            if (s.yta)
+                res[95:48] = s.prev_y;
+            if (res[96])
+                res[47:0] = SAT;
+            fpu_fast_finish = res;
+        end
+    endfunction
+
+    // ------------------------------------------------------------------
+    // Sequential state.
+    // ------------------------------------------------------------------
+    logic        busy_q;
+    logic        done_q;
+    // Fast-path stage-2 valid: stage 1 was captured on the issue edge and its
+    // normalize/round/pack result lands in result_q one cycle later.
+    logic        fast_pend_q;
+    fpu_fast_pre_t fast_pre_q;
+
+    logic [4:0]  op_q;
+    logic [47:0] acc_q;
+    logic [47:0] val_q;
+    logic [47:0] prev_y_q;
+    logic [5:0]  r_q;
+    logic [5:0]  step_q;
+
+    // PACK / UNPACK scratch.
+    logic [47:0] res48_q;
+    logic [47:0] v_q;
+
+    // DIV scratch (same names/roles as nr_div).
+    logic signed [DIV_W-1:0] rem_q;
+    logic signed [DIV_W-1:0] div_q;
+    logic signed [DIV_W-1:0] quot_q;
+    logic [31:0] qe_q;
+    logic [39:0] bitmask_q;
+    logic        stop_q;
+
+    logic [96:0] result_q;
+
+    // ------------------------------------------------------------------
+    // Combinational initial values and final result.
+    // ------------------------------------------------------------------
+    logic signed [63:0] div_n_init;
+    logic signed [63:0] div_d_init;
+    logic [31:0] div_ne_init;
+    logic        div_short;
+
+    logic signed [DIV_W-1:0] div_n;
+    logic signed [DIV_W-1:0] div_d;
+    logic [31:0] div_ne;
+    logic [31:0] div_qe;
+    logic signed [DIV_W-1:0] div_rem;
+    logic signed [DIV_W-1:0] div_div;
+    logic [63:0] div_bitmask;
+
+    always_comb begin
+        div_n_init  = me_man(acc_i);
+        div_d_init  = me_man(val_i);
+        div_ne_init = me_exp(acc_i);
+        div_n       = div_n_init;
+        div_d       = div_d_init;
+        div_ne      = div_ne_init;
+        div_qe      = 32'd0;
+        div_rem     = 64'sd0;
+        div_div     = 64'sd0;
+        div_bitmask = 64'd0;
+        div_short   = 1'b0;
+
+        if (div_d == $signed(BIT40)) begin
+            // nr_div's exact-divisor shortcut.
+            div_short = 1'b1;
+            div_qe    = div_ne - me_exp(val_i) + 32'd64 + 32'd1;
+            div_rem   = div_n;
+        end else begin
+            div_n = div_n << 1;
+            div_d = div_d << 1;
+            if (abs64(div_n) >= abs64(div_d)) begin
+                div_n  = div_n >>> 1;
+                div_ne = div_ne + 32'd1;
+            end
+            div_qe      = div_ne - me_exp(val_i) + 32'd64;
+            div_rem     = div_n;
+            div_div     = div_d;
+            div_bitmask = BIT40;
+        end
+    end
+
+    // Registered slow-path next state.  The grouped DIV step and the
+    // PACK/UNPACK group muxes are combinational functions of the current
+    // registers; result capture happens one cycle after the last group.
+    div_state_t    div_next_c;
+    unpack_state_t unpack_next_c;
+    logic [47:0]   pack_next_c;
+    logic [5:0]    pack_base;
+    logic [5:0]    unpack_base;
+
+    always_comb begin
+        div_state_t cur;
+        cur.rem     = rem_q;
+        cur.quot    = quot_q;
+        cur.bitmask = bitmask_q;
+        cur.stop    = stop_q;
+        div_next_c  = fpu_div_group_step(cur, div_q);
+    end
+
+    // One shared 8-bit group datapath per operation; step_q selects the
+    // 8-bit slice instead of instantiating six copies of the group loop.
+    always_comb begin
+        pack_base   = (step_q < PACK_GROUPS) ? {step_q[2:0], 3'b000} : 6'd0;
+        pack_next_c = fpu_pack_group8(res48_q,
+                                      acc_q[pack_base +: 8],
+                                      val_q[pack_base +: 8]);
+    end
+
+    always_comb begin
+        unpack_base   = (step_q < PACK_GROUPS)
+                        ? (6'd40 - {step_q[2:0], 3'b000}) : 6'd40;
+        unpack_next_c = fpu_unpack_group8(res48_q, v_q,
+                                          val_q[unpack_base +: 8]);
+    end
+
+    logic [96:0] slow_final;
+    logic [63:0] div_zero_test;
+    logic [95:0] anx_shift;
+    logic [5:0]  anx_hb;
+    logic [5:0]  anx_msb;
+    int          anx_nbits;
+
+    always_comb begin
+        slow_final    = {1'b0, prev_y_q, 48'd0};
+        div_zero_test = {16'd0, val_q} ^ ({16'd0, val_q} << 1);
+        anx_shift     = 96'd0;
+        anx_hb        = 6'd48;
+        anx_msb       = 6'd48;
+        anx_nbits     = 0;
+
+        case (op_q)
+            FPU_PACK: begin
+                slow_final = {1'b0, 48'd0, res48_q};
+            end
+            FPU_UNPACK: begin
+                slow_final = {1'b0, 48'd0, res48_q};
+            end
+            FPU_COUNT: begin
+                // fpu_count_ones(acc) -> 48-bit value -> cyclic add.
+                slow_final = {1'b0, 48'd0,
+                              fpu_cyclic_add({42'd0, fpu_popcount48(acc_q)},
+                                             val_q)};
+            end
+            FPU_ANX: begin
+                if (acc_q != 48'd0) begin
+                    anx_msb   = fpu_msb48(acc_q);        // msb index 0..47
+                    anx_hb    = 6'd48 - anx_msb;         // fpu_highest_bit
+                    anx_nbits = anx_msb;                 // nbits = 48 - hb
+                    anx_shift = fpu_shift(acc_q, prev_y_q, anx_nbits);
+                    slow_final = {1'b0, anx_shift[47:0],
+                                  fpu_cyclic_add({42'd0, anx_hb}, val_q)};
+                end else begin
+                    slow_final = {1'b0, 48'd0,
+                                  fpu_cyclic_add(48'd0, val_q)};
+                end
+            end
+            FPU_DIV: begin
+                if ((div_zero_test & BIT41) == 64'd0) begin
+                    slow_final = {1'b0, 48'd0, 48'd0};
+                end else begin
+                    slow_final = fpu_norm(qe_q, quot_q, 48'd0, 1'b0,
+                                          r_q, prev_y_q);
+                end
+            end
+            default: begin
+                slow_final = {1'b0, prev_y_q, 48'd0};
+            end
+        endcase
+
+        if (slow_final[96])
+            slow_final[47:0] = SAT;
+    end
+
+    logic [96:0] fast_res;
+    fpu_fast_pre_t fast_pre_c;
+    logic [127:0] mul_p;
+
+    // One explicit multiplier instance, shared by every opcode's stage 1.
+    besm6_fpu_mul u_fpu_mul (
+        .acc(acc_i),
+        .val(val_i),
+        .p(mul_p)
+    );
+
+    assign fast_pre_c = fpu_fast_pre(op_i, acc_i, val_i, r_i, prev_y_i, imm_i, mul_p);
+    assign fast_res   = fpu_fast_finish(fast_pre_q);
+
+    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q;
+    assign result_valid_o = done_q;
+    assign busy_o         = busy_q;
+    assign result_o       = result_q;
+
+    // ------------------------------------------------------------------
+    // One operation at a time.  The fast path is two cycles: the issue edge
+    // captures the stage-1 tuple, the next edge captures the stage-2 result
+    // and raises result_valid_o.  fast_pend_q holds issue_ready_o low so a
+    // second operation cannot overwrite stage 1.  busy_o stays low here; the
+    // core waits on result_valid_o/fpu_pending for the fast-path latency.
+    // ------------------------------------------------------------------
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            busy_q    <= 1'b0;
+            done_q    <= 1'b0;
+            fast_pend_q <= 1'b0;
+            fast_pre_q <= '0;
+            op_q      <= FPU_NONE;
+            acc_q     <= 48'd0;
+            val_q     <= 48'd0;
+            prev_y_q  <= 48'd0;
+            r_q       <= 6'd0;
+            step_q    <= 6'd0;
+            res48_q   <= 48'd0;
+            v_q       <= 48'd0;
+            rem_q     <= 64'sd0;
+            div_q     <= 64'sd0;
+            quot_q    <= 64'sd0;
+            qe_q      <= 32'd0;
+            bitmask_q <= 40'd0;
+            stop_q    <= 1'b0;
+            result_q  <= {1'b0, 48'd0, 48'd0};
+        end else if (clear_i) begin
+            busy_q      <= 1'b0;
+            done_q      <= 1'b0;
+            fast_pend_q <= 1'b0;
+        end else if (ack_i) begin
+            busy_q      <= 1'b0;
+            done_q      <= 1'b0;
+            fast_pend_q <= 1'b0;
+        end else if (busy_q) begin
+            case (op_q)
+                FPU_DIV: begin
+                    // Apply DIV_STEPS_PER_CYCLE non-restoring iterations per
+                    // clock.  Once the early `stop` fires every remaining
+                    // quotient bit is zero, so finalize on the next edge.
+                    if (step_q < DIV_ITERATIONS_Q) begin
+                        rem_q     <= div_next_c.rem;
+                        quot_q    <= div_next_c.quot;
+                        bitmask_q <= div_next_c.bitmask;
+                        stop_q    <= div_next_c.stop;
+                        step_q    <= div_next_c.stop
+                                     ? DIV_ITERATIONS_Q
+                                     : (step_q + 6'd1);
+                    end else begin
+                        result_q <= slow_final;
+                        done_q   <= 1'b1;
+                        busy_q   <= 1'b0;
+                    end
+                end
+                FPU_PACK: begin
+                    // Six 8-bit groups (ascending), then finalize.
+                    if (step_q < PACK_GROUPS) begin
+                        res48_q <= pack_next_c;
+                        step_q  <= step_q + 6'd1;
+                    end else begin
+                        result_q <= slow_final;
+                        done_q   <= 1'b1;
+                        busy_q   <= 1'b0;
+                    end
+                end
+                FPU_UNPACK: begin
+                    // Six 8-bit groups (descending), then finalize.
+                    if (step_q < PACK_GROUPS) begin
+                        res48_q <= unpack_next_c.res;
+                        v_q     <= unpack_next_c.v;
+                        step_q  <= step_q + 6'd1;
+                    end else begin
+                        result_q <= slow_final;
+                        done_q   <= 1'b1;
+                        busy_q   <= 1'b0;
+                    end
+                end
+                FPU_COUNT, FPU_ANX: begin
+                    // Fully parallel popcount / leading-one + shift; the
+                    // result is captured on the first cycle after issue.
+                    result_q <= slow_final;
+                    done_q   <= 1'b1;
+                    busy_q   <= 1'b0;
+                end
+                default: begin
+                    // Defensive: only slow ops enter busy_q.
+                    result_q <= slow_final;
+                    done_q   <= 1'b1;
+                    busy_q   <= 1'b0;
+                end
+            endcase
+        end else if (fast_pend_q) begin
+            // Stage 2 completes: normalize/round/pack the registered tuple.
+            result_q    <= fast_res;
+            done_q      <= 1'b1;
+            fast_pend_q <= 1'b0;
+            busy_q      <= 1'b0;
+        end else if (issue_valid_i) begin
+            op_q      <= op_i;
+            acc_q     <= acc_i;
+            val_q     <= val_i;
+            prev_y_q  <= prev_y_i;
+            r_q       <= r_i;
+            step_q    <= 6'd0;
+            res48_q   <= 48'd0;
+            v_q       <= acc_i;
+            qe_q      <= div_qe;
+            quot_q    <= div_short ? div_rem : 64'sd0;
+            rem_q     <= div_rem;
+            div_q     <= div_div;
+            bitmask_q <= div_bitmask[39:0];
+            stop_q    <= 1'b0;
+
+            if (fpu_is_slow(op_i)) begin
+                busy_q      <= 1'b1;
+                done_q      <= 1'b0;
+                fast_pend_q <= 1'b0;
+                // Exact-divisor DIV is already finished: finalize next cycle.
+                if ((op_i == FPU_DIV) && div_short)
+                    step_q <= DIV_ITERATIONS_Q;
+            end else begin
+                // Capture stage 1; stage 2 lands next cycle.
+                fast_pre_q  <= fast_pre_c;
+                fast_pend_q <= 1'b1;
+                busy_q      <= 1'b0;
+                done_q      <= 1'b0;
+            end
+        end
+    end
+
+endmodule
+
+`endif  // BESM6_FPU_UNIT_SV

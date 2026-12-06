@@ -29,7 +29,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 FIXTURES = TB / "fixtures"
 FILELIST = RTL / "besm6_rtl.f"

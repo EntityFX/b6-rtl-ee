@@ -7,6 +7,6 @@ abc pdr
 read_verilog -formal -sv besm6_bus.sv besm6_bus_flow_fv.sv besm6_bus_fv_top.sv
 prep -top besm6_bus_fv_top
 [files]
-../../sv/rtl/besm6_bus.sv
+../../sv/rtl/soc/besm6_bus.sv
 besm6_bus_flow_fv.sv
 besm6_bus_fv_top.sv

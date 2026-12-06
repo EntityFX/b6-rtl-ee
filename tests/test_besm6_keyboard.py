@@ -24,7 +24,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 
 
@@ -65,9 +66,9 @@ def compile_run(iverilog, vvp, sources, top, out_path):
 class TestKeyboardSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.ps2 = (RTL / "besm6_ps2_rx.sv").read_text(encoding="utf-8")
-        cls.ui = (RTL / "besm6_ui_keys.sv").read_text(encoding="utf-8")
-        cls.uart_key = (RTL / "besm6_uart_key.sv").read_text(encoding="utf-8")
+        cls.ps2 = (RTL / "input" / "besm6_ps2_rx.sv").read_text(encoding="utf-8")
+        cls.ui = (RTL / "input" / "besm6_ui_keys.sv").read_text(encoding="utf-8")
+        cls.uart_key = (RTL / "input" / "besm6_uart_key.sv").read_text(encoding="utf-8")
         cls.ps2_tb = (TB / "tb_besm6_ps2_rx.sv").read_text(encoding="utf-8")
         cls.ui_tb = (TB / "tb_besm6_ui_keys.sv").read_text(encoding="utf-8")
         cls.uart_tb = (TB / "tb_besm6_uart_key.sv").read_text(encoding="utf-8")

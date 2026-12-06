@@ -17,7 +17,8 @@ import tempfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 FPGA = ROOT / "fpga"
 COMMON = FPGA / "common"

@@ -7,5 +7,5 @@ abc pdr
 read_slang --std 1800-2017 -D MEM_QUEUE_SPLIT -D MEM_QUEUE_ON_INV besm6_mem_controller.sv besm6_mem_controller_queue_fv_top.sv
 prep -top besm6_mem_controller_queue_fv_top
 [files]
-../../sv/rtl/besm6_mem_controller.sv
+../../sv/rtl/soc/besm6_mem_controller.sv
 besm6_mem_controller_queue_fv_top.sv

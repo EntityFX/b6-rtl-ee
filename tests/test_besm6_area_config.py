@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-WRAPPER = ROOT / "sv" / "rtl" / "besm6_xc_wrapper.sv"
+WRAPPER = ROOT / "sv" / "rtl" / "services" / "besm6_xc_wrapper.sv"
 FILELIST = ROOT / "sv" / "rtl" / "besm6_rtl.f"
 ROADMAP = ROOT / "docs" / "roadmap.md"
 
@@ -33,7 +33,7 @@ class AreaConfigSourceTests(unittest.TestCase):
     def test_external_services_is_not_defined_by_default(self):
         offenders = []
         me = Path(__file__).resolve()
-        for pattern in ("tools/*.py", "tests/*.py", "sv/rtl/*.sv",
+        for pattern in ("tools/*.py", "tests/*.py", "sv/rtl/**/*.sv",
                         "sv/tb/*.sv", "verilator/*.ps1", "synth/**/*.ps1"):
             for path in ROOT.glob(pattern):
                 if path.resolve() == me or path == WRAPPER:

@@ -22,7 +22,8 @@ import tempfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 FPGA = ROOT / "fpga" / "tang138k"
 
@@ -98,7 +99,7 @@ class TestClockSource:
 
     def test_uart_divider_is_rounded_everywhere(self) -> None:
         top = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
-        uart_key = (RTL / "besm6_uart_key.sv").read_text(encoding="utf-8")
+        uart_key = (RTL / "input" / "besm6_uart_key.sv").read_text(encoding="utf-8")
         loader = (RTL / "besm6_sd_loader_top.sv").read_text(encoding="utf-8")
         assert "(SOC_CLK_HZ + UART_BAUD_EFF / 2)" in top
         assert "(CLK_HZ + BAUD_EFF / 2)" in uart_key

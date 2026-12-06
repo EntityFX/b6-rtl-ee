@@ -20,7 +20,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 DOC = ROOT / "docs" / "menu-ui-design.md"
 
@@ -109,7 +110,7 @@ class TestDebugMemSource:
         for token in ("K_DATA", "K_HDR", "K_CMT", "NAV_UP", "NAV_PGDN",
                       "m_at", "M1..M15"):
             assert token in text, f"missing debug-mem token {token!r}"
-        fifo = (RTL / "besm6_cdc_word_fifo.sv").read_text(encoding="utf-8")
+        fifo = (RTL / "common" / "besm6_cdc_word_fifo.sv").read_text(encoding="utf-8")
         assert "bundled-data" in fifo
         assert "send_toggle_q" in fifo and "ack_toggle_q" in fifo
 

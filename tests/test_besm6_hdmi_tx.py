@@ -16,7 +16,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 
 SOURCES = [
@@ -87,10 +88,11 @@ class HdmiTxIcarusTests(unittest.TestCase):
             self.assertIn(expected, cst)
 
     def test_docs_state_not_board_tested(self):
-        doc = (ROOT / "docs" / "hdmi-tx.md").read_text(encoding="utf-8")
+        # HDMI bring-up guidance was consolidated into the board document.
+        doc = (ROOT / "docs" / "boards.md").read_text(encoding="utf-8")
         self.assertIn("not board-tested", doc.lower())
         self.assertIn("VCCX", doc)
-        self.assertIn("DVI_TX_Top", doc)
+        self.assertIn("DVI TX IP", doc)
         self.assertIn("OSER10", doc)
         self.assertIn("ELVDS_OBUF", doc)
 

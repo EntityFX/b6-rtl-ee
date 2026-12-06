@@ -7,6 +7,6 @@ smtbmc yices
 read_verilog -formal -sv besm6_service_arbiter.sv besm6_service_arbiter_flow_fv.sv besm6_service_arbiter_fv_top.sv
 prep -top besm6_service_arbiter_fv_top
 [files]
-../../sv/rtl/besm6_service_arbiter.sv
+../../sv/rtl/services/besm6_service_arbiter.sv
 besm6_service_arbiter_flow_fv.sv
 besm6_service_arbiter_fv_top.sv

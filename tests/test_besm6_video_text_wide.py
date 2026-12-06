@@ -23,7 +23,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 FONT8 = RTL / "besm6_font8x16.sv"
 FONT5 = RTL / "besm6_font5x10.sv"

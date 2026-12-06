@@ -23,7 +23,8 @@ import tempfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb"
 DOCS = ROOT / "docs"
 
@@ -124,7 +125,7 @@ class TestCdcSource:
             assert path.is_file(), f"missing {path}"
 
     def test_char_fifo_policy(self) -> None:
-        text = (RTL / "besm6_cdc_char_fifo.sv").read_text(encoding="utf-8")
+        text = (RTL / "common" / "besm6_cdc_char_fifo.sv").read_text(encoding="utf-8")
         for token in (
             "two-phase",
             "bundled-data",
@@ -142,7 +143,7 @@ class TestCdcSource:
         assert "only the two toggle bits are metastability sources" in text
 
     def test_bundle_policy_and_rate_limit(self) -> None:
-        text = (RTL / "besm6_cdc_bundle.sv").read_text(encoding="utf-8")
+        text = (RTL / "common" / "besm6_cdc_bundle.sv").read_text(encoding="utf-8")
         for token in (
             "toggle_meta_q",
             "toggle_sync_q",
@@ -194,7 +195,7 @@ class TestCdcSource:
         assert "BESM6_GOWIN_CLKDIV2" in clk
         assert "CLKDIV2 u_pix_clkdiv2" in clk
         assert (ROOT / "fpga" / "tang138k" / "gowin_clkdiv_blackbox.sv").is_file()
-        inp = (RTL / "besm6_tang_input.sv").read_text(encoding="utf-8")
+        inp = (RTL / "input" / "besm6_tang_input.sv").read_text(encoding="utf-8")
         assert "All ports are" in inp
         assert "synchronous to clk" in inp
 
