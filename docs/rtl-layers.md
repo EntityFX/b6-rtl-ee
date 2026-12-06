@@ -1,0 +1,128 @@
+# Слои RTL и план миграции
+
+**Дата: 2026-12-07. Статус: карта и план, файлы пока не перемещены.**
+
+Сейчас в `sv/rtl/` лежат **87 .sv-файлов в одном каталоге**. Целевая схема —
+8 слоёв. Перенос выполняется волнами после стабилизации R0, с обновлением
+`.f`, include-путей, тестов и скриптов. Этот документ фиксирует, **что куда**
+относится и **в каком порядке** двигать.
+
+## Целевое дерево
+
+```text
+sv/rtl/
+├── common/      # пакеты, CDC, общие примитивы
+├── cpu/         # ISA, декодер, конвейер, hazard, FPU
+├── soc/         # bus, MMU, память, boot, IRQ, supervisor, debug, периферия SoC
+├── services/    # extracodes, xc_wrapper, math, print, media
+├── storage/     # SD, FAT, loader, барабаны/диски, media backend
+├── video/       # video core, шрифты, renderer, VGA/HDMI
+├── input/       # PS/2, клавиши, UART-ввод
+└── platform/    # board glue, clock/reset, Tang-обёртки
+```
+
+## Карта файлов
+
+### common
+`besm6_pkg.sv`, `besm6_cdc_bundle.sv`, `besm6_cdc_char_fifo.sv`,
+`besm6_cdc_word_fifo.sv`.
+
+### cpu
+`besm6_alu.sv`, `besm6_address_unit.sv`, `besm6_arch_regs.sv`,
+`besm6_control.sv`, `besm6_core.sv`, `besm6_core_pipe.sv`,
+`besm6_cpu_top.sv`, `besm6_cpu_top_pipe.sv`, `besm6_decoder.sv`,
+`besm6_fetch_fifo.sv`, `besm6_fpu.sv`, `besm6_fpu_unit.sv`,
+`besm6_pipe_hazard.sv`, `besm6_pipe_if.sv`, `besm6_pipe_mem_if.sv`,
+`besm6_memory_if.sv`.
+
+### soc
+`besm6_bus.sv`, `besm6_mem_controller.sv`, `besm6_mem_bsram.sv`,
+`besm6_mem_ddr3.sv`, `besm6_mem_extsram.sv`, `besm6_mem_debug_mux.sv`,
+`besm6_gowin_ddr3_word_bridge.sv`, `besm6_mmu.sv`, `besm6_mmu_paged.sv`,
+`besm6_boot_rom.sv`, `besm6_boot_copy.sv`, `besm6_irq_ctrl.sv`,
+`besm6_timer.sv`, `besm6_rtc.sv`, `besm6_supervisor.sv`,
+`besm6_debug_mem.sv`, `besm6_guest_mmio.sv`, `besm6_uart.sv`,
+`soc-топы`: `besm6_soc_top.sv`, `besm6_soc_boot_top.sv`,
+`besm6_soc_dram_top.sv`, `besm6_soc_full_top.sv`, `besm6_soc_mmu_top.sv`,
+`besm6_soc_monsys_top.sv`, `besm6_soc_periph_top.sv`,
+`besm6_soc_complete_top.sv`.
+
+### services
+`besm6_extracode.sv`, `besm6_xc_wrapper.sv`, `besm6_math.sv`,
+`besm6_print.sv`, `besm6_media.sv`, `besm6_media_router.sv`,
+`besm6_service_arbiter.sv`, `besm6_service_dispatch.sv`.
+`besm6_media_dpi.sv` — только simulation blackbox (hybrid), остаётся рядом с
+media и явно помечается как sim-only.
+
+### storage
+`besm6_sd_spi.sv`, `besm6_sd_catalog.sv`, `besm6_sd_arbiter.sv`,
+`besm6_sd_sector_buf.sv`, `besm6_sd_loader_top.sv`,
+`besm6_fat_dir_reader.sv`, `besm6_fat_file_stream.sv`,
+`besm6_file_list.sv`, `besm6_job_image_loader.sv`,
+`besm6_media_sd_store.sv`, `besm6_drum_store.sv`, `besm6_dram_ctrl.sv`,
+`besm6_dub_menu.sv` (boot/меню-сторона storage; UI-часть — в video/platform).
+
+### video
+`besm6_video_pkg.sv`, `besm6_video_text.sv`, `besm6_font5x10.sv`,
+`besm6_font8x16.sv`, `besm6_vga_444.sv`, `besm6_tmds_encoder.sv`,
+`besm6_hdmi_tx.sv`, `besm6_tang_vga_video.sv`, `besm6_tang_video_ui.sv`.
+
+### input
+`besm6_ps2_rx.sv`, `besm6_uart_key.sv`, `besm6_ui_keys.sv`,
+`besm6_tang_input.sv`.
+
+### platform
+`besm6_tang_clock.sv`, `besm6_tang138k_top.sv`, `besm6_tang_vga_board.sv`,
+`besm6_tang_sd_menu.sv`. Board-обёртки для A200T/Zynq живут в
+`fpga/a200t/`, `fpga/zynq/`.
+
+## Спорные места (решить до переноса)
+
+| Файл | Варианты | Предложение |
+|---|---|---|
+| `besm6_uart.sv` | `input` / `soc` / `platform` | **input** (UART-ввод/терминал), но регистры — MMIO в `soc` |
+| `besm6_timer.sv`, `besm6_rtc.sv` | `soc` / `platform` | **soc** (архитектурная периферия, MMIO) |
+| `besm6_dub_menu.sv` | `storage` / `video` | **storage** (FAT-меню), UI-отрисовка — в `video` |
+| `besm6_media_dpi.sv` | `services` / `tb` | оставить рядом с `services/media`, помечать sim-only |
+| `besm6_tang_sd_menu.sv` | `platform` / `storage` | **platform** (board wrapper над loader) |
+| `besm6_soc_*_top.sv` (7 шт.) | `soc` | **soc**; в `platform` только board-обёртки |
+
+## Правила зависимостей
+
+```
+common  ←  cpu  ←  soc  ←  services  ←  storage
+                     ↑          ↑
+                  video      input
+                     ↑
+                 platform  ←  fpga/*
+```
+
+- `cpu` **не** зависит от video/input/storage.
+- `video`/`input` не зависят от cpu; общаются через CDC/шину.
+- `storage` — сменный backend; `services/media` не должен знать, SD это или DDR3.
+- `platform` — единственный слой, знающий пины/клоки конкретной платы.
+
+## Волны миграции
+
+| Волна | Слои | Почему сначала | Гейт |
+|---|---|---|---|
+| A | `common`, `input` | мало зависимостей | elaboration + input/CDC тесты |
+| B | `video` | чёткие границы, сильные тесты | 36 видео-тестов + cell-diff |
+| C | `storage` | изолированный backend | loader/SD/меню тесты |
+| D | `services` | зависит от storage через порты | media/print/math тесты |
+| E | `soc` | собирает cpu+services+storage | SoC/boot/MMU тесты |
+| F | `cpu` | foundation, но максимально связан | lockstep/ISA/random/.dub |
+| G | `platform` + `fpga/*` | board glue последним | elaboration всех профилей |
+
+Каждая волна — отдельный коммит «move only» + обновление `.f`, include,
+тестов и скриптов. Логика не меняется. Сравнение площади/путей — после
+разблокировки synth.
+
+## Чего не делать сейчас
+
+- Не перемещать файлы, пока R0 не стабилен: `.f`, include, тесты и скрипты
+  используют прямые пути.
+- Не переписывать `core_pipe`/`media`/`soc_complete_top` одновременно с
+  переносом.
+- Не удалять worktree/ветки «для чистоты».
+- Не дробить репозиторий: сначала стабильные интерфейсы и интеграционный CI.
