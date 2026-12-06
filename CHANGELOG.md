@@ -36,6 +36,11 @@
 
 ### Changed
 
+- DEBUG/MENU pages are pre-rendered into a shared 16-bit page RAM by a
+  three-clock-per-cell format engine; the pixel scan reads `page_q` and no
+  longer evaluates `debug_char`/`menu_char`/`mem_char`.  Pages are
+  cell-identical to the pre-change RTL; BSRAM estimate +6 blocks at 128x48.
+
 - DEBUG page is now one register per line at 128 columns (80-column
   second-column fallback), with a real 15-bit C value + `ACT`, six R bits plus
   octal, and 5-digit K/H/C/PC/EA/M fields; the debug bundle/CDC widened from

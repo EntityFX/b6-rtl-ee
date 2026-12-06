@@ -1,9 +1,7 @@
-# 138K video pre-render fallback (design only)
+# 138K video pre-render fallback (implemented for DEBUG/MENU)
 
-This note specifies a fallback for the 25 MHz pixel path if the LUT-branch
-pixel-counter change does not remove the remaining `debug_char` / `menu_char`
-formatter cone.  **It is not implemented**; the existing full 128×48 video
-tests must keep passing before this is attempted.
+This note specified a fallback for the 25 MHz pixel path.  The status bar and
+the DEBUG/MENU page RAM are now implemented; the ACPU/TERM rings are unchanged.
 
 ## 1. Why
 
@@ -27,40 +25,39 @@ into 256×16 registers or **1 BSRAM**, and have the scan path read them.  This
 removes `status_char`, the CPI/time/page formatting and the CPI divider cone
 from the 25 MHz pixel path at a cost of ~1 BSRAM or 256 DFF.
 
-### 2.2 DEBUG/MENU page RAM
+### 2.2 DEBUG/MENU page RAM (implemented)
 
-Add one **pre-render page RAM** for the DEBUG/MENU pages:
+One shared **pre-render page RAM** serves DEBUG (registers or MEMORY) and MENU:
 
 ```
-(* ram_style = "block" *) logic [15:0] pre_ram [0:6143];
-// 128 columns x 48 rows x {attr[7:0], char[7:0]}
+(* ram_style = "block" *) logic [15:0] page_ram [0:PAGE_RAM_CELLS-1];
+// 128x48x16 = 98,304 bits in WIDE128; 80x30x16 = 38,400 bits otherwise
 ```
 
-Two phases per frame, both inside vertical blanking:
+The format engine runs whenever the framebuffer renderer is idle, at three
+pixel clocks per cell (address/read, capture, write).  It fills rows 2..FB_ROWS-1
+from the existing `debug_char` / `mem_char` / `menu_char` functions and stores
+`{attr, char}`.  A completed pass sets `page_pre_pending`; the vblank render
+may start only when that snapshot is ready.  The snapshot is consumed by the
+render, then the next pass starts.  The three-clock stage is what keeps the
+dump-RAM read and the formatter out of the same edge; on the real 640x480
+geometry the 18,432-clock wide pass fits before the 6,144-clock framebuffer
+pass inside the ~36,000-clock vblank.  A base/sub-view/page change abandons a
+partial pass rather than mixing two snapshots.
 
-1. **Format phase.** A small FSM iterates all 6144 cells, calls the existing
-   `debug_char` / `mem_char` / `menu_char` / `status_char` functions, and writes
-   `{attr, char}` into `pre_ram`.  It may take 2 (or more) pixel clocks per
-   cell; the formatter path is no longer the pixel scan path, so it can be
-   pipelined or run at a slower rate.
-2. **Scan phase.** The existing renderer reads `pre_ram[rnd_idx]` exactly like
-   `page0_mem`/`page1_mem`, selects it for `rnd_page==2/3`, and writes the
-   framebuffer.  The scan path becomes a registered BSRAM read + page mux +
-   framebuffer write, the same shape as the ACPU/TERM pages.
+The existing renderer then reads `page_ram[rnd_idx]` for pages 2 and 3 exactly
+like `page0_mem`/`page1_mem`; `fb_wdata = page_q`.  `debug_char`, `mem_char`
+and `menu_char` are no longer referenced from the scan path.
 
-Budget: 6144 × 16 = 98,304 bits.  At 18,432 bits per `DPX9B`, that is **6
-DPX9B blocks** (minimum 5.33).  The measured merged-branch full machine is
-222/340 BSRAM (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9); a status-bar pre-render
-is +1 BSRAM (or 256 DFF), and the page pre-render is +6 DPX9B: **229/340
-(67.4 %), 111 free** (228/340 if the status bar uses DFF).  If DEBUG and MENU
-need separate RAMs because a page switch must preserve both, the cost is 12
-page blocks → 235/340 (69.1 %), 105 free.  Prefer one shared page RAM and
-re-render on page change.
+Budget (estimate, module mapping deferred while the 8.33 MHz P&R owns the heavy
+lock): 6,144 x 16 = 98,304 bits = **6 DPX9B** minimum for 128x48; the 80x30
+array is 2,400 x 16 = 38,400 bits = **3 DPX9B**.  The gathered full-machine
+figure is 222/340 BSRAM; adding the already-merged status bar (1), ACPU
+scrollback (6) and this page RAM (6) gives **235/340**, 105 free.  This is an
+estimate until the next module-level mapping; it is not a fit or P&R result.
 
-Timing: 6144 cells × 2 pixel clocks = 12,288 clocks = 0.49 ms at 25 MHz.  The
-640×480 vblank is ~45 lines × 800 pixels = 36,000 clocks = 1.44 ms, so the
-format phase plus the existing 6144-clock framebuffer render fits with ample
-margin.  The scan phase has no formatter cone.
+Timing: 6,144 cells x 3 clocks = 18,432 clocks = 0.74 ms at 25 MHz; vblank is
+~36,000 clocks = 1.44 ms.  The scan phase has no formatter cone.
 
 ## 3. Feature and test impact
 
@@ -79,9 +76,18 @@ margin.  The scan phase has no formatter cone.
 
 ## 4. Status
 
-The **status-bar pre-render is implemented** in `besm6_video_text.sv`: a
-256×16 single-port BSRAM (1 block) is filled during active video and read by
-the vblank framebuffer pass; the 64-bit RET/CYC fields come from sequential
-digit arrays instead of `oct_field_char`.  The DEBUG/MENU page RAM remains
-design-only.  The existing video tests pass in simulation; module-level
-timing/area is deferred while the 8.33 P&R owns the heavy lock.
+The **status-bar pre-render** is implemented: a 256×16 single-port BSRAM
+(1 block) is filled during active video and read by the vblank framebuffer
+pass; the 64-bit RET/CYC fields come from sequential digit arrays instead of
+`oct_field_char`.
+
+The **DEBUG/MENU page RAM is implemented** in `perf/video-page-ram`: one shared
+16-bit page array (page2/page3), formatted by a three-clock-per-cell engine
+while the framebuffer renderer is idle, then scanned as `page_q`.  The status
+RAM, ACPU scrollback ring, pixel counters and page0/page1 storage are
+unchanged.  Directed framebuffer compare against the pre-change RTL gave
+**0 differing cells** for DEBUG, MEMORY and MENU at both 128x48 and 80x30
+(rows 2..47/29, chars+attributes).
+
+Simulation only; module/full-machine fmax is not measured until the next
+routed build.

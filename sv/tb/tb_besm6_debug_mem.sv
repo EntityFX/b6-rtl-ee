@@ -296,7 +296,7 @@ module tb_besm6_debug_mem #(
         @(posedge vid_clk);
         guard = guard + 1;
       end
-      repeat (2 * FRAME_CLKS) @(posedge vid_clk);
+      repeat (5 * FRAME_CLKS) @(posedge vid_clk);
     end
   endtask
 

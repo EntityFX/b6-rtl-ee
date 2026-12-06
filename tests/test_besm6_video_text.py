@@ -134,6 +134,17 @@ class TestVideoSource:
         ):
             assert token not in text, f"vendor primitive token {token!r} found"
 
+    def test_debug_menu_formatters_leave_scan_path(self) -> None:
+        text = VIDEO.read_text(encoding="utf-8")
+        assert "logic [15:0] page_ram [0:PAGE_RAM_CELLS-1];" in text
+        assert "fb_wdata = page_q;" in text
+        # The scan path must not call the wide formatter functions; they are
+        # only allowed from page_pre_cell (the vblank format engine).
+        assert "debug_char(lr, rnd_col_d)" not in text
+        assert "menu_char(lr, rnd_col_d)" not in text
+        assert "mem_char(lr, rnd_col_d" not in text
+        assert "page_pre_cell" in text
+
     def test_phy_and_ui_interface(self) -> None:
         text = VIDEO.read_text(encoding="utf-8")
         for port in (
