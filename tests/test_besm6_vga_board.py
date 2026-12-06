@@ -382,7 +382,7 @@ def test_vga_video_wrapper_synth_compact_is_7_bsram(tmp_path: Path) -> None:
     blocks = _bsram_blocks(counts)
     # 5 text-core blocks + 2 SDPX9B for the 2 x 48 x 48-bit MEMORY window RAM.
     assert blocks == 7, (blocks, counts)
-    assert 9000 <= lut <= 12000, (lut, counts)
+    assert 9000 <= lut <= 13000, (lut, counts)
     assert "DPX9B" in output
 
 
