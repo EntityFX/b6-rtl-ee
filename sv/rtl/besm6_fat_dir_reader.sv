@@ -245,7 +245,23 @@ module besm6_fat_dir_reader (
   assign root_secs_c    = (({16'd0, root_entries_c} * 32) + 511) >> 9;
   assign data_lba_c     = part_lba_q + {16'd0, reserved_c} +
                           (fld_q[11] * fat_size_c) + root_secs_c;
-  assign root_lba_c     = fat_lba_q + ({24'd0, num_fats_q} * fat_size_q);
+  // num_fats is an 8-bit BPB field, normally 1 or 2.  The generic 32x8
+  // multiplier mapped to a very wide mux/ALU cone in the Gowin flow; a
+  // shift-add over the eight bits is smaller and is evaluated only during
+  // the one-time BPB parse (root_lba_c feeds the root-directory address).
+  function automatic logic [31:0] mul_u8_u32(
+    input logic [7:0] a, input logic [31:0] b);
+    automatic logic [31:0] acc;
+    begin
+      acc = 32'd0;
+      for (int i = 0; i < 8; i = i + 1)
+        if (a[i])
+          acc = acc + (b << i);
+      mul_u8_u32 = acc;
+    end
+  endfunction
+
+  assign root_lba_c     = fat_lba_q + mul_u8_u32(num_fats_q, fat_size_q);
 
   assign mbr_ok = (fld_q[2] == 8'h04) || (fld_q[2] == 8'h06) ||
                   (fld_q[2] == 8'h0E) || (fld_q[2] == 8'h0B) ||
@@ -268,9 +284,26 @@ module besm6_fat_dir_reader (
                                               (FLD_N[4:0] - 5'd1);
 
   // Volume/path arithmetic uses the same expressions as the 4096-bit version.
+  // bpb_ok enforces a non-zero power-of-two cluster size, so the cluster * spc
+  // product is a variable shift, not a 32x8 multiplier.  This function is
+  // inlined at three call sites, so it removes three multipliers.
+  function automatic logic [2:0] spc_shift(input logic [7:0] spc);
+    case (spc)
+      8'd1:   spc_shift = 3'd0;
+      8'd2:   spc_shift = 3'd1;
+      8'd4:   spc_shift = 3'd2;
+      8'd8:   spc_shift = 3'd3;
+      8'd16:  spc_shift = 3'd4;
+      8'd32:  spc_shift = 3'd5;
+      8'd64:  spc_shift = 3'd6;
+      8'd128: spc_shift = 3'd7;
+      default: spc_shift = 3'd0;
+    endcase
+  endfunction
+
   function automatic logic [31:0] mul_spc(
     input logic [31:0] cluster, input logic [7:0] spc);
-    mul_spc = (cluster - 32'd2) * {24'd0, spc};
+    mul_spc = (cluster - 32'd2) << spc_shift(spc);
   endfunction
 
   always_ff @(posedge clk or posedge rst) begin
