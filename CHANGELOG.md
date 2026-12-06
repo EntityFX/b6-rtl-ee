@@ -26,8 +26,9 @@
   second-column fallback), with a real 15-bit C value + `ACT`, six R bits plus
   octal, and 5-digit K/H/C/PC/EA/M fields; the debug bundle/CDC widened from
   560 to 575 bits (`c_o` + `c_active`).
-- ACPU captures now use a 60-record MONSYS-style listing; the 46-row ring is
-  documented as having no off-screen history, with a directed scroll test.
+- ACPU captures now use a 160-record MONSYS-style listing; full mode retains
+  two visible pages (92/56 rows) with PgUp/PgDn/Home/End scrollback, and the
+  directed test covers 200 records, freeze-on-new-output and oldest-row drop.
 - SD media store: sector beats переведены на потоковый byte valid/ready
   (`besm6_sd_spi_stream` + тонкий legacy-адаптер `besm6_sd_spi`). Убраны два
   4096-битных буфера в SPI и `work_buf_q` в store; page cache остался

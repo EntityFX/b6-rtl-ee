@@ -6,70 +6,75 @@ No physical board, VGA connector, monitor, keyboard, PLL or timing closure
 is tested or claimed.  The frames come from Icarus Verilog RTL simulation.
 
 Run status: PASS
-Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
 
 Compile commands (Icarus Verilog):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_wide.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_debug_mem.sv sv\rtl\besm6_cdc_word_fifo.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -DTB_BESM6_SIM_CAPTURE_NARROW -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_narrow.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_debug_mem.sv sv\rtl\besm6_cdc_word_fifo.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
 Run commands (one bounded run per geometry):
-  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
-  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 21.8 MiB
-Run peak RSS [wide]: 11.6 MiB (wall 316.2 s)
-Run peak RSS [narrow]: 11.3 MiB (wall 111.2 s)
-Overall run peak RSS: 11.6 MiB
-Peak generated-file footprint before PPM cleanup: 9.49 MiB
+  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=24000000
+  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=24000000
+Compile peak RSS: 18.1 MiB
+Run peak RSS [wide]: 10.6 MiB (wall 435.1 s)
+Run peak RSS [narrow]: 10.4 MiB (wall 129.6 s)
+Overall run peak RSS: 10.6 MiB
+Peak generated-file footprint before PPM cleanup: 10.42 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
-Measured summary: SIM_CAPTURE summary frames=6 total_de=2150400 total_X=0 failures=0
+Measured summary: SIM_CAPTURE summary frames=6 total_de=2457600 total_X=0 failures=0
 Measured summary: SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
 
 Images (one line each):
   acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page, early record: MONSYS/assem.dub listing head (*ASSEM / PROGRAM) on the full 128-column printer page, 128x48 WIDE128.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/acpu.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=20237 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
-  acpu-128col-scroll-sim.png : [simulation render, not a hardware capture] ACPU page after 60 records: the 46-row ring shows records 14..59, *EXECUTE and STOP; records 0..13 scrolled off. There is no off-screen history.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+  acpu-128col-scroll-sim.png : [simulation render, not a hardware capture] ACPU page newest window after 160 records: records 114..159, *EXECUTE and STOP; the 92-row ring holds 68..159.
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/acpu_scroll.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu_scroll.ppm de=307200 nz=28937 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu_scroll.ppm de=307200 nz=28559 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
+  acpu-128col-scrollback-sim.png : [simulation render, not a hardware capture] ACPU page after Home: retained-history window records 68..113 (46 rows back) in the same 92-row ring.
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
+      geometry run: wide
+      source frame: artifacts/sim_capture/acpu_scrollback.ppm (640x480 P6, deleted after conversion)
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu_scrollback.ppm de=307200 nz=29723 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
   terminal-sim.png : [simulation render, not a hardware capture] TERM page fed by the UART key path; F1-F4, arrows, PgUp/PgDn, Home/End are scripted before this capture.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/terminal.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/terminal.ppm de=307200 nz=15758 blank_nz=0 X=0 rows=480 cells_lit=28 last_cell=0
   debug-sim.png : [simulation render, not a hardware capture] DEBUG page (octal): grouped-octal A/Y/K/H/IR/PC/RET/CYC and decimal M0..M15 indices, with EA and the DEBUG/MEMORY sub-view.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/debug.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19983 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19979 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
   mem-sim.png : [simulation render, not a hardware capture] DEBUG > MEMORY sub-view (M) at 128x48: 5 octal words per row x 24 rows, base/PC/EA header and MEMORY legend.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/mem128.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/mem128.ppm de=307200 nz=45865 blank_nz=0 X=0 rows=480 cells_lit=39 last_cell=0
   mem-80x30-sim.png : [simulation render, not a hardware capture] DEBUG > MEMORY sub-view (M) at 80x30: 3 octal words per row x 16 rows, base/PC/EA header and MEMORY legend.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: narrow
       source frame: artifacts/sim_capture/mem80.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/mem80.ppm de=307200 nz=50508 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
   menu-128x48-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/menu128.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22132 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
   menu-80x30-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 80x30: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: narrow
       source frame: artifacts/sim_capture/menu80.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu80.ppm de=307200 nz=36584 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
   full-frame-sync-de-zero-x-sim.png : [simulation render, not a hardware capture] Full 640x480 frame; measured DE=307200, hsync 800/96, vsync 525/2, zero X and zero non-black pixels outside DE.
-      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 600
+      exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 24000000 --wall-timeout 700
       geometry run: wide
       source frame: artifacts/sim_capture/fullframe.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=28937 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=28559 blank_nz=0 X=0 rows=480 cells_lit=25 last_cell=0
 
 Geometry and clocks:
   640x480 visible, 800x525 total, hsync 96, vsync 2 in both runs.
@@ -81,24 +86,28 @@ Geometry and clocks:
   frame checks records 14..59 plus STOP after the ring wrapped.
 
 Captured pages:
-  ACPU-128 early and after a 60-record MONSYS/assem.dub-style listing (the
-  46-row ring shows records 14..59 with STOP; 0..13 rolled off), TERM,
-  DEBUG (one register per line, octal A/Y/R/C/K/H/M0..M15 with decimal M
-  indices and grouped octal aux state), DEBUG > MEMORY in both geometries
-  (3 octal words x 16 rows at 80x30, 5 x 24 at 128x48), and MENU in both
-  geometries (simulated 194-entry FAT-OK snapshot, > cursor,
-  STATE/FILES/SEL/PAGE line and both footer lines).  The full-frame
-  sync/DE/zero-X proof is also retained.
+  ACPU-128 early, newest (160 records, records 114..159 with STOP) and after
+  Home (retained records 68..113, 46 rows of scrollback), TERM, DEBUG (one
+  register per line, octal A/Y/R/C/K/H/M0..M15 with decimal M indices and
+  grouped octal aux state), DEBUG > MEMORY in both geometries (3 octal words
+  x 16 rows at 80x30, 5 x 24 at 128x48), and MENU in both geometries
+  (simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line
+  and both footer lines).  The full-frame sync/DE/zero-X proof is also
+  retained.
 
 Retained ACPU history:
-  The ACPU text page is a circular ring whose depth equals the visible page:
-  46 rows in 128x48 full mode, 28 rows in 80x30 full mode and 24 rows in
-  compact mode.  Every retained row is on screen.  There is no hidden ring
-  bank, so PgUp/PgDn/Home/End do not reveal older ACPU lines: records older
-  than the last 46 (or 28/24) are overwritten.  The directed test
-  tb_besm6_video_text_scroll feeds 60 records and checks exactly that.
-  A second 128x48 ACPU ring would add 141,312 bits (about 8 BSRAM blocks);
-  it is not part of this change.
+  The ACPU text page is a circular ring with ACPU_HIST_PAGES=2 visible pages:
+  92 rows in 128x48 full mode (46 rows of scrollback), 56 rows in 80x30 full
+  mode (28 rows), and 24 rows in compact mode (no extra history).
+  PgUp/PgDn move half a screen through the retained ring; Home jumps to the
+  oldest retained window and End returns to the newest.  While the view is
+  offset, new output freezes the window until the history ring is full.  The
+  directed test tb_besm6_video_text_scroll feeds 200 records and checks
+  PgUp/Home/End, freeze-on-new-output and oldest-row drop in both full
+  geometries.  The wide core mapping adds one extra 46-row ring (141,312
+  bits) and measures 12 DPX9B + 12 DPB versus 18 DPX9B for one page
+  (module-level mapping: +6 BSRAM blocks).  No full-machine synth/P&R is
+  claimed here.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
@@ -141,5 +150,5 @@ Other notes:
   * No VCD/FST is written.  PPM frames are deleted after PNG conversion.
 
 Cleanup:
-  Deleted 9 PPM frame(s) (7.91 MiB) after PNG conversion.
+  Deleted 10 PPM frame(s) (8.79 MiB) after PNG conversion.
   Deleted 2 compiled .vvp file(s); pass --keep-build to retain them.

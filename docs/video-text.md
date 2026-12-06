@@ -20,10 +20,10 @@ wrapper; it contains no vendor primitives.
 | `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
 | `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
 | `sv/tb/tb_besm6_video_text_wide.sv` | WIDE128 testbench: 128-char record, 128-column wrap/scroll, 5x10 line/glyph pixel capture, real timing |
-| `sv/tb/tb_besm6_video_text_scroll.sv` | Directed 60-record ACPU ring test (46 rows retained, records 14..59 visible) |
+| `sv/tb/tb_besm6_video_text_scroll.sv` | Directed 200-record ACPU scrollback test (92/56-row rings, PgUp/Home/End, freeze) |
 | `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for the 80x30 and compact modes |
 | `tests/test_besm6_video_text_wide.py` | Pytest checks for the 128x48 mode, including module-level synthesis |
-| `tests/test_besm6_video_text_scroll.py` | Pytest directed check of the ACPU long-output ring depth |
+| `tests/test_besm6_video_text_scroll.py` | Pytest directed check of the ACPU scrollback ring (128x48 and 80x30 full) |
 | `docs/video-text.md` | This document |
 
 ## Pixel-stream interface
@@ -63,6 +63,7 @@ together so the stream is already aligned.
 | `CLK_HZ` | 25175000 | Fallback pixel clock frequency |
 | `WIDE128` | 0 | 0 = 80x30 cells of 8x16 pixels; 1 = 128x48 cells of 5x10 pixels |
 | `COMPACT_PAGES` | 0 | 0 = full ACPU/TERM page history; 1 = one shared 24-row text page |
+| `ACPU_HIST_PAGES` | 2 | Full-mode retained ACPU pages (2 = 92 rows at 128x48, 56 at 80x30); compact ignores it |
 
 Totals are 800x525 pixels/lines.  Both syncs are active low, the usual VGA
 polarity.  The parameters exist so a testbench can reduce the frame length;
@@ -142,20 +143,36 @@ before.  The simulation proof writes 128 characters, then `0xFE`, then a short
 
 At the bottom text row (27 in default full mode, 45 in wide full mode; 23 in
 either compact mode) the display scrolls instead of writing below the visible
-text area.  The page is a circular row ring whose depth **equals the visible
-page**: 46 rows at 128x48, 28 rows at 80x30, 24 rows in compact mode.  All
-retained rows are on screen, so there is **no off-screen history and no
-PgUp/PgDn/Home/End scrollback on the ACPU page**.  A record older than the last
-46 (or 28/24) is overwritten and cannot be reviewed.  The directed test
-`tb_besm6_video_text_scroll` feeds 60 records and checks that the page shows
-14..59 with the oldest 14 gone; a larger history bank is a future option, not
-part of this core.  A second 128x48 ACPU ring would add 141,312 bits (about
-8 BSRAM blocks) and is not included in this change.
+text area.  The ACPU page is a circular row ring; full mode retains
+`ACPU_HIST_PAGES` visible pages (default **2**): **92 rows at 128x48** and
+**56 rows at 80x30**, of which 46/28 are on screen.  Compact mode keeps its
+single 24-row ring and has no off-screen history.
+
+PgUp/PgDn move half a screen through the retained history; Home jumps to the
+oldest retained window and End returns to the newest.  While the view is
+offset, new output advances the view offset so the reviewed window stays put;
+once the history ring is full the oldest rows are recycled.  Scrolling is
+implemented for full mode at both 80x30 and 128x48; compact mode ignores the
+scroll keys.  The directed test `tb_besm6_video_text_scroll` feeds 200 records
+and checks PgUp/Home/End, freeze-on-new-output and oldest-row drop in both full
+geometries.
+
+The extra wide ring is 46 x 128 x 24 = 141,312 bits.  Module-level
+`synth_gowin` mapping of `besm6_video_text` measures **12 DPX9B + 12 DPB**
+for `ACPU_HIST_PAGES=2` versus **18 DPX9B** for one page, i.e. **+6 BSRAM
+blocks**.  The 138K device has **340 BSRAM blocks** (nextpnr GW5AST-138C
+chipdb / `docs/boards.md`); the running full-machine figure is 213 blocks,
+so 219/340 is the arithmetic after this change.  This is module mapping, not
+a full-machine fit, P&R or timing claim.  More history is available by setting
+`ACPU_HIST_PAGES`; 4 pages adds another 46-row ring (about +6 blocks at this
+mapping) and still fits the block budget, but only 2 pages are enabled by
+default.
 
 The print path is the GOST stream from `besm6_print`: `0xFE` ends a record and
-`0xFD` clears the page.  The capture bench feeds a scripted 60-record
-MONSYS/assem.dub-style listing, so the tail frame demonstrates the ring scroll
-and the early frame shows the listing head.
+`0xFD` clears the page.  The capture bench feeds a scripted 160-record
+MONSYS/assem.dub-style listing: the early frame shows the listing head, the
+newest frame shows records 114..159 with `STOP`, and the Home frame shows the
+retained history window 68..113.
 
 ### TERM input
 
@@ -377,20 +394,22 @@ it from 80x30 = 2,400 cells to 128x48 = 6,144 cells.  The page rings are
 | --- | ---: | ---: |
 | Framebuffer cells | 2,400 | 6,144 |
 | Framebuffer bits | 38,400 (38.4 Kb) | 98,304 (98.3 Kb) |
-| Full ACPU ring cells | 28x80 = 2,240 | 46x128 = 5,888 |
-| Full ACPU ring bits | 53,760 (53.76 Kb) | 141,312 (141.3 Kb) |
+| Full ACPU ring cells | 56x80 = 4,480 | 92x128 = 11,776 |
+| Full ACPU ring bits | 107,520 (105.0 Kb) | 282,624 (282.6 Kb) |
 | Full TERM ring bits | 53,760 (53.76 Kb) | 141,312 (141.3 Kb) |
-| Full 3-page total | 145,920 (145.9 Kb) | 380,928 (380.9 Kb) |
+| Full text total (2-page ACPU + TERM + fb) | 199,680 (195.0 Kb) | 522,240 (510.0 Kb) |
 | Compact page cells | 24x80 = 1,920 | 24x128 = 3,072 |
 | Compact page bits | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
 | Compact 1-page total | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
 
 Full mode:
 
-* ACPU and TERM each have a private ring.  Page text is written into the ring;
-  scrolling advances the row top instead of copying the page.  An 8-bit
-  generation tag per physical row invalidates the row that becomes the new
-  bottom line, so no erase pass or write stall is needed.
+* ACPU and TERM each have a private ring.  ACPU retains `ACPU_HIST_PAGES`
+  visible pages (2 by default); TERM keeps the original `PAGE_ROWS` ring.
+  Page text is written into the ring; scrolling advances the row top instead
+  of copying the page.  An 8-bit generation tag per physical row invalidates
+  the row that becomes the new bottom line, so no erase pass or write stall
+  is needed.
 * All storage processes are single-clock `always_ff @(posedge clk)` with no
   asynchronous reset.  The arrays themselves are not reset; an `INIT_CELLS`
   initialization writes spaces into both page rings after reset (`2240` in the
@@ -423,7 +442,10 @@ besm6_video_text #(
   // 0 = 80x30/8x16 (60B default); 1 = 128x48/5x10 (138K wide).
   .WIDE128(1'b0),
   // Default 0 keeps both text pages.  Use 1 for the 5-BSRAM compact build.
-  .COMPACT_PAGES(1'b1)
+  .COMPACT_PAGES(1'b1),
+  // Full mode retains two visible ACPU pages (92 rows at 128x48);
+  // compact mode ignores this and keeps its 24-row page.
+  .ACPU_HIST_PAGES(2)
 ) u_video (
   .clk(clk_pix), .rst(rst_pix), .clk_hz_i(32'd25175000),
   .page_sel_i(page_sel),
@@ -464,18 +486,20 @@ Generic `synth_gowin -family gw5a -top besm6_video_text -noiopads` with the
 current OSS CAD Suite (Yosys/slang), 0 problems in all four modes.  These are
 core-only mapping counts, not wrapper or full-SoC counts:
 
-| Geometry | Mode | BSRAM | LUT1..LUT4 | ALU | DFF/DFFRE/DFFSE |
+| Geometry | Mode | BSRAM | LUT4 | ALU | DFF/DFFRE/DFFSE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 80x30, 8x16 | Full (`COMPACT_PAGES=0`) | 9 `DPX9B` | 5,158 | 1,411 | 93 / 985 / 11 |
+| 80x30, 8x16 | Full (`COMPACT_PAGES=0`, 2-page ACPU) | 11 `DPX9B` | 5,085 | 2,486 | 94 / 1,230 / 11 |
 | 80x30, 8x16 | Compact (`COMPACT_PAGES=1`) | 5 `DPX9B` | 3,967 | 1,070 | 61 / 689 / 8 |
-| 128x48, 5x10 | Full (`COMPACT_PAGES=0`) | 18 `DPX9B` | 6,208 | 1,848 | 96 / 1,276 / 11 |
+| 128x48, 5x10 | Full (`COMPACT_PAGES=0`, 2-page ACPU) | 12 `DPX9B` + 12 `DPB` | 6,468 | 3,259 | 96 / 1,669 / 11 |
 | 128x48, 5x10 | Compact (`COMPACT_PAGES=1`) | 9 `DPX9B` | 4,116 | 1,252 | 65 / 692 / 8 |
 
 The earlier 80x30 full note recorded an 11-block split (3 `DPX9B` + 8
-`SDPX9B`).  The current flow packs the same arrays into 9 larger blocks; the
-block *count* is tool-dependent, the storage capacity is not.  The wide
-framebuffer is 98.3 Kb and a wide full page ring is 141.3 Kb, which is why the
-wide modes need more 18 Kb blocks.
+`SDPX9B`).  The current flow packs the same arrays into 9 larger blocks for
+one page; adding the second ACPU page gives 11 blocks (`DPX9B`).  The wide
+framebuffer is 98.3 Kb and the two-page ACPU ring is 282.6 Kb; the wide full
+mapping packs these into 12 `DPX9B` + 12 `DPB` (24 BSRAM blocks) versus
+18 blocks for one ACPU page.  Block *counts* vary with the tool mapping, the
+storage capacity does not.
 
 This is a block-RAM inference and cell-count estimate only; it is not
 placement, routing, fmax or a Gowin fit result.
@@ -489,7 +513,7 @@ geometry is materially larger:
 | --- | ---: | ---: | ---: |
 | 80x30 compact (60B default) | 5 | **104 / 118** | 14 |
 | 128x48 single shared page | 9 | **108 / 118** | 10 |
-| 128x48 full 3-page history | 18 | **117 / 118** | 1 |
+| 128x48 full, 2-page ACPU + TERM | 24 | **123 / 118** | -5 |
 
 A 128x48 **three-page** history cannot fit the 5-BSRAM compact allocation and
 leaves only one BSRAM in the 60B arithmetic, so it is not a 60B build target.
@@ -505,9 +529,9 @@ Recommended split:
   viewport on the 80x30 grid.  No character is lost; the line structure is
   preserved; the framebuffer and font stay unchanged.  That window is a
   wrapper/UI feature, not part of this video core.
-* **138K:** use `WIDE128=1` with `COMPACT_PAGES=0` (18 BSRAM).  The 138K has
-  ample block RAM (the design note records 340 BSRAM); the full 128-column
-  three-page history is the intended wide build.
+* **138K:** use `WIDE128=1` with `COMPACT_PAGES=0` (24 BSRAM with the default
+  two-page ACPU ring).  The 138K has ample block RAM (340 BSRAM); the full
+  128-column, two-page ACPU history is the intended wide build.
 
 The 128x48 compact mode (9 BSRAM) is available as a 138K single-page option,
 but it is deliberately **not** the 60B default.  These are BSRAM arithmetic
@@ -529,8 +553,8 @@ page, the terminal cursor, 640x480 hsync/vsync/de timing, and a nonzero RGB
 stream with no non-black pixels outside `de`.  The compact testbench
 additionally covers the shared 24-row page, clear-on-text-page-switch,
 preserve-on-debug-switch, compact scroll, cursor and real-timing pixel stream.
-`tests/test_besm6_video_text_scroll.py` feeds 60 ACPU records and proves the
-46-row ring retains exactly records 14..59.
+`tests/test_besm6_video_text_scroll.py` feeds 200 ACPU records and proves the
+two-page ring and PgUp/Home/End windows at both 128x48 and 80x30 full.
 
 The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
 
@@ -548,10 +572,10 @@ Result (2026-12): **10 passed** for `tests/test_besm6_video_text.py`; the
 testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
 `TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
 passes the source, simulation and core-mapping checks and prints
-`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`; the scroll test prints
-`TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0`.  The separate MEMORY-page
-integration test is `tb_besm6_debug_mem`; its page/key contract lives in
-`docs/menu-ui-design.md`.  The VGA board suite
+`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`; the scroll test (**2 passed**: 128x48
+and 80x30 full) prints `TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0`.  The separate
+MEMORY-page integration test is `tb_besm6_debug_mem`; its page/key contract
+lives in `docs/menu-ui-design.md`.  The VGA board suite
 (`tests/test_besm6_vga_board.py`) also passes.
 
 ## Limitations
@@ -569,9 +593,11 @@ integration test is `tb_besm6_debug_mem`; its page/key contract lives in
   between ACPU and TERM clears the shared page; switching to/from DEBUG keeps
   it.  Text depth is 24 rows (2..25); remaining text rows are blank for text
   pages.
-* The ACPU ring depth equals the visible page (46/28/24 rows).  There is no
-  off-screen scrollback bank; PgUp/PgDn/Home/End only drive the MENU and the
-  MEMORY address window, not the ACPU page.
+* ACPU full mode retains 2 visible pages (92 rows at 128x48, 56 at 80x30);
+  PgUp/PgDn scroll half a screen, Home/End jump to oldest/newest.  Compact
+  mode retains only its 24-row page and ignores the scroll keys.  The extra
+  wide ring measures +6 BSRAM blocks at module level; this is not a
+  full-machine fit claim.
 * The 128-column compact mode is a 138K single-page option, not the 5-BSRAM
   60B build.  The 60B АЦПУ-128 path is the 80-column window proposal above and
   is not implemented in this video core.

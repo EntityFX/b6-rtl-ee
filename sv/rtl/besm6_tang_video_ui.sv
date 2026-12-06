@@ -344,6 +344,54 @@ module besm6_tang_video_ui #(
   end
   assign vid_rst = vid_rst_sync_q[1] | ~(&vid_por_q);
 
+  // ---------------------------------------------------------------------
+  // ACPU scrollback keys: PgUp/PgDn/Home/End while page 0 is visible.
+  // The keys are SoC-domain pulses, so stretch them to a level and pass a
+  // 4-bit request through two pixel-clock flops; the rising edge in the
+  // pixel domain becomes a one-cycle scroll pulse.
+  // ---------------------------------------------------------------------
+  logic [3:0]  acpu_key_src;
+  logic [3:0]  acpu_scr_req_q;
+  logic [12:0] acpu_scr_cnt_q;
+  logic [3:0]  acpu_scr_meta_q;
+  logic [3:0]  acpu_scr_sync_q;
+  logic [3:0]  acpu_scr_prev_q;
+  logic [3:0]  acpu_key_pulse;
+
+  assign acpu_key_src = {
+    menu_end_o     && (page_q == 2'd0) && !menu_active_i,
+    menu_home_o    && (page_q == 2'd0) && !menu_active_i,
+    menu_page_down_o && (page_q == 2'd0) && !menu_active_i,
+    menu_page_up_o && (page_q == 2'd0) && !menu_active_i
+  };
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      acpu_scr_req_q <= 4'd0;
+      acpu_scr_cnt_q <= 13'd0;
+    end else if (|acpu_key_src) begin
+      acpu_scr_req_q <= acpu_key_src;
+      acpu_scr_cnt_q <= 13'd4095;
+    end else if (acpu_scr_cnt_q != 13'd0) begin
+      acpu_scr_cnt_q <= acpu_scr_cnt_q - 13'd1;
+      if (acpu_scr_cnt_q == 13'd1)
+        acpu_scr_req_q <= 4'd0;
+    end
+  end
+
+  always_ff @(posedge vid_clk_i or posedge vid_rst) begin
+    if (vid_rst) begin
+      acpu_scr_meta_q <= 4'd0;
+      acpu_scr_sync_q <= 4'd0;
+      acpu_scr_prev_q <= 4'd0;
+    end else begin
+      acpu_scr_meta_q <= acpu_scr_req_q;
+      acpu_scr_sync_q <= acpu_scr_meta_q;
+      acpu_scr_prev_q <= acpu_scr_sync_q;
+    end
+  end
+  assign acpu_key_pulse = acpu_scr_sync_q & ~acpu_scr_prev_q;
+
   // The video core initializes its page storage for 1920 (80x24 compact),
   // 2240 (80x28 full), 3072 (128x24 compact) or 5888 (128x46 full) pixel
   // clocks after reset.  Gate CDC consumption for a margin that covers the
@@ -696,6 +744,10 @@ module besm6_tang_video_ui #(
     .print_we_i  (print_we_vid),
     .term_char_i (term_char_vid),
     .term_we_i   (term_we_vid),
+    .scroll_pgup_i(acpu_key_pulse[0]),
+    .scroll_pgdn_i(acpu_key_pulse[1]),
+    .scroll_home_i(acpu_key_pulse[2]),
+    .scroll_end_i (acpu_key_pulse[3]),
     .retired_i   (retired_vid),
     .cycles_i    (cycles_vid),
     .core_mode_i (core_mode_vid),

@@ -363,18 +363,27 @@ BSRAM confirmation:
 |---|---|---:|
 | 64K main (`besm6_mem_bsram`, 65 536 × 48) | 3 145 728 bit | **192** |
 | SD page cache (`besm6_media_sd_store`, 1 024 × 48) | 49 152 bit | **3** |
-| Text video, full (`fb` + two 24-bit text pages) | — | **9** |
+| Text video, full (`fb` + TERM + one-page ACPU baseline) | — | **18** |
 | Text video, compact (two-page history) | — | **5** |
-| **Total, full video** | | **204 / 340** |
+| **Total, full video (one-page ACPU baseline)** | | **213 / 340** |
 | **Total, compact video** | | **200 / 340** |
 
 The 64K main store is 192 × 9-bit-wide 1K blocks (3 blocks per 1K words × 64).
-The SD page cache is 3. Text video maps to 9 BSRAM full and 5 compact; earlier
-documents used a conservative 11 for full video, but the actual `memory_libmap`
-result is 9. Either way the total is well below 340. Per-module counts are
+The SD page cache is 3. The full 128x48 text video is 18 DPX9B in the running
+full-machine figure; the compact profile is 5. Earlier `memory_libmap` notes
+recorded 9 for a smaller array packing, but the current core/full-machine
+number is 18. Either way the total is well below 340. Per-module counts are
 confirmed with
 `memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt`; the script is
 `synth/experimental/bsram_budget.ys`.
+
+The ACPU 2-page scrollback ring (2026-12) adds 46 rows × 128 × 24 bit =
+141,312 bit. Module-level `synth_gowin` mapping of `besm6_video_text` rises
+from **18 DPX9B** to **12 DPX9B + 12 DPB**, i.e. **+6 BSRAM blocks**.  Against
+the running full-machine figure of **213 blocks** this is **219 / 340**;
+that is an arithmetic/module-mapping estimate, not a full-machine fit or P&R
+result.  The capacity 340 is the GW5AST-138C nextpnr chipdb limit
+(`chipdb-GW5AST-138C.bin`, `0 / 340` in the measured tiny-design report).
 
 Recommended 138K build: no service defines (default `besm6_xc_wrapper`
 instantiates real math/print/media), `MEM_PROFILE=1`, `SD_MENU=1`,

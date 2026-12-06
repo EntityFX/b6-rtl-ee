@@ -75,6 +75,10 @@ module besm6_video_text
   //     always generated from the live bundle.  In WIDE128 mode the compact
   //     page is 128x24 and is a 138K option, not the 5-BSRAM 60B profile.
   parameter bit COMPACT_PAGES = 1'b0,
+  // ACPU scrollback: how many visible-page rings the text ring retains.
+  // 1 = the old depth (no off-screen history); 2 = one extra ring (92 rows at
+  // 128x48, 56 rows at 80x30 full).  Compact mode always uses one ring.
+  parameter int ACPU_HIST_PAGES = 2,
   // Address width of the memory view.  Main-memory profiles use 15/16/17
   // bits (5/6 octal digits); a 21-bit media view would use 7.
   parameter int MEM_ADDR_W = 15
@@ -94,6 +98,12 @@ module besm6_video_text
   input  logic        print_we_i,
   input  logic [7:0]  term_char_i,
   input  logic        term_we_i,
+  // ACPU scrollback keys (one-cycle pulses in the pixel-clock domain).  They
+  // only act while page 0 is selected; MENU/DEBUG keep their own key paths.
+  input  logic        scroll_pgup_i = 1'b0,
+  input  logic        scroll_pgdn_i = 1'b0,
+  input  logic        scroll_home_i = 1'b0,
+  input  logic        scroll_end_i  = 1'b0,
 
   // Status inputs.
   input  logic [63:0] retired_i,
@@ -189,6 +199,17 @@ module besm6_video_text
   localparam int CPAGE_ADDR_W = $clog2(CPAGE_CELLS);
   localparam int INIT_CELLS = COMPACT_PAGES ? CPAGE_CELLS : PAGE_CELLS;
 
+  // ACPU scrollback ring.  Full mode retains ACPU_HIST_PAGES visible pages;
+  // compact mode shares the single CPAGE ring and has no off-screen history.
+  // Only the newest PAGE_ROWS rows are displayed; the rest are history.
+  localparam int ACPU_PAGES = (ACPU_HIST_PAGES < 1) ? 1 : ACPU_HIST_PAGES;
+  localparam int ACPU_ROWS = COMPACT_PAGES ? CPAGE_ROWS : (PAGE_ROWS * ACPU_PAGES);
+  localparam int ACPU_CELLS = ACPU_ROWS * PAGE_COLS;
+  localparam int ACPU_ADDR_W = $clog2(ACPU_CELLS);
+  localparam int ACPU_ROW_W = $clog2(ACPU_ROWS);
+  localparam int ACPU_MAX_VIEW = ACPU_ROWS - (COMPACT_PAGES ? CPAGE_ROWS : PAGE_ROWS);
+  localparam int ACPU_SCROLL_STEP = (PAGE_ROWS / 2) < 1 ? 1 : (PAGE_ROWS / 2);
+
   // Memory-dump page geometry.  A grouped-octal 48-bit word is 21 characters.
   // 80 columns fit three words (address + 3*(21+2)); 128 columns fit five.
   // WIDE128 therefore shows 5 words x 24 rows, the 80-column modes 3 x 16.
@@ -246,30 +267,38 @@ module besm6_video_text
   end
   assign fb_page_switch = (page_sel_i != fb_page_q);
 
-  // ── page text rings: PAGE_ROWS x PAGE_COLS, {generation, attr, char} ─
+  // ── page text rings: {generation, attr, char} ────────────────────────
+  // ACPU retains ACPU_ROWS rows (visible page + history); TERM keeps the
+  // original PAGE_ROWS ring.
   /* verilator lint_off UNUSEDSIGNAL */
   /* verilator lint_off UNDRIVEN */
-  logic [23:0] page0_mem [0:PAGE_CELLS-1];
+  logic [23:0] page0_mem [0:ACPU_CELLS-1];
   logic [23:0] page1_mem [0:PAGE_CELLS-1];
   logic [23:0] p0_q, p1_q;
-  logic [PAGE_ADDR_W-1:0] page0_raddr, page1_raddr;
-  logic [PAGE_ADDR_W-1:0] p0_waddr, p1_waddr;
+  logic [ACPU_ADDR_W-1:0] page0_raddr;
+  logic [PAGE_ADDR_W-1:0] page1_raddr;
+  logic [ACPU_ADDR_W-1:0] p0_waddr;
+  logic [PAGE_ADDR_W-1:0] p1_waddr;
   logic [23:0] p0_wdata, p1_wdata;
   logic        p0_we, p1_we;
 
-  logic [ROW_W-1:0] top0, row0;
+  logic [ACPU_ROW_W-1:0] top0, p0_view, p0_hist;
+  logic [ROW_W-1:0] row0;
   logic [COL_W-1:0] col0;
   logic [ROW_W-1:0] top1, row1;
   logic [COL_W-1:0] col1;
-  logic [8*PAGE_ROWS-1:0] phys_gen0;
+  logic [8*ACPU_ROWS-1:0] phys_gen0;
   logic [8*PAGE_ROWS-1:0] phys_gen1;
-  logic [ROW_W-1:0] p0_next_top, p0_next_row;
+  logic [ACPU_ROW_W-1:0] p0_next_top;
+  logic [ROW_W-1:0] p0_next_row;
   logic [COL_W-1:0] p0_next_col;
   logic [ROW_W-1:0] p1_next_top, p1_next_row;
   logic [COL_W-1:0] p1_next_col;
   logic        p0_scroll, p1_scroll, p0_ff, p1_ff;
   logic        p0_wrapped, p0_next_wrapped;
-  logic [ROW_W-1:0] p0_scroll_phys, p1_scroll_phys;
+  logic [ACPU_ROW_W-1:0] p0_scroll_phys;
+  logic [ROW_W-1:0] p1_scroll_phys;
+  logic [ACPU_ROW_W-1:0] rnd_view0;
   /* verilator lint_on UNDRIVEN */
   /* verilator lint_on UNUSEDSIGNAL */
 
@@ -434,6 +463,52 @@ module besm6_video_text
                                                        input logic [ROW_W-1:0] logical_row,
                                                        input logic [COL_W-1:0] col);
     page_addr = PAGE_ADDR_W'(phys_row(t, logical_row) * PAGE_COLS + col);
+  endfunction
+
+  // ACPU history ring helpers.  `top0` is the oldest row of the newest
+  // window; `view` moves the displayed window back through retained history.
+  function automatic logic [ACPU_ROW_W-1:0] acpu_next_top(
+      input logic [ACPU_ROW_W-1:0] t);
+    acpu_next_top = (t == ACPU_ROW_W'(ACPU_ROWS - 1))
+                    ? {ACPU_ROW_W{1'b0}} : (t + ACPU_ROW_W'(1));
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_row_add(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ROW_W:0] d);
+    automatic logic [ACPU_ROW_W:0] s;
+    s = {1'b0, t} + {1'b0, d};
+    if (s >= (ACPU_ROW_W+1)'(ACPU_ROWS))
+      s = s - (ACPU_ROW_W+1)'(ACPU_ROWS);
+    acpu_row_add = s[ACPU_ROW_W-1:0];
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_view_top(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view);
+    automatic logic [ACPU_ROW_W:0] s;
+    if (t >= view)
+      s = {1'b0, t} - {1'b0, view};
+    else
+      s = {1'b0, t} + (ACPU_ROW_W+1)'(ACPU_ROWS) - {1'b0, view};
+    acpu_view_top = s[ACPU_ROW_W-1:0];
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_phys_row(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view,
+      input logic [ROW_W-1:0] logical_row);
+    acpu_phys_row = acpu_row_add(acpu_view_top(t, view),
+                                 {1'b0, logical_row});
+  endfunction
+
+  function automatic logic [ACPU_ADDR_W-1:0] acpu_addr(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view,
+      input logic [ROW_W-1:0] logical_row,
+      input logic [COL_W-1:0] col);
+    acpu_addr = ACPU_ADDR_W'(acpu_phys_row(t, view, logical_row) *
+                             PAGE_COLS + col);
   endfunction
 
   function automatic logic [ROW_W-1:0] cphys_row(input logic [ROW_W-1:0] t,
@@ -1496,10 +1571,10 @@ module besm6_video_text
   generate
     if (!COMPACT_PAGES) begin : g_full_render_src
       always_comb begin
-        page0_raddr = {PAGE_ADDR_W{1'b0}};
+        page0_raddr = {ACPU_ADDR_W{1'b0}};
         page1_raddr = {PAGE_ADDR_W{1'b0}};
         if (rnd_active && (rnd_row >= ROW_W'(TEXT_TOP))) begin
-          page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
+          page0_raddr = acpu_addr(top0, rnd_view0, rnd_lrow, rnd_col);
           page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
         end
       end
@@ -1511,7 +1586,7 @@ module besm6_video_text
           rnd_gen1_cur <= 8'd0;
         end else if (rnd_active && (rnd_col == 7'd0) &&
                      (rnd_row >= ROW_W'(TEXT_TOP))) begin
-          rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_lrow)*8 +: 8];
+          rnd_gen0_cur <= phys_gen0[acpu_phys_row(top0, rnd_view0, rnd_lrow)*8 +: 8];
           rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_lrow)*8 +: 8];
         end
       end
@@ -1621,6 +1696,7 @@ module besm6_video_text
       rnd_col_d <= {COL_W{1'b0}};
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= 2'd0;
+      rnd_view0 <= {ACPU_ROW_W{1'b0}};
     end else if (fb_page_switch) begin
       // Abort an in-flight render; fb_valid was cleared on the switch and
       // the next full render rewrites every cell before the scan is enabled.
@@ -1630,6 +1706,7 @@ module besm6_video_text
       rnd_active <= 1'b1;
       rnd_active_d <= 1'b0;
       rnd_row <= {ROW_W{1'b0}};
+      rnd_view0 <= p0_view;
       rnd_col <= {COL_W{1'b0}};
       rnd_idx <= {FB_ADDR_W{1'b0}};
       rnd_row_d <= {ROW_W{1'b0}};
@@ -1729,14 +1806,14 @@ module besm6_video_text
       // clears the flag because it is written on the new row.
       always_comb begin
         p0_we = 1'b0;
-        p0_waddr = {PAGE_ADDR_W{1'b0}};
+        p0_waddr = {ACPU_ADDR_W{1'b0}};
         p0_wdata = {8'h00, ATTR_ACPU, SPACE};
         p0_next_top = top0;
         p0_next_row = row0;
         p0_next_col = col0;
         p0_next_wrapped = p0_wrapped;
         p0_scroll = 1'b0;
-        p0_scroll_phys = {ROW_W{1'b0}};
+        p0_scroll_phys = {ACPU_ROW_W{1'b0}};
         p0_ff = 1'b0;
 
         if (!init_busy && print_we_i) begin
@@ -1745,33 +1822,34 @@ module besm6_video_text
             p0_next_wrapped = 1'b0;
             if (!p0_wrapped) begin
               if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
-                p0_next_top = next_top(top0);
+                p0_next_top = acpu_next_top(top0);
                 p0_next_row = ROW_W'(PAGE_ROWS - 1);
                 p0_scroll = 1'b1;
-                p0_scroll_phys = top0;
+                p0_scroll_phys = acpu_row_add(top0, PAGE_ROWS);
               end else begin
                 p0_next_row = row0 + ROW_W'(1);
               end
             end
           end else if (print_char_i == 8'hFD) begin
             p0_ff = 1'b1;
-            p0_next_top = {ROW_W{1'b0}};
+            p0_next_top = {ACPU_ROW_W{1'b0}};
             p0_next_row = {ROW_W{1'b0}};
             p0_next_col = {COL_W{1'b0}};
             p0_next_wrapped = 1'b0;
           end else begin
             p0_we = 1'b1;
-            p0_waddr = page_addr(top0, row0, col0);
-            p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
-                        gost_to_ascii(print_char_i)};
+            p0_waddr = acpu_addr(top0, {ACPU_ROW_W{1'b0}}, row0, col0);
+            p0_wdata = {phys_gen0[acpu_phys_row(top0, {ACPU_ROW_W{1'b0}},
+                                                row0)*8 +: 8],
+                        ATTR_ACPU, gost_to_ascii(print_char_i)};
             if (col0 == COL_W'(PAGE_COLS - 1)) begin
               p0_next_col = {COL_W{1'b0}};
               p0_next_wrapped = 1'b1;
               if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
-                p0_next_top = next_top(top0);
+                p0_next_top = acpu_next_top(top0);
                 p0_next_row = ROW_W'(PAGE_ROWS - 1);
                 p0_scroll = 1'b1;
-                p0_scroll_phys = top0;
+                p0_scroll_phys = acpu_row_add(top0, PAGE_ROWS);
               end else begin
                 p0_next_row = row0 + ROW_W'(1);
               end
@@ -1785,21 +1863,45 @@ module besm6_video_text
 
       always_ff @(posedge clk) begin
         if (rst) begin
-          top0 <= {ROW_W{1'b0}};
+          top0 <= {ACPU_ROW_W{1'b0}};
           row0 <= {ROW_W{1'b0}};
           col0 <= {COL_W{1'b0}};
           p0_wrapped <= 1'b0;
-          phys_gen0 <= {8*PAGE_ROWS{1'b0}};
+          p0_view <= {ACPU_ROW_W{1'b0}};
+          p0_hist <= {ACPU_ROW_W{1'b0}};
+          phys_gen0 <= {8*ACPU_ROWS{1'b0}};
         end else if (!init_busy) begin
           top0 <= p0_next_top;
           row0 <= p0_next_row;
           col0 <= p0_next_col;
           p0_wrapped <= p0_next_wrapped;
+          if (p0_ff) begin
+            p0_view <= {ACPU_ROW_W{1'b0}};
+            p0_hist <= {ACPU_ROW_W{1'b0}};
+          end else if ((page_sel_i == 2'd0) && scroll_home_i) begin
+            p0_view <= p0_hist;
+          end else if ((page_sel_i == 2'd0) && scroll_end_i) begin
+            p0_view <= {ACPU_ROW_W{1'b0}};
+          end else if ((page_sel_i == 2'd0) && scroll_pgup_i) begin
+            p0_view <= ((p0_hist - p0_view) < ACPU_ROW_W'(ACPU_SCROLL_STEP))
+                       ? p0_hist : (p0_view + ACPU_ROW_W'(ACPU_SCROLL_STEP));
+          end else if ((page_sel_i == 2'd0) && scroll_pgdn_i) begin
+            p0_view <= (p0_view < ACPU_ROW_W'(ACPU_SCROLL_STEP))
+                       ? {ACPU_ROW_W{1'b0}}
+                       : (p0_view - ACPU_ROW_W'(ACPU_SCROLL_STEP));
+          end else if (p0_scroll && (p0_view != {ACPU_ROW_W{1'b0}})) begin
+            // Freeze the viewed window while new output arrives.  Once the
+            // history is full (view == MAX) the oldest row must be recycled.
+            p0_view <= (p0_view < ACPU_ROW_W'(ACPU_MAX_VIEW))
+                       ? (p0_view + ACPU_ROW_W'(1)) : p0_view;
+          end
+          if (p0_scroll && (p0_hist < ACPU_ROW_W'(ACPU_MAX_VIEW)))
+            p0_hist <= p0_hist + ACPU_ROW_W'(1);
           if (p0_scroll)
             phys_gen0[p0_scroll_phys*8 +: 8] <=
               phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
           if (p0_ff) begin
-            for (int i = 0; i < PAGE_ROWS; i = i + 1)
+            for (int i = 0; i < ACPU_ROWS; i = i + 1)
               phys_gen0[i*8 +: 8] <= phys_gen0[i*8 +: 8] + 8'd1;
           end
         end

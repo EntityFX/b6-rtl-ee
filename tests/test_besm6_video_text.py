@@ -122,7 +122,8 @@ class TestVideoSource:
             "storage must not use an asynchronous reset"
         )
         assert "logic [15:0] fb [0:FB_CELLS-1];" in text
-        assert "logic [23:0] page0_mem [0:PAGE_CELLS-1];" in text
+        assert "logic [23:0] page0_mem [0:ACPU_CELLS-1];" in text
+        assert "localparam int ACPU_ROWS" in text
         assert "logic [23:0] page1_mem [0:PAGE_CELLS-1];" in text
         assert "no asynchronous reset" in text.lower() or "No asynchronous reset" in text
 
@@ -145,6 +146,10 @@ class TestVideoSource:
             "input  logic        print_we_i",
             "input  logic [7:0]  term_char_i",
             "input  logic        term_we_i",
+            "input  logic        scroll_pgup_i",
+            "input  logic        scroll_pgdn_i",
+            "input  logic        scroll_home_i",
+            "input  logic        scroll_end_i",
             "input  logic [63:0] retired_i",
             "input  logic [63:0] cycles_i",
             "input  logic        core_mode_i",

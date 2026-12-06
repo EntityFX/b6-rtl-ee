@@ -150,7 +150,8 @@ def _lut_total(counts: dict[str, int]) -> int:
 
 
 def _bsram_blocks(counts: dict[str, int]) -> int:
-    return sum(counts.get(name, 0) for name in ("DPX9B", "SDPX9B", "SPX9", "SP"))
+    return sum(counts.get(name, 0) for name in
+               ("DPX9B", "SDPX9B", "DPB", "SPX9", "SP"))
 
 
 def _run_wide_synth(tmp_path: Path, compact: int) -> tuple[dict[str, int], str]:

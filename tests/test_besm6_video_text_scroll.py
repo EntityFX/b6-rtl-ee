@@ -1,10 +1,11 @@
-"""Directed long-output scroll test for the 128x48 ACPU page.
+"""Directed long-output and scrollback test for the ACPU page.
 
-``tb_besm6_video_text_scroll`` feeds 60 full records into the 46-row circular
-АЦПУ ring.  This test proves that the newest 46 records remain visible, that
-the 14 oldest records have rolled off, and that the ring state is exactly
-46 rows deep.  It is an Icarus simulation only; no board or hardware capture
-is implied.
+The bench feeds 200 records into a 2-page retained ring, then exercises
+PgUp/PgDn/Home/End while new output arrives.  Both the 128x48 ring (92 rows)
+and the 80x30 full ring (56 rows) are checked; compact mode retains no
+off-screen history.
+
+Icarus simulation only; no board or hardware capture is implied.
 """
 from __future__ import annotations
 
@@ -28,7 +29,12 @@ VIDEO = RTL / "besm6_video_text.sv"
 TB_TOP = TB / "tb_besm6_video_text_scroll.sv"
 
 DONE_RE = re.compile(r"TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0")
-STATE_RE = re.compile(r"LONGSTATE TOP=(\d+) ROW=(\d+) COL=(\d+) WRAPPED=(\d)")
+GEOM_RE = re.compile(
+    r"LONGGEOM WIDE=(\d) COLS=(\d+) DEPTH=(\d+) VIEWMAX=(\d+) PAGE=(\d+) STEP=(\d+)"
+)
+STATE_RE = re.compile(
+    r"LONGSTATE (\w+) TOP=(\d+) VIEW=(\d+) HIST=(\d+) ROW=(\d+) COL=(\d+)"
+)
 
 
 def _find_iverilog() -> tuple[Path, Path] | None:
@@ -62,15 +68,17 @@ def _decode_row(body: str) -> str:
     return "".join(chars)
 
 
-def test_long_output_scroll(tmp_path: Path) -> None:
+def _run_scroll(tmp_path: Path, variant: str) -> tuple[str, dict, dict]:
     sim = _find_iverilog()
     if sim is None:
         pytest.skip("Icarus not found; set IVERILOG_BIN or install Icarus")
     iverilog, vvp = sim
-    image = tmp_path / "video_text_scroll.vvp"
+    image = tmp_path / f"video_text_scroll_{variant}.vvp"
+    define = ["-DTB_SCROLL_80"] if variant == "80" else []
     build = subprocess.run(
         [
-            str(iverilog), "-g2012", "-s", "tb_besm6_video_text_scroll",
+            str(iverilog), "-g2012", *define,
+            "-s", "tb_besm6_video_text_scroll",
             "-I", str(RTL), "-o", str(image),
             str(PKG), str(FONT8), str(FONT5), str(VIDEO), str(TB_TOP),
         ],
@@ -94,31 +102,81 @@ def test_long_output_scroll(tmp_path: Path) -> None:
     assert run.returncode == 0, out[-4000:]
     assert DONE_RE.search(out), out[-4000:]
 
-    rows: dict[int, str] = {}
+    rows: dict[tuple[str, int], str] = {}
     for line in out.splitlines():
         parts = line.split(" ", 3)
         if len(parts) != 4 or parts[0] != "LONGFB":
             continue
-        rows[int(parts[2])] = _decode_row(parts[3])
+        rows[(parts[1], int(parts[2]))] = _decode_row(parts[3])
+    states = {
+        m.group(1): tuple(int(x) for x in m.groups()[1:])
+        for m in STATE_RE.finditer(out)
+    }
+    return out, rows, states
 
-    # The visible page is framebuffer rows 2..47 (46 text rows).  The bench
-    # sends end-of-record between records but not after the last one, so the
-    # last 46 records (14..59) are still on the page: the oldest 14 rolled off.
-    assert len(rows) == 46
-    for offset, framebuffer_row in enumerate(range(2, 48)):
-        expected = f"MONSYS LINE {14 + offset:02d}"
-        assert rows[framebuffer_row].startswith(expected), (
-            framebuffer_row, rows[framebuffer_row], expected
-        )
-    assert "MONSYS LINE 13" not in rows[2]
-    assert "MONSYS LINE 12" not in "".join(rows.values())[:128]
 
-    match = STATE_RE.search(out)
-    assert match, "missing LONGSTATE"
-    top, row, col, wrapped = (int(x) for x in match.groups())
-    assert (top, row, col, wrapped) == (14, 45, 14, 0)
+EXPECT = {
+    "128": {
+        "geom": (1, 128, 92, 46, 46, 23),
+        "firsts": {
+            "NEWEST": 154, "PGUP1": 131, "PGDN": 154, "FREEZE": 131,
+            "HOME": 109, "MORE": 119, "END": 165,
+        },
+        "states": {
+            "NEWEST": (62, 0, 46), "PGUP1": (62, 23, 46),
+            "PGDN": (62, 0, 46), "FREEZE": (63, 24, 46),
+            "HOME": (63, 46, 46), "MORE": (73, 46, 46),
+            "END": (73, 0, 46),
+        },
+    },
+    "80": {
+        "geom": (0, 80, 56, 28, 28, 14),
+        "firsts": {
+            "NEWEST": 172, "PGUP1": 158, "PGDN": 172, "FREEZE": 158,
+            "HOME": 145, "MORE": 155, "END": 183,
+        },
+        "states": {
+            "NEWEST": (4, 0, 28), "PGUP1": (4, 14, 28),
+            "PGDN": (4, 0, 28), "FREEZE": (5, 15, 28),
+            "HOME": (5, 28, 28), "MORE": (15, 28, 28),
+            "END": (15, 0, 28),
+        },
+    },
+}
 
-    # The retained-history depth is exactly the visible page: 46 rows.  There
-    # is no hidden ring bank, so PgUp/PgDn cannot reveal older records.
-    assert "LONGTOP_LINE" in out
-    assert "LONGBOTTOM_LINE" in out
+
+@pytest.mark.parametrize("variant", ["128", "80"])
+def test_long_output_scrollback(tmp_path: Path, variant: str) -> None:
+    out, rows, states = _run_scroll(tmp_path, variant)
+    exp = EXPECT[variant]
+
+    geom = GEOM_RE.search(out)
+    assert geom, "missing LONGGEOM"
+    assert tuple(int(x) for x in geom.groups()) == exp["geom"]
+
+    for tag, first_record in exp["firsts"].items():
+        for offset, row in enumerate(range(2, 2 + exp["geom"][4])):
+            expected = f"MONSYS LINE {first_record + offset:03d}"
+            assert rows[(tag, row)].startswith(expected), (
+                tag, row, rows[(tag, row)], expected
+            )
+
+    for tag, (top, view, hist) in exp["states"].items():
+        assert states[tag][0] == top, (tag, states[tag])
+        assert states[tag][1] == view, (tag, states[tag])
+        assert states[tag][2] == hist, (tag, states[tag])
+
+    # PgUp while new output arrives must not move the visible records.
+    page_rows = exp["geom"][4]
+    for row in range(2, 2 + page_rows):
+        assert rows[("FREEZE", row)] == rows[("PGUP1", row)]
+        assert rows[("PGDN", row)] == rows[("NEWEST", row)]
+
+    # Feeding 10 more records at Home rolls the oldest rows off.
+    assert rows[("MORE", 2)] != rows[("HOME", 2)]
+    assert not rows[("MORE", 2)].startswith(
+        f"MONSYS LINE {exp['firsts']['HOME']:03d}"
+    )
+
+    # End returns to the newest window.
+    assert rows[("END", 2 + page_rows - 1)].startswith("MONSYS LINE 210")

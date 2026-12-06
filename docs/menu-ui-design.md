@@ -96,7 +96,8 @@ fake percentages are shown if the total is unknown.
 | Key | MENU | DEBUG | MEMORY | TERM | Global |
 |---|---|---|---|---|---|
 | Up/Down | move cursor (wrap) | — | address ∓ row | — | — |
-| PgUp/PgDn | page the list | — | address ∓ page | — | — |
+| PgUp/PgDn | page the list | — | address ∓ page | ACPU scrollback (half screen) | — |
+| Home/End | first/last | — | — | ACPU oldest/newest | — |
 | Enter | load selected | — | — | send line | — |
 | R | rescan | — | refresh | — | — |
 | P / E | — | — | jump to PC / EA | — | — |
@@ -228,9 +229,11 @@ its left-aligned fields and has 48 extra blank columns.  The DEBUG register
 page uses one register per line at 128 columns and the documented second-column
 fallback at 80 columns; the MEMORY sub-view uses five 48-bit words per row
 (address + 5×21 + separators fits 128 columns) and 24 data rows.  The 80-column
-build keeps three words per row and 16 data rows.  The АЦПУ ring depth equals
-the visible page (46 rows at 128×48), so there is no off-screen scrollback.  The
-print stream can also be captured to SD/UART for a full 128-column printout.
+build keeps three words per row and 16 data rows.  The АЦПУ ring retains two
+visible pages (92 rows at 128×48, 56 at 80×30 full): PgUp/PgDn move half a
+screen, Home/End jump to oldest/newest, and compact mode has only its 24-row
+page.  The print stream can also be captured to SD/UART for a full 128-column
+printout.
 
 ## 11. Non-claims
 

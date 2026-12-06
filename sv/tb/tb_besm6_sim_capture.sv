@@ -249,31 +249,28 @@ module tb_besm6_sim_capture;
   // assembly listing large enough to force the 46-row page ring to scroll.
   // The text avoids Latin H because GOST has no separate Latin H glyph; the
   // Cyrillic greeting maps to "PRIVET, MIR!" through the display table.
-  localparam int ACPU_LINES = 60;
-  localparam int ACPU_TAIL_START = 14;
+  localparam int ACPU_LINES = 160;
 
   function automatic string acpu_line(input int n);
-    case (n)
-      0:  acpu_line = "*ASSEM";
-      1:  acpu_line = "PROGRAM: ,NAME,";
-      2:  acpu_line = "         ,*64 , INF64";
-      3:  acpu_line = "         ,*74 ,";
-      4:  acpu_line = "INF64:   ,    , TEXT";
-      5:  acpu_line = "         ,    , TEXT";
-      6:  acpu_line = "         ,001 ,";
-      7:  acpu_line = "        8,    ,";
-      8:  acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
-      9:  acpu_line = "         ,GOST, 6 231";
-      10: acpu_line = "         ,END ,";
-      11: acpu_line = "*EXECUTE";
-      12: acpu_line = "PRIVET, MIR!";
-      13: acpu_line = "STOP";
-      56: acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
-      57: acpu_line = "PRIVET, MIR!";
-      58: acpu_line = "*EXECUTE";
-      59: acpu_line = "STOP";
-      default: acpu_line = $sformatf("MONSYS ASSEM  %04d  ,A+X,ARRAY", n);
-    endcase
+    if (n == 0) acpu_line = "*ASSEM";
+    else if (n == 1) acpu_line = "PROGRAM: ,NAME,";
+    else if (n == 2) acpu_line = "         ,*64 , INF64";
+    else if (n == 3) acpu_line = "         ,*74 ,";
+    else if (n == 4) acpu_line = "INF64:   ,    , TEXT";
+    else if (n == 5) acpu_line = "         ,    , TEXT";
+    else if (n == 6) acpu_line = "         ,001 ,";
+    else if (n == 7) acpu_line = "        8,    ,";
+    else if (n == 8) acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
+    else if (n == 9) acpu_line = "         ,GOST, 6 231";
+    else if (n == 10) acpu_line = "         ,END ,";
+    else if (n == 11) acpu_line = "*EXECUTE";
+    else if (n == 12) acpu_line = "PRIVET, MIR!";
+    else if (n == 13) acpu_line = "STOP";
+    else if (n == (ACPU_LINES - 4)) acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
+    else if (n == (ACPU_LINES - 3)) acpu_line = "PRIVET, MIR!";
+    else if (n == (ACPU_LINES - 2)) acpu_line = "*EXECUTE";
+    else if (n == (ACPU_LINES - 1)) acpu_line = "STOP";
+    else acpu_line = $sformatf("MONSYS ASSEM  %04d  ,A+X,ARRAY", n);
   endfunction
 
   // ---------------------------------------------------------------------
@@ -846,15 +843,15 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
-    // Complete the 60-record stream.  With a 46-row ring, records 0..13 roll
-    // off and rows 2..47 show records 14..59; STOP stays on the bottom row.
+    // Complete the 160-record stream.  The newest 46-row window shows
+    // records 114..159; the retained 92-row ring holds 68..159.
     print_byte(8'hFE);
     for (int n = 30; n < ACPU_LINES; n = n + 1)
       print_acpu_line(n, n < (ACPU_LINES - 1));
     wait_print_idle;
     $display("SIM_CAPTURE acpu_done vid_clk=%0d", vid_cycle_count); $fflush();
     wait_frames(2);
-    check_acpu_text(2, 0, "MONSYS ASSEM  0014", 18);
+    check_acpu_text(2, 0, "MONSYS ASSEM  0114", 18);
     check_acpu_text(46, 0, "*EXECUTE", 8);
     check_acpu_text(47, 0, "STOP", 4);
     capture_frame("artifacts/sim_capture/acpu_scroll.ppm",
@@ -866,6 +863,28 @@ module tb_besm6_sim_capture;
     if (last_cell_lit) fail("ACPU-SCROLL text must not reach the last column");
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
+
+    // Home jumps to the oldest retained window (records 68..113).  This is
+    // the real scrollback capture; End returns to the newest window.
+    key_home;
+    wait_frames(3);
+    $display("SIM_CAPTURE acpu_scrollback view=%0d hist=%0d top=%0d",
+             dut.u_video.p0_view, dut.u_video.p0_hist, dut.u_video.top0);
+    $fflush();
+    if (dut.u_video.p0_view == 0) fail("ACPU scrollback view did not move");
+    check_acpu_text(2, 0, "MONSYS ASSEM  0068", 18);
+    check_acpu_text(47, 0, "MONSYS ASSEM  0113", 18);
+    capture_frame("artifacts/sim_capture/acpu_scrollback.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU-BACK frame DE is not 640x480");
+    if (x_count != 0) fail("ACPU-BACK frame contains X");
+    if (blank_nz != 0) fail("ACPU-BACK frame has non-black pixels outside DE");
+    if (last_cell_lit) fail("ACPU-BACK text must not reach the last column");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+    key_end;
+    wait_frames(2);
 
     // ---- TERM page ----------------------------------------------------
     key_f2;
