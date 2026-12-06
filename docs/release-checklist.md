@@ -332,15 +332,15 @@ the supervisor VTM/UTM `reg=0` form or tie the hosted board to `privileged_i=0`.
 #### 4.6.2 Math-on end-to-end baseline (R1-MATH, not R0)
 
 Run C is the same card and job with the default hosted math enabled and
-`privileged_i=0`. It is the R1-MATH baseline. It was started but did not reach
-STOP within this evidence window, so **no math-on STOP/output result is
-claimed**; it is **NOT CHECKED** in this document. The prior hosted
-`+DRUM1` proof in [`monsys.md`](monsys.md) is not this SD/FAT run and cannot be
-substituted for it.
+`privileged_i=0`. It is the R1-MATH baseline. It was started but stopped after
+403 s while still in the loader/SoC path (`rtl.log` only reaches
+`MENU_JOB_SCAN`; `result.json` is an incomplete, killed run). **No math-on
+STOP/output result is claimed**; it is **NOT CHECKED** in this document. The
+prior hosted `+DRUM1` proof in [`monsys.md`](monsys.md) is not this SD/FAT run
+and cannot be substituted for it.
 
-Artifact: `%TEMP%\opencode\r0-menu-job-assem-mathon\result.json` (if the run
-completes); command:
-`python -X utf8 tools/prove_menu_job_run.py --out <dir> --reference
+Artifact: `%TEMP%\opencode\r0-menu-job-assem-mathon\result.json` (incomplete);
+command: `python -X utf8 tools/prove_menu_job_run.py --out <dir> --reference
 %TEMP%\opencode\r0-assem-ref --maxc 40000000` (no `--no-hosted-math`).
 
 ### 4.7 R0.7 SD write-back
@@ -406,7 +406,7 @@ the extra evidence.
 | `python -X utf8 -m unittest tests.test_besm6_tang_sd_menu -v` | 1 test OK (56.7 s) |
 | `python -X utf8 tools/prove_menu_boot.py all` | 5/5 PASS |
 | `python -X utf8 tools/prove_menu_job_run.py ... --no-hosted-math` | loader path PASS; TRAP at `*50` after 70,747 retired; no output (§4.6) |
-| `python -X utf8 tools/prove_menu_job_run.py ...` (math on) | R1-MATH baseline; see §4.6.2 |
+| `python -X utf8 tools/prove_menu_job_run.py ...` (math on) | attempt stopped at 403 s, no machine result; NOT CHECKED (§4.6.2) |
 
 These are simulations and host checks. They do not replace the hardware gates.
 
