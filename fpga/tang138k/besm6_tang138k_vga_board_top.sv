@@ -48,6 +48,10 @@ module besm6_tang138k_vga_board_top #(
   parameter int CLK_HZ      = 8_333_333,
   parameter int SOC_CLK_DIV = 6,
   parameter int UART_BAUD   = 115200,
+  // Main-memory profile: 1 = 65536 x 48 (default), 0 = 32768 x 48.
+  // Override with 0 for the 32K routing/fmax experiment; the 6:6:6 VGA port
+  // set is unchanged.
+  parameter int MEM_PROFILE = 1,
   // 0 = integer-divider stub; 1 = generated Gowin PLLA (supplied separately).
   parameter int PLL_IMPL    = 0
 ) (
@@ -81,6 +85,7 @@ module besm6_tang138k_vga_board_top #(
   logic [23:0] rgb;
 
   besm6_tang138k_full_top #(
+    .MEM_PROFILE (MEM_PROFILE),
     .CLK_HZ      (CLK_HZ),
     .SOC_CLK_DIV (SOC_CLK_DIV),
     .UART_BAUD   (UART_BAUD),

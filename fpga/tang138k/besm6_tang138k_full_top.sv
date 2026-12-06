@@ -3,7 +3,9 @@
 // This is the buildable full-service configuration for the Tang Mega 138K
 // Dock (GW5AST-LV138PG484A):
 //
-//   * MEM_PROFILE=1: 65536 x 48 main memory in inferred BSRAM (192 blocks)
+//   * MEM_PROFILE:  default 1 = 65536 x 48 main memory in inferred BSRAM
+//                   (192 blocks); 0 = 32768 x 48 (96 blocks), a real 32K
+//                   machine profile used by the 8m33_32k experiment
 //   * SD_MENU=1:     FAT/.JOB menu + loader, then card handover
 //   * PIPE_CORE=1:   pipelined CPU
 //   * DRUM_ON_SD=1:  drums, disks and tapes all live on the SD-backed store
@@ -32,6 +34,10 @@
 `define BESM6_TANG138K_FULL_TOP_SV
 
 module besm6_tang138k_full_top #(
+  // Main-memory profile: 1 = 65536 x 48 (192 BSRAM), 0 = 32768 x 48
+  // (96 BSRAM).  Both are real machine sizes; the 32K profile is the
+  // routing/fmax experiment.  Keep 1 as the board default.
+  parameter int          MEM_PROFILE    = 1,
   // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).  For a lower SoC
   // clock use SOC_CLK_DIV and set CLK_HZ to the same derived value (the top
   // has an elaboration check).  For PLL_IMPL=1 CLK_HZ is the actual PLL SoC
@@ -89,7 +95,7 @@ module besm6_tang138k_full_top #(
   output logic [7:0]  led_o
 );
   besm6_tang138k_top #(
-    .MEM_PROFILE(1),
+    .MEM_PROFILE(MEM_PROFILE),
     .MEM_128K_BACKEND(1),
     .CLK_HZ(CLK_HZ),
     .SOC_CLK_DIV(SOC_CLK_DIV),

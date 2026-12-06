@@ -49,10 +49,16 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Per-profile timing SDC.  Empty selects the profile default.  The SDC is
+  # mandatory for the full-machine profiles: a missing clock target fails the
+  # run rather than falling back to --freq.
+  [string]$Sdc = '',
+  [switch]$RequireTimingGate,
   # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
   # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
+  # 8m33_32k = same clocks with MEM_PROFILE=0 (32K routing/fmax experiment);
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
-  [ValidateSet('full', 'nomath', '8m33', '6m25', '5m')]
+  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '6m25', '5m')]
   [string]$Profile = 'full',
   # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
   # placer internals.  Use only for investigations; logs get large.
@@ -96,6 +102,15 @@ $pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
 $top = 'besm6_tang138k_full_meas_top'
 
 if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
+if (-not $Sdc) {
+  $Sdc = switch ($Profile) {
+    '8m33'   { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '6m25'   { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
+    '5m'     { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
+    default  { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
+  }
+}
 switch ($Profile) {
   '8m33' {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33.ys'
@@ -105,6 +120,27 @@ switch ($Profile) {
     $top = 'besm6_tang138k_full_meas_8m33_top'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_32k' {
+    # Same clocks/SDC as 8m33; the recipe chparams MEM_PROFILE=0.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33_32k.ys'
+    $statName = 'stat-8m33-32k.json'
+    $synthLogName = 'synth-8m33-32k.log'
+    $suffix = '-8m33-32k'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    # This profile is a routing/fmax experiment: fail closed on the per-domain
+    # timing gate and keep the routed JSON for analysis by default.  An
+    # explicit -RequireTimingGate:$false / -KeepRoutedJson:$false still wins.
+    if (-not $PSBoundParameters.ContainsKey('RequireTimingGate')) {
+      $RequireTimingGate = $true
+    }
+    if (-not $PSBoundParameters.ContainsKey('KeepRoutedJson')) {
+      $KeepRoutedJson = $true
+    }
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-32k'
     }
     if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
   }
@@ -162,6 +198,7 @@ if (-not $Json) {
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
   $jsonName = switch ($Profile) {
     '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
+    '8m33_32k' { 'besm6_tang138k_full_meas_8m33_32k.json' }
     '6m25'   { 'besm6_tang138k_full_meas_6m25.json' }
     '5m'     { 'besm6_tang138k_full_meas_5m.json' }
     'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
@@ -322,6 +359,7 @@ function Show-MappedCounts([string]$statJson) {
 
 $ownLock = $false
 $pnrOut = ''
+$timingGateFailed = $false
 try {
   $ownLock = Acquire-Lock
 
@@ -358,6 +396,21 @@ try {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $pnrOut = Join-Path $OutDir "pnr-$stamp"
     New-Item -ItemType Directory -Force -Path $pnrOut | Out-Null
+    # Fail-closed: every create_clock target must exist in this exact JSON.
+    if (-not (Test-Path -LiteralPath $Sdc -PathType Leaf)) {
+      throw "profile SDC not found: $Sdc"
+    }
+    $pythonExe = Join-Path $Suite 'bin\python.exe'
+    if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { $pythonExe = 'python' }
+    $sdcCheck = Join-Path $repo 'tools\check_sdc_pins.py'
+    if (Test-Path -LiteralPath $sdcCheck -PathType Leaf) {
+      Write-Host ''
+      Write-Host "=== SDC clock-binding check: $Sdc"
+      & $pythonExe $sdcCheck --json $Json --sdc $Sdc
+      if ($LASTEXITCODE -ne 0) {
+        throw "SDC create_clock target not bound for this netlist; refusing to fall back to --freq"
+      }
+    }
     $pnrArgs = @(
       '-NoProfile', '-File', $pnr,
       '-Mode', 'Full',
@@ -365,7 +418,7 @@ try {
       '-Top', $top,
       '-Cst', $cst,
       '-OutDir', $pnrOut,
-      '-NoSdc',
+      '-Sdc', $Sdc,
       '-Beta', ($Beta -join ','),
       '-Seed', "$Seed",
       '-Freq', "$Freq",
@@ -395,6 +448,25 @@ try {
       Write-Host ''
       Write-Host "=== Bitstream: $($bit.FullName)  ($($bit.Length) bytes)"
       Write-Host "SHA256: $hash"
+    }
+
+    # Accept/reject gate: per-domain constraints from the profile SDC.  The
+    # checker fails on a missing/ambiguous domain, a wrong applied period, or a
+    # silent --freq fallback.  It is recorded even when the route succeeds.
+    $timingGateFailed = $false
+    if ($Sdc) {
+      $report = Get-ChildItem -LiteralPath $pnrOut -Filter '*-report-*.json' -File | Select-Object -First 1
+      $log = Get-ChildItem -LiteralPath $pnrOut -Filter '*-pnr-*.log' -File | Select-Object -First 1
+      $gateProfile = if ($Profile -in @('full', 'nomath')) { '25m' } elseif ($Profile -eq '8m33_32k') { '8m33' } else { $Profile }
+      $checkT = Join-Path $repo 'tools\check_timing_domains.py'
+      if ($report -and $log -and (Test-Path -LiteralPath $checkT -PathType Leaf)) {
+        Write-Host ''
+        Write-Host "=== Timing-domain gate ($gateProfile)"
+        $gateOut = & $pythonExe $checkT --report $report.FullName --log $log.FullName --profile $gateProfile --freq $Freq 2>&1
+        $gateOut | ForEach-Object { Write-Host $_ }
+        $gateOut | Set-Content -LiteralPath (Join-Path $pnrOut 'timing-gate.txt') -Encoding utf8
+        if ($LASTEXITCODE -ne 0) { $timingGateFailed = $true }
+      }
     }
 
     # ------------------------------------------------------------------
@@ -467,6 +539,9 @@ try {
     Write-Host ("=== Disk: peak {0:N1} MiB, removed {1:N1} MiB, kept {2:N1} MiB" -f ($peakBytes / 1MB), ($removedBytes / 1MB), ($afterBytes / 1MB))
   }
 
+  if ($RequireTimingGate -and $timingGateFailed) {
+    throw "timing gate failed; see $pnrOut\timing-gate.txt"
+  }
   Write-Host ''
   Write-Host 'RESULT: OK'
 } finally {

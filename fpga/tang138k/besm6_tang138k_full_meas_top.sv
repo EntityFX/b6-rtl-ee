@@ -4,7 +4,9 @@
 // instantiates the shared board top `besm6_tang138k_top` with the full-service
 // configuration:
 //
-//   * MEM_PROFILE=1        65536 x 48 main memory (192 BSRAM)
+//   * MEM_PROFILE=1        65536 x 48 main memory (192 BSRAM); the
+//                          measurement recipe can chparam 0 for 32768 x 48
+//                          (96 BSRAM, the 8m33_32k experiment)
 //   * SD_MENU=1            FAT/.JOB loader + media handover (existing path)
 //   * PIPE_CORE=1          pipelined core
 //   * DRUM_ON_SD=1         drums/disks/tapes on the SD store
@@ -33,6 +35,9 @@
 `define BESM6_TANG138K_FULL_MEAS_TOP_SV
 
 module besm6_tang138k_full_meas_top #(
+  // Main-memory profile: 1 = 65536 x 48 (192 BSRAM), 0 = 32768 x 48
+  // (96 BSRAM).  The 8m33_32k recipe overrides this with chparam.
+  parameter int          MEM_PROFILE    = 1,
   // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).
   parameter int          CLK_HZ         = 25_000_000,
   // Stub SoC divider: 2=25 MHz, 3=16.67, 4=12.5, 5=10, 6=8.33 MHz.
@@ -78,8 +83,8 @@ module besm6_tang138k_full_meas_top #(
   logic        de;
 
   besm6_tang138k_top #(
-    .MEM_PROFILE(1),          // 64K main, 192 BSRAM
-    .MEM_128K_BACKEND(1),     // unused at 64K
+    .MEM_PROFILE(MEM_PROFILE),
+    .MEM_128K_BACKEND(1),     // unused at 32K/64K
     .CLK_HZ(CLK_HZ),
     .SOC_CLK_DIV(SOC_CLK_DIV),
     .VIDEO_CLK_HZ(VIDEO_CLK_HZ),
