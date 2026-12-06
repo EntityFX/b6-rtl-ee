@@ -244,6 +244,20 @@ module tb_besm6_math;
       end
       digit_value = digit_value * 192'd10;
     end
+    // The formatter uses the saturated-at-8 helper: exact below 10^8 and
+    // deliberately clamped above it.
+    checks = checks + 1;
+    if (dut.dec_digits8(192'd9999999) !== 7) begin
+      errors = errors + 1; $display("FAIL dec_digits8 9999999");
+    end
+    checks = checks + 1;
+    if (dut.dec_digits8(192'd10000000) !== 8) begin
+      errors = errors + 1; $display("FAIL dec_digits8 10000000");
+    end
+    checks = checks + 1;
+    if (dut.dec_digits8({192{1'b1}}) !== 8) begin
+      errors = errors + 1; $display("FAIL dec_digits8 max");
+    end
     for (power_k = 0; power_k < 1000; power_k = power_k + 1) begin
       hb_value = {$urandom, $urandom};
       if (power_k < 41) hb_value = 41'd1 << power_k;

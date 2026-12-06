@@ -1266,6 +1266,24 @@ module besm6_math (
     dec_digits192 = n;
   endfunction
 
+  // Formatter-only digit count, saturated at 8.  In the fixed-notation branch
+  // flen <= slen <= 23 bounds int_len at 7, and any value of 8 or more forces
+  // scientific notation in the use_sci test, so the exact count above 7 is not
+  // observable.  Keeping this helper separate lets synthesis drop the 57-wide
+  // exact threshold tree (it is retained for the unit bench).
+  function automatic int dec_digits8(input logic [191:0] d);
+    int n;
+    n = 1;
+    if (d >= 192'd10)       n = 2;
+    if (d >= 192'd100)      n = 3;
+    if (d >= 192'd1000)     n = 4;
+    if (d >= 192'd10000)    n = 5;
+    if (d >= 192'd100000)   n = 6;
+    if (d >= 192'd1000000)  n = 7;
+    if (d >= 192'd10000000) n = 8;
+    dec_digits8 = n;
+  endfunction
+
   // dec_scale with the 10^|k| value supplied by the caller.  The two call
   // sites in the formatter reuse 10^p and 10^|p-de| instead of instantiating
   // a separate pow10_192 multiplier bank for every branch and call.
@@ -1410,7 +1428,7 @@ module besm6_math (
     end
 
     intp    = (p == 0) ? Df : Df / p10p;
-    int_len = dec_digits192(intp);
+    int_len = dec_digits8(intp);
     flen    = (neg ? 1 : 0) + int_len + ((p > 0) ? (1 + p) : 0);
     slen    = (neg ? 1 : 0) + ((p > 0) ? (2 + p) : 1) + 5;
     use_sci = !(good && (flen <= slen));
