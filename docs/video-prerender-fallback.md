@@ -79,5 +79,9 @@ margin.  The scan phase has no formatter cone.
 
 ## 4. Status
 
-Design only.  The current branch keeps the existing renderer; the LUT-branch
-registered counters are the first-line fix.
+The **status-bar pre-render is implemented** in `besm6_video_text.sv`: a
+256×16 single-port BSRAM (1 block) is filled during active video and read by
+the vblank framebuffer pass; the 64-bit RET/CYC fields come from sequential
+digit arrays instead of `oct_field_char`.  The DEBUG/MENU page RAM remains
+design-only.  The existing video tests pass in simulation; module-level
+timing/area is deferred while the 8.33 P&R owns the heavy lock.

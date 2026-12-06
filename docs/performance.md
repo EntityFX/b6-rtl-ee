@@ -620,15 +620,32 @@ pre-render (2×128×16 = 4,096 bits, 1 BSRAM or 256 DFF) so the CPI/time/page
 formatter leaves the pixel path; the DEBUG/MENU page pre-render remains the
 6-DPX9B fallback.
 
-**D5 pre-render fallback (design only).**  If a formatter cone remains, use a
-128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM), filled
-during blanking by the existing `debug_char`/`menu_char` functions at 2 clocks
-per cell (12,288 clocks, well inside the ~36,000-clock vblank), then scanned
-like `page0`/`page1`.  Budget: the measured merged branch is **222/340 BSRAM**;
-a status-bar pre-render is +1 BSRAM (or 256 DFF), and the page pre-render is +6
-DPX9B: **229/340 (67.4 %), 111 free** (or 228/340 if the status bar uses
-DFF).  Separate DEBUG+MENU RAMs give 235/340 (69.1 %), 105 free.  Details and
-validation plan: `docs/video-prerender-fallback.md`.
+**P1.1 status-bar pre-render (implemented).**  The top two rows
+(2 × FB_COLS × 16 = 4,096 bits at 128 columns) are now pre-rendered into a
+256×16 single-port BSRAM (**1 block**) during active video, one frame ahead of
+the vblank framebuffer pass.  The scan path uses the registered `status_q`
+instead of calling `status_char`; the 64-bit RET/CYC fields are formatted by a
+sequential 66-bit shift extractor into 22 three-bit digit arrays, so the
+per-cell status formatter no longer contains the 64-bit variable shift.  The
+status RAM is written only while `rnd_active=0` and read only during the vblank
+render, so one port is sufficient.  The merged video tests (text, wide, scroll,
+debug-mem, Tang UI, VGA board) pass 45/45 in the simulation/source subset; the
+wide module synth measured **25 DPX9B** total, i.e. +1 over the merged
+scrollback baseline.  Exact module LUT/timing delta is deferred because the
+8.33 P&R owns the lock.  The 301-cell status cone is expected to leave the
+**pixel scan path**; the pre-render engine still calls `status_char` but
+without the 64-bit RET/CYC formatting, and the DEBUG/MENU page formatter
+remains the next candidate.
+
+**D5 page pre-render fallback (design only).**  If a formatter cone remains,
+use a 128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM),
+filled during blanking by the existing `debug_char`/`menu_char` functions at 2
+clocks per cell (12,288 clocks, well inside the ~36,000-clock vblank), then
+scanned like `page0`/`page1`.  Budget: the measured merged branch is
+**222/340 BSRAM**; the implemented status bar is +1 BSRAM, and the page
+pre-render is +6 DPX9B: **229/340 (67.4 %), 111 free**.  Separate DEBUG+MENU
+RAMs give 235/340 (69.1 %), 105 free.  Details and validation plan:
+`docs/video-prerender-fallback.md`.
 
 ## 3. Optimization backlog
 
