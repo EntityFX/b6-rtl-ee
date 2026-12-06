@@ -279,9 +279,9 @@ class _RssSampler(threading.Thread):
             pass
 
     def run(self) -> None:
+        self.sample()
         while not self.stop.wait(0.1):
             self.sample()
-        self.sample()
 
 
 def _kill_process_tree(pid: int) -> None:
@@ -386,27 +386,38 @@ def tree_digest(root: Path, suffixes: set[str] | None = None) -> str:
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
 
 
-def csharp_reference_identity(csharp_prefix: list[str],
-                              repo: Path) -> str:
+def csharp_reference_identity(csharp_prefix: list[str], repo: Path,
+                              origin: str = "") -> str:
     """Identify the reference implementation and its runtime.
 
-    With a built bridge the executable directory is the reference: its
-    ``Besm6.*`` assemblies and the bridge itself.  With ``dotnet run`` the
-    source trees stand in for the not-yet-built assemblies.
+    An executable we just built (or ``dotnet run``) is identified by the source
+    trees, so an incremental rebuild that only changes PE timestamps does not
+    invalidate the result cache.  An explicitly supplied or pre-existing
+    executable is identified by the executable directory itself, because its
+    provenance is unknown.
     """
     exe = Path(csharp_prefix[0])
+    source_based = origin in ("built once before jobs", "dotnet run")
     parts: list[str] = []
-    if exe.suffix.lower() == ".exe":
+    if exe.suffix.lower() == ".exe" and not source_based:
         parts.append("mode=exe")
         parts.append("exeDir=" + tree_digest(
             exe.parent, {".exe", ".dll", ".json"}))
         parts.append("exe=" + sha256_file(exe))
     else:
-        parts.append("mode=dotnet-run")
+        parts.append("mode=source" if source_based else "mode=dotnet-run")
         parts.append("bridge=" + tree_digest(
             TOOLS / "CSharpBridge", {".cs", ".csproj", ".props", ".targets"}))
         parts.append("reference=" + tree_digest(
             repo / "src", {".cs", ".csproj", ".props", ".targets"}))
+        root_files = [
+            f"{path.name} {sha256_file(path)}"
+            for path in sorted(repo.glob("*"))
+            if path.is_file()
+            and path.suffix.lower() in {".props", ".targets", ".json"}
+        ]
+        parts.append("referenceRoot=" + hashlib.sha256(
+            "\n".join(root_files).encode("utf-8")).hexdigest())
     dotnet = shutil.which("dotnet")
     if dotnet:
         try:
@@ -1475,8 +1486,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
 
 def markdown_table(records: list[dict]) -> str:
     lines = [
-        "| # | job | status | retired | cycles | state | mem diff | output | first blocker / reason |",
-        "|---:|---|---|---:|---:|---|---:|---|---|",
+        "| # | job | status | retired | cycles | rtl s | peak MB | state | mem diff | output | first blocker / reason |",
+        "|---:|---|---|---:|---:|---:|---:|---|---:|---|---|",
     ]
     for index, record in enumerate(records, start=1):
         checks = record.get("checks", {})
@@ -1493,26 +1504,35 @@ def markdown_table(records: list[dict]) -> str:
             out = f"FAIL({output.get('rtlChars')}/{output.get('csharpChars')})"
         else:
             out = "n/a"
+        timings = record.get("timings") or {}
+        rtl_s = timings.get("rtl", "n/a")
+        peak = timings.get("rtlPeakRssMB")
+        peak_text = "n/a" if peak is None else str(peak)
         reason = str(record.get("reason") or "").replace("|", "\\|")
         lines.append(
             f"| {index} | {record.get('dub')} | **{record.get('status')}** | "
             f"{record.get('retired', 'n/a')} | {record.get('cycles', 'n/a')} | "
+            f"{rtl_s} | {peak_text} | "
             f"{state} | {mem} | {out} | {reason} |")
     return "\n".join(lines) + "\n"
 
 
 def print_table(records: list[dict]) -> None:
-    print("job\tstatus\tretired\tcycles\tstate\tmem\tdout\treason")
+    print("job\tstatus\tretired\tcycles\trtl_s\tpeak_mb\tstate\tmem\tdout\treason")
     for record in records:
         checks = record.get("checks", {})
         memory = record.get("memory") or {}
         output = record.get("output") or {}
+        timings = record.get("timings") or {}
+        peak = timings.get("rtlPeakRssMB")
         reason = record.get("reason") or ""
         print("\t".join([
             record.get("dub", ""),
             str(record.get("status", "")),
             str(record.get("retired", "")),
             str(record.get("cycles", "")),
+            str(timings.get("rtl", "")),
+            "" if peak is None else str(peak),
             "ok" if checks.get("state") else "FAIL",
             str(memory.get("mismatches", "n/a")),
             "ok" if output.get("match") else "FAIL",
@@ -1734,17 +1754,18 @@ def main(argv: list[str] | None = None) -> int:
             args.csharp_build_timeout,
             run_dir / "csharp-build.log",
             build=not args.no_build_csharp)
-        csharp_identity = csharp_reference_identity(csharp_prefix, repo)
+        csharp_identity = csharp_reference_identity(
+            csharp_prefix, repo, csharp_origin)
         tapes_identity = tree_digest(repo / "tapes")
     except JobError as exc:
         print(f"setup failed: {exc}", file=sys.stderr)
         return 2
-    csharp_cache = CsharpCache(
-        args.cache_dir, enabled=not args.no_cache)
+    cache_dir = args.cache_dir.resolve()
+    csharp_cache = CsharpCache(cache_dir, enabled=not args.no_cache)
     print(f"C# reference: {' '.join(csharp_prefix)} ({csharp_origin})")
     print(f"C# identity:  {csharp_identity[:16]}")
     print(f"tapes:        {tapes_identity[:16]}")
-    print("C# cache:     " + ("off" if args.no_cache else str(args.cache_dir)))
+    print("C# cache:     " + ("off" if args.no_cache else str(cache_dir)))
 
     defines = list(args.define)
     if args.pipe_core and "BESM6_PIPE_CORE" not in defines:
@@ -1773,7 +1794,7 @@ def main(argv: list[str] | None = None) -> int:
         "compileTimeout": args.compile_timeout,
         "csharpReferenceIdentity": csharp_identity,
         "tapesIdentity": tapes_identity,
-        "cacheDir": None if args.no_cache else str(args.cache_dir),
+        "cacheDir": None if args.no_cache else str(cache_dir),
         "csharpBuild": str(run_dir / "csharp-build.log"),
         "parallelism": args.jobs,
         "traceOnFail": bool(args.trace_on_fail),

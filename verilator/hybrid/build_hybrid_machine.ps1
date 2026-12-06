@@ -195,8 +195,10 @@ $filelist = Join-Path $Repo "sv\rtl\besm6_rtl.f"
 if ($seenFiles.Add([IO.Path]::GetFullPath($filelist))) { $allFiles.Add($filelist) }
 # The build recipe is an input too: changing flags must not silently reuse a
 # binary produced by the old recipe.
-$scriptPath = [IO.Path]::GetFullPath($MyInvocation.MyCommand.Path)
-if ($seenFiles.Add($scriptPath)) { $allFiles.Add($scriptPath) }
+if ($MyInvocation.MyCommand.Path) {
+    $scriptPath = [IO.Path]::GetFullPath($MyInvocation.MyCommand.Path)
+    if ($seenFiles.Add($scriptPath)) { $allFiles.Add($scriptPath) }
+}
 Add-IncludeClosure $allFiles $seenFiles @(
     (Join-Path $Repo "sv\rtl"),
     (Join-Path $Repo "sv\tb"),
@@ -350,7 +352,9 @@ if ($SkipBuild -and (Test-Path $Exe)) {
           ((Get-Content -LiteralPath $FingerprintFile -Raw).Trim() -eq $Fingerprint)) {
     $buildNeeded = $false
     $cacheState = "hit (existing build)"
-} elseif (-not $Force -and -not $NoCache -and (Test-Path (Join-Path $cacheDir "Vbesm6_machine_tb.exe"))) {
+} elseif (-not $Force -and -not $NoCache -and
+          (Test-Path (Join-Path $cacheDir "Vbesm6_machine_tb.exe")) -and
+          ((Get-Item (Join-Path $cacheDir "Vbesm6_machine_tb.exe")).Length -gt 0)) {
     if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
     New-Item -ItemType Directory -Force $Out | Out-Null
     Copy-Item -LiteralPath (Join-Path $cacheDir "Vbesm6_machine_tb.exe") -Destination $Exe -Force

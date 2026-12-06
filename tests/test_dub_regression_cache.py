@@ -96,6 +96,21 @@ class CsharpCacheStoreTests(unittest.TestCase):
             self.assertFalse((root / "cache" / "key").exists())
 
 
+class RunCommandTests(unittest.TestCase):
+    def test_captures_output_log_and_peak_rss(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "command.log"
+            result = dub_regression.run_command(
+                [sys.executable, "-c", "print('hello from child')"],
+                cwd=ROOT, timeout=30, log_path=log)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("hello from child", result.stdout)
+            self.assertTrue(log.is_file())
+            self.assertIn("[exit 0", log.read_text(encoding="utf-8"))
+            if dub_regression.psutil is not None:
+                self.assertIsNotNone(result.peak_rss_mb)
+
+
 class BoundedTraceTests(unittest.TestCase):
     def test_no_retired_count_skips_without_running(self):
         result = dub_regression.run_bounded_trace(
