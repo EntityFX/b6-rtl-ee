@@ -35,7 +35,7 @@ opt_clean
 opt
 memory -nomap -no-rw-check
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
-techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map.v
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map_gw5a.v
 opt -fast -mux_undef -undriven -fine
 memory_map
 opt -undriven -fine
@@ -63,3 +63,4 @@ tee -q -o fpga/tang138k/logs/138k-6m25/stat-6m25.json stat -json
 stat
 blackbox =A:whitebox
 write_json fpga/tang138k/logs/138k-6m25/besm6_tang138k_full_meas_6m25.json
+
