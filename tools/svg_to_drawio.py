@@ -43,6 +43,10 @@ def main() -> None:
 
     free_texts = []
     for t in root.iter(SVG + "text"):
+        # Rotated field lists become unreadable when the transform is dropped;
+        # the stage strip already has a short horizontal label, so skip them.
+        if "rotate" in (t.get("transform") or ""):
+            continue
         x, y = _f(t, "x"), _f(t, "y")
         content = "".join(t.itertext()).strip()
         if not content:
@@ -89,9 +93,11 @@ def main() -> None:
         value = html.escape(content, quote=False)
         weight = "fontStyle=1;" if bold else ""
         style = f"text;html=1;align=left;verticalAlign=middle;fontSize={fs:g};{weight}"
+        w = max(40.0, len(content) * fs * 0.55)
+        h = fs * 1.6
         add(
             f'<mxCell id="t{n}" value="{value}" style="{style}" vertex="1" parent="1">'
-            f'<mxGeometry x="{x:g}" y="{y - fs:g}" width="10" height="10" as="geometry"/>'
+            f'<mxGeometry x="{x:g}" y="{y - fs * 1.2:g}" width="{w:g}" height="{h:g}" as="geometry"/>'
             "</mxCell>"
         )
         n += 1
