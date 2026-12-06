@@ -5,6 +5,10 @@ route-completion or timing-closure claim.**  No Yosys, nextpnr or `gowin_pack`
 run was started for this audit; the 8.33 MHz route owned the heavy job at the
 time.  The purpose is to answer one question: *if the route completes, what in
 the mapped netlist could still stop or silently corrupt the `.fs` step?*
+**Post-route update (2026-12-06):** the route later completed and produced a
+routed JSON and a `.fs`; the new `tools/check_routed_primitives.py` passes on
+that routed JSON.  See §9.  The artifact is a measurement-top result with the
+manifest's `-NoSdc`/pixel-clock caveat; it is not a timing or board claim.
 
 ## 1. Inputs and provenance
 
@@ -236,4 +240,56 @@ This document is static analysis of an existing mapped JSON, the installed
 chipdb and the `gowin_pack`/apycula source.  It does **not** claim a fit,
 routed design, fmax, WNS, timing closure, `.fs`, board bitstream, PLL lock,
 HDMI link or hardware behaviour.  The 8.33 MHz route was still running and no
-routed JSON or `.fs` existed when the audit was taken.
+routed JSON or `.fs` existed when the original audit was taken.
+
+## 9. Post-route checker result (2026-12-06)
+
+The constrained 8.33 MHz run later completed and wrote:
+
+| Item | Value |
+|---|---|
+| Routed JSON | `…\138k-8m33-x0\pnr-20261206-152206\besm6_tang138k_full_meas_8m33_x0-routed-b0.5-s1.json` |
+| Size / SHA-256 | 371 728 199 B / `C7659BA24590A2241EC7B0B5DFF529E3C2870DA43156F8E61372DB1894EBFC22` |
+| `.fs` artifact | `…\besm6_tang138k_full_meas_8m33_x0-b0.5-s1.fs`, 41 746 156 B / `F37118BF176530499080772930C881585E6DB25A3956EF51598474074967FC88` |
+| Manifest caveat | `-NoSdc`; all clocks compared to 8.333 MHz; pixel domain **FAIL vs 25 MHz**, not checked against 40 ns.  This is **not** timing closure. |
+
+Checker command (read-only; no nextpnr/Yosys/`gowin_pack`):
+
+```powershell
+python -X utf8 tools/check_routed_primitives.py `
+  C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33-x0\pnr-20261206-152206\besm6_tang138k_full_meas_8m33_x0-routed-b0.5-s1.json `
+  --expected-stat C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33\stat-8m33.json
+```
+
+Result: **PASS, exit 0**.
+
+| Check | Result |
+|---|---|
+| `CLKDIV2` | 0 — OK |
+| DSP (`MULT*`/`PADD*`) | none — OK |
+| BSRAM types | `SP` 200, `DP` 20, `SDP` 2; total 222 — **normalized** |
+| Un-normalized X9 (`SPX9`/`DPX9B`/`SDPX9B`) | none |
+| `BSRAM_SUBTYPE` tokens | 222 / 222 — OK |
+| `BUFG` / `GSR` / `PINCFG` | 1 / 1 / 1 — OK |
+| Constants / clock spine | `GOWIN_GND` 1, `GOWIN_VCC` 1, `SPINE_SELECT` 1 |
+| LUT bucket | 71 899 vs 60 434 mapped (**1.19x**) — OK |
+| DFF bucket | 17 752 vs 17 751 (**1.00x**) — OK |
+| ALU bucket | 12 140 vs 11 233 (**1.08x**) — OK |
+| BSRAM bucket | 222 vs 222 (**1.00x**) — OK |
+
+The routed JSON's cell types are `LUT4` 40 851, `LUT3` 19 988, `DFFCE` 15 253,
+`ALU` 12 140, `MUX2_LUT5` 7 204, `LUT2` 6 883, `LUT1` 4 177, `DFFRE` 1 329,
+`DFFPE` 734, `MUX2_LUT6` 691, `DFFE` 427, `MUX2_LUT7` 257, `SP` 200,
+`MUX2_LUT8` 89, `OBUF` 27, `DP` 20, `DFFSE` 6, `IBUF` 6, `DFF` 3, `SDP` 2,
+`BUFG` 1, `SPINE_SELECT` 1, `PINCFG` 1, `GSR` 1, `GOWIN_GND` 1, `GOWIN_VCC` 1.
+
+A negative-control run on a synthetic routed JSON containing `CLKDIV2`,
+`MULT12X12` and `SPX9` exits **1** and lists the blockers; the checker is not a
+no-op.
+
+**Interpretation:** for this routed netlist, the primitive/BEL/fuse-type
+preconditions are satisfied: the BSRAM X9 types were normalized by nextpnr,
+there is no `CLKDIV2`/DSP, and the single `BUFG`/`GSR`/`PINCFG` are present.
+This does **not** validate the `.fs`, the `-NoSdc` timing, the pixel-clock
+constraint, the board pinout or the hardware.  The `.fs` exists as an artifact
+of the constrained run; no fit/bitstream/timing claim follows.

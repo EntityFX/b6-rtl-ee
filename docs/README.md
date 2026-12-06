@@ -87,7 +87,10 @@ in-flight документ. После его слияния `[planned]` зам�
   рекомендуемый первый bitstream (8,33 МГц); supporting к `boards.md` §2.1.
 - [`packer-readiness.md`](packer-readiness.md) — статический аудит mapped JSON
   против chipdb/`gowin_pack` для GW5AST-138C: перечень примитивов, BSRAM X9,
-  CLKDIV2, DSP и checklist перед `.fs`; не является `.fs`/fit.
+  CLKDIV2, DSP, routed-JSON checker и checklist перед `.fs`; не является `.fs`.
+- [`boardtop-readiness.md`](boardtop-readiness.md) — статический аудит
+  board-top портов против реального Dock CST: 18/60 назначено, VGA/RGB/TMDS/
+  PS-2 gaps, дубликаты CST и checklist; не является fit/bitstream.
 - [`diagrams/DESIGN.md`](diagrams/DESIGN.md) — правила схем.
 
 ## Порядок чтения
