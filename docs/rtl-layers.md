@@ -42,6 +42,7 @@ sv/rtl/
 `besm6_boot_rom.sv`, `besm6_boot_copy.sv`, `besm6_irq_ctrl.sv`,
 `besm6_timer.sv`, `besm6_rtc.sv`, `besm6_supervisor.sv`,
 `besm6_debug_mem.sv`, `besm6_guest_mmio.sv`, `besm6_uart.sv`,
+`besm6_periph_bridge.sv`,
 `soc-топы`: `besm6_soc_top.sv`, `besm6_soc_boot_top.sv`,
 `besm6_soc_dram_top.sv`, `besm6_soc_full_top.sv`, `besm6_soc_mmu_top.sv`,
 `besm6_soc_monsys_top.sv`, `besm6_soc_periph_top.sv`,
@@ -75,6 +76,10 @@ media и явно помечается как sim-only.
 `besm6_tang_clock.sv`, `besm6_tang138k_top.sv`, `besm6_tang_vga_board.sv`,
 `besm6_tang_sd_menu.sv`. Board-обёртки для A200T/Zynq живут в
 `fpga/a200t/`, `fpga/zynq/`.
+
+### tb/system (не RTL-слой)
+`besm6_machine.sv` — simulation-обёртка полной машины для Verilator; в
+целевом дереве переезжает в `sv/tb/system/`, не в `sv/rtl/`.
 
 ## Спорные места (решить до переноса)
 
@@ -117,6 +122,23 @@ common  ←  cpu  ←  soc  ←  services  ←  storage
 Каждая волна — отдельный коммит «move only» + обновление `.f`, include,
 тестов и скриптов. Логика не меняется. Сравнение площади/путей — после
 разблокировки synth.
+
+## Известные ловушки миграции
+
+- **Standalone-компиляция.** Многие тесты компилируют `besm6_media.sv` (и
+  другие крупные файлы) отдельно. После разбиения новые leaf-файлы нужно либо
+  `include`-ить из фасада с include-guard, либо обновлять все `SOURCES`-списки
+  в тестах. Иначе elaboration падает.
+- **Тесты, проверяющие литералы.** `tests/test_besm6_rtl.py` ищет конкретные
+  строки в `besm6_media.sv` (`m_at`, `DISK_BASE_ADDR`, `MEDIA_WORDS`, формы
+  ASSIGN M[13]). При переносе нужно осознанно обновить тест или оставить
+  совместимый фасад.
+- **Порядок в `.f`.** Пакет должен компилироваться раньше пользователей;
+  строгий алфавитный порядок придётся нарушить одним исключением и
+  задокументировать его.
+- **Явные SOURCES в тестах.** `core_pipe_lockstep`, `isa_sweep`, `random`,
+  `cpu_top_pipe_lockstep`, `machine_pipe` перечисляют файлы вручную — их надо
+  обновлять в том же коммите, что и `.f`.
 
 ## Чего не делать сейчас
 
