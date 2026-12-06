@@ -1,0 +1,111 @@
+// ===========================================================================
+// Tang Mega 138K Dock: merged standard + RGB666 board pin constraints.
+//
+// Single CST for `besm6_tang138k_vga_board_top`:
+//   * 18 standard Dock pins (clock, reset, two keys, UART, SD, eight LEDs)
+//     from `tang138k_dock.cst`;
+//   * 22 RGB666 / sync / pixel-clock pins (pclk, DE, HS, VS, 6:6:6 RGB)
+//     from `tang138k_dock_rgb666_lcd.cst`.
+//   = 40 exposed board ports, 40 distinct balls.
+//
+// Do NOT add `tang138k_dock.cst` or `tang138k_dock_rgb666_lcd.cst` together
+// with this file: the IO_LOC entries would be duplicated.
+//
+// The RGB666 side is still a PROPOSAL derived from the Sipeed 138K example
+// balls (`lcd_rgb666_screen`).  Confirm the 40-pin FPC/adapter pinout, the
+// 3.3 V bank, and the panel reset/backlight/ground pins before programming a
+// board.  The standard Dock locations are the Sipeed all-pin locations.
+//
+// Verified by `tools/check_board_cst.py` and
+// `tests/test_tang138k_board_cst.py`: 18 + 22 = 40 ports, no duplicate ball,
+// no duplicate port, and every wrapper port covered.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// Standard Dock pins (18) -- from tang138k_dock.cst
+// ---------------------------------------------------------------------------
+IO_LOC  "clk_50m_i" V22;
+IO_PORT "clk_50m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
+IO_LOC  "dock_rst_n_i" AA13;
+IO_PORT "dock_rst_n_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "key_i[0]" AB13;
+IO_PORT "key_i[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "key_i[1]" Y12;
+IO_PORT "key_i[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "uart_rx_i" V14;
+IO_PORT "uart_rx_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "uart_tx_o" U15;
+IO_PORT "uart_tx_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_sclk_o" V15;
+IO_PORT "sd_sclk_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_mosi_o" Y16;
+IO_PORT "sd_mosi_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_miso_i" AA15;
+IO_PORT "sd_miso_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "sd_cs_n_o" W15;
+IO_PORT "sd_cs_n_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[0]" T18;
+IO_PORT "led_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[1]" R18;
+IO_PORT "led_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[2]" R17;
+IO_PORT "led_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[3]" P16;
+IO_PORT "led_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[4]" U21;
+IO_PORT "led_o[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[5]" T21;
+IO_PORT "led_o[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[6]" R19;
+IO_PORT "led_o[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[7]" P19;
+IO_PORT "led_o[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// RGB666 LCD interface (22) -- from tang138k_dock_rgb666_lcd.cst
+// PROPOSAL / VERIFY-SCHEMATIC: Sipeed example balls, not a VGA connector.
+// ---------------------------------------------------------------------------
+IO_LOC  "pclk_o"    L19;
+IO_PORT "pclk_o"    IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "de_o"      L14;
+IO_PORT "de_o"      IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "hsync_o"   N20;
+IO_PORT "hsync_o"   IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "vsync_o"   L15;
+IO_PORT "vsync_o"   IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[5]" K21;
+IO_PORT "rgb6_r[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[4]" K22;
+IO_PORT "rgb6_r[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[3]" J22;
+IO_PORT "rgb6_r[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[2]" H22;
+IO_PORT "rgb6_r[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[1]" G17;
+IO_PORT "rgb6_r[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_r[0]" G18;
+IO_PORT "rgb6_r[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[5]" L18;
+IO_PORT "rgb6_g[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[4]" N22;
+IO_PORT "rgb6_g[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[3]" M22;
+IO_PORT "rgb6_g[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[2]" M21;
+IO_PORT "rgb6_g[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[1]" L21;
+IO_PORT "rgb6_g[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_g[0]" K18;
+IO_PORT "rgb6_g[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[5]" M20;
+IO_PORT "rgb6_b[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[4]" L16;
+IO_PORT "rgb6_b[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[3]" K16;
+IO_PORT "rgb6_b[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[2]" N18;
+IO_PORT "rgb6_b[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[1]" N19;
+IO_PORT "rgb6_b[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;
+IO_LOC  "rgb6_b[0]" M18;
+IO_PORT "rgb6_b[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24 BANK_VCCIO=3.3;

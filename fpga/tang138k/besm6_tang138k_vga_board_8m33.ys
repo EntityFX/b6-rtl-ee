@@ -1,0 +1,92 @@
+# Tang 138K VGA/RGB666 BOARD-TOP mapped co-synthesis, 8.33 MHz SoC profile.
+#
+# THIS IS THE VGA/RGB666 BOARD ARTIFACT, NOT THE MEASUREMENT TOP.
+#
+# Top:   besm6_tang138k_vga_board_top
+# CST:   fpga/tang138k/tang138k_dock_vga_rgb666.cst (40 pins)
+# SDC:   fpga/tang138k/tang138k_8m33.sdc (8.333 MHz SoC / 25 MHz pixel)
+#
+# The measurement recipe (besm6_tang138k_full_meas_8m33.ys) uses the trimmed
+# measurement wrapper and the placeholder camera-net VGA CST.  This recipe
+# uses the 40-pin board wrapper instead: 18 standard Dock pins + 22
+# RGB666/sync/pixel-clock pins.  The RGB666 pin set is still a PROPOSAL derived
+# from the Sipeed 138K LCD examples; see docs/boardtop-readiness.md.
+#
+# Clock profile (same as the 8m33 measurement build):
+#   clk_soc = 50 MHz / 6 = 8_333_333 Hz
+#   clk_pix = 50 MHz / 2 = 25_000_000 Hz
+#
+# Hosted math is tied off with BESM6_NO_HOSTED_MATH (real besm6_math still
+# OOMs in Gowin techmap).  Print, media, SD/FAT menu and the full 128x48
+# three-page video stay real.  The filelist is the full 138K board list,
+# fpga/tang138k/besm6_tang138k.f.
+#
+# The Gowin ABC9 prefix is identical to the 8m33 measurement recipe, including
+# the GW5A BRAM map (+/gowin/brams_map_gw5a.v), maxlut 8 ABC9 and
+# `setundef -zero`.
+#
+# Run from the repository root (not run by this commit):
+#   pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
+#     -Stage All -Top vga_board -Profile 8m33_vga `
+#     -RequireTimingGate -KeepRoutedJson
+#
+# Direct Yosys equivalent:
+#   yosys -Q -m slang -l fpga/tang138k/logs/138k-8m33-vga-board/synth-8m33-vga-board.log \
+#         -s fpga/tang138k/besm6_tang138k_vga_board_8m33.ys
+#
+# Outputs (distinct from the measurement build):
+#   fpga/tang138k/logs/138k-8m33-vga-board/besm6_tang138k_vga_board_8m33.json
+#   fpga/tang138k/logs/138k-8m33-vga-board/stat-8m33-vga-board.json
+
+read_slang --single-unit --unroll-limit 16000 \
+  -D BESM6_NO_HOSTED_MATH=1 \
+  -f fpga/tang138k/besm6_tang138k.f \
+  --top besm6_tang138k_vga_board_top
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
+hierarchy -check -top besm6_tang138k_vga_board_top
+proc
+check
+opt_expr
+check
+opt_clean
+opt -nodffe -nosdff
+fsm
+opt
+wreduce
+peepopt
+opt_clean
+opt
+memory -nomap -no-rw-check
+memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map_gw5a.v
+opt -fast -mux_undef -undriven -fine
+memory_map
+opt -undriven -fine
+techmap -map +/techmap.v -map +/gowin/arith_map.v
+opt -fast
+flatten
+iopadmap -bits -inpad IBUF O:I -outpad OBUF I:O -toutpad TBUF ~OEN:I:O -tinoutpad IOBUF ~OEN:O:I:IO A:top
+opt_clean
+dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 -cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r -cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x
+techmap -map +/gowin/cells_map.v
+techmap -map +/gowin/cells_latch.v
+opt_expr -mux_undef
+simplemap
+read_verilog -icells -lib -specify -DTIMING=1 +/abc9_model.v
+abc9 -maxlut 8 -W 500
+clean
+techmap -map +/gowin/cells_map.v
+opt_lut_ins -tech gowin
+hilomap -singleton -hicell VCC V -locell GND G
+clean
+# x is a don't-care; tie it to 0 so every DFF D has a real driver. This
+# removes the zero-driver DFFs that trip nextpnr create_passthrough_luts.
+setundef -zero
+autoname
+hierarchy -check
+check -noinit
+tee -q -o fpga/tang138k/logs/138k-8m33-vga-board/stat-8m33-vga-board.json stat -json
+stat
+blackbox =A:whitebox
+write_json fpga/tang138k/logs/138k-8m33-vga-board/besm6_tang138k_vga_board_8m33.json
