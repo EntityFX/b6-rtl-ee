@@ -340,6 +340,46 @@ module besm6_video_text
       status_q <= status_ram[status_raddr];
   end
 
+  // ── pre-rendered DEBUG/MENU page RAM ─────────────────────────────────
+  // debug_char / mem_char / menu_char are wide formatter muxes.  They are
+  // evaluated only by the format engine during vblank and stored as
+  // {attr, char} cells in one shared page RAM; the pixel scan path reads the
+  // RAM exactly like page0/page1.  The RAM is FB_COLS x FB_ROWS cells
+  // (128x48 = 98,304 bits) in both geometries; 80x30 uses a smaller array.
+  localparam int PAGE_RAM_CELLS = FB_COLS * FB_ROWS;
+  localparam int PAGE_RAM_AW    = (PAGE_RAM_CELLS <= 1) ? 1
+                                                          : $clog2(PAGE_RAM_CELLS);
+  // Two clocks per cell gives the formatter a relaxed path.  The pass starts
+  // whenever the framebuffer renderer is idle and a fresh snapshot is needed;
+  // the vblank render consumes the completed snapshot.
+  localparam int PAGE_PRE_CLKS = 2;
+
+  logic [15:0] page_ram [0:PAGE_RAM_CELLS-1];
+  logic [15:0] page_q;
+  logic        page_we, page_re;
+  logic [PAGE_RAM_AW-1:0] page_waddr, page_raddr;
+  logic [15:0] page_wdata;
+  logic        page_pre_busy;
+  logic [1:0]  page_pre_phase;
+  logic        page_needs_ram;
+  logic [ROW_W-1:0] page_pre_row;
+  logic [COL_W-1:0] page_pre_col;
+  logic [15:0] page_pre_data;
+  logic        page_pre_pending;
+  logic [1:0]  page_pre_kind_q;
+  logic [16:0] page_pre_base_q;
+
+  always_ff @(posedge clk) begin
+    if (page_we)
+      page_ram[page_waddr] <= page_wdata;
+  end
+  always_ff @(posedge clk) begin
+    if (rst)
+      page_q <= {ATTR_DBG, SPACE};
+    else if (page_re)
+      page_q <= page_ram[page_raddr];
+  end
+
   // One octal digit per clock from the most significant end.  A 66-bit
   // shift register holds {2'b0, 64-bit value}; the top three bits are the
   // next digit, so the path is a 3-bit slice, not a variable shifter.
@@ -453,7 +493,8 @@ module besm6_video_text
   logic        render_start;
 
   assign render_start = (hc == 12'd0) && (vc == 12'(V_VISIBLE)) &&
-                        page_ready && !rnd_active;
+                        page_ready && !rnd_active &&
+                        (!page_needs_ram || page_pre_pending);
   assign fb_we = rnd_active_d;
   assign fb_we_addr = rnd_idx_d;
 
@@ -1577,6 +1618,26 @@ module besm6_video_text
     mem_char = c;
   endfunction
 
+  // Format engine source: this is the only consumer of debug_char/mem_char/
+  // menu_char in the frame path.  It runs during vblank (2 clocks per cell),
+  // not in the pixel scan.
+  function automatic logic [15:0] page_pre_cell(
+      input logic [ROW_W-1:0] row,
+      input logic [COL_W-1:0] col);
+    automatic logic [ROW_W-1:0] lr;
+    lr = row - ROW_W'(TEXT_TOP);
+    if (page_sel_i == 2'd2) begin
+      if (mem_view_i)
+        page_pre_cell = {ATTR_DBG,
+                         mem_char(lr, col, dump_rdata_i, dump_base_i,
+                                  dump_valid_i)};
+      else
+        page_pre_cell = {ATTR_DBG, debug_char(lr, col)};
+    end else begin
+      page_pre_cell = {menu_attr(lr), menu_char(lr, col)};
+    end
+  endfunction
+
   function automatic logic [23:0] palette(input logic [1:0] idx);
     case (idx)
       2'd0: palette = 24'hC0C0C0;
@@ -1629,7 +1690,17 @@ module besm6_video_text
     // start at framebuffer row 2*TEXT_TOP.  dump_idx_o is the word index for
     // the cell in the *next* data cycle, exactly like the page-ring read.
     // Word select is a small compare tree, not a division by MEM_WORD_STRIDE.
-    if (rnd_active && (rnd_page == 2'd2) && mem_view_i &&
+    if (page_pre_busy && (page_sel_i == 2'd2) && mem_view_i &&
+        (page_pre_row >= ROW_W'(2 * TEXT_TOP)) &&
+        (page_pre_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
+        (page_pre_col >= COL_W'(MEM_WORD0)) &&
+        (page_pre_col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE))) begin
+      wc = 0;
+      for (ci = 0; ci < MEM_WPR; ci = ci + 1)
+        if (int'(page_pre_col) >= (MEM_WORD0 + ci * MEM_WORD_STRIDE))
+          wc = ci;
+      dump_idx_o = 7'((page_pre_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
+    end else if (rnd_active && (rnd_page == 2'd2) && mem_view_i &&
         (rnd_row >= ROW_W'(2 * TEXT_TOP)) &&
         (rnd_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
         (rnd_col >= COL_W'(MEM_WORD0)) &&
@@ -1815,15 +1886,9 @@ module besm6_video_text
             fb_wdata = {ATTR_CUR, ch1};
           else
             fb_wdata = v1 ? {p1_q[15:8], ch1} : {ATTR_TERM, SPACE};
-        end else if (rnd_page == 2'd2) begin
-          fb_wdata = mem_view_i
-                     ? {ATTR_DBG, mem_char(lr, rnd_col_d, dump_rdata_i,
-                                           dump_base_i, dump_valid_i)}
-                     : {ATTR_DBG, debug_char(lr, rnd_col_d)};
         end else begin
-          // lr is ROW_W bits (6 in WIDE128); do not slice it before the menu
-          // functions, or rows 32..45 truncate and repeat rows 0..13.
-          fb_wdata = {menu_attr(lr), menu_char(lr, rnd_col_d)};
+          // DEBUG / MEMORY / MENU: pre-rendered page RAM, no formatter cone.
+          fb_wdata = page_q;
         end
       end
     end else begin : g_compact_render_src
@@ -1859,13 +1924,8 @@ module besm6_video_text
 
         if (rnd_row_d < ROW_W'(TEXT_TOP))
           fb_wdata = status_q;
-        else if (rnd_page == 2'd2)
-          fb_wdata = mem_view_i
-                     ? {ATTR_DBG, mem_char(lr, rnd_col_d, dump_rdata_i,
-                                           dump_base_i, dump_valid_i)}
-                     : {ATTR_DBG, debug_char(lr, rnd_col_d)};
-        else if (rnd_page == 2'd3)
-          fb_wdata = {menu_attr(lr), menu_char(lr, rnd_col_d)};
+        else if ((rnd_page == 2'd2) || (rnd_page == 2'd3))
+          fb_wdata = page_q;
         else if (lr < ROW_W'(CPAGE_ROWS)) begin
           if (rnd_page == 2'd1) attr = ATTR_TERM;
           if (c_q[15:8] == rnd_gen0_cur) ch = c_q[7:0];
@@ -1899,6 +1959,91 @@ module besm6_video_text
         status_pre_row <= ~status_pre_row;
       end else begin
         status_pre_col <= status_pre_col + 8'd1;
+      end
+    end
+  end
+
+  // ── DEBUG/MENU format engine ─────────────────────────────────────────
+  // The page-selected formatter runs only while the framebuffer renderer is
+  // idle, at two clocks per cell.  A completed pass sets page_pre_pending; the
+  // vblank render may start only when that snapshot is ready.  On the real
+  // timing the pass starts late in active video and completes before vblank.
+  logic page_pre_start;
+  assign page_needs_ram = (page_sel_i == 2'd2) || (page_sel_i == 2'd3);
+  assign page_pre_start = page_ready && !rnd_active && !page_pre_busy &&
+                          !page_pre_pending && page_needs_ram;
+  assign page_we    = page_pre_busy && (page_pre_phase == 2'd2);
+  assign page_waddr = PAGE_RAM_AW'(page_pre_row * PAGE_RAM_AW'(FB_COLS) +
+                                   PAGE_RAM_AW'(page_pre_col));
+  assign page_wdata = page_pre_data;
+  assign page_re    = rnd_active &&
+                      ((rnd_page == 2'd2) || (rnd_page == 2'd3));
+  assign page_raddr = PAGE_RAM_AW'(rnd_row * PAGE_RAM_AW'(FB_COLS) +
+                                   PAGE_RAM_AW'(rnd_col));
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      page_pre_busy    <= 1'b0;
+      page_pre_phase   <= 2'd0;
+      page_pre_row     <= ROW_W'(TEXT_TOP);
+      page_pre_col     <= {COL_W{1'b0}};
+      page_pre_pending <= 1'b0;
+      page_pre_kind_q  <= 2'd0;
+      page_pre_base_q  <= 17'd0;
+    end else if (fb_page_switch) begin
+      page_pre_busy    <= 1'b0;
+      page_pre_phase   <= 2'd0;
+      page_pre_row     <= ROW_W'(TEXT_TOP);
+      page_pre_col     <= {COL_W{1'b0}};
+      page_pre_pending <= 1'b0;
+    end else if (render_start && page_needs_ram) begin
+      // Snapshot consumed by this vblank render; next frame formats again.
+      page_pre_pending <= 1'b0;
+    end else if (page_pre_pending &&
+                 (page_pre_kind_q != {page_sel_i[0], mem_view_i})) begin
+      page_pre_pending <= 1'b0;
+    end else if (page_pre_pending && (page_sel_i == 2'd2) && mem_view_i &&
+                 (page_pre_base_q != dump_base_i)) begin
+      page_pre_pending <= 1'b0;
+    end else if (page_pre_start) begin
+      page_pre_busy    <= 1'b1;
+      page_pre_phase   <= 2'd0;
+      page_pre_row     <= ROW_W'(TEXT_TOP);
+      page_pre_col     <= {COL_W{1'b0}};
+      page_pre_pending <= 1'b0;
+      page_pre_kind_q  <= {page_sel_i[0], mem_view_i};
+      page_pre_base_q  <= dump_base_i;
+    end else if (page_pre_busy) begin
+      if ((page_pre_kind_q != {page_sel_i[0], mem_view_i}) ||
+          ((page_sel_i == 2'd2) && mem_view_i &&
+           (page_pre_base_q != dump_base_i))) begin
+        // A page/sub-view/base change mid-fill would mix two snapshots.
+        page_pre_busy    <= 1'b0;
+        page_pre_phase   <= 2'd0;
+        page_pre_pending <= 1'b0;
+        page_pre_row     <= ROW_W'(TEXT_TOP);
+        page_pre_col     <= {COL_W{1'b0}};
+      end else if (page_pre_phase == 2'd0) begin
+        page_pre_phase <= 2'd1;
+      end else if (page_pre_phase == 2'd1) begin
+        // Capture the formatter output after the dump-RAM address pipeline
+        // has had one cycle to return the matching word.
+        page_pre_data  <= page_pre_cell(page_pre_row, page_pre_col);
+        page_pre_phase <= 2'd2;
+      end else begin
+        page_pre_phase <= 2'd0;
+        if (page_pre_col == COL_W'(FB_COLS - 1)) begin
+          page_pre_col <= {COL_W{1'b0}};
+          if (page_pre_row == ROW_W'(FB_ROWS - 1)) begin
+            page_pre_busy    <= 1'b0;
+            page_pre_pending <= 1'b1;
+            page_pre_row     <= ROW_W'(TEXT_TOP);
+          end else begin
+            page_pre_row <= page_pre_row + ROW_W'(1);
+          end
+        end else begin
+          page_pre_col <= page_pre_col + COL_W'(1);
+        end
       end
     end
   end
