@@ -526,19 +526,45 @@ module besm6_video_text
 
   logic        div_busy;
   logic [6:0]  div_cnt;
+  logic        div_phase_q;
   /* verilator lint_off UNUSEDSIGNAL */
   logic [63:0] div_num, div_den, div_q;
   logic [64:0] div_r, div_r_shift;  // wide remainder is arithmetic state
   /* verilator lint_on UNUSEDSIGNAL */
   logic [63:0] div_q_shift;
-  logic        div_ge;
+  logic        div_ge_c;
+  logic [32:0] div_a_hi, div_b_hi;
+  logic [31:0] div_a_lo, div_b_lo;
+  logic        div_ge_hi, div_eq_hi, div_ge_lo;
+  logic [32:0] div_sub_lo;
+  logic        div_borrow;
+  logic [31:0] div_diff_lo;
+  // Two-cycle divider iteration: 32-bit low compare/subtract in phase 0 and
+  // the registered high half/carry in phase 1.  This removes the 65-bit
+  // compare+subtract from the 25 MHz path.
+  logic [32:0] div_a_hi_q, div_b_hi_q;
+  logic        div_ge_hi_q, div_eq_hi_q, div_ge_lo_q;
+  logic        div_borrow_q;
+  logic [31:0] div_diff_lo_q;
+  logic [32:0] div_diff_hi_c;
   logic [15:0] cpi_value;
 
   assign hz_val = (clk_hz_i == 32'd0) ? 32'(CLK_HZ) : clk_hz_i;
   assign tick_now = (tick_div >= (hz_val - 32'd1));
   assign div_r_shift = {div_r[63:0], div_num[63]};
-  assign div_ge = (div_r_shift >= {1'b0, div_den});
-  assign div_q_shift = {div_q[62:0], div_ge};
+  assign div_a_hi = div_r_shift[64:32];
+  assign div_a_lo = div_r_shift[31:0];
+  assign div_b_hi = {1'b0, div_den[63:32]};
+  assign div_b_lo = div_den[31:0];
+  assign div_ge_hi = (div_a_hi > div_b_hi);
+  assign div_eq_hi = (div_a_hi == div_b_hi);
+  assign div_ge_lo = (div_a_lo >= div_b_lo);
+  assign div_sub_lo = {1'b0, div_a_lo} - {1'b0, div_b_lo};
+  assign div_borrow = div_sub_lo[32];
+  assign div_diff_lo = div_sub_lo[31:0];
+  assign div_ge_c = div_ge_hi_q || (div_eq_hi_q && div_ge_lo_q);
+  assign div_diff_hi_c = div_a_hi_q - div_b_hi_q - {32'd0, div_borrow_q};
+  assign div_q_shift = {div_q[62:0], div_ge_c};
 
   // ── helper functions ─────────────────────────────────────────────────
   function automatic logic [7:0] hex_digit(input logic [3:0] v);
@@ -1423,12 +1449,12 @@ module besm6_video_text
         else if (row == 6'd10 && col == 7'd41) c = "E";
         else if (row == 6'd10 && col == 7'd42) c = "T";
         else if (row == 6'd10 && col >= 7'd44 && col <= 7'd72)
-          c = oct_field_char(retired_i, 22, 44, col);
+          c = status_oct_field(1'b0, 44, col);
         else if (row == 6'd11 && col == 7'd40) c = "C";
         else if (row == 6'd11 && col == 7'd41) c = "Y";
         else if (row == 6'd11 && col == 7'd42) c = "C";
         else if (row == 6'd11 && col >= 7'd44 && col <= 7'd72)
-          c = oct_field_char(cycles_i, 22, 44, col);
+          c = status_oct_field(1'b1, 44, col);
         else if (row == 6'd13 && col >= 7'd40)
           c = debug_cpi_char(7'(rcol));
         else if (row == 6'd14 && col >= 7'd40)
@@ -1507,13 +1533,13 @@ module besm6_video_text
       else if (col == 7'd1) c = "E";
       else if (col == 7'd2) c = "T";
       else if (col >= 7'd4 && col <= 7'd32)
-        c = oct_field_char(retired_i, 22, 4, col);
+        c = status_oct_field(1'b0, 4, col);
     end else if (row == 6'd32) begin
       if (col == 7'd0) c = "C";
       else if (col == 7'd1) c = "Y";
       else if (col == 7'd2) c = "C";
       else if (col >= 7'd4 && col <= 7'd32)
-        c = oct_field_char(cycles_i, 22, 4, col);
+        c = status_oct_field(1'b1, 4, col);
     end else if (row == 6'd33) begin
       c = debug_cpi_char(col);
     end else if (row == 6'd34) begin
@@ -2168,32 +2194,57 @@ module besm6_video_text
     if (rst) begin
       div_busy <= 1'b0;
       div_cnt <= 7'd0;
+      div_phase_q <= 1'b0;
       div_num <= 64'd0;
       div_den <= 64'd1;
       div_q <= 64'd0;
       div_r <= 65'd0;
+      div_ge_hi_q <= 1'b0;
+      div_eq_hi_q <= 1'b0;
+      div_ge_lo_q <= 1'b0;
+      div_borrow_q <= 1'b0;
+      div_a_hi_q <= 33'd0;
+      div_b_hi_q <= 33'd0;
+      div_diff_lo_q <= 32'd0;
       cpi_value <= 16'd0;
-    end else if (tick_now) begin
+    end else if (tick_now && !div_busy) begin
       if (retired_i == 64'd0) begin
         cpi_value <= 16'd0;
         div_busy <= 1'b0;
+        div_phase_q <= 1'b0;
       end else begin
         div_num <= cycles_i;
         div_den <= retired_i;
         div_q <= 64'd0;
         div_r <= 65'd0;
         div_cnt <= 7'd64;
+        div_phase_q <= 1'b0;
         div_busy <= 1'b1;
       end
     end else if (div_busy) begin
-      div_num <= {div_num[62:0], 1'b0};
-      div_r <= div_ge ? (div_r_shift - {1'b0, div_den}) : div_r_shift;
-      div_q <= div_q_shift;
-      div_cnt <= div_cnt - 7'd1;
-      if (div_cnt == 7'd1) begin
-        cpi_value <= (div_q_shift[63:16] != 48'd0) ? 16'hFFFF
-                                                    : div_q_shift[15:0];
-        div_busy <= 1'b0;
+      if (!div_phase_q) begin
+        // Phase 0: 32-bit low compare/subtract and high-half compare.
+        div_a_hi_q  <= div_a_hi;
+        div_b_hi_q  <= div_b_hi;
+        div_ge_hi_q <= div_ge_hi;
+        div_eq_hi_q <= div_eq_hi;
+        div_ge_lo_q <= div_ge_lo;
+        div_borrow_q <= div_borrow;
+        div_diff_lo_q <= div_diff_lo;
+        div_phase_q <= 1'b1;
+      end else begin
+        // Phase 1: commit the bit iteration and shift the dividend.
+        div_r <= div_ge_c ? {div_diff_hi_c, div_diff_lo_q}
+                          : {div_a_hi_q, div_a_lo};
+        div_q <= div_q_shift;
+        div_num <= {div_num[62:0], 1'b0};
+        div_cnt <= div_cnt - 7'd1;
+        div_phase_q <= 1'b0;
+        if (div_cnt == 7'd1) begin
+          cpi_value <= (div_q_shift[63:16] != 48'd0) ? 16'hFFFF
+                                                      : div_q_shift[15:0];
+          div_busy <= 1'b0;
+        end
       end
     end
   end
