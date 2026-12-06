@@ -9,6 +9,12 @@
 #
 # The build uses Verilator --binary --timing.  On Windows the generated make
 # recipes need a `make` on PATH and a POSIX sh; we provide both here.
+#
+# Builds are content-addressed.  A SHA-256 over every RTL/TB/C++ input, the
+# filelist, the defines, the build flags and the tool versions decides whether
+# the existing executable can be reused, whether a copy can be taken from the
+# shared cache, or whether a clean rebuild is needed.  A worktree that changes
+# any input therefore cannot silently run an executable built from other RTL.
 
 param(
     [string]$BuildRoot = "$env:TEMP\opencode\vlmachine\hybrid",
@@ -20,7 +26,15 @@ param(
     # Select the four-stage pipeline core instead of the golden core.
     [switch]$PipeCore,
     [switch]$Force,
-    [switch]$SkipBuild
+    # Trust an existing executable without validating its fingerprint.
+    # Intended only for a caller that has just built this exact tree.
+    [switch]$SkipBuild,
+    # Shared cache of finished executables.  Defaults to a sibling of the
+    # parent of BuildRoot so the hybrid-A/B/C/D variants share one cache.
+    [string]$CacheRoot = "",
+    [switch]$NoCache,
+    # Compute and print the input fingerprint, then exit without building.
+    [switch]$PrintFingerprint
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,11 +81,219 @@ $env:PATH = "$Tools;$MingwBin;$(Split-Path -Parent $Sh);$Suite\bin;$Suite\lib;$S
 $env:VERILATOR_ROOT = (Join-Path $Suite "share\verilator").Replace("\", "/")
 
 $Out = Join-Path $BuildRoot "build"
-if ($Force -and (Test-Path $Out)) { Remove-Item -Recurse -Force $Out }
-New-Item -ItemType Directory -Force $Out | Out-Null
 $OutFwd = $Out.Replace('\', '/')
 $RepoFwd = $Repo.Replace('\', '/')
 $Exe = Join-Path $Out "Vbesm6_machine_tb.exe"
+$FingerprintFile = Join-Path $Out "fingerprint.txt"
+$BuildInfoFile = Join-Path $Out "build-info.txt"
+
+if (-not $CacheRoot) {
+    $CacheRoot = Join-Path (Split-Path -Parent $BuildRoot) "hybrid-cache"
+}
+
+# ---------------------------------------------------------------------------
+# Input collection and content fingerprint
+# ---------------------------------------------------------------------------
+
+function Get-RelativeNormalized([string]$Base, [string]$Path) {
+    $baseFull = [IO.Path]::GetFullPath($Base).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $pathFull = [IO.Path]::GetFullPath($Path)
+    if ($pathFull.StartsWith($baseFull, [StringComparison]::OrdinalIgnoreCase)) {
+        $relative = $pathFull.Substring($baseFull.Length)
+    } else {
+        $relative = $pathFull
+    }
+    return $relative.Replace('\', '/')
+}
+
+function Get-FileSha256([string]$Path) {
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+}
+
+# Resolve Verilog `include and C/C++ #include "..." closure from the files
+# actually compiled.  Missing includes are ignored: Verilator will report them
+# if they matter.
+function Add-IncludeClosure {
+    param(
+        [System.Collections.Generic.List[string]]$Files,
+        [System.Collections.Generic.HashSet[string]]$Seen,
+        [string[]]$SearchDirs
+    )
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    foreach ($file in $Files) { $queue.Enqueue($file) }
+    while ($queue.Count -gt 0) {
+        $file = $queue.Dequeue()
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        $text = Get-Content -LiteralPath $file -Raw -ErrorAction SilentlyContinue
+        if ($null -eq $text) { continue }
+        foreach ($match in [regex]::Matches($text, '`include\s+"([^"]+)"')) {
+            $name = $match.Groups[1].Value
+            $candidates = @((Join-Path (Split-Path -Parent $file) $name))
+            foreach ($dir in $SearchDirs) { $candidates += (Join-Path $dir $name) }
+            foreach ($candidate in $candidates) {
+                if (Test-Path -LiteralPath $candidate) {
+                    $full = [IO.Path]::GetFullPath($candidate)
+                    if (-not $Seen.Contains($full)) {
+                        $Seen.Add($full) | Out-Null
+                        $Files.Add($full)
+                        $queue.Enqueue($full)
+                    }
+                    break
+                }
+            }
+        }
+        foreach ($match in [regex]::Matches($text, '(?m)^\s*#\s*include\s+"([^"]+)"')) {
+            $name = $match.Groups[1].Value
+            $candidates = @((Join-Path (Split-Path -Parent $file) $name))
+            foreach ($dir in $SearchDirs) { $candidates += (Join-Path $dir $name) }
+            foreach ($candidate in $candidates) {
+                if (Test-Path -LiteralPath $candidate) {
+                    $full = [IO.Path]::GetFullPath($candidate)
+                    if (-not $Seen.Contains($full)) {
+                        $Seen.Add($full) | Out-Null
+                        $Files.Add($full)
+                        $queue.Enqueue($full)
+                    }
+                    break
+                }
+            }
+        }
+    }
+}
+
+# RTL from the canonical filelist, with besm6_media replaced by the DPI shim.
+$rtl = Get-Content (Join-Path $Repo "sv\rtl\besm6_rtl.f") |
+    Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("//") } |
+    ForEach-Object { (Join-Path $Repo ("sv\rtl\" + $_.Trim())) }
+# Replace the RTL media block with the DPI shim, keeping compile order so
+# the shim's BESM6_MEDIA_PRINT_FLUSH macro is visible to the wrapper.
+$rtl = $rtl | ForEach-Object {
+    if ($_ -match '[\\/]besm6_media\.sv$') {
+        Join-Path $Repo "sv\rtl\besm6_media_dpi.sv"
+    } else {
+        $_
+    }
+}
+$tb = @("besm6_ram.sv", "besm6_machine_tb.sv") |
+    ForEach-Object { Join-Path $Repo ("sv\tb\" + $_) }
+$cpp = @(
+    "hybrid\media_dpi.cpp",
+    "hybrid\vendor\media_model.cpp",
+    "hybrid\vendor\media_capi.cpp"
+) | ForEach-Object { Join-Path $Repo $_ }
+
+$defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
+if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
+
+$allFiles = New-Object System.Collections.Generic.List[string]
+$seenFiles = New-Object System.Collections.Generic.HashSet[string]
+foreach ($file in @($rtl) + @($tb) + @($cpp)) {
+    $full = [IO.Path]::GetFullPath($file)
+    if ($seenFiles.Add($full)) { $allFiles.Add($full) }
+}
+$filelist = Join-Path $Repo "sv\rtl\besm6_rtl.f"
+if ($seenFiles.Add([IO.Path]::GetFullPath($filelist))) { $allFiles.Add($filelist) }
+# The build recipe is an input too: changing flags must not silently reuse a
+# binary produced by the old recipe.
+if ($MyInvocation.MyCommand.Path) {
+    $scriptPath = [IO.Path]::GetFullPath($MyInvocation.MyCommand.Path)
+    if ($seenFiles.Add($scriptPath)) { $allFiles.Add($scriptPath) }
+}
+Add-IncludeClosure $allFiles $seenFiles @(
+    (Join-Path $Repo "sv\rtl"),
+    (Join-Path $Repo "sv\tb"),
+    (Join-Path $Repo "hybrid"),
+    (Join-Path $Repo "hybrid\vendor")
+)
+
+$fileLines = foreach ($file in $allFiles) {
+    if (Test-Path -LiteralPath $file) {
+        "$(Get-RelativeNormalized $Repo $file) $(Get-FileSha256 $file)"
+    }
+}
+$fileLines = @($fileLines | Sort-Object)
+
+$verilatorVersion = (& $Verilator --version 2>&1 | Out-String).Trim()
+$cxxVersion = (& $Cxx --version 2>&1 | Select-Object -First 1)
+$makeVersion = (& $Make --version 2>&1 | Select-Object -First 1)
+
+$configLine = "pipe=$Pipe verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' }) " +
+    "defines=$($defines -join ',') " +
+    "cflags=-D_GLIBCXX_USE_CXX11_ABI=0 ldflags=-static"
+$buildInfo = @(
+    "source fingerprint inputs",
+    "config:    $configLine",
+    "verilator: $verilatorVersion",
+    "g++:       $cxxVersion",
+    "make:      $makeVersion",
+    "files:     $($fileLines.Count)",
+    ""
+) + $fileLines
+$buildInfoText = ($buildInfo -join "`n") + "`n"
+$sha = [Security.Cryptography.SHA256]::Create()
+try {
+    $fingerprintBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($buildInfoText))
+} finally {
+    $sha.Dispose()
+}
+$Fingerprint = ([BitConverter]::ToString($fingerprintBytes) -replace '-', '').ToLowerInvariant()
+$Fingerprint = $Fingerprint.Substring(0, 20)
+
+if ($PrintFingerprint) {
+    "source:      fingerprint=$Fingerprint"
+    "cache dir:   $(Join-Path $CacheRoot $Fingerprint)"
+    "files:       $($fileLines.Count)"
+    "verilator:   $verilatorVersion"
+    "g++:         $cxxVersion"
+    "config:      $configLine"
+    return
+}
+
+# ---------------------------------------------------------------------------
+# Scoped watchdog
+# ---------------------------------------------------------------------------
+
+function Get-ProcessTreeSnapshot {
+    param([int]$RootId, [System.Collections.Generic.HashSet[int]]$Known)
+    $procs = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize `
+        -ErrorAction SilentlyContinue
+    if ($null -eq $procs) { return $null }
+    $byParent = @{}
+    $workingSet = @{}
+    foreach ($p in $procs) {
+        $id = [int]$p.ProcessId
+        $parent = [int]$p.ParentProcessId
+        $workingSet[$id] = [uint64]$p.WorkingSetSize
+        if (-not $byParent.ContainsKey($parent)) {
+            $byParent[$parent] = New-Object System.Collections.Generic.List[int]
+        }
+        $byParent[$parent].Add($id) | Out-Null
+    }
+    $tree = New-Object System.Collections.Generic.HashSet[int]
+    $stack = New-Object System.Collections.Generic.Stack[int]
+    $stack.Push($RootId)
+    while ($stack.Count -gt 0) {
+        $id = $stack.Pop()
+        if (-not $tree.Add($id)) { continue }
+        if ($byParent.ContainsKey($id)) {
+            foreach ($child in $byParent[$id]) { $stack.Push($child) }
+        }
+    }
+    # Keep tracking descendants whose parent already exited (Windows keeps the
+    # original ParentProcessId, so a later poll can no longer walk to them).
+    foreach ($id in @($Known)) {
+        if ($workingSet.ContainsKey($id)) { $tree.Add($id) | Out-Null }
+    }
+    foreach ($id in $tree) { $Known.Add($id) | Out-Null }
+    $sum = [uint64]0
+    foreach ($id in $tree) {
+        if ($workingSet.ContainsKey($id)) { $sum += $workingSet[$id] }
+    }
+    return [pscustomobject]@{
+        Ids   = @($tree)
+        Bytes = $sum
+    }
+}
 
 function Invoke-Watched {
     param(
@@ -84,19 +306,26 @@ function Invoke-Watched {
     $proc = Start-Process -FilePath $Exe -ArgumentList $Arguments -NoNewWindow -PassThru `
         -WorkingDirectory $Repo -RedirectStandardOutput $Log `
         -RedirectStandardError "$Log.err"
-    $peak = 0
+    $peak = [uint64]0
+    $known = New-Object System.Collections.Generic.HashSet[int]
+    $known.Add($proc.Id) | Out-Null
     $killed = $false
     while (-not $proc.HasExited) {
-        $procs = Get-Process -Name g++,cc1plus,as,ld,make,sh,verilator_bin -ErrorAction SilentlyContinue
-        $sum = ($procs | Measure-Object WorkingSet64 -Sum).Sum
-        if ($sum -gt $peak) { $peak = $sum }
-        if ($peak / 1MB -gt $LimitMB) {
-            $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-            $proc | Stop-Process -Force -ErrorAction SilentlyContinue
-            $killed = $true
-            break
+        # Poll the process tree rooted at this build only.  Scanning globally
+        # could charge (and kill) an unrelated compiler or a concurrent build.
+        $snapshot = Get-ProcessTreeSnapshot -RootId $proc.Id -Known $known
+        if ($null -ne $snapshot) {
+            if ($snapshot.Bytes -gt $peak) { $peak = $snapshot.Bytes }
+            if ($peak / 1MB -gt $LimitMB) {
+                foreach ($id in $snapshot.Ids) {
+                    Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+                }
+                $proc | Stop-Process -Force -ErrorAction SilentlyContinue
+                $killed = $true
+                break
+            }
         }
-        Start-Sleep -Milliseconds 200
+        Start-Sleep -Milliseconds 400
     }
     if (-not $killed) { $proc.WaitForExit(); $proc.Refresh() }
     $sw.Stop()
@@ -108,30 +337,52 @@ function Invoke-Watched {
     }
 }
 
-if (-not $SkipBuild -or -not (Test-Path $Exe)) {
-    $rtl = Get-Content (Join-Path $Repo "sv\rtl\besm6_rtl.f") |
-        Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("//") } |
-        ForEach-Object { (Join-Path $Repo ("sv\rtl\" + $_.Trim())).Replace('\', '/') }
-    # Replace the RTL media block with the DPI shim, keeping compile order so
-    # the shim's BESM6_MEDIA_PRINT_FLUSH macro is visible to the wrapper.
-    $rtl = $rtl | ForEach-Object {
-        if ($_ -match '/besm6_media\.sv$') {
-            (Join-Path $Repo "sv\rtl\besm6_media_dpi.sv").Replace('\', '/')
-        } else {
-            $_
+# ---------------------------------------------------------------------------
+# Cache decision
+# ---------------------------------------------------------------------------
+
+$buildNeeded = $true
+$cacheState = "miss"
+$cacheDir = Join-Path $CacheRoot $Fingerprint
+
+if ($SkipBuild -and (Test-Path $Exe)) {
+    $buildNeeded = $false
+    $cacheState = "skipped (explicit -SkipBuild)"
+} elseif (-not $Force -and (Test-Path $Exe) -and (Test-Path $FingerprintFile) -and
+          ((Get-Content -LiteralPath $FingerprintFile -Raw).Trim() -eq $Fingerprint)) {
+    $buildNeeded = $false
+    $cacheState = "hit (existing build)"
+} elseif (-not $Force -and -not $NoCache -and
+          (Test-Path (Join-Path $cacheDir "Vbesm6_machine_tb.exe")) -and
+          ((Get-Item (Join-Path $cacheDir "Vbesm6_machine_tb.exe")).Length -gt 0)) {
+    if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+    New-Item -ItemType Directory -Force $Out | Out-Null
+    Copy-Item -LiteralPath (Join-Path $cacheDir "Vbesm6_machine_tb.exe") -Destination $Exe -Force
+    $Fingerprint | Set-Content -LiteralPath $FingerprintFile -Encoding ascii
+    foreach ($name in @("build.log", "build.log.err", "make.log", "make.log.err", "build-info.txt")) {
+        $cached = Join-Path $cacheDir $name
+        if (Test-Path -LiteralPath $cached) {
+            Copy-Item -LiteralPath $cached -Destination (Join-Path $Out $name) -Force
         }
     }
-    $tb = @("besm6_ram.sv", "besm6_machine_tb.sv") |
-        ForEach-Object { (Join-Path $Repo ("sv\tb\" + $_)).Replace('\', '/') }
-    $cpp = @(
-        "hybrid\media_dpi.cpp",
-        "hybrid\vendor\media_model.cpp",
-        "hybrid\vendor\media_capi.cpp"
-    ) | ForEach-Object { (Join-Path $Repo $_).Replace('\', '/') }
+    $buildNeeded = $false
+    $cacheState = "hit (shared cache)"
+}
 
-    $defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
-    if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
-    "config:     pipe=$Pipe verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' })"
+if (-not $buildNeeded) {
+    "source:      fingerprint=$Fingerprint"
+    "cache:       $cacheState"
+    "cache dir:   $cacheDir"
+} else {
+    "source:      fingerprint=$Fingerprint"
+    "cache:       miss -> clean build"
+    "cache dir:   $cacheDir"
+    if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+    New-Item -ItemType Directory -Force $Out | Out-Null
+    $buildInfoText | Set-Content -LiteralPath $BuildInfoFile -Encoding utf8
+    "config:     $configLine"
+
+    $buildStart = [Diagnostics.Stopwatch]::StartNew()
     if ($CxxOpt) {
         # Verilator's generated makefile hard-assigns OPT_FAST/OPT_SLOW/
         # OPT_GLOBAL, so -CFLAGS cannot override them (it appears earlier on the
@@ -171,8 +422,10 @@ if (-not $SkipBuild -or -not (Test-Path $Exe)) {
         ) + $rtl + $tb + $cpp
         $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")
     }
+    $buildStart.Stop()
     $exitText = if ($null -eq $r.Exit) { "n/a" } else { $r.Exit }
     "build:      exit=$exitText sec=$($r.Sec) peakMB=$($r.PeakMB)"
+    "build total: sec=$([math]::Round($buildStart.Elapsed.TotalSeconds, 1))"
     $errLog = if (Test-Path "$Out\build.log.err") {
         Get-Content "$Out\build.log.err" -Raw
     } else { "" }
@@ -191,13 +444,42 @@ if (-not $SkipBuild -or -not (Test-Path $Exe)) {
     if (-not (Test-Path $Exe)) {
         throw "expected executable missing: $Exe (see $Out\build.log)"
     }
+    $Fingerprint | Set-Content -LiteralPath $FingerprintFile -Encoding ascii
+    if ($buildInfoText -and -not (Test-Path $BuildInfoFile)) {
+        $buildInfoText | Set-Content -LiteralPath $BuildInfoFile -Encoding utf8
+    }
+
+    if (-not $NoCache) {
+        New-Item -ItemType Directory -Force $CacheRoot | Out-Null
+        $tmp = Join-Path $CacheRoot (".tmp-$Fingerprint-$PID")
+        if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+        New-Item -ItemType Directory -Force $tmp | Out-Null
+        Copy-Item -LiteralPath $Exe -Destination (Join-Path $tmp "Vbesm6_machine_tb.exe") -Force
+        $Fingerprint | Set-Content -LiteralPath (Join-Path $tmp "fingerprint.txt") -Encoding ascii
+        $buildInfoText | Set-Content -LiteralPath (Join-Path $tmp "build-info.txt") -Encoding utf8
+        foreach ($name in @("build.log", "build.log.err", "make.log", "make.log.err")) {
+            $source = Join-Path $Out $name
+            if (Test-Path -LiteralPath $source) {
+                Copy-Item -LiteralPath $source -Destination (Join-Path $tmp $name) -Force
+            }
+        }
+        if (Test-Path $cacheDir) {
+            Remove-Item -Recurse -Force $tmp
+        } else {
+            Move-Item -LiteralPath $tmp -Destination $cacheDir
+        }
+        "cache store: $cacheDir"
+    }
 }
 
-$cpp = Get-ChildItem $Out -Recurse -File | Where-Object { $_.Extension -in ".cpp", ".h" }
-$largest = $cpp | Sort-Object Length -Descending | Select-Object -First 1
-"generated C++: $([math]::Round(($cpp | Measure-Object Length -Sum).Sum / 1MB, 2)) MB " +
-    "in $($cpp.Count) files"
-if ($largest) {
-    "largest TU:    $($largest.Name) = $([math]::Round($largest.Length / 1MB, 2)) MB"
+$cppGenerated = @(Get-ChildItem $Out -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in ".cpp", ".h" })
+if ($cppGenerated.Count -gt 0) {
+    $largest = $cppGenerated | Sort-Object Length -Descending | Select-Object -First 1
+    "generated C++: $([math]::Round(($cppGenerated | Measure-Object Length -Sum).Sum / 1MB, 2)) MB " +
+        "in $($cppGenerated.Count) files"
+    if ($largest) {
+        "largest TU:    $($largest.Name) = $([math]::Round($largest.Length / 1MB, 2)) MB"
+    }
 }
 "executable:    $Exe ($([math]::Round((Get-Item $Exe).Length / 1MB, 2)) MB)"

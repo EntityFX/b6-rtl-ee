@@ -69,18 +69,36 @@ compile; same plusargs and comparisons)::
 
     python -X utf8 tools/dub_regression.py --out-root "%TEMP%\\dub-hybrid" ^
         --hybrid-exe "%TEMP%\\opencode\\vlmachine\\hybrid\\build\\Vbesm6_machine_tb.exe"
+
+Run the fast hybrid regression with two bounded workers::
+
+    python -X utf8 tools/dub_regression.py --out-root "%TEMP%\\dub-hybrid" ^
+        --hybrid-exe "%TEMP%\\opencode\\vlmachine\\hybrid\\build\\Vbesm6_machine_tb.exe" ^
+        --jobs 2
+
+The C# bridge is built once before the workers start.  The bridge result is
+cached under ``--cache-dir`` keyed by the job, the reference assemblies, the
+tape images, the instruction limit and reference-affecting environment flags;
+delete the cache directory to force fresh reference runs.  Diagnostics are
+cheap by default: no VCD/FST, no per-instruction print and no periodic memory
+dumps.  Pass ``--trace-on-fail`` to re-run a failing job once with a bounded
+retired-instruction trace.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as _dt
 import fnmatch
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -90,6 +108,14 @@ sys.path.insert(0, str(TOOLS))
 import gost_decode  # noqa: E402  (legacy GOST-only helper)
 import mixed_output_compare  # noqa: E402
 import rtl_sim  # noqa: E402
+
+try:  # optional: peak-RSS reporting only
+    import psutil  # type: ignore
+except Exception:  # pragma: no cover - absent on minimal hosts
+    psutil = None
+
+DEFAULT_CACHE_ROOT = Path(tempfile.gettempdir()) / "opencode" / "besm6-dub-cache"
+CSHARP_CACHE_SCHEMA = "besm6-csharp-reference-cache-v1"
 
 
 STATUS_PASS = "PASS"
@@ -224,37 +250,277 @@ def iso_now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
+class _RssSampler(threading.Thread):
+    """Sample a process's peak working set; never affects the command result.
+
+    ``PeakWorkingSetSize`` is a lifetime high-water mark on Windows, so a single
+    late sample is usually enough.  Sampling keeps it correct on hosts without
+    that field (fall back to current RSS).
+    """
+
+    def __init__(self, pid: int):
+        super().__init__(daemon=True)
+        self.pid = pid
+        self.stop = threading.Event()
+        self.peak = 0
+
+    def sample(self) -> None:
+        if psutil is None:
+            return
+        try:
+            proc = psutil.Process(self.pid)
+            info = proc.memory_info()
+            value = int(getattr(info, "peak_wset", 0) or 0)
+            if value <= 0:
+                value = int(info.rss)
+            if value > self.peak:
+                self.peak = value
+        except Exception:
+            pass
+
+    def run(self) -> None:
+        self.sample()
+        while not self.stop.wait(0.1):
+            self.sample()
+
+
+def _kill_process_tree(pid: int) -> None:
+    if psutil is not None:
+        try:
+            parent = psutil.Process(pid)
+            for child in parent.children(recursive=True):
+                try:
+                    child.kill()
+                except Exception:
+                    pass
+            parent.kill()
+            return
+        except Exception:
+            pass
+    try:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                       capture_output=True, timeout=30, check=False)
+    except Exception:
+        pass
+
+
 def run_command(command: list[str], *, cwd: Path, timeout: float,
                 log_path: Path) -> subprocess.CompletedProcess[str]:
-    """Run a command, capture text output and always leave a log behind."""
+    """Run a command, capture text output and always leave a log behind.
+
+    The returned object carries ``peak_rss_mb`` (or ``None`` when psutil is not
+    available).  The command runs with pipes and no terminal, so a failing
+    simulator cannot dump a full trace to the console by default.
+    """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
+    proc = subprocess.Popen(
+        command, cwd=str(cwd), stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8",
+        errors="replace")
+    sampler = _RssSampler(proc.pid) if psutil is not None else None
+    if sampler is not None:
+        sampler.start()
     try:
-        result = subprocess.run(
-            command, cwd=str(cwd), capture_output=True, text=True,
-            timeout=timeout, encoding="utf-8", errors="replace")
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         elapsed = time.monotonic() - started
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", "replace")
+        _kill_process_tree(proc.pid)
+        try:
+            stdout, stderr = proc.communicate(timeout=30)
+        except Exception:
+            stdout, stderr = "", ""
+        if sampler is not None:
+            sampler.stop.set()
+            sampler.join(timeout=2)
         log_path.write_text(
             f"$ {' '.join(command)}\n"
             f"[host timeout after {elapsed:.1f}s]\n"
-            f"--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}\n",
+            f"--- stdout ---\n{stdout or ''}\n--- stderr ---\n{stderr or ''}\n",
             encoding="utf-8")
         raise JobError(
             f"host timeout after {elapsed:.1f}s: {log_path}") from exc
+    finally:
+        if sampler is not None and not sampler.stop.is_set():
+            sampler.stop.set()
+            sampler.join(timeout=2)
     elapsed = time.monotonic() - started
+    peak_mb = round(sampler.peak / (1024 * 1024), 1) if sampler and sampler.peak else None
     log_path.write_text(
         f"$ {' '.join(command)}\n"
-        f"[exit {result.returncode} in {elapsed:.1f}s]\n"
-        f"--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}\n",
+        f"[exit {proc.returncode} in {elapsed:.1f}s"
+        f"{f', peakRSS={peak_mb}MB' if peak_mb is not None else ''}]\n"
+        f"--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}\n",
         encoding="utf-8")
+    result = subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+    result.peak_rss_mb = peak_mb  # type: ignore[attr-defined]
     return result
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def tree_digest(root: Path, suffixes: set[str] | None = None) -> str:
+    """Hash a directory's file names and contents (sorted, path-relative)."""
+    entries: list[str] = []
+    skip_dirs = {"bin", "obj", ".git", "node_modules"}
+    if root.is_dir():
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            if suffixes is not None and path.suffix.lower() not in suffixes:
+                continue
+            try:
+                relative_path = path.relative_to(root)
+                if skip_dirs.intersection(relative_path.parts[:-1]):
+                    continue
+                relative = relative_path.as_posix()
+            except ValueError:
+                relative = path.as_posix()
+            entries.append(f"{relative} {sha256_file(path)}")
+    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
+def csharp_reference_identity(csharp_prefix: list[str], repo: Path,
+                              origin: str = "") -> str:
+    """Identify the reference implementation and its runtime.
+
+    An executable we just built (or ``dotnet run``) is identified by the source
+    trees, so an incremental rebuild that only changes PE timestamps does not
+    invalidate the result cache.  An explicitly supplied or pre-existing
+    executable is identified by the executable directory itself, because its
+    provenance is unknown.
+    """
+    exe = Path(csharp_prefix[0])
+    source_based = origin in ("built once before jobs", "dotnet run")
+    parts: list[str] = []
+    if exe.suffix.lower() == ".exe" and not source_based:
+        parts.append("mode=exe")
+        parts.append("exeDir=" + tree_digest(
+            exe.parent, {".exe", ".dll", ".json"}))
+        parts.append("exe=" + sha256_file(exe))
+    else:
+        parts.append("mode=source" if source_based else "mode=dotnet-run")
+        parts.append("bridge=" + tree_digest(
+            TOOLS / "CSharpBridge", {".cs", ".csproj", ".props", ".targets"}))
+        parts.append("reference=" + tree_digest(
+            repo / "src", {".cs", ".csproj", ".props", ".targets"}))
+        root_files = [
+            f"{path.name} {sha256_file(path)}"
+            for path in sorted(repo.glob("*"))
+            if path.is_file()
+            and path.suffix.lower() in {".props", ".targets", ".json"}
+        ]
+        parts.append("referenceRoot=" + hashlib.sha256(
+            "\n".join(root_files).encode("utf-8")).hexdigest())
+    dotnet = shutil.which("dotnet")
+    if dotnet:
+        try:
+            version = subprocess.run(
+                [dotnet, "--version"], capture_output=True, text=True,
+                timeout=30, encoding="utf-8", errors="replace", check=False)
+            parts.append("dotnet=" + version.stdout.strip())
+        except Exception:
+            parts.append("dotnet=unknown")
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+CSHARP_ENV_FLAGS = (
+    "BESM6_EXECUTION_MODEL",
+    "BESM6_MONBOOT_ONLY",
+)
+
+
+def csharp_reference_key(job: Path, instr_limit: int,
+                         reference_identity: str,
+                         tapes_identity: str) -> str:
+    payload = {
+        "schema": CSHARP_CACHE_SCHEMA,
+        "jobSha256": sha256_file(job),
+        "instrLimit": int(instr_limit),
+        "reference": reference_identity,
+        "tapes": tapes_identity,
+        "env": {name: os.environ.get(name) for name in CSHARP_ENV_FLAGS},
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+class CsharpCache:
+    """Content-addressed store for a C# fixture + reference run.
+
+    A hit restores the exact ``csharp-fixture`` directory, so the export,
+    media planning and comparisons are unchanged.  Keys include the job file,
+    the reference assemblies, the tape images, the instruction limit and the
+    reference-affecting environment flags.
+    """
+
+    def __init__(self, root: Path | None, *, enabled: bool = True):
+        self.root = root
+        self.enabled = bool(enabled and root is not None)
+        self._lock = threading.Lock()
+
+    def load(self, key: str, destination: Path) -> bool:
+        if not self.enabled or self.root is None:
+            return False
+        entry = self.root / key
+        meta_path = entry / "cache-meta.json"
+        if not meta_path.is_file() or destination.exists():
+            return False
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if meta.get("schema") != CSHARP_CACHE_SCHEMA or not meta.get("complete"):
+            return False
+        for name in ("fixture.json", "reference.json",
+                     "reference-memory.bin"):
+            if not (entry / name).is_file():
+                return False
+        try:
+            shutil.copytree(entry, destination)
+        except OSError:
+            shutil.rmtree(destination, ignore_errors=True)
+            return False
+        return True
+
+    def store(self, key: str, source: Path, info: dict) -> None:
+        if not self.enabled or self.root is None:
+            return
+        for name in ("fixture.json", "reference.json",
+                     "reference-memory.bin"):
+            if not (source / name).is_file():
+                return
+        self.root.mkdir(parents=True, exist_ok=True)
+        entry = self.root / key
+        with self._lock:
+            if entry.exists():
+                return
+            tmp = Path(tempfile.mkdtemp(
+                prefix=f".tmp-{key[:12]}-", dir=self.root))
+            try:
+                shutil.copytree(source, tmp, dirs_exist_ok=True)
+                meta = dict(info)
+                meta.update({
+                    "schema": CSHARP_CACHE_SCHEMA,
+                    "complete": True,
+                    "key": key,
+                    "storedAt": iso_now(),
+                })
+                (tmp / "cache-meta.json").write_text(
+                    json.dumps(meta, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+                try:
+                    os.replace(tmp, entry)
+                except OSError:
+                    shutil.rmtree(tmp, ignore_errors=True)
+            except OSError:
+                shutil.rmtree(tmp, ignore_errors=True)
 
 
 def words_from_bin(path: Path) -> list[int]:
@@ -471,28 +737,68 @@ def job_directory_name(job: Path) -> str:
     return "__".join(parts) or job.stem
 
 
-def find_csharp_prefix(mode: str, explicit: Path | None) -> list[str]:
+def _built_bridge_exe() -> Path | None:
+    for candidate in (
+            TOOLS / "CSharpBridge" / "bin" / "Release" / "net8.0" / "CSharpBridge.exe",
+            TOOLS / "CSharpBridge" / "bin" / "Debug" / "net8.0" / "CSharpBridge.exe"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def build_csharp_bridge(repo: Path, timeout: float,
+                        log_path: Path) -> Path | None:
+    """Build the bridge once, before any parallel job starts."""
+    dotnet = shutil.which("dotnet")
+    if dotnet is None:
+        return None
+    command = [
+        dotnet, "build", str(TOOLS / "CSharpBridge"), "-c", "Release",
+        "--nologo", "-v", "minimal", f"--property:Besm6Root={repo}",
+    ]
+    try:
+        result = run_command(
+            command, cwd=ROOT, timeout=timeout, log_path=log_path)
+    except JobError:
+        return None
+    if result.returncode != 0:
+        return None
+    return _built_bridge_exe()
+
+
+def prepare_csharp_prefix(mode: str, explicit: Path | None, repo: Path,
+                          build_timeout: float, log_path: Path,
+                          build: bool = True) -> tuple[list[str], str]:
+    """Choose the reference command, building the bridge once if requested."""
     if explicit is not None:
         if not explicit.is_file():
             raise JobError(f"C# bridge executable not found: {explicit}")
-        return [str(explicit)]
-    if mode in ("auto", "exe"):
-        candidates = [
-            TOOLS / "CSharpBridge" / "bin" / "Release" / "net8.0" / "CSharpBridge.exe",
-            TOOLS / "CSharpBridge" / "bin" / "Debug" / "net8.0" / "CSharpBridge.exe",
-        ]
-        for candidate in candidates:
-            if candidate.is_file():
-                return [str(candidate)]
-        if mode == "exe":
+        return [str(explicit)], "explicit executable"
+    existing = _built_bridge_exe() if mode in ("auto", "exe") else None
+    if mode == "exe":
+        if existing is None:
             raise JobError("CSharpBridge.exe was requested but is not built")
+        return [str(existing)], "existing executable"
+    if mode == "auto" and build:
+        built = build_csharp_bridge(repo, build_timeout, log_path)
+        if built is not None:
+            return [str(built)], "built once before jobs"
+        if existing is not None:
+            print("warning: C# bridge build failed; using the existing "
+                  "executable (see the run's csharp-build.log)",
+                  file=sys.stderr)
+    if existing is not None:
+        return [str(existing)], "existing executable"
     dotnet = shutil.which("dotnet")
     if dotnet is None:
         raise JobError(
             "neither a built CSharpBridge.exe nor dotnet was found; build "
             "tools/CSharpBridge or pass --csharp-exe")
     project = TOOLS / "CSharpBridge"
-    return [dotnet, "run", "--project", str(project), "-c", "Release", "--"]
+    return [
+        dotnet, "run", "--project", str(project), "-c", "Release",
+        f"--property:Besm6Root={repo}", "--",
+    ], "dotnet run"
 
 
 def resolve_csharp_repo(explicit: Path | None) -> Path:
@@ -745,10 +1051,70 @@ def classify(evidence: dict, halted_ok: bool,
     return STATUS_TOOL_ERROR, "no DHRYSTONE_* result line in simulator output"
 
 
+def run_bounded_trace(*, job_dir: Path, rtl_dir: Path, cpu: dict,
+                      media_plusargs: list[str], config: dict,
+                      hybrid_exe: Path | None, vvp: Path | None,
+                      vvp_path: Path | None, retired: int | None) -> dict:
+    """Re-run a failing job with a bounded retired-instruction trace.
+
+    Only the last ``trace_window`` retired instructions are printed, and the
+    stride keeps the line count under ``trace_max_lines``.  The original
+    ``+CHAROUT``/``+DUMPMEM`` evidence is not touched.
+    """
+    if retired is None or retired <= 0:
+        return {"skipped": "no retired count"}
+    window = int(config.get("trace_window") or 0)
+    budget = int(config.get("trace_max_lines") or 0)
+    if window <= 0 or budget <= 0:
+        return {"skipped": "trace disabled"}
+    start = max(1, retired - window + 1)
+    span = max(1, retired - start + 1)
+    stride = max(1, (span + budget - 1) // budget)
+    plusargs = [
+        f"+MEM={rtl_dir / 'memory.hex'}",
+        "+EXPECT=3",
+        f"+BOOTK={int(cpu.get('k', 0))}",
+        f"+MAXC={config['maxc']}",
+        "+TRACE=1",
+        f"+TRACEFROM={start}",
+        f"+TRACESTRIDE={stride}",
+    ]
+    if int(cpu.get("h", 0)):
+        plusargs.append("+BOOTH=1")
+    plusargs.extend(media_plusargs)
+    if hybrid_exe is not None:
+        command = [str(hybrid_exe), *plusargs]
+    else:
+        command = [str(vvp), str(vvp_path), *plusargs]
+    log_path = job_dir / "rtl-trace.log"
+    t0 = time.monotonic()
+    try:
+        run = run_command(
+            command, cwd=ROOT, timeout=config["sim_timeout"],
+            log_path=log_path)
+    except JobError as exc:
+        return {"error": str(exc), "file": str(log_path)}
+    lines = sum(1 for line in run.stdout.splitlines()
+                if line.startswith("TRACE "))
+    return {
+        "file": str(log_path),
+        "command": command,
+        "from": start,
+        "stride": stride,
+        "window": window,
+        "retired": retired,
+        "traceLines": lines,
+        "exit": run.returncode,
+        "seconds": round(time.monotonic() - t0, 3),
+        "peakRssMB": getattr(run, "peak_rss_mb", None),
+    }
+
+
 def execute_job(job: Path, job_dir: Path, config: dict,
                 csharp_prefix: list[str], repo: Path,
                 vvp: Path | None, vvp_path: Path | None,
-                hybrid_exe: Path | None = None) -> dict:
+                hybrid_exe: Path | None = None,
+                csharp_cache: CsharpCache | None = None) -> dict:
     record: dict = {
         "name": job_directory_name(job),
         "dub": job.relative_to(ROOT).as_posix(),
@@ -769,19 +1135,37 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             if path.exists():
                 raise JobError(f"refusing to reuse existing directory: {path}")
 
-        # 1. C# load-time fixture + hosted reference run.
+        # 1. C# load-time fixture + hosted reference run.  A content-addressed
+        # cache is checked first; a miss runs the bridge and stores the exact
+        # fixture directory for a later run with the same inputs.
         csharp_cmd = csharp_prefix + [
             str(repo), str(job), str(csharp_dir), str(config["instr_limit"])]
         record["commands"]["csharp"] = csharp_cmd
-        t0 = time.monotonic()
-        csharp_run = run_command(
-            csharp_cmd, cwd=ROOT, timeout=config["csharp_timeout"],
-            log_path=job_dir / "csharp-bridge.log")
-        record["timings"]["csharp"] = round(time.monotonic() - t0, 3)
-        if csharp_run.returncode != 0:
-            raise JobError(
-                f"CSharpBridge failed (exit {csharp_run.returncode}); see "
-                f"{job_dir / 'csharp-bridge.log'}")
+        csharp_key = None
+        cache_hit = False
+        if csharp_cache is not None:
+            csharp_key = csharp_reference_key(
+                job, int(config["instr_limit"]),
+                config["csharp_reference_identity"],
+                config["tapes_identity"])
+            cache_hit = csharp_cache.load(csharp_key, csharp_dir)
+        if cache_hit:
+            record["timings"]["csharp"] = 0.0
+            record["timings"]["csharpPeakRssMB"] = None
+            record["timings"]["csharpCache"] = "hit"
+        else:
+            record["timings"]["csharpCache"] = "miss"
+            t0 = time.monotonic()
+            csharp_run = run_command(
+                csharp_cmd, cwd=ROOT, timeout=config["csharp_timeout"],
+                log_path=job_dir / "csharp-bridge.log")
+            record["timings"]["csharp"] = round(time.monotonic() - t0, 3)
+            record["timings"]["csharpPeakRssMB"] = getattr(
+                csharp_run, "peak_rss_mb", None)
+            if csharp_run.returncode != 0:
+                raise JobError(
+                    f"CSharpBridge failed (exit {csharp_run.returncode}); see "
+                    f"{job_dir / 'csharp-bridge.log'}")
         fixture_path = csharp_dir / "fixture.json"
         reference_path = csharp_dir / "reference.json"
         if not fixture_path.is_file() or not reference_path.is_file():
@@ -798,11 +1182,23 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             "limitExceeded": reference.get("result", {}).get("limitExceeded"),
             "errorMessage": reference.get("result", {}).get("errorMessage"),
             "instructions": reference.get("result", {}).get("instructions"),
+            "cache": "hit" if cache_hit else "miss",
+            "cacheKey": csharp_key,
         }
         if reference.get("result", {}).get("errorMessage") is not None:
             raise JobError(
                 "C# reference run returned an error: "
                 + str(reference["result"]["errorMessage"]))
+        if csharp_cache is not None and not cache_hit and csharp_key is not None:
+            csharp_cache.store(csharp_key, csharp_dir, {
+                "dub": job.relative_to(ROOT).as_posix(),
+                "jobSha256": sha256_file(job),
+                "instrLimit": int(config["instr_limit"]),
+                "reference": config["csharp_reference_identity"],
+                "tapes": config["tapes_identity"],
+                "env": {name: os.environ.get(name)
+                        for name in CSHARP_ENV_FLAGS},
+            })
         if reference.get("result", {}).get("limitExceeded"):
             record["status"] = STATUS_TIMEOUT
             record["reason"] = "C# reference hit its instruction limit"
@@ -824,6 +1220,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             export_cmd, cwd=ROOT, timeout=config["export_timeout"],
             log_path=job_dir / "export.log")
         record["timings"]["export"] = round(time.monotonic() - t0, 3)
+        record["timings"]["exportPeakRssMB"] = getattr(
+            exported, "peak_rss_mb", None)
         if exported.returncode != 0:
             raise JobError(
                 f"export_rtl_fixture.py failed (exit {exported.returncode}); "
@@ -873,6 +1271,7 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             vvp_cmd, cwd=ROOT, timeout=config["sim_timeout"],
             log_path=job_dir / "rtl.log")
         record["timings"]["rtl"] = round(time.monotonic() - t0, 3)
+        record["timings"]["rtlPeakRssMB"] = getattr(sim, "peak_rss_mb", None)
         evidence = parse_sim_evidence(sim.stdout)
         record["rtl"] = {
             "runner": "hybrid" if hybrid_exe is not None else "icarus",
@@ -881,6 +1280,7 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             "timeout": evidence["timeoutLine"],
             "result": evidence["result"],
             "vvpExit": sim.returncode,
+            "peakRssMB": getattr(sim, "peak_rss_mb", None),
         }
 
         # 5. Decode output and load final RTL state/memory when available.
@@ -1057,6 +1457,16 @@ def execute_job(job: Path, job_dir: Path, config: dict,
                 f"{record['reason']}: opcode={record['blocker']['opcode']:o} "
                 f"EA=0{record['blocker']['ea']:o} "
                 f"K=0{record['blocker']['k']:o}/H={record['blocker']['h']}")
+        # Cheap by default: no trace unless the job failed and the caller
+        # explicitly asked for a bounded diagnostic rerun.
+        if (status != STATUS_PASS and config.get("trace_on_fail")
+                and record["commands"].get("rtl") is not None):
+            trace = run_bounded_trace(
+                job_dir=job_dir, rtl_dir=rtl_dir, cpu=cpu,
+                media_plusargs=media_plusargs, config=config,
+                hybrid_exe=hybrid_exe, vvp=vvp, vvp_path=vvp_path,
+                retired=record.get("retired"))
+            record["trace"] = trace
         return record
     except UnsupportedError as exc:
         record["status"] = STATUS_UNSUPPORTED
@@ -1076,8 +1486,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
 
 def markdown_table(records: list[dict]) -> str:
     lines = [
-        "| # | job | status | retired | cycles | state | mem diff | output | first blocker / reason |",
-        "|---:|---|---|---:|---:|---|---:|---|---|",
+        "| # | job | status | retired | cycles | rtl s | peak MB | state | mem diff | output | first blocker / reason |",
+        "|---:|---|---|---:|---:|---:|---:|---|---:|---|---|",
     ]
     for index, record in enumerate(records, start=1):
         checks = record.get("checks", {})
@@ -1094,26 +1504,35 @@ def markdown_table(records: list[dict]) -> str:
             out = f"FAIL({output.get('rtlChars')}/{output.get('csharpChars')})"
         else:
             out = "n/a"
+        timings = record.get("timings") or {}
+        rtl_s = timings.get("rtl", "n/a")
+        peak = timings.get("rtlPeakRssMB")
+        peak_text = "n/a" if peak is None else str(peak)
         reason = str(record.get("reason") or "").replace("|", "\\|")
         lines.append(
             f"| {index} | {record.get('dub')} | **{record.get('status')}** | "
             f"{record.get('retired', 'n/a')} | {record.get('cycles', 'n/a')} | "
+            f"{rtl_s} | {peak_text} | "
             f"{state} | {mem} | {out} | {reason} |")
     return "\n".join(lines) + "\n"
 
 
 def print_table(records: list[dict]) -> None:
-    print("job\tstatus\tretired\tcycles\tstate\tmem\tdout\treason")
+    print("job\tstatus\tretired\tcycles\trtl_s\tpeak_mb\tstate\tmem\tdout\treason")
     for record in records:
         checks = record.get("checks", {})
         memory = record.get("memory") or {}
         output = record.get("output") or {}
+        timings = record.get("timings") or {}
+        peak = timings.get("rtlPeakRssMB")
         reason = record.get("reason") or ""
         print("\t".join([
             record.get("dub", ""),
             str(record.get("status", "")),
             str(record.get("retired", "")),
             str(record.get("cycles", "")),
+            str(timings.get("rtl", "")),
+            "" if peak is None else str(peak),
             "ok" if checks.get("state") else "FAIL",
             str(memory.get("mismatches", "n/a")),
             "ok" if output.get("match") else "FAIL",
@@ -1220,6 +1639,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "--define BESM6_PIPE_CORE")
     parser.add_argument("--max-report", type=int, default=10,
                         help="maximum diffs kept per comparison (default: 10)")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N",
+                        help="run up to N independent jobs concurrently "
+                             "(default: 1; use 2 for the hybrid runner on a "
+                             "4-core host, A/B against 4 before trusting it)")
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_ROOT,
+                        help="content-addressed C# reference cache "
+                             f"(default: {DEFAULT_CACHE_ROOT})")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="disable the C# reference cache")
+    parser.add_argument("--no-build-csharp", action="store_true",
+                        help="do not run 'dotnet build' once before the jobs")
+    parser.add_argument("--csharp-build-timeout", type=float, default=300.0,
+                        help="host timeout for the one C# bridge build "
+                             "(seconds; default: 300)")
+    parser.add_argument("--trace-on-fail", action="store_true",
+                        help="on a non-PASS job, re-run it once with a bounded "
+                             "retired-instruction trace into rtl-trace.log "
+                             "(default: off)")
+    parser.add_argument("--trace-window", type=int, default=20_000,
+                        help="retired instructions covered by the trace rerun "
+                             "(default: 20000)")
+    parser.add_argument("--trace-max-lines", type=int, default=4_000,
+                        help="line budget for the trace rerun, implemented as "
+                             "a stride (default: 4000)")
     args = parser.parse_args(argv)
 
     if args.out_root is None and not args.list:
@@ -1233,11 +1676,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.maxc <= 0:
         parser.error("--maxc must be positive")
     for name in ("csharp_timeout", "export_timeout", "sim_timeout",
-                 "compile_timeout"):
+                 "compile_timeout", "csharp_build_timeout"):
         if getattr(args, name) <= 0:
             parser.error(f"--{name.replace('_', '-')} must be positive")
     if args.max_report <= 0:
         parser.error("--max-report must be positive")
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
+    if args.jobs > 16:
+        parser.error("--jobs is bounded to 16; use a smaller value on a "
+                     "4-core host")
+    if args.trace_window <= 0 or args.trace_max_lines <= 0:
+        parser.error("--trace-window and --trace-max-lines must be positive")
     if args.run_id is not None:
         if not args.run_id.strip() or Path(args.run_id).name != args.run_id:
             parser.error("--run-id must be a single non-empty path component")
@@ -1259,8 +1709,6 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         repo = resolve_csharp_repo(args.csharp_repo)
-        csharp_prefix = find_csharp_prefix(
-            args.csharp_mode, args.csharp_exe)
     except JobError as exc:
         print(f"setup failed: {exc}", file=sys.stderr)
         return 2
@@ -1297,6 +1745,28 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     run_dir.mkdir()
 
+    # Build the reference once, before any parallel job starts.  The identity
+    # of the built executable (or, in dotnet-run mode, the source trees) is the
+    # reference-version part of the C# cache key.
+    try:
+        csharp_prefix, csharp_origin = prepare_csharp_prefix(
+            args.csharp_mode, args.csharp_exe, repo,
+            args.csharp_build_timeout,
+            run_dir / "csharp-build.log",
+            build=not args.no_build_csharp)
+        csharp_identity = csharp_reference_identity(
+            csharp_prefix, repo, csharp_origin)
+        tapes_identity = tree_digest(repo / "tapes")
+    except JobError as exc:
+        print(f"setup failed: {exc}", file=sys.stderr)
+        return 2
+    cache_dir = args.cache_dir.resolve()
+    csharp_cache = CsharpCache(cache_dir, enabled=not args.no_cache)
+    print(f"C# reference: {' '.join(csharp_prefix)} ({csharp_origin})")
+    print(f"C# identity:  {csharp_identity[:16]}")
+    print(f"tapes:        {tapes_identity[:16]}")
+    print("C# cache:     " + ("off" if args.no_cache else str(cache_dir)))
+
     defines = list(args.define)
     if args.pipe_core and "BESM6_PIPE_CORE" not in defines:
         defines.append("BESM6_PIPE_CORE")
@@ -1322,10 +1792,18 @@ def main(argv: list[str] | None = None) -> int:
         "exportTimeout": args.export_timeout,
         "simTimeout": args.sim_timeout,
         "compileTimeout": args.compile_timeout,
+        "csharpReferenceIdentity": csharp_identity,
+        "tapesIdentity": tapes_identity,
+        "cacheDir": None if args.no_cache else str(cache_dir),
+        "csharpBuild": str(run_dir / "csharp-build.log"),
+        "parallelism": args.jobs,
+        "traceOnFail": bool(args.trace_on_fail),
+        "traceWindow": args.trace_window,
+        "traceMaxLines": args.trace_max_lines,
     }
 
     print(f"run directory: {run_dir}")
-    print(f"jobs: {len(jobs)}")
+    print(f"jobs: {len(jobs)} (parallelism {args.jobs})")
 
     compile_info: dict = {"ok": False, "vvp": None}
     error = None
@@ -1365,8 +1843,25 @@ def main(argv: list[str] | None = None) -> int:
             error = f"{type(exc).__name__}: {exc}"
             print(f"compile failed: {error}", file=sys.stderr)
 
+    job_config = {
+        "instr_limit": args.instr_limit,
+        "maxc": args.maxc,
+        "csharp_timeout": args.csharp_timeout,
+        "export_timeout": args.export_timeout,
+        "sim_timeout": args.sim_timeout,
+        "max_report": args.max_report,
+        "csharp_reference_identity": csharp_identity,
+        "tapes_identity": tapes_identity,
+        "trace_on_fail": args.trace_on_fail,
+        "trace_window": args.trace_window,
+        "trace_max_lines": args.trace_max_lines,
+    }
+
     if error is None:
-        for index, job in enumerate(jobs, start=1):
+        print_lock = threading.Lock()
+        total = len(jobs)
+
+        def run_one(index: int, job: Path) -> tuple[int, dict]:
             job_dir = run_dir / job_directory_name(job)
             if job_dir.exists():
                 record = {
@@ -1379,21 +1874,47 @@ def main(argv: list[str] | None = None) -> int:
                 }
             else:
                 job_dir.mkdir()
-                print(f"[{index}/{len(jobs)}] {job.relative_to(ROOT)}")
+                with print_lock:
+                    print(f"[{index}/{total}] start {job.relative_to(ROOT)}")
                 record = execute_job(
-                    job, job_dir, {
-                        "instr_limit": args.instr_limit,
-                        "maxc": args.maxc,
-                        "csharp_timeout": args.csharp_timeout,
-                        "export_timeout": args.export_timeout,
-                        "sim_timeout": args.sim_timeout,
-                        "max_report": args.max_report,
-                    }, csharp_prefix, repo, vvp, vvp_path, hybrid_exe)
-            records.append(record)
+                    job, job_dir, job_config, csharp_prefix, repo,
+                    vvp, vvp_path, hybrid_exe, csharp_cache)
             (job_dir / "result.json").write_text(
                 json.dumps(record, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8")
-            print(f"    {record['status']}: {record.get('reason', '')}")
+            with print_lock:
+                print(f"[{index}/{total}] {record['status']}: "
+                      f"{record.get('reason', '')}")
+            return index, record
+
+        ordered: dict[int, dict] = {}
+        if args.jobs == 1:
+            for index, job in enumerate(jobs, start=1):
+                job_index, record = run_one(index, job)
+                ordered[job_index] = record
+        else:
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                futures = {
+                    pool.submit(run_one, index, job): index
+                    for index, job in enumerate(jobs, start=1)
+                }
+                for future in as_completed(futures):
+                    try:
+                        job_index, record = future.result()
+                    except Exception as exc:  # defensive: one job cannot hide
+                        job_index = futures[future]
+                        job = jobs[job_index - 1]
+                        record = {
+                            "name": job_directory_name(job),
+                            "dub": job.relative_to(ROOT).as_posix(),
+                            "outDir": str(run_dir / job_directory_name(job)),
+                            "status": STATUS_TOOL_ERROR,
+                            "reason": f"{type(exc).__name__}: {exc}",
+                            "checks": {}, "warnings": [],
+                        }
+                    ordered[job_index] = record
+        records = [ordered[index] for index in range(1, total + 1)
+                   if index in ordered]
 
     summary = write_summary(run_dir, config, records, compile_info, error)
     print()
