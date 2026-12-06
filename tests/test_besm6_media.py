@@ -154,6 +154,30 @@ def build_fixtures(tmp: Path) -> list[str]:
 
 
 class MediaIcarusTests(unittest.TestCase):
+    def _run_sim(self, vvp, args, timeout):
+        """Run the simulator with a hard limit and a clear abort diagnostic."""
+        try:
+            run = subprocess.run(
+                [str(vvp), *args],
+                cwd=ROOT, capture_output=True, text=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            out = (exc.stdout or "") + (exc.stderr or "")
+            if isinstance(out, bytes):
+                out = out.decode(errors="replace")
+            self.fail(
+                f"media simulation TIMEOUT after {timeout}s; "
+                f"last TB state:\n{out[-4000:]}")
+        out = run.stdout + run.stderr
+        if run.returncode != 0:
+            # 0xFFFFFFFF (-1) is Icarus aborting internally (typically host
+            # resource exhaustion), not a normal $finish.  Report the exact
+            # code and the last TB lines instead of a bare assertEqual.
+            self.fail(
+                f"media simulator aborted rc=0x{run.returncode & 0xFFFFFFFF:08X}; "
+                f"last TB state:\n{out[-4000:]}")
+        return out
+
     def test_directed_media(self):
         sim = find_iverilog()
         if sim is None:
@@ -170,12 +194,8 @@ class MediaIcarusTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            run = subprocess.run(
-                [str(vvp), str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS],
-                cwd=ROOT, capture_output=True, text=True, timeout=300,
-            )
-        output = run.stdout + run.stderr
-        self.assertEqual(run.returncode, 0, output)
+            output = self._run_sim(
+                vvp, [str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS], 300)
         self.assertIn("MEDIA_TB PASS", output)
         self.assertNotIn("MEDIA_TB FAIL", output)
         for marker in MEDIA_MARKERS:
@@ -201,12 +221,8 @@ class MediaIcarusTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            run = subprocess.run(
-                [str(vvp), str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS],
-                cwd=ROOT, capture_output=True, text=True, timeout=480,
-            )
-        output = run.stdout + run.stderr
-        self.assertEqual(run.returncode, 0, output)
+            output = self._run_sim(
+                vvp, [str(out), *build_fixtures(tmp), *MEDIA_PLUSARGS], 480)
         self.assertIn("MEDIA_TB PASS", output)
         self.assertNotIn("MEDIA_TB FAIL", output)
         for marker in MEDIA_MARKERS:

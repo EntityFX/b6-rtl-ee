@@ -239,6 +239,17 @@ module besm6_media_tb #(
 
   always #5 clk = ~clk;
 
+  // Host-resource watchdog: never hang the suite.  The directed run finishes at
+  // ~36.6e9 ps; 90e9 ps is a generous bound.  A watchdog trip is a clear FAIL
+  // with the last completed checks already in the log.
+  always @(posedge clk) begin
+    if ($time > 90_000_000_000) begin
+      $display("MEDIA_TB FAIL watchdog sim_time=%0t cases=%0d errors=%0d",
+               $time, cases, errors);
+      $finish;
+    end
+  end
+
   besm6_ram u_ram (
     .clk(clk),
     .rst(rst),
