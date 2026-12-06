@@ -8,12 +8,17 @@
 #   powershell -ExecutionPolicy Bypass -File verilator/hier/build_hier_machine.ps1
 #   powershell ... -SkipGenerate -SkipMedia       # reuse existing objects
 #
-# Defaults: -O0, one compile job for the media model, four for the top.
+# Defaults: -O0, one compile job for the media model, ONE for the top.
 # This is a simulation harness; it is not synthesis or timing signoff.
+#
+# Memory: the generated top TU is huge.  With output splitting and one job the
+# peak is ~4-5 GB; with -Jobs 4 it was measured near 14 GB and will thrash swap
+# on a 24 GB machine.  Use the hybrid path for the normal dev loop; run this
+# full-RTL build only for exact-equivalence checks, with nothing else running.
 
 param(
     [string]$BuildRoot = "$env:TEMP\opencode\vlmachine\hier",
-    [int]$Jobs = 4,
+    [int]$Jobs = 1,
     [string]$Opt = "0",
     [switch]$Force,
     [switch]$SkipGenerate,
@@ -22,6 +27,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Memory guard: the generated top is huge.  ~2 GB base + ~3.5 GB per parallel
+# cc1plus; on a 24 GB machine -Jobs 4 was measured near 14 GB and thrashes.
+$freeGB = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+$needGB = [math]::Round(2.0 + 3.5 * $Jobs, 1)
+if ($freeGB -lt $needGB) {
+    Write-Warning (("free RAM {0} GB < estimated need {1} GB for -Jobs {2}; " +
+                    "close other heavy jobs or use -Jobs 1 (hybrid path is the normal dev loop)") -f $freeGB, $needGB, $Jobs)
+}
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent (Split-Path -Parent $Here)
@@ -108,6 +122,8 @@ if (-not $SkipGenerate) {
         "-DBESM6_SIM_PRELOAD", "-DBESM6_TB_NO_MEDIA_PROBES",
         "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
         "-O$Opt",
+        "--output-split", "1000",
+        "--output-split-cfuncs", "200",
         "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
     ) + $rtl + $tb
     $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "generate.log")
