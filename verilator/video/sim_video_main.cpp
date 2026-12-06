@@ -249,7 +249,7 @@ int main(int argc, char** argv) {
                 opt.scene = named;
             } else {
                 uint64_t numeric = 0;
-                if (!parse_u64(value.c_str(), &numeric) || numeric > 7) {
+                if (!parse_u64(value.c_str(), &numeric) || numeric > 6) {
                     std::fprintf(stderr, "bad --scene value: %s\n", value.c_str());
                     return 2;
                 }

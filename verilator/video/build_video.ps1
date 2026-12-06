@@ -6,7 +6,7 @@
 #
 # Two models are built from the same sources:
 #   full  640x480 real sync/DE frame (acceptance test)
-#   short 350x260 visible area (MENU/scroll directed tests)
+#   short 350x250 visible area (MENU/scroll directed tests)
 #
 # The pixel counters of the short model are still real; only the visible window
 # and the total frame length are reduced for wall-clock time.  No DUT cycle is
