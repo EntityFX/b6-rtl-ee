@@ -171,11 +171,22 @@ module besm6_media_sd_store #(
   logic [47:0]          mem_wdata;
   logic [47:0]          mem_rdata_q;
 
+  // Page-buffer pipeline.  The address/data muxes and the request strobes are
+  // registered one cycle before the RAM access, so the RAM port sees a
+  // registered address and write data.  The SD byte engine is 32+ SoC cycles
+  // per byte and the store is single-outstanding, so the extra cycle is free.
+  // Read data is therefore valid one cycle later; the FSM has the matching
+  // ST_ACCESS_RD1 / ST_WB_RD1 wait states.
+  logic                 mem_we_q;
+  logic                 mem_re_q;
+  logic [PAGE_AW-1:0]   mem_addr_q;
+  logic [47:0]          mem_wdata_q;
+
   always_ff @(posedge clk) begin
-    if (mem_we)
-      page_buf[mem_addr] <= mem_wdata;
-    if (mem_re)
-      mem_rdata_q <= page_buf[mem_addr];
+    if (mem_we_q)
+      page_buf[mem_addr_q] <= mem_wdata_q;
+    if (mem_re_q)
+      mem_rdata_q <= page_buf[mem_addr_q];
   end
 
   logic                cache_valid_q;
@@ -227,9 +238,11 @@ module besm6_media_sd_store #(
   localparam logic [4:0] ST_LOAD_STREAM= 5'd8;
   localparam logic [4:0] ST_LOAD_WAIT  = 5'd9;
   localparam logic [4:0] ST_ACCESS_RD  = 5'd10;
-  localparam logic [4:0] ST_ACCESS_RDW = 5'd11;
-  localparam logic [4:0] ST_ACCESS_WR  = 5'd12;
-  localparam logic [4:0] ST_ERROR      = 5'd13;
+  localparam logic [4:0] ST_ACCESS_RD1 = 5'd11;
+  localparam logic [4:0] ST_ACCESS_RDW = 5'd12;
+  localparam logic [4:0] ST_ACCESS_WR  = 5'd13;
+  localparam logic [4:0] ST_WB_RD1     = 5'd14;
+  localparam logic [4:0] ST_ERROR      = 5'd15;
 
   logic [4:0] state;
   integer     wb_sel;
@@ -356,12 +369,24 @@ module besm6_media_sd_store #(
       wr_error_q     <= 1'b0;
       flush_done_q   <= 1'b0;
       op_error_q     <= 1'b0;
+      mem_we_q       <= 1'b0;
+      mem_re_q       <= 1'b0;
+      mem_addr_q     <= '0;
+      mem_wdata_q    <= 48'd0;
     end else begin
       rd_ready_q   <= 1'b0;
       rd_error_q   <= 1'b0;
       wr_ready_q   <= 1'b0;
       wr_error_q   <= 1'b0;
       flush_done_q <= 1'b0;
+
+      // Register the RAM port strobes/address/data for the next cycle.  The
+      // combinational request below is derived from the *current* state, so
+      // this preserves the access exactly one cycle later.
+      mem_we_q    <= mem_we;
+      mem_re_q    <= mem_re;
+      mem_addr_q  <= mem_addr;
+      mem_wdata_q <= mem_wdata;
 
       case (state)
         ST_IDLE: begin
@@ -449,6 +474,10 @@ module besm6_media_sd_store #(
 
         // Read one cache word; the next state presents its bytes.
         ST_WB_RD: begin
+          state <= ST_WB_RD1;
+        end
+
+        ST_WB_RD1: begin
           state <= ST_WB_SEND;
         end
 
@@ -534,6 +563,10 @@ module besm6_media_sd_store #(
 
         // Cache hit or just-loaded page: perform the word access.
         ST_ACCESS_RD: begin
+          state <= ST_ACCESS_RD1;
+        end
+
+        ST_ACCESS_RD1: begin
           state <= ST_ACCESS_RDW;
         end
 
