@@ -124,10 +124,29 @@ module besm6_fat_file_stream (
                                               : beat_byte_addr_i;
   assign beat_byte_data_o = buf_byte_data;
 
+  // Sectors per cluster is validated as a non-zero power of two by the FAT
+  // directory reader (bpb_ok), so cluster * spc is a variable shift rather
+  // than a 32x8 multiplier.  The previous `*` was inlined at every call site,
+  // i.e. four 32x8 multipliers in this block alone.
+  function automatic logic [2:0] spc_shift(input logic [7:0] spc);
+    case (spc)
+      8'd1:   spc_shift = 3'd0;
+      8'd2:   spc_shift = 3'd1;
+      8'd4:   spc_shift = 3'd2;
+      8'd8:   spc_shift = 3'd3;
+      8'd16:  spc_shift = 3'd4;
+      8'd32:  spc_shift = 3'd5;
+      8'd64:  spc_shift = 3'd6;
+      8'd128: spc_shift = 3'd7;
+      default: spc_shift = 3'd0;
+    endcase
+  endfunction
+
   function automatic logic [31:0] cluster_lba(
     input logic [31:0] cluster, input logic [7:0] spc,
     input logic [31:0] base, input logic [7:0] sec);
-    cluster_lba = base + (cluster - 32'd2) * {24'd0, spc} + {24'd0, sec};
+    cluster_lba = base + ((cluster - 32'd2) << spc_shift(spc)) +
+                  {24'd0, sec};
   endfunction
 
   assign next_cluster_c = fat32_q

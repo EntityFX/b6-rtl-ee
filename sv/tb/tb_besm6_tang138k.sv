@@ -14,6 +14,17 @@ module tb_besm6_tang138k;
   logic uart_rx = 1'b1;
   logic sd_miso = 1'b1;
 
+  // The default run uses the legacy 25 MHz stub.  Compile with
+  // -DTB_TANG138K_8M33 to boot the recommended 8.33 MHz SoC profile; the
+  // pixel clock stays 25 MHz in both cases.
+`ifdef TB_TANG138K_8M33
+  localparam int TB_SOC_CLK_DIV = 6;
+  localparam int TB_CLK_HZ      = 8_333_333;
+`else
+  localparam int TB_SOC_CLK_DIV = 2;
+  localparam int TB_CLK_HZ      = 25_000_000;
+`endif
+
   logic uart_tx;
   logic sd_sclk, sd_mosi, sd_cs_n;
   logic [7:0] led;
@@ -51,7 +62,9 @@ module tb_besm6_tang138k;
   always #10 clk_50m = ~clk_50m;
 
   besm6_tang138k_top #(
-    .MEM_PROFILE(0)
+    .MEM_PROFILE(0),
+    .SOC_CLK_DIV(TB_SOC_CLK_DIV),
+    .CLK_HZ(TB_CLK_HZ)
   ) dut (
     .clk_50m_i(clk_50m),
     .dock_rst_n_i(dock_rst_n),
@@ -126,7 +139,8 @@ module tb_besm6_tang138k;
     cycles = 0;
     hsync_edges = 0;
     // Hold the active-low Dock reset key through a few 50 MHz edges, then
-    // release it.  The internal SoC/pixel clocks are 25 MHz in the stub.
+    // release it.  The internal SoC clock follows TB_SOC_CLK_DIV; the pixel
+    // clock stays 25 MHz in the stub.
     repeat (16) @(posedge clk_50m);
     dock_rst_n = 1'b1;
 

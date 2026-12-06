@@ -38,8 +38,11 @@
 // level interface on top of this core for clients (the FAT loader and its
 // tests) that want a whole sector at once.
 module besm6_sd_spi_stream #(
-  // Half-period dividers in clk cycles.  33 MHz / (2*41) = 402 kHz init and
-  // 33 MHz / (2*2) = 8.25 MHz fast.  Both are clamped to >= 1.
+  // Half-period dividers in clk cycles.  The defaults are the historical
+  // 33 MHz values (33 MHz / (2*41) ~= 402 kHz init, 33 MHz / (2*2) = 8.25 MHz
+  // fast).  Board builds should derive DIV_INIT_HALF from the actual SoC
+  // clock: ceil(CLK_HZ / 800_000) keeps SCLK <= 400 kHz (e.g. 8.33 MHz -> 11,
+  // 12.5 MHz -> 16, 25 MHz -> 32, 33 MHz -> 42).  Both are clamped to >= 1.
   parameter int DIV_INIT_HALF = 41,
   parameter int DIV_FAST_HALF = 2,
   // Per-byte wait limit.  A slow byte takes 8*2*41 = 656 cycles, so 8192 is a
@@ -91,6 +94,15 @@ module besm6_sd_spi_stream #(
 );
   localparam int DIV_I = (DIV_INIT_HALF < 1) ? 1 : DIV_INIT_HALF;
   localparam int DIV_F = (DIV_FAST_HALF < 1) ? 1 : DIV_FAST_HALF;
+
+  initial begin
+    if (DIV_INIT_HALF < 1 || DIV_FAST_HALF < 1) begin
+      $error("besm6_sd_spi_stream: SPI half-period dividers must be >= 1");
+    end
+    if (BYTE_TIMEOUT < 8 * 2 * DIV_I) begin
+      $error("besm6_sd_spi_stream: BYTE_TIMEOUT is shorter than one init byte");
+    end
+  end
 
   logic        sb_start;
   logic [7:0]  sb_tx_in;

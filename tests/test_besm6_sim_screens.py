@@ -16,6 +16,8 @@ SIM = ROOT / "docs" / "images" / "sim"
 
 IMAGES = [
     "acpu-128col-sim.png",
+    "acpu-128col-scroll-sim.png",
+    "acpu-128col-scrollback-sim.png",
     "terminal-sim.png",
     "debug-sim.png",
     "mem-sim.png",
@@ -44,9 +46,14 @@ def test_gallery_files_and_labels() -> None:
     assert "80x30 MENU" in manifest
     assert "simulated 194-entry snapshot with FAT OK" in manifest
     assert "DEBUG > MEMORY in both geometries" in manifest
+    assert "records 114..159" in manifest
+    assert "records 68..113" in manifest
+    assert "46 rows of scrollback" in manifest
+    assert "ACPU_HIST_PAGES=2" in manifest
+    assert "12 DPX9B + 12 DPB" in manifest
     assert "octal" in manifest
     assert "pre-octal" not in manifest
-    assert "3 octal words x 16 rows" in manifest
+    assert "3 octal words per row x 16 rows" in manifest
     assert "5 x 24" in manifest
 
     for name in IMAGES:

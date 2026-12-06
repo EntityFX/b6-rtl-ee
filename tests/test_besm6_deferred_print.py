@@ -17,7 +17,7 @@ class DeferredPrintTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="besm6_deferred_print_") as tmp:
             out = Path(tmp) / "test.vvp"
             files = ["besm6_pkg.sv", "besm6_math.sv", "besm6_print.sv",
-                     "besm6_media.sv", "besm6_xc_wrapper.sv"]
+                     "besm6_media.sv", "besm6_rtc.sv", "besm6_xc_wrapper.sv"]
             build = subprocess.run(
                 [str(sim[0]), "-g2012", "-s", "tb_besm6_deferred_print", "-I",
                  str(ROOT / "sv/rtl"), "-o", str(out),

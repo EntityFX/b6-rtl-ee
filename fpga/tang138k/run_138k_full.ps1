@@ -49,6 +49,19 @@ param(
 
   [string]$Json = '',
   [switch]$NoBitstream,
+  # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
+  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
+  # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
+  [ValidateSet('full', 'nomath', '8m33', '6m25', '5m')]
+  [string]$Profile = 'full',
+  # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
+  # placer internals.  Use only for investigations; logs get large.
+  [switch]$PnrDebug,
+  [switch]$DebugPlacer,
+  # Placement-only timing probe: stop before routing and still write the
+  # nextpnr report (critical paths + pre-route fmax).  Used when the router
+  # aborts in create_passthrough_luts on the full design.
+  [switch]$NoRoute,
   # Disk hygiene: after P&R keep summary.md, the report JSON, the .fs + SHA.
   # The multi-hundred-MB routed JSON and the synth JSON are reproducible and
   # are deleted unless these switches are set.
@@ -82,6 +95,57 @@ $cst = Join-Path $PSScriptRoot 'tang138k_full_meas_vga.cst'
 $pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
 $top = 'besm6_tang138k_full_meas_top'
 
+if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
+switch ($Profile) {
+  '8m33' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33.ys'
+    $statName = 'stat-8m33.json'
+    $synthLogName = 'synth-8m33.log'
+    $suffix = '-8m33'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  'nomath' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_nomath.ys'
+    $statName = 'stat-nomath.json'
+    $synthLogName = 'synth-nomath.log'
+    $suffix = '-nomath'
+    $top = 'besm6_tang138k_full_meas_top'
+  }
+  '6m25' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_6m25.ys'
+    $statName = 'stat-6m25.json'
+    $synthLogName = 'synth-6m25.log'
+    $suffix = '-6m25'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-6m25'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 6.25 }
+  }
+  '5m' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_5m.ys'
+    $statName = 'stat-5m.json'
+    $synthLogName = 'synth-5m.log'
+    $suffix = '-5m'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-5m'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 5.0 }
+  }
+  default {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas.ys'
+    $statName = 'stat.json'
+    $synthLogName = 'synth.log'
+    $suffix = ''
+    $top = 'besm6_tang138k_full_meas_top'
+  }
+}
+
 $yosys = Join-Path $Suite 'bin\yosys.exe'
 $abc = Join-Path $Suite 'bin\yosys-abc.exe'
 if (-not (Test-Path -LiteralPath $yosys -PathType Leaf)) {
@@ -96,7 +160,13 @@ $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 if (-not $Json) {
   # The synthesis scripts name the JSON with an underscore suffix
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
-  $jsonName = if ($NoMath) { 'besm6_tang138k_full_meas_nomath.json' } else { 'besm6_tang138k_full_meas.json' }
+  $jsonName = switch ($Profile) {
+    '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
+    '6m25'   { 'besm6_tang138k_full_meas_6m25.json' }
+    '5m'     { 'besm6_tang138k_full_meas_5m.json' }
+    'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
+    default  { 'besm6_tang138k_full_meas.json' }
+  }
   $Json = Join-Path $OutDir $jsonName
 }
 
@@ -305,6 +375,9 @@ try {
     if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
     if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }
     if ($NoBitstream) { $pnrArgs += '-NoBitstream' }
+    if ($PnrDebug) { $pnrArgs += '-PnrDebug' }
+    if ($DebugPlacer) { $pnrArgs += '-DebugPlacer' }
+    if ($NoRoute) { $pnrArgs += '-NoRoute' }
     Write-Host ''
     Write-Host '=== P&R: GW5AST-138C'
     Write-Host ("pwsh " + ($pnrArgs -join ' '))

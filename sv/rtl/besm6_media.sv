@@ -781,19 +781,21 @@ module besm6_media #(
   // fallback scan by highest mount sequence keeps the pre-index behaviour for
   // defensive/initial states.  A zero id only matches a stored zero; it is
   // not a wildcard.  FILE_OPEN/SCRATCH_OPEN mounts are not findable.
-  function automatic logic [5:0] find_unit(input logic [31:0] valid,
-                                          input logic [31:0] findable,
-                                          input logic [1535:0] ids,
-                                          input logic [32*SEQ_W-1:0] seqs,
-                                          input logic [31:0] indexed,
-                                          input logic [47:0] id);
+  // `match_mask` is precomputed by the one shared id comparator network, so
+  // this pass only walks the valid/findable/indexed flags and the mount
+  // sequence.  It used to carry its own 32 x 48-bit id comparison.
+  function automatic logic [5:0] find_unit_mask(input logic [31:0] valid,
+                                                input logic [31:0] findable,
+                                                input logic [32*SEQ_W-1:0] seqs,
+                                                input logic [31:0] indexed,
+                                                input logic [31:0] match_mask);
     integer i;
     logic   found_i;   // an indexed match wins outright
     logic   found_a;   // any findable match (fallback)
     logic [SEQ_W-1:0] best_i, best_a;
     logic [4:0] idx_i, idx_a;
     begin
-      find_unit = 6'd0;
+      find_unit_mask = 6'd0;
       found_i   = 1'b0;
       found_a   = 1'b0;
       best_i    = '0;
@@ -804,7 +806,7 @@ module besm6_media #(
       // the fallback is only consulted when no indexed match exists.  This
       // preserves the two-pass C# order while sharing the id comparison.
       for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (valid[i] && findable[i] && (id_of(ids, i[4:0]) == id)) begin
+        if (valid[i] && findable[i] && match_mask[i]) begin
           if (indexed[i] &&
               (!found_i || (seq_of(seqs, i[4:0]) > best_i))) begin
             idx_i  = i[4:0];
@@ -819,9 +821,9 @@ module besm6_media #(
         end
       end
       if (found_i)
-        find_unit = 6'd24 + {1'b0, idx_i};
+        find_unit_mask = 6'd24 + {1'b0, idx_i};
       else if (found_a)
-        find_unit = 6'd24 + {1'b0, idx_a};
+        find_unit_mask = 6'd24 + {1'b0, idx_a};
     end
   endfunction
 
@@ -839,13 +841,12 @@ module besm6_media #(
   // C# fallback after releasing the indexed unit: walk the remaining findable
   // units in insertion (mount) order and take the first match.  Returns
   // 0..31 or -1 when no unit with `id` remains.
-  function automatic integer oldest_match_index(
+  function automatic integer oldest_match_index_mask(
       input logic [31:0] valid,
       input logic [31:0] findable,
-      input logic [1535:0] ids,
       input logic [32*SEQ_W-1:0] seqs,
       input logic [31:0] exclude,
-      input logic [47:0] id);
+      input logic [31:0] match_mask);
     integer j;
     integer best;
     logic   found;
@@ -855,15 +856,14 @@ module besm6_media #(
       best_seq = '1;
       found    = 1'b0;
       for (j = 0; j < DISK_UNITS; j = j + 1) begin
-        if (!exclude[j] && valid[j] && findable[j] &&
-            (id_of(ids, j[4:0]) == id) &&
+        if (!exclude[j] && valid[j] && findable[j] && match_mask[j] &&
             (!found || (seq_of(seqs, j[4:0]) < best_seq))) begin
           best     = j;
           best_seq = seq_of(seqs, j[4:0]);
           found    = 1'b1;
         end
       end
-      oldest_match_index = best;
+      oldest_match_index_mask = best;
     end
   endfunction
 
@@ -882,33 +882,31 @@ module besm6_media #(
   function automatic logic [31:0] indexed_update(
       input logic [31:0] valid,
       input logic [31:0] findable,
-      input logic [1535:0] ids,
       input logic [32*SEQ_W-1:0] seqs,
       input logic [31:0] indexed,
       input logic detach,
       input logic [47:0] new_id,
-      input logic [4:0] new_unit);
+      input logic [47:0] old_id,
+      input logic [4:0] new_unit,
+      input logic [31:0] new_match_mask,
+      input logic [31:0] fallback_match_mask);
     logic [31:0] mask;
     logic [31:0] unit_bit_v;
-    logic [47:0] old_id;
-    logic [47:0] fallback_id;
     logic        need_fallback;
     integer      best;
     begin
       unit_bit_v = 32'd1 << new_unit;
-      old_id     = id_of(ids, new_unit);
       if (detach) begin
         mask          = indexed & ~unit_bit_v;
         need_fallback = indexed[new_unit];
       end else begin
-        mask = indexed & ~id_match_mask(ids, new_id);
+        mask = indexed & ~new_match_mask;
         mask[new_unit] = 1'b1;
         need_fallback = indexed[new_unit] && (old_id != new_id);
       end
-      fallback_id = old_id;
       if (need_fallback) begin
-        best = oldest_match_index(valid, findable, ids, seqs, unit_bit_v,
-                                  fallback_id);
+        best = oldest_match_index_mask(valid, findable, seqs, unit_bit_v,
+                                       fallback_match_mask);
         if (best >= 0) mask[best] = 1'b1;
       end
       indexed_update = mask;
@@ -1141,9 +1139,7 @@ module besm6_media #(
   wire [4:0]  mount_new_unit  = mount_cfg_active ? media_unit_idx
                               : mount_att_active ? e57_unit_idx : e70_unit_idx;
   wire        idx_detach      = media_config_we_i && !media_present_i;
-  wire [31:0] idx_update      = indexed_update(
-      unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
-      unit_indexed_q, idx_detach, mount_new_id, mount_new_unit);
+  wire [47:0] mount_old_id    = id_of(unit_tape_ids_q, mount_new_unit);
 
   // Sequential release engine.  It replaces the generic
   // release_indexed_mask (up to 32 inlined oldest-match scans) with one shared
@@ -1154,9 +1150,29 @@ module besm6_media #(
   logic [31:0] reidx_mask_q;
   logic [31:0] reidx_rel_q;
   logic [31:0] reidx_acc_q;
+  wire  [4:0]  reidx_unit_i = lowest_set(reidx_rel_q);
+  wire  [47:0] reidx_id     = id_of(unit_tape_ids_q, reidx_unit_i);
+
+  // Shared catalog id comparators.  The FIND scan, the mount index update and
+  // the release fallback all used to carry their own 32 x 48-bit equality
+  // network.  The FIND and mount contexts are mutually exclusive, as are the
+  // mount fallback and release contexts, so two muxed comparator networks
+  // cover all four consumers instead of four separate scans.
+  wire        find_active = (state_q == ST_E57) && !media_config_we_i &&
+                            !ea_q[10] && !ea_q[11];
+  wire [47:0] primary_search_id   = find_active ? a_in_q : mount_new_id;
+  wire [47:0] fallback_id         = mount_old_id;
+  wire [47:0] secondary_search_id = reidx_busy ? reidx_id : fallback_id;
+  wire [31:0] primary_match_mask   = id_match_mask(unit_tape_ids_q,
+                                                   primary_search_id);
+  wire [31:0] secondary_match_mask = id_match_mask(unit_tape_ids_q,
+                                                   secondary_search_id);
+  wire [31:0] idx_update      = indexed_update(
+      unit_valid_q, unit_findable_q, unit_seq_q, unit_indexed_q,
+      idx_detach, mount_new_id, mount_old_id, mount_new_unit,
+      primary_match_mask, secondary_match_mask);
 
   always_ff @(posedge clk or posedge rst) begin : p_reidx
-    integer i;
     integer best;
     if (rst) begin
       reidx_busy   <= 1'b0;
@@ -1174,13 +1190,12 @@ module besm6_media #(
         reidx_busy   <= 1'b1;
       end else if (reidx_busy) begin
         if (reidx_rel_q != 32'd0) begin
-          i    = int'(lowest_set(reidx_rel_q));
-          best = oldest_match_index(
-              unit_valid_q, unit_findable_q, unit_tape_ids_q, unit_seq_q,
-              reidx_mask_q, id_of(unit_tape_ids_q, 5'(i)));
+          best = oldest_match_index_mask(
+              unit_valid_q, unit_findable_q, unit_seq_q,
+              reidx_mask_q, secondary_match_mask);
           if (best >= 0)
             reidx_acc_q[best] <= 1'b1;
-          reidx_rel_q <= reidx_rel_q & ~(32'd1 << i[4:0]);
+          reidx_rel_q <= reidx_rel_q & ~(32'd1 << reidx_unit_i);
         end else begin
           reidx_busy <= 1'b0;
           reidx_done <= 1'b1;
@@ -2468,9 +2483,9 @@ module besm6_media #(
           end else begin
             // FIND: the _disksByTapeId entry for this id.  A released indexed
             // unit falls back to the oldest remaining insertion-order match.
-            a_q         <= {42'd0, find_unit(unit_valid_q, unit_findable_q,
-                                             unit_tape_ids_q, unit_seq_q,
-                                             unit_indexed_q, a_in_q)};
+            a_q         <= {42'd0, find_unit_mask(unit_valid_q, unit_findable_q,
+                                                  unit_seq_q, unit_indexed_q,
+                                                  primary_match_mask)};
             result_we_q <= 1'b1;
             state_q     <= ST_DONE;
           end

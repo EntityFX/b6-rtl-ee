@@ -124,12 +124,36 @@ copied into this MIT tree. The pin tables remain subject to CC BY-SA 4.0.
 examples call the same pin `clk_50M`.
 
 The board top exposes `clk_50m_i` (V22) and drives `besm6_tang_clock`.
-`PLL_IMPL=0` is a documented divide-by-2 25 MHz stub; `PLL_IMPL=1` expects a
-generated Gowin PLLA wrapper.
+`PLL_IMPL=0` is a documented integer-divider stub: `clk_pix = 50/2 = 25 MHz`
+and `clk_soc = 50/SOC_CLK_DIV` (25/16.67/12.5/10/8.33 MHz for 2/3/4/5/6).
+`PLL_IMPL=1` expects a generated Gowin PLLA wrapper.  The recommended first
+bitstream uses the stub at `SOC_CLK_DIV=6` (8.33 MHz SoC / 25 MHz pixel); the
+order is 8.33 -> 16.67 -> 20 (PLL) -> 25/33.  See
+[`tang138k-clocking.md`](tang138k-clocking.md).
 
-**Option A (recommended): 50 → 33 MHz PLL.** Feed V22 to a Gowin PLLA and use
-33.0 MHz. Example (regenerate and check the VCO range in Gowin IP Core
-Generator; not blindly copyable):
+**Option A (recommended first bitstream): 8.33 MHz stub.** No vendor IP. The
+full-machine pre-route estimate is 9.09 MHz, so 8.33 MHz is the first supported
+profile below it; the pixel clock stays 25 MHz. Use
+`besm6_tang138k_full_8m33_top` or set `SOC_CLK_DIV=6, CLK_HZ=8_333_333`.
+This is not a timing-closure claim until P&R completes.
+
+**Intermediate step: 16.667 MHz stub.** `SOC_CLK_DIV=3` (50/3, 60 ns) needs no
+vendor IP and keeps the pixel clock at 25 MHz. Use
+`besm6_tang138k_full_16m67_top` or `SOC_CLK_DIV=3, CLK_HZ=16_666_666`.
+UART 145, SD init half 21, RTC 1 666 666.  It is above the 9.09 MHz estimate,
+so it is the next timing experiment after 8.33 MHz, not a bring-up profile.
+
+**Optional performance target: 20 MHz PLL.** The integer stub cannot make a
+true 20 MHz clock (period 2.5 input cycles; any 50 MHz-edge pattern has a 40 ns
+= 25 MHz shortest period). Exact 20 MHz needs `PLL_IMPL=1` and
+`besm6_tang138k_full_20m_pll_top`: `IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz
+(VCO 800 MHz), pixel 25.175 MHz, UART 174, SD init half 25, RTC 2 000 000.
+This is above the 9.09 MHz estimate and is **not** a bring-up profile.
+Without the generated Gowin PLLA IP the PLL branch holds the clocks low.
+
+**Option B: vendor PLLA 50 → 33 MHz.** Feed V22 to a Gowin PLLA and use
+33.0 MHz once the design closes at that rate. Example (regenerate and check the
+VCO range in Gowin IP Core Generator; not blindly copyable):
 
 ```text
 fclkin = 50 MHz
@@ -144,12 +168,11 @@ create_generated_clock -name clk_33m -source [get_ports {clk_50m_i}] \
   -divide_by 50 -multiply_by 33 [get_pins {pll/CLKOUT0}]
 ```
 
-**Option B: feed 50 MHz directly.** `CLK_HZ=50_000_000` (UART divider 434
-instead of 286); timing must close at 20 ns. SD caveat: `DIV_INIT_HALF=41` was
-chosen for 33 MHz (≈402 kHz); at 50 MHz it gives ≈610 kHz, above the SD SPI
-init limit (100–400 kHz). For a direct-50 build set `DIV_INIT_HALF=63`
-(≈397 kHz) and plumb it through `besm6_media_sd_store`, or divide the SD clock
-separately. This RTL change is **not** made.
+**Direct 50 MHz feed** is also expressible (`SOC_CLK_DIV=1` is rejected by the
+elaboration check; use the PLL path or extend the divider).  The SD init
+divider is now derived from `CLK_HZ` (`ceil(CLK_HZ/800000)`), so a 50 MHz SoC
+clock gets `DIV_INIT_HALF=63` automatically (≈397 kHz), and the UART divider
+follows too.
 
 ### 2.2. Dock signals used by the current tops
 
@@ -363,18 +386,27 @@ BSRAM confirmation:
 |---|---|---:|
 | 64K main (`besm6_mem_bsram`, 65 536 × 48) | 3 145 728 bit | **192** |
 | SD page cache (`besm6_media_sd_store`, 1 024 × 48) | 49 152 bit | **3** |
-| Text video, full (`fb` + two 24-bit text pages) | — | **9** |
+| Text video, full (`fb` + TERM + one-page ACPU baseline) | — | **18** |
 | Text video, compact (two-page history) | — | **5** |
-| **Total, full video** | | **204 / 340** |
+| **Total, full video (one-page ACPU baseline)** | | **213 / 340** |
 | **Total, compact video** | | **200 / 340** |
 
 The 64K main store is 192 × 9-bit-wide 1K blocks (3 blocks per 1K words × 64).
-The SD page cache is 3. Text video maps to 9 BSRAM full and 5 compact; earlier
-documents used a conservative 11 for full video, but the actual `memory_libmap`
-result is 9. Either way the total is well below 340. Per-module counts are
+The SD page cache is 3. The full 128x48 text video is 18 DPX9B in the running
+full-machine figure; the compact profile is 5. Earlier `memory_libmap` notes
+recorded 9 for a smaller array packing, but the current core/full-machine
+number is 18. Either way the total is well below 340. Per-module counts are
 confirmed with
 `memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt`; the script is
 `synth/experimental/bsram_budget.ys`.
+
+The ACPU 2-page scrollback ring (2026-12) adds 46 rows × 128 × 24 bit =
+141,312 bit. Module-level `synth_gowin` mapping of `besm6_video_text` rises
+from **18 DPX9B** to **12 DPX9B + 12 DPB**, i.e. **+6 BSRAM blocks**.  Against
+the running full-machine figure of **213 blocks** this is **219 / 340**;
+that is an arithmetic/module-mapping estimate, not a full-machine fit or P&R
+result.  The capacity 340 is the GW5AST-138C nextpnr chipdb limit
+(`chipdb-GW5AST-138C.bin`, `0 / 340` in the measured tiny-design report).
 
 Recommended 138K build: no service defines (default `besm6_xc_wrapper`
 instantiates real math/print/media), `MEM_PROFILE=1`, `SD_MENU=1`,
@@ -473,17 +505,22 @@ Everything else (GOST 0/8, ITM 4/12, octal 2/10, hex 6/7/14/15, instruction
 ### 4.1. VGA path — OSS-safe (`PLL_IMPL=0`)
 
 `PLL_IMPL=0` is the only path buildable with the OSS tools in this repo. It is
-a **divide-by-2 stub**, not a PLL:
+an **integer-divider stub**, not a PLL.  The pixel clock is fixed at /2 and the
+SoC clock is an independent /N:
 
 ```text
-V22 50 MHz  ->  /2  ->  clk_soc = 25.0 MHz
-                     ->  clk_pix = 25.0 MHz
-                     ->  clk_pix_5x = 0   (HDMI PHY unusable)
+V22 50 MHz  ->  /2      ->  clk_pix = 25.0 MHz      (always)
+            ->  /N      ->  clk_soc  = 25/16.67/12.5/10/8.33 MHz (N=2/3/4/5/6)
+            ->  clk_pix_5x = 0   (HDMI PHY unusable)
 ```
 
-`besm6_tang138k_top` computes `SOC_CLK_HZ = 25_000_000` and
-`PIX_CLK_HZ = 25_000_000` when `PLL_IMPL=0`, so UART (25e6/115200 = 217) and SD
-init (`DIV_INIT_HALF=41` → ≈305 kHz) are in range.
+`besm6_tang138k_top` computes `SOC_CLK_HZ = 50_000_000/SOC_CLK_DIV` and
+`PIX_CLK_HZ = 25_000_000` when `PLL_IMPL=0`, so the UART, SD init, RTC and
+video/keyboard timing all follow the selected profile.  At 25 MHz the UART
+divider is 217 and the SD init half-period is 32 (≈385 kHz, below the SD
+400 kHz limit).  See [`tang138k-clocking.md`](tang138k-clocking.md) for the
+profile table; the recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz
+SoC, 25 MHz pixel).
 
 The video core (`sv/rtl/besm6_video_text.sv`) generates 640×480@60:
 
@@ -874,9 +911,9 @@ Power/clock/reset:
 | I/O banks | 3.3 V for clock, UART, SD, PMOD LEDs | never 5 V on an FPGA pin |
 | Key bank | **1.5 V** on 60K | AB13/Y12/AA13; never 3.3 V/PS-2 on that bank |
 | VCCX | **1.8 V only for HDMI/DVI vendor flow** | not a bank VCCIO; unused by console |
-| Oscillator | **V22 = 50 MHz** | `PLL_IMPL=0` → 25.0 MHz stub |
-| UART divider | 25 000 000 / 115200 = **217** | `CLK_HZ` must be 25_000_000 |
-| SD init clock | 25 MHz / (2 × 41) ≈ **305 kHz** | `DIV_INIT_HALF=41` |
+| Oscillator | **V22 = 50 MHz** | `PLL_IMPL=0` → clk_pix 25.0 MHz, clk_soc 50/N |
+| UART divider | `round(SOC_CLK_HZ/115200)`: 217 @25 MHz, 145 @16.67 MHz, 72 @8.33 MHz | follows the selected profile |
+| SD init clock | `CLK_HZ/(2*DIV_INIT_HALF+1)` ≈ 362–388 kHz | divider = `ceil(CLK_HZ/800000)` |
 
 `PLL_IMPL=0` is a stub, not a PLL; `pll_locked_o` ties high. LED2 heartbeat is
 the practical "clock alive" indicator. AA13 is active-low reset; the top

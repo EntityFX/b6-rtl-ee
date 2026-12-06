@@ -36,7 +36,7 @@ module tb_besm6_video_text_wide;
   logic        sd_ok_fast = 1'b0;
   logic        fat_ok_fast = 1'b0;
   besm6_video_dbg_t dbg_fast;
-  logic [559:0] dbg_fast_flat;
+  logic [574:0] dbg_fast_flat;
 
   logic [1:0]  page_real = 2'd0;
   logic [7:0]  print_char_real = 8'h00;
@@ -51,7 +51,7 @@ module tb_besm6_video_text_wide;
   logic        sd_ok_real = 1'b1;
   logic        fat_ok_real = 1'b1;
   besm6_video_dbg_t dbg_real;
-  logic [559:0] dbg_real_flat;
+  logic [574:0] dbg_real_flat;
 
   logic        pclk_fast, hs_fast, vs_fast, de_fast;
   logic [23:0] rgb_fast;
@@ -347,13 +347,14 @@ module tb_besm6_video_text_wide;
     dbg_fast.r = 6'h2A;
     dbg_fast.irq = 6'h05;
     dbg_fast.stage = 3'h3;
-    dbg_fast.c = 1'b1;
+    dbg_fast.c_o = 15'h1234;
+    dbg_fast.c_active = 1'b1;
     dbg_fast.mmu_fault = 1'b1;
     halt_fast = 1'b0;
     trap_fast = 1'b1;
     page_fast = 2'd2;
     wait_fast_frame();
-    dump_fb("DEBUG", 2, 16);
+    dump_fb("DEBUG", 2, 40);
 
     // 7. Terminal cursor.
     page_fast = 2'd1;

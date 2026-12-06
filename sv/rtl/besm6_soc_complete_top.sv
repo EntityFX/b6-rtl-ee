@@ -121,7 +121,10 @@ module besm6_soc_complete_top #(
   // 0 = golden four-phase besm6_cpu_top (default).
   // 1 = pipeline besm6_cpu_top_pipe (lower CPI; some SoC observability pins
   //     are still tied off by the M4b2 integration wrapper).
-  parameter bit PIPE_CORE   = 1'b0
+  parameter bit PIPE_CORE   = 1'b0,
+  // Actual SoC clock frequency.  Propagated to the hosted time-of-day RTC
+  // (10 Hz tick) and available to any other clock-derived service timing.
+  parameter int CLK_HZ      = 25_000_000
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -1485,7 +1488,10 @@ module besm6_soc_complete_top #(
   // Hosted services wrapper.  Service memory uses the service-bus master
   // selected above; media memory, chars and print lifecycle are exposed.
   // ---------------------------------------------------------------------
-  besm6_xc_wrapper u_xc (
+  besm6_xc_wrapper #(
+    // The RTC (E50 067 DATE*, CTIME/STIME) derives its 10 Hz tick from this.
+    .CLK_HZ(CLK_HZ)
+  ) u_xc (
     .clk(clk),
     .rst(rst),
     .clear_i(clear_i),

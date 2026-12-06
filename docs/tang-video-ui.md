@@ -12,7 +12,7 @@ boot/multiprogramming.
 
 | File | Purpose |
 | --- | --- |
-| `sv/rtl/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (divide-by-2 stub, Gowin PLLA seam) |
+| `sv/rtl/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (independent SoC/pixel dividers, Gowin PLLA seam) |
 | `sv/rtl/besm6_tang_input.sv` | PS/2 ASCII/F-key decode, unified page register, terminal arbitration |
 | `sv/rtl/besm6_tang_video_ui.sv` | Board glue: keyboard receivers, character CDC, status CDC, video core instance |
 | `sv/rtl/besm6_cdc_char_fifo.sv` | Source queue + two-phase bundled-data character handshake |
@@ -33,19 +33,26 @@ profile defaults to full `COMPACT_PAGES=0` and can be overridden.
 The Dock oscillator is **50 MHz on V22**, not 33 MHz.  The board top therefore
 takes `clk_50m_i` and instantiates `besm6_tang_clock`.
 
-* **`PLL_IMPL=0` (default, OSS-buildable):** a divide-by-2 stub drives both the
-  SoC and pixel domains at 25 MHz.  25 MHz is in the allowed 25/33 MHz SoC
-  range and is close to the 25.175 MHz VGA clock.  It is **not** a PLL, the VGA
-  period is not exact, and `clk_pix_5x_o` is low so the TMDS PHY is not usable.
-  The clock free-runs through reset; the SoC reset synchronizer therefore sees
-  edges and initializes correctly.
+* **`PLL_IMPL=0` (default, OSS-buildable):** two independent integer dividers
+  from the 50 MHz oscillator.  `clk_pix` is always 50/2 = 25 MHz (close to the
+  25.175 MHz VGA clock).  `clk_soc` is 50/`SOC_CLK_DIV`: 25, 16.67, 12.5, 10 or
+  8.33 MHz for `SOC_CLK_DIV=2/3/4/5/6`.  The pixel clock is never lowered with
+  the SoC clock.  It is **not** a PLL, the VGA period is not exact, and
+  `clk_pix_5x_o` is low so the TMDS PHY is not usable.  The clocks free-run
+  through reset, so the SoC reset synchronizer sees edges and initializes
+  correctly.  See [`tang138k-clocking.md`](tang138k-clocking.md) for the full
+  profile table and the recommended 8.33 MHz first-bitstream profile (the
+  order is 8.33 -> 16.67 -> 20 PLL -> 25/33).
 * **`PLL_IMPL=1` (Gowin EDA):** replace the stub branch with the generated PLLA
   wrapper.  Suggested 50 -> 33.0 MHz settings (verify the VCO range in the
   Gowin IP Core Generator):
   `IDIV=2, MDIV=33, ODIV=25 -> 33.0 MHz`.
-  A second output/PLLA is needed for 25.175 MHz, and a 125.875 MHz output for
-  the 5x TMDS bit clock.  The generated wrapper is vendor IP and is not
-  committed here; without it the PLL branch holds the clocks low.
+  The optional 20 MHz performance profile uses
+  `IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz` (VCO 800 MHz); see
+  [`tang138k-clocking.md`](tang138k-clocking.md) §3.1.  A second output/PLLA is
+  needed for 25.175 MHz, and a 125.875 MHz output for the 5x TMDS bit clock.
+  The generated wrapper is vendor IP and is not committed here; without it the
+  PLL branch holds the clocks low.
 
 The Dock reset/user key on **AA13 is active-low**.  The board top takes
 `dock_rst_n_i` and inverts it internally to the active-high SoC reset.  It is
@@ -79,9 +86,11 @@ receivers use the same board line and the same `CLK_HZ/UART_BAUD` divider.
 ## Clock domains and CDC
 
 There are two clock domains: the SoC domain (`clk_soc`) and the pixel domain
-(`clk_pix`).  All keyboard receivers, debounce counters, the PS/2 parser, the
-page register and the terminal arbitration live in the SoC domain.  Nothing
-from a PS/2 or UART pin is used directly in the pixel domain.
+(`clk_pix`).  For `SOC_CLK_DIV=2` they are the same 25 MHz clock; for the lower
+SoC profiles they are asynchronous (both derived from the 50 MHz oscillator).
+All keyboard receivers, debounce counters, the PS/2 parser, the page register
+and the terminal arbitration live in the SoC domain.  Nothing from a PS/2 or
+UART pin is used directly in the pixel domain.
 
 1. **Print stream (GOST, `besm6_print` `char_o`/`char_we_o`).**
    `besm6_cdc_char_fifo` keeps a 16-character source-clock queue.  One word is
@@ -101,12 +110,13 @@ from a PS/2 or UART pin is used directly in the pixel domain.
 
 3. **Status/debug bundle and page selection.**
    One wide bundled-data CDC (`besm6_cdc_bundle`).  The source registers a
-   696-bit bundle (560-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
-   cycle counters, page, core mode, halt/trap, SD/FAT) and toggles one control
-   bit.  The destination synchronizes that bit through two flops and captures
-   the bundle when it changes.  The source sends at most once per 4096 SoC
-   clocks, or immediately on a page change.  Only the toggle can be metastable;
-   the wide bus is not synchronized bit-by-bit.
+   1,443-bit bundle (575-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
+   cycle counters, page, core mode, halt/trap, SD/FAT, the menu snapshot and the
+   MEMORY sub-view bit) and toggles one control bit.  The destination
+   synchronizes that bit through two flops and captures the bundle when it
+   changes.  The source sends at most once per 4096 SoC clocks, or immediately
+   on a page change.  Only the toggle can be metastable; the wide bus is not
+   synchronized bit-by-bit.
 
 4. **MEMORY window (DEBUG sub-view).**
    `besm6_debug_mem` scans a 48-word window through the idle-cycle main-memory
@@ -157,6 +167,12 @@ ACPU.  On DEBUG, `M` toggles the register/MEMORY sub-view.  In the MEMORY
 sub-view, UART/PS/2 arrow keys and Page Up/Down navigate; `P`/`E`/`N` jump to
 PC/EA/the selected M register and `R` refreshes.  `N` cycles the decimal
 sequence M1..M15.  Page 3 remains the arrow-menu page.
+
+On the ACPU page, Page Up/Down scroll half a screen through retained history,
+and Home/End jump to the oldest/newest window (full mode only: 92 rows at
+128x48, 56 at 80x30; compact keeps its 24-row page).  The keys are stretched
+and synchronized into the pixel clock, then edge-detected, so the one SoC-clock
+UART/PS-2 pulses are not lost.  MENU/DEBUG/MEMORY keep their existing bindings.
 
 The page register is part of the bundled CDC, so the video core sees the new
 page on the next transfer.

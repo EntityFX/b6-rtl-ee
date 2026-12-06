@@ -218,6 +218,60 @@ module tb_besm6_math;
         $display("FAIL math_dec_digits value=%h", digit_value);
       end
     end
+    // The formatter uses small exact tables for 10^p (p<=15) and 10^|p-de|
+    // (|p-de|<=35); they must equal the full pow10_192 reference.
+    for (power_k = 0; power_k <= 15; power_k = power_k + 1) begin
+      checks = checks + 1;
+      if (dut.pow10_p16(power_k[3:0]) !== dut.pow10_192(power_k)) begin
+        errors = errors + 1; $display("FAIL pow10_p16 k=%0d", power_k);
+      end
+    end
+    for (power_k = 0; power_k <= 35; power_k = power_k + 1) begin
+      checks = checks + 1;
+      if (dut.pow10_k36(power_k[5:0]) !== dut.pow10_192(power_k)) begin
+        errors = errors + 1; $display("FAIL pow10_k36 k=%0d", power_k);
+      end
+    end
+    // Directed boundaries of the threshold implementation: every 10^k with
+    // k = 0..57, plus 10^k-1 and 10^k+1, must give the same digit count as the
+    // former repeated-divide reference.
+    digit_value = 192'd1;
+    for (power_k = 0; power_k <= 57; power_k = power_k + 1) begin
+      checks = checks + 1;
+      if (dut.dec_digits192(digit_value) !== power_k + 1) begin
+        errors = errors + 1;
+        $display("FAIL dec_digits 10^%0d value=%h", power_k, digit_value);
+      end
+      if (power_k > 0) begin
+        checks = checks + 1;
+        if (dut.dec_digits192(digit_value - 192'd1) !== power_k) begin
+          errors = errors + 1;
+          $display("FAIL dec_digits 10^%0d-1 value=%h", power_k, digit_value - 192'd1);
+        end
+      end
+      if (power_k < 57) begin
+        checks = checks + 1;
+        if (dut.dec_digits192(digit_value + 192'd1) !== power_k + 1) begin
+          errors = errors + 1;
+          $display("FAIL dec_digits 10^%0d+1 value=%h", power_k, digit_value + 192'd1);
+        end
+      end
+      digit_value = digit_value * 192'd10;
+    end
+    // The formatter uses the saturated-at-8 helper: exact below 10^8 and
+    // deliberately clamped above it.
+    checks = checks + 1;
+    if (dut.dec_digits8(192'd9999999) !== 7) begin
+      errors = errors + 1; $display("FAIL dec_digits8 9999999");
+    end
+    checks = checks + 1;
+    if (dut.dec_digits8(192'd10000000) !== 8) begin
+      errors = errors + 1; $display("FAIL dec_digits8 10000000");
+    end
+    checks = checks + 1;
+    if (dut.dec_digits8({192{1'b1}}) !== 8) begin
+      errors = errors + 1; $display("FAIL dec_digits8 max");
+    end
     for (power_k = 0; power_k < 1000; power_k = power_k + 1) begin
       hb_value = {$urandom, $urandom};
       if (power_k < 41) hb_value = 41'd1 << power_k;
@@ -429,6 +483,40 @@ module tb_besm6_math;
     run_fmt(48'h000000000000, fmt_a(16'h30, 2, 0, 16'h20, 6), 1);
     run_fmt(48'h848000000000, fmt_a(16'h30, 2, 0, 16'h20, 8), 2);
     run_fmt(48'h82c000000000, fmt_a(16'h30, 0, 1, 16'h20, 6), 1);
+    // Precision/width boundaries touched by the narrowed formatter state.
+    run_fmt(48'h84c90fdaa221, fmt_a(16'h30, 15, 0, 16'h20, 31), 6);
+    check48(cap_a, 48'h00000000001f, "fmt p15 w31 width A");
+    check48(cap_m14, 48'h0000, "fmt p15 w31 no overflow");
+    check48(mem[48], 48'h332E31343135, "fmt p15 w31 word0");
+    check48(mem[49], 48'h393236353335, "fmt p15 w31 word1");
+    check48(mem[50], 48'h383833303520, "fmt p15 w31 word2");
+    check48(mem[51], 48'h202020202020, "fmt p15 w31 word3");
+    check48(mem[52], 48'h202020202020, "fmt p15 w31 word4");
+    check48(mem[53], 48'h202020202020, "fmt p15 w31 word5");
+
+    run_fmt(48'h94c90fdaa221, fmt_a(16'h30, 15, 1, 16'h20, 31), 6);
+    check48(mem[48], 48'h202020202020, "fmt p15 w31 right word0");
+    check48(mem[49], 48'h202020202020, "fmt p15 w31 right word1");
+    check48(mem[50], 48'h3830342E3234, "fmt p15 w31 right word2");
+    check48(mem[51], 48'h373731393331, "fmt p15 w31 right word3");
+    check48(mem[52], 48'h383630353935, "fmt p15 w31 right word4");
+    check48(mem[53], 48'h392020202020, "fmt p15 w31 right word5");
+
+    run_fmt(48'h7fffffffffff, fmt_a(16'h30, 0, 0, 16'h20, 31), 6);
+    check48(mem[48], 48'h2D35452D3031, "fmt p0 w31 max word0");
+    check48(mem[49], 48'h332020202020, "fmt p0 w31 max word1");
+    check48(mem[50], 48'h202020202020, "fmt p0 w31 max word2");
+
+    run_fmt(48'h000000000001, fmt_a(16'h30, 15, 0, 16'h20, 31), 6);
+    check48(mem[48], 48'h302E30303030, "fmt tiny word0");
+    check48(mem[49], 48'h303030303030, "fmt tiny word1");
+    check48(mem[50], 48'h303030303045, "fmt tiny word2");
+    check48(mem[51], 48'h2D3032302020, "fmt tiny word3");
+
+    run_fmt(48'h6e83126e978d, fmt_a(16'h30, 15, 0, 16'h20, 31), 6);
+    check48(mem[48], 48'h302E30303039, "fmt small word0");
+    check48(mem[49], 48'h393939393939, "fmt small word1");
+    check48(mem[50], 48'h393939393920, "fmt small word2");
 
     // ── E50 017: M[srcReg]/M[destReg] indexing ──────────────────────────
     mem[36] = 48'h9cc0e6b645a2;

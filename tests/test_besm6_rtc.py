@@ -40,6 +40,71 @@ def find_iverilog() -> tuple[Path, Path] | None:
     return None
 
 
+def find_yosys() -> Path | None:
+    candidates: list[Path] = []
+    env_bin = os.environ.get("YOSYS_BIN")
+    if env_bin:
+        path = Path(env_bin)
+        candidates.append(path / "yosys.exe" if path.is_dir() else path)
+    which = shutil.which("yosys")
+    if which:
+        candidates.append(Path(which))
+    temp = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".")
+    candidates.append(temp / "opencode" / "oss-cad" / "oss-cad-suite" / "bin" /
+                      ("yosys.exe" if os.name == "nt" else "yosys"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def test_rtc_survives_gowin_dff_legalization(tmp_path: Path) -> None:
+    """The calendar must not reset to a non-zero asynchronous value.
+
+    The full 138K recipe legalizes FFs for the Gowin primitives; a BCD
+    DATE_INIT used as an async reset value aborts that pass.  Keep the
+    buildable contract pinned to a small block-level run instead of a full
+    SoC synthesis.
+    """
+    yosys = find_yosys()
+    if yosys is None:
+        pytest.skip("Yosys not found; set YOSYS_BIN or install OSS CAD Suite")
+    script = tmp_path / "rtc_dff.ys"
+    script.write_text(
+        "\n".join([
+            "read_verilog -sv sv/rtl/besm6_rtc.sv",
+            "hierarchy -top besm6_rtc",
+            "proc",
+            "opt",
+            "techmap",
+            "opt",
+            "dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 "
+            "-cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r "
+            "-cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x",
+            "check -noinit",
+            "",
+        ]),
+        encoding="ascii",
+    )
+    env = os.environ.copy()
+    root = yosys.parent.parent
+    parts = [str(yosys.parent)]
+    lib = root / "lib"
+    if lib.is_dir():
+        parts.append(str(lib))
+    old = env.get("PATH")
+    if old:
+        parts.append(old)
+    env["PATH"] = os.pathsep.join(parts)
+    result = subprocess.run(
+        [str(yosys), "-Q", "-s", str(script)], cwd=ROOT, env=env,
+        capture_output=True, text=True, errors="replace", timeout=120,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out[-4000:]
+    assert "cannot be legalized" not in out, out[-4000:]
+
+
 def test_rtc_directed(tmp_path: Path) -> None:
     sim = find_iverilog()
     if sim is None:

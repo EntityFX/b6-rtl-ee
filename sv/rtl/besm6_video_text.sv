@@ -29,11 +29,11 @@
 //              8-bit ASCII.  LF/CR start a new line, BS backs up, TAB advances
 //              to the next 8-column stop, FF clears the page, DEL is backspace.
 //              A visible reverse-video cursor follows the write position.
-//   2  DEBUG -- live A/Y/R/C/K/H, M0..M15, PC/EA/opcode/stage, IRQ, MMU
-//              fault/PTE, SD/FAT, retired/cycles, CPI and halt/trap state.
-//              mem_view_i=1 selects the MEMORY dump sub-view (3 words x 16
-//              rows at 80x30, 5 words x 24 rows at 128x48).  It never writes
-//              memory.
+//   2  DEBUG -- one register per line: A, Y, R (six bits + octal), C (15-bit
+//              value + ACT), K, H, M0..M15, then auxiliary PC/EA/STG/IRQ/MMU,
+//              IR/PTE, RET/CYC, CPI/halt/trap/page.  mem_view_i=1 selects the
+//              MEMORY dump sub-view (3 words x 16 rows at 80x30, 5 x 24 at
+//              128x48).  It never writes memory.
 //   3  MENU  -- boot file menu: title, SD/FAT job/`.DUB` list, `>` cursor,
 //              key footer and scan/load status.  The list/cursor snapshot is
 //              supplied by the board wrapper after a bundled-data CDC.
@@ -75,6 +75,10 @@ module besm6_video_text
   //     always generated from the live bundle.  In WIDE128 mode the compact
   //     page is 128x24 and is a 138K option, not the 5-BSRAM 60B profile.
   parameter bit COMPACT_PAGES = 1'b0,
+  // ACPU scrollback: how many visible-page rings the text ring retains.
+  // 1 = the old depth (no off-screen history); 2 = one extra ring (92 rows at
+  // 128x48, 56 rows at 80x30 full).  Compact mode always uses one ring.
+  parameter int ACPU_HIST_PAGES = 2,
   // Address width of the memory view.  Main-memory profiles use 15/16/17
   // bits (5/6 octal digits); a 21-bit media view would use 7.
   parameter int MEM_ADDR_W = 15
@@ -94,6 +98,12 @@ module besm6_video_text
   input  logic        print_we_i,
   input  logic [7:0]  term_char_i,
   input  logic        term_we_i,
+  // ACPU scrollback keys (one-cycle pulses in the pixel-clock domain).  They
+  // only act while page 0 is selected; MENU/DEBUG keep their own key paths.
+  input  logic        scroll_pgup_i = 1'b0,
+  input  logic        scroll_pgdn_i = 1'b0,
+  input  logic        scroll_home_i = 1'b0,
+  input  logic        scroll_end_i  = 1'b0,
 
   // Status inputs.
   input  logic [63:0] retired_i,
@@ -113,7 +123,7 @@ module besm6_video_text
   input  logic [2:0]   menu_state_i,    // 0 idle,1 scan,2 menu,3 div,4 load,5 done,6 err,7 cancel
 
   // Compact debug bundle (see besm6_video_pkg.sv).
-  input  logic [559:0] dbg_i,
+  input  logic [574:0] dbg_i,
 
   // Memory-dump window (pixel domain).  The integration owns the safe CDC and
   // places the committed 80-word snapshot in a small pixel-clock RAM.  These
@@ -132,23 +142,24 @@ module besm6_video_text
 );
 
   // Flat debug bundle, matching besm6_video_pkg::besm6_video_dbg_t:
-  //   [559:512] a, [511:464] y, [463:416] k, [415:368] h,
-  //   [367:320] opcode, [319:272] pte, [271:47] M0..M14,
-  //   [46:32] pc, [31:17] ea, [16:11] r, [10:5] irq, [4:2] stage,
-  //   [1] c, [0] mmu_fault.
-  wire [47:0]  dbg_a          = dbg_i[559:512];
-  wire [47:0]  dbg_y          = dbg_i[511:464];
-  wire [47:0]  dbg_k          = dbg_i[463:416];
-  wire [47:0]  dbg_h          = dbg_i[415:368];
-  wire [47:0]  dbg_opcode     = dbg_i[367:320];
-  wire [47:0]  dbg_pte        = dbg_i[319:272];
-  wire [224:0] dbg_m          = dbg_i[271:47];
-  wire [14:0]  dbg_pc         = dbg_i[46:32];
-  wire [14:0]  dbg_ea         = dbg_i[31:17];
-  wire [5:0]   dbg_r          = dbg_i[16:11];
-  wire [5:0]   dbg_irq        = dbg_i[10:5];
-  wire [2:0]   dbg_stage      = dbg_i[4:2];
-  wire         dbg_c          = dbg_i[1];
+  //   [574:527] a, [526:479] y, [478:431] k, [430:383] h,
+  //   [382:335] opcode, [334:287] pte, [286:62] M0..M14,
+  //   [61:47] pc, [46:32] ea, [31:26] r, [25:20] irq, [19:17] stage,
+  //   [16:2] c_o (15-bit register C), [1] c_active, [0] mmu_fault.
+  wire [47:0]  dbg_a          = dbg_i[574:527];
+  wire [47:0]  dbg_y          = dbg_i[526:479];
+  wire [47:0]  dbg_k          = dbg_i[478:431];
+  wire [47:0]  dbg_h          = dbg_i[430:383];
+  wire [47:0]  dbg_opcode     = dbg_i[382:335];
+  wire [47:0]  dbg_pte        = dbg_i[334:287];
+  wire [224:0] dbg_m          = dbg_i[286:62];
+  wire [14:0]  dbg_pc         = dbg_i[61:47];
+  wire [14:0]  dbg_ea         = dbg_i[46:32];
+  wire [5:0]   dbg_r          = dbg_i[31:26];
+  wire [5:0]   dbg_irq        = dbg_i[25:20];
+  wire [2:0]   dbg_stage      = dbg_i[19:17];
+  wire [14:0]  dbg_c_o        = dbg_i[16:2];
+  wire         dbg_c_active   = dbg_i[1];
   wire         dbg_mmu_fault  = dbg_i[0];
 
   localparam int H_TOTAL = H_VISIBLE + H_FRONT + H_SYNC + H_BACK;
@@ -188,6 +199,17 @@ module besm6_video_text
   localparam int CPAGE_ADDR_W = $clog2(CPAGE_CELLS);
   localparam int INIT_CELLS = COMPACT_PAGES ? CPAGE_CELLS : PAGE_CELLS;
 
+  // ACPU scrollback ring.  Full mode retains ACPU_HIST_PAGES visible pages;
+  // compact mode shares the single CPAGE ring and has no off-screen history.
+  // Only the newest PAGE_ROWS rows are displayed; the rest are history.
+  localparam int ACPU_PAGES = (ACPU_HIST_PAGES < 1) ? 1 : ACPU_HIST_PAGES;
+  localparam int ACPU_ROWS = COMPACT_PAGES ? CPAGE_ROWS : (PAGE_ROWS * ACPU_PAGES);
+  localparam int ACPU_CELLS = ACPU_ROWS * PAGE_COLS;
+  localparam int ACPU_ADDR_W = $clog2(ACPU_CELLS);
+  localparam int ACPU_ROW_W = $clog2(ACPU_ROWS);
+  localparam int ACPU_MAX_VIEW = ACPU_ROWS - (COMPACT_PAGES ? CPAGE_ROWS : PAGE_ROWS);
+  localparam int ACPU_SCROLL_STEP = (PAGE_ROWS / 2) < 1 ? 1 : (PAGE_ROWS / 2);
+
   // Memory-dump page geometry.  A grouped-octal 48-bit word is 21 characters.
   // 80 columns fit three words (address + 3*(21+2)); 128 columns fit five.
   // WIDE128 therefore shows 5 words x 24 rows, the 80-column modes 3 x 16.
@@ -217,6 +239,53 @@ module besm6_video_text
   logic        hs_d1, hs_d2, vs_d1, vs_d2, de_d1, de_d2;
   logic        hs_now, vs_now, de_now;
 
+  // WIDE128 cell coordinates.  The renderer only needs hc/CELL_W, hc%CELL_W,
+  // vc/CELL_H and vc%CELL_H.  CELL_W=5 and CELL_H=10 are not powers of two, so
+  // deriving them with combinational / and % instantiates 12-bit constant
+  // dividers in the pixel path.  These counters track the same values with a
+  // counter increment and a compare instead.  The narrow 80x30 geometry keeps
+  // its shift-based derivation (CELL_W=8, CELL_H=16).
+  logic [COL_W:0] hc_cell_q;
+  logic [2:0]     hc_pix_q;
+  logic [ROW_W:0] vc_cell_q;
+  logic [3:0]     vc_pix_q;
+
+  generate
+    if (WIDE128) begin : g_wide_cell_counters
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          hc_cell_q <= '0;
+          hc_pix_q  <= '0;
+          vc_cell_q <= '0;
+          vc_pix_q  <= '0;
+        end else begin
+          if (hc == 12'(H_TOTAL - 1)) begin
+            hc_cell_q <= '0;
+            hc_pix_q  <= '0;
+          end else if (hc_pix_q == 3'(CELL_W - 1)) begin
+            hc_pix_q  <= '0;
+            hc_cell_q <= hc_cell_q + 1'b1;
+          end else begin
+            hc_pix_q <= hc_pix_q + 1'b1;
+          end
+
+          // vc advances on the hc wrap, so update its counters on that edge.
+          if (hc == 12'(H_TOTAL - 1)) begin
+            if (vc == 12'(V_TOTAL - 1)) begin
+              vc_cell_q <= '0;
+              vc_pix_q  <= '0;
+            end else if (vc_pix_q == 4'(CELL_H - 1)) begin
+              vc_pix_q  <= '0;
+              vc_cell_q <= vc_cell_q + 1'b1;
+            end else begin
+              vc_pix_q <= vc_pix_q + 1'b1;
+            end
+          end
+        end
+      end
+    end
+  endgenerate
+
   assign hs_now = ~((hc >= 12'(H_VISIBLE + H_FRONT)) &&
                     (hc <  12'(H_VISIBLE + H_FRONT + H_SYNC)));
   assign vs_now = ~((vc >= 12'(V_VISIBLE + V_FRONT)) &&
@@ -245,30 +314,38 @@ module besm6_video_text
   end
   assign fb_page_switch = (page_sel_i != fb_page_q);
 
-  // ── page text rings: PAGE_ROWS x PAGE_COLS, {generation, attr, char} ─
+  // ── page text rings: {generation, attr, char} ────────────────────────
+  // ACPU retains ACPU_ROWS rows (visible page + history); TERM keeps the
+  // original PAGE_ROWS ring.
   /* verilator lint_off UNUSEDSIGNAL */
   /* verilator lint_off UNDRIVEN */
-  logic [23:0] page0_mem [0:PAGE_CELLS-1];
+  logic [23:0] page0_mem [0:ACPU_CELLS-1];
   logic [23:0] page1_mem [0:PAGE_CELLS-1];
   logic [23:0] p0_q, p1_q;
-  logic [PAGE_ADDR_W-1:0] page0_raddr, page1_raddr;
-  logic [PAGE_ADDR_W-1:0] p0_waddr, p1_waddr;
+  logic [ACPU_ADDR_W-1:0] page0_raddr;
+  logic [PAGE_ADDR_W-1:0] page1_raddr;
+  logic [ACPU_ADDR_W-1:0] p0_waddr;
+  logic [PAGE_ADDR_W-1:0] p1_waddr;
   logic [23:0] p0_wdata, p1_wdata;
   logic        p0_we, p1_we;
 
-  logic [ROW_W-1:0] top0, row0;
+  logic [ACPU_ROW_W-1:0] top0, p0_view, p0_hist;
+  logic [ROW_W-1:0] row0;
   logic [COL_W-1:0] col0;
   logic [ROW_W-1:0] top1, row1;
   logic [COL_W-1:0] col1;
-  logic [8*PAGE_ROWS-1:0] phys_gen0;
+  logic [8*ACPU_ROWS-1:0] phys_gen0;
   logic [8*PAGE_ROWS-1:0] phys_gen1;
-  logic [ROW_W-1:0] p0_next_top, p0_next_row;
+  logic [ACPU_ROW_W-1:0] p0_next_top;
+  logic [ROW_W-1:0] p0_next_row;
   logic [COL_W-1:0] p0_next_col;
   logic [ROW_W-1:0] p1_next_top, p1_next_row;
   logic [COL_W-1:0] p1_next_col;
   logic        p0_scroll, p1_scroll, p0_ff, p1_ff;
   logic        p0_wrapped, p0_next_wrapped;
-  logic [ROW_W-1:0] p0_scroll_phys, p1_scroll_phys;
+  logic [ACPU_ROW_W-1:0] p0_scroll_phys;
+  logic [ROW_W-1:0] p1_scroll_phys;
+  logic [ACPU_ROW_W-1:0] rnd_view0;
   /* verilator lint_on UNDRIVEN */
   /* verilator lint_on UNUSEDSIGNAL */
 
@@ -315,7 +392,9 @@ module besm6_video_text
   logic [31:0] tick_div;
   logic [31:0] hz_val;
   logic        tick_now;
-  logic [7:0]  up_h, up_m, up_s;
+  // Time-of-day digits are kept in BCD so the status formatter never divides
+  // by 10 on the pixel path.
+  logic [3:0]  up_h10, up_h1, up_m10, up_m1, up_s10, up_s1;
 
   logic        div_busy;
   logic [6:0]  div_cnt;
@@ -340,6 +419,11 @@ module besm6_video_text
 
   function automatic logic [7:0] dec_digit(input logic [7:0] v);
     dec_digit = 8'h30 + (v % 8'd10);
+  endfunction
+
+  // Decimal digit for a 0..15 value: no divider, just one compare/subtract.
+  function automatic logic [7:0] dec_digit4(input logic [3:0] v);
+    dec_digit4 = 8'h30 + ((v >= 4'd10) ? (v - 4'd10) : {4'd0, v});
   endfunction
 
   // ── grouped octal formatting (BESM-6 monitor convention) ─────────────
@@ -433,6 +517,52 @@ module besm6_video_text
                                                        input logic [ROW_W-1:0] logical_row,
                                                        input logic [COL_W-1:0] col);
     page_addr = PAGE_ADDR_W'(phys_row(t, logical_row) * PAGE_COLS + col);
+  endfunction
+
+  // ACPU history ring helpers.  `top0` is the oldest row of the newest
+  // window; `view` moves the displayed window back through retained history.
+  function automatic logic [ACPU_ROW_W-1:0] acpu_next_top(
+      input logic [ACPU_ROW_W-1:0] t);
+    acpu_next_top = (t == ACPU_ROW_W'(ACPU_ROWS - 1))
+                    ? {ACPU_ROW_W{1'b0}} : (t + ACPU_ROW_W'(1));
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_row_add(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ROW_W:0] d);
+    automatic logic [ACPU_ROW_W:0] s;
+    s = {1'b0, t} + {1'b0, d};
+    if (s >= (ACPU_ROW_W+1)'(ACPU_ROWS))
+      s = s - (ACPU_ROW_W+1)'(ACPU_ROWS);
+    acpu_row_add = s[ACPU_ROW_W-1:0];
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_view_top(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view);
+    automatic logic [ACPU_ROW_W:0] s;
+    if (t >= view)
+      s = {1'b0, t} - {1'b0, view};
+    else
+      s = {1'b0, t} + (ACPU_ROW_W+1)'(ACPU_ROWS) - {1'b0, view};
+    acpu_view_top = s[ACPU_ROW_W-1:0];
+  endfunction
+
+  function automatic logic [ACPU_ROW_W-1:0] acpu_phys_row(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view,
+      input logic [ROW_W-1:0] logical_row);
+    acpu_phys_row = acpu_row_add(acpu_view_top(t, view),
+                                 {1'b0, logical_row});
+  endfunction
+
+  function automatic logic [ACPU_ADDR_W-1:0] acpu_addr(
+      input logic [ACPU_ROW_W-1:0] t,
+      input logic [ACPU_ROW_W-1:0] view,
+      input logic [ROW_W-1:0] logical_row,
+      input logic [COL_W-1:0] col);
+    acpu_addr = ACPU_ADDR_W'(acpu_phys_row(t, view, logical_row) *
+                             PAGE_COLS + col);
   endfunction
 
   function automatic logic [ROW_W-1:0] cphys_row(input logic [ROW_W-1:0] t,
@@ -561,14 +691,17 @@ module besm6_video_text
       "UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel";
   localparam logic [8*80-1:0] TXT_KEYS =
       "F1/F2/F3 shortcuts   HOME/END first/last";
-  localparam logic [8*80-1:0] TXT_IDLE   = "IDLE";
-  localparam logic [8*80-1:0] TXT_SCAN   = "SCAN";
-  localparam logic [8*80-1:0] TXT_MENU   = "MENU";
-  localparam logic [8*80-1:0] TXT_CALC   = "CALC";
-  localparam logic [8*80-1:0] TXT_LOAD   = "LOAD";
-  localparam logic [8*80-1:0] TXT_DONE   = "DONE";
-  localparam logic [8*80-1:0] TXT_ERROR  = "ERROR";
-  localparam logic [8*80-1:0] TXT_CANCEL = "CANCEL";
+  // Six-byte state strings for the 6-character status field.  The old
+  // 80-byte constants made menu_state_char an 80:1 byte mux per state even
+  // though only the first six columns are ever addressed.
+  localparam logic [47:0] TXT_IDLE6   = "IDLE  ";
+  localparam logic [47:0] TXT_SCAN6   = "SCAN  ";
+  localparam logic [47:0] TXT_MENU6   = "MENU  ";
+  localparam logic [47:0] TXT_CALC6   = "CALC  ";
+  localparam logic [47:0] TXT_LOAD6   = "LOAD  ";
+  localparam logic [47:0] TXT_DONE6   = "DONE  ";
+  localparam logic [47:0] TXT_ERROR6  = "ERROR ";
+  localparam logic [47:0] TXT_CANCEL6 = "CANCEL";
 
   // Index a right-justified packed string constant.
   function automatic logic [7:0] text_at(input logic [8*80-1:0] s,
@@ -579,17 +712,24 @@ module besm6_video_text
       text_at = SPACE;
   endfunction
 
+  function automatic logic [7:0] text6(input logic [47:0] s, input int idx);
+    if ((idx >= 0) && (idx < 6))
+      text6 = s[(5 - idx)*8 +: 8];
+    else
+      text6 = SPACE;
+  endfunction
+
   function automatic logic [7:0] menu_state_char(input logic [2:0] st,
                                                  input int idx);
     case (st)
-      3'd0: menu_state_char = text_at(TXT_IDLE, 4, idx);
-      3'd1: menu_state_char = text_at(TXT_SCAN, 4, idx);
-      3'd2: menu_state_char = text_at(TXT_MENU, 4, idx);
-      3'd3: menu_state_char = text_at(TXT_CALC, 4, idx);
-      3'd4: menu_state_char = text_at(TXT_LOAD, 4, idx);
-      3'd5: menu_state_char = text_at(TXT_DONE, 4, idx);
-      3'd6: menu_state_char = text_at(TXT_ERROR, 5, idx);
-      default: menu_state_char = text_at(TXT_CANCEL, 6, idx);
+      3'd0: menu_state_char = text6(TXT_IDLE6, idx);
+      3'd1: menu_state_char = text6(TXT_SCAN6, idx);
+      3'd2: menu_state_char = text6(TXT_MENU6, idx);
+      3'd3: menu_state_char = text6(TXT_CALC6, idx);
+      3'd4: menu_state_char = text6(TXT_LOAD6, idx);
+      3'd5: menu_state_char = text6(TXT_DONE6, idx);
+      3'd6: menu_state_char = text6(TXT_ERROR6, idx);
+      default: menu_state_char = text6(TXT_CANCEL6, idx);
     endcase
   endfunction
 
@@ -598,19 +738,39 @@ module besm6_video_text
     menu_slot_name = names[slot*88 +: 88];
   endfunction
 
+  // One 8-bit decimal quotient, exact for 0..255 with a constant multiply.
+  // This replaces the /10 and %10 operators the formatter used to expand.
+  function automatic logic [7:0] div10_8(input logic [7:0] v);
+    div10_8 = (v * 8'd205) >> 11;
+  endfunction
+
+  // Three BCD digits of a 0..255 value, computed once per call site.
+  function automatic logic [11:0] bcd3(input logic [7:0] v);
+    automatic logic [7:0] q10;
+    begin
+      q10 = div10_8(v);
+      bcd3[3:0]  = (v >= 8'd200) ? 4'd2 : (v >= 8'd100) ? 4'd1 : 4'd0;
+      bcd3[7:4]  = (q10 >= 8'd20) ? (q10 - 8'd20) :
+                   (q10 >= 8'd10) ? (q10 - 8'd10) : q10;
+      bcd3[11:8] = v - (q10 << 3) - (q10 << 1);
+    end
+  endfunction
+
   // Three-digit decimal field with leading spaces (0..255).
   function automatic logic [7:0] dec_at3(input logic [7:0] v,
                                          input int start,
                                          input logic [6:0] col);
     automatic int idx;
+    automatic logic [11:0] d;
     begin
       idx = int'(col) - start;
+      d = bcd3(v);
       if (idx == 0)
-        dec_at3 = (v >= 8'd100) ? (8'h30 + (v / 8'd100)) : SPACE;
+        dec_at3 = (v >= 8'd100) ? (8'h30 + {4'd0, d[3:0]}) : SPACE;
       else if (idx == 1)
-        dec_at3 = (v >= 8'd10) ? (8'h30 + ((v / 8'd10) % 8'd10)) : SPACE;
+        dec_at3 = (v >= 8'd10) ? (8'h30 + {4'd0, d[7:4]}) : SPACE;
       else if (idx == 2)
-        dec_at3 = 8'h30 + (v % 8'd10);
+        dec_at3 = 8'h30 + {4'd0, d[11:8]};
       else
         dec_at3 = SPACE;
     end
@@ -621,12 +781,14 @@ module besm6_video_text
                                          input int start,
                                          input logic [6:0] col);
     automatic int idx;
+    automatic logic [7:0] q10;
     begin
       idx = int'(col) - start;
+      q10 = div10_8(v);
       if (idx == 0)
-        dec_at2 = (v >= 8'd10) ? (8'h30 + (v / 8'd10)) : SPACE;
+        dec_at2 = (v >= 8'd10) ? (8'h30 + q10) : SPACE;
       else if (idx == 1)
-        dec_at2 = 8'h30 + (v % 8'd10);
+        dec_at2 = 8'h30 + (v - (q10 << 3) - (q10 << 1));
       else
         dec_at2 = SPACE;
     end
@@ -838,14 +1000,14 @@ module besm6_video_text
         7'd5:  c = "6";
         7'd7:  c = "U";
         7'd8:  c = "P";
-        7'd10: c = dec_digit(up_h / 8'd10);
-        7'd11: c = dec_digit(up_h);
+        7'd10: c = 8'h30 + {4'd0, up_h10};
+        7'd11: c = 8'h30 + {4'd0, up_h1};
         7'd12: c = ":";
-        7'd13: c = dec_digit(up_m / 8'd10);
-        7'd14: c = dec_digit(up_m);
+        7'd13: c = 8'h30 + {4'd0, up_m10};
+        7'd14: c = 8'h30 + {4'd0, up_m1};
         7'd15: c = ":";
-        7'd16: c = dec_digit(up_s / 8'd10);
-        7'd17: c = dec_digit(up_s);
+        7'd16: c = 8'h30 + {4'd0, up_s10};
+        7'd17: c = 8'h30 + {4'd0, up_s1};
         7'd19: c = "R";
         7'd20: c = "E";
         7'd21: c = "T";
@@ -890,7 +1052,7 @@ module besm6_video_text
         7'd29: c = "A";
         7'd30: c = "G";
         7'd31: c = "E";
-        7'd33: c = dec_digit(8'(page_sel_i));
+        7'd33: c = 8'h30 + {6'd0, page_sel_i};
         7'd35: c = pn_0;
         7'd36: c = pn_1;
         7'd37: c = pn_2;
@@ -910,208 +1072,301 @@ module besm6_video_text
     status_char = c;
   endfunction
 
-  // ── debug page characters (logical rows 0..27) ───────────────────────
-  // All register values are grouped octal (BESM-6 monitor convention).  Two
-  // 21-character 48-bit fields fit side by side; the 29-character 64-bit
-  // counters get their own rows.  The 80-column contract is unchanged in
-  // WIDE128 mode (it occupies the left 80 of 128 columns).
+  // ── debug page characters ────────────────────────────────────────────
+  // The wide (128-column) page has room for one register per line, which is
+  // the historical monitor/dialog layout: A, Y, R, C, K, H, then M0..M15,
+  // a separator, and the auxiliary state.  Register numbers are DECIMAL; only
+  // values are octal.  The 80-column geometry has only 28 text rows for 36
+  // lines, so it uses a documented second column: main registers stay
+  // one-per-line in the left column, auxiliary state moves to the right.
+  // Values are still one register per line.
+  localparam logic [8*80-1:0] TXT_DBG_TITLE = "BESM-6 DEBUG";
+  localparam logic [8*80-1:0] TXT_DBG_AUX   = "AUXILIARY";
+  localparam logic [8*80-1:0] TXT_DBG_RLEG  =
+      "R bits 6..1: NORM ROUND LOG MUL ADD OVFL";
+  localparam logic [8*80-1:0] TXT_DBG_CLEG  =
+      "C = 15-bit change register; ACT = apply flag";
+  localparam logic [8*80-1:0] TXT_DBG_CLEG80 = "C 15-bit; ACT=apply";
+  localparam logic [8*80-1:0] TXT_DBG_M0LEG =
+      "M0 = 0 (CONSTANT ZERO, NOT AN INDEX)";
+  localparam logic [8*80-1:0] TXT_DBG_HLEG  =
+      "H = half-word selector";
+  localparam logic [8*80-1:0] TXT_DBG_SEP   =
+      "----------- AUXILIARY -----------";
+
+  function automatic logic [7:0] debug_cpi_char(input logic [6:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (col == 7'd0) c = "C";
+    else if (col == 7'd1) c = "P";
+    else if (col == 7'd2) c = "I";
+    else if (col == 7'd3) c = "(";
+    else if (col == 7'd4) c = "h";
+    else if (col == 7'd5) c = ")";
+    else if (col >= 7'd7 && col <= 7'd10)
+      c = hex_at({48'd0, cpi_value}, 7, 4, col);
+    else if (col == 7'd13) c = "C";
+    else if (col == 7'd14) c = "O";
+    else if (col == 7'd15) c = "R";
+    else if (col == 7'd16) c = "E";
+    else if (col == 7'd18) c = core_mode_i ? "P" : "G";
+    else if (col == 7'd19) c = core_mode_i ? "I" : "O";
+    else if (col == 7'd20) c = core_mode_i ? "P" : "L";
+    else if (col == 7'd21) c = core_mode_i ? "E" : "D";
+    else if (col == 7'd24) c = "S";
+    else if (col == 7'd25) c = "D";
+    else if (col == 7'd27) c = sd_ok_i ? "O" : "N";
+    else if (col == 7'd28) c = sd_ok_i ? "K" : "O";
+    else if (col == 7'd31) c = "F";
+    else if (col == 7'd32) c = "A";
+    else if (col == 7'd33) c = "T";
+    else if (col == 7'd35) c = fat_ok_i ? "O" : "N";
+    else if (col == 7'd36) c = fat_ok_i ? "K" : "O";
+    debug_cpi_char = c;
+  endfunction
+
+  function automatic logic [7:0] debug_halt_char(input logic [6:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (col == 7'd0) c = "H";
+    else if (col == 7'd1) c = "A";
+    else if (col == 7'd2) c = "L";
+    else if (col == 7'd3) c = "T";
+    else if (col == 7'd5) c = halt_i ? "1" : "0";
+    else if (col == 7'd7) c = "T";
+    else if (col == 7'd8) c = "R";
+    else if (col == 7'd9) c = "A";
+    else if (col == 7'd10) c = "P";
+    else if (col == 7'd12) c = trap_i ? "1" : "0";
+    else if (col == 7'd14) c = "P";
+    else if (col == 7'd15) c = "A";
+    else if (col == 7'd16) c = "G";
+    else if (col == 7'd17) c = "E";
+    else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
+    else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
+                               (page_sel_i == 2'd1) ? "T" :
+                               (page_sel_i == 2'd2) ? "D" : "M";
+    else if (col == 7'd22) c = (page_sel_i == 2'd0) ? "C" :
+                               (page_sel_i == 2'd1) ? "E" :
+                               (page_sel_i == 2'd2) ? "B" : "E";
+    else if (col == 7'd23) c = (page_sel_i == 2'd0) ? "P" :
+                               (page_sel_i == 2'd1) ? "R" :
+                               (page_sel_i == 2'd2) ? "G" : "N";
+    else if (col == 7'd24) c = (page_sel_i == 2'd0) ? "U" :
+                               (page_sel_i == 2'd1) ? "M" :
+                               (page_sel_i == 2'd2) ? " " : "U";
+    debug_halt_char = c;
+  endfunction
+
+  // C: 15-bit register value plus the apply-C flag.  R: all six bits in two
+  // groups of three, with the historical two-digit octal value alongside.
+  function automatic logic [7:0] debug_small_char(input logic [ROW_W-1:0] row,
+                                                  input logic [COL_W-1:0] col);
+    automatic logic [7:0] c;
+    c = SPACE;
+    if (row == 6'd3) begin
+      if (col == 7'd0) c = "R";
+      else if (col >= 7'd2 && col <= 7'd4)
+        c = dbg_r[5'd7 - col] ? "1" : "0";
+      else if (col == 7'd5) c = SPACE;
+      else if (col >= 7'd6 && col <= 7'd8)
+        c = dbg_r[5'd8 - col] ? "1" : "0";
+      else if (col == 7'd10) c = "=";
+      else if (col >= 7'd12 && col <= 7'd13)
+        c = oct_field_char({58'd0, dbg_r}, 2, 12, col);
+    end else if (row == 6'd4) begin
+      if (col == 7'd0) c = "C";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_c_o}, 5, 2, col);
+      else if (col == 7'd9) c = "A";
+      else if (col == 7'd10) c = "C";
+      else if (col == 7'd11) c = "T";
+      else if (col == 7'd13) c = dbg_c_active ? "1" : "0";
+    end else if (row == 6'd5) begin
+      if (col == 7'd0) c = "K";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_k[14:0]}, 5, 2, col);
+    end else if (row == 6'd6) begin
+      if (col == 7'd0) c = "H";
+      else if (col >= 7'd2 && col <= 7'd7)
+        c = oct_field_char({49'd0, dbg_h[14:0]}, 5, 2, col);
+    end
+    debug_small_char = c;
+  endfunction
+
   function automatic logic [7:0] debug_char(input logic [ROW_W-1:0] row,
                                             input logic [COL_W-1:0] col);
     automatic logic [7:0] c;
     automatic logic [4:0] mi;
+    automatic int rcol;
     c = SPACE;
+    rcol = int'(col) - 40;
 
-    case (row)
-      5'd0: begin
-        case (col)
-          7'd0: c = "B"; 7'd1: c = "E"; 7'd2: c = "S"; 7'd3: c = "M";
-          7'd4: c = "-"; 7'd5: c = "6"; 7'd7: c = "D"; 7'd8: c = "E";
-          7'd9: c = "B"; 7'd10: c = "U"; 7'd11: c = "G";
-          default: c = SPACE;
-        endcase
-      end
-      5'd1: begin
-        // A <21>  Y <21>
+    if (!WIDE128) begin
+      // 80-column fallback: main registers left, auxiliary right.  This is a
+      // second column, not a second register on the same line: every entry
+      // still has its own line in its own column.
+      if (col == 7'd38 && row <= 6'd24) c = "|";
+
+      if (row == 6'd0) begin
+        if (col <= 7'd11) c = text_at(TXT_DBG_TITLE, 12, int'(col));
+        else if (col >= 7'd40 && col <= 7'd48)
+          c = text_at(TXT_DBG_AUX, 9, rcol);
+      end else if (row == 6'd1) begin
         if (col == 7'd0) c = "A";
         else if (col >= 7'd2 && col <= 7'd22)
           c = oct_field_char({16'd0, dbg_a}, 16, 2, col);
-        else if (col == 7'd24) c = "Y";
-        else if (col >= 7'd26 && col <= 7'd46)
-          c = oct_field_char({16'd0, dbg_y}, 16, 26, col);
+        else if (col == 7'd40) c = "P";
+        else if (col == 7'd41) c = "C";
+        else if (col >= 7'd43 && col <= 7'd48)
+          c = oct_field_char({49'd0, dbg_pc}, 5, 43, col);
+      end else if (row == 6'd2) begin
+        if (col == 7'd0) c = "Y";
+        else if (col >= 7'd2 && col <= 7'd22)
+          c = oct_field_char({16'd0, dbg_y}, 16, 2, col);
+        else if (col == 7'd40) c = "E";
+        else if (col == 7'd41) c = "A";
+        else if (col >= 7'd43 && col <= 7'd48)
+          c = oct_field_char({49'd0, dbg_ea}, 5, 43, col);
+      end else if (row >= 6'd3 && row <= 6'd6) begin
+        if (col <= 7'd13) c = debug_small_char(row, col);
+        else if (row != 6'd6 && col == 7'd40) c = (row == 6'd3) ? "S" :
+                                                  (row == 6'd4) ? "I" : "M";
+        else if (row != 6'd6 && col == 7'd41) c = (row == 6'd3) ? "T" :
+                                                  (row == 6'd4) ? "R" : "M";
+        else if (row != 6'd6 && col == 7'd42) c = (row == 6'd3) ? "G" :
+                                                  (row == 6'd4) ? "Q" : "U";
+        else if (row == 6'd3 && col == 7'd44) c = oct_digit(dbg_stage);
+        else if (row == 6'd4 && col >= 7'd44 && col <= 7'd45)
+          c = oct_field_char({58'd0, dbg_irq}, 2, 44, col);
+        else if (row == 6'd5 && col == 7'd44)
+          c = dbg_mmu_fault ? "1" : "0";
+        else if (row == 6'd6 && col >= 7'd40 && col <= 7'd61)
+          c = text_at(TXT_DBG_HLEG, 22, rcol);
+      end else if (row >= 6'd7 && row <= 6'd22) begin
+        mi = 5'(int'(row) - 7);
+        if (col == 7'd0) c = "M";
+        else if (col == 7'd1) c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
+        else if (col == 7'd2) c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
+        else if (col >= 7'd5 && col <= 7'd10)
+          c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
+                             5, 5, col);
+        else if (row == 6'd7 && col == 7'd40) c = "I";
+        else if (row == 6'd7 && col == 7'd41) c = "R";
+        else if (row == 6'd7 && col >= 7'd43 && col <= 7'd63)
+          c = oct_field_char({16'd0, dbg_opcode}, 16, 43, col);
+        else if (row == 6'd8 && col == 7'd40) c = "P";
+        else if (row == 6'd8 && col == 7'd41) c = "T";
+        else if (row == 6'd8 && col == 7'd42) c = "E";
+        else if (row == 6'd8 && col >= 7'd44 && col <= 7'd64)
+          c = oct_field_char({16'd0, dbg_pte}, 16, 44, col);
+        else if (row == 6'd10 && col == 7'd40) c = "R";
+        else if (row == 6'd10 && col == 7'd41) c = "E";
+        else if (row == 6'd10 && col == 7'd42) c = "T";
+        else if (row == 6'd10 && col >= 7'd44 && col <= 7'd72)
+          c = oct_field_char(retired_i, 22, 44, col);
+        else if (row == 6'd11 && col == 7'd40) c = "C";
+        else if (row == 6'd11 && col == 7'd41) c = "Y";
+        else if (row == 6'd11 && col == 7'd42) c = "C";
+        else if (row == 6'd11 && col >= 7'd44 && col <= 7'd72)
+          c = oct_field_char(cycles_i, 22, 44, col);
+        else if (row == 6'd13 && col >= 7'd40)
+          c = debug_cpi_char(7'(rcol));
+        else if (row == 6'd14 && col >= 7'd40)
+          c = debug_halt_char(7'(rcol));
+      end else if (row == 6'd23) begin
+        c = text_at(TXT_DBG_M0LEG, 36, int'(col));
+      end else if (row == 6'd24) begin
+        c = text_at(TXT_DBG_CLEG80, 18, int'(col));
       end
-      5'd2: begin
-        // Main flags: R as explicit bits (6 bits, groups 3+3), C as one bit.
-        // Then the two 48-bit K/H registers, aligned at fixed columns.
-        if (col == 7'd0) c = "R";
-        else if (col == 7'd2) c = dbg_r[5] ? "1" : "0";
-        else if (col == 7'd3) c = dbg_r[4] ? "1" : "0";
-        else if (col == 7'd4) c = dbg_r[3] ? "1" : "0";
-        else if (col == 7'd5) c = SPACE;
-        else if (col == 7'd6) c = dbg_r[2] ? "1" : "0";
-        else if (col == 7'd7) c = dbg_r[1] ? "1" : "0";
-        else if (col == 7'd8) c = dbg_r[0] ? "1" : "0";
-        else if (col == 7'd10) c = "C";
-        else if (col == 7'd12) c = dbg_c ? "1" : "0";
-        else if (col == 7'd14) c = "K";
-        else if (col >= 7'd16 && col <= 7'd36)
-          c = oct_field_char({16'd0, dbg_k}, 16, 16, col);
-        else if (col == 7'd38) c = "H";
-        else if (col >= 7'd40 && col <= 7'd60)
-          c = oct_field_char({16'd0, dbg_h}, 16, 40, col);
-      end
-      5'd3, 5'd4, 5'd5, 5'd6: begin
-        // Main index registers: four per row, fixed 20-column fields so the
-        // values line up for both M0..M9 and the wider M10..M15 labels.
-        // Register numbers are DECIMAL; values are grouped octal.
-        for (int j = 0; j < 4; j = j + 1) begin
-          mi = 5'((row - 5'd3) * 4 + j);
-          if (col == 7'(j * 20))
-            c = "M";
-          else if (col == 7'((j * 20) + 1))
-            c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
-          else if (col == 7'((j * 20) + 2))
-            c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
-          else if (col >= 7'((j * 20) + 6) &&
-                   col <= 7'((j * 20) + 11))
-            c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
-                               5, (j * 20) + 6, col);
-        end
-      end
-      5'd7: begin
-        // Auxiliary row: PC, EA, stage, IRQ, MMU.  These are not main
-        // architectural registers; they are grouped below the A/Y/R/K/H/M
-        // block so the main state stays visually dominant.
-        if (col == 7'd0) c = "P";
-        else if (col == 7'd1) c = "C";
-        else if (col >= 7'd3 && col <= 7'd8)
-          c = oct_field_char({49'd0, dbg_pc}, 5, 3, col);
-        else if (col == 7'd11) c = "E";
-        else if (col == 7'd12) c = "A";
-        else if (col >= 7'd15 && col <= 7'd20)
-          c = oct_field_char({49'd0, dbg_ea}, 5, 15, col);
-        else if (col == 7'd23) c = "S";
-        else if (col == 7'd24) c = "T";
-        else if (col == 7'd25) c = "G";
-        else if (col == 7'd28) c = oct_digit(dbg_stage);
-        else if (col == 7'd30) c = "I";
-        else if (col == 7'd31) c = "R";
-        else if (col == 7'd32) c = "Q";
-        else if (col >= 7'd34 && col <= 7'd35)
-          c = oct_field_char({58'd0, dbg_irq}, 2, 34, col);
-        else if (col == 7'd38) c = "M";
-        else if (col == 7'd39) c = "M";
-        else if (col == 7'd40) c = "U";
-        else if (col == 7'd42) c = dbg_mmu_fault ? "1" : "0";
-      end
-      5'd8: begin
-        // IR (instruction word) <21>
-        if (col == 7'd0) c = "I";
-        else if (col == 7'd1) c = "R";
-        else if (col >= 7'd3 && col <= 7'd23)
-          c = oct_field_char({16'd0, dbg_opcode}, 16, 3, col);
-      end
-      5'd9: begin
-        // PTE <21>
-        if (col == 7'd0) c = "P";
-        else if (col == 7'd1) c = "T";
-        else if (col == 7'd2) c = "E";
-        else if (col >= 7'd4 && col <= 7'd24)
-          c = oct_field_char({16'd0, dbg_pte}, 16, 4, col);
-      end
-      5'd10: begin
-        // RET <22>
-        if (col == 7'd0) c = "R";
-        else if (col == 7'd1) c = "E";
-        else if (col == 7'd2) c = "T";
-        else if (col >= 7'd4 && col <= 7'd32)
-          c = oct_field_char(retired_i, 22, 4, col);
-      end
-      5'd11: begin
-        // CYC <22>
-        if (col == 7'd0) c = "C";
-        else if (col == 7'd1) c = "Y";
-        else if (col == 7'd2) c = "C";
-        else if (col >= 7'd4 && col <= 7'd32)
-          c = oct_field_char(cycles_i, 22, 4, col);
-      end
-      5'd12: begin
-        // CPI(h) <4 hex>  CORE PIPE  SD OK  FAT NO
-        if (col == 7'd0) c = "C";
-        else if (col == 7'd1) c = "P";
-        else if (col == 7'd2) c = "I";
-        else if (col == 7'd3) c = "(";
-        else if (col == 7'd4) c = "h";
-        else if (col == 7'd5) c = ")";
-        else if (col >= 7'd7 && col <= 7'd10)
-          c = hex_at({48'd0, cpi_value}, 7, 4, col);
-        else if (col == 7'd13) c = "C";
-        else if (col == 7'd14) c = "O";
-        else if (col == 7'd15) c = "R";
-        else if (col == 7'd16) c = "E";
-        else if (col == 7'd18) c = core_mode_i ? "P" : "G";
-        else if (col == 7'd19) c = core_mode_i ? "I" : "O";
-        else if (col == 7'd20) c = core_mode_i ? "P" : "L";
-        else if (col == 7'd21) c = core_mode_i ? "E" : "D";
-        else if (col == 7'd24) c = "S";
-        else if (col == 7'd25) c = "D";
-        else if (col == 7'd27) c = sd_ok_i ? "O" : "N";
-        else if (col == 7'd28) c = sd_ok_i ? "K" : "O";
-        else if (col == 7'd31) c = "F";
-        else if (col == 7'd32) c = "A";
-        else if (col == 7'd33) c = "T";
-        else if (col == 7'd35) c = fat_ok_i ? "O" : "N";
-        else if (col == 7'd36) c = fat_ok_i ? "K" : "O";
-      end
-      5'd13: begin
-        // HALT 0  TRAP 0  PAGE 3 MENU (or PAGE 2 DBG on the register view)
-        if (col == 7'd0) c = "H";
-        else if (col == 7'd1) c = "A";
-        else if (col == 7'd2) c = "L";
-        else if (col == 7'd3) c = "T";
-        else if (col == 7'd5) c = halt_i ? "1" : "0";
-        else if (col == 7'd7) c = "T";
-        else if (col == 7'd8) c = "R";
-        else if (col == 7'd9) c = "A";
-        else if (col == 7'd10) c = "P";
-        else if (col == 7'd12) c = trap_i ? "1" : "0";
-        else if (col == 7'd14) c = "P";
-        else if (col == 7'd15) c = "A";
-        else if (col == 7'd16) c = "G";
-        else if (col == 7'd17) c = "E";
-        else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
-        else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
-                                   (page_sel_i == 2'd1) ? "T" :
-                                   (page_sel_i == 2'd2) ? "D" : "M";
-        else if (col == 7'd22) c = (page_sel_i == 2'd0) ? "C" :
-                                   (page_sel_i == 2'd1) ? "E" :
-                                   (page_sel_i == 2'd2) ? "B" : "E";
-        else if (col == 7'd23) c = (page_sel_i == 2'd0) ? "P" :
-                                   (page_sel_i == 2'd1) ? "R" :
-                                   (page_sel_i == 2'd2) ? "G" : "N";
-        else if (col == 7'd24) c = (page_sel_i == 2'd0) ? "U" :
-                                   (page_sel_i == 2'd1) ? "M" :
-                                   (page_sel_i == 2'd2) ? " " : "U";
-      end
-      5'd14: begin
-        // Spare row between the auxiliary block and the M0 legend.
-        c = SPACE;
-      end
-      5'd15: begin
-        // M0 is the architectural constant zero; it is not an index register
-        // and is not carried in the 225-bit M1..M15 bundle.
-        case (col)
-          7'd0: c = "M"; 7'd1: c = "0"; 7'd3: c = "="; 7'd5: c = "0";
-          7'd7: c = "("; 7'd8: c = "C"; 7'd9: c = "O"; 7'd10: c = "N";
-          7'd11: c = "S"; 7'd12: c = "T"; 7'd13: c = "A"; 7'd14: c = "N";
-          7'd15: c = "T"; 7'd17: c = "Z"; 7'd18: c = "E"; 7'd19: c = "R";
-          7'd20: c = "O"; 7'd22: c = "N"; 7'd23: c = "O"; 7'd24: c = "T";
-          7'd26: c = "A"; 7'd27: c = "N"; 7'd29: c = "I"; 7'd30: c = "N";
-          7'd31: c = "D"; 7'd32: c = "E"; 7'd33: c = "X"; 7'd34: c = ")";
-          default: c = SPACE;
-        endcase
-      end
-      default: c = SPACE;
-    endcase
+    end
+
+    if (WIDE128) begin
+    // 128-column single-column layout: one register per line.
+    if (row == 6'd0) begin
+      c = text_at(TXT_DBG_TITLE, 12, int'(col));
+    end else if (row == 6'd1) begin
+      if (col == 7'd0) c = "A";
+      else if (col >= 7'd2 && col <= 7'd22)
+        c = oct_field_char({16'd0, dbg_a}, 16, 2, col);
+    end else if (row == 6'd2) begin
+      if (col == 7'd0) c = "Y";
+      else if (col >= 7'd2 && col <= 7'd22)
+        c = oct_field_char({16'd0, dbg_y}, 16, 2, col);
+    end else if (row >= 6'd3 && row <= 6'd6) begin
+      if (col <= 7'd13) c = debug_small_char(row, col);
+    end else if (row >= 6'd7 && row <= 6'd22) begin
+      mi = 5'(int'(row) - 7);
+      if (col == 7'd0) c = "M";
+      else if (col == 7'd1) c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
+      else if (col == 7'd2) c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
+      else if (col >= 7'd5 && col <= 7'd10)
+        c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
+                           5, 5, col);
+    end else if (row == 6'd23) begin
+      c = text_at(TXT_DBG_SEP, 33, int'(col));
+    end else if (row == 6'd24) begin
+      if (col == 7'd0) c = "P";
+      else if (col == 7'd1) c = "C";
+      else if (col >= 7'd3 && col <= 7'd8)
+        c = oct_field_char({49'd0, dbg_pc}, 5, 3, col);
+    end else if (row == 6'd25) begin
+      if (col == 7'd0) c = "E";
+      else if (col == 7'd1) c = "A";
+      else if (col >= 7'd3 && col <= 7'd8)
+        c = oct_field_char({49'd0, dbg_ea}, 5, 3, col);
+    end else if (row == 6'd26) begin
+      case (col)
+        7'd0: c = "S"; 7'd1: c = "T"; 7'd2: c = "G";
+        7'd4: c = oct_digit(dbg_stage);
+        default: c = SPACE;
+      endcase
+    end else if (row == 6'd27) begin
+      if (col == 7'd0) c = "I";
+      else if (col == 7'd1) c = "R";
+      else if (col == 7'd2) c = "Q";
+      else if (col >= 7'd4 && col <= 7'd5)
+        c = oct_field_char({58'd0, dbg_irq}, 2, 4, col);
+    end else if (row == 6'd28) begin
+      if (col == 7'd0) c = "M";
+      else if (col == 7'd1) c = "M";
+      else if (col == 7'd2) c = "U";
+      else if (col == 7'd4) c = dbg_mmu_fault ? "1" : "0";
+    end else if (row == 6'd29) begin
+      if (col == 7'd0) c = "I";
+      else if (col == 7'd1) c = "R";
+      else if (col >= 7'd3 && col <= 7'd23)
+        c = oct_field_char({16'd0, dbg_opcode}, 16, 3, col);
+    end else if (row == 6'd30) begin
+      if (col == 7'd0) c = "P";
+      else if (col == 7'd1) c = "T";
+      else if (col == 7'd2) c = "E";
+      else if (col >= 7'd4 && col <= 7'd24)
+        c = oct_field_char({16'd0, dbg_pte}, 16, 4, col);
+    end else if (row == 6'd31) begin
+      if (col == 7'd0) c = "R";
+      else if (col == 7'd1) c = "E";
+      else if (col == 7'd2) c = "T";
+      else if (col >= 7'd4 && col <= 7'd32)
+        c = oct_field_char(retired_i, 22, 4, col);
+    end else if (row == 6'd32) begin
+      if (col == 7'd0) c = "C";
+      else if (col == 7'd1) c = "Y";
+      else if (col == 7'd2) c = "C";
+      else if (col >= 7'd4 && col <= 7'd32)
+        c = oct_field_char(cycles_i, 22, 4, col);
+    end else if (row == 6'd33) begin
+      c = debug_cpi_char(col);
+    end else if (row == 6'd34) begin
+      c = debug_halt_char(col);
+    end else if (row == 6'd35) begin
+      c = text_at(TXT_DBG_RLEG, 40, int'(col));
+    end else if (row == 6'd36) begin
+      c = text_at(TXT_DBG_CLEG, 44, int'(col));
+    end else if (row == 6'd37) begin
+      c = text_at(TXT_DBG_M0LEG, 36, int'(col));
+    end
+    end
 
     debug_char = c;
   endfunction
@@ -1239,10 +1494,11 @@ module besm6_video_text
   // hc/CELL_W and vc/CELL_H are the character coordinates; hc%CELL_W and
   // vc%CELL_H (registered into hc_d1/vc_d1) are the pixel offset inside the
   // glyph cell.  For the 80x30 mode these reduce to the original /8 and /16
-  // shifts.
+  // shifts.  WIDE128 uses the registered cell/pixel counters above so the
+  // pixel path contains no /5 or /10 divider.
   assign fb_rd_addr = de_now
     ? (WIDE128
-       ? FB_ADDR_W'(((vc / CELL_H) * FB_COLS) + (hc / CELL_W))
+       ? FB_ADDR_W'((vc_cell_q * FB_COLS) + hc_cell_q)
        : FB_ADDR_W'((vc[8:4] * 12'd80) + hc[9:3]))
     : {FB_ADDR_W{1'b0}};
 
@@ -1267,18 +1523,22 @@ module besm6_video_text
   // the matching word in the following data cycle.
   always_comb begin
     int wc;
+    int ci;
     dump_idx_o = 7'd0;
     // The title and column header occupy logical rows 0 and 1, so data rows
     // start at framebuffer row 2*TEXT_TOP.  dump_idx_o is the word index for
     // the cell in the *next* data cycle, exactly like the page-ring read.
+    // Word select is a small compare tree, not a division by MEM_WORD_STRIDE.
     if (rnd_active && (rnd_page == 2'd2) && mem_view_i &&
         (rnd_row >= ROW_W'(2 * TEXT_TOP)) &&
         (rnd_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
         (rnd_col >= COL_W'(MEM_WORD0)) &&
         (rnd_col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE))) begin
-      wc = (int'(rnd_col) - MEM_WORD0) / MEM_WORD_STRIDE;
-      if (wc < MEM_WPR)
-        dump_idx_o = 7'((rnd_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
+      wc = 0;
+      for (ci = 0; ci < MEM_WPR; ci = ci + 1)
+        if (int'(rnd_col) >= (MEM_WORD0 + ci * MEM_WORD_STRIDE))
+          wc = ci;
+      dump_idx_o = 7'((rnd_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
     end
   end
 
@@ -1314,8 +1574,8 @@ module besm6_video_text
       end else begin
         hc <= hc + 12'd1;
       end
-      hc_d1 <= WIDE128 ? 3'(hc % CELL_W) : hc[2:0];
-      vc_d1 <= WIDE128 ? 4'(vc % CELL_H) : vc[3:0];
+      hc_d1 <= WIDE128 ? hc_pix_q : hc[2:0];
+      vc_d1 <= WIDE128 ? vc_pix_q : vc[3:0];
       hs_d1 <= hs_now; hs_d2 <= hs_d1;
       vs_d1 <= vs_now; vs_d2 <= vs_d1;
       de_d1 <= de_now; de_d2 <= de_d1;
@@ -1407,10 +1667,10 @@ module besm6_video_text
   generate
     if (!COMPACT_PAGES) begin : g_full_render_src
       always_comb begin
-        page0_raddr = {PAGE_ADDR_W{1'b0}};
+        page0_raddr = {ACPU_ADDR_W{1'b0}};
         page1_raddr = {PAGE_ADDR_W{1'b0}};
         if (rnd_active && (rnd_row >= ROW_W'(TEXT_TOP))) begin
-          page0_raddr = page_addr(top0, rnd_lrow, rnd_col);
+          page0_raddr = acpu_addr(top0, rnd_view0, rnd_lrow, rnd_col);
           page1_raddr = page_addr(top1, rnd_lrow, rnd_col);
         end
       end
@@ -1422,7 +1682,7 @@ module besm6_video_text
           rnd_gen1_cur <= 8'd0;
         end else if (rnd_active && (rnd_col == 7'd0) &&
                      (rnd_row >= ROW_W'(TEXT_TOP))) begin
-          rnd_gen0_cur <= phys_gen0[phys_row(top0, rnd_lrow)*8 +: 8];
+          rnd_gen0_cur <= phys_gen0[acpu_phys_row(top0, rnd_view0, rnd_lrow)*8 +: 8];
           rnd_gen1_cur <= phys_gen1[phys_row(top1, rnd_lrow)*8 +: 8];
         end
       end
@@ -1532,6 +1792,7 @@ module besm6_video_text
       rnd_col_d <= {COL_W{1'b0}};
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= 2'd0;
+      rnd_view0 <= {ACPU_ROW_W{1'b0}};
     end else if (fb_page_switch) begin
       // Abort an in-flight render; fb_valid was cleared on the switch and
       // the next full render rewrites every cell before the scan is enabled.
@@ -1541,6 +1802,7 @@ module besm6_video_text
       rnd_active <= 1'b1;
       rnd_active_d <= 1'b0;
       rnd_row <= {ROW_W{1'b0}};
+      rnd_view0 <= p0_view;
       rnd_col <= {COL_W{1'b0}};
       rnd_idx <= {FB_ADDR_W{1'b0}};
       rnd_row_d <= {ROW_W{1'b0}};
@@ -1572,24 +1834,44 @@ module besm6_video_text
   always_ff @(posedge clk) begin
     if (rst) begin
       tick_div <= 32'd0;
-      up_h <= 8'd0;
-      up_m <= 8'd0;
-      up_s <= 8'd0;
+      up_h10 <= 4'd0;
+      up_h1  <= 4'd0;
+      up_m10 <= 4'd0;
+      up_m1  <= 4'd0;
+      up_s10 <= 4'd0;
+      up_s1  <= 4'd0;
     end else if (tick_now) begin
       tick_div <= 32'd0;
-      if (up_s == 8'd59) begin
-        up_s <= 8'd0;
-        if (up_m == 8'd59) begin
-          up_m <= 8'd0;
-          if (up_h == 8'd23)
-            up_h <= 8'd0;
-          else
-            up_h <= up_h + 8'd1;
+      // 10 Hz BCD clock.  Digits are stored directly so the status row can
+      // select them without any /10 or %10.
+      if (up_s1 == 4'd9) begin
+        up_s1 <= 4'd0;
+        if (up_s10 == 4'd5) begin
+          up_s10 <= 4'd0;
+          if (up_m1 == 4'd9) begin
+            up_m1 <= 4'd0;
+            if (up_m10 == 4'd5) begin
+              up_m10 <= 4'd0;
+              if ((up_h10 == 4'd2) && (up_h1 == 4'd3)) begin
+                up_h10 <= 4'd0;
+                up_h1  <= 4'd0;
+              end else if (up_h1 == 4'd9) begin
+                up_h1  <= 4'd0;
+                up_h10 <= up_h10 + 4'd1;
+              end else begin
+                up_h1 <= up_h1 + 4'd1;
+              end
+            end else begin
+              up_m10 <= up_m10 + 4'd1;
+            end
+          end else begin
+            up_m1 <= up_m1 + 4'd1;
+          end
         end else begin
-          up_m <= up_m + 8'd1;
+          up_s10 <= up_s10 + 4'd1;
         end
       end else begin
-        up_s <= up_s + 8'd1;
+        up_s1 <= up_s1 + 4'd1;
       end
     end else begin
       tick_div <= tick_div + 32'd1;
@@ -1640,14 +1922,14 @@ module besm6_video_text
       // clears the flag because it is written on the new row.
       always_comb begin
         p0_we = 1'b0;
-        p0_waddr = {PAGE_ADDR_W{1'b0}};
+        p0_waddr = {ACPU_ADDR_W{1'b0}};
         p0_wdata = {8'h00, ATTR_ACPU, SPACE};
         p0_next_top = top0;
         p0_next_row = row0;
         p0_next_col = col0;
         p0_next_wrapped = p0_wrapped;
         p0_scroll = 1'b0;
-        p0_scroll_phys = {ROW_W{1'b0}};
+        p0_scroll_phys = {ACPU_ROW_W{1'b0}};
         p0_ff = 1'b0;
 
         if (!init_busy && print_we_i) begin
@@ -1656,33 +1938,34 @@ module besm6_video_text
             p0_next_wrapped = 1'b0;
             if (!p0_wrapped) begin
               if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
-                p0_next_top = next_top(top0);
+                p0_next_top = acpu_next_top(top0);
                 p0_next_row = ROW_W'(PAGE_ROWS - 1);
                 p0_scroll = 1'b1;
-                p0_scroll_phys = top0;
+                p0_scroll_phys = acpu_row_add(top0, PAGE_ROWS);
               end else begin
                 p0_next_row = row0 + ROW_W'(1);
               end
             end
           end else if (print_char_i == 8'hFD) begin
             p0_ff = 1'b1;
-            p0_next_top = {ROW_W{1'b0}};
+            p0_next_top = {ACPU_ROW_W{1'b0}};
             p0_next_row = {ROW_W{1'b0}};
             p0_next_col = {COL_W{1'b0}};
             p0_next_wrapped = 1'b0;
           end else begin
             p0_we = 1'b1;
-            p0_waddr = page_addr(top0, row0, col0);
-            p0_wdata = {phys_gen0[phys_row(top0, row0)*8 +: 8], ATTR_ACPU,
-                        gost_to_ascii(print_char_i)};
+            p0_waddr = acpu_addr(top0, {ACPU_ROW_W{1'b0}}, row0, col0);
+            p0_wdata = {phys_gen0[acpu_phys_row(top0, {ACPU_ROW_W{1'b0}},
+                                                row0)*8 +: 8],
+                        ATTR_ACPU, gost_to_ascii(print_char_i)};
             if (col0 == COL_W'(PAGE_COLS - 1)) begin
               p0_next_col = {COL_W{1'b0}};
               p0_next_wrapped = 1'b1;
               if (row0 == ROW_W'(PAGE_ROWS - 1)) begin
-                p0_next_top = next_top(top0);
+                p0_next_top = acpu_next_top(top0);
                 p0_next_row = ROW_W'(PAGE_ROWS - 1);
                 p0_scroll = 1'b1;
-                p0_scroll_phys = top0;
+                p0_scroll_phys = acpu_row_add(top0, PAGE_ROWS);
               end else begin
                 p0_next_row = row0 + ROW_W'(1);
               end
@@ -1696,21 +1979,45 @@ module besm6_video_text
 
       always_ff @(posedge clk) begin
         if (rst) begin
-          top0 <= {ROW_W{1'b0}};
+          top0 <= {ACPU_ROW_W{1'b0}};
           row0 <= {ROW_W{1'b0}};
           col0 <= {COL_W{1'b0}};
           p0_wrapped <= 1'b0;
-          phys_gen0 <= {8*PAGE_ROWS{1'b0}};
+          p0_view <= {ACPU_ROW_W{1'b0}};
+          p0_hist <= {ACPU_ROW_W{1'b0}};
+          phys_gen0 <= {8*ACPU_ROWS{1'b0}};
         end else if (!init_busy) begin
           top0 <= p0_next_top;
           row0 <= p0_next_row;
           col0 <= p0_next_col;
           p0_wrapped <= p0_next_wrapped;
+          if (p0_ff) begin
+            p0_view <= {ACPU_ROW_W{1'b0}};
+            p0_hist <= {ACPU_ROW_W{1'b0}};
+          end else if ((page_sel_i == 2'd0) && scroll_home_i) begin
+            p0_view <= p0_hist;
+          end else if ((page_sel_i == 2'd0) && scroll_end_i) begin
+            p0_view <= {ACPU_ROW_W{1'b0}};
+          end else if ((page_sel_i == 2'd0) && scroll_pgup_i) begin
+            p0_view <= ((p0_hist - p0_view) < ACPU_ROW_W'(ACPU_SCROLL_STEP))
+                       ? p0_hist : (p0_view + ACPU_ROW_W'(ACPU_SCROLL_STEP));
+          end else if ((page_sel_i == 2'd0) && scroll_pgdn_i) begin
+            p0_view <= (p0_view < ACPU_ROW_W'(ACPU_SCROLL_STEP))
+                       ? {ACPU_ROW_W{1'b0}}
+                       : (p0_view - ACPU_ROW_W'(ACPU_SCROLL_STEP));
+          end else if (p0_scroll && (p0_view != {ACPU_ROW_W{1'b0}})) begin
+            // Freeze the viewed window while new output arrives.  Once the
+            // history is full (view == MAX) the oldest row must be recycled.
+            p0_view <= (p0_view < ACPU_ROW_W'(ACPU_MAX_VIEW))
+                       ? (p0_view + ACPU_ROW_W'(1)) : p0_view;
+          end
+          if (p0_scroll && (p0_hist < ACPU_ROW_W'(ACPU_MAX_VIEW)))
+            p0_hist <= p0_hist + ACPU_ROW_W'(1);
           if (p0_scroll)
             phys_gen0[p0_scroll_phys*8 +: 8] <=
               phys_gen0[p0_scroll_phys*8 +: 8] + 8'd1;
           if (p0_ff) begin
-            for (int i = 0; i < PAGE_ROWS; i = i + 1)
+            for (int i = 0; i < ACPU_ROWS; i = i + 1)
               phys_gen0[i*8 +: 8] <= phys_gen0[i*8 +: 8] + 8'd1;
           end
         end
