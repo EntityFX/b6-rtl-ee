@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+<defs>
+ <marker id="blue" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#326392"/></marker>
+ <marker id="green" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#138269"/></marker>
+ <marker id="orange" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#b27719"/></marker>
+ <style>text{font-family:'Segoe UI',Arial,sans-serif;fill:#18324d} .title{font-size:38px;font-weight:700}.sub{font-size:20px;fill:#596e82}.head{font-size:23px;font-weight:650}.body{font-size:19px}.small{font-size:16px}.box{fill:#eaf3fc;stroke:#90b3d3;stroke-width:2}.port{fill:#fff;stroke:#a5b4c3;stroke-width:2}.data{fill:none;stroke:#326392;stroke-width:3;marker-end:url(#blue)}.ctl{fill:none;stroke:#b27719;stroke-width:2.5;stroke-dasharray:8 6;marker-end:url(#orange)}.commit{fill:none;stroke:#138269;stroke-width:4;marker-end:url(#green)}</style>
+</defs>
+<rect width="1600" height="1000" fill="#fff"/>
+<text x="65" y="68" class="title">БЭСМ-6 · Конвейерное ядро</text>
+<text x="65" y="105" class="sub">besm6_core_pipe · слово 48 бит · две команды по 24 бита · исполнение in-order</text>
+<rect x="45" y="145" width="1510" height="615" rx="22" fill="#f8fafc" stroke="#cbd6df" stroke-width="2"/>
+<text x="70" y="178" class="small">Граница ядра CPU</text>
+<rect x="445" y="205" width="620" height="105" rx="12" fill="#e2f4ec" stroke="#72b59f" stroke-width="2"/>
+<text x="470" y="239" class="head">Архитектурные регистры</text>
+<text x="470" y="270" class="body">A, Y — 48 бит · R · C (15 бит) · K/H</text>
+<text x="470" y="296" class="body">M1…M15 · M0 = 0 · C-active</text>
+<path d="M560 310 V380" class="data"/><text x="575" y="349" class="small">Чтение</text>
+<path d="M1370 380 V225 H1080" class="commit"/>
+<text x="1090" y="210" class="small" style="fill:#138269">Единственная запись состояния</text>
+<rect x="85" y="380" width="270" height="210" rx="14" class="box"/>
+<text x="108" y="420" class="head">IF · Выборка</text>
+<text x="108" y="462" class="body">K/H · выбор полуслова</text>
+<text x="108" y="495" class="body">Fetch FIFO</text>
+<text x="108" y="528" class="body">Redirect / invalidate</text>
+<rect x="445" y="380" width="270" height="210" rx="14" class="box"/>
+<text x="468" y="420" class="head">ID · Декодирование</text>
+<text x="468" y="462" class="body">Декодер команд</text>
+<text x="468" y="495" class="body">Чтение операндов</text>
+<text x="468" y="528" class="body">Вычисление адреса EA</text>
+<rect x="805" y="380" width="310" height="210" rx="14" class="box"/>
+<text x="828" y="420" class="head">EX · Исполнение</text>
+<text x="828" y="462" class="body">Логическая ALU</text>
+<text x="828" y="495" class="body">FPU · fast / multi-cycle</text>
+<text x="828" y="528" class="body">Ветвления · load / store</text>
+<text x="828" y="561" class="small">Запрос экстракода</text>
+<rect x="1205" y="380" width="300" height="210" rx="14" class="box"/>
+<text x="1228" y="420" class="head">MEM-WB · Commit</text>
+<text x="1228" y="462" class="body">Ожидание памяти</text>
+<text x="1228" y="495" class="body">Ожидание сервиса / FPU</text>
+<text x="1228" y="528" class="body">Точная фиксация</text>
+<text x="1228" y="561" class="body">retired++</text>
+<path d="M355 475 H445" class="data"/><text x="367" y="457" class="small">IF/ID</text>
+<path d="M715 475 H805" class="data"/><text x="723" y="457" class="small">ID/EX</text>
+<path d="M1115 475 H1205" class="data"/><text x="1109" y="363" class="small">EX/MEM-WB</text>
+<path d="M960 380 V330 H220 V380" class="ctl"/>
+<text x="90" y="320" class="small" style="fill:#9a6616">Branch resolve → redirect / flush младших команд</text>
+<rect x="465" y="655" width="620" height="65" rx="12" fill="#fff4de" stroke="#d7b16a" stroke-width="2"/>
+<text x="490" y="695" class="head">Hazard / forwarding · stall / bubble</text>
+<path d="M960 590 V630 H925 V655" class="ctl"/>
+<path d="M1330 590 V688 H1085" class="ctl"/>
+<path d="M540 655 V610 H580 V590" class="ctl"/>
+<path d="M465 688 H390 V550 H355" class="ctl"/>
+<rect x="85" y="815" width="290" height="88" rx="12" class="port"/>
+<text x="108" y="851" class="head">Порт команд</text><text x="108" y="880" class="small">Запрос / ответ памяти</text>
+<path d="M220 590 V815" class="data"/>
+<rect x="675" y="815" width="320" height="88" rx="12" class="port"/>
+<text x="698" y="851" class="head">Порт данных</text><text x="698" y="880" class="small">Load / store · ready / wait</text>
+<path d="M1115 550 H1150 V780 H835 V815" class="data"/>
+<path d="M995 862 H1170 V570 H1205" class="data"/>
+<rect x="1205" y="815" width="300" height="88" rx="12" class="port"/>
+<text x="1228" y="851" class="head">Порт экстракодов</text><text x="1228" y="880" class="small">Запрос / результат сервиса</text>
+<path d="M1450 590 V815" class="data"/>
+<path d="M1270 815 V735 H1240 V590" class="data"/>
+<text x="65" y="950" class="small">Синий — данные и запросы · Пунктир — управление / forwarding · Зелёный — commit</text>
+<text x="65" y="979" class="small">Логическая схема RTL: MMU, память и сервисы находятся вне ядра. Схема не является timing-отчётом.</text>
+</svg>
