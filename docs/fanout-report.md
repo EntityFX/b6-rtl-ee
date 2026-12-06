@@ -64,17 +64,17 @@ consumer-pin mix:
   text core and the bundled-data / character CDC destinations.
 - **Row 13 is a local reset inside `besm6_media_sd_store`** (486 loads); it is
   not one of the top-level reset distribution nets and was left alone.
-- **Rows 6, 9-12, 14-16, 18-20, 22-28 and 37-39 are wide data/logic nets**
+- **Rows 6, 9-12, 14-16, 18-20 and 22-28 are wide data/logic nets**
   (LUT/MUX/ALU inputs), not resets or enables.  The two 1,550/641-load nets
   are print/video pixel data; the rest are BSRAM/FPU/FAT data paths.
-- **Rows 7, 8, 17, 21, 31 and 33 are clock-enable nets.**  The two
-  1,239-load enables are the bundled-data CDC scheduler
-  (`bundle_send` / destination capture) in `besm6_tang_video_ui` and
-  `besm6_cdc_bundle`.  They are combinational functions of the scheduler
-  registers, not simple one-register enables.
+- **Rows 7, 8, 17 and 21 are clock-enable nets.**  The two 1,239-load
+  enables are the bundled-data CDC scheduler (`bundle_send` / destination
+  capture) in `besm6_tang_video_ui` and `besm6_cdc_bundle`.  They are
+  combinational functions of the scheduler registers, not simple
+  one-register enables.  More clock-enable nets appear below the top 30.
 - **`menu` in the class column is a region hint from the generated name**,
-  not a control-net classification.  Rows 29-30, 32, 34-36 and 38 are FAT
-  directory/loader data nets.
+  not a control-net classification.  Rows 29-30 are FAT directory/loader
+  data nets; further loader data nets appear below the top 30.
 - **`page_sel` / `fb_page_q` and `menu_active` are not top-30 nets.**  The
   largest `fb_page_q` net has only 57 loads; those control signals are local
   to the video/UI blocks.
