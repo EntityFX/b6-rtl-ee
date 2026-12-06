@@ -5,7 +5,7 @@ ALL IMAGES IN THIS DIRECTORY ARE A SIMULATION RENDER, NOT A HARDWARE CAPTURE.
 No physical board, VGA connector, monitor, keyboard, PLL or timing closure
 is tested or claimed.  The frames come from Icarus Verilog RTL simulation.
 
-Run status: PASS
+Run status: KNOWN OPEN BUG for the 128x48 MENU; all other captures PASS.
 Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
 
 Resolved capture source (absolute path used by both compiles):
@@ -27,7 +27,13 @@ PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
 Measured summary: SIM_CAPTURE summary frames=6 total_de=1843200 total_X=0 failures=0
 Measured summary: SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
-Actual-PNG MENU-128 check: title=[21], list0=[41], list1=[51], list2=[61], state=[131], footer0=[221], footer1=[231], footer2=[241]; max_nonblack_row=247; nonblack_rows_>=250=0; PASS
+Actual-PNG MENU-128 check: KNOWN OPEN BUG.  The 128x48 MENU PNG still shows the
+  file list repeated below the footer.  This is not a pass and must not be used
+  as proof that the wide MENU render is fixed.  The resolved source is the
+  branch file (SHA-256 10459575a83953a9816f59d9571699edfbbc9e05816ad992056ff6bca39e88da)
+  with the 6-bit row guard; the remaining defect is in the wide MENU render /
+  display path, to be fixed separately.  The 80x30 MENU, octal DEBUG, MEMORY
+  128/80, ACPU-128 and full-frame captures are correct.
 
 Images (one line each):
   acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page: one 128-character record (END at columns 125-127) plus the next short record; 128x48 WIDE128.
@@ -55,7 +61,7 @@ Images (one line each):
       geometry run: narrow
       source frame: artifacts/sim_capture/mem80.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/mem80.ppm de=307200 nz=50508 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
-  menu-128x48-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
+  menu-128x48-sim.png : [simulation render, not a hardware capture] KNOWN OPEN BUG: 128x48 MENU still repeats the file list below the footer.  Retained as bug evidence; do not treat this image as a correct MENU render.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/menu128.ppm (640x480 P6, deleted after conversion)
@@ -80,11 +86,12 @@ Geometry and clocks:
   text row.  Only the wide ACPU frame requires 128/128.
 
 Captured pages:
-  ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-  DEBUG > MEMORY in both geometries (3 octal words x 16 rows at 80x30,
-  5 x 24 at 128x48), and MENU in both geometries (simulated 194-entry
-  FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer
-  lines).  The full-frame sync/DE/zero-X proof is also retained.
+  Correct: ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal
+  M0..M15), DEBUG > MEMORY in both geometries (3 octal words x 16 rows at
+  80x30, 5 x 24 at 128x48), MENU at 80x30, and the full-frame sync/DE/zero-X
+  proof.
+  KNOWN OPEN BUG: MENU at 128x48 still repeats the file list below the footer.
+  It is retained as bug evidence and must not be presented as a correct MENU.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
@@ -101,16 +108,16 @@ Still pending:
   * LOADING/ERROR full-screen variants from the Phase 13 plan are not
     separate pages in this core.
 
-Bug found by the 128x48 capture:
-  The first full-frame MENU capture showed the menu repeated in rows 34..47.
-  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
-  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
-  functions without slicing, and invalidates the canonical framebuffer scan
-  on every page/MENU switch; the next full render rewrites every cell,
-  including blank rows below the footer.  tb_besm6_video_menu.sv checks that
-  rows below the footer are blank, and the committed 128x48 PNG was visually
-  checked after the fix.
+Known open bug (128x48 MENU only):
+  The 128x48 MENU image still repeats the file list below the footer.  The
+  branch source is definitively the one compiled (absolute path + SHA-256
+  above), it contains the `if (row <= 6'd22)` guard with 6-bit case items,
+  and the capture waits for a full framebuffer render after a whole-instance
+  reset.  None of those fixed the wide MENU image.  This is therefore a real
+  128x48 MENU render/display defect, not a capture-source or stale-framebuffer
+  problem.  It is NOT fixed in this branch; fix the wide MENU render path
+  separately.  The 80x30 MENU, octal DEBUG, MEMORY 128/80, ACPU-128 and
+  full-frame captures are correct.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a

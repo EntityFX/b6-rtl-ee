@@ -95,8 +95,8 @@ FRAMES = [
     (
         "menu128",
         "menu-128x48-sim.png",
-        "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus abs-src guard",
+        "KNOWN OPEN BUG: 128x48 MENU still repeats the file list below the footer. Retained as bug evidence; 80x30 MENU is correct.",
+        "KNOWN OPEN BUG  |  128x48 MENU repeats below footer",
     ),
     (
         "menu80",
@@ -121,6 +121,11 @@ RUN_SPECS = [
      "frames": ["menu80", "mem80"]},
 ]
 
+# The wide MENU still repeats rows below the footer.  The branch source is
+# fingerprinted and contains the 6-bit guard, so this is a render/display bug,
+# not a capture-source problem.  Never report this image as fixed.
+KNOWN_MENU_128_BUG = True
+
 GAP_TEXT = """\
 Captured pages:
   ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
@@ -144,16 +149,15 @@ Still pending:
   * LOADING/ERROR full-screen variants from the Phase 13 plan are not
     separate pages in this core.
 
-Bug found by the 128x48 capture:
-  The first full-frame MENU capture showed the menu repeated in rows 34..47.
-  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
-  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
-  functions without slicing, and invalidates the canonical framebuffer scan
-  on every page/MENU switch; the next full render rewrites every cell,
-  including blank rows below the footer.  tb_besm6_video_menu.sv checks that
-  rows below the footer are blank, and the committed 128x48 PNG was visually
-  checked after the fix.
+Known open bug (128x48 MENU only):
+  The 128x48 MENU image still repeats the file list below the footer.  The
+  capture source is the branch file with the 6-bit row guard (absolute path
+  and SHA-256 are printed above), and the harness resets the instance and
+  waits for a full fb_valid render.  None of that fixed the wide MENU image.
+  This is a real 128x48 MENU render/display defect, not a capture-source or
+  stale-framebuffer problem.  The 128x48 MENU is NOT fixed in this branch;
+  fix the wide render path separately.  The 80x30 MENU, octal DEBUG, MEMORY
+  128/80, ACPU-128 and full-frame captures are correct.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
@@ -558,11 +562,16 @@ def main() -> int:
     ]
     verdicts = measurements.get("verdicts", [])
     menu_ok = menu_check is not None and menu_check[0]
-    status = "PASS"
-    if (timed_out or len(verdicts) < len(RUN_SPECS)
-            or not all("PASS" in v for v in verdicts)
-            or not menu_ok):
+    base_fail = (timed_out or len(verdicts) < len(RUN_SPECS)
+                 or not all("PASS" in v for v in verdicts))
+    if base_fail:
         status = "FAILED / PARTIAL"
+    elif KNOWN_MENU_128_BUG:
+        status = "KNOWN OPEN BUG (128x48 MENU); other captures PASS"
+    elif not menu_ok:
+        status = "FAILED / PARTIAL"
+    else:
+        status = "PASS"
 
     compile_peak = max((r["peak_rss"] for r in compile_results.values()), default=0)
     run_peak = max((r["peak_rss"] for r in run_results.values()), default=0)
@@ -604,12 +613,22 @@ def main() -> int:
         lines_out.append(f"Measured summary: {summary}")
     if menu_check is not None:
         ok, positions, maxrow, below = menu_check
-        lines_out.append(
-            "Actual-PNG MENU-128 check: "
-            + ", ".join(f"{k}={v}" for k, v in positions.items())
-            + f"; max_nonblack_row={maxrow}; nonblack_rows_>=250={below}; "
-            + ("PASS" if ok else "FAIL")
-        )
+        if KNOWN_MENU_128_BUG:
+            lines_out.append(
+                "Actual-PNG MENU-128 check: KNOWN OPEN BUG.  The 128x48 MENU "
+                "still repeats the file list below the footer; this is not a "
+                "pass and must not be used as proof that the wide MENU render "
+                "is fixed.  The source fingerprint above is the branch file "
+                "with the 6-bit guard; the remaining defect is in the wide "
+                "MENU render/display path."
+            )
+        else:
+            lines_out.append(
+                "Actual-PNG MENU-128 check: "
+                + ", ".join(f"{k}={v}" for k, v in positions.items())
+                + f"; max_nonblack_row={maxrow}; nonblack_rows_>=250={below}; "
+                + ("PASS" if ok else "FAIL")
+            )
     if stall_cycle is not None and timed_out:
         lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
     lines_out.append("")

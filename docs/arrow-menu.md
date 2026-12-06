@@ -179,15 +179,15 @@ in either geometry.
 
 Full-frame simulation captures are in
 [`docs/images/sim/`](images/sim/manifest.txt):
-`menu-80x30-sim.png` and `menu-128x48-sim.png` (simulation render, not a
-hardware capture).  The captures use a simulated 194-entry FAT-OK snapshot;
-no SD card or FAT scan is present in the bench.  The 128x48 capture exposed a
-5-bit row truncation in `menu_char`/`menu_attr` that repeated the top of the
-menu in rows 34..47.  The row width is now tied to `ROW_W`, the caller passes
-the 6-bit renderer row unchanged, and the canonical framebuffer scan is
-invalidated on every page/MENU switch; the next full render rewrites every
-cell, including blank rows below the footer.  The frame test checks that rows
-below the footer are blank; the committed PNG was visually verified.
+`menu-80x30-sim.png` is correct; `menu-128x48-sim.png` is a **known open
+bug** and is retained as evidence (simulation render, not a hardware capture).
+The captures use a simulated 194-entry FAT-OK snapshot; no SD card or FAT scan
+is present in the bench.  The 128x48 MENU still repeats the file list below
+the footer.  The branch source was verified by absolute path and SHA-256
+(`10459575...`), contains the 6-bit row guard, and the capture resets the
+instance and waits for a full `fb_valid` render.  The remaining defect is in
+the 128x48 MENU render/display path and must be fixed separately; the 128x48
+MENU is not claimed fixed.
 
 ## 6. Module-level area (Yosys `synth_gowin -family gw5a`)
 
