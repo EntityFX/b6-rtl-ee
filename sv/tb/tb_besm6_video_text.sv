@@ -15,6 +15,12 @@
 module tb_besm6_video_text;
   import besm6_video_pkg::*;
 
+  // The DUT stores the 12 bits the scan reads; expand to the legacy 16-bit
+  // cell layout for the transcript assertions.
+  function automatic logic [15:0] fb_cell(input logic [11:0] s);
+    fb_cell = {s[11], s[10], 4'b0, s[9:8], s[7:0]};
+  endfunction
+
   logic clk = 1'b0;
   always #5 clk = ~clk;
 
@@ -145,7 +151,7 @@ module tb_besm6_video_text;
     for (int r = first_row; r < first_row + rows; r = r + 1) begin
       $write("FB %s %0d ", tag, r);
       for (int c = 0; c < 80; c = c + 1)
-        $write("%04x", dut_fast.fb[r * 80 + c]);
+        $write("%04x", fb_cell(dut_fast.fb[r * 80 + c]));
       $write("\n");
     end
   endtask
@@ -154,7 +160,7 @@ module tb_besm6_video_text;
     for (int r = first_row; r < first_row + rows; r = r + 1) begin
       $write("RFB %s %0d ", tag, r);
       for (int c = 0; c < 80; c = c + 1)
-        $write("%04x", dut_real.fb[r * 80 + c]);
+        $write("%04x", fb_cell(dut_real.fb[r * 80 + c]));
       $write("\n");
     end
   endtask
@@ -309,7 +315,7 @@ module tb_besm6_video_text;
     wait_fast_frame();
     $display("CURSOR ROW=%0d COL=%0d CELL=%04x",
              dut_fast.row1, dut_fast.col1,
-             dut_fast.fb[(2 + dut_fast.row1) * 80 + dut_fast.col1]);
+             fb_cell(dut_fast.fb[(2 + dut_fast.row1) * 80 + dut_fast.col1]));
     dump_fb("CURSOR_ROW", 2, 1);
 
     // 9. Real 640x480 timing and pixel stream.

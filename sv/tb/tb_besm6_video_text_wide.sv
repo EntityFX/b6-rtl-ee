@@ -14,6 +14,10 @@
 module tb_besm6_video_text_wide;
   import besm6_video_pkg::*;
 
+  function automatic logic [15:0] fb_cell(input logic [11:0] s);
+    fb_cell = {s[11], s[10], 4'b0, s[9:8], s[7:0]};
+  endfunction
+
   logic clk = 1'b0;
   always #5 clk = ~clk;
 
@@ -168,7 +172,7 @@ module tb_besm6_video_text_wide;
     for (int r = first_row; r < first_row + rows; r = r + 1) begin
       $write("WFB %s %0d ", tag, r);
       for (int c = 0; c < 128; c = c + 1)
-        $write("%04x", dut_fast.fb[r * 128 + c]);
+        $write("%04x", fb_cell(dut_fast.fb[r * 128 + c]));
       $write("\n");
     end
   endtask
@@ -177,7 +181,7 @@ module tb_besm6_video_text_wide;
     for (int r = first_row; r < first_row + rows; r = r + 1) begin
       $write("WRFB %s %0d ", tag, r);
       for (int c = 0; c < 128; c = c + 1)
-        $write("%04x", dut_real.fb[r * 128 + c]);
+        $write("%04x", fb_cell(dut_real.fb[r * 128 + c]));
       $write("\n");
     end
   endtask
@@ -364,7 +368,7 @@ module tb_besm6_video_text_wide;
     wait_fast_frame();
     $display("WCURSOR ROW=%0d COL=%0d CELL=%04x",
              dut_fast.row1, dut_fast.col1,
-             dut_fast.fb[(2 + dut_fast.row1) * 128 + dut_fast.col1]);
+             fb_cell(dut_fast.fb[(2 + dut_fast.row1) * 128 + dut_fast.col1]));
     dump_fb("CURSOR_ROW", 2, 1);
 
     // 8. Real 640x480 timing, 128-character line and pixel capture.
@@ -391,3 +395,4 @@ module tb_besm6_video_text_wide;
 endmodule
 
 `endif  // TB_BESM6_VIDEO_TEXT_WIDE_SV
+

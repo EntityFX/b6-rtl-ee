@@ -382,25 +382,29 @@ Each framebuffer cell is `{attr[7:0], char[7:0]}`:
 * `attr[1:0]`: palette index (0 light gray, 1 green, 2 cyan, 3 amber).
 
 ACPU text is green, TERM text cyan, DEBUG text amber, and the status bar is
-white on dark blue.  Full mode stores the attribute with the character in the
-page rings.  Compact mode stores only `{generation, char}` and derives the
+white on dark blue.  Full mode stores the 2-bit palette index with the
+character in the page rings; the bar/cursor flags live only in the
+framebuffer.  Compact mode stores `{generation, char}` and derives the
 attribute from the selected page and cursor position.
 
 ## Memory / block-RAM style
 
 The canonical framebuffer is `FB_COLS x FB_ROWS x 16 bits`.  `WIDE128` changes
 it from 80x30 = 2,400 cells to 128x48 = 6,144 cells.  The page rings are
-`PAGE_ROWS x PAGE_COLS x 24 bits` (`{generation, attr, char}`) in full mode and
-`24 x CPAGE_COLS x 16 bits` (`{generation, char}`) in compact mode.
+`PAGE_ROWS x PAGE_COLS x 18 bits` (`{generation, palette[1:0], char}`) in full
+mode and `24 x CPAGE_COLS x 16 bits` (`{generation, char}`) in compact mode.
+The framebuffer stores only the 12 bits the scan reads (`bar`, `cursor`,
+`palette[1:0]`, `char`); both memories expand to the legacy 16/24-bit scan
+word on read, so the renderer and pixel mapping are unchanged.
 
 | Storage | 80x30 default | 128x48 wide |
 | --- | ---: | ---: |
 | Framebuffer cells | 2,400 | 6,144 |
-| Framebuffer bits | 38,400 (38.4 Kb) | 98,304 (98.3 Kb) |
-| Full ACPU ring cells | 56x80 = 4,480 | 92x128 = 11,776 |
-| Full ACPU ring bits | 107,520 (105.0 Kb) | 282,624 (282.6 Kb) |
-| Full TERM ring bits | 53,760 (53.76 Kb) | 141,312 (141.3 Kb) |
-| Full text total (2-page ACPU + TERM + fb) | 199,680 (195.0 Kb) | 522,240 (510.0 Kb) |
+| Framebuffer bits (12 stored) | 28,800 (28.8 Kb) | 73,728 (73.7 Kb) |
+| Full ACPU ring cells (2 pages) | 56x80 = 4,480 | 92x128 = 11,776 |
+| Full ACPU ring bits (18 stored) | 80,640 (80.6 Kb) | 211,968 (212.0 Kb) |
+| Full TERM ring bits (18 stored) | 40,320 (40.3 Kb) | 105,984 (106.0 Kb) |
+| Full text total (2-page ACPU + TERM + fb) | 149,760 (149.8 Kb) | 391,680 (391.7 Kb) |
 | Compact page cells | 24x80 = 1,920 | 24x128 = 3,072 |
 | Compact page bits | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
 | Compact 1-page total | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
@@ -424,8 +428,8 @@ Full mode:
   asynchronous reset.  The arrays themselves are not reset; an `INIT_CELLS`
   initialization writes spaces into both page rings after reset (`2240` in the
   default geometry, `5888` in the wide geometry).
-* `128x48` full mode is a **138K** configuration: the framebuffer alone is
-  98.3 Kb, and three pages total 380.9 Kb.
+* `128x48` full mode is a **138K** configuration: the stored framebuffer is
+  73.7 Kb, and three pages total 285.7 Kb.
 
 Compact mode:
 
@@ -516,11 +520,12 @@ core-only mapping counts, not wrapper or full-SoC counts:
 
 The earlier 80x30 full note recorded an 11-block split (3 `DPX9B` + 8
 `SDPX9B`).  The current flow packs the same arrays into 9 larger blocks for
-one page; adding the second ACPU page gives 11 blocks (`DPX9B`).  The wide
-framebuffer is 98.3 Kb and the two-page ACPU ring is 282.6 Kb; the wide full
-mapping packs these into 12 `DPX9B` + 12 `DPB` (24 BSRAM blocks) versus
-18 blocks for one ACPU page.  Block *counts* vary with the tool mapping, the
-storage capacity does not.
+one page; adding the second ACPU page gives the 24-block full mapping
+(12 `DPX9B` + 12 `DPB`).  The wide framebuffer stores 73.7 Kb and the
+two-page ACPU ring stores 212.0 Kb; both are depth-limited (6 and 12 blocks),
+so narrowing the stored width changes the primitive mix but not the block
+total.  Block *counts* vary with the tool mapping, the storage capacity does
+not.
 
 This is a block-RAM inference and cell-count estimate only; it is not
 placement, routing, fmax or a Gowin fit result.

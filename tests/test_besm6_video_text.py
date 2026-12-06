@@ -121,10 +121,12 @@ class TestVideoSource:
         assert "posedge clk or" not in text, (
             "storage must not use an asynchronous reset"
         )
-        assert "logic [15:0] fb [0:FB_CELLS-1];" in text
-        assert "logic [23:0] page0_mem [0:ACPU_CELLS-1];" in text
+        assert "logic [FB_STORE_W-1:0] fb [0:FB_CELLS-1];" in text
+        assert "logic [PG_STORE_W-1:0] page0_mem [0:ACPU_CELLS-1];" in text
+        assert "logic [PG_STORE_W-1:0] page1_mem [0:PAGE_CELLS-1];" in text
         assert "localparam int ACPU_ROWS" in text
-        assert "logic [23:0] page1_mem [0:PAGE_CELLS-1];" in text
+        assert "function automatic logic [FB_STORE_W-1:0] fb_store" in text
+        assert "function automatic logic [PG_STORE_W-1:0] pg_store" in text
         assert "no asynchronous reset" in text.lower() or "No asynchronous reset" in text
 
     def test_no_vendor_primitives(self) -> None:
