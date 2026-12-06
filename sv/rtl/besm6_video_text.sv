@@ -217,6 +217,53 @@ module besm6_video_text
   logic        hs_d1, hs_d2, vs_d1, vs_d2, de_d1, de_d2;
   logic        hs_now, vs_now, de_now;
 
+  // WIDE128 cell coordinates.  The renderer only needs hc/CELL_W, hc%CELL_W,
+  // vc/CELL_H and vc%CELL_H.  CELL_W=5 and CELL_H=10 are not powers of two, so
+  // deriving them with combinational / and % instantiates 12-bit constant
+  // dividers in the pixel path.  These counters track the same values with a
+  // counter increment and a compare instead.  The narrow 80x30 geometry keeps
+  // its shift-based derivation (CELL_W=8, CELL_H=16).
+  logic [COL_W:0] hc_cell_q;
+  logic [2:0]     hc_pix_q;
+  logic [ROW_W:0] vc_cell_q;
+  logic [3:0]     vc_pix_q;
+
+  generate
+    if (WIDE128) begin : g_wide_cell_counters
+      always_ff @(posedge clk) begin
+        if (rst) begin
+          hc_cell_q <= '0;
+          hc_pix_q  <= '0;
+          vc_cell_q <= '0;
+          vc_pix_q  <= '0;
+        end else begin
+          if (hc == 12'(H_TOTAL - 1)) begin
+            hc_cell_q <= '0;
+            hc_pix_q  <= '0;
+          end else if (hc_pix_q == 3'(CELL_W - 1)) begin
+            hc_pix_q  <= '0;
+            hc_cell_q <= hc_cell_q + 1'b1;
+          end else begin
+            hc_pix_q <= hc_pix_q + 1'b1;
+          end
+
+          // vc advances on the hc wrap, so update its counters on that edge.
+          if (hc == 12'(H_TOTAL - 1)) begin
+            if (vc == 12'(V_TOTAL - 1)) begin
+              vc_cell_q <= '0;
+              vc_pix_q  <= '0;
+            end else if (vc_pix_q == 4'(CELL_H - 1)) begin
+              vc_pix_q  <= '0;
+              vc_cell_q <= vc_cell_q + 1'b1;
+            end else begin
+              vc_pix_q <= vc_pix_q + 1'b1;
+            end
+          end
+        end
+      end
+    end
+  endgenerate
+
   assign hs_now = ~((hc >= 12'(H_VISIBLE + H_FRONT)) &&
                     (hc <  12'(H_VISIBLE + H_FRONT + H_SYNC)));
   assign vs_now = ~((vc >= 12'(V_VISIBLE + V_FRONT)) &&
@@ -315,7 +362,9 @@ module besm6_video_text
   logic [31:0] tick_div;
   logic [31:0] hz_val;
   logic        tick_now;
-  logic [7:0]  up_h, up_m, up_s;
+  // Time-of-day digits are kept in BCD so the status formatter never divides
+  // by 10 on the pixel path.
+  logic [3:0]  up_h10, up_h1, up_m10, up_m1, up_s10, up_s1;
 
   logic        div_busy;
   logic [6:0]  div_cnt;
@@ -340,6 +389,11 @@ module besm6_video_text
 
   function automatic logic [7:0] dec_digit(input logic [7:0] v);
     dec_digit = 8'h30 + (v % 8'd10);
+  endfunction
+
+  // Decimal digit for a 0..15 value: no divider, just one compare/subtract.
+  function automatic logic [7:0] dec_digit4(input logic [3:0] v);
+    dec_digit4 = 8'h30 + ((v >= 4'd10) ? (v - 4'd10) : {4'd0, v});
   endfunction
 
   // ── grouped octal formatting (BESM-6 monitor convention) ─────────────
@@ -561,14 +615,17 @@ module besm6_video_text
       "UP/DOWN select   PGUP/PGDN page   ENTER load   R rescan   ESC cancel";
   localparam logic [8*80-1:0] TXT_KEYS =
       "F1/F2/F3 shortcuts   HOME/END first/last";
-  localparam logic [8*80-1:0] TXT_IDLE   = "IDLE";
-  localparam logic [8*80-1:0] TXT_SCAN   = "SCAN";
-  localparam logic [8*80-1:0] TXT_MENU   = "MENU";
-  localparam logic [8*80-1:0] TXT_CALC   = "CALC";
-  localparam logic [8*80-1:0] TXT_LOAD   = "LOAD";
-  localparam logic [8*80-1:0] TXT_DONE   = "DONE";
-  localparam logic [8*80-1:0] TXT_ERROR  = "ERROR";
-  localparam logic [8*80-1:0] TXT_CANCEL = "CANCEL";
+  // Six-byte state strings for the 6-character status field.  The old
+  // 80-byte constants made menu_state_char an 80:1 byte mux per state even
+  // though only the first six columns are ever addressed.
+  localparam logic [47:0] TXT_IDLE6   = "IDLE  ";
+  localparam logic [47:0] TXT_SCAN6   = "SCAN  ";
+  localparam logic [47:0] TXT_MENU6   = "MENU  ";
+  localparam logic [47:0] TXT_CALC6   = "CALC  ";
+  localparam logic [47:0] TXT_LOAD6   = "LOAD  ";
+  localparam logic [47:0] TXT_DONE6   = "DONE  ";
+  localparam logic [47:0] TXT_ERROR6  = "ERROR ";
+  localparam logic [47:0] TXT_CANCEL6 = "CANCEL";
 
   // Index a right-justified packed string constant.
   function automatic logic [7:0] text_at(input logic [8*80-1:0] s,
@@ -579,17 +636,24 @@ module besm6_video_text
       text_at = SPACE;
   endfunction
 
+  function automatic logic [7:0] text6(input logic [47:0] s, input int idx);
+    if ((idx >= 0) && (idx < 6))
+      text6 = s[(5 - idx)*8 +: 8];
+    else
+      text6 = SPACE;
+  endfunction
+
   function automatic logic [7:0] menu_state_char(input logic [2:0] st,
                                                  input int idx);
     case (st)
-      3'd0: menu_state_char = text_at(TXT_IDLE, 4, idx);
-      3'd1: menu_state_char = text_at(TXT_SCAN, 4, idx);
-      3'd2: menu_state_char = text_at(TXT_MENU, 4, idx);
-      3'd3: menu_state_char = text_at(TXT_CALC, 4, idx);
-      3'd4: menu_state_char = text_at(TXT_LOAD, 4, idx);
-      3'd5: menu_state_char = text_at(TXT_DONE, 4, idx);
-      3'd6: menu_state_char = text_at(TXT_ERROR, 5, idx);
-      default: menu_state_char = text_at(TXT_CANCEL, 6, idx);
+      3'd0: menu_state_char = text6(TXT_IDLE6, idx);
+      3'd1: menu_state_char = text6(TXT_SCAN6, idx);
+      3'd2: menu_state_char = text6(TXT_MENU6, idx);
+      3'd3: menu_state_char = text6(TXT_CALC6, idx);
+      3'd4: menu_state_char = text6(TXT_LOAD6, idx);
+      3'd5: menu_state_char = text6(TXT_DONE6, idx);
+      3'd6: menu_state_char = text6(TXT_ERROR6, idx);
+      default: menu_state_char = text6(TXT_CANCEL6, idx);
     endcase
   endfunction
 
@@ -598,19 +662,39 @@ module besm6_video_text
     menu_slot_name = names[slot*88 +: 88];
   endfunction
 
+  // One 8-bit decimal quotient, exact for 0..255 with a constant multiply.
+  // This replaces the /10 and %10 operators the formatter used to expand.
+  function automatic logic [7:0] div10_8(input logic [7:0] v);
+    div10_8 = (v * 8'd205) >> 11;
+  endfunction
+
+  // Three BCD digits of a 0..255 value, computed once per call site.
+  function automatic logic [11:0] bcd3(input logic [7:0] v);
+    automatic logic [7:0] q10;
+    begin
+      q10 = div10_8(v);
+      bcd3[3:0]  = (v >= 8'd200) ? 4'd2 : (v >= 8'd100) ? 4'd1 : 4'd0;
+      bcd3[7:4]  = (q10 >= 8'd20) ? (q10 - 8'd20) :
+                   (q10 >= 8'd10) ? (q10 - 8'd10) : q10;
+      bcd3[11:8] = v - (q10 << 3) - (q10 << 1);
+    end
+  endfunction
+
   // Three-digit decimal field with leading spaces (0..255).
   function automatic logic [7:0] dec_at3(input logic [7:0] v,
                                          input int start,
                                          input logic [6:0] col);
     automatic int idx;
+    automatic logic [11:0] d;
     begin
       idx = int'(col) - start;
+      d = bcd3(v);
       if (idx == 0)
-        dec_at3 = (v >= 8'd100) ? (8'h30 + (v / 8'd100)) : SPACE;
+        dec_at3 = (v >= 8'd100) ? (8'h30 + {4'd0, d[3:0]}) : SPACE;
       else if (idx == 1)
-        dec_at3 = (v >= 8'd10) ? (8'h30 + ((v / 8'd10) % 8'd10)) : SPACE;
+        dec_at3 = (v >= 8'd10) ? (8'h30 + {4'd0, d[7:4]}) : SPACE;
       else if (idx == 2)
-        dec_at3 = 8'h30 + (v % 8'd10);
+        dec_at3 = 8'h30 + {4'd0, d[11:8]};
       else
         dec_at3 = SPACE;
     end
@@ -621,12 +705,14 @@ module besm6_video_text
                                          input int start,
                                          input logic [6:0] col);
     automatic int idx;
+    automatic logic [7:0] q10;
     begin
       idx = int'(col) - start;
+      q10 = div10_8(v);
       if (idx == 0)
-        dec_at2 = (v >= 8'd10) ? (8'h30 + (v / 8'd10)) : SPACE;
+        dec_at2 = (v >= 8'd10) ? (8'h30 + q10) : SPACE;
       else if (idx == 1)
-        dec_at2 = 8'h30 + (v % 8'd10);
+        dec_at2 = 8'h30 + (v - (q10 << 3) - (q10 << 1));
       else
         dec_at2 = SPACE;
     end
@@ -833,14 +919,14 @@ module besm6_video_text
         7'd5:  c = "6";
         7'd7:  c = "U";
         7'd8:  c = "P";
-        7'd10: c = dec_digit(up_h / 8'd10);
-        7'd11: c = dec_digit(up_h);
+        7'd10: c = 8'h30 + {4'd0, up_h10};
+        7'd11: c = 8'h30 + {4'd0, up_h1};
         7'd12: c = ":";
-        7'd13: c = dec_digit(up_m / 8'd10);
-        7'd14: c = dec_digit(up_m);
+        7'd13: c = 8'h30 + {4'd0, up_m10};
+        7'd14: c = 8'h30 + {4'd0, up_m1};
         7'd15: c = ":";
-        7'd16: c = dec_digit(up_s / 8'd10);
-        7'd17: c = dec_digit(up_s);
+        7'd16: c = 8'h30 + {4'd0, up_s10};
+        7'd17: c = 8'h30 + {4'd0, up_s1};
         7'd19: c = "R";
         7'd20: c = "E";
         7'd21: c = "T";
@@ -885,7 +971,7 @@ module besm6_video_text
         7'd29: c = "A";
         7'd30: c = "G";
         7'd31: c = "E";
-        7'd33: c = dec_digit(8'(page_sel_i));
+        7'd33: c = 8'h30 + {6'd0, page_sel_i};
         7'd35: c = pn_0;
         7'd36: c = pn_1;
         7'd37: c = pn_2;
@@ -963,9 +1049,9 @@ module besm6_video_text
           if (col == 7'(j * 20))
             c = "M";
           else if (col == 7'((j * 20) + 1))
-            c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
+            c = (mi >= 5'd10) ? "1" : dec_digit4(mi[3:0]);
           else if (col == 7'((j * 20) + 2))
-            c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
+            c = (mi >= 5'd10) ? dec_digit4(mi[3:0]) : SPACE;
           else if (col >= 7'((j * 20) + 6) &&
                    col <= 7'((j * 20) + 11))
             c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
@@ -1073,7 +1159,7 @@ module besm6_video_text
         else if (col == 7'd15) c = "A";
         else if (col == 7'd16) c = "G";
         else if (col == 7'd17) c = "E";
-        else if (col == 7'd19) c = dec_digit(8'(page_sel_i));
+        else if (col == 7'd19) c = 8'h30 + {6'd0, page_sel_i};
         else if (col == 7'd21) c = (page_sel_i == 2'd0) ? "A" :
                                    (page_sel_i == 2'd1) ? "T" :
                                    (page_sel_i == 2'd2) ? "D" : "M";
@@ -1234,10 +1320,11 @@ module besm6_video_text
   // hc/CELL_W and vc/CELL_H are the character coordinates; hc%CELL_W and
   // vc%CELL_H (registered into hc_d1/vc_d1) are the pixel offset inside the
   // glyph cell.  For the 80x30 mode these reduce to the original /8 and /16
-  // shifts.
+  // shifts.  WIDE128 uses the registered cell/pixel counters above so the
+  // pixel path contains no /5 or /10 divider.
   assign fb_rd_addr = de_now
     ? (WIDE128
-       ? FB_ADDR_W'(((vc / CELL_H) * FB_COLS) + (hc / CELL_W))
+       ? FB_ADDR_W'((vc_cell_q * FB_COLS) + hc_cell_q)
        : FB_ADDR_W'((vc[8:4] * 12'd80) + hc[9:3]))
     : {FB_ADDR_W{1'b0}};
 
@@ -1262,18 +1349,22 @@ module besm6_video_text
   // the matching word in the following data cycle.
   always_comb begin
     int wc;
+    int ci;
     dump_idx_o = 7'd0;
     // The title and column header occupy logical rows 0 and 1, so data rows
     // start at framebuffer row 2*TEXT_TOP.  dump_idx_o is the word index for
     // the cell in the *next* data cycle, exactly like the page-ring read.
+    // Word select is a small compare tree, not a division by MEM_WORD_STRIDE.
     if (rnd_active && (rnd_page == 2'd2) && mem_view_i &&
         (rnd_row >= ROW_W'(2 * TEXT_TOP)) &&
         (rnd_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
         (rnd_col >= COL_W'(MEM_WORD0)) &&
         (rnd_col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE))) begin
-      wc = (int'(rnd_col) - MEM_WORD0) / MEM_WORD_STRIDE;
-      if (wc < MEM_WPR)
-        dump_idx_o = 7'((rnd_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
+      wc = 0;
+      for (ci = 0; ci < MEM_WPR; ci = ci + 1)
+        if (int'(rnd_col) >= (MEM_WORD0 + ci * MEM_WORD_STRIDE))
+          wc = ci;
+      dump_idx_o = 7'((rnd_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
     end
   end
 
@@ -1309,8 +1400,8 @@ module besm6_video_text
       end else begin
         hc <= hc + 12'd1;
       end
-      hc_d1 <= WIDE128 ? 3'(hc % CELL_W) : hc[2:0];
-      vc_d1 <= WIDE128 ? 4'(vc % CELL_H) : vc[3:0];
+      hc_d1 <= WIDE128 ? hc_pix_q : hc[2:0];
+      vc_d1 <= WIDE128 ? vc_pix_q : vc[3:0];
       hs_d1 <= hs_now; hs_d2 <= hs_d1;
       vs_d1 <= vs_now; vs_d2 <= vs_d1;
       de_d1 <= de_now; de_d2 <= de_d1;
@@ -1567,24 +1658,44 @@ module besm6_video_text
   always_ff @(posedge clk) begin
     if (rst) begin
       tick_div <= 32'd0;
-      up_h <= 8'd0;
-      up_m <= 8'd0;
-      up_s <= 8'd0;
+      up_h10 <= 4'd0;
+      up_h1  <= 4'd0;
+      up_m10 <= 4'd0;
+      up_m1  <= 4'd0;
+      up_s10 <= 4'd0;
+      up_s1  <= 4'd0;
     end else if (tick_now) begin
       tick_div <= 32'd0;
-      if (up_s == 8'd59) begin
-        up_s <= 8'd0;
-        if (up_m == 8'd59) begin
-          up_m <= 8'd0;
-          if (up_h == 8'd23)
-            up_h <= 8'd0;
-          else
-            up_h <= up_h + 8'd1;
+      // 10 Hz BCD clock.  Digits are stored directly so the status row can
+      // select them without any /10 or %10.
+      if (up_s1 == 4'd9) begin
+        up_s1 <= 4'd0;
+        if (up_s10 == 4'd5) begin
+          up_s10 <= 4'd0;
+          if (up_m1 == 4'd9) begin
+            up_m1 <= 4'd0;
+            if (up_m10 == 4'd5) begin
+              up_m10 <= 4'd0;
+              if ((up_h10 == 4'd2) && (up_h1 == 4'd3)) begin
+                up_h10 <= 4'd0;
+                up_h1  <= 4'd0;
+              end else if (up_h1 == 4'd9) begin
+                up_h1  <= 4'd0;
+                up_h10 <= up_h10 + 4'd1;
+              end else begin
+                up_h1 <= up_h1 + 4'd1;
+              end
+            end else begin
+              up_m10 <= up_m10 + 4'd1;
+            end
+          end else begin
+            up_m1 <= up_m1 + 4'd1;
+          end
         end else begin
-          up_m <= up_m + 8'd1;
+          up_s10 <= up_s10 + 4'd1;
         end
       end else begin
-        up_s <= up_s + 8'd1;
+        up_s1 <= up_s1 + 4'd1;
       end
     end else begin
       tick_div <= tick_div + 32'd1;
