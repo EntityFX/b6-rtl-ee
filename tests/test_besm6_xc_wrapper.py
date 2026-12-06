@@ -1126,7 +1126,7 @@ class TestWrapperSource(unittest.TestCase):
                              for line in cls.wrapper.splitlines())
 
     def test_wrapper_is_external_and_has_the_cpu_bus_ports(self):
-        self.assertIn("module besm6_xc_wrapper (", self.wrapper)
+        self.assertIn("module besm6_xc_wrapper", self.wrapper)
         for port in ("clk", "rst", "clear_i", "req_i", "opcode_i", "ea_i",
                      "m14_i", "a_i", "r_i", "done_o", "a_o", "a_we_o",
                      "r_o", "r_we_o", "halt_o", "trap_o", "unsupported_o",
@@ -1235,7 +1235,7 @@ class TestWrapperIcarus(unittest.TestCase):
         sources = [RTL / "besm6_pkg.sv", RTL / "besm6_math.sv",
                    RTL / "besm6_print.sv", RTL / "besm6_media.sv",
                    TB / "besm6_media_mem_sim.sv",
-                   RTL / "besm6_xc_wrapper.sv", tb_file]
+                   RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv", tb_file]
         output = compile_run(iverilog, vvp, sources, "besm6_wrapper_tb",
                              tmp / "besm6_wrapper_tb.vvp")
         self.assertIn("XC_TB PASS", output)
@@ -1608,3 +1608,4 @@ class TestDhrystoneAttempt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

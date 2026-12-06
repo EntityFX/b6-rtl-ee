@@ -57,7 +57,7 @@ RTL_COMMON = [
     RTL / "besm6_math.sv",
     RTL / "besm6_print.sv",
     RTL / "besm6_media.sv",
-    RTL / "besm6_xc_wrapper.sv",
+    RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv",
     RTL / "besm6_periph_bridge.sv",
     RTL / "besm6_uart.sv",
     RTL / "besm6_timer.sv",

@@ -289,7 +289,7 @@ class E71PrintFlushTests(unittest.TestCase):
             out = tmp / "tb_e71_flush.vvp"
             sources = [RTL / "besm6_pkg.sv", RTL / "besm6_math.sv",
                        RTL / "besm6_print.sv", RTL / "besm6_media.sv",
-                       RTL / "besm6_xc_wrapper.sv", tb_file]
+                       RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv", tb_file]
             compiled = subprocess.run(
                 [str(iverilog), "-g2012", "-s", "tb_e71_flush", "-I",
                  str(RTL), "-o", str(out), *map(str, sources)],

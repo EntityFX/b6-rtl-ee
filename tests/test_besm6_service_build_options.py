@@ -101,7 +101,7 @@ class ServiceBuildOptionElaborationTests(unittest.TestCase):
     def test_default_wrapper_elaborates_all_services(self):
         self._compile(
             [], "besm6_xc_wrapper",
-            [RTL / "besm6_pkg.sv", RTL / "besm6_xc_wrapper.sv",
+            [RTL / "besm6_pkg.sv", RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv",
              RTL / "besm6_math.sv", RTL / "besm6_print.sv",
              RTL / "besm6_media.sv"],
         )
@@ -110,14 +110,14 @@ class ServiceBuildOptionElaborationTests(unittest.TestCase):
         self._compile(
             ["-DBESM6_PRINT_ONLY"], "besm6_print_wrapper_ooc",
             [RTL / "besm6_pkg.sv", SYNTH / "besm6_print_wrapper_ooc.sv",
-             RTL / "besm6_xc_wrapper.sv", RTL / "besm6_print.sv"],
+             RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv", RTL / "besm6_print.sv"],
         )
 
     def test_media_only_wrapper_elaborates(self):
         self._compile(
             ["-DBESM6_MEDIA_ONLY"], "besm6_media_wrapper_ooc",
             [RTL / "besm6_pkg.sv", SYNTH / "besm6_media_wrapper_ooc.sv",
-             RTL / "besm6_xc_wrapper.sv", RTL / "besm6_media.sv"],
+             RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv", RTL / "besm6_media.sv"],
         )
 
     def test_print_only_noreal_wrapper_elaborates(self):
@@ -125,7 +125,7 @@ class ServiceBuildOptionElaborationTests(unittest.TestCase):
             ["-DBESM6_PRINT_ONLY", "-DBESM6_PRINT_NO_REAL"],
             "besm6_print_wrapper_ooc",
             [RTL / "besm6_pkg.sv", SYNTH / "besm6_print_wrapper_ooc.sv",
-             RTL / "besm6_xc_wrapper.sv", RTL / "besm6_print.sv"],
+             RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv", RTL / "besm6_print.sv"],
         )
 
 

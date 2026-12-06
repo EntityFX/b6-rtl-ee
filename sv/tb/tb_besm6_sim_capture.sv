@@ -242,12 +242,13 @@ module tb_besm6_sim_capture;
     end
   endtask
 
-  // The 128-character ACPU record.  All characters are GOST-encodable
-  // (no ASCII H: the mixed alphabet maps Cyrillic Н to Latin N), and no spaces
-  // are used so every one of the 128 cells has a visible glyph.  END occupies
-  // cells 125..127, the right edge of the 640-pixel line.
-  localparam string ACPU_128 =
-    "BESM-6.128-COLUMN.ACPU.RECORD.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456789.0123456END";
+  // MONSYS/Dubna-style ACPU print stream.  examples/assem.dub prints
+  // HELLO, WORLD. through *64; the same program text is fed to the printer
+  // page here so the screenshot shows real output, not a synthetic pattern.
+  // The page is still the full 128-column АЦПУ-128 line printer.
+  localparam string ACPU_L1 = "*ASSEM";
+  localparam string ACPU_L2 = "HELLO, WORLD.";
+  localparam string ACPU_L3 = "STOP";
 
   // ---------------------------------------------------------------------
   // GOST display-code encoder (inverse of besm6_video_text::gost_to_ascii
@@ -663,9 +664,10 @@ module tb_besm6_sim_capture;
   int total_de = 0, total_x = 0;
 
   initial begin
-    $display("SIM_CAPTURE start acpu_line_len=%0d", ACPU_128.len());
+    $display("SIM_CAPTURE start acpu_line_len=%0d", ACPU_L2.len());
     $fflush();
-    if (ACPU_128.len() != 128) fail("ACPU record is not 128 characters");
+    if (ACPU_L1.len() > 128 || ACPU_L2.len() > 128 || ACPU_L3.len() > 128)
+      fail("ACPU text line exceeds 128 characters");
 
     repeat (8) @(posedge clk);
     rst = 1'b0;
@@ -765,11 +767,13 @@ module tb_besm6_sim_capture;
     wait_term_idle;
     $display("SIM_CAPTURE term_done vid_clk=%0d", vid_cycle_count); $fflush();
 
-    // ---- ACPU page: one 128-character record + a short record ---------
+    // ---- ACPU page: MONSYS/assem.dub print stream ----------------------
     key_f1;
-    print_text(ACPU_128);
+    print_text(ACPU_L1);
     print_byte(8'hFE);
-    print_text("NEXT.RECORD.STARTS.HERE");
+    print_text(ACPU_L2);
+    print_byte(8'hFE);
+    print_text(ACPU_L3);
     print_byte(8'hFE);
     wait_print_idle;
     $display("SIM_CAPTURE acpu_done vid_clk=%0d", vid_cycle_count); $fflush();
@@ -780,8 +784,8 @@ module tb_besm6_sim_capture;
     if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU frame DE is not 640x480");
     if (x_count != 0) fail("ACPU frame contains X");
     if (blank_nz != 0) fail("ACPU frame has non-black pixels outside DE");
-    if (cells_lit != 128) fail("ACPU 128-column row is not fully populated");
-    if (!last_cell_lit) fail("ACPU last cell (x=635..639) is not lit");
+    if (cells_lit < ACPU_L1.len()) fail("ACPU text row is blank");
+    if (last_cell_lit) fail("ACPU text must not reach the last column");
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 

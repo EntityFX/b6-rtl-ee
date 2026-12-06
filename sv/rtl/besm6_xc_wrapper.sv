@@ -94,7 +94,12 @@
 // the existing machine compile list working without a new top-level module.
 `include "besm6_service_dispatch.sv"
 
-module besm6_xc_wrapper (
+module besm6_xc_wrapper #(
+  // SoC clock rate for the time-of-day divider.  Board tops with a non-25 MHz
+  // SoC clock should override this parameter.
+  parameter int          CLK_HZ       = 25_000_000,
+  parameter logic [47:0] RTC_INIT_DATE = 48'h101C92345560
+) (
   input  logic        clk,
   input  logic        rst,
   input  logic        clear_i,
@@ -310,6 +315,7 @@ module besm6_xc_wrapper (
   logic        math_start, math_busy, math_done, math_a_we, math_y_we;
   logic [47:0] math_a, math_y;
   logic [5:0]  math_r;
+  logic [47:0] rtc_date_word, rtc_seconds;
   logic        math_r_we, math_m14_we, math_halt, math_trap, math_unsup;
   logic [14:0] math_m14;
   logic [7:0]  math_char;
@@ -1191,6 +1197,20 @@ module besm6_xc_wrapper (
   end
 
   // -------------------------------------------------------------------------
+  // Time-of-day / elapsed-time clock (E50 067 DATE*, CTIME/STIME).
+  // -------------------------------------------------------------------------
+  besm6_rtc #(
+    .CLK_HZ   (CLK_HZ),
+    .DATE_INIT(RTC_INIT_DATE)
+  ) u_rtc (
+    .clk        (clk),
+    .rst        (rst),
+    .date_word_o(rtc_date_word),
+    .seconds_o  (rtc_seconds),
+    .tick_o     ()
+  );
+
+  // -------------------------------------------------------------------------
   // Service instances.
   // -------------------------------------------------------------------------
 `ifdef BESM6_EXTERNAL_SERVICES
@@ -1336,6 +1356,8 @@ module besm6_xc_wrapper (
     .r_i(r_q),
     .m14_i(m14_q),
     .m_flat_i(m_flat_i),
+    .date_word_i(rtc_date_word),
+    .time_seconds_i(rtc_seconds),
     .busy_o(math_busy),
     .done_o(math_done),
     .a_o(math_a),

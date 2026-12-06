@@ -48,7 +48,7 @@ SOURCES = [
     RTL / "besm6_math.sv",
     RTL / "besm6_print.sv",
     RTL / "besm6_media.sv",
-    RTL / "besm6_xc_wrapper.sv",
+    RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv",
     RTL / "besm6_soc_top.sv",
     FULL_TOP,
     TB / "besm6_media_mem_sim.sv",

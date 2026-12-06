@@ -23,6 +23,7 @@ besm6_cpu_top_pipe.sv
 besm6_math.sv
 besm6_print.sv
 besm6_media.sv
+besm6_rtc.sv
 besm6_xc_wrapper.sv
 besm6_machine.sv
 // Platform-agnostic text video/UI core (see docs/video-text.md).

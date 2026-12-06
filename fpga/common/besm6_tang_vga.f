@@ -27,6 +27,7 @@ sv/rtl/besm6_mmu_paged.sv
 sv/rtl/besm6_math.sv
 sv/rtl/besm6_print.sv
 sv/rtl/besm6_media.sv
+sv/rtl/besm6_rtc.sv
 sv/rtl/besm6_xc_wrapper.sv
 sv/rtl/besm6_periph_bridge.sv
 sv/rtl/besm6_uart.sv

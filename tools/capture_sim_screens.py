@@ -64,8 +64,8 @@ FRAMES = [
     (
         "acpu",
         "acpu-128col-sim.png",
-        "ACPU page: one 128-character record (END at columns 125-127) plus the next short record; 128x48 WIDE128.",
-        "ACPU page  |  128-character record  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+        "ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.",
+        "ACPU page  |  MONSYS/assem.dub print stream  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
     ),
     (
         "terminal",
@@ -556,7 +556,8 @@ def main() -> int:
     lines_out.append("  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.")
     lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
     lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
-    lines_out.append("  text row.  Only the wide ACPU frame requires 128/128.")
+    lines_out.append("  text row.  The wide ACPU frame checks that the MONSYS/assem.dub")
+    lines_out.append("  text row is populated; it is not a full 128-cell fill.")
     lines_out.append("")
     lines_out.append(GAP_TEXT.rstrip())
     lines_out.append("")

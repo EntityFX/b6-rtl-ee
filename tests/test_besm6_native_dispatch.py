@@ -597,7 +597,7 @@ class TestDispatchIcarus(unittest.TestCase):
             RTL / "besm6_math.sv",
             RTL / "besm6_print.sv",
             stub,
-            RTL / "besm6_xc_wrapper.sv",
+            RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv",
             TB / "tb_besm6_native_dispatch.sv",
         ]
         output = compile_run(iverilog, vvp, sources,
@@ -638,7 +638,7 @@ class TestDispatchIcarus(unittest.TestCase):
             RTL / "besm6_math.sv",
             RTL / "besm6_print.sv",
             stub,
-            RTL / "besm6_xc_wrapper.sv",
+            RTL / "besm6_rtc.sv", RTL / "besm6_xc_wrapper.sv",
             RTL / "besm6_periph_bridge.sv",
             RTL / "besm6_uart.sv",
             RTL / "besm6_timer.sv",

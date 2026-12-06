@@ -935,58 +935,68 @@ module besm6_video_text
           c = oct_field_char({16'd0, dbg_y}, 16, 26, col);
       end
       5'd2: begin
-        // R <2> C <1>  K <21>  H <21>
+        // Main flags: R as explicit bits (6 bits, groups 3+3), C as one bit.
+        // Then the two 48-bit K/H registers, aligned at fixed columns.
         if (col == 7'd0) c = "R";
-        else if (col >= 7'd2 && col <= 7'd3)
-          c = oct_field_char({58'd0, dbg_r}, 2, 2, col);
-        else if (col == 7'd5) c = "C";
-        else if (col == 7'd7) c = dbg_c ? "1" : "0";
-        else if (col == 7'd10) c = "K";
-        else if (col >= 7'd12 && col <= 7'd32)
-          c = oct_field_char({16'd0, dbg_k}, 16, 12, col);
-        else if (col == 7'd34) c = "H";
-        else if (col >= 7'd36 && col <= 7'd56)
-          c = oct_field_char({16'd0, dbg_h}, 16, 36, col);
+        else if (col == 7'd2) c = dbg_r[5] ? "1" : "0";
+        else if (col == 7'd3) c = dbg_r[4] ? "1" : "0";
+        else if (col == 7'd4) c = dbg_r[3] ? "1" : "0";
+        else if (col == 7'd5) c = SPACE;
+        else if (col == 7'd6) c = dbg_r[2] ? "1" : "0";
+        else if (col == 7'd7) c = dbg_r[1] ? "1" : "0";
+        else if (col == 7'd8) c = dbg_r[0] ? "1" : "0";
+        else if (col == 7'd10) c = "C";
+        else if (col == 7'd12) c = dbg_c ? "1" : "0";
+        else if (col == 7'd14) c = "K";
+        else if (col >= 7'd16 && col <= 7'd36)
+          c = oct_field_char({16'd0, dbg_k}, 16, 16, col);
+        else if (col == 7'd38) c = "H";
+        else if (col >= 7'd40 && col <= 7'd60)
+          c = oct_field_char({16'd0, dbg_h}, 16, 40, col);
       end
       5'd3, 5'd4, 5'd5, 5'd6: begin
-        // Four M registers per row, 18 columns each.  Register numbers are
-        // DECIMAL M0..M15.  M0 is the architectural constant zero; the
-        // 225-bit bundle carries M1..M15, so field index mi-1 is M(mi).
+        // Main index registers: four per row, fixed 20-column fields so the
+        // values line up for both M0..M9 and the wider M10..M15 labels.
+        // Register numbers are DECIMAL; values are grouped octal.
         for (int j = 0; j < 4; j = j + 1) begin
           mi = 5'((row - 5'd3) * 4 + j);
-          if (col == 7'((j * 18)))
+          if (col == 7'(j * 20))
             c = "M";
-          else if (col == 7'((j * 18) + 1))
+          else if (col == 7'((j * 20) + 1))
             c = (mi >= 5'd10) ? "1" : dec_digit(8'(mi));
-          else if (col == 7'((j * 18) + 2))
+          else if (col == 7'((j * 20) + 2))
             c = (mi >= 5'd10) ? dec_digit(8'(mi)) : SPACE;
-          else if (col == 7'((j * 18) + 3))
-            c = SPACE;
-          else if (col >= 7'((j * 18) + 4) &&
-                   col <= 7'((j * 18) + 9))
+          else if (col >= 7'((j * 20) + 6) &&
+                   col <= 7'((j * 20) + 11))
             c = oct_field_char({49'd0, (mi == 5'd0) ? 15'd0 : m_at(mi - 5'd1)},
-                               5, (j * 18) + 4, col);
+                               5, (j * 20) + 6, col);
         end
       end
       5'd7: begin
-        // PC <5>  STG <1>  IRQ <2>  MMU <1>
+        // Auxiliary row: PC, EA, stage, IRQ, MMU.  These are not main
+        // architectural registers; they are grouped below the A/Y/R/K/H/M
+        // block so the main state stays visually dominant.
         if (col == 7'd0) c = "P";
         else if (col == 7'd1) c = "C";
         else if (col >= 7'd3 && col <= 7'd8)
           c = oct_field_char({49'd0, dbg_pc}, 5, 3, col);
-        else if (col == 7'd11) c = "S";
-        else if (col == 7'd12) c = "T";
-        else if (col == 7'd13) c = "G";
-        else if (col == 7'd15) c = oct_digit(dbg_stage);
-        else if (col == 7'd18) c = "I";
-        else if (col == 7'd19) c = "R";
-        else if (col == 7'd20) c = "Q";
-        else if (col >= 7'd22 && col <= 7'd23)
-          c = oct_field_char({58'd0, dbg_irq}, 2, 22, col);
-        else if (col == 7'd26) c = "M";
-        else if (col == 7'd27) c = "M";
-        else if (col == 7'd28) c = "U";
-        else if (col == 7'd30) c = dbg_mmu_fault ? "1" : "0";
+        else if (col == 7'd11) c = "E";
+        else if (col == 7'd12) c = "A";
+        else if (col >= 7'd15 && col <= 7'd20)
+          c = oct_field_char({49'd0, dbg_ea}, 5, 15, col);
+        else if (col == 7'd23) c = "S";
+        else if (col == 7'd24) c = "T";
+        else if (col == 7'd25) c = "G";
+        else if (col == 7'd28) c = oct_digit(dbg_stage);
+        else if (col == 7'd30) c = "I";
+        else if (col == 7'd31) c = "R";
+        else if (col == 7'd32) c = "Q";
+        else if (col >= 7'd34 && col <= 7'd35)
+          c = oct_field_char({58'd0, dbg_irq}, 2, 34, col);
+        else if (col == 7'd38) c = "M";
+        else if (col == 7'd39) c = "M";
+        else if (col == 7'd40) c = "U";
+        else if (col == 7'd42) c = dbg_mmu_fault ? "1" : "0";
       end
       5'd8: begin
         // IR (instruction word) <21>
@@ -1078,11 +1088,8 @@ module besm6_video_text
                                    (page_sel_i == 2'd2) ? " " : "U";
       end
       5'd14: begin
-        // EA <5>
-        if (col == 7'd0) c = "E";
-        else if (col == 7'd1) c = "A";
-        else if (col >= 7'd3 && col <= 7'd8)
-          c = oct_field_char({49'd0, dbg_ea}, 5, 3, col);
+        // Spare row between the auxiliary block and the M0 legend.
+        c = SPACE;
       end
       5'd15: begin
         // M0 is the architectural constant zero; it is not an index register

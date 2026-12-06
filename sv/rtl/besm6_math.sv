@@ -40,9 +40,10 @@
 //     E50 path follows HostedMathService, which rounds via double_to_besm6 and
 //     ignores R.  r_o/r_we_o therefore stay 0; no historical R rounding mode
 //     is invented.
-//   * DATE/CTIME follow HostedClockService with the wall clock disabled: DATE
-//     is the fixed 2024-07-04 word and CTIME/STIME return guest time seconds,
-//     which the bridge holds at 0.  No host wall clock is read.
+//   * DATE/CTIME read the `date_word_i` / `time_seconds_i` inputs supplied by
+//     `besm6_rtc` (E50 067 and the CTIME/STIME subcommands).  A standalone
+//     bench that leaves them unconnected sees the historical fixed
+//     2024-07-04 date and zero elapsed time; no host wall clock is read.
 `ifndef BESM6_MATH_SV
 `define BESM6_MATH_SV
 
@@ -497,6 +498,10 @@ module besm6_math (
   // M0..M15 (M0 is the constant zero) for E50 014/017 register fields.
   // Standalone harnesses may leave it unconnected: the default is zero.
   input  logic [224:0] m_flat_i = 225'd0,
+  // Time-of-day / elapsed-time inputs.  Defaults preserve the historical
+  // fixed-date behaviour for unit benches that do not instantiate an RTC.
+  input  logic [47:0] date_word_i   = 48'h101C92345560,
+  input  logic [47:0] time_seconds_i = 48'd0,
 
   output logic        busy_o,
   output logic        done_o,
@@ -1604,7 +1609,7 @@ module besm6_math (
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd55) begin
-                  a_o  <= DATE_WORD;
+                  a_o  <= date_word_i;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd137) begin
@@ -1612,7 +1617,7 @@ module besm6_math (
                   state  <= M_IDLE;
                 end else if (m14_lat == 15'd28735 ||
                              m14_lat == 15'd28808) begin
-                  a_o  <= TIME_ZERO;
+                  a_o  <= time_seconds_i;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd28800) begin
