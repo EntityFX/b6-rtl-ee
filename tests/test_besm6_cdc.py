@@ -191,6 +191,8 @@ class TestCdcSource:
             "besm6_tang138k_full_meas.ys",
             "besm6_tang138k_full_meas_nomath.ys",
             "besm6_tang138k_full_meas_8m33.ys",
+            "besm6_tang138k_full_meas_6m25.ys",
+            "besm6_tang138k_full_meas_5m.ys",
         ):
             ys = (ROOT / "fpga" / "tang138k" / ys_name).read_text(encoding="utf-8")
             assert "-D BESM6_GOWIN_CLKDIV2=1" in ys, ys_name

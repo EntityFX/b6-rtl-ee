@@ -10,11 +10,11 @@
 # OOMs in Gowin techmap).  Print, media, SD/FAT menu and the full 128x48
 # three-page video stay real.
 #
-# BESM6_GOWIN_CLKDIV2 selects the CLKDIV2/CLKDIV hardware clock dividers in
-# besm6_tang_clock.sv instead of fabric divider FFs.  This is required: the
+# BESM6_GOWIN_CLKDIV2 selects the CLKDIV2 hardware pixel divider in
+# besm6_tang_clock.sv instead of a fabric divider FF.  This is required: the
 # lone raw DFF + inverter LUT1 pair in the 25 MHz stub is what OSS nextpnr
 # could not place on the dense 138K full machine (create_passthrough_luts:
-# d_net != nullptr).
+# d_net != nullptr).  The SoC clock stays on the registered counter.
 #
 # Run from the repository root:
 #   yosys -Q -m slang -l fpga/tang138k/logs/138k-8m33/synth-8m33.log \

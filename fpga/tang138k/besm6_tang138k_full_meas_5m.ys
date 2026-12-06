@@ -1,0 +1,65 @@
+# Tang 138K FULL-machine mapped co-synthesis, 5 MHz SoC profile.
+#
+# Same feature set and mapping recipe as besm6_tang138k_full_meas_8m33.ys, but
+# the SoC clock is 50/10 = 5 MHz (pixel clock stays 25 MHz).  Use this as the
+# last-resort profile if 8.33 and 6.25 MHz still have negative WNS.
+#
+# Hosted math is tied off with BESM6_NO_HOSTED_MATH.  Print, media, SD/FAT
+# menu and the full 128x48 three-page video stay real.
+#
+# Run from the repository root:
+#   yosys -Q -m slang -l fpga/tang138k/logs/138k-5m/synth-5m.log \
+#         -s fpga/tang138k/besm6_tang138k_full_meas_5m.ys
+
+read_slang --single-unit --unroll-limit 16000 \
+  -D BESM6_NO_HOSTED_MATH=1 \
+  -D BESM6_GOWIN_CLKDIV2=1 \
+  -f fpga/tang138k/besm6_tang138k_full_meas.f \
+  --top besm6_tang138k_full_meas_8m33_top
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
+hierarchy -check -top besm6_tang138k_full_meas_8m33_top
+chparam -set SOC_CLK_DIV 10 -set CLK_HZ 5000000 besm6_tang138k_full_meas_8m33_top
+hierarchy -top besm6_tang138k_full_meas_8m33_top
+proc
+check
+opt_expr
+check
+opt_clean
+opt -nodffe -nosdff
+fsm
+opt
+wreduce
+peepopt
+opt_clean
+opt
+memory -nomap -no-rw-check
+memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map.v
+opt -fast -mux_undef -undriven -fine
+memory_map
+opt -undriven -fine
+techmap -map +/techmap.v -map +/gowin/arith_map.v
+opt -fast
+flatten
+iopadmap -bits -inpad IBUF O:I -outpad OBUF I:O -toutpad TBUF ~OEN:I:O -tinoutpad IOBUF ~OEN:O:I:IO A:top
+opt_clean
+dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 -cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r -cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x
+techmap -map +/gowin/cells_map.v
+techmap -map +/gowin/cells_latch.v
+opt_expr -mux_undef
+simplemap
+read_verilog -icells -lib -specify -DTIMING=1 +/abc9_model.v
+abc9 -maxlut 8 -W 500
+clean
+techmap -map +/gowin/cells_map.v
+opt_lut_ins -tech gowin
+hilomap -singleton -hicell VCC V -locell GND G
+clean
+autoname
+hierarchy -check
+check -noinit
+tee -q -o fpga/tang138k/logs/138k-5m/stat-5m.json stat -json
+stat
+blackbox =A:whitebox
+write_json fpga/tang138k/logs/138k-5m/besm6_tang138k_full_meas_5m.json

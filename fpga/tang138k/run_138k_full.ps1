@@ -50,8 +50,9 @@ param(
   [string]$Json = '',
   [switch]$NoBitstream,
   # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
-  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile).
-  [ValidateSet('full', 'nomath', '8m33')]
+  # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
+  # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
+  [ValidateSet('full', 'nomath', '8m33', '6m25', '5m')]
   [string]$Profile = 'full',
   # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
   # placer internals.  Use only for investigations; logs get large.
@@ -110,6 +111,28 @@ switch ($Profile) {
     $suffix = '-nomath'
     $top = 'besm6_tang138k_full_meas_top'
   }
+  '6m25' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_6m25.ys'
+    $statName = 'stat-6m25.json'
+    $synthLogName = 'synth-6m25.log'
+    $suffix = '-6m25'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-6m25'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 6.25 }
+  }
+  '5m' {
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_5m.ys'
+    $statName = 'stat-5m.json'
+    $synthLogName = 'synth-5m.log'
+    $suffix = '-5m'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-5m'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 5.0 }
+  }
   default {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas.ys'
     $statName = 'stat.json'
@@ -135,6 +158,8 @@ if (-not $Json) {
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
   $jsonName = switch ($Profile) {
     '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
+    '6m25'   { 'besm6_tang138k_full_meas_6m25.json' }
+    '5m'     { 'besm6_tang138k_full_meas_5m.json' }
     'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
     default  { 'besm6_tang138k_full_meas.json' }
   }

@@ -20,7 +20,14 @@
 `ifndef BESM6_TANG138K_FULL_MEAS_8M33_TOP_SV
 `define BESM6_TANG138K_FULL_MEAS_8M33_TOP_SV
 
-module besm6_tang138k_full_meas_8m33_top (
+module besm6_tang138k_full_meas_8m33_top #(
+  // Default profile: 50 MHz / 6 = 8_333_333 Hz.  The synth script can override
+  // these with `chparam` for the 6.25 MHz (/8) or 5 MHz (/10) fallbacks;
+  // CLK_HZ must always equal BOARD_CLK_HZ / SOC_CLK_DIV.
+  parameter int CLK_HZ      = 8_333_333,
+  parameter int SOC_CLK_DIV = 6,
+  parameter int UART_BAUD   = 115200
+) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
 
@@ -48,9 +55,9 @@ module besm6_tang138k_full_meas_8m33_top (
   besm6_tang138k_full_meas_top #(
     // 50 MHz / 6 truncates to 8_333_333; the top elaboration check enforces
     // CLK_HZ == BOARD_CLK_HZ / SOC_CLK_DIV.
-    .CLK_HZ      (8_333_333),
-    .SOC_CLK_DIV (6),
-    .UART_BAUD   (115200)
+    .CLK_HZ      (CLK_HZ),
+    .SOC_CLK_DIV (SOC_CLK_DIV),
+    .UART_BAUD   (UART_BAUD)
   ) dut (
     .clk_50m_i  (clk_50m_i),
     .dock_rst_n_i(dock_rst_n_i),
