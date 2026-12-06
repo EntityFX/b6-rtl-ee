@@ -73,21 +73,21 @@ FRAMES = [
     ),
     (
         "debug",
-        "debug-sim.png",
-        "DEBUG page from the live status/debug bundle: A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI.",
-        "DEBUG page  |  live status/debug bundle  |  128x48 WIDE128  |  Icarus RTL sim",
+        "debug-pre-octal-hex-sim.png",
+        "DEBUG page (pre-octal hex): A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI. Octal/M0..M15/MEMORY dump is pending feat/debug-mem.",
+        "DEBUG (pre-octal hex)  |  A/Y/K/H, M0..ME  |  128x48  |  Icarus RTL sim",
     ),
     (
         "menu128",
         "menu-128x48-sim.png",
-        "MENU page (page 3) at 128x48: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  194 entries  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+        "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
+        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
     ),
     (
         "menu80",
         "menu-80x30-sim.png",
-        "MENU page (page 3) at 80x30: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  194 entries  |  80x30 (8x16)  |  Icarus RTL sim",
+        "MENU page (page 3) at 80x30: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
+        "MENU page  |  simulated 194 entries, FAT OK  |  80x30 (8x16)  |  Icarus RTL sim",
     ),
     (
         "fullframe",
@@ -114,6 +114,13 @@ Captured pages:
   footer lines.  menu_active_i forces page 3 through the existing bundled
   data CDC; no per-entry list crosses the clock boundary.
 
+Capture stubs:
+  * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
+    FAT scan is present in this bench; the snapshot is what the board
+    wrapper would supply to page 3.
+  * DEBUG is the current pre-octal hex page (A/Y/K/H and M0..ME in hex).
+    After feat/debug-mem merges, re-capture the octal/M0..M15/MEMORY view.
+
 Still pending:
   * MEMORY dump (octal-width debug memory page) remains on the unmerged
     feat/debug-mem branch.  This branch does not contain it.
@@ -126,9 +133,13 @@ Still pending:
 Bug found by the 128x48 capture:
   The first full-frame MENU capture showed the menu repeated in rows 34..47.
   menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The row ports are now
-  6 bits, and tb_besm6_video_menu.sv checks that rows below the footer are
-  blank.  The committed PNGs are from the fixed RTL (one-line width fix).
+  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
+  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
+  functions without slicing, and invalidates the canonical framebuffer scan
+  on every page/MENU switch; the next full render rewrites every cell,
+  including blank rows below the footer.  tb_besm6_video_menu.sv checks that
+  rows below the footer are blank, and the committed 128x48 PNG was visually
+  checked after the fix.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a

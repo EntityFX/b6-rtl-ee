@@ -295,6 +295,9 @@ module tb_besm6_sim_capture;
 
   task automatic prepare_menu_snapshot;
     begin
+      // Capture stub: the menu image uses a simulated 194-entry FAT/OK
+      // snapshot.  No SD card or FAT scan is present in this bench.
+      fat_ok = 1'b1;
       menu_names = {8*88{1'b0}};
       menu_names[0*88 +: 88] = n83("ALGOL", 5, "DUB");
       menu_names[1*88 +: 88] = n83("ASSEM", 5, "DUB");
@@ -308,6 +311,8 @@ module tb_besm6_sim_capture;
       menu_selected = 8'd3;
       menu_page     = 8'd0;
       menu_state    = 3'd2; // ST_MENU
+      $display("SIM_CAPTURE menu snapshot 194 entries, FAT OK (simulated)");
+      $fflush();
     end
   endtask
 
@@ -345,7 +350,7 @@ module tb_besm6_sim_capture;
         68);
       check_menu_text(23, 0,
         "F1/F2/F3 shortcuts   HOME/END first/last", 40);
-      check_menu_text(24, 0, "SD OK FAT NO  PAGE 3 MENU", 25);
+      check_menu_text(24, 0, "SD OK FAT OK  PAGE 3 MENU", 25);
       // Rows below the footer must be blank in both geometries.
       for (int r = 25; r < (WIDE128 ? 48 : 30); r = r + 1)
         for (int c = 0; c < COLS; c = c + 1)

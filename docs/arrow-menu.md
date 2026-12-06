@@ -180,10 +180,14 @@ in either geometry.
 Full-frame simulation captures are in
 [`docs/images/sim/`](images/sim/manifest.txt):
 `menu-80x30-sim.png` and `menu-128x48-sim.png` (simulation render, not a
-hardware capture).  The 128x48 capture exposed a 5-bit row-port truncation in
-`menu_char`/`menu_attr` that repeated the top of the menu in rows 34..47; the
-ports are now 6 bits and the frame test checks that rows below the footer are
-blank.
+hardware capture).  The captures use a simulated 194-entry FAT-OK snapshot;
+no SD card or FAT scan is present in the bench.  The 128x48 capture exposed a
+5-bit row truncation in `menu_char`/`menu_attr` that repeated the top of the
+menu in rows 34..47.  The row width is now tied to `ROW_W`, the caller passes
+the 6-bit renderer row unchanged, and the canonical framebuffer scan is
+invalidated on every page/MENU switch; the next full render rewrites every
+cell, including blank rows below the footer.  The frame test checks that rows
+below the footer are blank; the committed PNG was visually verified.
 
 ## 6. Module-level area (Yosys `synth_gowin -family gw5a`)
 

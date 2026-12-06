@@ -835,24 +835,29 @@ Verilog, 640x480). The exact commands, per-image descriptions and measured
 values are in [`manifest.txt`](images/sim/manifest.txt).
 
 Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
-**TERMINAL**, **DEBUG**, **MENU** in both geometries (80x30/8x16 and
-128x48/5x10; 194-entry list, `>` cursor, STATE/FILES/SEL/PAGE line and both
-footer lines), and a full-frame **sync/DE/zero-X** proof. Every image is marked
-**"simulation render, not a hardware capture"**. The measured frame is
-`DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black pixels
-outside `DE`.
+**TERMINAL**, **DEBUG** (pre-octal hex), **MENU** in both geometries
+(80x30/8x16 and 128x48/5x10; simulated 194-entry FAT-OK snapshot, `>` cursor,
+STATE/FILES/SEL/PAGE line and both footer lines), and a full-frame
+**sync/DE/zero-X** proof. Every image is marked **"simulation render, not a
+hardware capture"**. The measured frame is `DE=307200`, hsync `800/96`, vsync
+`525/2`, zero `X`, and zero non-black pixels outside `DE`.
 
 The 128x48 MENU capture exposed a real rendering defect: `menu_char` and
 `menu_attr` took a 5-bit row while WIDE128 has 48 rows (0..45), so rows 32..45
-truncated and repeated rows 0..13 in the lower half. The row ports are now
-6 bits, and `tb_besm6_video_menu.sv` checks that rows below the footer stay
-blank. The committed PNGs are from the fixed RTL.
+truncated and repeated rows 0..13 in the lower half. The row width is now tied
+to `ROW_W`, the renderer passes its 6-bit `lr` without slicing, and the
+canonical framebuffer scan is invalidated on every page/MENU switch; the next
+full render rewrites every cell, including blank rows below the footer. The
+committed PNGs were visually checked after the fix; `tb_besm6_video_menu.sv`
+also checks that rows below the footer stay blank.
 
-Still pending: the octal-width **MEMORY dump** (unmerged `feat/debug-mem`
-branch), MENU SCAN/LOAD/DONE/ERROR state variants (supported by the page, not
-separately captured), and the LOADING/ERROR full-screen variants from the
-Phase 13 plan. The gallery remains a set of images plus this short section — no
-new Markdown document.
+Still pending: the octal-width **MEMORY dump** and M0..M15 view (unmerged
+`feat/debug-mem` branch), MENU SCAN/LOAD/DONE/ERROR state variants (supported
+by the page, not separately captured), and the LOADING/ERROR full-screen
+variants from the Phase 13 plan. The MENU and DEBUG captures are marked as
+capture stubs where applicable (simulated FAT OK snapshot; pre-octal hex
+DEBUG). The gallery remains a set of images plus this short section — no new
+Markdown document.
 
 ### 5.2. Hybrid media DPI details
 

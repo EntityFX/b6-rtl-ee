@@ -14,11 +14,11 @@ Compile commands (Icarus Verilog):
 Run commands (one bounded run per geometry):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 18.4 MiB
-Run peak RSS [wide]: 8.8 MiB (wall 200.5 s)
-Run peak RSS [narrow]: 8.6 MiB (wall 49.5 s)
+Compile peak RSS: 19.3 MiB
+Run peak RSS [wide]: 8.8 MiB (wall 197.3 s)
+Run peak RSS [narrow]: 8.6 MiB (wall 50.1 s)
 Overall run peak RSS: 8.8 MiB
-Peak generated-file footprint before PPM cleanup: 6.50 MiB
+Peak generated-file footprint before PPM cleanup: 6.51 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
 Measured summary: SIM_CAPTURE summary frames=5 total_de=1536000 total_X=0 failures=0
@@ -35,21 +35,21 @@ Images (one line each):
       geometry run: wide
       source frame: artifacts/sim_capture/terminal.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/terminal.ppm de=307200 nz=15758 blank_nz=0 X=0 rows=480 cells_lit=28 last_cell=0
-  debug-sim.png : [simulation render, not a hardware capture] DEBUG page from the live status/debug bundle: A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI.
+  debug-pre-octal-hex-sim.png : [simulation render, not a hardware capture] DEBUG page (pre-octal hex): A/Y/K/H, M0..ME, PC/IR/STG, IRQ/MMU/PTE, RET/CYC/CPI. Octal/M0..M15/MEMORY dump is pending feat/debug-mem.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/debug.ppm (640x480 P6, deleted after conversion)
       frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=17569 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
-  menu-128x48-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 128x48: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
+  menu-128x48-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/menu128.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22135 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
-  menu-80x30-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 80x30: 194-entry list, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu128.ppm de=307200 nz=22132 blank_nz=0 X=0 rows=480 cells_lit=23 last_cell=0
+  menu-80x30-sim.png : [simulation render, not a hardware capture] MENU page (page 3) at 80x30: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: narrow
       source frame: artifacts/sim_capture/menu80.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu80.ppm de=307200 nz=36590 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/menu80.ppm de=307200 nz=36584 blank_nz=0 X=0 rows=480 cells_lit=0 last_cell=0
   full-frame-sync-de-zero-x-sim.png : [simulation render, not a hardware capture] Full 640x480 frame; measured DE=307200, hsync 800/96, vsync 525/2, zero X and zero non-black pixels outside DE.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
@@ -71,6 +71,13 @@ Captured pages:
   footer lines.  menu_active_i forces page 3 through the existing bundled
   data CDC; no per-entry list crosses the clock boundary.
 
+Capture stubs:
+  * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
+    FAT scan is present in this bench; the snapshot is what the board
+    wrapper would supply to page 3.
+  * DEBUG is the current pre-octal hex page (A/Y/K/H and M0..ME in hex).
+    After feat/debug-mem merges, re-capture the octal/M0..M15/MEMORY view.
+
 Still pending:
   * MEMORY dump (octal-width debug memory page) remains on the unmerged
     feat/debug-mem branch.  This branch does not contain it.
@@ -83,9 +90,12 @@ Still pending:
 Bug found by the 128x48 capture:
   The first full-frame MENU capture showed the menu repeated in rows 34..47.
   menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The row ports are now
-  6 bits, and tb_besm6_video_menu.sv checks that rows below the footer are
-  blank.  The committed PNGs are from the fixed RTL (one-line width fix).
+  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
+  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
+  functions without slicing, and runs a zero-fill clear pass on every
+  page/MENU switch before the normal full render.  tb_besm6_video_menu.sv
+  checks that rows below the footer are blank, and the committed 128x48 PNG
+  was visually checked after the fix.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a

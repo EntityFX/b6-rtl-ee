@@ -231,6 +231,20 @@ module besm6_video_text
   /* verilator lint_on UNUSEDSIGNAL */
   logic        fb_we, fb_valid;
 
+  // A page (or MENU) switch invalidates the visible framebuffer so the old
+  // content cannot be scanned.  The next full render pass rewrites every
+  // cell, including blank rows below the MENU footer, before fb_valid is set.
+  logic [1:0]  fb_page_q;
+  logic        fb_page_switch;
+
+  always_ff @(posedge clk) begin
+    if (rst)
+      fb_page_q <= 2'd0;
+    else
+      fb_page_q <= page_sel_i;
+  end
+  assign fb_page_switch = (page_sel_i != fb_page_q);
+
   // ── page text rings: PAGE_ROWS x PAGE_COLS, {generation, attr, char} ─
   /* verilator lint_off UNUSEDSIGNAL */
   /* verilator lint_off UNDRIVEN */
@@ -649,9 +663,9 @@ module besm6_video_text
     end
   endfunction
 
-  // The row port is 6 bits: WIDE128 has 48 text rows (0..45), so a 5-bit
-  // port would truncate rows 32..45 and repeat the top of the menu in the
-  // lower half of the 128x48 screen.
+  // The row port is six bits (5:0), matching the renderer's ROW_W for the
+  // 128x48 geometry.  Do not narrow it to 4:0: text rows 32..45 would
+  // truncate to 0..13 and repeat the top of the menu in the lower half.
   function automatic logic [7:0] menu_char(input logic [5:0] row,
                                             input logic [6:0] col);
     automatic logic [7:0] c;
@@ -1311,9 +1325,13 @@ module besm6_video_text
       fb_q <= 16'h0000;
       fb_valid <= 1'b0;
     end else begin
+      if (fb_page_switch)
+        fb_valid <= 1'b0;
       if (fb_we)
         fb[fb_we_addr] <= fb_wdata;
       fb_q <= fb[fb_rd_addr];
+      // A page/MENU switch invalidates the scan until the next full render
+      // pass has rewritten every framebuffer cell.
       if (rnd_active_d && (rnd_idx_d == FB_ADDR_W'(FB_CELLS - 1)))
         fb_valid <= 1'b1;
     end
@@ -1431,6 +1449,8 @@ module besm6_video_text
                                            dump_base_i, dump_valid_i)}
                      : {ATTR_DBG, debug_char(lr, rnd_col_d)};
         end else begin
+          // lr is ROW_W bits (6 in WIDE128); do not slice it before the menu
+          // functions, or rows 32..45 truncate and repeat rows 0..13.
           fb_wdata = {menu_attr(lr), menu_char(lr, rnd_col_d)};
         end
       end
@@ -1500,6 +1520,11 @@ module besm6_video_text
       rnd_col_d <= {COL_W{1'b0}};
       rnd_idx_d <= {FB_ADDR_W{1'b0}};
       rnd_page <= 2'd0;
+    end else if (fb_page_switch) begin
+      // Abort an in-flight render; fb_valid was cleared on the switch and
+      // the next full render rewrites every cell before the scan is enabled.
+      rnd_active <= 1'b0;
+      rnd_active_d <= 1'b0;
     end else if (render_start) begin
       rnd_active <= 1'b1;
       rnd_active_d <= 1'b0;
