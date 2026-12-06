@@ -22,6 +22,7 @@ claimed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -64,8 +65,20 @@ FRAMES = [
     (
         "acpu",
         "acpu-128col-sim.png",
-        "ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.",
-        "ACPU page  |  MONSYS/assem.dub print stream  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+        "ACPU page, early record: MONSYS/assem.dub listing head (*ASSEM / PROGRAM) on the full 128-column printer page, 128x48 WIDE128.",
+        "ACPU early  |  MONSYS/assem.dub listing head  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "acpu_scroll",
+        "acpu-128col-scroll-sim.png",
+        "ACPU page newest window after 160 records: records 114..159, *EXECUTE and STOP; the 92-row ring holds 68..159.",
+        "ACPU newest  |  records 114..159, STOP visible  |  128x48  |  Icarus RTL sim",
+    ),
+    (
+        "acpu_scrollback",
+        "acpu-128col-scrollback-sim.png",
+        "ACPU page after Home: retained-history window records 68..113 (46 rows back) in the same 92-row ring.",
+        "ACPU Home  |  records 68..113, 46 rows of scrollback  |  128x48  |  Icarus RTL sim",
     ),
     (
         "terminal",
@@ -94,8 +107,8 @@ FRAMES = [
     (
         "menu128",
         "menu-128x48-sim.png",
-        "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus post-fix",
+        "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines. Actual-PNG check passes; no repeated list below the footer.",
+        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
     ),
     (
         "menu80",
@@ -115,23 +128,47 @@ FRAMES = [
 # the narrow run captures MENU-80.  Both use the same bounded-run guard.
 RUN_SPECS = [
     {"name": "wide", "define": None,
-     "frames": ["acpu", "terminal", "debug", "mem128", "fullframe", "menu128"]},
+     "frames": ["acpu", "acpu_scrollback", "acpu_scroll", "terminal", "debug", "mem128", "fullframe", "menu128"]},
     {"name": "narrow", "define": "TB_BESM6_SIM_CAPTURE_NARROW",
      "frames": ["menu80", "mem80"]},
 ]
 
+# Actual-PNG MENU verification.  Every title/list/state/footer strip must
+# appear exactly once, and no non-black pixel may survive below the footer.
+
 GAP_TEXT = """\
 Captured pages:
-  ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-  DEBUG > MEMORY in both geometries (3 octal words x 16 rows at 80x30,
-  5 x 24 at 128x48), and MENU in both geometries (simulated 194-entry
-  FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer
-  lines).  The full-frame sync/DE/zero-X proof is also retained.
+  ACPU-128 early, newest (160 records, records 114..159 with STOP) and after
+  Home (retained records 68..113, 46 rows of scrollback), TERM, DEBUG (one
+  register per line, octal A/Y/R/C/K/H/M0..M15 with decimal M indices and
+  grouped octal aux state), DEBUG > MEMORY in both geometries (3 octal words
+  x 16 rows at 80x30, 5 x 24 at 128x48), and MENU in both geometries
+  (simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line
+  and both footer lines).  The full-frame sync/DE/zero-X proof is also
+  retained.
+
+Retained ACPU history:
+  The ACPU text page is a circular ring with ACPU_HIST_PAGES=2 visible pages:
+  92 rows in 128x48 full mode (46 rows of scrollback), 56 rows in 80x30 full
+  mode (28 rows), and 24 rows in compact mode (no extra history).
+  PgUp/PgDn move half a screen through the retained ring; Home jumps to the
+  oldest retained window and End returns to the newest.  While the view is
+  offset, new output freezes the window until the history ring is full.  The
+  directed test tb_besm6_video_text_scroll feeds 200 records and checks
+  PgUp/Home/End, freeze-on-new-output and oldest-row drop in both full
+  geometries.  The wide core mapping adds one extra 46-row ring (141,312
+  bits) and measures 12 DPX9B + 12 DPB versus 18 DPX9B for one page
+  (module-level mapping: +6 BSRAM blocks).  No full-machine synth/P&R is
+  claimed here.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
     FAT scan is present in this bench; the snapshot is what the board
     wrapper would supply to page 3.
+  * ACPU uses a scripted MONSYS/assem.dub-style listing stream.  It is not
+    a live hosted-job capture; it exercises the printer text path and the
+    page ring.  Latin H is not in the display transliteration table, so the
+    scripted text uses GOST-safe words.
   * DEBUG and MEMORY read a behavioral 32768 x 48 read-only memory model
     behind the idle-cycle debug port.  It is not a CPU/DRAM run; it exists
     so the octal DEBUG and MEMORY pages have deterministic contents.
@@ -143,16 +180,12 @@ Still pending:
   * LOADING/ERROR full-screen variants from the Phase 13 plan are not
     separate pages in this core.
 
-Bug found by the 128x48 capture:
-  The first full-frame MENU capture showed the menu repeated in rows 34..47.
-  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
-  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
-  functions without slicing, and invalidates the canonical framebuffer scan
-  on every page/MENU switch; the next full render rewrites every cell,
-  including blank rows below the footer.  tb_besm6_video_menu.sv checks that
-  rows below the footer are blank, and the committed 128x48 PNG was visually
-  checked after the fix.
+MENU at 128x48 (verified from the actual PNG):
+  The earlier repeated-list defect is gone after the merged 6-bit row guard.
+  The actual-PNG check requires the title, first three list rows, state line
+  and all three footer strips to occur exactly once, and requires no
+  non-black pixel at or below y=250.  The check passes; the image is retained
+  as a normal capture, not as bug evidence.  The 80x30 MENU is also correct.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
@@ -348,6 +381,42 @@ def add_label(img: Image.Image, title: str, out_path: Path, partial: bool) -> No
     canvas.save(out_path, optimize=True)
 
 
+def verify_menu_png(path: Path) -> tuple[bool, dict[str, list[int]], int, int]:
+    """Verify the actual 128x48 MENU PNG, not just the simulation transcript.
+
+    Each 7-row strip of the title, the first three list rows, the state line
+    and the three footer lines must occur exactly once in the 640x480 frame.
+    Any duplicate strip means the list repeated; any non-black row at or below
+    y=250 means stale rows survived below the footer.
+    """
+    img = Image.open(path).convert("RGB").crop((0, 0, 640, 480))
+    px = img.load()
+
+    def strip(y0: int) -> tuple:
+        return tuple(px[x, y] for y in range(y0, y0 + 7) for x in range(640))
+
+    checks = {
+        "title": 21,
+        "list0": 41,
+        "list1": 51,
+        "list2": 61,
+        "state": 131,
+        "footer0": 221,
+        "footer1": 231,
+        "footer2": 241,
+    }
+    positions: dict[str, list[int]] = {}
+    for name, y0 in checks.items():
+        t = strip(y0)
+        positions[name] = [y for y in range(0, 480 - 6) if strip(y) == t]
+    rows = [y for y in range(480)
+            if any(px[x, y] != (0, 0, 0) for x in range(640))]
+    max_row = max(rows) if rows else 0
+    below = sum(1 for y in rows if y >= 250)
+    ok = all(len(v) == 1 for v in positions.values()) and below == 0
+    return ok, positions, max_row, below
+
+
 def parse_measurements(lines: list[str]) -> dict:
     result: dict[str, str] = {}
     for line in lines:
@@ -380,7 +449,7 @@ def last_cycle(lines: list[str]) -> int | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--max-cycles", type=int, default=16_000_000,
+    parser.add_argument("--max-cycles", type=int, default=24_000_000,
                         help="simulation pixel-clock guard passed to the TB")
     parser.add_argument("--wall-timeout", type=float, default=300.0,
                         help="hard wall-clock limit for the vvp run (s)")
@@ -402,15 +471,42 @@ def main() -> int:
     run_results: dict[str, dict] = {}
     all_lines: list[str] = []
 
+    # Resolve and fingerprint the exact video RTL source used by the compile.
+    # All compile/run paths below are absolute so a relative path or a stale
+    # .f file can never resolve to the dirty main worktree.
+    video_src = (RTL / "besm6_video_text.sv").resolve()
+    video_bytes = video_src.read_bytes()
+    video_sha = hashlib.sha256(video_bytes).hexdigest()
+    video_text = video_bytes.decode("utf-8", errors="replace")
+    video_guard = ("row <= 6'd22" in video_text) and ("6'd22:" in video_text)
+    provenance = (
+        f"SOURCE besm6_video_text.sv path={video_src} sha256={video_sha} "
+        f"guard={'PASS' if video_guard else 'FAIL'}"
+    )
+    print(provenance, flush=True)
+    all_lines.append(provenance)
+    if not video_src.is_relative_to(ROOT.resolve()):
+        print(
+            f"capture source is not under the capture worktree {ROOT}",
+            file=sys.stderr,
+        )
+        return 1
+    if not video_guard:
+        print(
+            "capture source does not contain the 6-bit MENU row guard",
+            file=sys.stderr,
+        )
+        return 1
+
     for spec in RUN_SPECS:
         name = spec["name"]
         compile_cmd = [str(iverilog), "-g2012"]
         if spec["define"]:
             compile_cmd.append(f"-D{spec['define']}")
         compile_cmd += [
-            "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
-            "-o", f"artifacts/sim_capture/capture_{name}.vvp",
-            *[str(p.relative_to(ROOT)) for p in SOURCES],
+            "-I", str(RTL), "-s", "tb_besm6_sim_capture",
+            "-o", str(BUILD / f"capture_{name}.vvp"),
+            *[str(p) for p in SOURCES],
         ]
         compile_result = run_monitored(
             compile_cmd, f"compile-{name}",
@@ -423,7 +519,7 @@ def main() -> int:
             return compile_result["returncode"]
 
         run_cmd = [
-            str(vvp), f"artifacts/sim_capture/capture_{name}.vvp",
+            str(vvp), str(BUILD / f"capture_{name}.vvp"),
             f"+MAX_VID_CYCLES={args.max_cycles}",
         ]
         run_result = run_monitored(
@@ -471,6 +567,11 @@ def main() -> int:
         generated.append(png_name)
 
     png_bytes = sum((OUT / name).stat().st_size for name in generated)
+    menu_check: tuple[bool, dict[str, list[int]], int, int] | None = None
+    try:
+        menu_check = verify_menu_png(OUT / "menu-128x48-sim.png")
+    except Exception as exc:  # pragma: no cover - defensive
+        print(f"could not verify menu-128x48-sim.png: {exc}", file=sys.stderr)
     manifest_bytes = 0
     transcript_bytes = 0
     peak_disk = ppm_bytes + vvp_bytes + png_bytes
@@ -488,11 +589,15 @@ def main() -> int:
         for name, res in run_results.items()
     ]
     verdicts = measurements.get("verdicts", [])
-    status = "PASS"
-    if timed_out or len(verdicts) < len(RUN_SPECS) or not all(
-        "PASS" in v for v in verdicts
-    ):
+    menu_ok = menu_check is not None and menu_check[0]
+    base_fail = (timed_out or len(verdicts) < len(RUN_SPECS)
+                 or not all("PASS" in v for v in verdicts))
+    if base_fail:
         status = "FAILED / PARTIAL"
+    elif not menu_ok:
+        status = "FAILED / PARTIAL"
+    else:
+        status = "PASS"
 
     compile_peak = max((r["peak_rss"] for r in compile_results.values()), default=0)
     run_peak = max((r["peak_rss"] for r in run_results.values()), default=0)
@@ -509,7 +614,11 @@ def main() -> int:
     lines_out.append(f"Run status: {status}")
     lines_out.append(f"Driver command: {driver_cmd}")
     lines_out.append("")
-    lines_out.append("Compile commands (Icarus Verilog):")
+    lines_out.append("Resolved capture source (absolute path used by both compiles):")
+    lines_out.append(f"  {video_src}")
+    lines_out.append(f"  sha256={video_sha}  guard={'PASS' if video_guard else 'FAIL'}")
+    lines_out.append("")
+    lines_out.append("Compile commands (Icarus Verilog, absolute paths):")
     for name, line in compile_lines:
         lines_out.append(f"  [{name}] {line}")
     lines_out.append("Run commands (one bounded run per geometry):")
@@ -528,6 +637,14 @@ def main() -> int:
         lines_out.append(f"Measured timing: {measurements['timing']}")
     for summary in measurements.get("summaries", []):
         lines_out.append(f"Measured summary: {summary}")
+    if menu_check is not None:
+        ok, positions, maxrow, below = menu_check
+        lines_out.append(
+            "Actual-PNG MENU-128 check: "
+            + ", ".join(f"{k}={v}" for k, v in positions.items())
+            + f"; max_nonblack_row={maxrow}; nonblack_rows_>=250={below}; "
+            + ("PASS" if ok else "FAIL")
+        )
     if stall_cycle is not None and timed_out:
         lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
     lines_out.append("")
@@ -556,8 +673,8 @@ def main() -> int:
     lines_out.append("  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.")
     lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
     lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
-    lines_out.append("  text row.  The wide ACPU frame checks that the MONSYS/assem.dub")
-    lines_out.append("  text row is populated; it is not a full 128-cell fill.")
+    lines_out.append("  text row.  The ACPU early frame checks the listing head and the late")
+    lines_out.append("  frame checks records 14..59 plus STOP after the ring wrapped.")
     lines_out.append("")
     lines_out.append(GAP_TEXT.rstrip())
     lines_out.append("")

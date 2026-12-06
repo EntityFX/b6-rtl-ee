@@ -77,7 +77,8 @@ module tb_besm6_sim_capture;
   logic [5:0]   r_reg   = 6'h2A;
   logic [5:0]   irq_reg = 6'h05;
   logic [2:0]   stage   = 3'd3;
-  logic         c_reg   = 1'b1;
+  logic [14:0]  c_reg   = 15'h1234;
+  logic         c_active = 1'b1;
   logic         halt    = 1'b0;
   logic         trap    = 1'b0;
   logic         sd_ok   = 1'b1;
@@ -165,6 +166,7 @@ module tb_besm6_sim_capture;
     .irq_i       (irq_reg),
     .stage_i     (stage),
     .c_i         (c_reg),
+    .c_active_i  (c_active),
     .halt_i      (halt),
     .trap_i      (trap),
     .sd_ok_i     (sd_ok),
@@ -242,13 +244,34 @@ module tb_besm6_sim_capture;
     end
   endtask
 
-  // MONSYS/Dubna-style ACPU print stream.  examples/assem.dub prints
-  // HELLO, WORLD. through *64; the same program text is fed to the printer
-  // page here so the screenshot shows real output, not a synthetic pattern.
-  // The page is still the full 128-column АЦПУ-128 line printer.
-  localparam string ACPU_L1 = "*ASSEM";
-  localparam string ACPU_L2 = "HELLO, WORLD.";
-  localparam string ACPU_L3 = "STOP";
+  // MONSYS/Dubna-style ACPU print stream.  The tail is the assem.dub print
+  // service path (*ASSEM / *64 / *EXECUTE / STOP); the middle is a numbered
+  // assembly listing large enough to force the 46-row page ring to scroll.
+  // The text avoids Latin H because GOST has no separate Latin H glyph; the
+  // Cyrillic greeting maps to "PRIVET, MIR!" through the display table.
+  localparam int ACPU_LINES = 160;
+
+  function automatic string acpu_line(input int n);
+    if (n == 0) acpu_line = "*ASSEM";
+    else if (n == 1) acpu_line = "PROGRAM: ,NAME,";
+    else if (n == 2) acpu_line = "         ,*64 , INF64";
+    else if (n == 3) acpu_line = "         ,*74 ,";
+    else if (n == 4) acpu_line = "INF64:   ,    , TEXT";
+    else if (n == 5) acpu_line = "         ,    , TEXT";
+    else if (n == 6) acpu_line = "         ,001 ,";
+    else if (n == 7) acpu_line = "        8,    ,";
+    else if (n == 8) acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
+    else if (n == 9) acpu_line = "         ,GOST, 6 231";
+    else if (n == 10) acpu_line = "         ,END ,";
+    else if (n == 11) acpu_line = "*EXECUTE";
+    else if (n == 12) acpu_line = "PRIVET, MIR!";
+    else if (n == 13) acpu_line = "STOP";
+    else if (n == (ACPU_LINES - 4)) acpu_line = "TEXT:    ,GOST, 18 PRIVET, MIR!";
+    else if (n == (ACPU_LINES - 3)) acpu_line = "PRIVET, MIR!";
+    else if (n == (ACPU_LINES - 2)) acpu_line = "*EXECUTE";
+    else if (n == (ACPU_LINES - 1)) acpu_line = "STOP";
+    else acpu_line = $sformatf("MONSYS ASSEM  %04d  ,A+X,ARRAY", n);
+  endfunction
 
   // ---------------------------------------------------------------------
   // GOST display-code encoder (inverse of besm6_video_text::gost_to_ascii
@@ -282,6 +305,7 @@ module tb_besm6_sim_capture;
       8'h3C: gost_enc = 8'h1D; // <
       8'h3E: gost_enc = 8'h1E; // >
       8'h3A: gost_enc = 8'h1F; // :
+      8'h21: gost_enc = 8'h5B; // !
       8'h41: gost_enc = 8'h20; // A
       8'h42: gost_enc = 8'h21; // B
       8'h56: gost_enc = 8'h22; // V
@@ -353,6 +377,24 @@ module tb_besm6_sim_capture;
     menu_cell = dut.u_video.fb[row*COLS + col][7:0];
   endfunction
 
+  function automatic logic [7:0] acpu_cell(input int row, input int col);
+    acpu_cell = dut.u_video.fb[row*COLS + col][7:0];
+  endfunction
+
+  task automatic check_acpu_text(input int row, input int col,
+                                 input string s, input int len);
+    begin
+      for (int k = 0; k < len; k = k + 1) begin
+        if (acpu_cell(row, col + k) !== s[k]) begin
+          $display("SIM_CAPTURE ACPU CHAR row=%0d col=%0d got=%02x want=%02x (%s)",
+                   row, col + k, acpu_cell(row, col + k), s[k], s);
+          $fflush();
+          failures = failures + 1;
+        end
+      end
+    end
+  endtask
+
   task automatic check_menu_text(input int row, input int col,
                                  input string s, input int len);
     begin
@@ -423,6 +465,15 @@ module tb_besm6_sim_capture;
     begin
       for (int i = 0; i < s.len(); i = i + 1)
         print_byte(gost_enc(s[i]));
+    end
+  endtask
+
+  task automatic print_acpu_line(input int n, input logic eol);
+    string line;
+    begin
+      line = acpu_line(n);
+      print_text(line);
+      if (eol) print_byte(8'hFE);
     end
   endtask
 
@@ -545,6 +596,93 @@ module tb_besm6_sim_capture;
     end
   endtask
 
+  // Reset the whole board-glue instance before a capture that must not inherit
+  // any framebuffer cell from a previous page.  The SoC-side inputs (menu
+  // snapshot, debug values) are TB registers and persist across this reset.
+  task automatic reset_video;
+    begin
+      @(negedge clk);
+      rst = 1'b1;
+      repeat (8) @(posedge clk);
+      @(negedge clk);
+      rst = 1'b0;
+      while (!vid_ready_o) @(posedge vid_clk);
+      $display("SIM_CAPTURE video reset vid_ready vid_clk=%0d", vid_cycle_count);
+      $fflush();
+    end
+  endtask
+
+  // Wait for the pixel domain to select the requested page/sub-view, then for
+  // a full 48x128 (or 30x80) render pass that latched that page.  fb_valid is
+  // set only after the last framebuffer cell, so this proves a complete render
+  // rather than trusting the vsync count.  Two further full frames are then
+  // waited so the scan-out frame is stable.
+  task automatic wait_full_render(input logic [1:0] want_page,
+                                  input logic want_mem,
+                                  input string what);
+    int guard;
+    begin
+      guard = 0;
+      while ((dut.u_video.page_sel_i != want_page) && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (dut.u_video.page_sel_i != want_page) begin
+        $display("SIM_CAPTURE FAIL: %s page_sel_i=%0d want=%0d",
+                 what, dut.u_video.page_sel_i, want_page);
+        $fflush();
+        failures = failures + 1;
+      end
+
+      if (want_mem) begin
+        guard = 0;
+        while (!dut.u_video.mem_view_i && (guard < 2_000_000)) begin
+          @(posedge vid_clk);
+          guard = guard + 1;
+        end
+        if (!dut.u_video.mem_view_i) begin
+          $display("SIM_CAPTURE FAIL: %s mem_view_i never asserted", what);
+          $fflush();
+          failures = failures + 1;
+        end
+      end
+
+      // Ignore a render that was already in flight for the old page.
+      guard = 0;
+      while (!(dut.u_video.rnd_active &&
+               (dut.u_video.rnd_page == want_page)) &&
+             (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!(dut.u_video.rnd_active &&
+            (dut.u_video.rnd_page == want_page))) begin
+        $display("SIM_CAPTURE FAIL: %s no render for page %0d", what, want_page);
+        $fflush();
+        failures = failures + 1;
+      end else begin
+        while (dut.u_video.rnd_active) @(posedge vid_clk);
+      end
+
+      guard = 0;
+      while (!dut.u_video.fb_valid && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!dut.u_video.fb_valid) begin
+        $display("SIM_CAPTURE FAIL: %s fb_valid never set", what);
+        $fflush();
+        failures = failures + 1;
+      end
+
+      $display("SIM_CAPTURE full_render %s page=%0d mem=%0d fb_valid=%0d rnd_idx=%0d",
+               what, want_page, want_mem, dut.u_video.fb_valid,
+               dut.u_video.rnd_idx);
+      $fflush();
+      wait_frames(2);
+    end
+  endtask
+
   // ---------------------------------------------------------------------
   // One full 640x480 frame, written as binary P6 incrementally.
   // ---------------------------------------------------------------------
@@ -664,10 +802,14 @@ module tb_besm6_sim_capture;
   int total_de = 0, total_x = 0;
 
   initial begin
-    $display("SIM_CAPTURE start acpu_line_len=%0d", ACPU_L2.len());
+    $display("SIM_CAPTURE start acpu_lines=%0d", ACPU_LINES);
     $fflush();
-    if (ACPU_L1.len() > 128 || ACPU_L2.len() > 128 || ACPU_L3.len() > 128)
-      fail("ACPU text line exceeds 128 characters");
+    for (int n = 0; n < ACPU_LINES; n = n + 1) begin
+      string aline;
+      aline = acpu_line(n);
+      if (aline.len() > 128)
+        fail("ACPU text line exceeds 128 characters");
+    end
 
     repeat (8) @(posedge clk);
     rst = 1'b0;
@@ -682,8 +824,8 @@ module tb_besm6_sim_capture;
     if (MENU_ONLY) begin
       prepare_menu_snapshot();
       menu_active = 1'b1;
-      repeat (20) @(posedge clk);
-      wait_frames(2);
+      reset_video;
+      wait_full_render(2'd3, 1'b0, "MENU-80");
       $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
                dut.display_page, WIDE128);
       $fflush();
@@ -700,11 +842,11 @@ module tb_besm6_sim_capture;
 
       // ---- DEBUG MEMORY sub-view (M) at 80x30 -------------------------
       menu_active = 1'b0;
-      repeat (20) @(posedge clk);
+      reset_video;
       key_f3;
-      wait_frames(2);
       key_mem;
-      wait_frames(4);
+      wait_frames(2);
+      wait_full_render(2'd2, 1'b1, "MEM-80");
       $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
                mem_view_o, dut.dump_base_q, WIDE128);
       $fflush();
@@ -767,27 +909,69 @@ module tb_besm6_sim_capture;
     wait_term_idle;
     $display("SIM_CAPTURE term_done vid_clk=%0d", vid_cycle_count); $fflush();
 
-    // ---- ACPU page: MONSYS/assem.dub print stream ----------------------
+    // ---- ACPU page: long MONSYS/assem.dub-style print stream -----------
+    // First 30 records: the page is still filling, so the early listing is
+    // visible.  The capture documents the top of the stream.
     key_f1;
-    print_text(ACPU_L1);
-    print_byte(8'hFE);
-    print_text(ACPU_L2);
-    print_byte(8'hFE);
-    print_text(ACPU_L3);
-    print_byte(8'hFE);
+    for (int n = 0; n < 30; n = n + 1)
+      print_acpu_line(n, n < 29);
     wait_print_idle;
-    $display("SIM_CAPTURE acpu_done vid_clk=%0d", vid_cycle_count); $fflush();
     wait_frames(2);
+    $display("SIM_CAPTURE acpu_early_done vid_clk=%0d", vid_cycle_count); $fflush();
+    check_acpu_text(2, 0, "*ASSEM", 6);
+    check_acpu_text(3, 0, "PROGRAM: ,NAME,", 15);
     capture_frame("artifacts/sim_capture/acpu.ppm",
                   de_count, nz_count, blank_nz, x_count,
                   rows_done, cells_lit, last_cell_lit);
     if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU frame DE is not 640x480");
     if (x_count != 0) fail("ACPU frame contains X");
     if (blank_nz != 0) fail("ACPU frame has non-black pixels outside DE");
-    if (cells_lit < ACPU_L1.len()) fail("ACPU text row is blank");
     if (last_cell_lit) fail("ACPU text must not reach the last column");
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
+
+    // Complete the 160-record stream.  The newest 46-row window shows
+    // records 114..159; the retained 92-row ring holds 68..159.
+    print_byte(8'hFE);
+    for (int n = 30; n < ACPU_LINES; n = n + 1)
+      print_acpu_line(n, n < (ACPU_LINES - 1));
+    wait_print_idle;
+    $display("SIM_CAPTURE acpu_done vid_clk=%0d", vid_cycle_count); $fflush();
+    wait_frames(2);
+    check_acpu_text(2, 0, "MONSYS ASSEM  0114", 18);
+    check_acpu_text(46, 0, "*EXECUTE", 8);
+    check_acpu_text(47, 0, "STOP", 4);
+    capture_frame("artifacts/sim_capture/acpu_scroll.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU-SCROLL frame DE is not 640x480");
+    if (x_count != 0) fail("ACPU-SCROLL frame contains X");
+    if (blank_nz != 0) fail("ACPU-SCROLL frame has non-black pixels outside DE");
+    if (last_cell_lit) fail("ACPU-SCROLL text must not reach the last column");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
+    // Home jumps to the oldest retained window (records 68..113).  This is
+    // the real scrollback capture; End returns to the newest window.
+    key_home;
+    wait_frames(3);
+    $display("SIM_CAPTURE acpu_scrollback view=%0d hist=%0d top=%0d",
+             dut.u_video.p0_view, dut.u_video.p0_hist, dut.u_video.top0);
+    $fflush();
+    if (dut.u_video.p0_view == 0) fail("ACPU scrollback view did not move");
+    check_acpu_text(2, 0, "MONSYS ASSEM  0068", 18);
+    check_acpu_text(47, 0, "MONSYS ASSEM  0113", 18);
+    capture_frame("artifacts/sim_capture/acpu_scrollback.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("ACPU-BACK frame DE is not 640x480");
+    if (x_count != 0) fail("ACPU-BACK frame contains X");
+    if (blank_nz != 0) fail("ACPU-BACK frame has non-black pixels outside DE");
+    if (last_cell_lit) fail("ACPU-BACK text must not reach the last column");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+    key_end;
+    wait_frames(2);
 
     // ---- TERM page ----------------------------------------------------
     key_f2;
@@ -822,23 +1006,9 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
-    // ---- DEBUG MEMORY sub-view (M) ------------------------------------
-    key_mem;
-    wait_frames(4);
-    $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
-             mem_view_o, dut.dump_base_q, WIDE128);
-    $fflush();
-    if (!mem_view_o) fail("MEMORY sub-view is not selected");
-    capture_frame("artifacts/sim_capture/mem128.ppm",
-                  de_count, nz_count, blank_nz, x_count,
-                  rows_done, cells_lit, last_cell_lit);
-    if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-128 frame DE is not 640x480");
-    if (x_count != 0) fail("MEM-128 frame contains X");
-    if (blank_nz != 0) fail("MEM-128 frame has non-black pixels outside DE");
-    total_de = total_de + de_count;
-    total_x  = total_x + x_count;
-
     // ---- Full-frame sync/DE/zero-X proof image ------------------------
+    // Capture this before the MEM/MENU resets: those resets clear the ACPU
+    // page ring, and the proof image must keep the 128-character ACPU frame.
     key_f1;
     wait_frames(2);
     measure_timing(hperiod, hlow, vperiod, vlow);
@@ -855,11 +1025,34 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
+    // ---- DEBUG MEMORY sub-view (M) ------------------------------------
+    // Fresh instance: no framebuffer cells from ACPU/TERM/DEBUG can survive.
+    menu_active = 1'b0;
+    reset_video;
+    key_f3;
+    key_mem;
+    wait_frames(2);                 // let the debug-memory scan/CDC settle
+    wait_full_render(2'd2, 1'b1, "MEM-128");
+    $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
+             mem_view_o, dut.dump_base_q, WIDE128);
+    $fflush();
+    if (!mem_view_o) fail("MEMORY sub-view is not selected");
+    capture_frame("artifacts/sim_capture/mem128.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-128 frame DE is not 640x480");
+    if (x_count != 0) fail("MEM-128 frame contains X");
+    if (blank_nz != 0) fail("MEM-128 frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
     // ---- MENU page (128x48, 5x10 cells) -------------------------------
+    // Fresh instance: the MENU capture cannot inherit any framebuffer rows
+    // from the ACPU/DEBUG/proof frames.
     prepare_menu_snapshot();
     menu_active = 1'b1;
-    repeat (20) @(posedge clk);
-    wait_frames(2);
+    reset_video;
+    wait_full_render(2'd3, 1'b0, "MENU-128");
     $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
              dut.display_page, WIDE128);
     $fflush();

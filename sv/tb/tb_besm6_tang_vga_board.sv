@@ -74,7 +74,8 @@ module tb_besm6_tang_vga_board;
   logic [5:0]   r_reg   = 6'h2A;
   logic [5:0]   irq_reg = 6'h05;
   logic [2:0]   stage   = 3'd3;
-  logic         c_reg   = 1'b1;
+  logic [14:0]  c_reg   = 15'h0123;
+  logic         c_active = 1'b1;
   logic         halt    = 1'b0;
   logic         trap    = 1'b1;
   logic         sd_ok   = 1'b1;
@@ -127,6 +128,7 @@ module tb_besm6_tang_vga_board;
     .irq_i       (irq_reg),
     .stage_i     (stage),
     .c_i         (c_reg),
+    .c_active_i  (c_active),
     .halt_i      (halt),
     .trap_i      (trap),
     .sd_ok_i     (sd_ok),

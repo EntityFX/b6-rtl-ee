@@ -112,7 +112,7 @@ class CompleteSocSourceTests(unittest.TestCase):
             "besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_data",
             "besm6_boot_rom u_boot",
             "besm6_boot_copy u_copy",
-            "besm6_xc_wrapper u_xc",
+            "besm6_xc_wrapper #(",
             "besm6_irq_ctrl u_irq",
             "besm6_supervisor u_sup",
             "besm6_periph_bridge u_bridge",
@@ -120,6 +120,7 @@ class CompleteSocSourceTests(unittest.TestCase):
             "besm6_timer #(.COUNT_W(48)) u_timer",
         ):
             self.assertIn(block, self.top, f"missing {block}")
+        self.assertIn(") u_xc (", self.top)
         # The slice tops are not nested; the unified top owns the wiring.
         for slice_top in ("besm6_soc_top u_", "besm6_soc_mmu_top u_",
                           "besm6_soc_boot_top u_", "besm6_soc_full_top u_",

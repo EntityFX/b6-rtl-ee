@@ -8,10 +8,16 @@
 # all-pin CST, but not fitted or board-tested here.  The old
 # tang138k_placeholder.cst (fake pins) is no longer used by this template.
 #
-# The Dock oscillator on V22 is 50 MHz, while the top port is named
-# clk_33m_i and CLK_HZ defaults to 33_000_000.  Either override
-# CLK_HZ=50_000_000 (and fix the SD init divider) or insert a 50 -> 33 MHz
-# PLL.  See docs/dock-pinout.md and tang138k.sdc.
+# The Dock oscillator on V22 is 50 MHz.  The shared top generates its clocks
+# with `besm6_tang_clock`: PLL_IMPL=0 uses integer dividers
+# (clk_pix = 50/2 = 25 MHz, clk_soc = 50/SOC_CLK_DIV).  For the recommended
+# first bitstream use the `besm6_tang138k_full_8m33_top` wrapper
+# (SOC_CLK_DIV=6 -> 8.33 MHz SoC, 25 MHz pixel).  The intermediate 16.667 MHz
+# profile is `besm6_tang138k_full_16m67_top` (SOC_CLK_DIV=3, no PLL).  The
+# optional 20 MHz performance profile is
+# `besm6_tang138k_full_20m_pll_top` (PLL_IMPL=1,
+# IDIV=2/MDIV=32/ODIV=40 -> 20.000 MHz, 25.175 MHz pixel).  PLL_IMPL=1 uses
+# the generated PLLA instead.  See docs/tang138k-clocking.md and tang138k.sdc.
 #
 # Usage (Gowin EDA Tcl console, from this directory):
 #   source tang138k.gowin.tcl
@@ -69,8 +75,9 @@ add_file -type sdc [file join $root "fpga/tang138k/tang138k.sdc"]
 # Before enabling them:
 #   * review tang138k_dock.cst against the actual Dock revision (UART RX
 #     V14 vs Y14, key polarity/inversion, CD/WP tie-offs);
-#   * resolve the 50 MHz board clock vs the 33 MHz CLK_HZ default (see
-#     tang138k.sdc and docs/dock-pinout.md);
+#   * set the clock profile: use `besm6_tang138k_full_8m33_top` for the
+#     recommended 8.33 MHz SoC / 25 MHz pixel build (or set SOC_CLK_DIV and
+#     CLK_HZ consistently; see docs/tang138k-clocking.md);
 #   * generate the Gowin DDR3 Memory Controller IP and complete
 #     besm6_gowin_ddr3_word_bridge.sv for the DDR3 backend;
 #   * verify the SD SPI pin map and card-detect polarity.

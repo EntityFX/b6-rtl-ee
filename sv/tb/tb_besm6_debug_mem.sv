@@ -53,7 +53,8 @@ module tb_besm6_debug_mem #(
   logic [5:0]   r_reg = 6'h2A;
   logic [5:0]   irq_i = 6'h05;
   logic [2:0]   stage_i = 3'd3;
-  logic         c_i = 1'b1;
+  logic [14:0]  c_i = 15'h1234;
+  logic         c_active_i = 1'b1;
   logic         halt_i = 1'b0;
   logic         trap_i = 1'b1;
   logic         sd_ok_i = 1'b1;
@@ -165,6 +166,7 @@ module tb_besm6_debug_mem #(
     .irq_i       (irq_i),
     .stage_i     (stage_i),
     .c_i         (c_i),
+    .c_active_i  (c_active_i),
     .halt_i      (halt_i),
     .trap_i      (trap_i),
     .sd_ok_i     (sd_ok_i),

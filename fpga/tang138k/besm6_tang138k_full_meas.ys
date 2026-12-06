@@ -25,6 +25,10 @@ read_slang --single-unit --unroll-limit 16000 \
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
 hierarchy -check -top besm6_tang138k_full_meas_top
+# To measure the recommended 8.33 MHz SoC profile (25 MHz pixel clock stays),
+# insert these two lines before `proc` and use a matching nextpnr target:
+#   chparam -set SOC_CLK_DIV 6 -set CLK_HZ 8333333 besm6_tang138k_full_meas_top
+#   hierarchy -top besm6_tang138k_full_meas_top
 proc
 check
 opt_expr
@@ -39,7 +43,7 @@ opt_clean
 opt
 memory -nomap -no-rw-check
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
-techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map.v
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map_gw5a.v
 opt -fast -mux_undef -undriven -fine
 memory_map
 opt -undriven -fine
@@ -60,6 +64,9 @@ techmap -map +/gowin/cells_map.v
 opt_lut_ins -tech gowin
 hilomap -singleton -hicell VCC V -locell GND G
 clean
+# x is a don't-care; tie it to 0 so every DFF D has a real driver. This
+# removes the zero-driver DFFs that trip nextpnr create_passthrough_luts.
+setundef -zero
 autoname
 hierarchy -check
 check -noinit
@@ -67,3 +74,6 @@ tee -q -o fpga/tang138k/logs/138k-full/stat.json stat -json
 stat
 blackbox =A:whitebox
 write_json fpga/tang138k/logs/138k-full/besm6_tang138k_full_meas.json
+
+
+

@@ -179,7 +179,18 @@ class TestCdcSource:
     def test_clock_and_input_coupling(self) -> None:
         clk = (RTL / "besm6_tang_clock.sv").read_text(encoding="utf-8")
         assert "free-run through reset" in clk
-        assert "div2_q <= ~div2_q" in clk
+        # Generic fallback: free-running 50/2 register and a separate SoC
+        # divider (see tests/test_besm6_tang_clock.py).
+        assert "pix_clk_q <= ~pix_clk_q" in clk
+        # Board synthesis uses the Gowin CLKDIV2/CLKDIV hardware dividers; the
+        # lone raw DFF+LUT pair was the only raw DFF in the 138K full machine
+        # and could not be placed by OSS nextpnr at this density.  The current
+        # GW5AST-138C chipdb does not expose placeable CLKDIV2 BELs, so the
+        # recipes keep the macro off and use the portable divider; the RTL
+        # path and blackbox are retained for a chipdb that supports it.
+        assert "BESM6_GOWIN_CLKDIV2" in clk
+        assert "CLKDIV2 u_pix_clkdiv2" in clk
+        assert (ROOT / "fpga" / "tang138k" / "gowin_clkdiv_blackbox.sv").is_file()
         inp = (RTL / "besm6_tang_input.sv").read_text(encoding="utf-8")
         assert "All ports are" in inp
         assert "synchronous to clk" in inp

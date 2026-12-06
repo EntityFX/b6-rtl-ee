@@ -3,6 +3,9 @@
 // Paths are relative to the repository root.
 +incdir+sv/rtl
 
+// read_slang blackbox for the CLKDIV2 board-clock primitive (BESM6_GOWIN_CLKDIV2).
+fpga/tang138k/gowin_clkdiv_blackbox.sv
+
 sv/rtl/besm6_pkg.sv
 sv/rtl/besm6_video_pkg.sv
 sv/rtl/besm6_decoder.sv
@@ -43,6 +46,7 @@ sv/rtl/besm6_mem_extsram.sv
 sv/rtl/besm6_mem_ddr3.sv
 sv/rtl/besm6_gowin_ddr3_word_bridge.sv
 sv/rtl/besm6_sd_spi.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_media_router.sv
 sv/rtl/besm6_drum_store.sv
@@ -76,3 +80,6 @@ sv/rtl/besm6_tang138k_top.sv
 
 // Full-machine measurement wrapper (64K, wide full video, real services).
 fpga/tang138k/besm6_tang138k_full_meas_top.sv
+
+// 8.33 MHz SoC / 25 MHz pixel first-bitstream profile.
+fpga/tang138k/besm6_tang138k_full_meas_8m33_top.sv

@@ -157,6 +157,8 @@ module besm6_print (
   localparam logic [5:0] S_REAL_MUL   = 6'd33;
   localparam logic [5:0] S_REAL_BCD   = 6'd34;
   localparam logic [5:0] S_REAL_FIN   = 6'd35;
+  localparam logic [5:0] S_REAL_M10L  = 6'd36;
+  localparam logic [5:0] S_REAL_M10H  = 6'd37;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -214,6 +216,10 @@ module besm6_print (
   logic [7:0]  position;
   logic        line_dirty, overprint;
   logic [7:0]  fl_idx, fl_limit;
+  // Highest written line-buffer index + 1.  lbuf cells start as spaces and
+  // are only ever written with a non-space character, so this register is
+  // exactly line_limit() without a 128-entry priority scan on the flush path.
+  logic [7:0]  line_high_q;
   logic [4:0]  flush_resume;
   logic        flush_keep;    // 1 = E64FlushLine only (position/flags survive)
   logic [7:0]  put_save;      // saved E64 position around the dirty-line emit
@@ -317,16 +323,17 @@ module besm6_print (
   //   4. convert the <=64-bit result to BCD with a shared double-dabble unit;
   //   5. apply the "carry one extra digit" correction and emit the digits.
   //
-  // No 192-bit multiplier, divider or modulo remains; the only wide operator
-  // is a 160-bit multiply-by-10 (shift+add) and a 160-bit compare, both
-  // reused across the 40-step exponent search and the k multiplications.
+  // No 192-bit multiplier, divider or modulo remains.  The wide operators are
+  // a two-cycle 160-bit multiply-by-10 (80-bit low + 4-bit carry, then 80-bit
+  // high) and a split two-by-80-bit compare; both are reused across the
+  // exponent search and the k multiplications.  The extra cycles are free
+  // because this engine is sequential and not latency-critical.
   // The pow10_192/dec_scale functions stay for the legacy testbench reference
   // but are not instantiated in this path.
   localparam logic [159:0] P20_160 = 160'h2f394219; // round(2^96/10^20)
 
-  function automatic logic [159:0] mul10_160(input logic [159:0] a);
-    mul10_160 = (a << 3) + (a << 1);
-  endfunction
+  // 160-bit x10 is now a two-cycle operation (S_REAL_M10L/S_REAL_M10H); the
+  // old single-cycle helper is intentionally gone.
 
   function automatic logic [79:0] bcd_add3(input logic [79:0] q);
     for (int i = 0; i < 20; i = i + 1)
@@ -407,6 +414,34 @@ module besm6_print (
   logic [5:0]   bcd_hi;
   logic [79:0]  bcd_fin;
   assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
+
+  // Split 160-bit compare: two 80-bit compares instead of a 160-deep carry
+  // chain.  Lexicographic: high half greater, or equal and low half >=.
+  logic         real_hi_gt_c;
+  logic         real_hi_eq_c;
+  logic         real_lo_ge_c;
+  logic         real_v_ge_c;
+  assign real_hi_gt_c = (real_v_c[159:80] > calc_a[159:80]);
+  assign real_hi_eq_c = (real_v_c[159:80] == calc_a[159:80]);
+  assign real_lo_ge_c = (real_v_c[79:0] >= calc_a[79:0]);
+  assign real_v_ge_c  = real_hi_gt_c || (real_hi_eq_c && real_lo_ge_c);
+
+  // 160-bit x10 is a two-cycle operation: low 80 bits + 4-bit carry, then the
+  // high 80 bits.  The caller states return through mul_return_mul_q.  The
+  // decimal engine is sequential and not latency-critical.
+  logic [79:0]  mul_lo_q;
+  logic [3:0]   mul_carry_q;
+  logic         mul_return_mul_q;   // 0 = S_REAL_EXP, 1 = S_REAL_MUL
+  logic [83:0]  mul_lo84_c;
+  logic [83:0]  mul_hi84_c;
+  logic [80:0]  mul_hi_sum_c;
+  always_comb begin
+    mul_lo84_c = ({4'd0, calc_a[79:0]} << 3) +
+                 ({4'd0, calc_a[79:0]} << 1);
+    mul_hi84_c = ({4'd0, calc_a[159:80]} << 3) +
+                 ({4'd0, calc_a[159:80]} << 1);
+    mul_hi_sum_c = {1'b0, mul_hi84_c[79:0]} + {77'd0, mul_carry_q};
+  end
   wire [4:0] real_emit_idx = real_base + real_dcount + 5'd1
                            - real_idx[4:0];
   wire [5:0] real_thresh = calc_base + {1'b0, (num_digits[4:0] - 5'd4)};
@@ -423,15 +458,6 @@ module besm6_print (
   // Reduced build: the whole sequential engine is removed with the rest of
   // the real formatter.  Formats 3/11 trap in S_INFO_DEC.
 `endif
-
-  function automatic logic [7:0] line_limit();
-    logic [7:0] lim;
-    lim = 8'd0;
-    for (int i = 0; i < 128; i = i + 1)
-      if (lbuf[i] != G_SPACE)
-        lim = 8'(i + 1);
-    return lim;
-  endfunction
 
   // ITM -> GOST mapping (HostedPrintService.Print.cs ItmToGost).
   function automatic logic [7:0] itm_map(input logic [7:0] c);
@@ -596,6 +622,7 @@ module besm6_print (
       do_done     <= 1'b0;
       for (int i = 0; i < 128; i = i + 1)
         lbuf[i] <= G_SPACE;
+      line_high_q <= 8'd0;
       position    <= 8'd0;
       line_dirty  <= 1'b0;
       overprint   <= 1'b0;
@@ -624,6 +651,9 @@ module besm6_print (
       real_bcd    <= 80'd0;
       real_base   <= 5'd0;
       calc_a      <= 160'd0;
+      mul_lo_q    <= 80'd0;
+      mul_carry_q <= 4'd0;
+      mul_return_mul_q <= 1'b0;
       calc_i      <= 8'sd0;
       calc_de     <= 8'sd0;
       calc_m      <= 7'd0;
@@ -652,6 +682,7 @@ module besm6_print (
         fn_resume_q <= 1'b0;
         for (int i = 0; i < 128; i = i + 1)
           lbuf[i] <= G_SPACE;
+        line_high_q <= 8'd0;
       end else begin
         case (state)
           S_IDLE: begin
@@ -1074,13 +1105,31 @@ module besm6_print (
           // ---- sequential real-number engine --------------------------------
           S_REAL_EXP: begin
             // de = largest i in [-20,19] with v >= P20*10^(i+20).
-            if (real_v_c >= calc_a)
+            if (real_v_ge_c)
               calc_de <= calc_i;
-            calc_a <= mul10_160(calc_a);
-            if (calc_i == 8'sd19)
+            if (calc_i == 8'sd19) begin
+              // calc_a is not used after the exponent search; skip the last
+              // multiply and go straight to the k selection.
               state <= S_REAL_K;
-            else
+            end else begin
               calc_i <= calc_i + 8'sd1;
+              mul_return_mul_q <= 1'b0;
+              state <= S_REAL_M10L;
+            end
+          end
+
+          S_REAL_M10L: begin
+            // Low 80 bits of a*10 and the 4-bit carry into the high half.
+            mul_lo_q    <= mul_lo84_c[79:0];
+            mul_carry_q <= mul_lo84_c[83:80];
+            state       <= S_REAL_M10H;
+          end
+
+          S_REAL_M10H: begin
+            // High 80 bits of a*10 plus the carry; 160-bit overflow is
+            // discarded exactly like the original 160-bit add.
+            calc_a <= {mul_hi_sum_c[79:0], mul_lo_q};
+            state  <= mul_return_mul_q ? S_REAL_MUL : S_REAL_EXP;
           end
 
           S_REAL_K: begin
@@ -1111,8 +1160,9 @@ module besm6_print (
               bcd_cnt   <= 6'd0;
               state     <= S_REAL_BCD;
             end else begin
-              calc_a <= mul10_160(calc_a);
               calc_m <= calc_m - 7'd1;
+              mul_return_mul_q <= 1'b1;
+              state <= S_REAL_M10L;
             end
           end
 
@@ -1294,6 +1344,8 @@ module besm6_print (
               state        <= S_FLUSH_SEP;
             end else begin
               lbuf[position[6:0]] <= pending_ch;
+              if (({1'b0, position[6:0]} + 8'd1) > line_high_q)
+                line_high_q <= {1'b0, position[6:0]} + 8'd1;
               position <= position + 8'd1;
               state    <= put_cont;
             end
@@ -1301,6 +1353,8 @@ module besm6_print (
 
           S_PUT_REST: begin
             lbuf[put_save[6:0]] <= pending_ch;
+            if (({1'b0, put_save[6:0]} + 8'd1) > line_high_q)
+              line_high_q <= {1'b0, put_save[6:0]} + 8'd1;
             position <= put_save + 8'd1;
             state    <= put_cont;
           end
@@ -1311,6 +1365,8 @@ module besm6_print (
             char_o    <= 8'h5C;
             char_we_o <= 1'b1;
             lbuf[position[6:0]] <= pending_ch;
+            if (({1'b0, position[6:0]} + 8'd1) > line_high_q)
+              line_high_q <= {1'b0, position[6:0]} + 8'd1;
             position  <= position + 8'd1;
             state     <= put_cont;
           end
@@ -1332,7 +1388,7 @@ module besm6_print (
               char_we_o <= 1'b1;
               skip_lines <= 0;
             end else begin
-              fl_limit <= line_limit();
+              fl_limit <= line_high_q;
               fl_idx   <= 8'd0;
               state    <= S_FLUSH_CH;
             end
@@ -1351,6 +1407,7 @@ module besm6_print (
           S_FLUSH_END: begin
             for (int i = 0; i < 128; i = i + 1)
               lbuf[i] <= G_SPACE;
+            line_high_q <= 8'd0;
             skip_lines <= 1;
             if (fl_limit != 8'd0)
               line_count <= line_count + 1;

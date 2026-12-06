@@ -308,6 +308,32 @@ Mapped co-synthesis, before nextpnr packing:
 BSRAM splits exactly as predicted: 64K main = 192 `SP`, SD page cache = 3
 `SPX9`, 128×48 full three-page video = 18 `DPX9B`.
 
+#### Post-merge measured mapping (2026-12-06 14:46)
+
+The `opt/138k-lut` merge (`5412fab`: synchronous-reset RTC, media comparator
+sharing, video registered counters) remeasured the same full-machine
+configuration.  These are **measured mapping** numbers.  The table is the
+final **portable-divider** netlist used for P&R; the earlier CLKDIV2-variant
+run measured 60 566 LUT1-4 / 72 718 packed LUT4, i.e. about one `LUT1` + one
+`DFF` more (the CLKDIV2 primitive is not placeable with this chipdb).
+
+| Metric | Pre-merge | Post-merge (portable) | Delta |
+|---|---:|---:|---:|
+| `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 | 4 177 / 6 883 / 19 988 / 29 386 | - |
+| **LUT1-4 cells** | **69 923** | **60 434** | **-9 489 (-13.6 %)** |
+| `ALU` | 9 851 | 11 233 | +1 382 |
+| DFF (`DFF*` total) | 22 175 | 17 751 | -4 424 |
+| BSRAM | 213 | **222** = 192 `SP` + 8 `SPX9` + 20 `DPX9B` + 2 `SDPX9B` | +9 |
+| `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 | 7 204 / 691 / 257 / 89 | - |
+| **Packed LUT4** | **80 581** (58.3 %) | **72 574** (52.5 %) | **-8 007 (-9.9 %)** |
+| Packed ALU | 10 658 | 12 140 | +1 482 |
+| Packed BSRAM | 213 / 340 (62.6 %) | 222 / 340 (65.3 %) | +9 |
+
+The BSRAM count grows because the new video memory infers `SDPX9B`/more `SPX9`
+blocks, but 222/340 leaves the planned +1 history ring (~8 blocks) well inside
+headroom.  The LUT reduction is large but did **not** by itself remove the
+`create_passthrough_luts` abort (see below).
+
 GW5AST-138C placement (`beta 0.5`, seed 1, target 25 MHz,
 `--timing-allow-fail`, `--placer-heap-cell-placement-timeout 0`):
 
@@ -337,6 +363,58 @@ not a bitstream. The pre-route timing estimate before the abort is
 negative-slack histogram. Even if the nextpnr assertion is worked around, the
 full machine needs pipelining (or a lower SoC clock) before it can be called
 timing-closed.
+
+The clock architecture now supports that lower SoC clock **without lowering the
+VGA pixel clock** (`docs/tang138k-clocking.md`): `clk_pix` stays 50/2 = 25 MHz,
+while `clk_soc = 50/SOC_CLK_DIV` for 25/16.67/12.5/10/8.33 MHz
+(`SOC_CLK_DIV=2/3/4/5/6`). The recommended first-bitstream profile is
+`SOC_CLK_DIV=6` = **8.33 MHz** (`besm6_tang138k_full_8m33_top`), the first
+supported profile below the 9.09 MHz estimate. It is a starting point for a
+P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
+yet.
+
+#### P&R assertion risk and fallback (portable divider)
+
+The CLKDIV2 hardware divider is not placeable with the installed GW5AST-138C
+chipdb (no `CLKDIV2` BELs; `has_5A_HCLK()` is false), so the 8.33/6.25/5
+recipes use the portable free-running pixel toggle FF and the registered SoC
+counter.  That brings back the raw `DFF` clock net that was the prime suspect
+for `create_passthrough_luts: d_net != nullptr`.  A scan of the 14:46 synth
+JSON finds **0 DFF-like cells with a missing D port and 0 with a literal
+constant D**, so a recurrence could only come from a net removed during packing
+or a packer-inserted cell, not from the RTL.
+
+Mitigations in force:
+- area: **72 718 / 138 240 LUT4 (52.6 %)**, **222 / 340 BSRAM** — 7 863 fewer
+  packed LUT4 than the failing 80 581 build;
+- placer: heap beta 0.5, seed 1, `--placer-heap-no-ctrl-set`,
+  `--placer-heap-cell-placement-timeout 0` (the only configuration that
+  legalised the old design).
+
+Concrete fallback if the assert recurs:
+1. Reuse the same netlist and sweep beta {0.4, 0.5, 0.6, 0.7} and seeds
+   {1..4}; the abort is placement-dependent and needs no re-synthesis.
+2. If one seed fails deterministically, rerun it with `--debug` and read the
+   final-placement dump plus the last `Found an unused LUT` line to name the
+   DFF/BEL.
+3. If it is a packer-created cell or a net removed during packing, build a
+   **local** nextpnr with a guard in `create_passthrough_luts` (log the cell and
+   remove an unused DFF / tie D through a passthrough constant) and point the
+   harness at it with `-Nextpnr`; do not patch the installed suite globally.
+The intermediate **16.667 MHz** profile (`SOC_CLK_DIV=3`,
+`besm6_tang138k_full_16m67_top`) is the next timing step: 60 ns period, no
+vendor PLL, same 25 MHz pixel clock. It is above the 9.09 MHz estimate, so it
+is not a bring-up profile. The checked-in synthesis recipe is
+`fpga/tang138k/besm6_tang138k_full_16m67.ys` (`BESM6_NO_HOSTED_MATH=1`).
+
+A **20 MHz optional performance profile** (`PLL_IMPL=1`,
+`besm6_tang138k_full_20m_pll_top`) is also provided for later work: exact
+`IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), 25.175 MHz pixel,
+UART 174, SD init half 25. It is more than twice the 9.09 MHz pre-route
+estimate, so it is not a bring-up profile. The integer stub cannot produce a
+true 20 MHz clock: a 20 MHz period is 2.5 input cycles, and any 50 MHz-edge
+pattern has a 40 ns (25 MHz) shortest period. Without the generated Gowin PLLA
+IP, the PLL branch holds the clocks low.
 
 **Full machine with real math: synthesis blocker (measured).** The same netlist
 with the default services (real `besm6_math` + print + media) ran for about
@@ -400,6 +478,174 @@ That debug-memory variant is therefore unmeasured.  A 60K release needs one of:
 drop/parameterize the debug-memory page, map `dump_ram` to `SPX9`/`DPX9B`, and
 then reduce LUT4 below ~95 % (or accept a reduced feature set).  The **138K**
 remains the full-machine profile.
+### 2.11. 138K static critical-path decomposition (`opt/138k-timing`)
+
+The 9.09 MHz figure is an **unrouted nextpnr placement estimate**.  Until a
+full P&R produces a report there is no routed WNS.  To rank the RTL changes
+without another full P&R, `tools/netlist_ltp.py` walks the mapped Yosys JSON
+(registers, I/O and BSRAM are path boundaries) and reports the longest
+register-to-register cell chain.  It is a cell-count proxy, not ns or fmax.
+
+Measured on the 00fce95 full-machine mapped netlist (110 838 cells), the
+longest chains are:
+
+| Scope | Longest chain | Where |
+|---|---:|---|
+| Full machine | **308 cells** (≈300 series ALU) | `u_video_ui.u_video` — text-video pixel/render path |
+| Full machine, video excluded | **185 cells** | `g_sd_menu.u_sd_menu.u_loader.u_store.page_buf` |
+| Full machine, video + print excluded | **185 cells** | same SD loader/store cone |
+| Full machine, video + SD menu excluded | 34 cells | LED/status glue |
+| `besm6_print` OOC | 185 cells | 160-bit decimal `mul10_160` adder |
+| `besm6_fpu_unit` OOC | 134 cells | mantissa multiplier/divider (unchanged) |
+
+The ordering explains why the full machine is slower than the 20.31 MHz
+core-only OOC and the ~25 MHz console builds: the added video path is ~1.7×
+the core/FPU chain, and the SD loader/store is the next limiter.  The video
+chain is consistent with the 12-bit `vc / CELL_H`, `hc / CELL_W` and modulo
+operations in `fb_rd_addr`/`hc_d1`/`vc_d1`; the LUT-hunter branch replaces
+those with registered counters and removes the divider from the pixel path.
+That is the highest-impact timing change and should remove the 308-cell cone.
+
+Target framing: 8.33 MHz is the first bitstream profile; 20 MHz requires the
+vendor PLLA (`PLL_IMPL=1`), because a 50 MHz-edge integer stub cannot make a
+20 MHz period (2.5 input cycles).  The exact 8.33/20 MHz UART, SD and RTC
+dividers are in the `opt/138k-clock` branch (`docs/tang138k-clocking.md`) and
+are already propagated there.
+
+Measured block-level changes in this branch:
+
+| Block | LUT1–4 before | LUT1–4 after | ΔLUT | ALU | DFF |
+|---|---:|---:|---:|---:|---:|
+| `besm6_print` (abc9) | 9 662 | **9 023** | **−639** | +25 | +26 |
+| `besm6_fpu_unit` (abc9) | 15 335 | **14 889** | **−446** | +158 | 0 |
+
+`besm6_print` replaces the 128-entry `line_limit()` priority scan with an
+incremental `line_high_q` register (`−639 LUT`); `besm6_fpu.sv` replaces the
+64-deep `hb64` leading-one chain with a six-step binary encoder (`−446 LUT`).
+Both preserve behavior: the print line-buffer/flow-control tests pass, and the
+FPU unit test passes 23 844 checks (plus the 43 FPU DSP/latency tests).  After
+the print change the block's longest chain is the 185-cell 160-bit decimal
+`mul10_160` adder, so print fmax is now adder-limited, not `line_limit`-limited.
+The FPU OOC longest chain stays 134 cells because the multiplier/divider, not
+`hb64`, is its block limiter; the `hb64` edit is an area/secondary-path win.
+
+**Not measured:** a full 138K synth after these edits.  The first 8.33 MHz
+bitstream build owns the shared heavy-job slot, so the full count is deferred.
+The block deltas are measured; the combined full-machine LUT estimate (with
+the LUT-hunter media/RTC/video changes) is **≈75–76k packed LUT4**, an
+estimate, not a routed utilisation figure.
+
+**Path to 20 MHz (estimated):**
+
+1. Video: remove the 12-bit divider/modulo from the pixel path (LUT-hunter
+   branch).  If the 300-ALU cone remains, pre-render the DEBUG/MENU pages into
+   a small BSRAM (128×48×16 ≈ 6 BSRAM) and let the renderer read a page RAM
+   instead of calling `debug_char`/`menu_char` combinationally.
+2. SD loader/store: register the page-buffer address/data or the FAT address
+   calculation one cycle before the `page_buf` write.  The loader is not
+   latency-critical (SD SCLK is 2–5 MHz), so one extra cycle per byte is free.
+   Target: 185 → <100 cells.
+3. Print: if 20 MHz still misses, split the 160-bit `mul10_160` add into two
+   registered 80-bit halves (one extra cycle per decimal step).  Print is not
+   on a latency-critical path.
+
+No routed fmax/WNS is claimed for any of these.  The next measurement must be
+a completed P&R of the 8.33 MHz (or later 20 MHz PLL) profile.
+
+Clock-profile consequences (the divider logic is on `opt/138k-clock`; values
+are derived there and must not be hard-coded independently):
+
+| SoC clock | UART div @115200 | actual baud | SD init half / SCLK | SD fast SCLK | RTC div | timer compare scale vs 25 MHz |
+|---:|---:|---:|---:|---:|---:|---:|
+| 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 / 384.6 kHz | 6.25 MHz | 2 500 000 | 1.00 |
+| 20.000 MHz (PLL) | 173 | 115 607 (+0.35 %) | 25 / 392.2 kHz | 5.00 MHz | 2 000 000 | 0.80 |
+| 12.500 MHz | 108 | 115 740 (+0.47 %) | 16 / 378.8 kHz | 3.125 MHz | 1 250 000 | 0.50 |
+| 10.000 MHz | 86 | 116 279 (+0.94 %) | 13 / 370.4 kHz | 2.50 MHz | 1 000 000 | 0.40 |
+| 8.333 MHz | 72 | 115 740 (+0.47 %) | 11 / 362.3 kHz | 2.08 MHz | 833 333 | 0.33 |
+
+`CLK_HZ` must equal the actual SoC clock for the RTC 10 Hz tick; the
+`opt/138k-clock` top propagates it to `besm6_soc_complete_top`/`besm6_xc_wrapper`.
+The raw `besm6_timer` has no divider: software must scale its compare value by
+the last column.  UART/key/SD dividers are derived from `SOC_CLK_HZ`; do not
+set them by hand.
+
+**Measured on the merged LUT/clock branch (`fix/138k-pnr`, without this
+branch's D1/D2):** full 8.33 MHz-profile synthesis (same math-off feature set)
+gives **Yosys LUT1–4 60,566** (baseline 69,923, **−9,357 / −13.4 %**), ALU
+11,246, DFF 17,750, BSRAM 222 (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9).  The
+pack stage reports **LUT4 72,718 / 138,240 (52.6 %)**, ALU 12,152, DFF 17,750,
+BSRAM 222/340 (65.3 %).  Baseline pack was 80,581 LUT4 / 22,175 DFF / 213
+BSRAM, so the measured delta is **−7,863 packed LUT4 (−9.8 %) and −4,425 DFF**.
+That run did not place: `CLKDIV2` has no BEL in the GW5AST-138C chipdb; the
+branch has since switched to a portable clock divider and is re-running.  No
+routed fmax/WNS exists.
+
+**D1 SD page-buffer pipeline (measured block OOC).**  `besm6_media_sd_store`
+now registers the page-BRAM strobes/address/data one cycle before the access
+and has matching `ST_ACCESS_RD1`/`ST_WB_RD1` read-wait states.  All SD store,
+loader, menu and router tests pass.  Block abc9: store LUT1–4 **1235 → 1226
+(−9)**, longest chain **25 → 24 cells**; loader OOC longest **42 → 42**.  The
+previously reported 185-cell `page_buf` cone is **not reproduced in either
+block OOC**, so it is a cross-module full-top cone and must be re-measured on
+the next full netlist.  This is a negative block-level result, not a claim that
+the integrated cone was fixed.
+
+**D2 print two-cycle `mul10_160` (measured variant + calculated DFF).**  The
+real engine now does low-80 bits + 4-bit carry in `S_REAL_M10L`, then
+high-80 + carry in `S_REAL_M10H`, and uses two 80-bit compares instead of one
+160-bit compare.  Print vector TB (all real cases), E71 flush, flow control and
+deferred print pass; the deferred filelist now includes `besm6_rtc.sv`.
+Measured pre-D2 (78810d4): **9023 LUT1–4 / 1413 ALU / 1995 DFF / 185-cell
+chain**.  Measured D2 variant with a 160-bit input snapshot: **9157 / 1423 /
+2238 / 160**.  The committed version removes the snapshot (`calc_a` is stable
+during both multiply states): **~2078 DFF by calculation**, LUT/chain expected
+≈9157/160 but not re-synthesized while the 8.33 build owns the lock.  The
+remaining 160-cell print chain starts at `itm_map`, not the decimal engine.
+
+**D4 LUT-branch video verification (static, measured on the merged 8.33 synth
+JSON).**  In `opt/138k-lut` the pixel path no longer contains variable `hc/5`,
+`hc%5`, `vc/10`, `vc%10` (`fb_rd_addr` uses registered
+`hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` use `hc_pix_q`/`vc_pix_q`).  Remaining
+arithmetic is constant and small: `phys_row` is a compare/subtract by 48 (not a
+divider), `page_addr * 128` is a shift, `(row-TEXT_TOP)*MEM_WPR` is a
+shift/add for `MEM_WPR=5`, `div10_8` is a constant ×205>>11 in the
+status/decimal formatter, and `dec_digit`'s `%10` is only on a 3-bit loop
+constant.  **However**, `tools/netlist_ltp.py` on the merged 8.33 synth JSON
+(98,090 cells) still reports a **301-cell longest chain** (300 cells in
+`u_video`), only 7 cells shorter than the 308-cell baseline.  The chain runs
+through `div_num` (the CPI 64-bit divider) and status formatting, not
+`fb_rd_addr`/`hc_d1`/`vc_d1`.  The pixel-address divider removal therefore did
+**not** remove the dominant video cone.  The cheap next step is a status-bar
+pre-render (2×128×16 = 4,096 bits, 1 BSRAM or 256 DFF) so the CPI/time/page
+formatter leaves the pixel path; the DEBUG/MENU page pre-render remains the
+6-DPX9B fallback.
+
+**P1.1 status-bar pre-render (implemented).**  The top two rows
+(2 × FB_COLS × 16 = 4,096 bits at 128 columns) are now pre-rendered into a
+256×16 single-port BSRAM (**1 block**) during active video, one frame ahead of
+the vblank framebuffer pass.  The scan path uses the registered `status_q`
+instead of calling `status_char`; the 64-bit RET/CYC fields are formatted by a
+sequential 66-bit shift extractor into 22 three-bit digit arrays, so the
+per-cell status formatter no longer contains the 64-bit variable shift.  The
+status RAM is written only while `rnd_active=0` and read only during the vblank
+render, so one port is sufficient.  The merged video tests (text, wide, scroll,
+debug-mem, Tang UI, VGA board) pass 45/45 in the simulation/source subset; the
+wide module synth measured **25 DPX9B** total, i.e. +1 over the merged
+scrollback baseline.  Exact module LUT/timing delta is deferred because the
+8.33 P&R owns the lock.  The 301-cell status cone is expected to leave the
+**pixel scan path**; the pre-render engine still calls `status_char` but
+without the 64-bit RET/CYC formatting, and the DEBUG/MENU page formatter
+remains the next candidate.
+
+**D5 page pre-render fallback (design only).**  If a formatter cone remains,
+use a 128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM),
+filled during blanking by the existing `debug_char`/`menu_char` functions at 2
+clocks per cell (12,288 clocks, well inside the ~36,000-clock vblank), then
+scanned like `page0`/`page1`.  Budget: the measured merged branch is
+**222/340 BSRAM**; the implemented status bar is +1 BSRAM, and the page
+pre-render is +6 DPX9B: **229/340 (67.4 %), 111 free**.  Separate DEBUG+MENU
+RAMs give 235/340 (69.1 %), 105 free.  Details and validation plan:
+`docs/video-prerender-fallback.md`.
 
 ## 3. Optimization backlog
 
@@ -987,8 +1233,18 @@ Frequency:
 | **SKY130 130 nm** | **40–70 MHz** | **80–120 MHz** |
 | TSMC 180 nm | 40–70 MHz | 80–110 MHz |
 | TSMC 65 nm | 120–200 MHz | 200–350 MHz |
+| **28 nm (commercial, estimate)** | **180–300 MHz** | **300–500 MHz** |
 
 77 MHz on SKY130 is realistic **after pipelining**; on GF180 it is marginal.
+
+The 28 nm row is an **extrapolation**, not a measured result: no 28 nm PDK, STA
+or silicon is in this repository. It assumes the 65→28 nm frequency gain
+(~1.5–2×) and the same RTL/pipeline depth. For the **full machine** (64K×48
+SRAM, video, print/media, SD) the estimate is lower because the SRAM macros,
+long buses and peripheral paths dominate: roughly **100–200 MHz** without
+additional pipelining and **200–300 MHz** after targeted pipelining. Core-only
+is the 180–300/300–500 MHz row. 28 nm is a commercial process, not a cheap open
+shuttle; mask/MPW cost is not included here.
 
 ### 6.4. Transistor budget
 
@@ -1045,6 +1301,297 @@ External SRAM/DDR and wait states will lower real MIPS.
 - Chip prices, MPW prices and transistor counts are estimates, not quotes or
   silicon measurements.
 - Hybrid Verilator is a fast pre-screen; Icarus remains media sign-off.
+
+## 9. Tang 138K clock profiles
+
+### 9.0 Profile order
+
+The current order for the full machine is **8.33 -> 16.67 -> 20 (PLL) ->
+25/33 MHz**.  Only 8.33 and 16.67 are integer-stub profiles with no vendor IP;
+20 and above need the Gowin PLLA.  The full-machine pre-route estimate is
+9.09 MHz, so 8.33 MHz is the bring-up profile and 16.67/20/25/33 are timing
+experiments.  No P&R closure is claimed for any of them.
+
+| Order | Profile | SoC / pixel | PLL? | UART div | SD init half | Role |
+|---:|---|---|---|---:|---:|---|
+| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | 72 | 11 | first bring-up |
+| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | 145 | 21 | intermediate timing step |
+| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | 174 | 25 | optional performance |
+| 4 | 25/33 MHz | 25/33 / 25 MHz | PLL | 217 / 286 | 32 / 42 | legacy / further work |
+
+**PLL-seam caveat:** without the generated Gowin PLLA wrapper (vendor IP, not
+committed), `PLL_IMPL=1` holds the clocks low.  The 20 MHz profile cannot run
+until that IP is generated and dropped into the seam.  The 16.667 MHz profile
+does not depend on the PLL and is the next integer step after 8.33 MHz.
+
+The 16.667 MHz synthesis recipe is
+`fpga/tang138k/besm6_tang138k_full_16m67.ys`
+(`chparam SOC_CLK_DIV=3, CLK_HZ=16666666`, `BESM6_NO_HOSTED_MATH=1`).  It is
+not run here; do not start it while another full-machine P&R owns the shared
+heavy-job lock.
+
+## 8. План оптимизации полной машины с видео, клавиатурой и SD
+
+**Дата: 2026-12-06. Статус: план, не отчёт о выполнении.**
+План сохраняется в каноническом документе производительности, без создания
+отдельного per-milestone документа. Измерения ниже взяты из существующих
+документов проекта; в рамках составления плана новые тесты и P&R не запускались.
+
+### 8.0. Текущий статус исполнения (2026-12-06)
+
+- **Первый bitstream-кандидат:** `besm6_tang138k_full_8m33_top` — SoC 8.33 MHz,
+  pixel 25 MHz, полный набор устройств; сборка math-off (`BESM6_NO_HOSTED_MATH`).
+  Это **bring-up**, не цель производительности. На момент записи routed JSON и
+  `.fs` ещё нет.
+- **Точные 20 MHz** требуют vendor PLL: stub-делитель 50/N не даёт честные
+  20 MHz (2.5 такта → короткий период всё равно 40 нс). PLL-профиль
+  `20 MHz` (`IDIV=2, MDIV=32, ODIV=40`) добавлен как опция; без Gowin PLLA IP
+  он не собирается.
+- **20.31 / 21.37 MHz** в §1 — это **core-only OOC**, не полная машина.
+  Для полной машины измеренной routed fmax пока нет; pre-route оценка 9.09 MHz.
+- **RTC:** async-reset + ненулевой `DATE_INIT` не проходит Gowin `dfflegalize`;
+  исправлено на synchronous reset + суженную BCD-арифметику.
+- **LUT-аудит (ветка, не merged):** media comparator sharing, RTC BCD math,
+  video counters/divider removal дают измеренные **−6 316 LUT1–4 / −4 704
+  packed LUT4** относительно текущей ветки; ожидаемый packed margin ~76–77k
+  вместо ~80.6k. Полный synth/P&R после этих правок ещё не завершён.
+- **Ограничение evidence:** реального routed fmax/WNS/bitstream полной машины
+  пока нет; все числа выше — measured mapping/pack или estimate, не hardware.
+
+### 8.1. Целевая конфигурация
+
+Для максимальной производительности полной машины основной профиль —
+**Tang Mega 138K**, конвейерное ядро, оперативная память в BSRAM и SD как
+внешняя память барабанов, дисков и лент.
+
+**Главный принцип:** CPU, видео и SD не должны последовательно ждать друг
+друга. Критерий оптимизации — время реальных заданий при включённой периферии,
+а не только частота ядра.
+
+| Подсистема | Целевая конфигурация |
+|---|---|
+| Плата | Tang 138K |
+| Интеграционная цель SoC | `besm6_soc_complete_top` внутри board wrapper |
+| CPU | `PIPE_CORE=1`, точная совместимость с эталоном |
+| Оперативная память | 64K × 48 бит в BSRAM |
+| Внешняя память | SD: барабаны, диски, ленты |
+| Экран | Существующий текстовый режим 128×48; пиксельная графика — отдельное расширение |
+| Ввод | PS/2-клавиатура; UART как резервный терминал |
+| Видеоинтерфейс | VGA для первого запуска; HDMI — отдельный vendor-flow |
+| Сервисы | Настоящие print/media; math — после устранения синтезных ограничений |
+| Частота | Этап 1: 8.33 МГц bring-up (SoC) при 25 МГц pixel; затем 12.5/16.67 МГц и 20 МГц (PLL), затем 25/33 МГц — только после реального routed fmax и timing closure |
+
+Если «память на SD» включает оперативную память, горячие код и данные должны
+оставаться в BSRAM, а SD использоваться как backing store со страничным
+обменом. Наличие paged MMU не означает готового автоматического swap:
+политику подкачки ещё требуется реализовать и проверить.
+
+Tang 60K остаётся отдельным компактным профилем: его ограничения не должны
+определять архитектуру максимальной конфигурации.
+
+### 8.2. Исходное состояние и границы доказательств
+
+- **Verified, на соответствующих конфигурациях:** pipeline 13/13 exact;
+  документированный CPI на `fpu-div-pack` — **2,9194**. Старые 2,776 относятся
+  к pre-FPU-split baseline, см. [microarchitecture.md](microarchitecture.md).
+- **Measured:** успешные P&R и bitstream урезанных 60K console-конфигураций,
+  но не полной машины с экраном и всеми сервисами, см.
+  [boards.md](boards.md) §5.
+- **Measured, не fit:** для измерительного 138K-профиля с 64K и широким видео
+  размещено **80 581 LUT4 и 213 BSRAM**. Маршрутизация оборвалась assertion
+  инструмента; сборка без hosted math, см. §2.9 этого документа.
+- **Реализовано в текущем RTL:** `besm6_media_sd_store` использует
+  `besm6_sd_spi_stream`. Старый пункт §3 о трёх огромных секторных регистрах
+  не следует повторять как ещё не выполненную задачу для этого backend.
+  Legacy whole-sector wrapper остаётся отдельным путём.
+- **Not claimed:** аппаратная работоспособность монитора, клавиатуры и
+  реальной SD-карты; native MONSYS OS boot.
+
+### 8.3. P0 — единый воспроизводимый baseline
+
+**Цель:** сравнивать одинаковые наборы функций на одной ревизии RTL.
+
+1. Зафиксировать commit, top, параметры, defines, версии инструментов и
+   constraints.
+2. Подготовить три сравнимых профиля:
+   - **CORE:** ядро и память;
+   - **MACHINE:** ядро, память, print/media, SD;
+   - **INTERACTIVE:** тот же MACHINE плюс видео и клавиатура.
+3. Для каждого записывать:
+   - retired, cycles, CPI и время задания;
+   - такты ожидания памяти, SD, FPU и вывода;
+   - промахи SD-кэша, объём чтения и записи;
+   - переполнения очередей;
+   - LUT4, FF, BSRAM, DSP;
+   - post-route setup/hold и критические пути.
+4. Нагрузки: Dhrystone, `assem`, BEMSH, интенсивная печать,
+   последовательное и случайное media I/O.
+
+**Гейт:** таблица исходных результатов одной ревизии. Wall-clock симулятора
+не смешивается со скоростью FPGA; block-level площади не складываются как
+площадь полного дизайна.
+
+### 8.4. P1 — работающая полная сборка
+
+#### Инструменты и размещение
+
+- Воспроизвести и локализовать assertion `create_passthrough_luts` в 138K P&R.
+- Проверить совместимый набор Yosys/nextpnr/Apicula; при необходимости
+  использовать Gowin EDA как альтернативный маршрут.
+- Устранить несовместимости RAM-примитивов, включая документированную
+  проблему `SDPX9B/RESETB` в debug-memory.
+- Не считать `--timing-allow-fail` прохождением timing closure.
+
+#### Тактирование
+
+- Выделить CPU/SoC собственную частоту.
+- Обеспечить видео стабильные 25,175 или 25,2 МГц независимо от CPU.
+- SD оставить на делителе либо выделить домен только по результатам измерений.
+- Проверить CDC, generated clocks и синхронное снятие reset в каждом домене.
+
+#### Сервисы
+
+- Перенести оставшуюся тяжёлую комбинационную арифметику `besm6_math` в
+  последовательные или разделяемые вычислительные блоки.
+- Сохранить битовую точность и явный `unsupported` для отключённых функций.
+- Не выдавать `BESM6_EXTERNAL_SERVICES` за полную машину.
+
+**Гейт:** маршрутизированный дизайн и bitstream выбранного профиля с
+выполненными timing constraints. Физическая проверка платы — отдельный гейт.
+
+### 8.5. P2 — сократить ожидания SD
+
+Основные файлы: `sv/rtl/besm6_sd_spi.sv`,
+`sv/rtl/besm6_media_sd_store.sv`.
+
+**Приоритет:** уменьшить число обращений к карте, а не только поднять SPI clock.
+
+#### Измерение интерфейса
+
+- Посчитать такты на байт и межбайтовые паузы SPI FSM.
+- Измерить чтение страницы, dirty eviction и busy после записи.
+- Вывести параметры скорости SD до board top.
+- Рассчитывать init clock не выше 400 кГц для каждой частоты SoC.
+- Оценивать полезные МБ/с с учётом дополнительных состояний FSM, команд и
+  ожиданий карты, а не только номинального делителя.
+
+#### Кэш
+
+Текущий backend хранит одну страницу:
+**1024 слова = 6144 байта = 12 секторов SD**.
+
+1. Сравнить одну и две страницы, прежде всего на чередовании двух областей.
+2. Четыре/восемь страниц проверять только при дополнительном выигрыше.
+3. Сохранить существующий посекторный dirty mask.
+4. Сравнить простой replacement с разделением буферов чтения и записи.
+5. Добавлять prefetch только при обнаружении последовательного доступа.
+
+Размер кэша выбирать по времени заданий и совместному synthesis/P&R.
+
+#### Длинные передачи
+
+- Добавить CMD18, затем CMD25; сохранить CMD17/CMD24 как fallback.
+- По возможности перекрывать передачу SD и обработку страницы вторым буфером.
+- При полном перезаписывании страницы избегать предварительного чтения
+  только при явном контракте полной записи.
+- Убирать межбайтовые простои после проверки временных параметров интерфейса.
+
+#### Сохранность данных
+
+- Проверить переходы 48-битных слов через границы 512-байтных секторов.
+- Не сбрасывать dirty до успешного завершения записи.
+- Проверить flush перед передачей карты между loader и machine.
+- Различать «принято в кэш» и «сохранено на карте»; определить безопасное
+  завершение работы.
+
+**Гейт:** снижение времени I/O-заданий без потери или перестановки данных,
+включая timeout/error-сценарии.
+
+Нативный 4-битный SD-интерфейс — поздний отдельный эксперимент. Сейчас его
+нет; доступность DAT1/DAT2 на конкретной плате сначала требует проверки.
+
+### 8.6. P3 — полезная производительность CPU
+
+Критерий — время задания, приблизительно **CPI / f**, а не fmax отдельно.
+
+1. Снять критические пути полного SoC. Не переносить результаты ECP5 OOC
+   непосредственно на Tang.
+2. Проверить hazard/forwarding, redirect/flush и fetch FIFO: они уже
+   становились ограничителями после разделения FPU.
+3. Сократить длинные комбинационные конусы, fanout и широкие mux.
+4. Сравнить размеры fetch FIFO; не увеличивать очередь без измеренного эффекта.
+5. Исследовать разделение instruction/data-портов BSRAM, если столкновения
+   дают заметные простои. Сохранить корректность self-modifying code,
+   арбитража и coherence с DMA/debug.
+6. Сравнить LUT- и DSP-варианты FPU.
+
+DSP-путь уже реализован как опция, но OSS bitstream-flow имеет
+документированную блокировку GW5A DSP (§4). Сначала нужен рабочий vendor-flow
+или исправление Apicula, затем решение о включении DSP.
+
+После каждого изменения: lockstep, FPU-тесты, ISA sweep и 13/13 `.dub`.
+Соблюдать level-handshake и запрет двойного completion; не менять
+архитектурные результаты ради производительности.
+
+**Projection, не измерение полной машины:** при неизменном CPI 2,9194
+идеализированная скорость — **8,56 млн команд/с на 25 МГц** и
+**11,30 млн команд/с на 33 МГц**. Ожидания SD и периферии в эти числа не входят.
+
+**Гейт:** меньшее время заданий при прохождении функциональных проверок и
+timing closure нового полного дизайна.
+
+### 8.7. P4 — экран и клавиатура без лишних остановок CPU
+
+#### Экран
+
+- Оставить scanout и видеопамять независимыми от основной памяти CPU.
+- Сохранить кольцевую прокрутку без копирования экрана.
+- Обновлять debug/status ограниченной частотой.
+- Проверить backpressure: переполнение символьной очереди не должно
+  незаметно терять вывод.
+- Сравнить одинаковое задание с видео и без него.
+
+Если нужна пиксельная графика, выделить отдельный этап: например,
+320×240, 4 bpp — **38 400 байт framebuffer (расчёт объёма)**. Проверить
+бюджет полного дизайна и добавить line buffer. Полноцветный framebuffer и
+DDR3 не включать в первый оптимизированный профиль: DDR3 backend пока заглушка.
+
+#### Клавиатура
+
+- Проверить весь путь «клавиша → очередь → guest-visible ввод», а не только
+  отображение символа на TERM.
+- Разделить горячие клавиши UI и ввод гостевой программы.
+- Добавить FIFO событий и счётчик overflow.
+- Проверить набор текста во время SD I/O, печати и смены страниц.
+- Сохранить UART как резервный канал.
+
+Для USB-клавиатуры нужен USB-host/активный мост либо клавиатура с поддержкой
+PS/2. Пассивный переходник подходит не всем моделям. Реальные пины и
+электрические уровни PS/2/VGA проверяются по плате; данный план не меняет
+pinout, BOM или PCB.
+
+**Гейт:** нет потерь ввода/вывода и неконтролируемых stalls; влияние видео
+на время вычислительных заданий измерено.
+
+### 8.8. Порядок приёмки
+
+| Приоритет | Работа | Условие принятия |
+|---|---|---|
+| P0 | Baseline и счётчики | Воспроизводимые результаты одной конфигурации |
+| P1 | Полный synthesis/P&R, clocks/CDC, сервисы | Bitstream и timing closure |
+| P2 | SD-кэш и эффективные передачи | Быстрее реальные I/O-задания, данные exact |
+| P3 | CPU/FPU и повышение частоты | Меньше время заданий, все проверки проходят |
+| P4 | Видео и guest keyboard input | Нет потерь ввода/вывода и неконтролируемых stalls |
+| P5 | Аппаратная проверка | Монитор, клавиатура, несколько SD-карт, длительная нагрузка |
+
+Для финального результата сохранять конфигурацию сборки, версии инструментов,
+post-route отчёты, SHA-256 bitstream и результаты аппаратных прогонов.
+Generated reports и большие артефакты не коммитить вопреки правилам проекта.
+
+**Итоговый приоритет:** воспроизводимая полная Tang 138K-машина → сокращение
+SD-промахов и простоев → ускорение CPU по критическим путям полного дизайна.
+Native MONSYS OS boot не включается в этот план и не становится доказанным
+в результате hosted-регрессий.
 
 ## Sources merged
 

@@ -179,15 +179,13 @@ in either geometry.
 
 Full-frame simulation captures are in
 [`docs/images/sim/`](images/sim/manifest.txt):
-`menu-80x30-sim.png` and `menu-128x48-sim.png` (simulation render, not a
-hardware capture).  The captures use a simulated 194-entry FAT-OK snapshot;
-no SD card or FAT scan is present in the bench.  The 128x48 capture exposed a
-5-bit row truncation in `menu_char`/`menu_attr` that repeated the top of the
-menu in rows 34..47.  The row width is now tied to `ROW_W`, the caller passes
-the 6-bit renderer row unchanged, and the canonical framebuffer scan is
-invalidated on every page/MENU switch; the next full render rewrites every
-cell, including blank rows below the footer.  The frame test checks that rows
-below the footer are blank; the committed PNG was visually verified.
+`menu-80x30-sim.png` and `menu-128x48-sim.png` are both correct (simulation
+renders, not hardware captures).  The captures use a simulated 194-entry
+FAT-OK snapshot; no SD card or FAT scan is present in the bench.  The 128x48
+image is verified from the actual PNG: the title, first three list rows,
+state line and all three footer strips occur exactly once, `max_nonblack_row`
+is 247, and there are zero non-black rows at or below y=250, so the old
+repeated-list-below-footer defect is fixed by the merged 6-bit row guard.
 
 ## 6. Module-level area (Yosys `synth_gowin -family gw5a`)
 

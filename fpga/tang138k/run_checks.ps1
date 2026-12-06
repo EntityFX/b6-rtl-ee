@@ -78,7 +78,11 @@ if (-not $SkipIcarus) {
     @{ Name = 'icarus-128k-sram';  Top = 'besm6_tang138k_128k_sram_check';  Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-128k-ddr3';  Top = 'besm6_tang138k_128k_ddr3_check';  Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full';  Top = 'besm6_tang138k_full_video_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
-    @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') }
+    @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-8m33'; Top = 'besm6_tang138k_full_8m33_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-16m67'; Top = 'besm6_tang138k_full_16m67_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-20m-pll'; Top = 'besm6_tang138k_full_20m_pll_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-clk-profiles'; Top = 'besm6_tang138k_clk_profiles_check'; Extra = @('fpga/tang138k/check_wrappers.sv') }
   )
   foreach ($target in $elabTargets) {
     $log = Join-Path $logDir "$($target.Name)-$stamp.log"
@@ -105,7 +109,20 @@ if (-not $SkipIcarus) {
   Write-Host '=== smoke run'
   & $vvp $smokeVvp 2>&1 | Tee-Object -Append -FilePath $smokeLog | ForEach-Object { Write-Host $_ }
   if ($LASTEXITCODE -ne 0) { throw "smoke run failed; see $smokeLog" }
-  Write-Host 'PASS: smoke'
+  Write-Host 'PASS: smoke (25 MHz stub)'
+
+  # Recommended first-bitstream clock profile: SoC 8.33 MHz, pixel 25 MHz.
+  $smoke8Vvp = Join-Path $logDir "smoke-8m33-$stamp.vvp"
+  $smoke8Log = Join-Path $logDir "smoke-8m33-$stamp.log"
+  Write-Host '=== smoke 8.33 MHz compile'
+  $smoke8Compile = & $iverilog -g2012 -DBESM6_SIM -DTB_TANG138K_8M33 `
+    -s tb_besm6_tang138k -I sv/rtl -o $smoke8Vvp @smokeSrc 2>&1
+  $smoke8Compile | Tee-Object -FilePath $smoke8Log | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "8.33 MHz smoke compile failed; see $smoke8Log" }
+  Write-Host '=== smoke 8.33 MHz run'
+  & $vvp $smoke8Vvp 2>&1 | Tee-Object -Append -FilePath $smoke8Log | ForEach-Object { Write-Host $_ }
+  if ($LASTEXITCODE -ne 0) { throw "8.33 MHz smoke run failed; see $smoke8Log" }
+  Write-Host 'PASS: smoke (8.33 MHz SoC / 25 MHz pixel)'
 
   $pagingSrc = $sources + @('sv/tb/tb_besm6_tang138k_paging.sv')
   $pagingVvp = Join-Path $logDir "paging-$stamp.vvp"

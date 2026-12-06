@@ -834,8 +834,10 @@ A partial gallery now exists under
 Verilog, 640x480). The exact commands, per-image descriptions and measured
 values are in [`manifest.txt`](images/sim/manifest.txt).
 
-Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
-**TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
+Captured: **АЦПУ-128** early, newest after a 160-record MONSYS/assem.dub-style
+listing (records 114..159 with `STOP`), and after Home (retained history
+records 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
+A/Y/R/C/K/H/M0..M15 with decimal M indices and grouped-octal aux state),
 **DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at 80x30,
 5 x 24 at 128x48), **MENU** in both geometries (simulated 194-entry FAT-OK
 snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and a
@@ -843,24 +845,45 @@ full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
 render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
 `800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
 
+The ACPU page retains two visible pages: 92 rows at 128x48 and 56 rows at
+80x30 full (46/28 rows of scrollback), with PgUp/PgDn/Home/End. Compact mode
+keeps only its 24-row page. The directed `tb_besm6_video_text_scroll` test
+feeds 200 records and checks both full geometries, freeze-on-new-output and
+oldest-row drop. The extra wide ring measures **+6 BSRAM blocks** in
+module-level mapping (`12 DPX9B + 12 DPB` versus `18 DPX9B`); this is not a
+full-machine fit claim.
+Correct captures: **АЦПУ-128** early, newest (records 114..159) and Home
+(retained 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
+A/Y/R/C/K/H/M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x
+16 rows at 80x30, 5 x 24 at 128x48), **MENU in both geometries** (simulated
+194-entry FAT-OK snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both
+footer lines), and the full-frame **sync/DE/zero-X** proof. Every image is
+marked **"simulation render, not a hardware capture"**. The measured frame is
+`DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black
+pixels outside `DE`.
+
+**MENU at 128x48 is verified fixed from the actual PNG (merged `integ/138k`
+tree).** The capture source is
+`C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv`, SHA-256
+`f7dbbe7720184f4e068edb5703e8f2be1f70fe0c38759c73dd42759477f299c5`,
+guard PASS. The tool checks the real PNG, not just the transcript: the title,
+first three list rows, state line and all three footer strips must each occur
+exactly once, and no non-black pixel may remain at or below y=250. Result:
+`title=[21] list0=[41] list1=[51] list2=[61] state=[131] footer0=[221]
+footer1=[231] footer2=[241]`, `max_nonblack_row=247`,
+`nonblack_rows_>=250=0`, **PASS**. The old repeated-list defect below the
+footer is gone.
+
 The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
 behind the idle-cycle debug port; it is a deterministic capture stub, not a
 CPU/DRAM run. The MENU page uses a simulated 194-entry FAT-OK snapshot; no SD
-card or FAT scan is present in the bench.
+card or FAT scan is present in the bench. The ACPU stream is a scripted listing,
+not a live hosted-job capture.
 
-The 128x48 MENU capture exposed a real rendering defect: `menu_char` and
-`menu_attr` took a 5-bit row while WIDE128 has 48 rows (0..45), so rows 32..45
-truncated and repeated rows 0..13 in the lower half. The row width is now tied
-to `ROW_W`, the renderer passes its 6-bit `lr` without slicing, and the
-canonical framebuffer scan is invalidated on every page/MENU switch; the next
-full render rewrites every cell, including blank rows below the footer. The
-committed PNGs were visually checked after the fix; `tb_besm6_video_menu.sv`
-also checks that rows below the footer stay blank.
-
-Still pending: MENU SCAN/LOAD/DONE/ERROR state variants (supported by the
-page, not separately captured), and the LOADING/ERROR full-screen variants
-from the Phase 13 plan. The gallery remains a set of images plus this short
-section — no new Markdown document.
+Still pending: the 128x48 MENU repeat, MENU SCAN/LOAD/DONE/ERROR state
+variants (supported by the page, not separately captured), and the
+LOADING/ERROR full-screen variants from the Phase 13 plan. The gallery remains
+a set of images plus this short section — no new Markdown document.
 
 ### 5.2. Hybrid media DPI details
 
