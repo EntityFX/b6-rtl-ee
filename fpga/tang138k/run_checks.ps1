@@ -81,6 +81,7 @@ if (-not $SkipIcarus) {
     @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-vga-board'; Top = 'besm6_tang138k_vga_board_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-8m33'; Top = 'besm6_tang138k_full_8m33_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-8m33-32k'; Top = 'besm6_tang138k_full_8m33_32k_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-16m67'; Top = 'besm6_tang138k_full_16m67_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-20m-pll'; Top = 'besm6_tang138k_full_20m_pll_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-clk-profiles'; Top = 'besm6_tang138k_clk_profiles_check'; Extra = @('fpga/tang138k/check_wrappers.sv') }

@@ -46,6 +46,10 @@ Capacity limits:
 - **Tang 138K:** 128K×48 = 6.29 Mb > 6.12 Mb B-SRAM; measured Gowin mapping is
   32K = **96 SP blocks**, 64K = **192**, 128K = **384** > 340. The on-chip array
   for 128K is **never selected**; external SRAM or the DDR3 seam is required.
+  The **32K profile** (`besm6_tang138k_full_8m33_32k_top`, 8.333 / 25 MHz) is
+  a real 32768-word machine with the full 128×48 video and SD/FAT services,
+  not a debug stub; it uses 96 main SP blocks (~139/340 BSRAM total expected)
+  and is also a **routing/fmax experiment**.  64K remains the default.
 - **Tang 60K:** 32K×48 = 1.5 Mb fits in 118 BSRAM (**96 blocks, ~81 %**);
   64K×48 = 3.0 Mb (192 blocks) does not fit. Drums (24×32K words = 4.72 MB) do
   not fit in BSRAM; default is SD (`DRUM_ON_SD=1`), DDR3 seam optional.
@@ -62,6 +66,7 @@ width; the bus zero-extends to 24 bits.
 | A200T | `fpga/a200t/besm6_a200t_top.sv` | `fpga/a200t/` | XDC placeholders; Vivado Tcl never run |
 | Zynq | `fpga/zynq/rtl/besm6_zynq_top.sv` | `fpga/zynq/` | XDC/BD recipe, PS AXI-Lite |
 | Tang 138K | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | Dock pins from Sipeed (`tang138k_dock.cst`), not board-tested; Gowin Tcl never run |
+| Tang 138K 32K | `fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` | `fpga/tang138k/` | 32K real machine, 8.333/25 MHz; routing/fmax experiment; not board-tested |
 | Tang 60K | `fpga/tang60k/besm6_tang60k_top.sv` | `fpga/tang60k/` | 32K only; Dock pins from Sipeed (`tang60k_dock.cst`) + OSS experiment, not board-tested |
 
 Zynq PS interface: AXI4-Lite control at `0x43C00000` (boot/status, FIFO,

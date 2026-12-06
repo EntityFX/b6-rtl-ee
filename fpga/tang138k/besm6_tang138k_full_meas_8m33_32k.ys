@@ -1,0 +1,98 @@
+# Tang 138K FULL-machine mapped co-synthesis, 32K main memory @ 8.33 MHz SoC.
+#
+# Differs from besm6_tang138k_full_meas_8m33.ys ONLY in the main-memory
+# profile and the log/json output names:
+#
+#   chparam MEM_PROFILE=0  -> 32768 x 48 main array (96 SP blocks)
+#   (the 64K recipe uses MEM_PROFILE=1 -> 65536 x 48, 192 SP blocks)
+#
+# Everything else is the same full machine: SD/FAT menu + SD media, real
+# print + real media, full 128x48 three-page video, UART, PS/2/keys, timer,
+# RTC, and the same clock profile:
+#
+#   clk_soc = 50 MHz / 6 = 8_333_333 Hz
+#   clk_pix = 50 MHz / 2 = 25_000_000 Hz
+#
+# Hosted math is tied off with BESM6_NO_HOSTED_MATH (real besm6_math still
+# OOMs in Gowin techmap), exactly as in the 64K recipe.  Print, media, SD/FAT
+# menu and the full 128x48 three-page video stay real.
+#
+# This is a REAL 32768-word machine, not a debug stub.  It is also a
+# routing/fmax experiment: the 64K build measures ~235 BSRAM total, 192 of
+# them the main array; 32K frees 96 SP blocks, so the expected total is
+# ~139/340 BSRAM.  Main memory is BSRAM (not LUTRAM), so the LUT count should
+# be roughly unchanged (a slightly narrower 15-bit address removes a little
+# decode/compare logic).  Whether the freed blocks reduce congestion or
+# improve fmax/P&R time is a hypothesis for the routed build.  No fit, timing
+# or fmax claim is made here.
+#
+# The clock uses the portable free-running toggle FF for the 25 MHz pixel
+# clock and the registered counter for the 8.33 MHz SoC clock.  As in the
+# 64K 8m33 recipe, the BESM6_GOWIN_CLKDIV2 hardware-divider RTL path is
+# retained but NOT enabled: the installed GW5AST-138C chipdb exposes no
+# placeable CLKDIV2 BELs ("no BELs remaining to implement cell type
+# 'CLKDIV2'"), so nextpnr cannot use the vendor HCLK divider.
+#
+# Run from the repository root:
+#   yosys -Q -m slang \
+#         -l fpga/tang138k/logs/138k-8m33-32k/synth-8m33-32k.log \
+#         -s fpga/tang138k/besm6_tang138k_full_meas_8m33_32k.ys
+#
+# Outputs:
+#   fpga/tang138k/logs/138k-8m33-32k/besm6_tang138k_full_meas_8m33_32k.json
+#   fpga/tang138k/logs/138k-8m33-32k/stat-8m33-32k.json
+
+read_slang --single-unit --unroll-limit 16000 \
+  -D BESM6_NO_HOSTED_MATH=1 \
+  -f fpga/tang138k/besm6_tang138k_full_meas.f \
+  --top besm6_tang138k_full_meas_8m33_top
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
+hierarchy -check -top besm6_tang138k_full_meas_8m33_top
+chparam -set MEM_PROFILE 0 -set SOC_CLK_DIV 6 -set CLK_HZ 8333333 besm6_tang138k_full_meas_8m33_top
+hierarchy -top besm6_tang138k_full_meas_8m33_top
+proc
+check
+opt_expr
+check
+opt_clean
+opt -nodffe -nosdff
+fsm
+opt
+wreduce
+peepopt
+opt_clean
+opt
+memory -nomap -no-rw-check
+memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map_gw5a.v
+opt -fast -mux_undef -undriven -fine
+memory_map
+opt -undriven -fine
+techmap -map +/techmap.v -map +/gowin/arith_map.v
+opt -fast
+flatten
+iopadmap -bits -inpad IBUF O:I -outpad OBUF I:O -toutpad TBUF ~OEN:I:O -tinoutpad IOBUF ~OEN:O:I:IO A:top
+opt_clean
+dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 -cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r -cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x
+techmap -map +/gowin/cells_map.v
+techmap -map +/gowin/cells_latch.v
+opt_expr -mux_undef
+simplemap
+read_verilog -icells -lib -specify -DTIMING=1 +/abc9_model.v
+abc9 -maxlut 8 -W 500
+clean
+techmap -map +/gowin/cells_map.v
+opt_lut_ins -tech gowin
+hilomap -singleton -hicell VCC V -locell GND G
+clean
+# x is a don't-care; tie it to 0 so every DFF D has a real driver. This
+# removes the zero-driver DFFs that trip nextpnr create_passthrough_luts.
+setundef -zero
+autoname
+hierarchy -check
+check -noinit
+tee -q -o fpga/tang138k/logs/138k-8m33-32k/stat-8m33-32k.json stat -json
+stat
+blackbox =A:whitebox
+write_json fpga/tang138k/logs/138k-8m33-32k/besm6_tang138k_full_meas_8m33_32k.json

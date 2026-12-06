@@ -344,6 +344,18 @@ foreach ($betaValue in $Beta) {
   & $nextpnrExe @pnrArgs 2>&1 | ForEach-Object { Write-Host $_ }
   $pnrExit = $LASTEXITCODE
 
+  # nextpnr only warns when an SDC get_pins target is absent, which silently
+  # leaves that domain on the --freq fallback.  Treat it as a hard failure.
+  if ($useSdc -and (Test-Path -LiteralPath $log -PathType Leaf)) {
+    $pinMiss = @(Select-String -Path $log -Pattern "cell pin '.*' not found")
+    if ($pinMiss.Count -gt 0) {
+      Write-Host ''
+      Write-Host "ERROR: SDC cell pin target(s) not bound; refusing --freq fallback:"
+      $pinMiss | ForEach-Object { Write-Host ("  " + $_.Line.Trim()) }
+      $pnrExit = 1
+    }
+  }
+
   $stepOk = ($pnrExit -eq 0) -and (Test-Path -LiteralPath $routed)
 
   $packExit = $null
