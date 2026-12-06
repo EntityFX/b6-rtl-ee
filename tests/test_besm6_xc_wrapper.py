@@ -1120,6 +1120,11 @@ class TestWrapperSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.wrapper = (RTL / "besm6_xc_wrapper.sv").read_text(encoding="utf-8")
+        # Large wrapper sections are split into services/besm6_xc_*.svh.
+        cls.wrapper += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "services").glob("besm6_xc_*.svh"))
+        )
         cls.machine = (RTL / "besm6_machine.sv").read_text(encoding="utf-8")
         cls.machine_tb = (TB / "besm6_machine_tb.sv").read_text(encoding="utf-8")
         cls.core = (RTL / "besm6_core.sv").read_text(encoding="utf-8")

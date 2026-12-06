@@ -43,6 +43,9 @@ sv/rtl/
 `besm6_fetch_fifo.sv`, `besm6_fpu.sv`, `besm6_fpu_unit.sv`,
 `besm6_pipe_hazard.sv`, `besm6_pipe_if.sv`, `besm6_pipe_mem_if.sv`,
 `besm6_memory_if.sv`.
+`besm6_core_pipe.sv` разбит на секционные фрагменты
+`cpu/besm6_core_pipe_*.svh` (decl/fetch/if_id/id/hazard/ex/mem_wb/…); они
+включаются в прежнем порядке и не меняют иерархию или поведение.
 
 ### soc
 `besm6_bus.sv`, `besm6_mem_controller.sv`, `besm6_mem_bsram.sv`,
@@ -71,8 +74,11 @@ standalone-сборку при `-I sv/rtl`. Это структурное раз
 Там же лежат арифметические и elementary-функции, используемые сервисом.
 Функции media вынесены в `services/media/*.svh`, print — в
 `services/print/*.svh`, xc-wrapper — в `services/besm6_xc_sys_functions.svh`;
-они включаются внутри своих прежних владельцев. Periph-bridge merge helpers
-лежат в `soc/besm6_periph_merge_functions.svh`.
+они включаются внутри своих прежних владельцев. Крупные FSM также разрезаны:
+media — `besm6_media_{scan,rebuild,reidx,attach,e70,e71,file,scratch,find,mount}_fsm.svh`/state-фрагменты,
+print — `besm6_print_{decode,stream,numeric,finish,line}_fsm.svh`,
+xc-wrapper — `besm6_xc_{service_decls,state,supervisor,sys_tables,start_mux,mem_mux,mmio,fsm}.svh`.
+Periph-bridge merge helpers лежат в `soc/besm6_periph_merge_functions.svh`.
 `besm6_media_dpi.sv` — только simulation blackbox (hybrid), остаётся рядом с
 media и явно помечается как sim-only.
 

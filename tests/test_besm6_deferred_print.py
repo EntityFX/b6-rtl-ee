@@ -5,8 +5,10 @@ import tempfile
 import unittest
 
 from tests.test_besm6_service_fabric import find_iverilog
+from tests.rtl_paths import RtlRoot
 
 ROOT = Path(__file__).resolve().parents[1]
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 
 
 class DeferredPrintTests(unittest.TestCase):
@@ -20,8 +22,8 @@ class DeferredPrintTests(unittest.TestCase):
                      "besm6_media.sv", "besm6_rtc.sv", "besm6_xc_wrapper.sv"]
             build = subprocess.run(
                 [str(sim[0]), "-g2012", "-s", "tb_besm6_deferred_print", "-I",
-                 str(ROOT / "sv/rtl"), "-o", str(out),
-                 *(str(ROOT / "sv/rtl" / f) for f in files),
+                 str(RTL), "-o", str(out),
+                 *(str(RTL / f) for f in files),
                  str(ROOT / "sv/tb/tb_besm6_deferred_print.sv")],
                 cwd=ROOT, capture_output=True, text=True, timeout=120)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
