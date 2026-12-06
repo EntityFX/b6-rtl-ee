@@ -865,7 +865,7 @@ pixels outside `DE`.
 **MENU at 128x48 is verified fixed from the actual PNG (merged `integ/138k`
 tree).** The capture source is
 `C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv`, SHA-256
-`b7d3b3509941ddc8ca2edf5e1841fadeadaad9e2a8d8daf40fb5eb40ff358e1f`,
+`f7dbbe7720184f4e068edb5703e8f2be1f70fe0c38759c73dd42759477f299c5`,
 guard PASS. The tool checks the real PNG, not just the transcript: the title,
 first three list rows, state line and all three footer strips must each occur
 exactly once, and no non-black pixel may remain at or below y=250. Result:
