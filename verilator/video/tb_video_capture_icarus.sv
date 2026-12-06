@@ -151,14 +151,14 @@ module tb_video_capture_icarus #(
       $finish;
     end
 
-    measure_timing(hperiod, hlow, vperiod, vlow);
-
     repeat (2) @(posedge vsync_o);
 
     de_count = 0;
     nz_count = 0;
     blank_nz = 0;
     x_count  = 0;
+    $display("VIDEO_ICARUS frame_begin");
+    $fflush();
     for (int i = 0; i < FRAME_CLKS; i = i + 1) begin
       @(posedge vid_clk);
       if (^{rgb_o, de_o, hsync_o, vsync_o} === 1'bx)
@@ -173,6 +173,12 @@ module tb_video_capture_icarus #(
         blank_nz = blank_nz + 1;
       end
     end
+    $display("VIDEO_ICARUS frame_end");
+    $fflush();
+
+    // Measure sync timing after the frame is already in the binary buffer, so
+    // the measurement cannot change the captured frame's absolute cycle.
+    measure_timing(hperiod, hlow, vperiod, vlow);
 
     if ((de_count == PIXELS) && (x_count == 0) && (blank_nz == 0)) begin
       integer fd;

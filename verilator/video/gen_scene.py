@@ -143,7 +143,7 @@ KEY_ESC = b"\x1b"
 def scene_acpu_early() -> list[int]:
     rom: list[int] = []
     for n in range(30):
-        emit_print_line(rom, acpu_line(n), eol=True)
+        emit_print_line(rom, acpu_line(n), eol=(n != 29))
     rom.append(word(OP_WAIT_FRAMES, 2))
     rom.append(word(OP_END))
     return rom
