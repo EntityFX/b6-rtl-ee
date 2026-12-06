@@ -38,18 +38,21 @@ module besm6_rtc #(
     bcd2 = int'(hi) * 10 + int'(lo);
   endfunction
 
-  function automatic logic [3:0] hi_digit(input int v);
-    hi_digit = 4'(v / 10);
+  // Inputs are 0..99.  Keeping the division at seven bits instead of `int`
+  // avoids a 32-bit divider per decimal field.
+  function automatic logic [3:0] hi_digit(input logic [6:0] v);
+    hi_digit = 4'(v / 7'd10);
   endfunction
 
-  function automatic logic [3:0] lo_digit(input int v);
-    lo_digit = 4'(v % 10);
+  function automatic logic [3:0] lo_digit(input logic [6:0] v);
+    lo_digit = 4'(v - (7'(v / 7'd10) * 7'd10));
   endfunction
 
-  function automatic int days_in_month(input int month, input int year);
+  function automatic int days_in_month(input logic [3:0] month,
+                                       input logic [6:0] year);
     case (month)
-      2:       days_in_month = ((year % 4) == 0) ? 29 : 28;  // 2000+year
-      4, 6, 9, 11: days_in_month = 30;
+      4'd2:       days_in_month = ((year % 7'd4) == 0) ? 29 : 28;  // 2000+year
+      4'd4, 4'd6, 4'd9, 4'd11: days_in_month = 30;
       default: days_in_month = 31;
     endcase
   endfunction
@@ -73,33 +76,50 @@ module besm6_rtc #(
     init_day   = bcd2(DATE_INIT[47:46], DATE_INIT[45:42]);
   end
 
-  int dsec_q, sec_q, min_q, hour_q, day_q, month_q, year_q;
+  // Small counters: decisecond/second/minute 0..59, hour 0..23, day 1..31,
+  // month 1..12, year 0..99.
+  logic [6:0] dsec_q, sec_q, min_q, hour_q, day_q, month_q, year_q;
   logic [47:0] elapsed_q;
   logic [31:0] div_q;
   logic        tick_q;
 
   assign tick_o = tick_q;
 
+  // One /10 per displayed field, shared by the high and low BCD digit.
+  logic [6:0] q10_sec, q10_min, q10_hour, q10_day, q10_month, q10_year;
+  assign q10_sec   = sec_q   / 7'd10;
+  assign q10_min   = min_q   / 7'd10;
+  assign q10_hour  = hour_q  / 7'd10;
+  assign q10_day   = day_q   / 7'd10;
+  assign q10_month = month_q / 7'd10;
+  assign q10_year  = year_q  / 7'd10;
+
   always_comb begin
     date_word_o = 48'd0;
-    date_word_o[3:0]   = lo_digit(dsec_q);
-    date_word_o[7:4]   = lo_digit(sec_q);
-    date_word_o[11:8]  = hi_digit(sec_q);
-    date_word_o[15:12] = lo_digit(min_q);
-    date_word_o[19:16] = hi_digit(min_q);
-    date_word_o[23:20] = lo_digit(hour_q);
-    date_word_o[25:24] = 2'(hi_digit(hour_q));
-    date_word_o[29:26] = lo_digit(year_q);
-    date_word_o[33:30] = hi_digit(year_q);
-    date_word_o[37:34] = lo_digit(month_q);
-    date_word_o[41:38] = hi_digit(month_q);
-    date_word_o[45:42] = lo_digit(day_q);
-    date_word_o[47:46] = 2'(hi_digit(day_q));
+    date_word_o[3:0]   = 4'(dsec_q);
+    date_word_o[7:4]   = 4'(sec_q   - (q10_sec   * 7'd10));
+    date_word_o[11:8]  = 4'(q10_sec);
+    date_word_o[15:12] = 4'(min_q   - (q10_min   * 7'd10));
+    date_word_o[19:16] = 4'(q10_min);
+    date_word_o[23:20] = 4'(hour_q  - (q10_hour  * 7'd10));
+    date_word_o[25:24] = 2'(q10_hour);
+    date_word_o[29:26] = 4'(year_q  - (q10_year  * 7'd10));
+    date_word_o[33:30] = 4'(q10_year);
+    date_word_o[37:34] = 4'(month_q - (q10_month * 7'd10));
+    date_word_o[41:38] = 4'(q10_month);
+    date_word_o[45:42] = 4'(day_q   - (q10_day   * 7'd10));
+    date_word_o[47:46] = 2'(q10_day);
   end
 
   assign seconds_o = elapsed_q;
 
-  always_ff @(posedge clk or posedge rst) begin
+  // Synchronous reset: the calendar registers reset to the BCD DATE_INIT
+  // value, which is not a legal asynchronous reset value for the Gowin
+  // DFF legalizer.  The board reset is already synchronised to clk, so a
+  // synchronous reset costs no behaviour there and keeps the full 138K
+  // synthesis legal.  It also keeps the directed RTC test's "init date is
+  // visible immediately after reset" contract.
+  always_ff @(posedge clk) begin
     if (rst) begin
       dsec_q   <= init_dsec;
       sec_q    <= init_sec;
