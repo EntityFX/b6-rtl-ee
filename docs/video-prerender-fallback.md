@@ -17,6 +17,18 @@ cell in the same clock as the framebuffer write.
 
 ## 2. Scheme
 
+### 2.1 Status bar first (cheap)
+
+The measured merged-branch longest video chain (301 cells) runs through the
+CPI 64-bit divider and the status formatter, not `fb_rd_addr`.  The status bar
+is only the top two character rows: 2 × 128 × 16 = **4,096 bits**.  Pre-render
+those 256 cells once per frame (or once per second for the time/CPI fields)
+into 256×16 registers or **1 BSRAM**, and have the scan path read them.  This
+removes `status_char`, the CPI/time/page formatting and the CPI divider cone
+from the 25 MHz pixel path at a cost of ~1 BSRAM or 256 DFF.
+
+### 2.2 DEBUG/MENU page RAM
+
 Add one **pre-render page RAM** for the DEBUG/MENU pages:
 
 ```
@@ -38,10 +50,12 @@ Two phases per frame, both inside vertical blanking:
 
 Budget: 6144 × 16 = 98,304 bits.  At 18,432 bits per `DPX9B`, that is **6
 DPX9B blocks** (minimum 5.33).  The measured merged-branch full machine is
-222/340 BSRAM (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9); adding 6 gives
-**228/340 (67.1 %), 112 free**.  If DEBUG and MENU need separate RAMs because a
-page switch must preserve both, the cost is 12 blocks → 234/340 (68.8 %), 106
-free.  Prefer one shared RAM and re-render on page change.
+222/340 BSRAM (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9); a status-bar pre-render
+is +1 BSRAM (or 256 DFF), and the page pre-render is +6 DPX9B: **229/340
+(67.4 %), 111 free** (228/340 if the status bar uses DFF).  If DEBUG and MENU
+need separate RAMs because a page switch must preserve both, the cost is 12
+page blocks → 235/340 (69.1 %), 105 free.  Prefer one shared page RAM and
+re-render on page change.
 
 Timing: 6144 cells × 2 pixel clocks = 12,288 clocks = 0.49 ms at 25 MHz.  The
 640×480 vblank is ~45 lines × 800 pixels = 36,000 clocks = 1.44 ms, so the

@@ -493,24 +493,33 @@ during both multiply states): **~2078 DFF by calculation**, LUT/chain expected
 ≈9157/160 but not re-synthesized while the 8.33 build owns the lock.  The
 remaining 160-cell print chain starts at `itm_map`, not the decimal engine.
 
-**D4 LUT-branch video verification (static).**  In `opt/138k-lut` the pixel
-path no longer contains variable `hc/5`, `hc%5`, `vc/10`, `vc%10`
-(`fb_rd_addr` uses registered `hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` use
-`hc_pix_q`/`vc_pix_q`).  Remaining arithmetic is constant and small:
-`phys_row` is a compare/subtract by 48 (not a divider), `page_addr * 128` is a
-shift, `(row-TEXT_TOP)*MEM_WPR` is a shift/add for `MEM_WPR=5`, `div10_8` is a
-constant ×205>>11 in the status/decimal formatter, and `dec_digit`'s `%10` is
-only on a 3-bit loop constant.  No 12-bit variable divider remains on
-`fb_rd_addr`/`hc_d1`/`vc_d1`.
+**D4 LUT-branch video verification (static, measured on the merged 8.33 synth
+JSON).**  In `opt/138k-lut` the pixel path no longer contains variable `hc/5`,
+`hc%5`, `vc/10`, `vc%10` (`fb_rd_addr` uses registered
+`hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` use `hc_pix_q`/`vc_pix_q`).  Remaining
+arithmetic is constant and small: `phys_row` is a compare/subtract by 48 (not a
+divider), `page_addr * 128` is a shift, `(row-TEXT_TOP)*MEM_WPR` is a
+shift/add for `MEM_WPR=5`, `div10_8` is a constant ×205>>11 in the
+status/decimal formatter, and `dec_digit`'s `%10` is only on a 3-bit loop
+constant.  **However**, `tools/netlist_ltp.py` on the merged 8.33 synth JSON
+(98,090 cells) still reports a **301-cell longest chain** (300 cells in
+`u_video`), only 7 cells shorter than the 308-cell baseline.  The chain runs
+through `div_num` (the CPI 64-bit divider) and status formatting, not
+`fb_rd_addr`/`hc_d1`/`vc_d1`.  The pixel-address divider removal therefore did
+**not** remove the dominant video cone.  The cheap next step is a status-bar
+pre-render (2×128×16 = 4,096 bits, 1 BSRAM or 256 DFF) so the CPI/time/page
+formatter leaves the pixel path; the DEBUG/MENU page pre-render remains the
+6-DPX9B fallback.
 
 **D5 pre-render fallback (design only).**  If a formatter cone remains, use a
 128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM), filled
 during blanking by the existing `debug_char`/`menu_char` functions at 2 clocks
 per cell (12,288 clocks, well inside the ~36,000-clock vblank), then scanned
 like `page0`/`page1`.  Budget: the measured merged branch is **222/340 BSRAM**;
-one 6-DPX9B pre-render RAM gives **228/340 (67.1 %), 112 free**; separate
-DEBUG+MENU RAMs give 234/340 (68.8 %), 106 free.  Details and validation plan:
-`docs/video-prerender-fallback.md`.
+a status-bar pre-render is +1 BSRAM (or 256 DFF), and the page pre-render is +6
+DPX9B: **229/340 (67.4 %), 111 free** (or 228/340 if the status bar uses
+DFF).  Separate DEBUG+MENU RAMs give 235/340 (69.1 %), 105 free.  Details and
+validation plan: `docs/video-prerender-fallback.md`.
 
 ## 3. Optimization backlog
 
