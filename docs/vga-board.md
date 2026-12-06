@@ -4,7 +4,7 @@
 OSS-buildable VGA path around the existing BESM-6 text video/UI core.  It does
 **not** claim a board bitstream, a fit, timing closure, a working DAC, a monitor,
 a real keyboard or an HDMI link.  OSS HDMI remains blocked
-([`hdmi-oss-probe.md`](hdmi-oss-probe.md)); VGA on the 2x20P/camera header is
+([`hdmi-oss-probe.md`](boardtop-readiness.md)); VGA on the 2x20P/camera header is
 the fallback.
 
 The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
@@ -126,7 +126,7 @@ here.  The default board wrapper keeps `SD_MENU=0` (the buildable 60B path).
 ## 4. Pin provenance and placeholder CSTs
 
 The fifteen VGA balls come from the OV5640 camera-net table in
-[`vga-ps2-pinmap.md`](vga-ps2-pinmap.md) §2.  They are **not** a verified
+[`vga-ps2-pinmap.md`](tangconsole-138k-pinout.md) §2.  They are **not** a verified
 physical 2x20P header map.  The official Sipeed CSTs list these as camera
 signals; the dockboard schematic / continuity test is still required.
 

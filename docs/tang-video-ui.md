@@ -207,7 +207,7 @@ projects.
   the TMDS pins are tied low.  A real HDMI build needs `HDMI_PHY_IMPL=1`, the
   5x pixel clock, the Gowin `OSER10`/`ELVDS_OBUF` constraints, the Dock
   TMDS/HPD pin constraints, and the vendor `VCCX` setting.  See
-  [`hdmi-tx.md`](hdmi-tx.md).
+  [`hdmi-tx.md`](boardtop-readiness.md).
 * **VGA DAC/connector.**  `rgb_o`/`hsync_o`/`vsync_o`/`de_o` are a digital
   pixel stream.  A VGA connector needs a resistor DAC or an analog front end.
 * **PS/2 electrical layer and pins.**  PS/2 is open-drain and often 5 V; use

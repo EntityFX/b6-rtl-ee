@@ -42,7 +42,7 @@ The three user-key locations are now real in
 [`fpga/tang60k/tang60k_dock.cst`](../fpga/tang60k/tang60k_dock.cst) and
 [`fpga/tang138k/tang138k_dock.cst`](../fpga/tang138k/tang138k_dock.cst)
 (AB13/Y12/AA13) and are listed in
-[`docs/dock-pinout.md`](dock-pinout.md).  The keys are active-low, so the
+[`docs/tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md).  The keys are active-low, so the
 active-high `rst_btn_i` needs an inverter in the board wrapper.  The legacy
 [`fpga/tang60k/tang60k_keyboard_placeholder.cst`](../fpga/tang60k/tang60k_keyboard_placeholder.cst)
 still uses **fake pin numbers** for the optional PS/2 pair and reset key; the

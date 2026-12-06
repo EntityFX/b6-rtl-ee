@@ -107,7 +107,7 @@ drums → `+DRUM0/1/14/16/17`. Больше двух дополнительны�
 B-тома трапал.
 
 Dhrystone-результаты, ранее входившие в bootstrap-документ, сведены в
-[`regression.md`](regression.md).
+[`regression.md`](verification.md).
 
 ## Native RTL proof: raw `.dub` (06.12.2026)
 

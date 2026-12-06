@@ -78,6 +78,12 @@ in-flight документ. После его слияния `[planned]` зам�
   PASS/FAIL/NOT CHECKED по гейтам, SHA артефактов и открытые пункты; не
   дублирует `performance.md`/`boards.md`. R1-MATH и R1-FAST — отдельные
   релизы.
+- [`build-profiles.md`](build-profiles.md) — профили сборки (core, soc,
+  r0-138k, r0-138k-vga, r0-138k-32k, full-138k, sim-fast, sim-rtl), команды и
+  шаблон evidence manifest; фиксирует, что каждый профиль **не** доказывает.
+- [`repo-inventory.md`](repo-inventory.md) — датированный снимок worktree,
+  веток, незакоммиченных файлов и артефактов вне Git; правила, что нельзя
+  удалять автоматически.
 - [`verification.md`](verification.md) §5.2 — hybrid C++ media через DPI
   (бывший `hybrid-media-dpi.md`).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
