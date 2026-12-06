@@ -76,8 +76,8 @@ in-flight документ. После его слияния `[planned]` зам�
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
   SoC-stub; evidence к `boot.md` (временно остаётся до Wave 2).
 - [`tang138k-clocking.md`](tang138k-clocking.md) — SoC/pixel делители Tang 138K,
-  профили 25/12,5/10/8,33 МГц, UART/SD/RTC-делители и рекомендуемый первый
-  bitstream (8,33 МГц); supporting к `boards.md` §2.1.
+  порядок 8,33 → 16,67 → 20 (PLL) → 25/33 МГц, UART/SD/RTC-делители и
+  рекомендуемый первый bitstream (8,33 МГц); supporting к `boards.md` §2.1.
 - [`diagrams/DESIGN.md`](diagrams/DESIGN.md) — правила схем.
 
 ## Порядок чтения

@@ -35,20 +35,24 @@ takes `clk_50m_i` and instantiates `besm6_tang_clock`.
 
 * **`PLL_IMPL=0` (default, OSS-buildable):** two independent integer dividers
   from the 50 MHz oscillator.  `clk_pix` is always 50/2 = 25 MHz (close to the
-  25.175 MHz VGA clock).  `clk_soc` is 50/`SOC_CLK_DIV`: 25, 12.5, 10 or
-  8.33 MHz for `SOC_CLK_DIV=2/4/5/6`.  The pixel clock is never lowered with
+  25.175 MHz VGA clock).  `clk_soc` is 50/`SOC_CLK_DIV`: 25, 16.67, 12.5, 10 or
+  8.33 MHz for `SOC_CLK_DIV=2/3/4/5/6`.  The pixel clock is never lowered with
   the SoC clock.  It is **not** a PLL, the VGA period is not exact, and
   `clk_pix_5x_o` is low so the TMDS PHY is not usable.  The clocks free-run
   through reset, so the SoC reset synchronizer sees edges and initializes
   correctly.  See [`tang138k-clocking.md`](tang138k-clocking.md) for the full
-  profile table and the recommended 8.33 MHz first-bitstream profile.
+  profile table and the recommended 8.33 MHz first-bitstream profile (the
+  order is 8.33 -> 16.67 -> 20 PLL -> 25/33).
 * **`PLL_IMPL=1` (Gowin EDA):** replace the stub branch with the generated PLLA
   wrapper.  Suggested 50 -> 33.0 MHz settings (verify the VCO range in the
   Gowin IP Core Generator):
   `IDIV=2, MDIV=33, ODIV=25 -> 33.0 MHz`.
-  A second output/PLLA is needed for 25.175 MHz, and a 125.875 MHz output for
-  the 5x TMDS bit clock.  The generated wrapper is vendor IP and is not
-  committed here; without it the PLL branch holds the clocks low.
+  The optional 20 MHz performance profile uses
+  `IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz` (VCO 800 MHz); see
+  [`tang138k-clocking.md`](tang138k-clocking.md) §3.1.  A second output/PLLA is
+  needed for 25.175 MHz, and a 125.875 MHz output for the 5x TMDS bit clock.
+  The generated wrapper is vendor IP and is not committed here; without it the
+  PLL branch holds the clocks low.
 
 The Dock reset/user key on **AA13 is active-low**.  The board top takes
 `dock_rst_n_i` and inverts it internally to the active-high SoC reset.  It is

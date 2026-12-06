@@ -96,6 +96,14 @@ class TestClockSource:
         assert "64'(CLK_HZ) * 60" in loader
         assert "64'(CLK_HZ) * 2" in loader
 
+    def test_uart_divider_is_rounded_everywhere(self) -> None:
+        top = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+        uart_key = (RTL / "besm6_uart_key.sv").read_text(encoding="utf-8")
+        loader = (RTL / "besm6_sd_loader_top.sv").read_text(encoding="utf-8")
+        assert "(SOC_CLK_HZ + UART_BAUD_EFF / 2)" in top
+        assert "(CLK_HZ + BAUD_EFF / 2)" in uart_key
+        assert "(CLK_HZ + BAUD_EFF / 2)" in loader
+
     def test_recommended_profile_wrapper(self) -> None:
         text = (FPGA / "besm6_tang138k_full_8m33_top.sv").read_text(
             encoding="utf-8"
@@ -104,6 +112,70 @@ class TestClockSource:
         assert ".CLK_HZ      (8_333_333)" in text
         # The pixel clock is never lowered with the SoC clock.
         assert "25.000 MHz" in text
+
+    def test_optional_20m_pll_profile(self) -> None:
+        text = (FPGA / "besm6_tang138k_full_20m_pll_top.sv").read_text(
+            encoding="utf-8"
+        )
+        assert ".CLK_HZ         (20_000_000)" in text
+        assert ".VIDEO_CLK_HZ   (25_175_000)" in text
+        assert ".PLL_IMPL       (1)" in text
+        # The integer stub cannot make a true 20 MHz clock (2.5-cycle period).
+        assert "2.5 input cycles" in text
+        assert "shortest period is therefore 40 ns = 25 MHz" in text
+        # Derived dividers named in the header (round-to-nearest UART).
+        assert "UART 174" in text
+        assert "SD init half 25" in text
+        assert "RTC 2 000 000" in text
+
+    def test_intermediate_16m67_profile(self) -> None:
+        text = (FPGA / "besm6_tang138k_full_16m67_top.sv").read_text(
+            encoding="utf-8"
+        )
+        assert ".SOC_CLK_DIV (3)" in text
+        assert ".CLK_HZ      (16_666_666)" in text
+        assert ".PLL_IMPL    (0)" in text
+        assert "16.667 MHz" in text
+        # Pixel clock stays 25 MHz; intermediate step, not a PLL profile.
+        assert "25.000 MHz" in text
+        assert "145" in text
+        assert "387.6 kHz" in text
+        assert "1 666 666" in text
+        # Elaboration of the full wrapper is covered by run_checks.ps1.
+        assert "besm6_tang138k_full_16m67_top" in (
+            ROOT / "fpga" / "tang138k" / "besm6_tang138k.f"
+        ).read_text(encoding="utf-8")
+        assert "besm6_tang138k_full_16m67_check" in (
+            FPGA / "check_wrappers.sv"
+        ).read_text(encoding="utf-8")
+
+    def test_16m67_derived_dividers(self) -> None:
+        # Same formulas as besm6_tang138k_top / besm6_sd_loader_top.
+        clk_hz = 50_000_000 // 3          # 16_666_666
+        baud = 115200
+        uart_div = (clk_hz + baud // 2) // baud
+        sd_half = (clk_hz + 799_999) // 800_000
+        sd_sclk = clk_hz / (2 * sd_half + 1)
+        rtc_div = clk_hz // 10
+        assert uart_div == 145
+        actual_baud = clk_hz / uart_div
+        assert abs(actual_baud - baud) / baud < 0.005
+        assert sd_half == 21
+        assert 380_000 < sd_sclk < 400_000
+        assert rtc_div == 1_666_666
+
+    def test_20m_derived_dividers(self) -> None:
+        # Same formulas as besm6_tang138k_top / besm6_sd_loader_top.
+        clk_hz = 20_000_000
+        baud = 115200
+        uart_div = (clk_hz + baud // 2) // baud
+        sd_half = (clk_hz + 799_999) // 800_000
+        sd_sclk = clk_hz / (2 * sd_half + 1)
+        rtc_div = clk_hz // 10
+        assert uart_div == 174
+        assert sd_half == 25
+        assert 390_000 < sd_sclk < 400_000
+        assert rtc_div == 2_000_000
 
     def test_sdc_matches_clock_tree(self) -> None:
         text = (FPGA / "tang138k.sdc").read_text(encoding="utf-8")
@@ -139,10 +211,16 @@ class TestClockSimulation:
         assert run.returncode == 0, out
         assert "TB_BESM6_TANG_CLOCK PASS" in out, out[-4000:]
         assert "CLK_FAIL" not in out, out[-4000:]
-        # The four profile frequencies and the 115200 dividers.
+        # The profile frequencies and the round-to-nearest 115200 dividers.
         assert "div2=25000000Hz" in out
+        assert "div3=16666666Hz" in out
         assert "div6=8333333Hz" in out
-        assert "UART_DIV div2=217 div4=108 div5=86 div6=72" in out
+        assert "UART_DIV div2=217 div3=145 div4=109 div5=87 div6=72" in out
+        assert "UART_DIV20 div20=174" in out
+        # Explicit /3 evidence: 60 ns SoC, 40 ns pixel, 145*60 ns UART bit.
+        assert "CLK_OK clk_soc_div3 = 60000" in out
+        assert "CLK_OK clk_pix_div3 = 40000" in out
+        assert "CLK_OK uart_div3_bit = 8700000" in out
 
     def test_sd_init_divider(self, tmp_path: Path) -> None:
         sim = _find_iverilog()
@@ -170,7 +248,11 @@ class TestClockSimulation:
         assert run.returncode == 0, out
         assert "TB_BESM6_SD_SPI_DIVIDER PASS" in out, out[-4000:]
         assert "SD_DIV_FAIL" not in out, out[-4000:]
-        assert "25MHz=32 12.5MHz=16 10MHz=13 8.33MHz=11" in out
+        assert "25MHz=32 16.67MHz=21 12.5MHz=16 10MHz=13 8.33MHz=11" in out
+        assert "20MHz=25" in out
+        # Explicit /3 SD evidence: half=21, high=21*60 ns, low=22*60 ns.
+        assert "SD_DIV_OK sd_init_high_soc3 = 1260000" in out
+        assert "SD_DIV_OK sd_init_low_soc3 = 1320000" in out
 
     def test_illegal_divider_is_rejected(self, tmp_path: Path) -> None:
         sim = _find_iverilog()

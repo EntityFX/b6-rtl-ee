@@ -13,13 +13,18 @@
 #
 #   Profile table (see docs/tang138k-clocking.md):
 #     SOC_CLK_DIV=2 -> 25.000 MHz   legacy stub (clk_soc == clk_pix)
+#     SOC_CLK_DIV=3 -> 16.667 MHz   intermediate (60 ns, no PLL)
 #     SOC_CLK_DIV=4 -> 12.500 MHz
 #     SOC_CLK_DIV=5 -> 10.000 MHz
 #     SOC_CLK_DIV=6 ->  8.333 MHz   recommended first-bitstream profile
 #
 #   The generated-clock lines below match the DEFAULT profile (div 2).  For a
 #   lower SoC clock change `-divide_by` on clk_soc_stub to SOC_CLK_DIV and use
-#   the g_soc_div pin.  Example for the recommended 8.33 MHz profile:
+#   the g_soc_div pin.  Examples:
+#     # 16.667 MHz intermediate profile:
+#     create_generated_clock -name clk_soc_stub -source [get_ports {clk_50m_i}] \
+#       -divide_by 3 [get_pins {u_clock/g_soc_div.soc_clk_q}]
+#     # recommended 8.33 MHz profile:
 #     create_generated_clock -name clk_soc_stub -source [get_ports {clk_50m_i}] \
 #       -divide_by 6 [get_pins {u_clock/g_soc_div.soc_clk_q}]
 #
@@ -27,10 +32,13 @@
 #   Replace the stub branch with the generated PLLA wrapper.  Suggested
 #   50 -> 33 MHz settings (verify in the Gowin IP Core Generator):
 #     IDIV=2, MDIV=33, ODIV=25 -> 33.0 MHz
+#   Optional 20 MHz performance profile (exact SoC output):
+#     IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz (VCO 800 MHz)
 #   The pixel PLL needs 25.175 MHz, and 125.875 MHz if the TMDS PHY is used.
 #   The exact instance/pin names must match the generated IP, e.g.:
 #     create_generated_clock -name clk_soc -source [get_ports {clk_50m_i}] \
 #       -divide_by 50 -multiply_by 33 [get_pins {pll/CLKOUT0}]
+#     # 20 MHz profile: -divide_by 5 -multiply_by 2
 #     create_generated_clock -name clk_pix -source [get_ports {clk_50m_i}] \
 #       -divide_by 200 -multiply_by 1007 [get_pins {pll/CLKOUT1}]
 #

@@ -47,9 +47,13 @@
 //   The divider FFs have initial values so simulation is deterministic; Gowin
 //   maps the init value to the FF power-up state.
 //
-// PLL_IMPL = 1 (Gowin EDA)
+//   PLL_IMPL = 1 (Gowin EDA)
 //   Requires a generated Gowin PLLA wrapper (not committed; see
-//   docs/dock-pinout.md and docs/tang-video-ui.md).  Suggested settings for
+//   docs/dock-pinout.md and docs/tang-video-ui.md).  The optional 20 MHz
+//   performance profile uses this path: IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz
+//   SoC (VCO 800 MHz) and 25.175 MHz pixel.  The integer stub cannot make a
+//   true 20 MHz clock (period 2.5 input cycles; the shortest 50 MHz-edge period
+//   is 40 ns = 25 MHz), so 20 MHz is PLL-only.  Suggested 33 MHz settings for
 //   the 60K Dock (verify the VCO range in the Gowin IP Core Generator):
 //
 //     fclkin = 50 MHz
@@ -72,8 +76,9 @@ module besm6_tang_clock #(
   // 0 = integer-divider stub, 1 = use the generated Gowin PLLA wrapper.
   parameter int PLL_IMPL = 0,
   // Stub only: clk_soc = 50 MHz / SOC_CLK_DIV.  2 = 25 MHz (legacy),
-  // 4 = 12.5 MHz, 5 = 10 MHz, 6 = 8.333 MHz.  Any integer >= 2 is legal; the
-  // profile table in docs/tang138k-clocking.md documents the tested ones.
+  // 3 = 16.667 MHz, 4 = 12.5 MHz, 5 = 10 MHz, 6 = 8.333 MHz.  Any integer
+  // >= 2 is legal; the profile table in docs/tang138k-clocking.md documents the
+  // tested ones.
   parameter int SOC_CLK_DIV = 2
 ) (
   input  logic clk_50m_i,

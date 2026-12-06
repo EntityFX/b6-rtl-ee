@@ -56,7 +56,8 @@ module besm6_tang138k_top #(
   parameter int BOARD_CLK_HZ      = 50_000_000,
   // PLL_IMPL=0 stub only: clk_soc = BOARD_CLK_HZ / SOC_CLK_DIV, while
   // clk_pix stays BOARD_CLK_HZ / 2.  Supported profiles: 2 (25 MHz),
-  // 4 (12.5 MHz), 5 (10 MHz), 6 (8.33 MHz, recommended for the full machine).
+  // 3 (16.667 MHz), 4 (12.5 MHz), 5 (10 MHz), 6 (8.33 MHz, recommended for
+  // the full machine).
   parameter int SOC_CLK_DIV       = 2,
   // Actual SoC clock for PLL_IMPL=1.  For PLL_IMPL=0 it must equal the derived
   // BOARD_CLK_HZ/SOC_CLK_DIV; the elaboration check below enforces that so a
@@ -236,6 +237,9 @@ module besm6_tang138k_top #(
     if (UART_BAUD < 1 || (SOC_CLK_HZ / UART_BAUD) < 16) begin
       $error("besm6_tang138k_top: UART_BAUD too high for SOC_CLK_HZ (need >=16 clocks/bit)");
     end
+    if (PLL_IMPL == 1 && (CLK_HZ < 1 || VIDEO_CLK_HZ < 1)) begin
+      $error("besm6_tang138k_top: PLL_IMPL=1 needs a positive CLK_HZ and VIDEO_CLK_HZ");
+    end
   end
 
   // ---------------------------------------------------------------------
@@ -391,8 +395,13 @@ module besm6_tang138k_top #(
   logic [47:0] sys_rdata;
   logic        sys_error;
 
-  localparam int UART_DIV = (SOC_CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD)) < 1
-                              ? 1 : (SOC_CLK_HZ / (UART_BAUD < 1 ? 1 : UART_BAUD));
+  // UART bit-period divider: round-to-nearest SoC clocks per bit.  Rounding
+  // (rather than floor) slightly lowers the baud error; it is used by the
+  // startup CSR writer and must match besm6_uart_key / besm6_sd_loader_top.
+  localparam int UART_BAUD_EFF = (UART_BAUD < 1) ? 1 : UART_BAUD;
+  localparam int UART_DIV_RAW =
+      (SOC_CLK_HZ + UART_BAUD_EFF / 2) / UART_BAUD_EFF;
+  localparam int UART_DIV = (UART_DIV_RAW < 1) ? 1 : UART_DIV_RAW;
 
   localparam logic [2:0] CFG_DELAY = 3'd0;
   localparam logic [2:0] CFG_REQ   = 3'd1;
