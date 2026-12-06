@@ -616,6 +616,10 @@ class TestBesm6Rtl(unittest.TestCase):
     def test_media_e57_assign_takes_unit_from_m13(self):
         """E57 ASSIGN must follow HostedStorageService.Files.cs M[13]."""
         media = (RTL / "besm6_media.sv").read_text(encoding="utf-8")
+        media += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "services" / "media").glob("*.svh"))
+        )
         self.assertIn("input  logic [224:0] m_flat_i = 225'd0", media)
         self.assertIn("function automatic logic [47:0] m_at", media)
         self.assertIn("m_at(m_flat_i, 13) & 7'h7F", media)

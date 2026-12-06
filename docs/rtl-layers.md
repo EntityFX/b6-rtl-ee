@@ -59,6 +59,9 @@ sv/rtl/
 `besm6_soc_dram_top.sv`, `besm6_soc_full_top.sv`, `besm6_soc_mmu_top.sv`,
 `besm6_soc_monsys_top.sv`, `besm6_soc_periph_top.sv`,
 `besm6_soc_complete_top.sv`.
+Секции `besm6_soc_complete_top` вынесены в
+`soc/besm6_soc_{boot,bus,irq,supervisor,services,periph,uart,timer,cpu,paged_mmu}.svh`;
+они включаются в исходном порядке.
 
 ### services
 `besm6_extracode.sv`, `besm6_xc_wrapper.sv`, `besm6_math.sv`,
@@ -71,6 +74,8 @@ standalone-сборку при `-I sv/rtl`. Это структурное раз
 Таблица CORDIC и десятичные функции вынесены в `services/math/*.svh` и
 включаются внутри `besm6_math`, оставаясь в прежней области имён. Это текстовые
 фрагменты, не самостоятельные модули и не границы отдельного синтеза.
+Утилиты и FSM math также вынесены в `services/math/besm6_math_util_functions.svh`
+и `services/math/besm6_math_fsm.svh`.
 Там же лежат арифметические и elementary-функции, используемые сервисом.
 Функции media вынесены в `services/media/*.svh`, print — в
 `services/print/*.svh`, xc-wrapper — в `services/besm6_xc_sys_functions.svh`;
