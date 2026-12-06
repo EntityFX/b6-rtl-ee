@@ -31,6 +31,13 @@
 | **Roadmap** | 13 фаз, gates, MIN/FULL, critical path, risks; ADR/audit/cleanup/deferred dispatcher | фазы/гейты/артефакты | Фаза закрыта только измерением или симуляционным транскриптом | acceptance matrix | [`roadmap.md`](roadmap.md) |
 | **Education** | Студенческое руководство и лабы | `.dub`, меню, страницы, octal | Учебный пакет не меняет архитектурный контракт | лабы + quick reference | [`edu/README.md`](edu/README.md) |
 
+### 1.1. Схемы
+
+- [`../besm6-machine-architecture.svg`](../besm6-machine-architecture.svg) — машина с периферией: SoC, 64K×48 BSRAM, SD/FAT и media, видео/UI, ввод, RTC, clock/reset.
+- [`../besm6-core-architecture.svg`](../besm6-core-architecture.svg) — конвейерное ядро: IF/ID/EX/MEM-WB, fetch FIFO, hazard/forwarding, порты памяти и экстракодов.
+
+Обе схемы — логическая RTL-архитектура. Это **не** timing-отчёт, не fit и не подтверждение железа; статусы (pixel 25 МГц, hosted math OFF, VGA/RGB666) отмечены на схеме машины.
+
 ## 2. Поток загрузки
 
 ```text

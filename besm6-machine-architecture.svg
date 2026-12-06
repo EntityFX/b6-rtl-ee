@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1260" viewBox="0 0 1800 1260">
+<defs>
+<marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#42678c"/></marker>
+<style>text{font-family:'Segoe UI',Arial,sans-serif;fill:#18324d}.title{font-size:38px;font-weight:700}.sub{font-size:20px;fill:#5b7085}.head{font-size:23px;font-weight:650}.body{font-size:19px}.small{font-size:16px}.cpu{fill:#e8f2fc;stroke:#8db0d1;stroke-width:2}.mem{fill:#e5f5ec;stroke:#7db69f;stroke-width:2}.svc{fill:#fff2da;stroke:#d5af66;stroke-width:2}.vid{fill:#f0ebfb;stroke:#ae9acb;stroke-width:2}.opt{fill:#f5f6f8;stroke:#9aa7b5;stroke-width:2;stroke-dasharray:7 5}.line{fill:none;stroke:#42678c;stroke-width:2.5;marker-end:url(#a)}.dash{fill:none;stroke:#6b7d91;stroke-width:2;stroke-dasharray:7 5;marker-end:url(#a)}</style>
+</defs>
+<rect width="1800" height="1260" fill="white"/>
+<text x="55" y="65" class="title">БЭСМ-6 · Машина с периферией</text>
+<text x="55" y="103" class="sub">Tang 138K · логическая архитектура целевого профиля · BSRAM 64K × 48 · SD · текстовый экран</text>
+<rect x="40" y="155" width="1040" height="620" rx="20" fill="#f8fafc" stroke="#bccbd8" stroke-width="2"/>
+<text x="65" y="190" class="head">besm6_soc_complete_top</text>
+<rect x="80" y="230" width="410" height="105" rx="12" class="cpu"/>
+<text x="105" y="270" class="head">Конвейерное ядро</text><text x="105" y="305" class="body">IF → ID → EX → MEM-WB</text>
+<rect x="80" y="375" width="190" height="70" rx="10" class="cpu"/><text x="99" y="417" class="body">MMU команд</text>
+<rect x="300" y="375" width="190" height="70" rx="10" class="cpu"/><text x="319" y="417" class="body">MMU данных</text>
+<path d="M175 335 V375" class="line"/><path d="M395 335 V375" class="line"/>
+<text x="80" y="472" class="small">Direct / identity; paged MMU реализован</text>
+<rect x="80" y="505" width="955" height="60" rx="10" fill="#d7e5f1" stroke="#8ca9c1" stroke-width="2"/>
+<text x="285" y="544" class="head">Системная шина · арбитраж запросов</text>
+<path d="M175 445 V505" class="line"/><path d="M395 445 V505" class="line"/>
+<rect x="620" y="230" width="415" height="80" rx="12" class="svc"/>
+<text x="645" y="278" class="head">Диспетчер экстракодов</text>
+<path d="M490 270 H620" class="line"/>
+<rect x="620" y="355" width="120" height="80" rx="10" class="svc"/><text x="645" y="403" class="head">Print</text>
+<rect x="765" y="355" width="120" height="80" rx="10" class="svc"/><text x="785" y="403" class="head">Media</text>
+<rect x="910" y="355" width="125" height="80" rx="10" class="opt"/><text x="932" y="388" class="body">Hosted</text><text x="943" y="415" class="body">math</text>
+<path d="M680 310 V355" class="line"/><path d="M825 310 V355" class="line"/><path d="M973 310 V355" class="dash"/>
+<text x="899" y="462" class="small">Bring-up: OFF</text>
+<rect x="80" y="620" width="240" height="100" rx="12" class="mem"/><text x="101" y="661" class="head">Контроллер</text><text x="101" y="692" class="head">памяти</text>
+<rect x="350" y="620" width="190" height="100" rx="12" class="cpu"/><text x="373" y="660" class="head">Boot ROM</text><text x="373" y="693" class="body">Boot copy</text>
+<rect x="570" y="620" width="230" height="100" rx="12" class="cpu"/><text x="593" y="660" class="head">IRQ · timer</text><text x="593" y="693" class="body">UART · peripherals</text>
+<rect x="830" y="620" width="205" height="100" rx="12" class="cpu"/><text x="850" y="660" class="head">Supervisor</text><text x="850" y="693" class="body">Debug / watch</text>
+<path d="M200 565 V620" class="line"/><path d="M445 565 V620" class="line"/><path d="M685 565 V620" class="line"/><path d="M930 565 V620" class="line"/>
+<rect x="80" y="835" width="350" height="105" rx="12" class="mem"/><text x="103" y="877" class="head">BSRAM · Оперативная память</text><text x="103" y="912" class="body">64K × 48 бит · код и данные</text>
+<path d="M200 720 V835" class="line"/>
+<rect x="80" y="985" width="350" height="90" rx="12" class="opt"/><text x="103" y="1022" class="head">Внешняя SRAM / DDR3</text><text x="103" y="1052" class="small">Опция 128K · DDR3 backend — заглушка</text>
+<path d="M80 672 H57 V1030 H80" class="dash"/>
+<rect x="500" y="835" width="350" height="105" rx="12" class="svc"/><text x="525" y="875" class="head">SD backend · SPI</text><text x="525" y="908" class="body">Кэш: 1024 × 48 · 12 секторов</text>
+<path d="M825 435 H1099 V805 H675 V835" class="line"/>
+<rect x="500" y="985" width="350" height="90" rx="12" class="svc"/><text x="525" y="1022" class="head">SD-карта · raw media</text><text x="525" y="1052" class="small">Барабаны · диски · ленты · 6 байт/слово</text>
+<path d="M675 940 V985" class="line"/>
+<rect x="900" y="835" width="245" height="105" rx="12" class="svc"/><text x="923" y="875" class="head">FAT / JOB loader</text><text x="923" y="908" class="small">Меню → job → handover</text>
+<path d="M900 890 H850" class="line"/><text x="872" y="966" class="small">Владение SD / flush</text>
+<path d="M1020 835 V785 H445 V720" class="dash"/>
+<rect x="1200" y="155" width="245" height="78" rx="12" class="vid"/><text x="1223" y="200" class="head">PS/2-клавиатура</text>
+<rect x="1480" y="155" width="275" height="78" rx="12" class="vid"/><text x="1503" y="200" class="head">UART-терминал</text>
+<rect x="1200" y="280" width="555" height="95" rx="12" class="vid"/><text x="1223" y="319" class="head">Приём ввода · события · очереди</text><text x="1223" y="352" class="body">PS/2 RX · UART RX · клавиши UI</text>
+<path d="M1320 233 V280" class="line"/><path d="M1615 233 V280" class="line"/>
+<path d="M1200 325 H1125 V602 H760 V620" class="dash"/>
+<text x="1110" y="405" class="small" transform="rotate(-90 1110 405)">Guest-visible ввод: отдельная проверка</text>
+<rect x="1200" y="465" width="555" height="255" rx="15" class="vid"/>
+<text x="1225" y="506" class="head">Видео / UI · pixel-домен</text>
+<text x="1225" y="547" class="body">Символьные FIFO · CDC состояния</text>
+<text x="1225" y="583" class="body">ACPU · TERM · DEBUG / MEMORY · MENU</text>
+<text x="1225" y="619" class="body">Текст 80×30 / 128×48 · видеопамять</text>
+<text x="1225" y="655" class="body">Рендер страниц · scanout · RGB / sync</text>
+<text x="1225" y="692" class="small">Не пиксельный framebuffer гостевой машины</text>
+<path d="M1480 375 V465" class="line"/>
+<path d="M680 435 V488 H1160 V540 H1200" class="line"/>
+<text x="745" y="485" class="small">Поток печати → FIFO / CDC</text>
+<path d="M1035 680 H1175 V645 H1200" class="dash"/>
+<rect x="1210" y="815" width="270" height="115" rx="12" class="vid"/><text x="1233" y="858" class="head">Монитор · VGA (RGB666)</text><text x="1233" y="894" class="body">640×480 · RGB / sync</text>
+<path d="M1345 720 V815" class="line"/>
+<rect x="1510" y="815" width="245" height="115" rx="12" class="opt"/><text x="1533" y="858" class="head">HDMI PHY / PLL</text><text x="1533" y="894" class="small">Опция · vendor-flow</text>
+<path d="M1635 720 V815" class="dash"/>
+<rect x="1200" y="1000" width="180" height="75" rx="12" class="cpu"/><text x="1250" y="1046" class="head">RTC</text>
+<path d="M1200 1038 H1170 V755 H685 V720" class="line"/>
+<rect x="1410" y="985" width="345" height="110" rx="12" class="cpu"/><text x="1433" y="1024" class="head">Clock / reset · вход 50 МГц</text><text x="1433" y="1057" class="body">SoC 8,33 · pixel 25 МГц*</text>
+<rect x="45" y="1140" width="1710" height="90" rx="14" fill="#fff3df" stroke="#d9b674"/>
+<text x="70" y="1177" class="head">RTL-архитектура ≠ аппаратная готовность</text>
+<text x="70" y="1207" class="body">Bring-up: hosted math OFF · *pixel 25 МГц — требование, timing не закрыт · пины и устройства требуют проверки на плате</text>
+</svg>
