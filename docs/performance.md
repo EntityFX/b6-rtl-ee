@@ -637,15 +637,45 @@ scrollback baseline.  Exact module LUT/timing delta is deferred because the
 without the 64-bit RET/CYC formatting, and the DEBUG/MENU page formatter
 remains the next candidate.
 
-**D5 page pre-render fallback (design only).**  If a formatter cone remains,
-use a 128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM),
-filled during blanking by the existing `debug_char`/`menu_char` functions at 2
-clocks per cell (12,288 clocks, well inside the ~36,000-clock vblank), then
-scanned like `page0`/`page1`.  Budget: the measured merged branch is
-**222/340 BSRAM**; the implemented status bar is +1 BSRAM, and the page
-pre-render is +6 DPX9B: **229/340 (67.4 %), 111 free**.  Separate DEBUG+MENU
-RAMs give 235/340 (69.1 %), 105 free.  Details and validation plan:
-`docs/video-prerender-fallback.md`.
+**D5 page pre-render (implemented).**  A 128×48×16 pre-render page RAM
+(**~6 DPX9B estimate**; one shared DEBUG/MENU RAM, 80×30 needs ~3) is filled
+during blanking and scanned like `page0`/`page1`; the scan no longer calls
+`debug_char`/`menu_char`.  A directed cell dump compared all rows of DEBUG,
+DEBUG>MEMORY and MENU in both geometries against the pre-change RTL:
+**0 differing cells** (138 wide rows, 84 narrow rows).  Behavioral note: the
+page is a snapshot consumed at the next vblank, so a live change can appear one
+frame later; content is bit-identical once settled.  Budget: measured merged
+branch **222/340 BSRAM** + 1 status + 6 scrollback + 6 page RAM =
+**235/340**.  Exact mapped block count is deferred to the next synthesis.
+Details: `docs/video-prerender-fallback.md`.
+
+### 2.12. 138K routed timing: first per-domain result
+
+Measured on the **measurement top** (`besm6_tang138k_full_meas_8m33_top`,
+trimmed ports, placeholder CST), `GW5AST-LV138PG484AC1/I0`, beta 0.5, seed 1.
+This is not a board build and not a closure claim.
+
+| Run | `clk_soc` | `clk_pix` | `clk_50m` | Verdict |
+|---|---:|---:|---:|---|
+| routed, no SDC (`--freq 8.33` for all) | 8.603 MHz | 19.206 MHz | 471 MHz | invalid for the 25 MHz pixel requirement |
+| routed, profile SDC (120 / 40 / 20 ns) | 8.603 MHz | 19.206 MHz | not checked (ambiguous binding) | **FAIL**: pixel slack −12.06 ns |
+
+- `.fs` 41 746 156 B, SHA-256 `F37118BF…67FC88`.  Both runs produced the
+  **same** `.fs`, so placement/route was insensitive to the added constraints
+  (useful determinism evidence; inputs differed).
+- Utilisation: LUT4 **71 899 / 138 240 (52.0 %)**, DFF 17 751, BSRAM
+  **222 / 340 (65.3 %)**, ALU 12 140, BUFG 1/1.
+- Routed primitive check **PASS**: BSRAM normalized to SP 200 / DP 20 / SDP 2,
+  subtype 222/222, no `CLKDIV2`, no DSP.
+- RTL attribution of the top paths: `clk_soc` → **`besm6_media` 101 source
+  refs** (FPU 2); `clk_pix` → `besm6_video_text` 10 + `besm6_core_pipe` 3;
+  `clk_50m` → the clock divider (1).
+- Pixel is **logic-bound**: the timing-driven run did not move 19.206 MHz.
+  SoC at 8.603 MHz has only ~3 % margin over 8.33 and must improve before any
+  12.5/16.67 MHz profile is attempted.
+- **Not in this netlist:** E1 media CAM, reset replication, DEBUG/MENU page
+  RAM — their area/timing effect is unmeasured until the next routed build.
+- Hold: 10 warnings, **not closed**.  No board or hardware claim.
 
 ## 3. Optimization backlog
 
