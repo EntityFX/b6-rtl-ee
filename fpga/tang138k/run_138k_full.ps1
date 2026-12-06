@@ -1,0 +1,392 @@
+#requires -Version 7.0
+<#
+.SYNOPSIS
+    Measured Tang 138K FULL-machine build: mapped synthesis + GW5AST-138C P&R.
+
+.DESCRIPTION
+    FULL profile = 64K main + PIPE_CORE=1 + SD_MENU=1 + DRUM_ON_SD=1 +
+    VIDEO_ENABLE=1 / VIDEO_COMPACT=0 / VIDEO_WIDE128=1 + the default hosted
+    services (real besm6_math, real besm6_print, real besm6_media).
+
+    The DUT is the shared `besm6_tang138k_top`; the measurement wrapper
+    `besm6_tang138k_full_meas_top` only trims board I/O that has no verified
+    Dock pin map (24-bit RGB, pclk, page_sel, TMDS).  See the wrapper header.
+
+    Synthesis recipe: fpga/tang138k/besm6_tang138k_full_meas.ys (the same
+    Gowin-mapped ABC9 prefix as the measured 60K MIN/console baselines).
+
+    Heavy jobs are serialized with %TEMP%\opencode\heavy-job.lock, the same
+    lock used by `fpga/tang60k/run_60k_min.ps1`.  A live yosys / yosys-abc /
+    nextpnr process, or a live lock owner, makes this script WAIT (default up
+    to -LockWaitSeconds).  Orphaned yosys-abc children are reported but do not
+    block unless -StrictHeavy is set.
+
+.EXAMPLE
+    # Full run: synthesis + beta 1.0 seed 1 P&R + bitstream + SHA-256.
+    pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Stage All
+
+.EXAMPLE
+    # Synthesis only (keep the JSON for a later P&R).
+    pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Stage Synth
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet('All', 'Synth', 'Pnr')]
+  [string]$Stage = 'All',
+
+  [string]$OutDir = (Join-Path $PSScriptRoot 'logs\138k-full'),
+
+  [string[]]$Beta = @('1.0'),
+  [int]$Seed = 1,
+  [int]$Threads = 0,
+  [double]$Freq = 25.0,
+
+  [string]$Json = '',
+  [switch]$NoBitstream,
+  # Disk hygiene: after P&R keep summary.md, the report JSON, the .fs + SHA.
+  # The multi-hundred-MB routed JSON and the synth JSON are reproducible and
+  # are deleted unless these switches are set.
+  [switch]$KeepRoutedJson,
+  [switch]$KeepSynthJson,
+  # Tie off the hosted math service (BESM6_NO_HOSTED_MATH) so the 192-bit
+  # combinatorial formatter in besm6_math does not reach techmap.  Print and
+  # media stay real; this is the "full machine minus math" measurement.
+  [switch]$NoMath,
+  [switch]$Force,
+  [switch]$StrictHeavy,
+  [int]$LockWaitSeconds = 7200,
+
+  [string]$Suite = 'C:\tools\b6-toolchain\oss-cad-suite',
+  [int]$MinFreeGB = 8
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location -LiteralPath $repo
+
+$ys = if ($NoMath) {
+  Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_nomath.ys'
+} else {
+  Join-Path $PSScriptRoot 'besm6_tang138k_full_meas.ys'
+}
+$statName = if ($NoMath) { 'stat-nomath.json' } else { 'stat.json' }
+$synthLogName = if ($NoMath) { 'synth-nomath.log' } else { 'synth.log' }
+$suffix = if ($NoMath) { '-nomath' } else { '' }
+$cst = Join-Path $PSScriptRoot 'tang138k_full_meas_vga.cst'
+$pnr = Join-Path $PSScriptRoot 'run_pnr.ps1'
+$top = 'besm6_tang138k_full_meas_top'
+
+$yosys = Join-Path $Suite 'bin\yosys.exe'
+$abc = Join-Path $Suite 'bin\yosys-abc.exe'
+if (-not (Test-Path -LiteralPath $yosys -PathType Leaf)) {
+  throw "yosys not found at $yosys (pass -Suite)"
+}
+$env:YOSYSHQ_ROOT = $Suite
+$env:PATH = "$Suite\bin;$Suite\lib;$env:PATH"
+
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'logs\138k-full' }
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+if (-not $Json) {
+  # The synthesis scripts name the JSON with an underscore suffix
+  # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
+  $jsonName = if ($NoMath) { 'besm6_tang138k_full_meas_nomath.json' } else { 'besm6_tang138k_full_meas.json' }
+  $Json = Join-Path $OutDir $jsonName
+}
+
+$lockPath = Join-Path $env:TEMP 'opencode\heavy-job.lock'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $lockPath) | Out-Null
+
+function Get-HeavyProcesses {
+  # A heavy job is a live yosys, yosys-abc or nextpnr process.  Orphaned ABC
+  # children (no live yosys ancestor) are returned separately.
+  $procs = Get-CimInstance Win32_Process |
+    Where-Object { $_.Name -match '^(yosys|yosys-abc|nextpnr-himbaechel|gowin_pack)(\.exe)?$' }
+  $active = @()
+  $orphans = @()
+  foreach ($p in $procs) {
+    $isOrphanAbc = $false
+    if ($p.Name -match '^yosys-abc') {
+      $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
+      $grand = if ($parent) { Get-CimInstance Win32_Process -Filter "ProcessId=$($parent.ParentProcessId)" -ErrorAction SilentlyContinue } else { $null }
+      $isOrphanAbc = -not (($parent -and $parent.Name -match 'yosys') -or ($grand -and $grand.Name -match 'yosys'))
+    }
+    $item = [pscustomobject]@{ pid = [int]$p.ProcessId; name = $p.Name; parent = [int]$p.ParentProcessId; command = $p.CommandLine }
+    if ($isOrphanAbc) { $orphans += $item } else { $active += $item }
+  }
+  [pscustomobject]@{ active = $active; orphans = $orphans }
+}
+
+function Acquire-Lock {
+  $deadline = (Get-Date).AddSeconds([Math]::Max(0, $LockWaitSeconds))
+  while ($true) {
+    $heavy = Get-HeavyProcesses
+    $blocking = @($heavy.active)
+    if ($StrictHeavy) { $blocking += @($heavy.orphans) }
+
+    if ($blocking.Count -gt 0) {
+      Write-Host 'HEAVY JOB LOCK HELD: another synthesis/P&R is running.'
+      $blocking | Format-Table pid, name, parent -AutoSize | Out-String -Width 200 | Write-Host
+      if (-not $Force) {
+        if ((Get-Date) -lt $deadline) {
+          Write-Host "Waiting up to $LockWaitSeconds s for the heavy job to finish ..."
+          Start-Sleep -Seconds 15
+          continue
+        }
+        Write-Host ''
+        Write-Host 'RESULT: PENDING - no synthesis/P&R was started.'
+        Write-Host 'Re-run when the heavy job is gone, or pass -Force if you have'
+        Write-Host 'confirmed the remaining process is not a live job.'
+        exit 75
+      }
+      Write-Host 'WARNING: -Force set; starting despite an active heavy process.'
+    }
+
+    if ($heavy.orphans.Count -gt 0) {
+      Write-Host 'NOTE: leaked/orphaned yosys-abc process(es) found (not a live job):'
+      $heavy.orphans | Format-Table pid, name, parent -AutoSize | Out-String -Width 200 | Write-Host
+    }
+
+    try {
+      $stream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::CreateNew,
+                                       [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+      $writer = New-Object System.IO.StreamWriter($stream)
+      $writer.WriteLine(([ordered]@{
+        owner = 'meas/138k-full'
+        pid = $PID
+        started = (Get-Date).ToString('o')
+        stage = $Stage
+        out = $OutDir
+      } | ConvertTo-Json -Compress))
+      $writer.Flush(); $writer.Dispose(); $stream.Dispose()
+      Write-Host "HEAVY JOB LOCK acquired: $lockPath"
+      return $true
+    } catch {
+      try {
+        $owner = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+        $alive = Get-Process -Id ([int]$owner.pid) -ErrorAction SilentlyContinue
+      } catch { $owner = $null; $alive = $null }
+      Write-Host "HEAVY JOB LOCK file exists: $lockPath"
+      if ($owner) {
+        Write-Host ("  owner={0} pid={1} started={2}" -f $owner.owner, $owner.pid, $owner.started)
+      }
+      if ($alive) {
+        if (-not $Force) {
+          if ((Get-Date) -lt $deadline) { Start-Sleep -Seconds 15; continue }
+          Write-Host 'RESULT: PENDING - lock owner is still alive; nothing was started.'
+          exit 75
+        }
+      } else {
+        Write-Host '  lock owner is not alive; removing stale lock.'
+        Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+        continue
+      }
+    }
+  }
+}
+
+function Release-Lock {
+  if (Test-Path -LiteralPath $lockPath) {
+    try {
+      $owner = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+      if ([int]$owner.pid -eq $PID) {
+        Remove-Item -LiteralPath $lockPath -Force
+        Write-Host 'HEAVY JOB LOCK released.'
+      }
+    } catch { }
+  }
+}
+
+function Show-MappedCounts([string]$statJson) {
+  if (-not (Test-Path -LiteralPath $statJson)) {
+    Write-Host "WARN: stat JSON not found: $statJson"
+    return
+  }
+  $types = (Get-Content -LiteralPath $statJson -Raw | ConvertFrom-Json).design.num_cells_by_type
+  $get = { param($n) if ($types.PSObject.Properties.Name -contains $n) { [int]$types.$n } else { 0 } }
+  $lut1 = & $get 'LUT1'; $lut2 = & $get 'LUT2'; $lut3 = & $get 'LUT3'; $lut4 = & $get 'LUT4'
+  $alu = & $get 'ALU'
+  $dff = 0
+  foreach ($p in $types.PSObject.Properties) { if ($p.Name -like 'DFF*') { $dff += [int]$p.Value } }
+  $mux = 0
+  foreach ($n in 5..8) { $mux += & $get "MUX2_LUT$n" }
+
+  $bsramNames = @('SP', 'SPX9', 'DPX9B', 'SDPX9B', 'DPX16', 'SPX16', 'DPX9', 'SPX9B')
+  $bsram = 0
+  $bsramParts = @()
+  foreach ($p in $types.PSObject.Properties) {
+    if ($bsramNames -contains $p.Name -or $p.Name -match '^(SP|DP|SDP)X?[0-9]') {
+      $bsram += [int]$p.Value
+      $bsramParts += ("{0}={1}" -f $p.Name, $p.Value)
+    }
+  }
+  $lutTotal = $lut1 + $lut2 + $lut3 + $lut4
+
+  $out = [ordered]@{
+    top = $top
+    stat_json = $statJson
+    lut1 = $lut1; lut2 = $lut2; lut3 = $lut3; lut4 = $lut4
+    lut1_4_cells = $lutTotal
+    alu = $alu
+    dff = $dff
+    mux2_lut5_8 = $mux
+    bsram = $bsram
+    bsram_parts = $bsramParts
+  }
+  $out | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $OutDir 'synth-counts.json') -Encoding utf8
+  Write-Host ''
+  Write-Host '=== Mapped co-synthesis counts (Yosys cells, before nextpnr packing)'
+  Write-Host ("LUT1-4 cells : {0:N0}  (LUT1 {1:N0} + LUT2 {2:N0} + LUT3 {3:N0} + LUT4 {4:N0})" -f $lutTotal, $lut1, $lut2, $lut3, $lut4)
+  Write-Host ("ALU          : {0:N0}" -f $alu)
+  Write-Host ("DFF          : {0:N0}" -f $dff)
+  Write-Host ("BSRAM        : {0:N0}  ({1})" -f $bsram, ($bsramParts -join ', '))
+  Write-Host ("MUX2_LUT5..8 : {0:N0}" -f $mux)
+  Write-Host ''
+}
+
+$ownLock = $false
+$pnrOut = ''
+try {
+  $ownLock = Acquire-Lock
+
+  if ($Stage -in @('All', 'Synth')) {
+    $synthLog = Join-Path $OutDir $synthLogName
+    $freeGB = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 2)
+    if ($freeGB -lt $MinFreeGB) {
+      throw "Not enough free RAM for synthesis: ${freeGB} GB < ${MinFreeGB} GB."
+    }
+    Write-Host "=== Synthesis: $ys"
+    Write-Host "    out=$OutDir  free=${freeGB}GB"
+    $stdout = Join-Path $OutDir ("synth{0}.stdout.txt" -f $suffix)
+    $stderr = Join-Path $OutDir ("synth{0}.stderr.txt" -f $suffix)
+    $proc = Start-Process -FilePath $yosys `
+      -ArgumentList @('-Q', '-m', 'slang', '-l', $synthLog, '-s', $ys) `
+      -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    try { $proc.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }
+    $proc.WaitForExit()
+    $synthExit = $proc.ExitCode
+    if ($synthExit -ne 0 -or -not (Test-Path -LiteralPath $Json -PathType Leaf)) {
+      throw "mapped synthesis failed (exit $synthExit); see $synthLog"
+    }
+    Write-Host ("synthesis OK: {0} ({1:N0} bytes)" -f $Json, (Get-Item -LiteralPath $Json).Length)
+    Show-MappedCounts (Join-Path $OutDir $statName)
+  }
+
+  if ($Stage -in @('All', 'Pnr')) {
+    if (-not (Test-Path -LiteralPath $Json -PathType Leaf)) {
+      throw "P&R needs a synthesis JSON: $Json"
+    }
+    if (-not (Test-Path -LiteralPath $cst -PathType Leaf)) {
+      throw "CST not found: $cst"
+    }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $pnrOut = Join-Path $OutDir "pnr-$stamp"
+    New-Item -ItemType Directory -Force -Path $pnrOut | Out-Null
+    $pnrArgs = @(
+      '-NoProfile', '-File', $pnr,
+      '-Mode', 'Full',
+      '-Json', $Json,
+      '-Top', $top,
+      '-Cst', $cst,
+      '-OutDir', $pnrOut,
+      '-NoSdc',
+      '-Beta', ($Beta -join ','),
+      '-Seed', "$Seed",
+      '-Freq', "$Freq"
+    )
+    if ($Threads -gt 0) { $pnrArgs += @('-Threads', "$Threads") }
+    if ($NoBitstream) { $pnrArgs += '-NoBitstream' }
+    Write-Host ''
+    Write-Host '=== P&R: GW5AST-138C'
+    Write-Host ("pwsh " + ($pnrArgs -join ' '))
+    & pwsh @pnrArgs
+    if ($LASTEXITCODE -ne 0) {
+      throw "P&R failed (exit $LASTEXITCODE); see $pnrOut"
+    }
+    Set-Content -LiteralPath (Join-Path $OutDir 'last-pnr-dir.txt') -Value $pnrOut
+
+    $bit = Get-ChildItem -LiteralPath $pnrOut -Filter '*.fs' -File | Select-Object -First 1
+    if ($bit) {
+      $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $bit.FullName).Hash
+      $line = "$hash  $($bit.Name)"
+      Set-Content -LiteralPath (Join-Path $pnrOut "$($bit.Name).sha256") -Value $line
+      Write-Host ''
+      Write-Host "=== Bitstream: $($bit.FullName)  ($($bit.Length) bytes)"
+      Write-Host "SHA256: $hash"
+    }
+
+    # ------------------------------------------------------------------
+    # Disk hygiene.  Measure the peak footprint *before* deleting anything,
+    # then drop the routed JSON and other reproducible bulk.  Keep summary.md,
+    # every *-report-*.json, the .fs and its .sha256.
+    # ------------------------------------------------------------------
+    $allBefore = @(Get-ChildItem -LiteralPath $OutDir -File -Recurse -ErrorAction SilentlyContinue)
+    $peakBytes = ($allBefore | Measure-Object -Property Length -Sum).Sum
+    $routedFiles = @($allBefore | Where-Object { $_.Name -like '*-routed-*.json' })
+    $routedBytes = ($routedFiles | Measure-Object -Property Length -Sum).Sum
+    $removed = New-Object System.Collections.Generic.List[object]
+
+    if (-not $KeepRoutedJson) {
+      foreach ($f in $routedFiles) {
+        $removed.Add([pscustomobject]@{ name = $f.Name; bytes = $f.Length; why = 'routed JSON' })
+        Remove-Item -LiteralPath $f.FullName -Force
+      }
+    }
+
+    foreach ($f in @($allBefore | Where-Object { $_.Extension -in @('.vcd', '.fst', '.vvp') })) {
+      $removed.Add([pscustomobject]@{ name = $f.Name; bytes = $f.Length; why = 'temp waveform/sim' })
+      Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+    }
+
+    foreach ($name in @("synth$suffix.stdout.txt", "synth$suffix.stderr.txt")) {
+      $f = Join-Path $OutDir $name
+      if (Test-Path -LiteralPath $f -PathType Leaf) {
+        $len = (Get-Item -LiteralPath $f).Length
+        $removed.Add([pscustomobject]@{ name = $name; bytes = $len; why = 'synthesis console dump' })
+        Remove-Item -LiteralPath $f -Force
+      }
+    }
+
+    if (-not $KeepSynthJson -and (Test-Path -LiteralPath $Json -PathType Leaf) -and
+        ($Json.StartsWith($OutDir, [System.StringComparison]::OrdinalIgnoreCase))) {
+      $len = (Get-Item -LiteralPath $Json).Length
+      $removed.Add([pscustomobject]@{ name = (Split-Path -Leaf $Json); bytes = $len; why = 'synth JSON (reproducible)' })
+      Remove-Item -LiteralPath $Json -Force
+    }
+
+    $allAfter = @(Get-ChildItem -LiteralPath $OutDir -File -Recurse -ErrorAction SilentlyContinue)
+    $afterBytes = ($allAfter | Measure-Object -Property Length -Sum).Sum
+    $removedBytes = ($removed | Measure-Object -Property bytes -Sum).Sum
+
+    $cleanup = @(
+      '# Disk hygiene after 138K full-machine P&R',
+      '',
+      ('Peak footprint under {0}: **{1:N0} bytes ({2:N1} MiB)**' -f $OutDir, $peakBytes, ($peakBytes / 1MB)),
+      ('Routed JSON: {0:N0} bytes ({1:N1} MiB)' -f $routedBytes, ($routedBytes / 1MB)),
+      ('Removed total: {0:N0} bytes ({1:N1} MiB)' -f $removedBytes, ($removedBytes / 1MB)),
+      ('Remaining: {0:N0} bytes ({1:N1} MiB)' -f $afterBytes, ($afterBytes / 1MB)),
+      '',
+      '## Removed',
+      '',
+      '| File | Size | Why |',
+      '|---|---:|---|'
+    ) + @($removed | ForEach-Object { '| `{0}` | {1:N0} | {2} |' -f $_.name, $_.bytes, $_.why }) + @(
+      '',
+      '## Kept',
+      '',
+      '- `summary.md`',
+      '- `*-report-*.json` (nextpnr utilisation/timing report)',
+      '- `*.fs` and `*.fs.sha256` (bitstream + SHA-256)',
+      '- `*-pnr-*.log` (small raw tool log)',
+      '- `synth.log`, `stat.json`, `synth-counts.json` (small mapped-count evidence)'
+    )
+    Set-Content -LiteralPath (Join-Path $OutDir 'cleanup.md') -Value $cleanup
+    Write-Host ''
+    Write-Host ("=== Disk: peak {0:N1} MiB, removed {1:N1} MiB, kept {2:N1} MiB" -f ($peakBytes / 1MB), ($removedBytes / 1MB), ($afterBytes / 1MB))
+  }
+
+  Write-Host ''
+  Write-Host 'RESULT: OK'
+} finally {
+  if ($ownLock) { Release-Lock }
+}

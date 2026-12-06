@@ -45,6 +45,10 @@ param(
 [string]$Top = '',
   [string]$OutDir = '',
 
+  # CST override for measurement/experiment wrappers.  Empty keeps the real
+  # Dock CST.  The 60K harness has the same switch.
+  [string]$Cst = '',
+
   # String[] so `pwsh -File ... -Beta 0.5,0.8,1.0` works: -File does not
   # convert a comma-separated token into a Double[] itself.
   [string[]]$Beta = @('0.5', '0.8', '1.0'),
@@ -107,7 +111,7 @@ function Format-BetaValue([double]$Value) {
   return $text
 }
 
-$cst = Join-Path $PSScriptRoot 'tang138k_dock.cst'
+$cst = if ($Cst) { $Cst } else { Join-Path $PSScriptRoot 'tang138k_dock.cst' }
 $sdcDefault = Join-Path $PSScriptRoot 'tang138k.sdc'
 $smokeSv = Join-Path $root 'fpga\common\pnr_smoke_counter.sv'
 $parser = Join-Path $root 'tools\pnr_report.py'
