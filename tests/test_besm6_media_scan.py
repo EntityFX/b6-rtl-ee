@@ -42,9 +42,13 @@ def test_media_scan_latency_and_config_queue(tmp_path: Path) -> None:
     assert run.returncode == 0, out
     assert "SCAN_TB PASS" in out, out
     assert "SCAN_BUSY_CYCLES 32" in out, out
-    assert "FALLBACK_CYCLES 1" in out, out
     assert "CONFIG_QUEUED 1" in out, out
+    assert re.search(r"ATTACH_DURING_REBUILD [1-9]", out), out
+    assert re.search(r"ATTACH_UNIT25_DURING_REBUILD [1-9]", out), out
     match = re.search(r"SCAN_LATENCY (\d+)", out)
     assert match, out
     latency = int(match.group(1))
     assert latency >= 32, (latency, out)
+    match = re.search(r"REBUILD_CYCLES (\d+)", out)
+    assert match, out
+    assert int(match.group(1)) >= 32, out
