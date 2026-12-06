@@ -22,6 +22,7 @@ claimed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -95,7 +96,7 @@ FRAMES = [
         "menu128",
         "menu-128x48-sim.png",
         "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus post-guard",
+        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus abs-src guard",
     ),
     (
         "menu80",
@@ -438,15 +439,42 @@ def main() -> int:
     run_results: dict[str, dict] = {}
     all_lines: list[str] = []
 
+    # Resolve and fingerprint the exact video RTL source used by the compile.
+    # All compile/run paths below are absolute so a relative path or a stale
+    # .f file can never resolve to the dirty main worktree.
+    video_src = (RTL / "besm6_video_text.sv").resolve()
+    video_bytes = video_src.read_bytes()
+    video_sha = hashlib.sha256(video_bytes).hexdigest()
+    video_text = video_bytes.decode("utf-8", errors="replace")
+    video_guard = ("row <= 6'd22" in video_text) and ("6'd22:" in video_text)
+    provenance = (
+        f"SOURCE besm6_video_text.sv path={video_src} sha256={video_sha} "
+        f"guard={'PASS' if video_guard else 'FAIL'}"
+    )
+    print(provenance, flush=True)
+    all_lines.append(provenance)
+    if not video_src.is_relative_to(ROOT.resolve()):
+        print(
+            f"capture source is not under the capture worktree {ROOT}",
+            file=sys.stderr,
+        )
+        return 1
+    if not video_guard:
+        print(
+            "capture source does not contain the 6-bit MENU row guard",
+            file=sys.stderr,
+        )
+        return 1
+
     for spec in RUN_SPECS:
         name = spec["name"]
         compile_cmd = [str(iverilog), "-g2012"]
         if spec["define"]:
             compile_cmd.append(f"-D{spec['define']}")
         compile_cmd += [
-            "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
-            "-o", f"artifacts/sim_capture/capture_{name}.vvp",
-            *[str(p.relative_to(ROOT)) for p in SOURCES],
+            "-I", str(RTL), "-s", "tb_besm6_sim_capture",
+            "-o", str(BUILD / f"capture_{name}.vvp"),
+            *[str(p) for p in SOURCES],
         ]
         compile_result = run_monitored(
             compile_cmd, f"compile-{name}",
@@ -459,7 +487,7 @@ def main() -> int:
             return compile_result["returncode"]
 
         run_cmd = [
-            str(vvp), f"artifacts/sim_capture/capture_{name}.vvp",
+            str(vvp), str(BUILD / f"capture_{name}.vvp"),
             f"+MAX_VID_CYCLES={args.max_cycles}",
         ]
         run_result = run_monitored(
@@ -551,7 +579,11 @@ def main() -> int:
     lines_out.append(f"Run status: {status}")
     lines_out.append(f"Driver command: {driver_cmd}")
     lines_out.append("")
-    lines_out.append("Compile commands (Icarus Verilog):")
+    lines_out.append("Resolved capture source (absolute path used by both compiles):")
+    lines_out.append(f"  {video_src}")
+    lines_out.append(f"  sha256={video_sha}  guard={'PASS' if video_guard else 'FAIL'}")
+    lines_out.append("")
+    lines_out.append("Compile commands (Icarus Verilog, absolute paths):")
     for name, line in compile_lines:
         lines_out.append(f"  [{name}] {line}")
     lines_out.append("Run commands (one bounded run per geometry):")

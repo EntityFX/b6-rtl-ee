@@ -8,15 +8,19 @@ is tested or claimed.  The frames come from Icarus Verilog RTL simulation.
 Run status: PASS
 Driver command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
 
-Compile commands (Icarus Verilog):
-  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_wide.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_debug_mem.sv sv\rtl\besm6_cdc_word_fifo.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
-  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -DTB_BESM6_SIM_CAPTURE_NARROW -I sv/rtl -s tb_besm6_sim_capture -o artifacts/sim_capture/capture_narrow.vvp sv\rtl\besm6_pkg.sv sv\rtl\besm6_video_pkg.sv sv\rtl\besm6_uart.sv sv\rtl\besm6_font8x16.sv sv\rtl\besm6_font5x10.sv sv\rtl\besm6_video_text.sv sv\rtl\besm6_debug_mem.sv sv\rtl\besm6_cdc_word_fifo.sv sv\rtl\besm6_ps2_rx.sv sv\rtl\besm6_ui_keys.sv sv\rtl\besm6_uart_key.sv sv\rtl\besm6_cdc_char_fifo.sv sv\rtl\besm6_cdc_bundle.sv sv\rtl\besm6_tang_input.sv sv\rtl\besm6_tang_video_ui.sv sv\tb\tb_besm6_sim_capture.sv
+Resolved capture source (absolute path used by both compiles):
+  C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_text.sv
+  sha256=10459575a83953a9816f59d9571699edfbbc9e05816ad992056ff6bca39e88da  guard=PASS
+
+Compile commands (Icarus Verilog, absolute paths):
+  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -I C:\projects\b6-rtl-ee-sim-screens\sv\rtl -s tb_besm6_sim_capture -o C:\projects\b6-rtl-ee-sim-screens\artifacts\sim_capture\capture_wide.vvp C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_pkg.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_pkg.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_uart.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_font8x16.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_font5x10.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_text.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_debug_mem.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_word_fifo.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_ps2_rx.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_ui_keys.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_uart_key.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_char_fifo.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_bundle.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_tang_input.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_tang_video_ui.sv C:\projects\b6-rtl-ee-sim-screens\sv\tb\tb_besm6_sim_capture.sv
+  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\iverilog.exe -g2012 -DTB_BESM6_SIM_CAPTURE_NARROW -I C:\projects\b6-rtl-ee-sim-screens\sv\rtl -s tb_besm6_sim_capture -o C:\projects\b6-rtl-ee-sim-screens\artifacts\sim_capture\capture_narrow.vvp C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_pkg.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_pkg.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_uart.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_font8x16.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_font5x10.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_text.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_debug_mem.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_word_fifo.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_ps2_rx.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_ui_keys.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_uart_key.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_char_fifo.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_cdc_bundle.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_tang_input.sv C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_tang_video_ui.sv C:\projects\b6-rtl-ee-sim-screens\sv\tb\tb_besm6_sim_capture.sv
 Run commands (one bounded run per geometry):
-  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
-  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 20.1 MiB
-Run peak RSS [wide]: 10.4 MiB (wall 261.0 s)
-Run peak RSS [narrow]: 10.3 MiB (wall 104.5 s)
+  [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe C:\projects\b6-rtl-ee-sim-screens\artifacts\sim_capture\capture_wide.vvp +MAX_VID_CYCLES=16000000
+  [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe C:\projects\b6-rtl-ee-sim-screens\artifacts\sim_capture\capture_narrow.vvp +MAX_VID_CYCLES=16000000
+Compile peak RSS: 20.0 MiB
+Run peak RSS [wide]: 10.4 MiB (wall 290.1 s)
+Run peak RSS [narrow]: 10.3 MiB (wall 102.5 s)
 Overall run peak RSS: 10.4 MiB
 Peak generated-file footprint before PPM cleanup: 8.57 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
