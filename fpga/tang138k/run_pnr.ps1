@@ -71,6 +71,11 @@ param(
   [switch]$NoRoute,
   [switch]$NoBitstream,
 
+  # Diagnostic logging for dense-placement/assertion investigations.  --debug
+  # dumps the final placement and the create_passthrough_luts() decisions.
+  [switch]$PnrDebug,
+  [switch]$DebugPlacer,
+
   [string]$Device = 'GW5AST-LV138PG484AC1/I0',
   [string]$PackDevice = 'GW5AST-138C',
   [string]$ChipDb = '',
@@ -330,6 +335,8 @@ foreach ($betaValue in $Beta) {
   if ($useSdc) { $pnrArgs += @('--sdc', $Sdc) }
   if ($PackOnly) { $pnrArgs += '--pack-only' }
   elseif ($NoRoute) { $pnrArgs += '--no-route' }
+  if ($PnrDebug) { $pnrArgs += '--debug' }
+  if ($DebugPlacer) { $pnrArgs += '--debug-placer' }
 
   Write-Host ''
   Write-Host "=== nextpnr-himbaechel beta=$betaText seed=$Seed"
@@ -358,7 +365,7 @@ foreach ($betaValue in $Beta) {
     Beta          = $betaText
     Seed          = $Seed
     ExitCode      = $pnrExit
-    RouteComplete = $routeComplete
+    RouteComplete = ($stepOk -and $routeComplete)
     StepOk        = $stepOk
     PackExit      = $packExit
     Bitstream     = if ($bitOk) { $bit } else { '' }

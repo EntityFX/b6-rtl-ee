@@ -180,6 +180,18 @@ class TestCdcSource:
         clk = (RTL / "besm6_tang_clock.sv").read_text(encoding="utf-8")
         assert "free-run through reset" in clk
         assert "div2_q <= ~div2_q" in clk
+        # Board synthesis uses the Gowin CLKDIV2 hardware divider; the portable
+        # toggle FF stays as the simulation / Gowin-off fallback.  The lone raw
+        # DFF+LUT pair was the only raw DFF in the 138K full machine and could
+        # not be placed by OSS nextpnr at this density.
+        assert "BESM6_GOWIN_CLKDIV2" in clk
+        assert "CLKDIV2 u_clkdiv2" in clk
+        for ys_name in (
+            "besm6_tang138k_full_meas.ys",
+            "besm6_tang138k_full_meas_nomath.ys",
+        ):
+            ys = (ROOT / "fpga" / "tang138k" / ys_name).read_text(encoding="utf-8")
+            assert "-D BESM6_GOWIN_CLKDIV2=1" in ys, ys_name
         inp = (RTL / "besm6_tang_input.sv").read_text(encoding="utf-8")
         assert "All ports are" in inp
         assert "synchronous to clk" in inp

@@ -10,7 +10,9 @@
 //   pixel clock.  25 MHz is within the allowed "25/33" SoC choice and is close
 //   to the 25.175 MHz VGA clock.  It is NOT a PLL and the pixel timing is not
 //   monitor-certified.  clk_pix_5x_o is low, so the HDMI PHY cannot be used
-//   with this stub.
+//   with this stub.  Board synthesis uses the Gowin CLKDIV2 hardware divider
+//   when BESM6_GOWIN_CLKDIV2 is defined (see the Tang .ys recipes); simulation
+//   and non-Gowin flows keep the portable toggle-FF stub.
 //
 // PLL_IMPL = 1 (Gowin EDA)
 //   Requires a generated Gowin PLLA wrapper (not committed; see
@@ -77,21 +79,47 @@ module besm6_tang_clock #(
       assign clock_stub_o = 1'b1;
 `endif
     end else begin : g_div2
-      // The stub clock must free-run through reset.  A gated clock would stop
-      // the SoC reset synchronizer from ever seeing an edge to initialize on
-      // power-up.  The FF has an initial value so simulation is deterministic;
-      // Gowin maps the init value to the FF power-up state.
+      // 50 MHz / 2 = 25 MHz.  This is a deliberate, documented stub: it does
+      // not pretend to be 33 MHz or 25.175 MHz, and the 5x HDMI clock is
+      // unavailable.
+      //
+      // Two implementations of the same divide-by-2:
+      //
+      //   BESM6_GOWIN_CLKDIV2 (set by the Tang synthesis recipe)
+      //     Use the Gowin GW5A HCLK hardware divider.  This is the correct
+      //     way to generate a board clock from a clock pin: the divided clock
+      //     lands on the HCLK/global clock network instead of a fabric FF.
+      //     It also avoids the lone raw `DFF` + inverter `LUT1` pair that
+      //     OSS nextpnr could not place on this dense design (the LUT/DFF
+      //     pairing can be broken during legalisation, after which
+      //     create_passthrough_luts() asserts because the DFF has no D net).
+      //
+      //   generic fallback (simulation, Icarus, Gowin-off)
+      //     A free-running toggle FF.  It must free-run through reset: a gated
+      //     clock would stop the SoC reset synchronizer from ever seeing an
+      //     edge to initialize on power-up.  The FF has an initial value so
+      //     simulation is deterministic.
+`ifdef BESM6_GOWIN_CLKDIV2
+      logic clk_div2;
+
+      CLKDIV2 u_clkdiv2 (
+        .HCLKIN (clk_50m_i),
+        .RESETN (1'b1),          // free-running; board reset is separate
+        .CLKOUT (clk_div2)
+      );
+
+      assign clk_soc_o    = clk_div2;
+      assign clk_pix_o    = clk_div2;
+`else
       logic div2_q = 1'b0;
 
       always_ff @(posedge clk_50m_i) begin
         div2_q <= ~div2_q;
       end
 
-      // 50 MHz / 2 = 25 MHz.  This is a deliberate, documented stub: it does
-      // not pretend to be 33 MHz or 25.175 MHz, and the 5x HDMI clock is
-      // unavailable.
       assign clk_soc_o    = div2_q;
       assign clk_pix_o    = div2_q;
+`endif
       assign clk_pix_5x_o = 1'b0;
       assign pll_locked_o = 1'b1;
       assign clock_stub_o = 1'b1;
