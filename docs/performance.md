@@ -378,6 +378,38 @@ Artifacts (git-ignored): `fpga/tang138k/logs/138k-full/` — `stat-nomath.json`,
 multi-hundred-MB routed JSON and synth JSON are deleted after P&R; only the
 summary, report, bitstream/SHA and small logs are kept.
 
+### 2.10. 60K MIN full UI: area fits, legal placement blocked
+
+Measured on `feat/sd-loader-stream` at 2026-12-06, before the debug-memory
+sources were merged into the 60K filelist.  Feature set: 32K main,
+`PIPE_CORE=1`, compact video, `SD_MENU=1` FAT/.JOB loader, `DRUM_ON_SD=1`,
+print-only services (`BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL`).
+
+| Scope | LUT1–4 | LUT4 | ALU | DFF | BSRAM |
+|---|---:|---:|---:|---:|---:|
+| mapped (`synth_gowin` + ABC9) | **47 805** | 24 850 | 8 148 | 15 552 | **111** |
+| packed (`nextpnr-himbaechel`) | — | **57 261 / 59 904 (95.6 %)** | 9 456 / 44 928 | 15 552 / 59 904 | **111 / 118 (94.1 %)** |
+
+The streamed SD SPI and the single-port 194-entry `besm6_file_list` reduced
+the earlier 60 171 LUT1–4 / 68 813 packed LUT4 result to this point.  The area
+now fits, but `nextpnr` cannot find a legal placement at beta 0.5 or 0.8 and
+produces no routed JSON or bitstream.  This is a **density/legality blocker**,
+not a LUT overage.  The 95.6 % LUT4 and 94.1 % BSRAM figures are measured pack
+counts, **not a fit claim**.
+
+After the debug-memory merge, the 60K `besm6_debug_mem.dump_ram` memory also
+infers `SDPX9B`; the installed `cells_xtra_gw5a` model has no `RESETB`, so the
+updated 60K filelist fails synthesis with:
+
+```text
+ERROR: Module `SDPX9B' ... `dump_ram.0.1' does not have a port named 'RESETB'.
+```
+
+That debug-memory variant is therefore unmeasured.  A 60K release needs one of:
+drop/parameterize the debug-memory page, map `dump_ram` to `SPX9`/`DPX9B`, and
+then reduce LUT4 below ~95 % (or accept a reduced feature set).  The **138K**
+remains the full-machine profile.
+
 ## 3. Optimization backlog
 
 Savings are **estimates**, not measured results, and are not additive: several

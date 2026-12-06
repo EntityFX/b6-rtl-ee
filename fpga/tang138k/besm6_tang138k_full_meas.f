@@ -53,6 +53,7 @@ sv/rtl/besm6_drum_store.sv
 
 // FAT/.JOB SD menu loader (SD_MENU=1 board path).
 sv/rtl/besm6_sd_arbiter.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_fat_dir_reader.sv
 sv/rtl/besm6_fat_file_stream.sv
 sv/rtl/besm6_job_image_loader.sv

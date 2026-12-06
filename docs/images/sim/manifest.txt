@@ -14,9 +14,9 @@ Compile commands (Icarus Verilog):
 Run commands (one bounded run per geometry):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 20.6 MiB
-Run peak RSS [wide]: 10.4 MiB (wall 242.9 s)
-Run peak RSS [narrow]: 10.3 MiB (wall 108.1 s)
+Compile peak RSS: 19.9 MiB
+Run peak RSS [wide]: 10.4 MiB (wall 268.8 s)
+Run peak RSS [narrow]: 10.3 MiB (wall 117.3 s)
 Overall run peak RSS: 10.4 MiB
 Peak generated-file footprint before PPM cleanup: 8.56 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
@@ -25,11 +25,11 @@ Measured summary: SIM_CAPTURE summary frames=6 total_de=1843200 total_X=0 failur
 Measured summary: SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
 
 Images (one line each):
-  acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page: one 128-character record (END at columns 125-127) plus the next short record; 128x48 WIDE128.
+  acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/acpu.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=14869 blank_nz=0 X=0 rows=480 cells_lit=128 last_cell=1
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/acpu.ppm de=307200 nz=13099 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
   terminal-sim.png : [simulation render, not a hardware capture] TERM page fed by the UART key path; F1-F4, arrows, PgUp/PgDn, Home/End are scripted before this capture.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
@@ -39,7 +39,7 @@ Images (one line each):
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/debug.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19052 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/debug.ppm de=307200 nz=19108 blank_nz=0 X=0 rows=480 cells_lit=11 last_cell=0
   mem-sim.png : [simulation render, not a hardware capture] DEBUG > MEMORY sub-view (M) at 128x48: 5 octal words per row x 24 rows, base/PC/EA header and MEMORY legend.
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
@@ -64,7 +64,7 @@ Images (one line each):
       exact command: python -X utf8 tools/capture_sim_screens.py --max-cycles 16000000 --wall-timeout 300
       geometry run: wide
       source frame: artifacts/sim_capture/fullframe.ppm (640x480 P6, deleted after conversion)
-      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=14869 blank_nz=0 X=0 rows=480 cells_lit=128 last_cell=1
+      frame line: SIM_CAPTURE frame file=artifacts/sim_capture/fullframe.ppm de=307200 nz=13099 blank_nz=0 X=0 rows=480 cells_lit=6 last_cell=0
 
 Geometry and clocks:
   640x480 visible, 800x525 total, hsync 96, vsync 2 in both runs.
@@ -72,7 +72,8 @@ Geometry and clocks:
   narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.
   SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.
   'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29
-  text row.  Only the wide ACPU frame requires 128/128.
+  text row.  The wide ACPU frame checks that the MONSYS/assem.dub
+  text row is populated; it is not a full 128-cell fill.
 
 Captured pages:
   ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),

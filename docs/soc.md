@@ -186,6 +186,25 @@ MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
 - CPU не имеет 24-битного load/store: MMIO доступен только через
   service/extracode path (см. DMA ниже), не через 15-битный операнд.
 
+### Time-of-day clock (RTC)
+
+`sv/rtl/besm6_rtc.sv` — свободно идущие часы/календарь для `E50 067`
+(`DATE*`) и `CTIME/STIME`:
+
+- BCD-слово `E50_Date_Time`: decisec, sec, min, hour, day, month, year;
+- `CLK_HZ` делится до 10 Гц; carry decisecond → second → minute → hour →
+  day → month → year, с високосным февралём;
+- `DATE_INIT` задаёт стартовую дату/время (по умолчанию
+  `04.07.2024 23:45:56`, как в C# `HostedClockService` без wall clock);
+- `besm6_math` получает `date_word_i` и `time_seconds_i`; `E50 067`
+  возвращает дату RTC, `CTIME/STIME` — счётчик прошедших секунд;
+- RTC встроен в `besm6_xc_wrapper` (параметр `CLK_HZ`, по умолчанию
+  25 МГц). На плате без батарейки/CSR установки времени дата после
+  включения стартует с `DATE_INIT` и идёт от сброса; для реальной даты
+  нужен параметр сборки или отдельный CSR/порт установки;
+- directed test: `tests/test_besm6_rtc.py` (нормальный день, 29.02.2024,
+  01.03.2023, decisecond carry).
+
 ### IRQ path
 
 Путь для реального timer:
