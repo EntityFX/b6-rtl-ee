@@ -347,6 +347,14 @@ supported profile below the 9.09 MHz estimate. It is a starting point for a
 P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
 yet.
 
+A **20 MHz optional performance profile** (`PLL_IMPL=1`,
+`besm6_tang138k_full_20m_pll_top`) is also provided for later work: exact
+`IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), 25.175 MHz pixel,
+UART 173, SD init half 25. It is more than twice the 9.09 MHz pre-route
+estimate, so it is not a bring-up profile. The integer stub cannot produce a
+true 20 MHz clock: a 20 MHz period is 2.5 input cycles, and any 50 MHz-edge
+pattern has a 40 ns (25 MHz) shortest period.
+
 **Full machine with real math: synthesis blocker (measured).** The same netlist
 with the default services (real `besm6_math` + print + media) ran for about
 80 minutes and aborted in `techmap`:

@@ -14,6 +14,11 @@
 module tb_besm6_tang_clock;
   logic clk50 = 1'b0;
   always #10 clk50 = ~clk50;   // 50 MHz
+  // Direct 20 MHz clock for the optional PLL profile divider check.  The stub
+  // cannot generate 20 MHz; this validates the UART divisor that the PLL
+  // profile uses (20 000 000 / 115200 = 173).
+  logic clk20 = 1'b0;
+  always #25 clk20 = ~clk20;   // 20 MHz
 
   logic rst = 1'b1;
 
@@ -91,13 +96,16 @@ module tb_besm6_tang_clock;
   localparam int SOC_HZ4 = 50_000_000 / 4;
   localparam int SOC_HZ5 = 50_000_000 / 5;
   localparam int SOC_HZ6 = 50_000_000 / 6;
+  localparam int SOC_HZ20 = 20_000_000;
   localparam int DIV2 = SOC_HZ2 / BAUD;   // 217
   localparam int DIV4 = SOC_HZ4 / BAUD;   // 108
   localparam int DIV5 = SOC_HZ5 / BAUD;   // 86
   localparam int DIV6 = SOC_HZ6 / BAUD;   // 72
+  localparam int DIV20 = SOC_HZ20 / BAUD; // 173 (optional 20 MHz PLL profile)
 
   logic u2_start, u4_start, u5_start, u6_start;
-  logic u2_tx, u4_tx, u5_tx, u6_tx;
+  logic u20_start;
+  logic u2_tx, u4_tx, u5_tx, u6_tx, u20_tx;
 
   besm6_uart #(.DIV_W(16)) u_uart2 (
     .clk(soc2), .rst(rst), .clear_i(1'b0), .baud_div_i(16'(DIV2)),
@@ -123,10 +131,17 @@ module tb_besm6_tang_clock;
     .tx_ready_o(), .tx_busy_o(), .rx_i(1'b1), .rx_data_o(), .rx_valid_o(),
     .rx_busy_o(), .rx_frame_error_o(), .status_o());
 
+  // Optional 20 MHz PLL profile divisor (direct 20 MHz TB clock).
+  besm6_uart #(.DIV_W(16)) u_uart20 (
+    .clk(clk20), .rst(rst), .clear_i(1'b0), .baud_div_i(16'(DIV20)),
+    .tx_start_i(u20_start), .tx_data_i(8'hFF), .tx_o(u20_tx),
+    .tx_ready_o(), .tx_busy_o(), .rx_i(1'b1), .rx_data_o(), .rx_valid_o(),
+    .rx_busy_o(), .rx_frame_error_o(), .status_o());
+
   // 0xFF data keeps tx high after the start bit, so the low pulse is exactly
   // one bit period.
-  time f2, f4, f5, f6;
-  time w2, w4, w5, w6;
+  time f2, f4, f5, f6, f20;
+  time w2, w4, w5, w6, w20;
   logic meas_en = 1'b0;
   always @(negedge u2_tx) if (meas_en) f2 = $time;
   always @(posedge u2_tx) if (meas_en && f2 != 0) w2 = $time - f2;
@@ -136,6 +151,8 @@ module tb_besm6_tang_clock;
   always @(posedge u5_tx) if (meas_en && f5 != 0) w5 = $time - f5;
   always @(negedge u6_tx) if (meas_en) f6 = $time;
   always @(posedge u6_tx) if (meas_en && f6 != 0) w6 = $time - f6;
+  always @(negedge u20_tx) if (meas_en) f20 = $time;
+  always @(posedge u20_tx) if (meas_en && f20 != 0) w20 = $time - f20;
 
   // -----------------------------------------------------------------------
   // Stimulus / checks.
@@ -159,8 +176,9 @@ module tb_besm6_tang_clock;
     p_soc2 = 0; p_soc4 = 0; p_soc5 = 0; p_soc6 = 0;
     p_pix2 = 0; p_pix4 = 0; p_pix5 = 0; p_pix6 = 0;
     u2_start = 1'b0; u4_start = 1'b0; u5_start = 1'b0; u6_start = 1'b0;
-    f2 = 0; f4 = 0; f5 = 0; f6 = 0;
-    w2 = 0; w4 = 0; w5 = 0; w6 = 0;
+    u20_start = 1'b0;
+    f2 = 0; f4 = 0; f5 = 0; f6 = 0; f20 = 0;
+    w2 = 0; w4 = 0; w5 = 0; w6 = 0; w20 = 0;
 
     repeat (10) @(posedge clk50);
     rst = 1'b0;
@@ -176,8 +194,12 @@ module tb_besm6_tang_clock;
     @(negedge soc4); u4_start = 1'b0;
     @(negedge soc5); u5_start = 1'b0;
     @(negedge soc6); u6_start = 1'b0;
+    // Optional 20 MHz PLL profile UART divisor on a direct 20 MHz TB clock.
+    @(negedge clk20); u20_start = 1'b1;
+    @(negedge clk20); u20_start = 1'b0;
 
-    // Wait for all four frames (10 bits each).
+    // Wait for all five frames (10 bits each).  The 20 MHz frame is the same
+    // 86.5 us as the others; the 8.33 MHz frame dominates this budget.
     #(DIV6 * 6 * 20 * 12 + 2000);
 
     check_time("clk_pix_div2", p_pix2, 40);
@@ -194,6 +216,7 @@ module tb_besm6_tang_clock;
     check_time("uart_div4_bit", w4, DIV4 * 4 * 20);
     check_time("uart_div5_bit", w5, DIV5 * 5 * 20);
     check_time("uart_div6_bit", w6, DIV6 * 6 * 20);
+    check_time("uart_div20_bit", w20, DIV20 * 50);
 
     if (lk2 !== 1'b1 || lk4 !== 1'b1 || lk5 !== 1'b1 || lk6 !== 1'b1) begin
       errors = errors + 1;
@@ -212,6 +235,7 @@ module tb_besm6_tang_clock;
              SOC_HZ2, SOC_HZ4, SOC_HZ5, SOC_HZ6);
     $display("UART_DIV div2=%0d div4=%0d div5=%0d div6=%0d",
              DIV2, DIV4, DIV5, DIV6);
+    $display("UART_DIV20 div20=%0d (optional 20 MHz PLL profile)", DIV20);
 
     if (errors == 0)
       $display("TB_BESM6_TANG_CLOCK PASS");

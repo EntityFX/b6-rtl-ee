@@ -236,6 +236,9 @@ module besm6_tang138k_top #(
     if (UART_BAUD < 1 || (SOC_CLK_HZ / UART_BAUD) < 16) begin
       $error("besm6_tang138k_top: UART_BAUD too high for SOC_CLK_HZ (need >=16 clocks/bit)");
     end
+    if (PLL_IMPL == 1 && (CLK_HZ < 1 || VIDEO_CLK_HZ < 1)) begin
+      $error("besm6_tang138k_top: PLL_IMPL=1 needs a positive CLK_HZ and VIDEO_CLK_HZ");
+    end
   end
 
   // ---------------------------------------------------------------------

@@ -34,12 +34,15 @@
 module besm6_tang138k_full_top #(
   // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).  For a lower SoC
   // clock use SOC_CLK_DIV and set CLK_HZ to the same derived value (the top
-  // has an elaboration check).  Override to 33_000_000 only together with a
-  // generated Gowin PLLA.
+  // has an elaboration check).  For PLL_IMPL=1 CLK_HZ is the actual PLL SoC
+  // clock (e.g. 20_000_000 for the optional performance profile).
   parameter int          CLK_HZ         = 25_000_000,
   // Stub SoC divider: 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.  clk_pix always
-  // stays 50/2 = 25 MHz.
+  // stays 50/2 = 25 MHz.  Ignored for PLL_IMPL=1.
   parameter int          SOC_CLK_DIV    = 2,
+  // Pixel clock for PLL_IMPL=1 (the stub always uses 25 MHz).  The optional
+  // 20 MHz SoC profile keeps the nominal 25.175 MHz VGA clock.
+  parameter int          VIDEO_CLK_HZ   = 25_175_000,
   parameter int          UART_BAUD      = 115200,
   parameter logic [5:0]  MEDIA_UNIT     = 6'd24,
   parameter logic [47:0] MEDIA_TAPE_ID  = 48'd0,
@@ -90,6 +93,7 @@ module besm6_tang138k_full_top #(
     .MEM_128K_BACKEND(1),
     .CLK_HZ(CLK_HZ),
     .SOC_CLK_DIV(SOC_CLK_DIV),
+    .VIDEO_CLK_HZ(VIDEO_CLK_HZ),
     .UART_BAUD(UART_BAUD),
     .MEDIA_UNIT(MEDIA_UNIT),
     .MEDIA_TAPE_ID(MEDIA_TAPE_ID),

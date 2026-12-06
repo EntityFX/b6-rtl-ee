@@ -12,8 +12,10 @@
 # with `besm6_tang_clock`: PLL_IMPL=0 uses integer dividers
 # (clk_pix = 50/2 = 25 MHz, clk_soc = 50/SOC_CLK_DIV).  For the recommended
 # first bitstream use the `besm6_tang138k_full_8m33_top` wrapper
-# (SOC_CLK_DIV=6 -> 8.33 MHz SoC, 25 MHz pixel).  PLL_IMPL=1 uses the generated
-# PLLA instead.  See docs/tang138k-clocking.md and tang138k.sdc.
+# (SOC_CLK_DIV=6 -> 8.33 MHz SoC, 25 MHz pixel).  The optional 20 MHz
+# performance profile is `besm6_tang138k_full_20m_pll_top` (PLL_IMPL=1,
+# IDIV=2/MDIV=32/ODIV=40 -> 20.000 MHz, 25.175 MHz pixel).  PLL_IMPL=1 uses
+# the generated PLLA instead.  See docs/tang138k-clocking.md and tang138k.sdc.
 #
 # Usage (Gowin EDA Tcl console, from this directory):
 #   source tang138k.gowin.tcl

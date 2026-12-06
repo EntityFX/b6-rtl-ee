@@ -78,3 +78,5 @@ sv/rtl/besm6_tang138k_top.sv
 fpga/tang138k/besm6_tang138k_full_top.sv
 // Recommended first-bitstream profile: full machine at 8.33 MHz SoC / 25 MHz pix.
 fpga/tang138k/besm6_tang138k_full_8m33_top.sv
+// Optional 20 MHz performance profile (vendor PLLA required).
+fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv

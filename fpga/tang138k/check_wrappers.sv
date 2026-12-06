@@ -109,4 +109,10 @@ module besm6_tang138k_full_8m33_check;
   besm6_tang138k_full_8m33_top dut ();
 endmodule
 
+// Optional 20 MHz PLL performance profile (elaborates with clocks held low
+// until the vendor PLLA wrapper is supplied; no simulation claim).
+module besm6_tang138k_full_20m_pll_check;
+  besm6_tang138k_full_20m_pll_top dut ();
+endmodule
+
 `endif  // BESM6_TANG138K_CHECK_WRAPPERS_SV

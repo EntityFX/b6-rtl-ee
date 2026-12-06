@@ -34,9 +34,13 @@
 //   The divider FFs have initial values so simulation is deterministic; Gowin
 //   maps the init value to the FF power-up state.
 //
-// PLL_IMPL = 1 (Gowin EDA)
+//   PLL_IMPL = 1 (Gowin EDA)
 //   Requires a generated Gowin PLLA wrapper (not committed; see
-//   docs/dock-pinout.md and docs/tang-video-ui.md).  Suggested settings for
+//   docs/dock-pinout.md and docs/tang-video-ui.md).  The optional 20 MHz
+//   performance profile uses this path: IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz
+//   SoC (VCO 800 MHz) and 25.175 MHz pixel.  The integer stub cannot make a
+//   true 20 MHz clock (period 2.5 input cycles; the shortest 50 MHz-edge period
+//   is 40 ns = 25 MHz), so 20 MHz is PLL-only.  Suggested 33 MHz settings for
 //   the 60K Dock (verify the VCO range in the Gowin IP Core Generator):
 //
 //     fclkin = 50 MHz

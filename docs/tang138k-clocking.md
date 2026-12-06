@@ -43,6 +43,17 @@ the pragmatic first step to a working bitstream, but lowering the pixel clock
 would break the video path.  The two dividers are therefore separate by
 design.
 
+### 2.1 Why a 50/2.5 stub divider is not a 20 MHz timing profile
+
+A 20 MHz period is 50 ns = **2.5 x 20 ns** input cycles.  A clock toggled on
+50 MHz edges can only have high/low phases of an integer number of 20 ns
+cycles.  To average 20 MHz you must alternate 2-cycle (40 ns) and 3-cycle
+(60 ns) periods; the **shortest period is 40 ns = 25 MHz**, so the timing
+constraint remains 25 MHz.  A fixed 2/3-duty five-state pattern has a 5-cycle
+period = 10 MHz, not 20 MHz.  A "20 MHz average" jittered stub therefore gives
+no fmax benefit over the integer /2 profile and is not offered as a
+performance profile.  **Exact 20 MHz requires the vendor PLLA (`PLL_IMPL=1`).**
+
 ## 3. Supported profiles
 
 `SOC_CLK_DIV` is the build parameter.  The UART divisor is
@@ -73,6 +84,42 @@ Notes:
   the job load.  The old fixed `8_000_000` cycles was 0.32 s at 25 MHz, which
   was shorter than the SD init limit and a real multi-MB load at 2 MHz SPI.
 
+### 3.1 Optional 20 MHz PLL performance profile
+
+20 MHz is only available through the vendor PLLA (`PLL_IMPL=1`), see §2.1.  It
+is an **optional performance profile**: the measured full-machine pre-route
+estimate is 9.09 MHz, so 20 MHz is far above it and only viable after
+pipelining/optimisation or a completed P&R that closes at 20 MHz.  8.33 MHz
+remains the first bring-up profile.
+
+Do not confuse 20 MHz with the **core-only OOC** numbers in
+[`performance.md`](performance.md) §1.2 (GW5AST-138C core-only 20.31 MHz,
+GW5AT-60B 21.37 MHz).  Those are a single `besm6_core_pipe` block, not the full
+machine: they exclude the SoC glue, SD store, media/print/math and video.  A
+20 MHz full-machine profile is therefore a target for later work, not a
+restatement of the core-only result; a reduced feature set may close at
+20 MHz sooner than the full device set.
+
+| SoC clock | pixel clock | UART div @115200 | actual baud | SD init half | SD init SCLK | SD fast SCLK | RTC div |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20.000 MHz | 25.175 MHz | 173 | 115 607 (+0.35 %) | 25 | 392.2 kHz | 5.00 MHz | 2 000 000 |
+
+PLLA settings for the SoC output (verify the VCO range in the Gowin IP Core
+Generator; the generated wrapper is vendor IP and is not committed):
+
+```text
+fclkin = 50 MHz
+IDIV   = 2      -> phase detector 25 MHz
+MDIV   = 32     -> VCO 800 MHz
+ODIV   = 40     -> CLKOUT0 20.000 MHz   (exact)
+```
+
+The pixel output needs a second output/PLLA at 25.175 MHz (and 125.875 MHz for
+the 5x TMDS clock).  The existing SDC records the 50 MHz x 1007/2000 ratio; the
+IP generator chooses the nearest legal PLLA setting, as on the current 25.175
+MHz path.  The profile wrapper is
+`fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv`.
+
 ## 4. Build parameters
 
 `sv/rtl/besm6_tang138k_top.sv`:
@@ -90,7 +137,8 @@ Elaboration checks reject:
 * `PLL_IMPL=0` with `CLK_HZ != BOARD_CLK_HZ/SOC_CLK_DIV` (prevents a profile
   whose UART/SD/RTC dividers silently disagree with the clock);
 * `SOC_CLK_DIV` outside 2..64;
-* a UART `UART_BAUD` that leaves fewer than 16 SoC clocks per bit.
+* a UART `UART_BAUD` that leaves fewer than 16 SoC clocks per bit;
+* `PLL_IMPL=1` with a non-positive `CLK_HZ` or `VIDEO_CLK_HZ`.
 
 `besm6_tang_clock` also rejects `SOC_CLK_DIV < 2` and `PLL_IMPL ∉ {0,1}`.
 These are `initial $error` checks (Icarus/Verilator evaluate them; synthesis
@@ -103,6 +151,7 @@ ignores them), matching the existing `besm6_fetch_fifo` parameter-check idiom.
 | `besm6_tang138k_top` | parameterised | shared board top (default 25/25) |
 | `fpga/tang138k/besm6_tang138k_full_top.sv` | parameterised | full machine board wrapper |
 | `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **recommended first bitstream** |
+| `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv` | **20 / 25.175 MHz** | optional performance profile (vendor PLLA) |
 | `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | parameterised | trimmed-I/O measurement top |
 
 The recommended profile is the thin wrapper
@@ -170,14 +219,18 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
   SDC pins match the generated-clock registers;
 * `sv/tb/tb_besm6_tang_clock.sv`: measured clock periods for
   `SOC_CLK_DIV=2/4/5/6` (40/80/100/120 ns) and the UART start-bit width for the
-  derived dividers (217/108/86/72);
+  derived dividers (217/108/86/72), plus the optional 20 MHz PLL divisor (173)
+  on a direct 20 MHz test clock;
 * `sv/tb/tb_besm6_sd_spi_divider.sv`: measured SD SCLK high/low phases for the
-  derived init dividers (32/16/13/11), all below 400 kHz;
+  derived init dividers (32/16/13/11), all below 400 kHz, plus the optional
+  20 MHz divisor (25);
+* a Python divider-table check for 20 MHz (UART 173, SD 25, RTC 2 000 000);
 * an illegal `SOC_CLK_DIV=1` elaboration/simulation check.
 
-`run_checks.ps1` additionally elaborates the four clock profiles, the
-recommended 8.33 MHz full-machine wrapper, and runs the Tang boot smoke at both
-25 MHz and 8.33 MHz (both reach the same 111-cycle internal boot).
+`run_checks.ps1` additionally elaborates the four stub clock profiles, the
+recommended 8.33 MHz full-machine wrapper, the optional 20 MHz PLL wrapper, and
+runs the Tang boot smoke at both 25 MHz and 8.33 MHz (both reach the same
+111-cycle internal boot).
 
 ## 8. Recommended first bitstream
 
@@ -190,6 +243,13 @@ is above the only measured estimate.  If P&R still fails to close at 8.33 MHz,
 the generic parameter allows a lower divider (`SOC_CLK_DIV=8` → 6.25 MHz or
 `10` → 5 MHz; the UART/SD/RTC divisors follow automatically), but those
 frequencies are not in the measured profile table yet.
+
+**Optional performance target: 20 MHz via PLL** (`besm6_tang138k_full_20m_pll_top`).
+This is *not* a bring-up profile: 20 MHz is more than twice the only measured
+pre-route estimate.  It becomes relevant only after the pipelining/area work
+(or a P&R at 20 MHz with positive WNS).  The exact SoC PLL settings are
+`IDIV=2, MDIV=32, ODIV=40` (20.000 MHz, VCO 800 MHz); UART/SD/RTC dividers are
+173 / 25 / 2 000 000.
 
 The next gate is a completed GW5AST-138C P&R on
 `besm6_tang138k_full_8m33_top` (or the equivalent `chparam` measurement

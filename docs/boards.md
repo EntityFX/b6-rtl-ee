@@ -136,6 +136,13 @@ profile below it; the pixel clock stays 25 MHz. Use
 `besm6_tang138k_full_8m33_top` or set `SOC_CLK_DIV=6, CLK_HZ=8_333_333`.
 This is not a timing-closure claim until P&R completes.
 
+**Optional performance target: 20 MHz PLL.** The integer stub cannot make a
+true 20 MHz clock (period 2.5 input cycles; any 50 MHz-edge pattern has a 40 ns
+= 25 MHz shortest period). Exact 20 MHz needs `PLL_IMPL=1` and
+`besm6_tang138k_full_20m_pll_top`: `IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz
+(VCO 800 MHz), pixel 25.175 MHz, UART 173, SD init half 25, RTC 2 000 000.
+This is above the 9.09 MHz estimate and is **not** a bring-up profile.
+
 **Option B: vendor PLLA 50 → 33 MHz.** Feed V22 to a Gowin PLLA and use
 33.0 MHz once the design closes at that rate. Example (regenerate and check the
 VCO range in Gowin IP Core Generator; not blindly copyable):

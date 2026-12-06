@@ -24,6 +24,11 @@
   25/12,5/10/8,33 МГц).  Профиль `8,33 МГц` (`besm6_tang138k_full_8m33_top`)
   — рекомендуемый первый bitstream; UART/SD/RTC/timer и таймауты загрузчика
   выводятся из `SOC_CLK_HZ`.  `docs/tang138k-clocking.md`.
+- Опциональный 20 МГц performance-профиль на Gowin PLLA
+  (`besm6_tang138k_full_20m_pll_top`): `IDIV=2, MDIV=32, ODIV=40` → 20,000 МГц
+  SoC (VCO 800 МГц), 25,175 МГц pixel, UART 173, SD init half 25.  Это не
+  bring-up профиль: 20 МГц выше оценки 9,09 МГц; целочисленный stub не может
+  дать настоящие 20 МГц (период 2,5 такта, минимальный период 40 нс = 25 МГц).
 
 ### Changed
 

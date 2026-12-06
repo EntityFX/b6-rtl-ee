@@ -80,6 +80,7 @@ if (-not $SkipIcarus) {
     @{ Name = 'icarus-138k-full';  Top = 'besm6_tang138k_full_video_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-novideo'; Top = 'besm6_tang138k_full_novideo_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-full-8m33'; Top = 'besm6_tang138k_full_8m33_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
+    @{ Name = 'icarus-138k-full-20m-pll'; Top = 'besm6_tang138k_full_20m_pll_check'; Extra = @('fpga/tang138k/check_wrappers.sv') },
     @{ Name = 'icarus-138k-clk-profiles'; Top = 'besm6_tang138k_clk_profiles_check'; Extra = @('fpga/tang138k/check_wrappers.sv') }
   )
   foreach ($target in $elabTargets) {

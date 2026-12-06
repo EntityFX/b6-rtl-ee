@@ -27,10 +27,13 @@
 #   Replace the stub branch with the generated PLLA wrapper.  Suggested
 #   50 -> 33 MHz settings (verify in the Gowin IP Core Generator):
 #     IDIV=2, MDIV=33, ODIV=25 -> 33.0 MHz
+#   Optional 20 MHz performance profile (exact SoC output):
+#     IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz (VCO 800 MHz)
 #   The pixel PLL needs 25.175 MHz, and 125.875 MHz if the TMDS PHY is used.
 #   The exact instance/pin names must match the generated IP, e.g.:
 #     create_generated_clock -name clk_soc -source [get_ports {clk_50m_i}] \
 #       -divide_by 50 -multiply_by 33 [get_pins {pll/CLKOUT0}]
+#     # 20 MHz profile: -divide_by 5 -multiply_by 2
 #     create_generated_clock -name clk_pix -source [get_ports {clk_50m_i}] \
 #       -divide_by 200 -multiply_by 1007 [get_pins {pll/CLKOUT1}]
 #

@@ -105,6 +105,34 @@ class TestClockSource:
         # The pixel clock is never lowered with the SoC clock.
         assert "25.000 MHz" in text
 
+    def test_optional_20m_pll_profile(self) -> None:
+        text = (FPGA / "besm6_tang138k_full_20m_pll_top.sv").read_text(
+            encoding="utf-8"
+        )
+        assert ".CLK_HZ         (20_000_000)" in text
+        assert ".VIDEO_CLK_HZ   (25_175_000)" in text
+        assert ".PLL_IMPL       (1)" in text
+        # The integer stub cannot make a true 20 MHz clock (2.5-cycle period).
+        assert "2.5 input cycles" in text
+        assert "shortest period is therefore 40 ns = 25 MHz" in text
+        # Derived dividers named in the header.
+        assert "UART 173" in text
+        assert "SD init half 25" in text
+        assert "RTC 2 000 000" in text
+
+    def test_20m_derived_dividers(self) -> None:
+        # Same formulas as besm6_tang138k_top / besm6_sd_loader_top.
+        clk_hz = 20_000_000
+        baud = 115200
+        self_ = clk_hz // baud
+        sd_half = (clk_hz + 799_999) // 800_000
+        sd_sclk = clk_hz / (2 * sd_half + 1)
+        rtc_div = clk_hz // 10
+        assert self_ == 173
+        assert sd_half == 25
+        assert 390_000 < sd_sclk < 400_000
+        assert rtc_div == 2_000_000
+
     def test_sdc_matches_clock_tree(self) -> None:
         text = (FPGA / "tang138k.sdc").read_text(encoding="utf-8")
         assert "u_clock/pix_clk_q" in text
@@ -143,6 +171,7 @@ class TestClockSimulation:
         assert "div2=25000000Hz" in out
         assert "div6=8333333Hz" in out
         assert "UART_DIV div2=217 div4=108 div5=86 div6=72" in out
+        assert "UART_DIV20 div20=173" in out
 
     def test_sd_init_divider(self, tmp_path: Path) -> None:
         sim = _find_iverilog()
@@ -171,6 +200,7 @@ class TestClockSimulation:
         assert "TB_BESM6_SD_SPI_DIVIDER PASS" in out, out[-4000:]
         assert "SD_DIV_FAIL" not in out, out[-4000:]
         assert "25MHz=32 12.5MHz=16 10MHz=13 8.33MHz=11" in out
+        assert "20MHz=25" in out
 
     def test_illegal_divider_is_rejected(self, tmp_path: Path) -> None:
         sim = _find_iverilog()
