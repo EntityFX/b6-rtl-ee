@@ -1,75 +1,48 @@
-# Схемы: стиль и перегенерация
+# Architecture diagrams (draw.io sources)
 
-**Версия: v1.0 · 2026-12-03.**
+Editable source for the detailed **pipeline + SoC** diagram:
 
-Оформление следует методичке «Правила хорошей структурной схемы для
-электронных плат» (Habr, 667030): плоские блоки, жирные заголовки,
-ортогональные непрерывные линии, минимум цвета, векторный формат.
-Полная дизайн-система (сетка, палитра, типографика, чек-лист) —
-[`DESIGN.md`](DESIGN.md).
+- `besm6-pipeline-soc.drawio` — draw.io / diagrams.net source (generated from
+  `../../besm6-pipeline-soc-architecture.svg` with
+  `tools/svg_to_drawio.py`, then intended for manual cleanup).
 
-## Правила
+Simple overview diagrams remain at the repository root as SVG:
 
-1. Схема умещается на одном листе: минимум площади — максимум информации.
-2. Информация читается слева-направо или сверху-вниз; входы — слева,
-   выходы/разъёмы — справа, память — на периферии.
-3. Блоки выровнены по сетке; линии ортогональные и непрерывные.
-4. Заголовок блока — жирный; под ним — функция/сигналы.
-5. Цвет только как акцент: красный — тактирование/reset/fault; толстая
-   синяя линия — шина; зелёный — исполнительный блок.
-6. Пунктир — внешний блок / placeholder / не инстанцирован.
-7. На линиях — разрядность, протокол или частота (`48-bit`, `PA 15/16/17`,
-   `SPI ~8 МГц`, `AXI4-Lite 64-bit`, `115200 8N1`).
-8. Designators: `U1`, `U2` — микросхемы/FPGA; `X1`, `X2` — разъёмы и
-   тактирование; `D1` — индикаторы.
-9. Форматы: SVG (вектор для правок/печати) и PNG (просмотр).
-10. Версия схемы указывается в документе и здесь.
+- `../../besm6-machine-architecture.svg` — machine with peripherals.
+- `../../besm6-core-architecture.svg` — pipeline stages only.
 
-## Легенда
+## Editing
 
-| Обозначение | Значение |
-|---|---|
-| Белый блок, чёрная рамка | реализованный RTL-блок |
-| **Жирный заголовок** | имя модуля / функции |
-| Красная рамка | тактирование, reset, page-fault |
-| Пунктирная рамка | внешний блок, placeholder, не инстанцирован |
-| Сплошная чёрная стрелка | данные / адрес / управление |
-| Толстая синяя линия | шина |
-| Зелёный блок | ALU / FPU |
-| `U*`, `X*`, `D*` | designators микросхем, разъёмов, индикаторов |
-| `*NN` | код экстракода |
+Open the `.drawio` file in draw.io desktop or <https://app.diagrams.net>.
+Suggested layout pass:
 
-## Файлы
+1. Widen the dense boxes (`besm6_arch_regs`, `EX — branch resolve`,
+   `EX — экстракоды`, `Стадии и латентности`) by 20–30 px.
+2. Shorten the rotated stage labels or move them beside the yellow strips.
+3. Re-route the dashed control edges so they do not cross text.
+4. Keep the legend colors: blue = data/stages, yellow = pipeline registers,
+   green = control/hazard/formal, violet = memory/SoC/services,
+   magenta = extracode services.
 
-| Схема | Выход |
-|---|---|
-| Общий SoC | `01-general-soc.svg` / `.png` |
-| Адрес и paging | `02-address-paging.svg` / `.png` |
-| A200T | `03-a200t.svg` / `.png` |
-| Zynq-7020 | `04-zynq7020.svg` / `.png` |
-| Tang 138K | `05-tang138k.svg` / `.png` |
-| Структура процессора | `06-processor.svg` / `.png` |
-| Конвейер IF/ID/EX/MEM-WB | `07-pipeline.svg` / `.png` |
+## Facts that must not regress
 
-Пять схем раскладываются ELK (`elk_layout.js`) с ортогональной трассировкой и
-минимизацией пересечений; схемы процессора и конвейера — ручные (шины-рельсы,
-stage-регистры). Правила стиля — в [`DESIGN.md`](DESIGN.md).
+- `A[47:0]`, `Y[47:0]`, `R[5:0]`, **`C[14:0]`**, **`M0..M15[14:0]`**
+  (C and M are 15-bit; M0 has no storage).
+- Single commit point = MEM-WB; IF/ID/EX never write architectural state.
+- Measured status must stay labelled: Tang routed pixel **19.206 MHz**
+  (fails 25), SoC **8.603 MHz**; integrated pre-route pixel **29.18 MHz**
+  (not routed); fetch retime **+0.213 CPI**, not merged.
 
-## Перегенерация
+## Export
 
-```powershell
-npm i elkjs @resvg/resvg-js
-python -X utf8 docs/diagrams/gen_svgs.py
-node docs/diagrams/render.js docs/diagrams
-```
+Export **SVG** (text as text) and **PNG at 2×** into
+`docs/images/architecture/` and reference the exported files from
+`docs/architecture.md`. Keep the `.drawio` source next to this README.
 
-`elk_layout.js` требует `elkjs`; `render.js` — `@resvg/resvg-js`
-(SVG→PNG, `fitTo: width × 2`). В репозитории уже лежат готовые SVG и PNG.
+## Conversion limitations
 
-## Границы
-
-Схемы отражают **RTL-инстансы**, но не доказывают fit/timing/bitstream.
-Vivado, Gowin EDA и OpenSTA в этом окружении нет; измеренная частота есть для
-ECP5-85F (full core harness) и для Gowin **core-only OOC**
-(`synth/ecp5/README.md`, [`../boards.md`](../boards.md) §5). Board-level fmax не
-измерен.
+`tools/svg_to_drawio.py` groups SVG `<text>` lines into the rectangle that
+contains them and turns `<line>`/`<polyline>` into floating edges with
+waypoints. Rotated labels become horizontal, and edges are not attached to
+shapes. Expect a short manual cleanup; do not treat the generated file as a
+pixel-perfect import.
