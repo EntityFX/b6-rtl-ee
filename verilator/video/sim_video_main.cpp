@@ -150,6 +150,8 @@ int scene_from_name(const std::string& name) {
     if (name == "debug_mem") return 2;
     if (name == "scroll_new") return 3;
     if (name == "scroll_home") return 4;
+    if (name == "term") return 5;
+    if (name == "debug_regs") return 6;
     return -1;
 }
 
@@ -264,7 +266,8 @@ int main(int argc, char** argv) {
             std::printf(
                 "usage: %s [--scene NAME|N] [--out FILE] "
                 "[--max-vid-cycles N]\n"
-                "scenes: acpu_early menu debug_mem scroll_new scroll_home\n",
+                "scenes: acpu_early menu debug_mem scroll_new scroll_home "
+                "term debug_regs\n",
                 argv[0]);
             return 0;
         } else {

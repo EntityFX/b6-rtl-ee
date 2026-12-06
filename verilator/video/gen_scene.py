@@ -36,6 +36,8 @@ SCENES = [
     "debug_mem",
     "scroll_new",
     "scroll_home",
+    "term",
+    "debug_regs",
 ]
 
 # The scripted ACPU listing from sv/tb/tb_besm6_sim_capture.sv.  ACPU_LINES is
@@ -187,12 +189,35 @@ def scene_scroll_home() -> list[int]:
     return rom
 
 
+def scene_term() -> list[int]:
+    rom: list[int] = []
+    emit_uart_bytes(rom, KEY_F2)
+    for line in (
+        b"BESM-6 FPGA SIM TERMINAL\r",
+        b"READY> ",
+    ):
+        emit_uart_bytes(rom, line)
+    rom.append(word(OP_WAIT_FRAMES, 2))
+    rom.append(word(OP_END))
+    return rom
+
+
+def scene_debug_regs() -> list[int]:
+    rom: list[int] = []
+    emit_uart_bytes(rom, KEY_F3)
+    rom.append(word(OP_WAIT_FRAMES, 2))
+    rom.append(word(OP_END))
+    return rom
+
+
 BUILDERS = {
     "acpu_early": scene_acpu_early,
     "menu": scene_menu,
     "debug_mem": scene_debug_mem,
     "scroll_new": scene_scroll_new,
     "scroll_home": scene_scroll_home,
+    "term": scene_term,
+    "debug_regs": scene_debug_regs,
 }
 
 

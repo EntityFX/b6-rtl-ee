@@ -34,6 +34,8 @@ Icarus, so the input sequence is identical by construction.
 | `debug_mem` | 2 | short 350x250 | DEBUG > MEMORY, UART F3 + M, dump scan/CDC |
 | `scroll_new` | 3 | short 350x250 | ACPU newest window after 60 records |
 | `scroll_home` | 4 | short 350x250 | same 60 records, then UART Home into retained history |
+| `term` | 5 | short 350x250 | TERM page fed through the UART key/terminal path |
+| `debug_regs` | 6 | short 350x250 | DEBUG register page via UART F3 |
 
 The short model keeps the real pixel counters and real sync/DE timing; only the
 visible window is smaller (`800x525` -> `510x295` total).  It is not a
@@ -80,6 +82,8 @@ python -X utf8 verilator\video\compare_capture.py
 python -X utf8 verilator\video\compare_capture.py --no-build
 # one scene:
 python -X utf8 verilator\video\compare_capture.py --no-build --only acpu_early
+# record the Icarus reference only (no Verilator build/run):
+python -X utf8 verilator\video\compare_capture.py --icarus-only
 ```
 
 The comparison script:
@@ -141,14 +145,47 @@ python -X utf8 verilator\video\compare_capture.py --no-build --only acpu_early
 
 ## Measured results
 
-Filled by `compare_capture.py`; see `artifacts/video_verilator/report.md`.
+### Icarus control reference (recorded without Verilator)
+
+These are the final `--icarus-only` numbers for the seven directed scenes,
+measured on this host while the 8.33 MHz P&R was active (so wall times are
+load-sensitive).  The full acceptance scene is `acpu_early` at 640x480:
+
+* `DE=307200` (exactly 640x480), `blank_nz=0`, `X=0`
+* hsync `800` period / `96` low, vsync `420000` period / `1600` low
+* wall `75.27 s` for the whole process; frame capture `11.29 s`
+* peak RSS `15.9 MiB`
+* the frame is buffered and written once, not streamed per pixel
+* an earlier run under lighter load measured `68.9 s` wall for the same
+  full-frame control; both runs have identical DE/sync/X/blank counts
+
+| scene | geometry | Icarus wall | frame wall | peak RSS | DE | X | sync |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |
+| `acpu_early` | 640x480 | 75.27 s | 11.29 s | 15.9 MiB | 307200 | 0 | 800/96 420000/1600 |
+| `menu` | 350x250 | 34.64 s | 4.24 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
+| `debug_mem` | 350x250 | 43.47 s | 4.35 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
+| `scroll_new` | 350x250 | 28.03 s | 4.35 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
+| `scroll_home` | 350x250 | 40.91 s | 4.40 s | 12.7 MiB | 87500 | 0 | 510/96 150450/1020 |
+| `term` | 350x250 | 27.10 s | 4.27 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
+| `debug_regs` | 350x250 | 27.85 s | 4.27 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
+
+The `scroll_new` and `scroll_home` frames differ by 11549 bytes, so Home
+really moved the retained-history window.
+
 The existing Icarus gallery baseline (from `docs/images/sim/manifest.txt`) is
 quoted for scale only: wide run 435.1 s / 8 frames / 10.6 MiB peak RSS,
 narrow run 129.6 s / 2 frames / 10.4 MiB peak RSS, compile peak RSS 18.1 MiB.
+The new control buffers the frame and writes it once; the old gallery path
+streamed one `$fwrite` per pixel.
 
-| scene | geometry | Verilator wall | Verilator peak RSS | Icarus wall | Icarus peak RSS | bit-exact |
-| --- | --- | ---: | ---: | ---: | ---: | :---: |
-| _filled by the comparison run_ | | | | | | |
+### Verilator vs Icarus
+
+Filled by `compare_capture.py` after the Verilator build runs; see
+`artifacts/video_verilator/report.md`.
+
+| scene | geometry | Verilator wall | Verilator frame | Verilator peak RSS | Icarus wall | Icarus frame | Icarus peak RSS | bit-exact |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| _filled by the comparison run_ | | | | | | | | |
 
 ## Known limits
 

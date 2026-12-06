@@ -135,6 +135,10 @@ module tb_video_capture_icarus #(
     while (!vid_ready_o && guard < 60_000_000) begin
       @(posedge vid_clk);
       guard = guard + 1;
+      if ((guard & 32'h000FFFFF) == 0) begin
+        $display("VIDEO_ICARUS waiting vid_ready vid_clk=%0d", guard);
+        $fflush();
+      end
     end
     if (!vid_ready_o) begin
       $display("VIDEO_ICARUS FAIL: vid_ready timeout");
@@ -145,6 +149,10 @@ module tb_video_capture_icarus #(
     while (!scene_done_o && guard < 60_000_000) begin
       @(posedge vid_clk);
       guard = guard + 1;
+      if ((guard & 32'h000FFFFF) == 0) begin
+        $display("VIDEO_ICARUS waiting scene_done vid_clk=%0d", guard);
+        $fflush();
+      end
     end
     if (!scene_done_o) begin
       $display("VIDEO_ICARUS FAIL: scene_done timeout");

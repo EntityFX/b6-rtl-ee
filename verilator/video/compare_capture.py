@@ -86,6 +86,10 @@ RUNS = [
      "note": "ACPU newest window after 60 records"},
     {"name": "scroll_home", "scene": 4, "variant": "short",
      "note": "ACPU after Home (scrollback moved)"},
+    {"name": "term", "scene": 5, "variant": "short",
+     "note": "TERM page fed through the UART key/terminal path"},
+    {"name": "debug_regs", "scene": 6, "variant": "short",
+     "note": "DEBUG register page via UART F3"},
 ]
 
 # Existing Icarus capture baseline from docs/images/sim/manifest.txt.  It is a
@@ -291,6 +295,118 @@ def compare_ppm(a: Path, b: Path) -> dict:
     return result
 
 
+def run_icarus_reference(runs: list[dict], iverilog: Path, vvp: Path,
+                         timeout: float) -> int:
+    """Measure the independent Icarus control without building Verilator."""
+    vvp_paths = {v: compile_icarus(iverilog, v)
+                 for v in {r["variant"] for r in runs}}
+    results = []
+    for run in runs:
+        name = run["name"]
+        variant = run["variant"]
+        out_i = BUILD / f"{name}.icarus.ppm"
+        if out_i.exists():
+            out_i.unlink()
+        cmd_i = [str(vvp), str(vvp_paths[variant]),
+                 f"+SCENE={run['scene']}", f"+OUT={out_i}"]
+        print(f"\n=== Icarus reference: {name} ({variant}) ===")
+        ri = run_process(cmd_i, ROOT, timeout, f"{name}/icarus")
+        entry = {
+            "name": name,
+            "scene": run["scene"],
+            "variant": variant,
+            "note": run["note"],
+            "geometry": GEOMETRIES[variant],
+            "icarus": {
+                "wall_s": ri["wall_s"],
+                "peak_rss_mib": ri["peak_rss_mib"],
+                "frame_wall_s": ri["frame_wall_s"],
+                "returncode": ri["returncode"],
+                "metrics": parse_metrics(ri["output"]),
+            },
+            "icarus_ok": "VIDEO_ICARUS PASS" in ri["output"],
+            "frame_exists": out_i.exists(),
+        }
+        results.append(entry)
+        print(f"{name}: icarus_ok={entry['icarus_ok']} "
+              f"frame_wall_s={ri['frame_wall_s']}")
+
+    scroll_compare = {}
+    for a, b in (("scroll_new", "scroll_home"),):
+        pa = BUILD / f"{a}.icarus.ppm"
+        pb = BUILD / f"{b}.icarus.ppm"
+        if pa.exists() and pb.exists():
+            scroll_compare[f"{a}_vs_{b}"] = compare_ppm(pa, pb)
+
+    report = {
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "mode": "icarus-reference",
+        "baseline": BASELINE,
+        "reference": results,
+        "scroll_compare": scroll_compare,
+    }
+    (BUILD / "icarus_reference.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8")
+    write_icarus_reference(report)
+
+    overall = all(e["icarus_ok"] and e["frame_exists"] for e in results)
+    for comp in scroll_compare.values():
+        if comp.get("diff_bytes") == 0:
+            overall = False
+    print(f"\nICARUS_REFERENCE {'PASS' if overall else 'FAIL'}")
+    print(f"reference: {BUILD / 'icarus_reference.md'}")
+    return 0 if overall else 1
+
+
+def write_icarus_reference(report: dict) -> None:
+    lines: list[str] = []
+    lines.append("# Icarus video-capture reference")
+    lines.append("")
+    lines.append("Independent Icarus control for the Verilator path.  This file "
+                 "is recorded without building or running Verilator.")
+    lines.append("")
+    lines.append(f"Generated: {report['generated']}")
+    lines.append("")
+    lines.append("| scene | geometry | wall | frame wall | peak RSS | "
+                 "DE | nz | X | sync | pass |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | "
+                 ":---: | :---: |")
+    for e in report["reference"]:
+        g = e["geometry"]
+        geom = f"{g['H_VISIBLE']}x{g['V_VISIBLE']}"
+        i = e["icarus"]
+        m = i["metrics"]
+        fw = i.get("frame_wall_s")
+        lines.append(
+            f"| `{e['name']}` | {geom} | {i['wall_s']:.3f} s | "
+            f"{fw:.4f} s | {i['peak_rss_mib']:.1f} MiB | "
+            f"{m.get('de', '-')} | {m.get('nz', '-')} | {m.get('x', '-')} | "
+            f"{m.get('h_period', '-')}/{m.get('h_low', '-')} "
+            f"{m.get('v_period', '-')}/{m.get('v_low', '-')} | "
+            f"{'yes' if e['icarus_ok'] else 'NO'} |"
+        )
+    lines.append("")
+    b = report["baseline"]
+    lines.append("Existing Icarus gallery baseline from "
+                 f"`{b['source']}` (different scene mix): wide "
+                 f"{b['wide_wall_s']} s / {b['wide_frames']} frames / "
+                 f"{b['wide_peak_rss_mib']} MiB peak RSS; narrow "
+                 f"{b['narrow_wall_s']} s / {b['narrow_frames']} frames / "
+                 f"{b['narrow_peak_rss_mib']} MiB; compile peak RSS "
+                 f"{b['compile_peak_rss_mib']} MiB.")
+    lines.append("")
+    if report["scroll_compare"]:
+        lines.append("## Scroll movement (Icarus frames)")
+        lines.append("")
+        for key, comp in report["scroll_compare"].items():
+            lines.append(f"- `{key}`: {comp.get('diff_bytes')} differing bytes")
+        lines.append("")
+    lines.append(f"Overall: **{'PASS' if all(e['icarus_ok'] for e in report['reference']) else 'FAIL'}**")
+    lines.append("")
+    (BUILD / "icarus_reference.md").write_text("\n".join(lines),
+                                               encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--build", action="store_true",
@@ -301,6 +417,9 @@ def main() -> int:
                         help="use existing Verilator executables")
     parser.add_argument("--only", action="append", default=[],
                         help="run only these scene names (repeatable)")
+    parser.add_argument("--icarus-only", action="store_true",
+                        help="run only the Icarus control and write a reference "
+                             "measurement (do not build or run Verilator)")
     parser.add_argument("--timeout", type=float, default=900.0,
                         help="per-process wall timeout (s)")
     args = parser.parse_args()
@@ -310,6 +429,12 @@ def main() -> int:
     if not runs:
         raise SystemExit(f"no runs selected (known: {[r['name'] for r in RUNS]})")
 
+    BUILD.mkdir(parents=True, exist_ok=True)
+    iverilog, vvp = locate_iverilog()
+
+    if args.icarus_only:
+        return run_icarus_reference(runs, iverilog, vvp, args.timeout)
+
     if not args.no_build or args.build or args.clean:
         build_verilator(clean=args.clean)
     else:
@@ -318,8 +443,6 @@ def main() -> int:
             if not exe.exists():
                 raise SystemExit(f"missing {exe}; run without --no-build")
 
-    BUILD.mkdir(parents=True, exist_ok=True)
-    iverilog, vvp = locate_iverilog()
     vvp_paths = {v: compile_icarus(iverilog, v) for v in {r["variant"] for r in runs}}
 
     results = []
