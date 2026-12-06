@@ -63,8 +63,9 @@ module besm6_tang_clock #(
   // 0 = integer-divider stub, 1 = use the generated Gowin PLLA wrapper.
   parameter int PLL_IMPL = 0,
   // Stub only: clk_soc = 50 MHz / SOC_CLK_DIV.  2 = 25 MHz (legacy),
-  // 4 = 12.5 MHz, 5 = 10 MHz, 6 = 8.333 MHz.  Any integer >= 2 is legal; the
-  // profile table in docs/tang138k-clocking.md documents the tested ones.
+  // 3 = 16.667 MHz, 4 = 12.5 MHz, 5 = 10 MHz, 6 = 8.333 MHz.  Any integer
+  // >= 2 is legal; the profile table in docs/tang138k-clocking.md documents the
+  // tested ones.
   parameter int SOC_CLK_DIV = 2
 ) (
   input  logic clk_50m_i,

@@ -35,7 +35,7 @@
 module besm6_tang138k_full_meas_top #(
   // 25 MHz for the PLL_IMPL=0 divide-by-2 stub (50 MHz / 2).
   parameter int          CLK_HZ         = 25_000_000,
-  // Stub SoC divider: 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.
+  // Stub SoC divider: 2=25 MHz, 3=16.67, 4=12.5, 5=10, 6=8.33 MHz.
   parameter int          SOC_CLK_DIV    = 2,
   // PLL pixel clock (PLL_IMPL=1 only).
   parameter int          VIDEO_CLK_HZ   = 25_175_000,

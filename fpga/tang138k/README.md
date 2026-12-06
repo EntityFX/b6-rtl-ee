@@ -186,26 +186,32 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 - The Dock oscillator on V22 is **50 MHz**, not 33 MHz.  `besm6_tang_clock`
   generates two independent stub clocks: `clk_pix = 50/2 = 25 MHz` (VGA pixel
   clock, never lowered) and `clk_soc = 50/SOC_CLK_DIV` (SoC/UART/SD/RTC/timer).
-  The profiles are 25/12.5/10/8.33 MHz for `SOC_CLK_DIV=2/4/5/6`; see
+  The profiles are 25/16.67/12.5/10/8.33 MHz for `SOC_CLK_DIV=2/3/4/5/6`; see
   [`docs/tang138k-clocking.md`](../../docs/tang138k-clocking.md).  The
   recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz SoC, 25 MHz pixel)
   via `besm6_tang138k_full_8m33_top`; the full-machine pre-route estimate is
   9.09 MHz, so this is a starting point, not a timing-closure claim.
+- The intermediate **16.667 MHz** profile (`SOC_CLK_DIV=3`, 50/3 = 60 ns) needs
+  no vendor PLL: `besm6_tang138k_full_16m67_top`, UART 145, SD init half 21,
+  RTC 1 666 666, pixel still 25 MHz.  It is the next timing experiment after
+  8.33 MHz and is above the 9.09 MHz estimate.
 - The optional **20 MHz performance profile** uses the vendor PLLA
   (`PLL_IMPL=1`, `besm6_tang138k_full_20m_pll_top`): `IDIV=2, MDIV=32,
-  ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), pixel 25.175 MHz, UART 173,
+  ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), pixel 25.175 MHz, UART 174,
   SD init half 25, RTC 2 000 000.  It is far above the 9.09 MHz estimate and
-  is **not** a bring-up profile.  The integer stub cannot make a true 20 MHz
+  is **not** a bring-up profile.  Without the generated Gowin PLLA IP the PLL
+  branch holds the clocks low.  The integer stub cannot make a true 20 MHz
   clock (2.5-cycle period; the shortest 50 MHz-edge period is 40 ns = 25 MHz).
 - `tang138k.sdc` constrains the 50 MHz input and the stub generated clocks.
   For `SOC_CLK_DIV!=2` change the `clk_soc_stub` `-divide_by` and use the
-  `u_clock/g_soc_div.soc_clk_q` pin (see the comment in the SDC).  For a
-  33 MHz PLL SoC clock, set `PLL_IMPL=1` and supply the generated PLLA.
+  `u_clock/g_soc_div.soc_clk_q` pin (see the comment in the SDC; `/3` uses
+  `-divide_by 3`).  For a PLL SoC clock, set `PLL_IMPL=1` and supply the
+  generated PLLA.
 - `rst_btn_i`/`dock_rst_n_i`: asynchronous active-low reset key (AA13) is
   inverted, synchronised and stretched on-chip.
 - After reset the startup FSM writes the real UART divider at `0xFF0B00`
-  (offset 0) from `SOC_CLK_HZ/UART_BAUD`, so the default 115200 baud follows
-  the selected SoC clock.  The SD init divider is also derived from
+  (offset 0) from `round(SOC_CLK_HZ/UART_BAUD)`, so the default 115200 baud
+  follows the selected SoC clock.  The SD init divider is also derived from
   `SOC_CLK_HZ` (`ceil(CLK_HZ/800000)`), and the RTC gets the real clock.
 - The SD card receives an init pulse after reset; `media_present` is gated by
   `sd_init_done`.  `besm6_sd_spi`'s standalone defaults (41/2) are the legacy
@@ -218,7 +224,9 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 | `sv/rtl/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
 | `besm6_tang138k_full_top.sv` | full-machine board wrapper (64K, SD menu, 128x48 video) |
 | `besm6_tang138k_full_8m33_top.sv` | recommended 8.33 MHz SoC / 25 MHz pixel profile |
+| `besm6_tang138k_full_16m67_top.sv` | intermediate 16.667 MHz SoC / 25 MHz pixel profile |
 | `besm6_tang138k_full_20m_pll_top.sv` | optional 20 MHz SoC / 25.175 MHz pixel PLL profile |
+| `besm6_tang138k_full_16m67.ys` | 16.667 MHz synthesis recipe (nomath; not run here) |
 | `sv/rtl/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
 | `sv/rtl/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
 | `sv/rtl/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
@@ -249,16 +257,17 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1 -Yosys -YosysProfiles 32k,64k
 ```
 
 The Icarus checks compile `besm6_tang138k_top` and the 64K/128K wrappers,
-elaborate the four clock profiles, the 8.33 MHz full-machine wrapper and the
-optional 20 MHz PLL wrapper, run the `BESM6_SIM` boot smoke at both 25 MHz and
-8.33 MHz, and run the forced paged-MMU integration test.
-`tests/test_besm6_tang_clock.py` adds the directed clock/UART and SD-init
-divider simulations (including the 20 MHz PLL divisors).  The Yosys/Slang pass
-reads `besm6_tang138k.f`, runs `hierarchy -check` and `stat` with `--no-proc`;
-it is word-level elaboration only and produces no area/fmax claim.  A full
-`proc`/`check -assert` pass over the whole board top (hosted services + media +
-SD + memory) is extremely memory-hungry in this environment; the core SoC's
-`check -assert` remains in `synth/complete`.
+elaborate the five clock profiles, the 8.33 MHz full-machine wrapper, the
+intermediate 16.667 MHz wrapper and the optional 20 MHz PLL wrapper, run the
+`BESM6_SIM` boot smoke at both 25 MHz and 8.33 MHz, and run the forced
+paged-MMU integration test.  `tests/test_besm6_tang_clock.py` adds the directed
+clock/UART and SD-init divider simulations (including /3 and the 20 MHz PLL
+divisors).  The Yosys/Slang pass reads `besm6_tang138k.f`, runs
+`hierarchy -check` and `stat` with `--no-proc`; it is word-level elaboration
+only and produces no area/fmax claim.  A full `proc`/`check -assert` pass over
+the whole board top (hosted services + media + SD + memory) is extremely
+memory-hungry in this environment; the core SoC's `check -assert` remains in
+`synth/complete`.
 
 The checked run for this profile is logged under
 `fpga/tang138k/logs/` (ignored by git): Icarus 32K/64K/128K-SRAM/128K-DDR3
@@ -281,6 +290,9 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
   pre-route estimate is 9.09 MHz (`docs/performance.md` §2.9), so
   `SOC_CLK_DIV=6` is the first profile below it, but the 8.33 MHz netlist has
   not been routed.  Treat it as the first P&R attempt, not a closure claim.
+- **The 16.667 MHz profile is an unmeasured timing experiment.** It is above
+  the 9.09 MHz pre-route estimate and has not been routed; it needs no vendor
+  PLL, so it is the next integer step after 8.33 MHz.
 - **The 20 MHz PLL profile is optional and unmeasured.** It is above the
   9.09 MHz pre-route estimate and depends on the vendor PLLA / 25.175 MHz pixel
   PLL.  It is for later performance work, not bring-up.

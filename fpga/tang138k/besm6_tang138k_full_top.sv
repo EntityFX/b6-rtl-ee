@@ -13,7 +13,7 @@
 //     no BESM6_PRINT_ONLY / BESM6_PRINT_NO_REAL / BESM6_MEDIA_ONLY define is
 //     required or implied here
 //   * PLL_IMPL=0:    integer-divider stub; clk_pix = 25 MHz and
-//                    clk_soc = 50/SOC_CLK_DIV (25/12.5/10/8.33 MHz)
+//                    clk_soc = 50/SOC_CLK_DIV (25/16.67/12.5/10/8.33 MHz)
 //   * VIDEO_ENABLE selectable; VIDEO_COMPACT selects the smaller page store
 //
 // The recommended first-bitstream clock profile is SOC_CLK_DIV=6 (8.33 MHz
@@ -37,8 +37,8 @@ module besm6_tang138k_full_top #(
   // has an elaboration check).  For PLL_IMPL=1 CLK_HZ is the actual PLL SoC
   // clock (e.g. 20_000_000 for the optional performance profile).
   parameter int          CLK_HZ         = 25_000_000,
-  // Stub SoC divider: 2=25 MHz, 4=12.5, 5=10, 6=8.33 MHz.  clk_pix always
-  // stays 50/2 = 25 MHz.  Ignored for PLL_IMPL=1.
+  // Stub SoC divider: 2=25 MHz, 3=16.67, 4=12.5, 5=10, 6=8.33 MHz.  clk_pix
+  // always stays 50/2 = 25 MHz.  Ignored for PLL_IMPL=1.
   parameter int          SOC_CLK_DIV    = 2,
   // Pixel clock for PLL_IMPL=1 (the stub always uses 25 MHz).  The optional
   // 20 MHz SoC profile keeps the nominal 25.175 MHz VGA clock.

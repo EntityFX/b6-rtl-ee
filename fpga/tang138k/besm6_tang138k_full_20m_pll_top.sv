@@ -10,7 +10,7 @@
 // 20 MHz is only feasible with the vendor PLLA (PLL_IMPL=1).  This wrapper
 // selects that path:
 //
-//   clk_soc  = 20.000 MHz   (UART 173, SD init half 25, RTC 2 000 000)
+//   clk_soc  = 20.000 MHz   (UART 174, SD init half 25, RTC 2 000 000)
 //   clk_pix  = 25.175 MHz   (nominal VGA; unchanged pixel path)
 //
 // Suggested SoC PLLA settings (verify the VCO range in the Gowin IP Core

@@ -340,20 +340,27 @@ timing-closed.
 
 The clock architecture now supports that lower SoC clock **without lowering the
 VGA pixel clock** (`docs/tang138k-clocking.md`): `clk_pix` stays 50/2 = 25 MHz,
-while `clk_soc = 50/SOC_CLK_DIV` for 25/12.5/10/8.33 MHz
-(`SOC_CLK_DIV=2/4/5/6`). The recommended first-bitstream profile is
+while `clk_soc = 50/SOC_CLK_DIV` for 25/16.67/12.5/10/8.33 MHz
+(`SOC_CLK_DIV=2/3/4/5/6`). The recommended first-bitstream profile is
 `SOC_CLK_DIV=6` = **8.33 MHz** (`besm6_tang138k_full_8m33_top`), the first
 supported profile below the 9.09 MHz estimate. It is a starting point for a
 P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
 yet.
 
+The intermediate **16.667 MHz** profile (`SOC_CLK_DIV=3`,
+`besm6_tang138k_full_16m67_top`) is the next timing step: 60 ns period, no
+vendor PLL, same 25 MHz pixel clock. It is above the 9.09 MHz estimate, so it
+is not a bring-up profile. The checked-in synthesis recipe is
+`fpga/tang138k/besm6_tang138k_full_16m67.ys` (`BESM6_NO_HOSTED_MATH=1`).
+
 A **20 MHz optional performance profile** (`PLL_IMPL=1`,
 `besm6_tang138k_full_20m_pll_top`) is also provided for later work: exact
 `IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), 25.175 MHz pixel,
-UART 173, SD init half 25. It is more than twice the 9.09 MHz pre-route
+UART 174, SD init half 25. It is more than twice the 9.09 MHz pre-route
 estimate, so it is not a bring-up profile. The integer stub cannot produce a
 true 20 MHz clock: a 20 MHz period is 2.5 input cycles, and any 50 MHz-edge
-pattern has a 40 ns (25 MHz) shortest period.
+pattern has a 40 ns (25 MHz) shortest period. Without the generated Gowin PLLA
+IP, the PLL branch holds the clocks low.
 
 **Full machine with real math: synthesis blocker (measured).** The same netlist
 with the default services (real `besm6_math` + print + media) ran for about
@@ -1030,6 +1037,34 @@ External SRAM/DDR and wait states will lower real MIPS.
 - Chip prices, MPW prices and transistor counts are estimates, not quotes or
   silicon measurements.
 - Hybrid Verilator is a fast pre-screen; Icarus remains media sign-off.
+
+## 8. Tang 138K clock profiles
+
+### 8.0 Profile order
+
+The current order for the full machine is **8.33 -> 16.67 -> 20 (PLL) ->
+25/33 MHz**.  Only 8.33 and 16.67 are integer-stub profiles with no vendor IP;
+20 and above need the Gowin PLLA.  The full-machine pre-route estimate is
+9.09 MHz, so 8.33 MHz is the bring-up profile and 16.67/20/25/33 are timing
+experiments.  No P&R closure is claimed for any of them.
+
+| Order | Profile | SoC / pixel | PLL? | UART div | SD init half | Role |
+|---:|---|---|---|---:|---:|---|
+| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | 72 | 11 | first bring-up |
+| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | 145 | 21 | intermediate timing step |
+| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | 174 | 25 | optional performance |
+| 4 | 25/33 MHz | 25/33 / 25 MHz | PLL | 217 / 286 | 32 / 42 | legacy / further work |
+
+**PLL-seam caveat:** without the generated Gowin PLLA wrapper (vendor IP, not
+committed), `PLL_IMPL=1` holds the clocks low.  The 20 MHz profile cannot run
+until that IP is generated and dropped into the seam.  The 16.667 MHz profile
+does not depend on the PLL and is the next integer step after 8.33 MHz.
+
+The 16.667 MHz synthesis recipe is
+`fpga/tang138k/besm6_tang138k_full_16m67.ys`
+(`chparam SOC_CLK_DIV=3, CLK_HZ=16666666`, `BESM6_NO_HOSTED_MATH=1`).  It is
+not run here; do not start it while another full-machine P&R owns the shared
+heavy-job lock.
 
 ## Sources merged
 

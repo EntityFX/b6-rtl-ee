@@ -105,8 +105,10 @@ module besm6_uart_key #(
   localparam logic [2:0] NAV_HOME  = 3'd5;
 
   localparam int BAUD_EFF = (BAUD < 1) ? 1 : BAUD;
+  // Round-to-nearest, matching besm6_tang138k_top's UART_DIV.
   localparam int DIV_INT =
-      (CLK_HZ / BAUD_EFF) < 1 ? 1 : (CLK_HZ / BAUD_EFF);
+      ((CLK_HZ + BAUD_EFF / 2) / BAUD_EFF) < 1
+          ? 1 : ((CLK_HZ + BAUD_EFF / 2) / BAUD_EFF);
   localparam logic [DIV_W-1:0] BAUD_DIV = DIV_INT;
   localparam int ESC_DEFAULT = (CLK_HZ / 50) < 16 ? 16 : (CLK_HZ / 50);
   localparam int ESC_LIMIT   = (ESC_TIMEOUT > 0) ? ESC_TIMEOUT : ESC_DEFAULT;

@@ -16,7 +16,7 @@ The board oscillator on **V22 is 50 MHz** (not 33 MHz).  The stub in
 ```
 V22 50 MHz
    |-- /2 ---------------------> clk_pix  25.000 MHz  (VGA 640x480 pixel clock)
-   |-- /SOC_CLK_DIV -----------> clk_soc  25/12.5/10/8.33 MHz (SoC)
+   |-- /SOC_CLK_DIV -----------> clk_soc  25/16.67/12.5/10/8.33 MHz (SoC)
 ```
 
 * **The pixel clock is never lowered with the SoC clock.**  The text-video core
@@ -57,15 +57,19 @@ performance profile.  **Exact 20 MHz requires the vendor PLLA (`PLL_IMPL=1`).**
 ## 3. Supported profiles
 
 `SOC_CLK_DIV` is the build parameter.  The UART divisor is
-`SOC_CLK_HZ / UART_BAUD`; the SD identification half-period is
-`ceil(SOC_CLK_HZ / 800000)`; the RTC uses `SOC_CLK_HZ / 10`.
+**round-to-nearest** `(SOC_CLK_HZ + UART_BAUD/2) / UART_BAUD`; the SD
+identification half-period is `ceil(SOC_CLK_HZ / 800000)`; the RTC uses
+`SOC_CLK_HZ / 10`.  The same rounding is used by `besm6_tang138k_top`,
+`besm6_uart_key` and `besm6_sd_loader_top`, so the shared UART line has one
+baud rate.
 
 | `SOC_CLK_DIV` | `SOC_CLK_HZ` | UART div @115200 | actual baud | SD init half | SD init SCLK | SD fast SCLK | RTC div | class |
 |---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 2 | 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 | 384.6 kHz | 6.25 MHz | 2 500 000 | legacy stub |
-| 4 | 12.500 MHz | 108 | 115 740 (+0.47 %) | 16 | 378.8 kHz | 3.13 MHz | 1 250 000 | |
-| 5 | 10.000 MHz | 86 | 116 279 (+0.94 %) | 13 | 370.4 kHz | 2.50 MHz | 1 000 000 | |
-| **6** | **8.333 MHz** | **72** | **115 740 (+0.47 %)** | **11** | **362.3 kHz** | **2.08 MHz** | **833 333** | **recommended** |
+| **3** | **16.667 MHz** | **145** | **114 943 (-0.22 %)** | **21** | **387.6 kHz** | **4.17 MHz** | **1 666 666** | **intermediate (no PLL)** |
+| 4 | 12.500 MHz | 109 | 114 679 (-0.45 %) | 16 | 378.8 kHz | 3.13 MHz | 1 250 000 | |
+| 5 | 10.000 MHz | 87 | 114 943 (-0.22 %) | 13 | 370.4 kHz | 2.50 MHz | 1 000 000 | |
+| **6** | **8.333 MHz** | **72** | **115 741 (+0.47 %)** | **11** | **362.3 kHz** | **2.08 MHz** | **833 333** | **recommended bring-up** |
 
 Notes:
 
@@ -74,15 +78,24 @@ Notes:
   low phase (`SB_FALL` + `SB_DRIVE`).  Every profile stays below the SD
   specification's 400 kHz identification limit.
 * The fast SD phase is `CLK_HZ/4` (`DIV_FAST_HALF=2`).  At 8.33 MHz this is
-  2.08 MHz, comfortably within SPI-mode timing for a card on a short header.
+  2.08 MHz; at 16.667 MHz it is 4.17 MHz, comfortably within SPI-mode timing
+  for a card on a short header.
 * The raw `besm6_timer` counts SoC clocks; software programs its compare value.
-  It sees the selected `SOC_CLK_HZ`; no RTL divider is involved.
+  It sees the selected `SOC_CLK_HZ`; no RTL divider is involved.  Timer scale:
+  at 16.667 MHz one count is 60 ns, 1 ms = 16 667 counts, 1 s = 16 666 666
+  counts; at 8.33 MHz 1 ms = 8 333 counts.
 * `besm6_uart_key` ESC timeout and key debounce are also derived from
-  `SOC_CLK_HZ` (20 ms and ~40 ms at 8.33 MHz).
+  `SOC_CLK_HZ` (20 ms and ~40 ms at 8.33 MHz; ~13 ms and ~20 ms at 16.667 MHz).
 * The SD loader's timeouts are **wall-clock** budgets (`64'(CLK_HZ) * N`), not
   a fixed cycle count: 2 s for card init/flush and 60 s for the menu wait and
   the job load.  The old fixed `8_000_000` cycles was 0.32 s at 25 MHz, which
   was shorter than the SD init limit and a real multi-MB load at 2 MHz SPI.
+* `SOC_CLK_HZ` in the RTL is the integer `BOARD_CLK_HZ / SOC_CLK_DIV`
+  (`16_666_666` for /3), while the physical period is exactly 60 ns; the table
+  uses the integer value for the divider math, matching the RTL.
+* Odd dividers use `ceil(N/2)` high and `floor(N/2)` low input cycles.  `/3`
+  is 2 high / 1 low (66.7 % duty) with a 60 ns period; the timing constraint
+  is the period, and the 20 ns minimum pulse is well inside the fabric.
 
 ### 3.1 Optional 20 MHz PLL performance profile
 
@@ -102,7 +115,7 @@ restatement of the core-only result; a reduced feature set may close at
 
 | SoC clock | pixel clock | UART div @115200 | actual baud | SD init half | SD init SCLK | SD fast SCLK | RTC div |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 20.000 MHz | 25.175 MHz | 173 | 115 607 (+0.35 %) | 25 | 392.2 kHz | 5.00 MHz | 2 000 000 |
+| 20.000 MHz | 25.175 MHz | 174 | 114 943 (-0.22 %) | 25 | 392.2 kHz | 5.00 MHz | 2 000 000 |
 
 PLLA settings for the SoC output (verify the VCO range in the Gowin IP Core
 Generator; the generated wrapper is vendor IP and is not committed):
@@ -127,7 +140,7 @@ MHz path.  The profile wrapper is
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `BOARD_CLK_HZ` | 50 000 000 | Dock V22 oscillator |
-| `SOC_CLK_DIV` | 2 | stub SoC divider; 2/4/5/6 are the tested profiles |
+| `SOC_CLK_DIV` | 2 | stub SoC divider; 2/3/4/5/6 are the tested profiles |
 | `CLK_HZ` | 25 000 000 | actual SoC clock when `PLL_IMPL=1`; for `PLL_IMPL=0` it **must** equal `BOARD_CLK_HZ/SOC_CLK_DIV` |
 | `VIDEO_CLK_HZ` | 25 175 000 | pixel clock when `PLL_IMPL=1` |
 | `PLL_IMPL` | 0 | 0 = integer-divider stub, 1 = vendor PLLA wrapper |
@@ -151,6 +164,7 @@ ignores them), matching the existing `besm6_fetch_fifo` parameter-check idiom.
 | `besm6_tang138k_top` | parameterised | shared board top (default 25/25) |
 | `fpga/tang138k/besm6_tang138k_full_top.sv` | parameterised | full machine board wrapper |
 | `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **recommended first bitstream** |
+| `fpga/tang138k/besm6_tang138k_full_16m67_top.sv` | **16.667 / 25 MHz** | intermediate integer profile (no PLL) |
 | `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv` | **20 / 25.175 MHz** | optional performance profile (vendor PLLA) |
 | `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | parameterised | trimmed-I/O measurement top |
 
@@ -175,6 +189,12 @@ hierarchy -top besm6_tang138k_full_meas_top
 and run nextpnr with a target frequency of 8.333 MHz.  The result is only a
 closure claim if the full P&R completes with a non-negative WNS **and** the
 bitstream is built from that netlist.
+
+The checked-in 16.667 MHz recipe
+`fpga/tang138k/besm6_tang138k_full_16m67.ys` is the same measurement flow with
+`chparam -set SOC_CLK_DIV 3 -set CLK_HZ 16666666` and
+`BESM6_NO_HOSTED_MATH=1`.  It is a recipe only; do not start it while the
+8.33 MHz full-machine P&R owns the shared heavy-job lock.
 
 ## 5. CDC and reset
 
@@ -218,38 +238,51 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
   parameterised, `SOC_CLK_HZ` reaches the SoC/RTC/UART/SD/video blocks, and the
   SDC pins match the generated-clock registers;
 * `sv/tb/tb_besm6_tang_clock.sv`: measured clock periods for
-  `SOC_CLK_DIV=2/4/5/6` (40/80/100/120 ns) and the UART start-bit width for the
-  derived dividers (217/108/86/72), plus the optional 20 MHz PLL divisor (173)
-  on a direct 20 MHz test clock;
+  `SOC_CLK_DIV=2/3/4/5/6` (40/60/80/100/120 ns) and the UART start-bit width
+  for the round-to-nearest dividers (217/145/109/87/72), plus the optional
+  20 MHz PLL divisor (174) on a direct 20 MHz test clock;
 * `sv/tb/tb_besm6_sd_spi_divider.sv`: measured SD SCLK high/low phases for the
-  derived init dividers (32/16/13/11), all below 400 kHz, plus the optional
+  derived init dividers (32/21/16/13/11), all below 400 kHz, plus the optional
   20 MHz divisor (25);
-* a Python divider-table check for 20 MHz (UART 173, SD 25, RTC 2 000 000);
+* a Python divider-table check for 16.667 MHz (UART 145, SD 21, RTC 1 666 666)
+  and 20 MHz (UART 174, SD 25, RTC 2 000 000);
 * an illegal `SOC_CLK_DIV=1` elaboration/simulation check.
 
-`run_checks.ps1` additionally elaborates the four stub clock profiles, the
-recommended 8.33 MHz full-machine wrapper, the optional 20 MHz PLL wrapper, and
-runs the Tang boot smoke at both 25 MHz and 8.33 MHz (both reach the same
-111-cycle internal boot).
+`run_checks.ps1` additionally elaborates the five stub clock profiles, the
+recommended 8.33 MHz full-machine wrapper, the intermediate 16.667 MHz wrapper,
+the optional 20 MHz PLL wrapper, and runs the Tang boot smoke at both 25 MHz
+and 8.33 MHz (both reach the same 111-cycle internal boot).
 
-## 8. Recommended first bitstream
+## 8. Recommended order
 
-**SoC 8.333 MHz (`SOC_CLK_DIV=6`), pixel 25.000 MHz.**  It is the first
-supported profile below the 9.09 MHz pre-route estimate, keeps the full device
-set, and keeps the VGA pixel clock at 25 MHz.  The margin over that estimate is
-only ~9 % (110 ns → 120 ns period), so it is a **first attempt**, not a safe
+| Order | Profile | SoC / pixel | PLL? | Role |
+|---:|---|---|---|---|
+| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | **first bring-up** |
+| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | intermediate timing step |
+| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | optional performance |
+| 4 | 25/33 MHz | 25/33 / 25 MHz | 25 no / 33 yes | legacy / further optimisation |
+
+**First bitstream: 8.333 MHz (`SOC_CLK_DIV=6`).**  It is the first supported
+profile below the 9.09 MHz pre-route estimate, keeps the full device set, and
+keeps the VGA pixel clock at 25 MHz.  The margin over that estimate is only
+~9 % (110 ns → 120 ns period), so it is a **first attempt**, not a safe
 closure.  Do **not** use `SOC_CLK_DIV=5` (10 MHz) as a "safe" fallback: 10 MHz
-is above the only measured estimate.  If P&R still fails to close at 8.33 MHz,
-the generic parameter allows a lower divider (`SOC_CLK_DIV=8` → 6.25 MHz or
-`10` → 5 MHz; the UART/SD/RTC divisors follow automatically), but those
-frequencies are not in the measured profile table yet.
+is above the only measured estimate.
 
-**Optional performance target: 20 MHz via PLL** (`besm6_tang138k_full_20m_pll_top`).
-This is *not* a bring-up profile: 20 MHz is more than twice the only measured
-pre-route estimate.  It becomes relevant only after the pipelining/area work
-(or a P&R at 20 MHz with positive WNS).  The exact SoC PLL settings are
-`IDIV=2, MDIV=32, ODIV=40` (20.000 MHz, VCO 800 MHz); UART/SD/RTC dividers are
-173 / 25 / 2 000 000.
+**Intermediate step: 16.667 MHz (`SOC_CLK_DIV=3`).**  This is the next timing
+experiment after 8.33 MHz.  It needs no vendor PLL, is a 60 ns period, and
+keeps the pixel clock at 25 MHz.  It is above the 9.09 MHz full-machine
+estimate, so it is *not* a bring-up profile and remains unproven until P&R.
+
+**Optional performance: 20 MHz via PLL**
+(`besm6_tang138k_full_20m_pll_top`).  This is *not* a bring-up profile: 20 MHz
+is more than twice the only measured pre-route estimate.  It becomes relevant
+only after the pipelining/area work (or a P&R at 20 MHz with positive WNS).
+The exact SoC PLL settings are `IDIV=2, MDIV=32, ODIV=40` (20.000 MHz, VCO
+800 MHz); UART/SD/RTC dividers are 174 / 25 / 2 000 000.  **PLL-seam caveat:**
+without the generated Gowin PLLA wrapper (vendor IP, not committed), the
+`PLL_IMPL=1` branch holds the clocks low; the 20 MHz profile cannot run until
+that IP is generated and dropped into the seam.
 
 The next gate is a completed GW5AST-138C P&R on
 `besm6_tang138k_full_8m33_top` (or the equivalent `chparam` measurement

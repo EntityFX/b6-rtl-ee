@@ -85,14 +85,26 @@ module besm6_tang138k_clk8m33_check;
   ) dut ();
 endmodule
 
-// Cheap clock-divider profile elaboration: four stub instances only, no SoC.
+module besm6_tang138k_clk16m67_check;
+  besm6_tang138k_top #(
+    .SOC_CLK_DIV(3),
+    .CLK_HZ(16_666_666)
+  ) dut ();
+endmodule
+
+// Cheap clock-divider profile elaboration: the stub instances only, no SoC.
 module besm6_tang138k_clk_profiles_check;
-  logic clk50, rst, soc2, soc4, soc5, soc6, pix2, pix4, pix5, pix6;
-  logic p5a, p5b, p5c, p5d, lk2, lk4, lk5, lk6, st2, st4, st5, st6;
+  logic clk50, rst, soc2, soc3, soc4, soc5, soc6;
+  logic pix2, pix3, pix4, pix5, pix6;
+  logic p5a, p5b, p5c, p5d, p5e, lk2, lk3, lk4, lk5, lk6;
+  logic st2, st3, st4, st5, st6;
 
   besm6_tang_clock #(.SOC_CLK_DIV(2)) u_div2 (
     .clk_50m_i(clk50), .rst_i(rst), .clk_soc_o(soc2), .clk_pix_o(pix2),
     .clk_pix_5x_o(p5a), .pll_locked_o(lk2), .clock_stub_o(st2));
+  besm6_tang_clock #(.SOC_CLK_DIV(3)) u_div3 (
+    .clk_50m_i(clk50), .rst_i(rst), .clk_soc_o(soc3), .clk_pix_o(pix3),
+    .clk_pix_5x_o(p5e), .pll_locked_o(lk3), .clock_stub_o(st3));
   besm6_tang_clock #(.SOC_CLK_DIV(4)) u_div4 (
     .clk_50m_i(clk50), .rst_i(rst), .clk_soc_o(soc4), .clk_pix_o(pix4),
     .clk_pix_5x_o(p5b), .pll_locked_o(lk4), .clock_stub_o(st4));
@@ -107,6 +119,11 @@ endmodule
 // Recommended first-bitstream profile wrapper.
 module besm6_tang138k_full_8m33_check;
   besm6_tang138k_full_8m33_top dut ();
+endmodule
+
+// Intermediate 16.667 MHz integer profile.
+module besm6_tang138k_full_16m67_check;
+  besm6_tang138k_full_16m67_top dut ();
 endmodule
 
 // Optional 20 MHz PLL performance profile (elaborates with clocks held low

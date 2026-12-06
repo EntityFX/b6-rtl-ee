@@ -99,7 +99,10 @@ module besm6_sd_loader_top #(
   output logic        media_init_error_o,
   output logic [3:0]  loader_state_o
 );
-  localparam int BAUD_DIV = (CLK_HZ / UART_BAUD) < 1 ? 1 : (CLK_HZ / UART_BAUD);
+  localparam int BAUD_EFF = (UART_BAUD < 1) ? 1 : UART_BAUD;
+  // Round-to-nearest, matching besm6_tang138k_top's UART_DIV and besm6_uart_key.
+  localparam int BAUD_DIV_RAW = (CLK_HZ + BAUD_EFF / 2) / BAUD_EFF;
+  localparam int BAUD_DIV = (BAUD_DIV_RAW < 1) ? 1 : BAUD_DIV_RAW;
 
   // SD SPI dividers derived from the actual SoC clock, not a fixed 33 MHz
   // assumption.  Init SCLK <= 400 kHz (SD identification), fast SCLK = clk/4.

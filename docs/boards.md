@@ -125,9 +125,10 @@ examples call the same pin `clk_50M`.
 
 The board top exposes `clk_50m_i` (V22) and drives `besm6_tang_clock`.
 `PLL_IMPL=0` is a documented integer-divider stub: `clk_pix = 50/2 = 25 MHz`
-and `clk_soc = 50/SOC_CLK_DIV` (25/12.5/10/8.33 MHz for 2/4/5/6).
+and `clk_soc = 50/SOC_CLK_DIV` (25/16.67/12.5/10/8.33 MHz for 2/3/4/5/6).
 `PLL_IMPL=1` expects a generated Gowin PLLA wrapper.  The recommended first
-bitstream uses the stub at `SOC_CLK_DIV=6` (8.33 MHz SoC / 25 MHz pixel); see
+bitstream uses the stub at `SOC_CLK_DIV=6` (8.33 MHz SoC / 25 MHz pixel); the
+order is 8.33 -> 16.67 -> 20 (PLL) -> 25/33.  See
 [`tang138k-clocking.md`](tang138k-clocking.md).
 
 **Option A (recommended first bitstream): 8.33 MHz stub.** No vendor IP. The
@@ -136,12 +137,19 @@ profile below it; the pixel clock stays 25 MHz. Use
 `besm6_tang138k_full_8m33_top` or set `SOC_CLK_DIV=6, CLK_HZ=8_333_333`.
 This is not a timing-closure claim until P&R completes.
 
+**Intermediate step: 16.667 MHz stub.** `SOC_CLK_DIV=3` (50/3, 60 ns) needs no
+vendor IP and keeps the pixel clock at 25 MHz. Use
+`besm6_tang138k_full_16m67_top` or `SOC_CLK_DIV=3, CLK_HZ=16_666_666`.
+UART 145, SD init half 21, RTC 1 666 666.  It is above the 9.09 MHz estimate,
+so it is the next timing experiment after 8.33 MHz, not a bring-up profile.
+
 **Optional performance target: 20 MHz PLL.** The integer stub cannot make a
 true 20 MHz clock (period 2.5 input cycles; any 50 MHz-edge pattern has a 40 ns
 = 25 MHz shortest period). Exact 20 MHz needs `PLL_IMPL=1` and
 `besm6_tang138k_full_20m_pll_top`: `IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz
-(VCO 800 MHz), pixel 25.175 MHz, UART 173, SD init half 25, RTC 2 000 000.
+(VCO 800 MHz), pixel 25.175 MHz, UART 174, SD init half 25, RTC 2 000 000.
 This is above the 9.09 MHz estimate and is **not** a bring-up profile.
+Without the generated Gowin PLLA IP the PLL branch holds the clocks low.
 
 **Option B: vendor PLLA 50 → 33 MHz.** Feed V22 to a Gowin PLLA and use
 33.0 MHz once the design closes at that rate. Example (regenerate and check the
@@ -493,7 +501,7 @@ SoC clock is an independent /N:
 
 ```text
 V22 50 MHz  ->  /2      ->  clk_pix = 25.0 MHz      (always)
-            ->  /N      ->  clk_soc  = 25/12.5/10/8.33 MHz (N=2/4/5/6)
+            ->  /N      ->  clk_soc  = 25/16.67/12.5/10/8.33 MHz (N=2/3/4/5/6)
             ->  clk_pix_5x = 0   (HDMI PHY unusable)
 ```
 
@@ -888,8 +896,8 @@ Power/clock/reset:
 | Key bank | **1.5 V** on 60K | AB13/Y12/AA13; never 3.3 V/PS-2 on that bank |
 | VCCX | **1.8 V only for HDMI/DVI vendor flow** | not a bank VCCIO; unused by console |
 | Oscillator | **V22 = 50 MHz** | `PLL_IMPL=0` → clk_pix 25.0 MHz, clk_soc 50/N |
-| UART divider | `SOC_CLK_HZ/115200`: 217 @25 MHz, 72 @8.33 MHz | follows the selected profile |
-| SD init clock | `CLK_HZ/(2*DIV_INIT_HALF+1)` ≈ 362–385 kHz | divider = `ceil(CLK_HZ/800000)` |
+| UART divider | `round(SOC_CLK_HZ/115200)`: 217 @25 MHz, 145 @16.67 MHz, 72 @8.33 MHz | follows the selected profile |
+| SD init clock | `CLK_HZ/(2*DIV_INIT_HALF+1)` ≈ 362–388 kHz | divider = `ceil(CLK_HZ/800000)` |
 
 `PLL_IMPL=0` is a stub, not a PLL; `pll_locked_o` ties high. LED2 heartbeat is
 the practical "clock alive" indicator. AA13 is active-low reset; the top
