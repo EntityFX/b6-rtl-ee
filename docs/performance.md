@@ -308,6 +308,31 @@ Mapped co-synthesis, before nextpnr packing:
 BSRAM splits exactly as predicted: 64K main = 192 `SP`, SD page cache = 3
 `SPX9`, 128×48 full three-page video = 18 `DPX9B`.
 
+#### Post-merge measured mapping (2026-12-06 14:46)
+
+The `opt/138k-lut` merge (`5412fab`: synchronous-reset RTC, media comparator
+sharing, video registered counters) remeasured the same full-machine
+configuration.  These are **measured mapping** numbers.  The 14:46 run used the
+CLKDIV2-variant pixel clock; the portable toggle-FF variant differs by about
+one `LUT1` + one `DFF` and is the one used for the final P&R.
+
+| Metric | Pre-merge | Post-merge | Delta |
+|---|---:|---:|---:|
+| `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 | 3 933 / 6 748 / 20 154 / 29 731 | - |
+| **LUT1-4 cells** | **69 923** | **60 566** | **-9 357 (-13.4 %)** |
+| `ALU` | 9 851 | 11 246 | +1 395 |
+| DFF (`DFF*` total) | 22 175 | 17 750 | -4 425 |
+| BSRAM | 213 | **222** = 192 `SP` + 8 `SPX9` + 20 `DPX9B` + 2 `SDPX9B` | +9 |
+| `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 | 7 291 / 662 / 241 / 75 | - |
+| **Packed LUT4** | **80 581** (58.3 %) | **72 718** (52.6 %) | **-7 863 (-9.8 %)** |
+| Packed ALU | 10 658 | 12 152 | +1 494 |
+| Packed BSRAM | 213 / 340 (62.6 %) | 222 / 340 (65.3 %) | +9 |
+
+The BSRAM count grows because the new video memory infers `SDPX9B`/more `SPX9`
+blocks, but 222/340 leaves the planned +1 history ring (~8 blocks) well inside
+headroom.  The LUT reduction is the main placement enabler: 52.6 % packed LUT4
+instead of 58.3 %.
+
 GW5AST-138C placement (`beta 0.5`, seed 1, target 25 MHz,
 `--timing-allow-fail`, `--placer-heap-cell-placement-timeout 0`):
 
@@ -346,6 +371,35 @@ while `clk_soc = 50/SOC_CLK_DIV` for 25/12.5/10/8.33 MHz
 supported profile below the 9.09 MHz estimate. It is a starting point for a
 P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
 yet.
+
+#### P&R assertion risk and fallback (portable divider)
+
+The CLKDIV2 hardware divider is not placeable with the installed GW5AST-138C
+chipdb (no `CLKDIV2` BELs; `has_5A_HCLK()` is false), so the 8.33/6.25/5
+recipes use the portable free-running pixel toggle FF and the registered SoC
+counter.  That brings back the raw `DFF` clock net that was the prime suspect
+for `create_passthrough_luts: d_net != nullptr`.  A scan of the 14:46 synth
+JSON finds **0 DFF-like cells with a missing D port and 0 with a literal
+constant D**, so a recurrence could only come from a net removed during packing
+or a packer-inserted cell, not from the RTL.
+
+Mitigations in force:
+- area: **72 718 / 138 240 LUT4 (52.6 %)**, **222 / 340 BSRAM** — 7 863 fewer
+  packed LUT4 than the failing 80 581 build;
+- placer: heap beta 0.5, seed 1, `--placer-heap-no-ctrl-set`,
+  `--placer-heap-cell-placement-timeout 0` (the only configuration that
+  legalised the old design).
+
+Concrete fallback if the assert recurs:
+1. Reuse the same netlist and sweep beta {0.4, 0.5, 0.6, 0.7} and seeds
+   {1..4}; the abort is placement-dependent and needs no re-synthesis.
+2. If one seed fails deterministically, rerun it with `--debug` and read the
+   final-placement dump plus the last `Found an unused LUT` line to name the
+   DFF/BEL.
+3. If it is a packer-created cell or a net removed during packing, build a
+   **local** nextpnr with a guard in `create_passthrough_luts` (log the cell and
+   remove an unused DFF / tie D through a passthrough constant) and point the
+   harness at it with `-Nextpnr`; do not patch the installed suite globally.
 
 **Full machine with real math: synthesis blocker (measured).** The same netlist
 with the default services (real `besm6_math` + print + media) ran for about
