@@ -69,6 +69,10 @@ class TestPeriphBridgeSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.bridge = (RTL / "besm6_periph_bridge.sv").read_text(encoding="utf-8")
+        cls.bridge += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("besm6_periph_*.svh"))
+        )
         cls.tb = (TB / "tb_besm6_periph_bridge.sv").read_text(encoding="utf-8")
 
     def test_module_and_system_bus_ports(self):

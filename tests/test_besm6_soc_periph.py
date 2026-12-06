@@ -86,6 +86,10 @@ class SocPeriphSourceTests(unittest.TestCase):
         if not TB_TOP.is_file():
             raise AssertionError(f"missing {TB_TOP}")
         cls.top = TOP.read_text(encoding="utf-8")
+        cls.top += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("*.svh"))
+        )
         cls.tb = TB_TOP.read_text(encoding="utf-8")
 
     def test_instantiates_required_blocks(self):
@@ -94,7 +98,9 @@ class SocPeriphSourceTests(unittest.TestCase):
         self.assertIn("besm6_periph_bridge u_bridge", self.top)
         self.assertIn("besm6_uart u_uart", self.top)
         self.assertIn("besm6_timer #(.COUNT_W(48)) u_timer", self.top)
-        self.assertNotIn("besm6_soc_full_top", self.top)
+        # A comment may reference the full top; only an instance is forbidden.
+        self.assertNotIn("besm6_soc_full_top u_", self.top)
+        self.assertNotIn("besm6_soc_full_top #", self.top)
 
     def test_system_bus_master_port(self):
         for port in ("sys_req_i", "sys_write_i", "sys_addr_i", "sys_wdata_i",

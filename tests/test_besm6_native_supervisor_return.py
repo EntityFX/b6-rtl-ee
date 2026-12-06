@@ -900,6 +900,10 @@ class NativeSupervisorReturnSourceTests(unittest.TestCase):
         cls.core = (RTL / "besm6_core.sv").read_text(encoding="utf-8")
         cls.complete = (RTL / "besm6_soc_complete_top.sv").read_text(
             encoding="utf-8")
+        cls.complete += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("*.svh"))
+        )
         cls.monsys = MONSYS_TOP.read_text(encoding="utf-8")
 
     def test_arch_regs_owns_the_saved_supervisor_image(self):

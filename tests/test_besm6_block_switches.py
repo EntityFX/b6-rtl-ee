@@ -47,6 +47,10 @@ class BlockSwitchSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tang = TANG.read_text(encoding="utf-8")
+        cls.tang += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "platform").glob("besm6_tang138k_*.svh"))
+        )
         cls.frontend = INPUT.read_text(encoding="utf-8")
         cls.filelist = FILELIST.read_text(encoding="utf-8")
 

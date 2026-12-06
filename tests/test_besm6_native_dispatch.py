@@ -476,6 +476,10 @@ class TestDispatchSource(unittest.TestCase):
         cls.dispatch = (RTL / "besm6_service_dispatch.sv").read_text(
             encoding="utf-8")
         cls.wrapper = (RTL / "besm6_xc_wrapper.sv").read_text(encoding="utf-8")
+        cls.wrapper += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "services").glob("besm6_xc_*.svh"))
+        )
         cls.sup = (RTL / "besm6_supervisor.sv").read_text(encoding="utf-8")
         cls.core = CORE.read_text(encoding="utf-8")
         cls.monsys = MONSYS_TOP.read_text(encoding="utf-8")
@@ -494,7 +498,7 @@ class TestDispatchSource(unittest.TestCase):
             self.assertRegex(self.dispatch, rf"\b{port}\b",
                              f"missing dispatch port {port}")
         self.assertIn("besm6_supervisor u_supervisor", self.dispatch)
-        self.assertIn('`include "besm6_supervisor.sv"', self.dispatch)
+        self.assertIn('`include "soc/besm6_supervisor.sv"', self.dispatch)
 
     def test_dispatch_defaults_are_legacy_hosted(self):
         self.assertIn("profile_hosted_rst_i = 1'b1", self.dispatch)
@@ -507,7 +511,7 @@ class TestDispatchSource(unittest.TestCase):
         self.assertIn("service_present_q <= service_present_rst_i;", self.sup)
 
     def test_wrapper_integrates_the_dispatcher(self):
-        self.assertIn('`include "besm6_service_dispatch.sv"', self.wrapper)
+        self.assertIn('`include "services/besm6_service_dispatch.sv"', self.wrapper)
         self.assertIn("besm6_service_dispatch u_dispatch", self.wrapper)
         for port in ("profile_hosted_i", "profile_hosted_rst_i",
                      "profile_hosted_o", "service_present_i",

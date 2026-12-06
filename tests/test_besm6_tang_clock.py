@@ -68,6 +68,10 @@ class TestClockSource:
 
     def test_top_derives_and_propagates_soc_clock(self) -> None:
         text = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+        text += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "platform").glob("besm6_tang138k_*.svh"))
+        )
         assert "parameter int BOARD_CLK_HZ      = 50_000_000" in text
         assert "parameter int SOC_CLK_DIV       = 2" in text
         assert "STUB_SOC_CLK_HZ = BOARD_CLK_HZ / SOC_CLK_DIV" in text
@@ -81,6 +85,10 @@ class TestClockSource:
 
     def test_soc_complete_propagates_clock_to_rtc(self) -> None:
         text = (RTL / "besm6_soc_complete_top.sv").read_text(encoding="utf-8")
+        text += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("*.svh"))
+        )
         assert "parameter int CLK_HZ      = 25_000_000" in text
         assert ".CLK_HZ(CLK_HZ)" in text
 
@@ -99,6 +107,10 @@ class TestClockSource:
 
     def test_uart_divider_is_rounded_everywhere(self) -> None:
         top = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+        top += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "platform").glob("besm6_tang138k_*.svh"))
+        )
         uart_key = (RTL / "input" / "besm6_uart_key.sv").read_text(encoding="utf-8")
         loader = (RTL / "besm6_sd_loader_top.sv").read_text(encoding="utf-8")
         assert "(SOC_CLK_HZ + UART_BAUD_EFF / 2)" in top
