@@ -19,7 +19,7 @@ The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
 | VGA video path scope | `besm6_tang_vga_video` wraps the existing keyboard/UART receivers, character CDC, status/debug CDC and `besm6_video_text` core, with VGA-only video ports. |
 | 24 -> 12-bit adapter | `besm6_vga_444` takes `rgb_o[23:20]`, `[15:12]`, `[7:4]`, plus hsync/vsync/de. |
 | 60B profile | `MEM_PROFILE=0`, `VIDEO_COMPACT=1`, `VIDEO_WIDE128=0`: compact 80x30 text page, 5-BSRAM core + 2-block MEMORY window = 7 BSRAM. |
-| 138K profile | override `VIDEO_COMPACT=0`: full three-page video core (11-block core budget; the packed wrapper maps to 9 larger core blocks + 2 MEMORY-window blocks, see §7). |
+| 138K profile | override `VIDEO_COMPACT=0`: full ACPU/TERM video core (11-block 80x30 core with the default two-page ACPU ring; the packed wrapper maps to 13 blocks = 11 core + 2 MEMORY-window, see §7). |
 | 128x48 / АЦПУ-128 | `VIDEO_WIDE128=1` selects 128x48 cells of 5x10 pixels; the АЦПУ page is 128 columns and a 128-character record fills exactly one row.  Pair with `VIDEO_COMPACT=0` on the 138K.  Not a 60B build. |
 | Placeholder CSTs | `fpga/common/tang_vga_60k.cst`, `fpga/common/tang_vga_138k.cst`.  The real `tang60k_dock.cst` / `tang138k_dock.cst` are untouched. |
 | Simulation | `tb_besm6_tang_vga_board` proves 12-bit pixels, hsync/vsync/de, nonzero text, no X, print/terminal writes and key/UART page switches. |
@@ -91,14 +91,16 @@ The path reuses the platform-agnostic `besm6_video_text` core:
 
 * ACPU page: GOST print stream from `besm6_print`;
 * TERM page: UART/PS/2 terminal input;
-* DEBUG page: live A/BESM-6 registers, PC/opcode/stage, IRQ, MMU, halt/trap,
+* DEBUG page: live BESM-6 registers one per line (A/Y/R/C/K/H/M0..M15 plus
+  PC/EA/STG/IRQ/MMU/IR/PTE/RET/CYC and halt/trap/page),
   SD/FAT and retired/cycle/CPI counters.
 
 `VIDEO_WIDE128=1` selects the 128x48 grid of 5x10 cells.  The АЦПУ page then
 stores 128-character rows; `0xFE` ends a record and a 128-character record
-fills exactly one 640-pixel row with no 80-column fold.  The status bar and
-the debug rows keep their existing column layout and simply have 48 extra
-blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
+fills exactly one 640-pixel row with no 80-column fold.  The status bar keeps
+its left-aligned fields; the DEBUG page switches from the 80-column
+second-column fallback to the 128-column one-register-per-line layout and
+simply has 48 extra blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
 138K configuration.
 
 The two status rows already carry the requested status/menu information:
@@ -310,16 +312,16 @@ only**, not placement, routing, fmax, a fit or a bitstream.
 | Scope | Geometry / mode | BSRAM | LUT1..LUT4 | DFF family | ALU |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `besm6_tang_vga_video` | 80x30 compact (`COMPACT_PAGES=1`) | 7 (5 `DPX9B` + 2 `SDPX9B`) | 10,542 | 3,337 | 2,273 |
-| `besm6_tang_vga_video` | 80x30 full (`COMPACT_PAGES=0`) | 11 (9 `DPX9B` + 2 `SDPX9B`) | 11,119 | 3,666 | 2,628 |
+| `besm6_tang_vga_video` | 80x30 full (`COMPACT_PAGES=0`) | 13 (11 `DPX9B` + 2 `SDPX9B`) | 11,119 | 3,666 | 2,628 |
 | `besm6_video_text` (core only) | 80x30 compact | 5 `DPX9B` | 3,967 | 758 | 1,070 |
-| `besm6_video_text` (core only) | 80x30 full | 9 `DPX9B` | 5,158 | 1,089 | 1,411 |
+| `besm6_video_text` (core only) | 80x30 full | 11 `DPX9B` | 5,085 | 1,335 | 2,486 |
 | `besm6_video_text` (core only) | 128x48 compact (`WIDE128=1`) | 9 `DPX9B` | 4,116 | 765 | 1,252 |
-| `besm6_video_text` (core only) | 128x48 full (`WIDE128=1`) | 18 `DPX9B` | 6,208 | 1,383 | 1,848 |
+| `besm6_video_text` (core only) | 128x48 full (`WIDE128=1`) | 12 `DPX9B` + 12 `DPB` | 6,468 | 1,776 | 3,259 |
 
-**Why the full wrapper is 11 blocks.**  The wrapper adds 2 `SDPX9B` for the
+**Why the full wrapper is 13 blocks.**  The wrapper adds 2 `SDPX9B` for the
 2 x 48 x 48-bit MEMORY-window RAM to the core mapping.  The current
-Yosys/slang flow packs the 80x30 full core arrays into 9 larger `DPX9B`
-blocks; an earlier note recorded an 11-block split (3 `DPX9B` + 8
+Yosys/slang flow packs the 80x30 two-page ACPU core arrays into 11 `DPX9B`
+blocks; an earlier one-page note recorded an 11-block split (3 `DPX9B` + 8
 `SDPX9B`).  The block *count* is tool-dependent, the storage capacity is not.
 Do not add the core and wrapper rows: the wrapper already contains the core.
 
@@ -329,7 +331,7 @@ Do not add the core and wrapper rows: the wrapper already contains the core.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 80x30 compact (60B default) | 96 | 7 | 3 | **106 / 118** | 12 |
 | 128x48 single page (138K option) | 96 | 11 | 3 | **110 / 118** | 8 |
-| 128x48 full 3-page (138K) | 96 | 20 | 3 | **119 / 118** | -1 |
+| 128x48 full, 2-page ACPU (138K) | 96 | 26 | 3 | **125 / 118** | -7 |
 
 The 128x48 three-page history leaves one BSRAM and is not a 60B target.  For
 АЦПУ-128 on the 60B, keep the 80x30 compact video and use an 80-column window

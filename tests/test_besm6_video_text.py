@@ -122,7 +122,8 @@ class TestVideoSource:
             "storage must not use an asynchronous reset"
         )
         assert "logic [15:0] fb [0:FB_CELLS-1];" in text
-        assert "logic [23:0] page0_mem [0:PAGE_CELLS-1];" in text
+        assert "logic [23:0] page0_mem [0:ACPU_CELLS-1];" in text
+        assert "localparam int ACPU_ROWS" in text
         assert "logic [23:0] page1_mem [0:PAGE_CELLS-1];" in text
         assert "no asynchronous reset" in text.lower() or "No asynchronous reset" in text
 
@@ -145,6 +146,10 @@ class TestVideoSource:
             "input  logic        print_we_i",
             "input  logic [7:0]  term_char_i",
             "input  logic        term_we_i",
+            "input  logic        scroll_pgup_i",
+            "input  logic        scroll_pgdn_i",
+            "input  logic        scroll_home_i",
+            "input  logic        scroll_end_i",
             "input  logic [63:0] retired_i",
             "input  logic [63:0] cycles_i",
             "input  logic        core_mode_i",
@@ -152,7 +157,7 @@ class TestVideoSource:
             "input  logic        trap_i",
             "input  logic        sd_ok_i",
             "input  logic        fat_ok_i",
-            "input  logic [559:0] dbg_i",
+            "input  logic [574:0] dbg_i",
             "input  logic [16:0] dump_base_i",
             "input  logic [47:0] dump_rdata_i",
             "input  logic        dump_valid_i",
@@ -273,40 +278,49 @@ class TestVideoSimulation:
         # Sequential divider average CPI: 2770 / 1000 = 2 (still labelled hex).
         assert "CPI(h) 0002" in fb[("CPI", 0)]
 
-        # Debug page fields: grouped octal values, decimal M0..M15 indices.
+        # Debug page: one register per line; 80-column two-column fallback.
         assert fb[("DEBUG", 2)].startswith("BESM-6 DEBUG")
+        assert "AUXILIARY" in fb[("DEBUG", 2)]
         assert "A 0 022 150 531 704 653" in fb[("DEBUG", 3)]
-        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 3)]
-        assert "R 101 010 C 1" in fb[("DEBUG", 4)]
-        assert "K 0 000 000 000 000 012" in fb[("DEBUG", 4)]
-        assert "H 0 000 000 000 000 365" in fb[("DEBUG", 4)]
-        assert "M0    00 000" in fb[("DEBUG", 5)]
-        assert "M1    00 001" in fb[("DEBUG", 5)]
-        assert "M2    00 002" in fb[("DEBUG", 5)]
-        assert "M3    00 003" in fb[("DEBUG", 5)]
-        assert "M4    00 004" in fb[("DEBUG", 6)]
-        assert "M5    00 005" in fb[("DEBUG", 6)]
-        assert "M6    00 006" in fb[("DEBUG", 6)]
-        assert "M7    00 007" in fb[("DEBUG", 6)]
-        assert "M8    00 010" in fb[("DEBUG", 7)]
-        assert "M9    00 011" in fb[("DEBUG", 7)]
-        assert "M10   00 012" in fb[("DEBUG", 7)]
-        assert "M11   00 013" in fb[("DEBUG", 7)]
-        assert "M12   00 014" in fb[("DEBUG", 8)]
-        assert "M13   00 015" in fb[("DEBUG", 8)]
-        assert "M14   00 016" in fb[("DEBUG", 8)]
-        assert "M15   00 017" in fb[("DEBUG", 8)]
-        assert "PC 11 064  EA  00 000  STG  3 IRQ 05  MMU 1" in fb[("DEBUG", 9)]
-        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 10)]
-        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 11)]
+        assert "PC 11 064" in fb[("DEBUG", 3)]
+        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 4)]
+        assert "EA 00 000" in fb[("DEBUG", 4)]
+        assert "R 101 010 = 52" in fb[("DEBUG", 5)]
+        assert "STG 3" in fb[("DEBUG", 5)]
+        assert "C 11 064 ACT 1" in fb[("DEBUG", 6)]
+        assert "IRQ 05" in fb[("DEBUG", 6)]
+        assert "K 00 012" in fb[("DEBUG", 7)]
+        assert "MMU 1" in fb[("DEBUG", 7)]
+        assert "H 00 365" in fb[("DEBUG", 8)]
+        assert "M0   00 000" in fb[("DEBUG", 9)]
+        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 9)]
+        assert "M1   00 001" in fb[("DEBUG", 10)]
+        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 10)]
+        assert "M2   00 002" in fb[("DEBUG", 11)]
+        assert "M3   00 003" in fb[("DEBUG", 12)]
         assert "RET 0 000 000 000 000 000 001 750" in fb[("DEBUG", 12)]
+        assert "M4   00 004" in fb[("DEBUG", 13)]
         assert "CYC 0 000 000 000 000 000 005 322" in fb[("DEBUG", 13)]
-        assert "CPI(h) 0002  CORE PIPE  SD OK  FAT NO" in fb[("DEBUG", 14)]
-        assert "HALT 0" in fb[("DEBUG", 15)]
-        assert "TRAP 1" in fb[("DEBUG", 15)]
-        assert "PAGE 2 DBG" in fb[("DEBUG", 15)]
-        assert "EA  00 000" in fb[("DEBUG", 9)]
-        assert "M0 = 0 (CONSTANT ZERO NOT AN INDEX)" in fb[("DEBUG", 17)]
+        assert "M5   00 005" in fb[("DEBUG", 14)]
+        assert "M6   00 006" in fb[("DEBUG", 15)]
+        assert "CPI(h)" in fb[("DEBUG", 15)]
+        assert "CORE PIPE" in fb[("DEBUG", 15)]
+        assert "SD OK" in fb[("DEBUG", 15)]
+        assert "FAT NO" in fb[("DEBUG", 15)]
+        assert "M7   00 007" in fb[("DEBUG", 16)]
+        assert "HALT 0" in fb[("DEBUG", 16)]
+        assert "TRAP 1" in fb[("DEBUG", 16)]
+        assert "PAGE 2 DBG" in fb[("DEBUG", 16)]
+        assert "M8   00 010" in fb[("DEBUG", 17)]
+        assert "M9   00 011" in fb[("DEBUG", 18)]
+        assert "M10  00 012" in fb[("DEBUG", 19)]
+        assert "M11  00 013" in fb[("DEBUG", 20)]
+        assert "M12  00 014" in fb[("DEBUG", 21)]
+        assert "M13  00 015" in fb[("DEBUG", 22)]
+        assert "M14  00 016" in fb[("DEBUG", 23)]
+        assert "M15  00 017" in fb[("DEBUG", 24)]
+        assert "M0 = 0 (CONSTANT ZERO, NOT AN INDEX)" in fb[("DEBUG", 25)]
+        assert "15-bit" in fb[("DEBUG", 26)]
 
         # Terminal cursor is a reverse-video block at (row 0, col 5).
         match = CURSOR_RE.search(out)
@@ -405,24 +419,38 @@ class TestVideoCompactSimulation:
         assert "PAGE 0 ACPU" in status1
         assert "CYC 1 146 525 674 633 573 577 400" in status1
 
-        # Debug page still uses the full 28 rows and the live bundle.
+        # Debug page: one register per line, 80-column two-column fallback.
         assert fb[("DEBUG", 2)].startswith("BESM-6 DEBUG")
+        assert "AUXILIARY" in fb[("DEBUG", 2)]
         assert "A 0 022 150 531 704 653" in fb[("DEBUG", 3)]
-        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 3)]
-        assert "R 101 010 C 1" in fb[("DEBUG", 4)]
-        assert "M0    00 000" in fb[("DEBUG", 5)]
-        assert "M1    00 001" in fb[("DEBUG", 5)]
-        assert "M10   00 012" in fb[("DEBUG", 7)]
-        assert "M15   00 017" in fb[("DEBUG", 8)]
-        assert "PC 11 064  EA  00 000  STG  3 IRQ 05  MMU 1" in fb[("DEBUG", 9)]
-        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 10)]
-        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 11)]
+        assert "PC 11 064" in fb[("DEBUG", 3)]
+        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 4)]
+        assert "EA 00 000" in fb[("DEBUG", 4)]
+        assert "R 101 010 = 52" in fb[("DEBUG", 5)]
+        assert "STG 3" in fb[("DEBUG", 5)]
+        assert "C 11 064 ACT 1" in fb[("DEBUG", 6)]
+        assert "IRQ 05" in fb[("DEBUG", 6)]
+        assert "K 00 012" in fb[("DEBUG", 7)]
+        assert "MMU 1" in fb[("DEBUG", 7)]
+        assert "H 00 365" in fb[("DEBUG", 8)]
+        assert "M0   00 000" in fb[("DEBUG", 9)]
+        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 9)]
+        assert "M1   00 001" in fb[("DEBUG", 10)]
+        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 10)]
+        assert "M3   00 003" in fb[("DEBUG", 12)]
         assert "RET 0 104 421 464 212 531 473 610" in fb[("DEBUG", 12)]
+        assert "M4   00 004" in fb[("DEBUG", 13)]
         assert "CYC 1 146 525 674 633 573 577 400" in fb[("DEBUG", 13)]
-        assert "HALT 0" in fb[("DEBUG", 15)]
-        assert "TRAP 1" in fb[("DEBUG", 15)]
-        assert "PAGE 2 DBG" in fb[("DEBUG", 15)]
-        assert "EA  00 000" in fb[("DEBUG", 9)]
+        assert "M6   00 006" in fb[("DEBUG", 15)]
+        assert "CPI(h)" in fb[("DEBUG", 15)]
+        assert "M7   00 007" in fb[("DEBUG", 16)]
+        assert "HALT 0" in fb[("DEBUG", 16)]
+        assert "TRAP 1" in fb[("DEBUG", 16)]
+        assert "PAGE 2 DBG" in fb[("DEBUG", 16)]
+        assert "M10  00 012" in fb[("DEBUG", 19)]
+        assert "M15  00 017" in fb[("DEBUG", 24)]
+        assert "M0 = 0 (CONSTANT ZERO, NOT AN INDEX)" in fb[("DEBUG", 25)]
+        assert "15-bit" in fb[("DEBUG", 26)]
 
         # Cursor.
         match = CCURSOR_RE.search(out)

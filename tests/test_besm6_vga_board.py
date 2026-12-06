@@ -386,15 +386,13 @@ def test_vga_video_wrapper_synth_compact_is_7_bsram(tmp_path: Path) -> None:
     assert "DPX9B" in output
 
 
-def test_vga_video_wrapper_synth_full_is_9_or_11_bsram(tmp_path: Path) -> None:
+def test_vga_video_wrapper_synth_full_is_13_bsram(tmp_path: Path) -> None:
     counts, _output = _run_synth(tmp_path, mode=0)
     lut = _lut4_counts(counts)
     blocks = _bsram_blocks(counts)
-    # The wrapper packs the full core into 9 DPX9B blocks; the core alone maps
-    # to 11 blocks (3 DPX9B + 8 SDPX9B).  Both are the same COMPACT_PAGES=0
-    # parameterisation; see docs/vga-board.md.
-    assert blocks in (11,), (blocks, counts)
-    assert 10000 <= lut <= 14000, (lut, counts)
+    # Two-page ACPU ring: 11 core DPX9B + 2 SDPX9B MEMORY-window blocks.
+    assert blocks == 13, (blocks, counts)
+    assert 10000 <= lut <= 16000, (lut, counts)
 
 
 if __name__ == "__main__":

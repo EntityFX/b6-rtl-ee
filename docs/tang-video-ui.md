@@ -110,12 +110,13 @@ UART pin is used directly in the pixel domain.
 
 3. **Status/debug bundle and page selection.**
    One wide bundled-data CDC (`besm6_cdc_bundle`).  The source registers a
-   696-bit bundle (560-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
-   cycle counters, page, core mode, halt/trap, SD/FAT) and toggles one control
-   bit.  The destination synchronizes that bit through two flops and captures
-   the bundle when it changes.  The source sends at most once per 4096 SoC
-   clocks, or immediately on a page change.  Only the toggle can be metastable;
-   the wide bus is not synchronized bit-by-bit.
+   1,443-bit bundle (575-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
+   cycle counters, page, core mode, halt/trap, SD/FAT, the menu snapshot and the
+   MEMORY sub-view bit) and toggles one control bit.  The destination
+   synchronizes that bit through two flops and captures the bundle when it
+   changes.  The source sends at most once per 4096 SoC clocks, or immediately
+   on a page change.  Only the toggle can be metastable; the wide bus is not
+   synchronized bit-by-bit.
 
 4. **MEMORY window (DEBUG sub-view).**
    `besm6_debug_mem` scans a 48-word window through the idle-cycle main-memory
@@ -166,6 +167,12 @@ ACPU.  On DEBUG, `M` toggles the register/MEMORY sub-view.  In the MEMORY
 sub-view, UART/PS/2 arrow keys and Page Up/Down navigate; `P`/`E`/`N` jump to
 PC/EA/the selected M register and `R` refreshes.  `N` cycles the decimal
 sequence M1..M15.  Page 3 remains the arrow-menu page.
+
+On the ACPU page, Page Up/Down scroll half a screen through retained history,
+and Home/End jump to the oldest/newest window (full mode only: 92 rows at
+128x48, 56 at 80x30; compact keeps its 24-row page).  The keys are stretched
+and synchronized into the pixel clock, then edge-detected, so the one SoC-clock
+UART/PS-2 pulses are not lost.  MENU/DEBUG/MEMORY keep their existing bindings.
 
 The page register is part of the bundled CDC, so the video core sees the new
 page on the next transfer.

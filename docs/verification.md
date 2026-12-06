@@ -834,6 +834,24 @@ A partial gallery now exists under
 Verilog, 640x480). The exact commands, per-image descriptions and measured
 values are in [`manifest.txt`](images/sim/manifest.txt).
 
+Captured: **АЦПУ-128** early, newest after a 160-record MONSYS/assem.dub-style
+listing (records 114..159 with `STOP`), and after Home (retained history
+records 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
+A/Y/R/C/K/H/M0..M15 with decimal M indices and grouped-octal aux state),
+**DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at 80x30,
+5 x 24 at 128x48), **MENU** in both geometries (simulated 194-entry FAT-OK
+snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and a
+full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
+render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
+`800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
+
+The ACPU page retains two visible pages: 92 rows at 128x48 and 56 rows at
+80x30 full (46/28 rows of scrollback), with PgUp/PgDn/Home/End. Compact mode
+keeps only its 24-row page. The directed `tb_besm6_video_text_scroll` test
+feeds 200 records and checks both full geometries, freeze-on-new-output and
+oldest-row drop. The extra wide ring measures **+6 BSRAM blocks** in
+module-level mapping (`12 DPX9B + 12 DPB` versus `18 DPX9B`); this is not a
+full-machine fit claim.
 Correct captures: **АЦПУ-128** (one 128-character record, `END` at columns
 125–127), **TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal
 M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at
@@ -857,7 +875,8 @@ separately. The 80x30 MENU is correct.
 The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
 behind the idle-cycle debug port; it is a deterministic capture stub, not a
 CPU/DRAM run. The MENU page uses a simulated 194-entry FAT-OK snapshot; no SD
-card or FAT scan is present in the bench.
+card or FAT scan is present in the bench. The ACPU stream is a scripted listing,
+not a live hosted-job capture.
 
 Still pending: the 128x48 MENU repeat, MENU SCAN/LOAD/DONE/ERROR state
 variants (supported by the page, not separately captured), and the

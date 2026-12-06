@@ -18,7 +18,8 @@
 //   r            6-bit R
 //   irq          6-bit IRQ bitmap
 //   stage        3-bit pipeline stage (PIPE core; 0 for GOLDEN)
-//   c            1-bit C
+//   c_o          15-bit change register C (the value, not the apply bit)
+//   c_active     1-bit C apply/active flag (the old 1-bit `c`)
 //   mmu_fault    1-bit MMU fault
 `ifndef BESM6_VIDEO_PKG_SV
 `define BESM6_VIDEO_PKG_SV
@@ -32,13 +33,14 @@ package besm6_video_pkg;
     logic [47:0]  h;
     logic [47:0]  opcode;
     logic [47:0]  pte;
-    logic [224:0] m;          // M0..M14, 15 bits each
+    logic [224:0] m;          // M1..M15, 15 bits each; M1 in m[14:0]
     logic [14:0]  pc;
     logic [14:0]  ea;         // effective address (0 when unavailable)
     logic [5:0]   r;
     logic [5:0]   irq;
     logic [2:0]   stage;
-    logic         c;
+    logic [14:0]  c_o;         // 15-bit change register C
+    logic         c_active;    // apply-C flag
     logic         mmu_fault;
   } besm6_video_dbg_t;
 

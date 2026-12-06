@@ -65,8 +65,20 @@ FRAMES = [
     (
         "acpu",
         "acpu-128col-sim.png",
-        "ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.",
-        "ACPU page  |  MONSYS/assem.dub print stream  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+        "ACPU page, early record: MONSYS/assem.dub listing head (*ASSEM / PROGRAM) on the full 128-column printer page, 128x48 WIDE128.",
+        "ACPU early  |  MONSYS/assem.dub listing head  |  128x48 WIDE128 (5x10)  |  Icarus RTL sim",
+    ),
+    (
+        "acpu_scroll",
+        "acpu-128col-scroll-sim.png",
+        "ACPU page newest window after 160 records: records 114..159, *EXECUTE and STOP; the 92-row ring holds 68..159.",
+        "ACPU newest  |  records 114..159, STOP visible  |  128x48  |  Icarus RTL sim",
+    ),
+    (
+        "acpu_scrollback",
+        "acpu-128col-scrollback-sim.png",
+        "ACPU page after Home: retained-history window records 68..113 (46 rows back) in the same 92-row ring.",
+        "ACPU Home  |  records 68..113, 46 rows of scrollback  |  128x48  |  Icarus RTL sim",
     ),
     (
         "terminal",
@@ -116,7 +128,7 @@ FRAMES = [
 # the narrow run captures MENU-80.  Both use the same bounded-run guard.
 RUN_SPECS = [
     {"name": "wide", "define": None,
-     "frames": ["acpu", "terminal", "debug", "mem128", "fullframe", "menu128"]},
+     "frames": ["acpu", "acpu_scrollback", "acpu_scroll", "terminal", "debug", "mem128", "fullframe", "menu128"]},
     {"name": "narrow", "define": "TB_BESM6_SIM_CAPTURE_NARROW",
      "frames": ["menu80", "mem80"]},
 ]
@@ -128,16 +140,37 @@ KNOWN_MENU_128_BUG = True
 
 GAP_TEXT = """\
 Captured pages:
-  ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-  DEBUG > MEMORY in both geometries (3 octal words x 16 rows at 80x30,
-  5 x 24 at 128x48), and MENU in both geometries (simulated 194-entry
-  FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer
-  lines).  The full-frame sync/DE/zero-X proof is also retained.
+  ACPU-128 early, newest (160 records, records 114..159 with STOP) and after
+  Home (retained records 68..113, 46 rows of scrollback), TERM, DEBUG (one
+  register per line, octal A/Y/R/C/K/H/M0..M15 with decimal M indices and
+  grouped octal aux state), DEBUG > MEMORY in both geometries (3 octal words
+  x 16 rows at 80x30, 5 x 24 at 128x48), and MENU at 80x30 (the 128x48 MENU is a known open bug)
+  (simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line
+  and both footer lines).  The full-frame sync/DE/zero-X proof is also
+  retained.
+
+Retained ACPU history:
+  The ACPU text page is a circular ring with ACPU_HIST_PAGES=2 visible pages:
+  92 rows in 128x48 full mode (46 rows of scrollback), 56 rows in 80x30 full
+  mode (28 rows), and 24 rows in compact mode (no extra history).
+  PgUp/PgDn move half a screen through the retained ring; Home jumps to the
+  oldest retained window and End returns to the newest.  While the view is
+  offset, new output freezes the window until the history ring is full.  The
+  directed test tb_besm6_video_text_scroll feeds 200 records and checks
+  PgUp/Home/End, freeze-on-new-output and oldest-row drop in both full
+  geometries.  The wide core mapping adds one extra 46-row ring (141,312
+  bits) and measures 12 DPX9B + 12 DPB versus 18 DPX9B for one page
+  (module-level mapping: +6 BSRAM blocks).  No full-machine synth/P&R is
+  claimed here.
 
 Capture stubs:
   * MENU uses a simulated 194-entry snapshot with FAT OK.  No SD card or
     FAT scan is present in this bench; the snapshot is what the board
     wrapper would supply to page 3.
+  * ACPU uses a scripted MONSYS/assem.dub-style listing stream.  It is not
+    a live hosted-job capture; it exercises the printer text path and the
+    page ring.  Latin H is not in the display transliteration table, so the
+    scripted text uses GOST-safe words.
   * DEBUG and MEMORY read a behavioral 32768 x 48 read-only memory model
     behind the idle-cycle debug port.  It is not a CPU/DRAM run; it exists
     so the octal DEBUG and MEMORY pages have deterministic contents.
@@ -421,7 +454,7 @@ def last_cycle(lines: list[str]) -> int | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--max-cycles", type=int, default=16_000_000,
+    parser.add_argument("--max-cycles", type=int, default=24_000_000,
                         help="simulation pixel-clock guard passed to the TB")
     parser.add_argument("--wall-timeout", type=float, default=300.0,
                         help="hard wall-clock limit for the vvp run (s)")
@@ -657,8 +690,8 @@ def main() -> int:
     lines_out.append("  narrow run: 80x30 cells of 8x16 px (WIDE128=0), COMPACT_PAGES=0.")
     lines_out.append("  SoC clock 10 MHz, UART 1 Mbaud, pixel clock 100 MHz for simulation speed only.")
     lines_out.append("  'cells_lit' in the raw frame line is the count of lit 5x10 cells in the y=20..29")
-    lines_out.append("  text row.  The wide ACPU frame checks that the MONSYS/assem.dub")
-    lines_out.append("  text row is populated; it is not a full 128-cell fill.")
+    lines_out.append("  text row.  The ACPU early frame checks the listing head and the late")
+    lines_out.append("  frame checks records 14..59 plus STOP after the ring wrapped.")
     lines_out.append("")
     lines_out.append(GAP_TEXT.rstrip())
     lines_out.append("")

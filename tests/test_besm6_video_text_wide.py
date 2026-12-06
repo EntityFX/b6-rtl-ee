@@ -150,7 +150,8 @@ def _lut_total(counts: dict[str, int]) -> int:
 
 
 def _bsram_blocks(counts: dict[str, int]) -> int:
-    return sum(counts.get(name, 0) for name in ("DPX9B", "SDPX9B", "SPX9", "SP"))
+    return sum(counts.get(name, 0) for name in
+               ("DPX9B", "SDPX9B", "DPB", "SPX9", "SP"))
 
 
 def _run_wide_synth(tmp_path: Path, compact: int) -> tuple[dict[str, int], str]:
@@ -311,32 +312,47 @@ class TestWideSimulation:
 
         assert fb[("DEBUG", 2)].startswith("BESM-6 DEBUG")
         assert "A 0 022 150 531 704 653" in fb[("DEBUG", 3)]
-        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 3)]
-        assert "R 101 010 C 1" in fb[("DEBUG", 4)]
-        assert "K 0 000 000 000 000 012" in fb[("DEBUG", 4)]
-        assert "H 0 000 000 000 000 365" in fb[("DEBUG", 4)]
-        assert "M0    00 000" in fb[("DEBUG", 5)]
-        assert "M1    00 001" in fb[("DEBUG", 5)]
-        assert "M2    00 002" in fb[("DEBUG", 5)]
-        assert "M3    00 003" in fb[("DEBUG", 5)]
-        assert "M4    00 004" in fb[("DEBUG", 6)]
-        assert "M7    00 007" in fb[("DEBUG", 6)]
-        assert "M8    00 010" in fb[("DEBUG", 7)]
-        assert "M10   00 012" in fb[("DEBUG", 7)]
-        assert "M11   00 013" in fb[("DEBUG", 7)]
-        assert "M12   00 014" in fb[("DEBUG", 8)]
-        assert "M15   00 017" in fb[("DEBUG", 8)]
-        assert "PC 11 064  EA  00 000  STG  3 IRQ 05  MMU 1" in fb[("DEBUG", 9)]
-        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 10)]
-        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 11)]
-        assert "RET 0 104 421 464 212 531 473 610" in fb[("DEBUG", 12)]
-        assert "CYC 1 146 525 674 633 573 577 400" in fb[("DEBUG", 13)]
-        assert "CPI(h)" in fb[("DEBUG", 14)]
-        assert "HALT 0" in fb[("DEBUG", 15)]
-        assert "TRAP 1" in fb[("DEBUG", 15)]
-        assert "PAGE 2 DBG" in fb[("DEBUG", 15)]
-        assert "EA  00 000" in fb[("DEBUG", 9)]
-        assert "M0 = 0 (CONSTANT ZERO NOT AN INDEX)" in fb[("DEBUG", 17)]
+        assert "Y 7 755 627 246 073 124" in fb[("DEBUG", 4)]
+        assert "R 101 010 = 52" in fb[("DEBUG", 5)]
+        assert "C 11 064 ACT 1" in fb[("DEBUG", 6)]
+        assert "K 00 012" in fb[("DEBUG", 7)]
+        assert "H 00 365" in fb[("DEBUG", 8)]
+        assert "M0   00 000" in fb[("DEBUG", 9)]
+        assert "M1   00 001" in fb[("DEBUG", 10)]
+        assert "M2   00 002" in fb[("DEBUG", 11)]
+        assert "M3   00 003" in fb[("DEBUG", 12)]
+        assert "M4   00 004" in fb[("DEBUG", 13)]
+        assert "M5   00 005" in fb[("DEBUG", 14)]
+        assert "M6   00 006" in fb[("DEBUG", 15)]
+        assert "M7   00 007" in fb[("DEBUG", 16)]
+        assert "M8   00 010" in fb[("DEBUG", 17)]
+        assert "M9   00 011" in fb[("DEBUG", 18)]
+        assert "M10  00 012" in fb[("DEBUG", 19)]
+        assert "M11  00 013" in fb[("DEBUG", 20)]
+        assert "M12  00 014" in fb[("DEBUG", 21)]
+        assert "M13  00 015" in fb[("DEBUG", 22)]
+        assert "M14  00 016" in fb[("DEBUG", 23)]
+        assert "M15  00 017" in fb[("DEBUG", 24)]
+        assert "AUXILIARY" in fb[("DEBUG", 25)]
+        assert "PC 11 064" in fb[("DEBUG", 26)]
+        assert "EA 00 000" in fb[("DEBUG", 27)]
+        assert "STG 3" in fb[("DEBUG", 28)]
+        assert "IRQ 05" in fb[("DEBUG", 29)]
+        assert "MMU 1" in fb[("DEBUG", 30)]
+        assert "IR 0 443 212 636 115 274" in fb[("DEBUG", 31)]
+        assert "PTE 0 000 000 000 137 357" in fb[("DEBUG", 32)]
+        assert "RET 0 104 421 464 212 531 473 610" in fb[("DEBUG", 33)]
+        assert "CYC 1 146 525 674 633 573 577 400" in fb[("DEBUG", 34)]
+        assert "CPI(h)" in fb[("DEBUG", 35)]
+        assert "CORE PIPE" in fb[("DEBUG", 35)]
+        assert "SD OK" in fb[("DEBUG", 35)]
+        assert "FAT NO" in fb[("DEBUG", 35)]
+        assert "HALT 0" in fb[("DEBUG", 36)]
+        assert "TRAP 1" in fb[("DEBUG", 36)]
+        assert "PAGE 2 DBG" in fb[("DEBUG", 36)]
+        assert "NORM ROUND LOG MUL ADD OVFL" in fb[("DEBUG", 37)]
+        assert "C = 15-bit change register; ACT = apply flag" in fb[("DEBUG", 38)]
+        assert "M0 = 0 (CONSTANT ZERO, NOT AN INDEX)" in fb[("DEBUG", 39)]
 
         # 6. Cursor remains a reverse-video cell at (row 0, col 5).
         match = CURSOR_RE.search(out)
