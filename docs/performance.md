@@ -904,7 +904,7 @@ one job at a time; no P&R was run for the new variants.
 
 ## 4. FPU DSP blocker
 
-Scope: pipeline CPU FPU (`sv/rtl/besm6_fpu_unit.sv`). The opt-in Gowin area build
+Scope: pipeline CPU FPU (`sv/rtl/cpu/besm6_fpu_unit.sv`). The opt-in Gowin area build
 (`BESM6_GOWIN_DSP`) uses nine `MULT12X12` blocks plus a 45-bit divider datapath.
 It reduces the FPU block by **2 962 LUT1..LUT4 (−19.5 %)** and the core OOC
 netlist by **3 862 LUT1..LUT4 (−18.9 %; −5 135 nextpnr LUT4, −22.6 %)** with 38
@@ -1511,8 +1511,8 @@ Tang 60K остаётся отдельным компактным профиле
 
 ### 8.5. P2 — сократить ожидания SD
 
-Основные файлы: `sv/rtl/besm6_sd_spi.sv`,
-`sv/rtl/besm6_media_sd_store.sv`.
+Основные файлы: `sv/rtl/storage/besm6_sd_spi.sv`,
+`sv/rtl/storage/besm6_media_sd_store.sv`.
 
 **Приоритет:** уменьшить число обращений к карте, а не только поднять SPI clock.
 

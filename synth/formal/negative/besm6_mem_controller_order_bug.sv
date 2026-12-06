@@ -1,6 +1,6 @@
 // NEGATIVE CONTROL COPY - NOT REAL RTL.
 //
-// Copy of sv/rtl/besm6_mem_controller.sv with one deliberate queue-order bug:
+// Copy of sv/rtl/soc/besm6_mem_controller.sv with one deliberate queue-order bug:
 // the SRAM drain address is taken from the slot *after* head instead of head.
 // Used only to show that the queue formal harness detects an order violation.
 //

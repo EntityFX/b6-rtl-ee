@@ -25,10 +25,33 @@ FRAGMENTS = {
     "services/besm6_media.sv": {
         "services/media/besm6_media_floor_functions.svh": ("hb41_floor", "b6_floor"),
         "services/media/besm6_media_catalog_functions.svh": ("slot_of", "seq_of"),
+        "services/media/besm6_media_addr_functions.svh": ("drum_bank", "m_at"),
+        "services/media/besm6_media_lookup_functions.svh": ("find_unit_mask", "disk_word_addr"),
+        "services/media/besm6_media_slot_functions.svh": ("slot_owned_by_any", "slot_dirty_by_any"),
     },
     "services/besm6_print.sv": {
         "services/print/besm6_print_bcd_functions.svh": ("bcd_add3", "bcd_high"),
         "services/print/besm6_print_code_functions.svh": ("itm_map", "instr_char"),
+        "services/print/besm6_print_decimal_functions.svh": ("pow10_192", "dec_scale"),
+    },
+    "services/besm6_xc_wrapper.sv": {
+        "services/besm6_xc_sys_functions.svh": ("sys63", "alltoiso"),
+    },
+    "soc/besm6_periph_bridge.sv": {
+        "soc/besm6_periph_merge_functions.svh": ("lane_mask", "fault_entry"),
+    },
+    "video/besm6_video_text.sv": {
+        "video/besm6_video_number_functions.svh": ("hex_digit", "hex_at"),
+        "video/besm6_video_fb_functions.svh": ("fb_store", "fb_load"),
+        "video/besm6_video_pg_functions.svh": ("pg_store", "pg_load"),
+        "video/besm6_video_row_functions.svh": ("next_top", "cnext_top"),
+        "video/besm6_video_text_functions.svh": ("gost_to_ascii", "term_to_ascii"),
+        "video/besm6_video_menu_text_functions.svh": ("text_at", "menu_char"),
+        "video/besm6_video_menu_functions.svh": ("menu_attr", "m_at"),
+        "video/besm6_video_status_functions.svh": ("status_oct_field", "status_char"),
+        "video/besm6_video_debug_functions.svh": ("debug_cpi_char", "debug_char"),
+        "video/besm6_video_mem_functions.svh": ("mem_char",),
+        "video/besm6_video_palette_functions.svh": ("page_pre_cell", "palette"),
     },
 }
 

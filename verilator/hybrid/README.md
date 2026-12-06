@@ -215,7 +215,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 | Path | Purpose |
 | --- | --- |
-| `sv/rtl/besm6_media_dpi.sv` | Port-compatible DPI shim; uploads planned guest ranges, calls the model, writes back changed words, drains E71 bytes |
+| `sv/rtl/services/besm6_media_dpi.sv` | Port-compatible DPI shim; uploads planned guest ranges, calls the model, writes back changed words, drains E71 bytes |
 | `hybrid/media_dpi.h/.cpp` | C ABI adapter: model lifecycle, guest shadow, upload plan, dirty list, hex loaders |
 | `hybrid/vendor/media_model.*` | Full C++ media model (copied unchanged) |
 | `hybrid/vendor/media_capi.*` | Vendor C ABI (renamed from `media_dpi.*` to avoid an object-file basename collision) |

@@ -1,6 +1,6 @@
 // NEGATIVE CONTROL COPY - NOT REAL RTL.
 //
-// Copy of sv/rtl/besm6_mem_controller.sv with one deliberate queue-occupancy
+// Copy of sv/rtl/soc/besm6_mem_controller.sv with one deliberate queue-occupancy
 // bug: stores are accepted even when the 8-entry queue is full.  Used only to
 // show that the queue formal harness detects overflow.
 //

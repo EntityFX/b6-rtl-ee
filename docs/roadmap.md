@@ -810,7 +810,7 @@ Confidence is confidence in the classification, not that deletion is safe.
 | Obsolete constraint | `tang138k_placeholder.cst`, `tang60k_placeholder.cst` | not used by current Tcl | archive after docs update | High |
 | Obsolete constraint | `tang60k_keyboard_placeholder.cst` | fake pins; referenced by docs | archive or keep as documented placeholder | Medium |
 | Experimental constraint | `tang60k_oss_experimental.cst` | valid OSS tokens, not used by scripts | keep (experiment evidence) | Medium |
-| Dead in build | `sv/rtl/besm6_dram_ctrl.sv` | not in any `.f`; legacy DRAM top/TB | keep as regression; label "not in board build" | High |
+| Dead in build | `sv/rtl/storage/besm6_dram_ctrl.sv` | not in any `.f`; legacy DRAM top/TB | keep as regression; label "not in board build" | High |
 | Dead in build | 7 `besm6_soc_*_top.sv` slices | not in any `.f`; each only its TB | keep as validation slices; add header note | High |
 | Structural footgun | `sv/rtl/besm6_rtl.f` | only bare-path `.f`; omits SoC/periph | normalise/rename or add complete list | High |
 | Stale doc | `docs/rtl-status.md` | 02.12 absolute claims; 348 tests; "fmax: None" | add historical banner/update | High |

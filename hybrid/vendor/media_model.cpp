@@ -1,6 +1,6 @@
 // media_model.cpp - standalone BESM-6 media service model.
 //
-// Semantics are mirrored from sv/rtl/besm6_media.sv and the C# reference
+// Semantics are mirrored from sv/rtl/services/besm6_media.sv and the C# reference
 // (HostedStorageService.*.cs, TapeMountService.cs, TapeImage.cs).  The RTL is
 // the sign-off reference; ambiguous corners are called out in README.md.
 #include "media_model.h"

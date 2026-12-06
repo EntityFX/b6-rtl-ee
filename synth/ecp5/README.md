@@ -54,7 +54,7 @@ Treat TNS as an estimate; WNS and the critical path are exact tool output.
 
 This is a **new measurement**, added after the 7.65 MHz record above; the old
 result is kept unchanged as the pre-pipeline baseline. The pipelined FPU unit
-(`sv/rtl/besm6_fpu_unit.sv`, pipeline core only) splits the former one-cycle
+(`sv/rtl/cpu/besm6_fpu_unit.sv`, pipeline core only) splits the former one-cycle
 combinational fast path into two registered stages: stage 1 reproduces the
 `fpu_add`/`fpu_multiply`/exponent/sign prologue and registers the exact
 `{ex, man, y, rflag}` tuple; stage 2 runs the unchanged `fpu_norm` plus
@@ -239,7 +239,7 @@ This Yosys release's `synth_ecp5` uses **ABC9** inside its `map_luts` stage.
 ABC9 was excluded per the task. The flow therefore runs `synth_ecp5`
 up to `map_luts`, substitutes the legacy `abc -lut 4`, then resumes
 `synth_ecp5` at `map_cells`. The Yosys SystemVerilog frontend also rejects
-`import` (`sv/rtl/besm6_decoder.sv:59`), so the `slang` plugin is used.
+`import` (`sv/rtl/cpu/besm6_decoder.sv:59`), so the `slang` plugin is used.
 
 Environment (both `bin` and `lib` are required on Windows; with only `bin`,
 `yosys.exe` exits with 0xC0000135 / DLL not found):
@@ -256,7 +256,7 @@ Harness synthesis (this is the netlist that was placed and routed):
 $out = "$env:TEMP\opencode\ecp5"
 yosys -l "$out\synth_ooc_abc.log" -p @"
 plugin -i slang
-read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/besm6_core_pipe.sv
+read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/cpu/besm6_core_pipe.sv
 synth_ecp5 -top besm6_core_pipe_ooc -run begin:map_luts
 abc -lut 4
 clean
@@ -269,7 +269,7 @@ Core-only mapped statistics (same flow, no wrapper, no JSON):
 ```powershell
 yosys -l "$env:TEMP\opencode\ecp5\synth_core_abc.log" -p @"
 plugin -i slang
-read_slang -I sv/rtl --top besm6_core_pipe sv/rtl/besm6_core_pipe.sv
+read_slang -I sv/rtl --top besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv
 synth_ecp5 -top besm6_core_pipe -run begin:map_luts
 abc -lut 4
 clean
@@ -344,7 +344,7 @@ Build products in this directory:
 | File | Purpose |
 |---|---|
 | `besm6_core_pipe_ooc.sv` | generated timing harness (core unchanged) |
-| `gen_ooc_wrapper.ps1` | regenerates the harness from `sv/rtl/besm6_core_pipe.sv` |
+| `gen_ooc_wrapper.ps1` | regenerates the harness from `sv/rtl/cpu/besm6_core_pipe.sv` |
 
 ## Caveats
 

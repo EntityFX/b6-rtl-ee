@@ -5,4 +5,4 @@
 // besm6_mmu or besm6_soc_complete_top.
 +incdir+sv/rtl
 
-sv/rtl/besm6_mmu_paged.sv
+sv/rtl/soc/besm6_mmu_paged.sv

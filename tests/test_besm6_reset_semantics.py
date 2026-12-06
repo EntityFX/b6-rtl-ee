@@ -18,8 +18,8 @@ class ResetSemanticsTests(unittest.TestCase):
             out = Path(tmp) / "test.vvp"
             cmd = [str(sim[0]), "-g2012", "-s", "tb_besm6_reset_semantics",
                    "-I", str(ROOT / "sv/rtl"), "-o", str(out),
-                   *(str(ROOT / p) for p in ("sv/rtl/besm6_pkg.sv",
-                     "sv/rtl/besm6_memory_if.sv", "sv/rtl/besm6_control.sv",
+                   *(str(ROOT / p) for p in ("sv/rtl/common/besm6_pkg.sv",
+                     "sv/rtl/cpu/besm6_memory_if.sv", "sv/rtl/cpu/besm6_control.sv",
                      "sv/tb/tb_besm6_reset_semantics.sv"))]
             build = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

@@ -133,8 +133,8 @@ count (computed by a 32-cycle divide by six) to the wrapper; it never invents
 file contents or silently substitutes a different file.  Out-of-range
 selections are ignored, and a missing package leaves the menu in the entry list.
 
-Actual ports are in `sv/rtl/besm6_dub_menu.sv`; the wrapper connections are in
-`sv/rtl/besm6_sd_loader_top.sv`.
+Actual ports are in `sv/rtl/storage/besm6_dub_menu.sv`; the wrapper connections are in
+`sv/rtl/storage/besm6_sd_loader_top.sv`.
 
 ## 4. Boot flow
 

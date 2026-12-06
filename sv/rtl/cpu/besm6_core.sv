@@ -17,7 +17,7 @@
 // The extracode boundary controller lives in its own file.  The include keeps
 // the existing besm6_rtl.f/rtl_sim.py compile list working; the file has its
 // own include guard, so a machine wrapper may also list it explicitly.
-`include "besm6_extracode.sv"
+`include "services/besm6_extracode.sv"
 
 module besm6_core (
   input  logic                     clk,

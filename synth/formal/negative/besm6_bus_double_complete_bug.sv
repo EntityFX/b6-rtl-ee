@@ -1,5 +1,5 @@
 // NEGATIVE CONTROL COPY -- NOT THE REAL RTL.
-// Copied from sv/rtl/besm6_bus.sv with one deliberate bug: the fetch
+// Copied from sv/rtl/soc/besm6_bus.sv with one deliberate bug: the fetch
 // duplicate-request latch is never set, so a held fetch_req is re-issued and
 // completes twice.  Used only to prove that the formal harness in
 // synth/formal/ detects a real contract violation (see bus_double_complete_bug.sby).

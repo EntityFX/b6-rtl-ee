@@ -1,6 +1,6 @@
 // NEGATIVE CONTROL COPY, NOT REAL RTL.
 //
-// Copied from sv/rtl/besm6_pipe_hazard.sv.  When an A-producing EX stage is
+// Copied from sv/rtl/cpu/besm6_pipe_hazard.sv.  When an A-producing EX stage is
 // load-like, the A forwarding mux falls back to the older MEM-WB value instead
 // of selecting nothing and stalling.  Only synth/formal tasks may instantiate
 // this file.

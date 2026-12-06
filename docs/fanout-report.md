@@ -84,10 +84,10 @@ consumer-pin mix:
 The logic function is unchanged; only the physical distribution changes.
 
 1. A reusable `besm6_reset_sync` module was added to
-   `sv/rtl/besm6_tang_clock.sv`.  It is the old inline
+   `sv/rtl/platform/besm6_tang_clock.sv`.  It is the old inline
    `rst_sync_q`/`por_cnt_q` synchronizer, with `(* keep *)` on the state so
    Yosys `opt_merge` cannot fold the copies back together.
-2. `sv/rtl/besm6_tang138k_top.sv` builds **eight** copies
+2. `sv/rtl/platform/besm6_tang138k_top.sv` builds **eight** copies
    (`rst_copy[0..7]`), all clocked by `clk_soc` and asynchronously asserted
    by `rst_async`:
    - `rst_copy[0..3]` -> four `soc_rst` copies (`| menu_hold`) passed to the
@@ -98,13 +98,13 @@ The logic function is unchanged; only the physical distribution changes.
    - `rst_copy[7]` -> drum store.
    The few top-level registers and the `soc_rst`/`uart_rx` logic keep the
    compatibility name `rst` (copy 0).
-3. `sv/rtl/besm6_soc_complete_top.sv` takes an optional `rst_repl_i[3:0]`.
+3. `sv/rtl/soc/besm6_soc_complete_top.sv` takes an optional `rst_repl_i[3:0]`.
    Its 19 submodules are split into four groups: CPU/bus, boot/MMU/service/
    supervisor/XC, memory controller, and peripheral bridge/UART/timer.
    Each group uses `rst_use[i] = rst_repl_i[i] | rst`, so an integration that
    ties `rst_repl_i` to `rst` (A200T, MONSYS, all testbenches) behaves exactly
    as before.
-4. `sv/rtl/besm6_tang_video_ui.sv` builds **four** copies of the pixel-domain
+4. `sv/rtl/video/besm6_tang_video_ui.sv` builds **four** copies of the pixel-domain
    synchronizer (`vid_rst_copy[0..3]`):
    - copy 0 -> scroll/ready/dump control;
    - copy 1 -> status bundle CDC;

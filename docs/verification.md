@@ -67,7 +67,7 @@ numbering, not this document's §1–§8.
 | 77 МГц | **не продемонстрировано** | target | — |
 | Xilinx / Tang board fmax | **не измерено** (OSS pipeline-core OOC 20,31 МГц на GW5AST-138C — не board) | not claimed (board) | нет vendor STA |
 | Sky130 HD area (pipe core) | **0,507 мм²**, 88 609 cells | measured (area) | `synth/sta/README.md` |
-| Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A); `tests/test_besm6_bsram_gowin.py` | `sv/rtl/besm6_mem_bsram.sv` |
+| Gowin BSRAM mapping | 32K = **96 SP**, 64K = 192, 128K = 384 | measured (`synth_gowin`, GW5A); `tests/test_besm6_bsram_gowin.py` | `sv/rtl/soc/besm6_mem_bsram.sv` |
 | ASIC timing | **нет** | not claimed | нет OpenSTA |
 | Native MONSYS OS boot | **не доказан, вне scope**; multiprogramming тоже не заявлен | not claimed | `docs/monsys.md` |
 | Реальная SD-карта | **не проверена**; card handover только в симуляции | not claimed | stub-симуляция |
@@ -560,11 +560,11 @@ Scope: clock-domain crossing and reset logic from the Tang video/UI integration
 
 | File | Role |
 |---|---|
-| `sv/rtl/besm6_cdc_char_fifo.sv` | Source-clock 16-character queue plus a two-phase toggle/ack bundled-data handshake |
-| `sv/rtl/besm6_cdc_bundle.sv` | Wide bundled-data status/page/debug CDC with a toggle handshake |
-| `sv/rtl/besm6_tang_video_ui.sv` | The only place the SoC and pixel domains meet; owns both CDC instances and the pixel reset synchroniser |
-| `sv/rtl/besm6_tang_input.sv` | Keyboard/page/terminal combiner, entirely in the SoC domain |
-| `sv/rtl/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (divide-by-2 stub by default) |
+| `sv/rtl/common/besm6_cdc_char_fifo.sv` | Source-clock 16-character queue plus a two-phase toggle/ack bundled-data handshake |
+| `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data status/page/debug CDC with a toggle handshake |
+| `sv/rtl/video/besm6_tang_video_ui.sv` | The only place the SoC and pixel domains meet; owns both CDC instances and the pixel reset synchroniser |
+| `sv/rtl/input/besm6_tang_input.sv` | Keyboard/page/terminal combiner, entirely in the SoC domain |
+| `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (divide-by-2 stub by default) |
 
 Test artefacts: `sv/tb/tb_besm6_cdc_stress.sv` (randomised two-clock stress,
 resets, assertions) and `tests/test_besm6_cdc.py` (source policy checks, Icarus
@@ -898,7 +898,7 @@ pixels outside `DE`.
 
 **MENU at 128x48 is verified fixed from the actual PNG (merged `integ/138k`
 tree).** The capture source is
-`C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv`, SHA-256
+`C:\projects\b6-rtl-ee-integ\sv\rtl\video\besm6_video_text.sv`, SHA-256
 `f7dbbe7720184f4e068edb5703e8f2be1f70fe0c38759c73dd42759477f299c5`,
 guard PASS. The tool checks the real PNG, not just the transcript: the title,
 first three list rows, state line and all three footer strips must each occur
@@ -934,7 +934,7 @@ replaced or extended without touching the CPU or the wrapper.
 
 #### Selection and data flow
 
-`sv/rtl/besm6_xc_wrapper.sv` selects the media instance at compile time:
+`sv/rtl/services/besm6_xc_wrapper.sv` selects the media instance at compile time:
 
 ```systemverilog
 `ifdef BESM6_HYBRID_MEDIA
@@ -1343,7 +1343,7 @@ Address 0 reads as zero; a store there is ignored.
 ### 7.3. Export/elaboration
 
 Yosys + Slang plugin is the standard path. The native Yosys frontend fails on
-`import` in `sv/rtl/besm6_decoder.sv:59`; that is a frontend limitation, not
+`import` in `sv/rtl/cpu/besm6_decoder.sv:59`; that is a frontend limitation, not
 proof that mapping is impossible. Slang bypasses it.
 
 ```powershell
@@ -1389,7 +1389,7 @@ registers and 32768 words. The historical `NUMBER=1` STOP (7 001 021 retired,
 | Full-top Slang structural check | **PASS** on audit snapshot: 0 errors, **1 warning, 0 problems** |
 | CPU-only Slang | **0 warnings / 0 problems** |
 | Verilator full-top lint, current tree | **0 warnings**, 0 `%Error` (`c577dcf`, media width cleanup) |
-| Native Yosys frontend | **FAIL**: `import` at `sv/rtl/besm6_decoder.sv:59` |
+| Native Yosys frontend | **FAIL**: `import` at `sv/rtl/cpu/besm6_decoder.sv:59` |
 | OpenSTA (`sta`) | **MISSING** |
 | Timing Liberty | **MISSING** |
 | Mapped gate-level netlist | **MISSING** |
@@ -1409,7 +1409,7 @@ warnings; `run_yosys.ps1` exits 1 on the native frontend. The only full-top Slan
 warning is:
 
 ```text
-sv\rtl\besm6_media.sv:1121: Warning: asynchronous load value missing for variable
+sv\rtl\services\besm6_media.sv:1121: Warning: asynchronous load value missing for variable
   '\u_xc.u_media.p_attach.i'
 ```
 

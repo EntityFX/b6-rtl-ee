@@ -21,7 +21,7 @@ the SoC-level debug bundle are not part of this harness; they belong to the
 peripheral loop below.
 
 **What is replaced.** Only `besm6_media` (and its external media-memory
-model) is replaced by `sv/rtl/besm6_media_dpi.sv` → `hybrid/media_dpi.cpp` →
+model) is replaced by `sv/rtl/services/besm6_media_dpi.sv` → `hybrid/media_dpi.cpp` →
 the C++ media model in `hybrid/vendor/`. The shim is **not cycle-accurate**.
 
 **Run it.**

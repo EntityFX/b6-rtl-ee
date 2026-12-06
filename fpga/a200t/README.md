@@ -25,7 +25,7 @@ utilization or bitstream result is available or claimed here.
 | `synth_a200t.tcl` | Vivado batch script, not run here. |
 | `README.md` | This document. |
 
-A200T-specific reusable RTL is only `sv/rtl/besm6_sd_catalog.sv` (static
+A200T-specific reusable RTL is only `sv/rtl/storage/besm6_sd_catalog.sv` (static
 three-slot E57 volume catalog and explicit file-catalog refusal).  The old
 A200T copies of the memory, SD SPI, zone store and paging CSR are removed;
 those functions now come from the shared layer.

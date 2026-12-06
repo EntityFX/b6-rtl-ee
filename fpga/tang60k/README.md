@@ -51,7 +51,7 @@ sources may also carry Gowin IP terms, so check licensing before importing
 them into this MIT repo.
 
 This repository now has an optional **640×480@60** HDMI/DVI TX wrapper
-(`sv/rtl/besm6_hdmi_tx.sv`, `sv/rtl/besm6_tmds_encoder.sv`) with a portable
+(`sv/rtl/video/besm6_hdmi_tx.sv`, `sv/rtl/video/besm6_tmds_encoder.sv`) with a portable
 TMDS encoder and a Gowin `OSER10`/`ELVDS_OBUF` PHY behind `PHY_IMPL=1`.
 The default `PHY_IMPL=0` ties the TMDS outputs low.  The wrapper is
 **not board-tested**, and there is still no video timing controller: the

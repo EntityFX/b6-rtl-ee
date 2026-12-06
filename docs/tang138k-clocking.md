@@ -11,7 +11,7 @@ positive WNS can establish closure.
 ## 1. Architecture (PLL_IMPL=0 stub)
 
 The board oscillator on **V22 is 50 MHz** (not 33 MHz).  The stub in
-`sv/rtl/besm6_tang_clock.sv` derives two independent clocks from it:
+`sv/rtl/platform/besm6_tang_clock.sv` derives two independent clocks from it:
 
 ```
 V22 50 MHz
@@ -159,7 +159,7 @@ MHz path.  The profile wrapper is
 
 ## 4. Build parameters
 
-`sv/rtl/besm6_tang138k_top.sv`:
+`sv/rtl/platform/besm6_tang138k_top.sv`:
 
 | Parameter | Default | Meaning |
 |---|---:|---|

@@ -303,7 +303,7 @@ simulator log and raw UART transcript.
 | File | Role |
 |---|---|
 | `sv/tb/tb_besm6_menu_boot.sv` | end-to-end menu/FAT/media/SoC bench |
-| `sv/rtl/besm6_dub_menu.sv` | queued, handshake-correct UART status output |
+| `sv/rtl/storage/besm6_dub_menu.sv` | queued, handshake-correct UART status output |
 | `tools/prove_menu_boot.py` | card builder, Icarus runner, transcript/proof checker |
 | `tests/test_besm6_menu_boot.py` | fast deterministic build/checker tests (no simulator) |
 | `docs/menu-boot-proof.md` | this document |

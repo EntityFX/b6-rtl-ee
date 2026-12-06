@@ -1,6 +1,6 @@
 // media_model.h - standalone C++ model of the BESM-6 media service.
 //
-// This is a functional, non-cycle-accurate model of sv/rtl/besm6_media.sv
+// This is a functional, non-cycle-accurate model of sv/rtl/services/besm6_media.sv
 // (*57 / *70 / *71) with the same dense disk/drum storage layout and the same
 // external-volume/file-catalog policy used by the RTL and the C# reference
 // (Besm6.Runtime HostedStorageService + TapeMountService + TapeImage).

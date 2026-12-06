@@ -233,18 +233,17 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
     entries = [line.strip() for line in entries if line.strip()]
     if any(entry.startswith(("-", "+")) and entry != "+incdir+sv/rtl" for entry in entries):
         raise ProfileError(f"{target}: unsupported filelist option")
-    required_sources = [binding["boundary"], "sv/rtl/besm6_tang138k_top.sv",
-                        "sv/rtl/besm6_soc_complete_top.sv", "sv/rtl/besm6_xc_wrapper.sv"]
+    required_sources = [binding["boundary"], "sv/rtl/platform/besm6_tang138k_top.sv",
+                        "sv/rtl/soc/besm6_soc_complete_top.sv", "sv/rtl/services/besm6_xc_wrapper.sv"]
     if target == "tang138k-vga-8m33":
         required_sources.append("fpga/tang138k/besm6_tang138k_full_top.sv")
     for path in required_sources:
         if entries.count(path) != 1:
             raise ProfileError(f"{target}: filelist missing or duplicates {path}")
-    for shim, implementation in (("sv/rtl/besm6_tang138k_top.sv", "platform/besm6_tang138k_top.sv"),
-                                 ("sv/rtl/besm6_soc_complete_top.sv", "soc/besm6_soc_complete_top.sv"),
-                                 ("sv/rtl/besm6_xc_wrapper.sv", "services/besm6_xc_wrapper.sv")):
-        if _sv_code(_source(shim)).strip() != f'`include "{implementation}"':
-            raise ProfileError(f"{target}: compatibility entry point changed: {shim}")
+        if not (ROOT / path).is_file():
+            raise ProfileError(f"{target}: missing layered source {path}")
+    if list((ROOT / "sv" / "rtl").glob("*.sv")):
+        raise ProfileError(f"{target}: root RTL implementations/facades are not allowed")
     legacy_define = r"`(?:define|undef)\s+BESM6_(?:EXTERNAL_SERVICES|NO_HOSTED_MATH|PRINT_ONLY|MEDIA_ONLY|PRINT_NO_REAL)\b"
     for path in (entry for entry in entries if not entry.startswith("+")):
         if re.search(legacy_define, _sv_code(_source(path))):

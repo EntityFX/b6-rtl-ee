@@ -1,6 +1,6 @@
 // NEGATIVE CONTROL COPY, NOT REAL RTL.
 //
-// Copied from sv/rtl/besm6_fetch_fifo.sv.  The invalidation comparator uses the
+// Copied from sv/rtl/cpu/besm6_fetch_fifo.sv.  The invalidation comparator uses the
 // wrong address (invalidate_addr_i ^ 1), so a matching queued entry survives.
 // Only synth/formal tasks may instantiate this file.
 //

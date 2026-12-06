@@ -40,7 +40,7 @@
 `ifndef BESM6_FPU_UNIT_SV
 `define BESM6_FPU_UNIT_SV
 
-`include "besm6_pkg.sv"
+`include "common/besm6_pkg.sv"
 
 // Exact replacement for besm6_fpu_pkg::me_multiply.
 //

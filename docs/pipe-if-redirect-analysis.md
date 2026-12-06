@@ -6,7 +6,7 @@ tang138k P&R. The heavy routed build owns the host; only Icarus-level reasoning
 and the existing reports were used.
 
 Scope: the combinational path from the core's redirect decision (`if_redirect`
-/ `if_redirect_k` / `if_redirect_h`) through `sv/rtl/besm6_pipe_if.sv` to
+/ `if_redirect_k` / `if_redirect_h`) through `sv/rtl/cpu/besm6_pipe_if.sv` to
 `u_fetch_fifo` push/pop and the fetch PC update, compared with the EX
 branch-decision cone, and an evaluation of the reviewer's proposed EX
 repipeline. The held change under discussion is `be7b538` (registered EX branch
@@ -32,12 +32,12 @@ the pixel domain) is fixed and a routed build shows the CPU fetch cone as the
 
 Relevant RTL:
 
-- `sv/rtl/besm6_core_pipe.sv`
+- `sv/rtl/cpu/besm6_core_pipe.sv`
   - `ex_redirect_q` / `ex_redirect_k_q` / `ex_redirect_h_q` (the held retime),
   - `int_redirect`, `if_redirect`, `if_redirect_k`, `if_redirect_h`,
   - `fifo_flush`, `fifo_pop`, `fifo_pop_eff`, `if_stall`.
-- `sv/rtl/besm6_pipe_if.sv` — PC and fetch request/push.
-- `sv/rtl/besm6_fetch_fifo.sv` — compaction, push/pop, flush, count.
+- `sv/rtl/cpu/besm6_pipe_if.sv` — PC and fetch request/push.
+- `sv/rtl/cpu/besm6_fetch_fifo.sv` — compaction, push/pop, flush, count.
 
 As built, `if_redirect` is the OR of:
 

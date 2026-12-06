@@ -16,21 +16,12 @@ LAYERS = ("common", "cpu", "soc", "services", "storage", "video", "input", "plat
 
 
 class RtlLayerLayoutTests(unittest.TestCase):
-    def test_every_root_entry_has_one_existing_implementation(self):
-        facades = list(Path(str(RTL)).glob("*.sv"))
-        self.assertGreater(len(facades), 0)
-        for facade in facades:
-            with self.subTest(facade=facade.name):
-                text = facade.read_text(encoding="utf-8")
-                match = re.fullmatch(
-                    r'// Compatibility entry point; the implementation lives in '
-                    r'([a-z/]+)/\.\n`include "([^"\n]+)"\n', text,
-                )
-                self.assertIsNotNone(match, f"not a transitional facade: {facade}")
-                target = (Path(str(RTL)) / match.group(2)).resolve()
-                self.assertTrue(target.is_file(), str(target))
-                self.assertEqual(target.name, facade.name)
-                self.assertEqual(RTL / facade.name, target)
+    def test_root_has_no_implementations(self):
+        # The migration is complete: every RTL source lives in a layer, and
+        # the root keeps only the canonical filelist.
+        roots = list(Path(str(RTL)).glob("*.sv"))
+        self.assertEqual(roots, [], "root RTL files must be moved into layers")
+        self.assertTrue((Path(str(RTL)) / "besm6_rtl.f").is_file())
 
     def test_all_layers_exist_and_have_unique_source_names(self):
         sources = []
@@ -52,7 +43,7 @@ class RtlLayerLayoutTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _ = root / "besm6_example.sv"
 
-    def test_formal_jobs_copy_real_sources_not_facades(self):
+    def test_formal_jobs_use_layered_sources(self):
         jobs = ROOT / "synth" / "formal"
         checked = 0
         for job in jobs.glob("*.sby"):
@@ -61,7 +52,9 @@ class RtlLayerLayoutTests(unittest.TestCase):
                 with self.subTest(job=job.name, reference=reference):
                     source = (job.parent / reference).resolve()
                     self.assertTrue(source.is_file(), str(source))
-                    self.assertNotIn("// Compatibility entry point;", source.read_text(encoding="utf-8"))
+                    relative = source.relative_to(Path(str(RTL)))
+                    self.assertIn(relative.parts[0], LAYERS,
+                                  f"formal source is not in a layer: {source}")
                     checked += 1
         self.assertGreater(checked, 0, "no formal RTL inputs checked")
 

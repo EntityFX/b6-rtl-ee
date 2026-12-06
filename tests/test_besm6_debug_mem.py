@@ -42,6 +42,7 @@ SOURCES = [
     RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
     RTL / "besm6_tang_clock.sv",
+    RTL / "besm6_input_frontend.sv",
     RTL / "besm6_tang_video_ui.sv",
     TB / "tb_besm6_debug_mem.sv",
 ]
@@ -116,6 +117,12 @@ class TestDebugMemSource:
 
     def test_video_text_octal_and_pages(self) -> None:
         text = (RTL / "besm6_video_text.sv").read_text(encoding="utf-8")
+        # Pure rendering functions are split into include fragments; the source
+        # contract covers both the owner and its fragments.
+        text += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "video").glob("*.svh"))
+        )
         for token in ("oct_field_char", "oct_addr_char", "BESM-6 MEMORY DUMP",
                       "MEM_WPR", "MEM_ROWS", "WIDE128 ? 5 : 3",
                       "WIDE128 ? 24 : 16", "M0..M15", "DECIMAL", "M1..M15"):

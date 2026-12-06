@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RTL = ROOT / "sv" / "rtl"
 CORE = RTL / "services" / "besm6_fp_core.sv"
 MATH = RTL / "services" / "besm6_math.sv"
-FACADE = RTL / "besm6_math.sv"
+ROOT_MATH = RTL / "besm6_math.sv"
 CORDIC_TABLE = RTL / "services" / "math" / "besm6_math_cordic_table.svh"
 DECIMAL_FUNCTIONS = RTL / "services" / "math" / "besm6_math_decimal_functions.svh"
 
@@ -32,9 +32,10 @@ class MathSplitSourceTests(unittest.TestCase):
         self.assertIn("`define BESM6_FP_CORE_SV", core)
         self.assertEqual(len(re.findall(r"(?m)^module\s+besm6_math\b", math)), 1)
 
-    def test_legacy_facade_still_points_to_service(self):
-        self.assertIn('`include "services/besm6_math.sv"',
-                      FACADE.read_text(encoding="utf-8"))
+    def test_service_entry_is_the_only_math_path(self):
+        self.assertTrue(MATH.is_file())
+        self.assertFalse(ROOT_MATH.exists(),
+                         "root compatibility facade must be removed")
 
     def test_local_math_functions_remain_in_service_scope(self):
         math = MATH.read_text(encoding="utf-8")
@@ -63,7 +64,6 @@ class MathSplitIcarusTests(unittest.TestCase):
             ("besm6_math", [MATH]),
             ("besm6_math", [CORE, MATH]),
             ("besm6_math", [MATH, CORE]),
-            ("besm6_math", [CORE, FACADE]),
         )
         with tempfile.TemporaryDirectory(prefix="besm6_math_split_") as tmp:
             for index, (top, sources) in enumerate(cases):

@@ -73,6 +73,29 @@ besm6_soc_complete_top #(
 Отключённый сервис должен завершать запрос явным trap/unsupported; если print
 отключён, его flush считается завершённым, потому что буфер отсутствует.
 
+### Блочные выключатели
+
+Помимо сервисов, верхние модули принимают elaboration-time выключатели
+крупных блоков. Отключённый блок не инстанцируется, а его выходы переводятся
+в idle/error-состояние.
+
+| Параметр | Модуль | default | Что делает `0` |
+|---|---|---|---|
+| `ENABLE_MATH` | `besm6_xc_wrapper`, `besm6_soc_complete_top`, Tang top | 1 | math не инстанцируется; запрос → trap/unsupported |
+| `ENABLE_PRINT` | то же | 1 | print не инстанцируется; `print_finished_o=1` |
+| `ENABLE_MEDIA` | то же | 1 | media не инстанцируется; media-boundary quiescent |
+| `ENABLE_INPUT` | Tang top, `besm6_tang_video_ui` | 1 | клавиши/PS/2/UART-ввод не инстанцируются, входы idle |
+| `ENABLE_HDMI` | Tang top | 1 | TMDS/HDMI wrapper не инстанцируется; VGA остаётся |
+| `ENABLE_SD` | Tang top | 1 | SD pins idle, disk-доступ → error; drums идут в on-chip store |
+| `VIDEO_ENABLE` | Tang top | 1 | text video/UI не инстанцируется; VGA-выходы idle |
+| `PIPE_CORE` | `besm6_soc_complete_top` | 0 | остаётся golden core |
+| `PAGED_MMU` | `besm6_soc_complete_top` | 0 | остаётся базовая MMU |
+
+Legacy defines (`BESM6_NO_HOSTED_MATH`, `BESM6_PRINT_ONLY`,
+`BESM6_MEDIA_ONLY`, `BESM6_EXTERNAL_SERVICES`) по-прежнему имеют приоритет
+над параметрами сервисов. Блочные выключатели не меняют JSON-манифест: новый
+target всё равно должен быть отдельно реализован и проверен.
+
 Параметры сами по себе не исключают независимый SD backend или видео: их
 конфигурация задаётся отдельно. Изменение JSON не передаёт эти параметры в
 runner: три registry-target остаются фиксированными. Внешний размер/частоту

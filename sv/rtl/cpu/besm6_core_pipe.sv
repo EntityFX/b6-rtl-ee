@@ -48,17 +48,17 @@
 // modules explicitly, and lint/synthesis commands can compile the core on its
 // own.  Every included file has its own include guard, so listing both this
 // file and its dependencies is harmless.
-`include "besm6_pkg.sv"
-`include "besm6_decoder.sv"
-`include "besm6_address_unit.sv"
-`include "besm6_alu.sv"
-`include "besm6_arch_regs.sv"
-`include "besm6_pipe_mem_if.sv"
-`include "besm6_fetch_fifo.sv"
-`include "besm6_pipe_if.sv"
-`include "besm6_pipe_hazard.sv"
-`include "besm6_extracode.sv"
-`include "besm6_fpu_unit.sv"
+`include "common/besm6_pkg.sv"
+`include "cpu/besm6_decoder.sv"
+`include "cpu/besm6_address_unit.sv"
+`include "cpu/besm6_alu.sv"
+`include "cpu/besm6_arch_regs.sv"
+`include "cpu/besm6_pipe_mem_if.sv"
+`include "cpu/besm6_fetch_fifo.sv"
+`include "cpu/besm6_pipe_if.sv"
+`include "cpu/besm6_pipe_hazard.sv"
+`include "services/besm6_extracode.sv"
+`include "cpu/besm6_fpu_unit.sv"
 
 module besm6_core_pipe #(
     parameter int FIFO_DEPTH = 4,

@@ -12,18 +12,18 @@ boot/multiprogramming.
 
 | File | Purpose |
 | --- | --- |
-| `sv/rtl/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (independent SoC/pixel dividers, Gowin PLLA seam) |
-| `sv/rtl/besm6_tang_input.sv` | PS/2 ASCII/F-key decode, unified page register, terminal arbitration |
-| `sv/rtl/besm6_tang_video_ui.sv` | Board glue: keyboard receivers, character CDC, status CDC, video core instance |
-| `sv/rtl/besm6_cdc_char_fifo.sv` | Source queue + two-phase bundled-data character handshake |
-| `sv/rtl/besm6_cdc_bundle.sv` | Wide bundled-data CDC with a toggle handshake |
-| `sv/rtl/besm6_video_text.sv` | 80x30 text UI, 640x480 timing, status/debug pages (merged) |
-| `sv/rtl/besm6_ps2_rx.sv`, `besm6_ui_keys.sv`, `besm6_uart_key.sv` | Keyboard/terminal input blocks (merged) |
-| `sv/rtl/besm6_hdmi_tx.sv`, `besm6_tmds_encoder.sv` | Optional TMDS wrapper (merged) |
+| `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (independent SoC/pixel dividers, Gowin PLLA seam) |
+| `sv/rtl/input/besm6_tang_input.sv` | PS/2 ASCII/F-key decode, unified page register, terminal arbitration |
+| `sv/rtl/video/besm6_tang_video_ui.sv` | Board glue: keyboard receivers, character CDC, status CDC, video core instance |
+| `sv/rtl/common/besm6_cdc_char_fifo.sv` | Source queue + two-phase bundled-data character handshake |
+| `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data CDC with a toggle handshake |
+| `sv/rtl/video/besm6_video_text.sv` | 80x30 text UI, 640x480 timing, status/debug pages (merged) |
+| `sv/rtl/input/besm6_ps2_rx.sv`, `besm6_ui_keys.sv`, `besm6_uart_key.sv` | Keyboard/terminal input blocks (merged) |
+| `sv/rtl/video/besm6_hdmi_tx.sv`, `besm6_tmds_encoder.sv` | Optional TMDS wrapper (merged) |
 | `sv/tb/tb_besm6_tang_video_ui.sv` | Integration smoke testbench |
 | `tests/test_besm6_tang_video_ui.py` | Source and simulation checks |
 
-The shared board RTL is `sv/rtl/besm6_tang138k_top.sv`; the 60K profile is the
+The shared board RTL is `sv/rtl/platform/besm6_tang138k_top.sv`; the 60K profile is the
 thin wrapper `fpga/tang60k/besm6_tang60k_top.sv`.  Both tops expose the same
 video/keyboard ports.  The 60K wrapper selects `VIDEO_COMPACT=1`; the 138K
 profile defaults to full `COMPACT_PAGES=0` and can be overridden.

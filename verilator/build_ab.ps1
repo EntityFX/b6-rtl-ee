@@ -81,7 +81,7 @@ foreach ($level in $Levels) {
 
     $buildFwd = $dir.Replace('\', '/')
     $simFwd = (Join-Path $Here "sim_main.cpp").Replace('\', '/')
-    $coreFwd = (Join-Path $Repo "sv\rtl\besm6_core_pipe.sv").Replace('\', '/')
+    $coreFwd = (Join-Path $Repo "sv\rtl\cpu\besm6_core_pipe.sv").Replace('\', '/')
 
     $genWatch = [Diagnostics.Stopwatch]::StartNew()
     & $Verilator --cc --exe -Wno-fatal -Isv/rtl `

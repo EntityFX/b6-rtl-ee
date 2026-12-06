@@ -48,7 +48,7 @@ so it was stopped here. That is the remaining blocker for real timing.
 
 ### Inputs
 
-- Top: `besm6_core_pipe` (`sv/rtl/besm6_core_pipe.sv`, self-contained via
+- Top: `besm6_core_pipe` (`sv/rtl/cpu/besm6_core_pipe.sv`, self-contained via
   `include`; no SoC wrapper, no memories in this top).
 - Liberty: `sky130_fd_sc_hd__tt_025C_1v80.lib`
   - source: `https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/master/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib`
@@ -61,7 +61,7 @@ so it was stopped here. That is the remaining blocker for real timing.
 ### Flow
 
 ```text
-read_slang --single-unit -I sv/rtl --top besm6_core_pipe sv/rtl/besm6_core_pipe.sv
+read_slang --single-unit -I sv/rtl --top besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv
 synth -noabc -noshare -top besm6_core_pipe
 dfflibmap -liberty <sky130 lib>
 abc -liberty <sky130 lib> -script legacy_map.abc
@@ -156,7 +156,7 @@ Invoke-WebRequest -UseBasicParsing `
 pwsh -NoProfile -File synth/sta/run_liberty_area.ps1
 
 # Equivalent raw Yosys script (paths shortened):
-#   read_slang --single-unit -I sv/rtl --top besm6_core_pipe sv/rtl/besm6_core_pipe.sv
+#   read_slang --single-unit -I sv/rtl --top besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv
 #   synth -noabc -noshare -top besm6_core_pipe
 #   dfflibmap -liberty <sky130 lib>
 #   abc -liberty <sky130 lib> -script legacy_map.abc

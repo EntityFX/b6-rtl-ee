@@ -10,7 +10,7 @@
 // by the simulation memory model, so the compile command must define the
 // macro:
 //   iverilog -g2012 -DBESM6_SIM_PRELOAD -s besm6_media_tb \
-//     sv/rtl/besm6_media.sv sv/tb/besm6_ram.sv \
+//     sv/rtl/services/besm6_media.sv sv/tb/besm6_ram.sv \
 //     sv/tb/besm6_media_mem_sim.sv sv/tb/besm6_media_tb.sv
 // Media plusargs:
 //   +DRUM0=<hex> +DRUM1=<hex> +DRUM16=<hex> +DRUM17=<hex> +DISK=<hex>

@@ -64,7 +64,7 @@ from rtl_sim import locate_simulator  # noqa: E402
 
 BRIDGE = ROOT / "tools/CSharpBridge/bin/Release/net8.0/CSharpBridge.dll"
 
-# Canonical opcode indices (see sv/rtl/besm6_pkg.sv).
+# Canonical opcode indices (see sv/rtl/common/besm6_pkg.sv).
 DEVICE_E57 = 47
 DEVICE_E64 = 52
 DEVICE_E70 = 56
@@ -181,7 +181,7 @@ def main() -> int:
     model = output / "native-monsys.vvp"
     rc = run([str(sim[0]), "-g2012", "-s", "tb_besm6_soc_monsys",
               "-f", "synth/complete/besm6_complete.f", "-o", str(model),
-              "sv/rtl/besm6_soc_monsys_top.sv",
+              "sv/rtl/soc/besm6_soc_monsys_top.sv",
               "sv/tb/besm6_media_mem_sim.sv",
               "sv/tb/tb_besm6_soc_monsys.sv"],
              output / "compile.log", timeout=300)

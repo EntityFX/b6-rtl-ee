@@ -7,7 +7,7 @@
 // release/reuse and dirty-source refusal.
 //
 // iverilog -g2012 -DBESM6_SIM_PRELOAD -s besm6_media_slots_tb \
-//   sv/rtl/besm6_media.sv sv/tb/besm6_ram.sv \
+//   sv/rtl/services/besm6_media.sv sv/tb/besm6_ram.sv \
 //   sv/tb/besm6_media_mem_sim.sv sv/tb/besm6_media_tb.sv \
 //   sv/tb/besm6_media_slots_tb.sv
 `ifndef BESM6_MEDIA_SLOTS_TB_SV

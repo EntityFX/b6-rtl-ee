@@ -165,8 +165,8 @@ def _run_wide_synth(tmp_path: Path, compact: int) -> tuple[dict[str, int], str]:
         [
             "read_slang -j 1 --unroll-limit 16000 --single-unit --no-proc "
             "-I sv/rtl "
-            "sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv "
-            "sv/rtl/besm6_font5x10.sv sv/rtl/besm6_video_text.sv "
+            "sv/rtl/video/besm6_video_pkg.sv sv/rtl/video/besm6_font8x16.sv "
+            "sv/rtl/video/besm6_font5x10.sv sv/rtl/video/besm6_video_text.sv "
             f"--top besm6_video_text -G WIDE128=1 -G COMPACT_PAGES={compact}",
             "synth_gowin -family gw5a -top besm6_video_text -noiopads",
             "stat",
@@ -233,7 +233,7 @@ class TestWideSource:
     def test_filelists_carry_font5x10(self) -> None:
         for name in ("besm6_tang_vga_video.f", "besm6_tang_vga.f"):
             text = (ROOT / "fpga" / "common" / name).read_text(encoding="utf-8")
-            assert "sv/rtl/besm6_font5x10.sv" in text, name
+            assert "sv/rtl/video/besm6_font5x10.sv" in text, name
 
 
 class TestWideSimulation:

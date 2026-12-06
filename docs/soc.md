@@ -25,7 +25,7 @@
 ### Решение
 
 Официальный (единственный) top-level для интеграции — **`besm6_soc_complete_top`**
-(`sv/rtl/besm6_soc_complete_top.sv`). Только `besm6_soc_complete_top` является
+(`sv/rtl/soc/besm6_soc_complete_top.sv`). Только `besm6_soc_complete_top` является
 official integration target: его source list, тестбенч
 `sv/tb/tb_besm6_soc_complete.sv` и `tests/test_besm6_soc_complete.py` задают
 контракт SoC.
@@ -73,9 +73,9 @@ slice-топы не должны получать новую функциона�
 
 Guest MMIO и внешний DMA добавлены в `besm6_soc_complete_top` через
 `besm6_service_arbiter.sv` и `besm6_guest_mmio.sv`, но этот ABI считается
-**provisional**: source of truth — `sv/rtl/besm6_soc_complete_top.sv` (секции
-Service/DMA и Peripheral bridge), `sv/rtl/besm6_service_arbiter.sv`,
-`sv/rtl/besm6_guest_mmio.sv` и `sv/rtl/besm6_xc_wrapper.sv` (`*77`
+**provisional**: source of truth — `sv/rtl/soc/besm6_soc_complete_top.sv` (секции
+Service/DMA и Peripheral bridge), `sv/rtl/services/besm6_service_arbiter.sv`,
+`sv/rtl/soc/besm6_guest_mmio.sv` и `sv/rtl/services/besm6_xc_wrapper.sv` (`*77`
 MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
 проверяет directed-сценарии, но guest MMIO/DMA остаётся provisional, а не
 полностью закрытым контрактом.
@@ -188,7 +188,7 @@ MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
 
 ### Time-of-day clock (RTC)
 
-`sv/rtl/besm6_rtc.sv` — свободно идущие часы/календарь для `E50 067`
+`sv/rtl/soc/besm6_rtc.sv` — свободно идущие часы/календарь для `E50 067`
 (`DATE*`) и `CTIME/STIME`:
 
 - BCD-слово `E50_Date_Time`: decisec, sec, min, hour, day, month, year;
@@ -268,9 +268,9 @@ trap/unsupported. `EA[14:4]` игнорируются. Адрес сбрасыв
 #### Provisional ABI
 
 Guest MMIO и внешний DMA ABI — **provisional**. Source of truth:
-`sv/rtl/besm6_soc_complete_top.sv` (секции Service/DMA bus ownership и
-Peripheral bridge), `sv/rtl/besm6_service_arbiter.sv`,
-`sv/rtl/besm6_guest_mmio.sv`, `sv/rtl/besm6_xc_wrapper.sv` (`*77`). Тест
+`sv/rtl/soc/besm6_soc_complete_top.sv` (секции Service/DMA bus ownership и
+Peripheral bridge), `sv/rtl/services/besm6_service_arbiter.sv`,
+`sv/rtl/soc/besm6_guest_mmio.sv`, `sv/rtl/services/besm6_xc_wrapper.sv` (`*77`). Тест
 `tests/test_besm6_service_fabric.py` проверяет directed-сценарии; это не
 исчерпывающая верификация ABI.
 
@@ -475,9 +475,9 @@ input  logic        mem_ready_i;
 
 | Владелец | Файлы |
 |---|---|
-| CPU trap/vector | `sv/rtl/besm6_extracode.sv`, правки `besm6_core.sv`, `besm6_control.sv`, `besm6_pkg.sv`, `besm6_arch_regs.sv`, `tests/test_besm6_rtl.py` |
-| external math/print | `sv/rtl/besm6_math.sv`, `sv/rtl/besm6_print.sv`, `sv/tb/tb_besm6_math.sv`, `sv/tb/tb_besm6_print.sv` |
-| external media | `sv/rtl/besm6_media.sv`, `sv/tb/besm6_media_tb.sv`, `sv/tb/fixtures/*` |
+| CPU trap/vector | `sv/rtl/services/besm6_extracode.sv`, правки `besm6_core.sv`, `besm6_control.sv`, `besm6_pkg.sv`, `besm6_arch_regs.sv`, `tests/test_besm6_rtl.py` |
+| external math/print | `sv/rtl/services/besm6_math.sv`, `sv/rtl/services/besm6_print.sv`, `sv/tb/tb_besm6_math.sv`, `sv/tb/tb_besm6_print.sv` |
+| external media | `sv/rtl/services/besm6_media.sv`, `sv/tb/besm6_media_tb.sv`, `sv/tb/fixtures/*` |
 
 `besm6_math/print/media` не инстанцируются внутри `besm6_core`; их подключает
 машинная обёртка или верхний уровень.
@@ -749,7 +749,7 @@ page (12 sectors) / sector (3 sectors). SD image: 6 байт/слово, 1024 с
 
 ### 5.8. Реализованный `besm6_mmu_paged`
 
-`sv/rtl/besm6_mmu_paged.sv` реализует контракт как новый модуль; default
+`sv/rtl/soc/besm6_mmu_paged.sv` реализует контракт как новый модуль; default
 `besm6_mmu` и `besm6_soc_complete_top` не изменены.
 
 - Parameters: `PAGE_SIZE=1024`, `VIRT_PAGES=32`, `PHYS_PAGES=32/64/128`,

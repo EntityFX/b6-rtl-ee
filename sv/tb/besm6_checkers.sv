@@ -21,7 +21,7 @@
 // ---------------------------------------------------------------------------
 // Bus / memory-controller protocol checker.
 //
-// Contract under test (see sv/rtl/besm6_bus.sv):
+// Contract under test (see sv/rtl/soc/besm6_bus.sv):
 //   * at most one memory transaction is outstanding;
 //   * mc_* payload is held stable until mc_ready_i;
 //   * a master is completed at most once per held request (no duplicate

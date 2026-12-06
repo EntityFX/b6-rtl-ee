@@ -60,7 +60,7 @@ if (-not $Iverilog -or -not $Vvp) {
     throw "iverilog/vvp not found (set IVERILOG_BIN)"
 }
 
-$Core = Join-Path $Repo "sv\rtl\besm6_core_pipe.sv"
+$Core = Join-Path $Repo "sv\rtl\cpu\besm6_core_pipe.sv"
 $RefTb = Join-Path $Here "ref_tb.sv"
 $RefVvp = Join-Path $Build "ref_pipe.vvp"
 

@@ -2,7 +2,7 @@
 
 Standalone, deterministic C++ implementation of the BESM-6 media service
 semantics used by `*57`, `*70` and `*71`.  It is aimed at the **hybrid path**:
-the media RTL in `sv/rtl/besm6_media.sv` remains the sign-off reference, and
+the media RTL in `sv/rtl/services/besm6_media.sv` remains the sign-off reference, and
 this model can be called from a Verilator DPI-C shim instead of instantiating
 that RTL.
 

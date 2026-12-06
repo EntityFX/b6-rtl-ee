@@ -28,7 +28,7 @@
 // Self-contained compile support, matching besm6_core_pipe.sv.  Every included
 // file has an include guard, so a filelist that also names the pipeline files
 // is harmless.
-`include "besm6_core_pipe.sv"
+`include "cpu/besm6_core_pipe.sv"
 
 module besm6_cpu_top_pipe (
   input  logic                     clk,

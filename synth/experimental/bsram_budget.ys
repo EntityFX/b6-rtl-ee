@@ -13,7 +13,7 @@
 #   compact text video            5 DP
 
 # 1. 64K main memory: 192 x 9-bit-wide 1K blocks (48 bits x 64K).
-read_slang -I sv/rtl -G WORDS=65536 -G ADDR_W=16 --top besm6_mem_bsram sv/rtl/besm6_mem_bsram.sv
+read_slang -I sv/rtl -G WORDS=65536 -G ADDR_W=16 --top besm6_mem_bsram sv/rtl/soc/besm6_mem_bsram.sv
 hierarchy -top besm6_mem_bsram
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
@@ -22,7 +22,7 @@ stat
 design -reset
 
 # 2. SD media page cache: 1024 x 48-bit words, 3 BSRAM.
-read_slang -I sv/rtl --top besm6_media_sd_store sv/rtl/besm6_media_sd_store.sv sv/rtl/besm6_sd_spi.sv
+read_slang -I sv/rtl --top besm6_media_sd_store sv/rtl/storage/besm6_media_sd_store.sv sv/rtl/storage/besm6_sd_spi.sv
 hierarchy -top besm6_media_sd_store
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
@@ -31,7 +31,7 @@ stat
 design -reset
 
 # 3. Text video, full three-page history: 9 BSRAM.
-read_slang -I sv/rtl -G COMPACT_PAGES=0 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv sv/rtl/besm6_video_text.sv
+read_slang -I sv/rtl -G COMPACT_PAGES=0 --top besm6_video_text sv/rtl/video/besm6_video_pkg.sv sv/rtl/video/besm6_font8x16.sv sv/rtl/video/besm6_font5x10.sv sv/rtl/video/besm6_video_text.sv
 hierarchy -top besm6_video_text
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
@@ -40,7 +40,7 @@ stat
 design -reset
 
 # 4. Text video, compact two-page history: 5 BSRAM.
-read_slang -I sv/rtl -G COMPACT_PAGES=1 --top besm6_video_text sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv sv/rtl/besm6_video_text.sv
+read_slang -I sv/rtl -G COMPACT_PAGES=1 --top besm6_video_text sv/rtl/video/besm6_video_pkg.sv sv/rtl/video/besm6_font8x16.sv sv/rtl/video/besm6_font5x10.sv sv/rtl/video/besm6_video_text.sv
 hierarchy -top besm6_video_text
 proc; opt; memory -nomap; opt_clean
 memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt

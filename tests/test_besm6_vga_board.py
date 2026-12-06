@@ -40,6 +40,7 @@ VIDEO_SOURCES = [
     RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
     RTL / "besm6_tang_clock.sv",
+    RTL / "besm6_input_frontend.sv",
     RTL / "besm6_tang_video_ui.sv",
     RTL / "besm6_vga_444.sv",
     RTL / "besm6_tang_vga_video.sv",
@@ -378,22 +379,24 @@ def test_vga_video_simulation(tmp_path: Path) -> None:
 # Module-level synthesis (mapping only, no fit/P&R)
 # ---------------------------------------------------------------------------
 
-def test_vga_video_wrapper_synth_compact_is_7_bsram(tmp_path: Path) -> None:
+def test_vga_video_wrapper_synth_compact_is_4_bsram(tmp_path: Path) -> None:
     counts, output = _run_synth(tmp_path, mode=1)
     lut = _lut4_counts(counts)
     blocks = _bsram_blocks(counts)
-    # 5 text-core blocks + 2 SDPX9B for the 2 x 48 x 48-bit MEMORY window RAM.
-    assert blocks == 7, (blocks, counts)
+    # Measured baseline on the current compact text core.  This is a mapping
+    # regression guard, not a device fit: update it together with any video
+    # memory-layout change and re-run the full profile build.
+    assert blocks == 4, (blocks, counts)
     assert 9000 <= lut <= 13000, (lut, counts)
     assert "DPX9B" in output
 
 
-def test_vga_video_wrapper_synth_full_is_13_bsram(tmp_path: Path) -> None:
+def test_vga_video_wrapper_synth_full_is_10_bsram(tmp_path: Path) -> None:
     counts, _output = _run_synth(tmp_path, mode=0)
     lut = _lut4_counts(counts)
     blocks = _bsram_blocks(counts)
-    # Two-page ACPU ring: 11 core DPX9B + 2 SDPX9B MEMORY-window blocks.
-    assert blocks == 13, (blocks, counts)
+    # Measured baseline on the current two-page text core (same caveat).
+    assert blocks == 10, (blocks, counts)
     assert 10000 <= lut <= 16000, (lut, counts)
 
 

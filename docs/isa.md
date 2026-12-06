@@ -40,7 +40,7 @@ implementation.
 
 Sources:
 
-- RTL: `sv/rtl/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
+- RTL: `sv/rtl/common/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
   `besm6_core_pipe.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`;
 - C# reference oracle: `C:\projects\besm6.net\src\Besm6.Architecture\Isa\Opcode.cs`,
   `InstructionCodec.cs`, `RFlags.cs`, `Besm6.Processor\Execution\*`;
@@ -817,7 +817,7 @@ H=1 -> instruction = word[23:0]    (right half)
 
 ## Appendix C: Sources and verification
 
-- RTL: `sv/rtl/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
+- RTL: `sv/rtl/common/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
   `besm6_core_pipe.sv`, `besm6_fpu.sv`, `besm6_fpu_unit.sv`.
 - C# oracle: `Opcode.cs`, `InstructionCodec.cs`, `RFlags.cs`,
   `Besm6.Processor\Execution\*`.

@@ -76,7 +76,7 @@ SoC-топы, в том числе `besm6_soc_monsys_top`, — validation/legacy
 - Горячие код и данные держать в BSRAM. SD — внешняя память/backing store;
   paged MMU сам по себе не реализует политику swap.
 - Потоковый `besm6_sd_spi_stream` уже используется в
-  `sv/rtl/besm6_media_sd_store.sv`. Не повторять устаревший пункт §3
+  `sv/rtl/storage/besm6_media_sd_store.sv`. Не повторять устаревший пункт §3
   `docs/performance.md` об удалении секторных регистров как новую задачу
   для этого backend; legacy whole-sector wrapper проверять отдельно.
 - Расширение SD-кэша, CMD18/CMD25 и prefetch принимать по измерениям.

@@ -28,10 +28,10 @@ The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
 Files added in this branch:
 
 ```text
-sv/rtl/besm6_font5x10.sv           5x7 glyphs in a 5x10 cell (128x48 mode)
-sv/rtl/besm6_vga_444.sv            24-bit RGB -> 4-4-4 VGA adapter
-sv/rtl/besm6_tang_vga_video.sv     VGA-only video path (TB/synth scope)
-sv/rtl/besm6_tang_vga_board.sv     VGA-only board wrapper
+sv/rtl/video/besm6_font5x10.sv           5x7 glyphs in a 5x10 cell (128x48 mode)
+sv/rtl/video/besm6_vga_444.sv            24-bit RGB -> 4-4-4 VGA adapter
+sv/rtl/video/besm6_tang_vga_video.sv     VGA-only video path (TB/synth scope)
+sv/rtl/platform/besm6_tang_vga_board.sv     VGA-only board wrapper
 fpga/common/besm6_tang_vga_video.f video-path source list
 fpga/common/besm6_tang_vga.f       full board source list
 fpga/common/tang_vga_60k.cst       PLACEHOLDER VGA + Dock pin map
@@ -293,12 +293,12 @@ Optional full 640x480 run (same TB, longer wall time):
 $bin = "$env:TEMP\iverilog-portable\app\bin"
 & "$bin\iverilog.exe" -g2012 -DTB_VGA_FULL_FRAME `
   -s tb_besm6_tang_vga_board -I sv/rtl -o "$env:TEMP\vga_full.vvp" `
-  sv/rtl/besm6_pkg.sv sv/rtl/besm6_video_pkg.sv sv/rtl/besm6_uart.sv `
-  sv/rtl/besm6_font8x16.sv sv/rtl/besm6_font5x10.sv `\n  sv/rtl/besm6_video_text.sv `
-  sv/rtl/besm6_ps2_rx.sv sv/rtl/besm6_ui_keys.sv sv/rtl/besm6_uart_key.sv `
-  sv/rtl/besm6_cdc_char_fifo.sv sv/rtl/besm6_cdc_bundle.sv `
-  sv/rtl/besm6_tang_input.sv sv/rtl/besm6_tang_video_ui.sv `
-  sv/rtl/besm6_vga_444.sv sv/rtl/besm6_tang_vga_video.sv `
+  sv/rtl/common/besm6_pkg.sv sv/rtl/video/besm6_video_pkg.sv sv/rtl/soc/besm6_uart.sv `
+  sv/rtl/video/besm6_font8x16.sv sv/rtl/video/besm6_font5x10.sv `\n  sv/rtl/video/besm6_video_text.sv `
+  sv/rtl/input/besm6_ps2_rx.sv sv/rtl/input/besm6_ui_keys.sv sv/rtl/input/besm6_uart_key.sv `
+  sv/rtl/common/besm6_cdc_char_fifo.sv sv/rtl/common/besm6_cdc_bundle.sv `
+  sv/rtl/input/besm6_tang_input.sv sv/rtl/video/besm6_tang_video_ui.sv `
+  sv/rtl/video/besm6_vga_444.sv sv/rtl/video/besm6_tang_vga_video.sv `
   sv/tb/tb_besm6_tang_vga_board.sv
 & "$bin\vvp.exe" "$env:TEMP\vga_full.vvp"
 ```

@@ -74,6 +74,9 @@ module besm6_tang138k_top #(
   parameter int          DRUM_BSRAM_BANKS = 0,
   parameter bit          DRUM_ALIAS_BANKS = 1'b0,
   parameter bit          DRUM_ON_SD      = 1'b1,
+  // SD backend block switch.  0 ties the card pins idle and makes every disk
+  // access an explicit error; drums then fall back to the on-chip store.
+  parameter bit          ENABLE_SD       = 1'b1,
   // Board top uses the pipeline core by default (CPI 2.9194 vs 4.190).
   // Set 0 to restore the golden four-phase core.
   parameter bit          PIPE_CORE       = 1'b1,
@@ -96,6 +99,11 @@ module besm6_tang138k_top #(
   // three-page text history; the 60K wrapper selects COMPACT_PAGES=1 to save
   // six BSRAM blocks.  VIDEO_ENABLE=0 is an elaboration-only escape hatch.
   parameter bit          VIDEO_ENABLE      = 1'b1,
+  // Input front-end (board keys, PS/2, UART key stream).  Disabling it ties
+  // every guest-visible input to idle while keeping the video core.
+  parameter bit          ENABLE_INPUT      = 1'b1,
+  // Optional TMDS/HDMI wrapper.  VGA remains available when this is 0.
+  parameter bit          ENABLE_HDMI       = 1'b1,
   parameter bit          VIDEO_COMPACT     = 1'b0,
   // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  This is a 138K
   // option; the 60B compact profile keeps it 0.
@@ -218,7 +226,8 @@ module besm6_tang138k_top #(
   // parameter enables the menu, so the boot smoke and paging tests keep the
   // deterministic no-card environment.  The loader itself is covered by its
   // own integration TB.
-  localparam bit USE_SD_MENU = SD_MENU && !SIM_BUILD;
+  localparam bit USE_SD_MENU  = ENABLE_SD && SD_MENU && !SIM_BUILD;
+  localparam bit USE_SD_DRUMS = ENABLE_SD && DRUM_ON_SD;
 
   // PLL_IMPL=0 is the documented integer-divider stub: the pixel clock is
   // always 50/2 = 25 MHz, and the SoC clock is 50/SOC_CLK_DIV.  PLL_IMPL=1
@@ -848,7 +857,7 @@ module besm6_tang138k_top #(
   besm6_media_router #(
     .MEDIA_ADDR_W(21),
     .DRUM_LIMIT(21'hC0000),
-    .ROUTE_DRUMS_TO_SD(DRUM_ON_SD)
+    .ROUTE_DRUMS_TO_SD(USE_SD_DRUMS)
   ) u_media_router (
     .rd_req_i(media_rd_req),
     .rd_addr_i(media_rd_addr),
@@ -883,7 +892,7 @@ module besm6_tang138k_top #(
   );
 
   generate
-    if (!DRUM_ON_SD) begin : g_drum_store
+    if (!USE_SD_DRUMS) begin : g_drum_store
       besm6_drum_store #(
         .MEDIA_ADDR_W(21),
         .DRUM_WORDS(32768),
@@ -1012,6 +1021,7 @@ module besm6_tang138k_top #(
       assign sd_menu_loader_state     = 4'd0;
       assign sd_menu_busy             = 1'b0;
 
+      if (ENABLE_SD) begin : g_sd_store
 `ifdef BESM6_SIM
       besm6_media_stub u_disk_store (
         .clk(clk_soc),
@@ -1067,6 +1077,20 @@ module besm6_tang138k_top #(
         .sd_cs_n_o(sd_cs_n_o)
       );
 `endif
+      end else begin : g_no_sd
+        assign sd_init_done    = 1'b1;
+        assign sd_init_error   = 1'b0;
+        assign disk_busy       = 1'b0;
+        assign disk_rd_ready   = 1'b0;
+        assign disk_rd_rdata   = 48'd0;
+        assign disk_rd_error   = 1'b1;
+        assign disk_wr_ready   = 1'b0;
+        assign disk_wr_error   = 1'b1;
+        assign disk_flush_done = 1'b1;
+        assign sd_sclk_o       = 1'b0;
+        assign sd_mosi_o       = 1'b0;
+        assign sd_cs_n_o       = 1'b1;
+      end
     end
   endgenerate
 
@@ -1086,6 +1110,7 @@ module besm6_tang138k_top #(
   generate
     if (VIDEO_ENABLE) begin : g_video_ui
       besm6_tang_video_ui #(
+        .ENABLE_INPUT (ENABLE_INPUT),
         .COMPACT_PAGES(VIDEO_COMPACT),
         .WIDE128      (VIDEO_WIDE128),
         .CLK_HZ       (SOC_CLK_HZ),
@@ -1178,23 +1203,33 @@ module besm6_tang138k_top #(
     end
   endgenerate
 
-  besm6_hdmi_tx #(
-    .PHY_IMPL(HDMI_PHY_IMPL)
-  ) u_hdmi_tx (
-    .pclk_i      (pclk_o),
-    .pclk_5x_i   (clk_pix_5x),
-    .rst_i       (rst_async),
-    .de_i        (de_o),
-    .hsync_i     (hsync_o),
-    .vsync_i     (vsync_o),
-    .rgb_i       (rgb_o),
-    .tmds_d_p_o  (tmds_d_p_o),
-    .tmds_d_n_o  (tmds_d_n_o),
-    .tmds_clk_p_o(tmds_clk_p_o),
-    .tmds_clk_n_o(tmds_clk_n_o),
-    .hpd_en_o    (hpd_en_o),
-    .tmds_symbol_o()
-  );
+  generate
+    if (ENABLE_HDMI) begin : g_hdmi
+      besm6_hdmi_tx #(
+        .PHY_IMPL(HDMI_PHY_IMPL)
+      ) u_hdmi_tx (
+        .pclk_i      (pclk_o),
+        .pclk_5x_i   (clk_pix_5x),
+        .rst_i       (rst_async),
+        .de_i        (de_o),
+        .hsync_i     (hsync_o),
+        .vsync_i     (vsync_o),
+        .rgb_i       (rgb_o),
+        .tmds_d_p_o  (tmds_d_p_o),
+        .tmds_d_n_o  (tmds_d_n_o),
+        .tmds_clk_p_o(tmds_clk_p_o),
+        .tmds_clk_n_o(tmds_clk_n_o),
+        .hpd_en_o    (hpd_en_o),
+        .tmds_symbol_o()
+      );
+    end else begin : g_no_hdmi
+      assign tmds_d_p_o   = 3'd0;
+      assign tmds_d_n_o   = 3'd0;
+      assign tmds_clk_p_o = 1'b0;
+      assign tmds_clk_n_o = 1'b0;
+      assign hpd_en_o     = 1'b0;
+    end
+  endgenerate
 
   // ---------------------------------------------------------------------
   // LEDs / observability.

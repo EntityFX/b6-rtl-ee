@@ -153,7 +153,7 @@ $d="$env:TEMP\opencode\assem-proof-morning"
 python -X utf8 "$env:TEMP\opencode\prep_native.py" examples/assem.dub $d
 $iv="$env:TEMP\iverilog-portable\app\bin\iverilog.exe"
 & $iv -g2012 -s tb_besm6_soc_monsys -f synth/complete/besm6_complete.f `
-  -o "$d\monsys-final.vvp" sv/rtl/besm6_soc_monsys_top.sv `
+  -o "$d\monsys-final.vvp" sv/rtl/soc/besm6_soc_monsys_top.sv `
   sv/tb/besm6_media_mem_sim.sv sv/tb/tb_besm6_soc_monsys.sv
 & "$env:TEMP\iverilog-portable\app\bin\vvp.exe" "$d\monsys-final.vvp" `
   "+DISK=$d\disk.hex" "+DRUM1=$d\drum1.hex" `

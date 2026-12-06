@@ -98,6 +98,12 @@ class CompleteSocSourceTests(unittest.TestCase):
         if not TB_TOP.is_file():
             raise AssertionError(f"missing {TB_TOP}")
         cls.top = TOP.read_text(encoding="utf-8")
+        # Large generate/always sections are split into include fragments; the
+        # source contract covers the owner plus every soc/ fragment.
+        cls.top += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "soc").glob("*.svh"))
+        )
         cls.tb = TB_TOP.read_text(encoding="utf-8")
 
     def test_all_four_subsystems_are_instantiated(self):

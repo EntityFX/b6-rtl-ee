@@ -49,7 +49,7 @@ $cpp = @(
     "hybrid\vendor\media_capi.cpp"
 ) | ForEach-Object { (Join-Path $Repo $_).Replace('\', '/') }
 $tb = (Join-Path $Here "media_dpi_tb.sv").Replace('\', '/')
-$dpi = (Join-Path $Repo "sv\rtl\besm6_media_dpi.sv").Replace('\', '/')
+$dpi = (Join-Path $Repo "sv\rtl\services\besm6_media_dpi.sv").Replace('\', '/')
 $Exe = Join-Path $Out "Vmedia_dpi_tb.exe"
 
 $incRoot = "-I" + (Join-Path $Repo "sv\rtl").Replace('\', '/')

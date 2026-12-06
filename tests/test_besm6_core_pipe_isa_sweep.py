@@ -46,7 +46,7 @@ SOURCES = [
     TB / "besm6_core_pipe_lockstep_tb.sv",
 ]
 
-# Canonical opcode indices from sv/rtl/besm6_pkg.sv.
+# Canonical opcode indices from sv/rtl/common/besm6_pkg.sv.
 OP_ATX = 0
 OP_STX = 1
 OP_MOD = 2

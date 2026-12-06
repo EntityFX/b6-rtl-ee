@@ -109,7 +109,7 @@ New-Item -ItemType Directory -Force "$env:TEMP\opencode\stat" | Out-Null
 ### Row 1 - `besm6_core_pipe`
 
 ```powershell
-$src = @('sv/rtl/besm6_core_pipe.sv')
+$src = @('sv/rtl/cpu/besm6_core_pipe.sv')
 yosys -l "$env:TEMP\opencode\stat\core_pipe_synth.log" -p `
   "read_slang --single-unit -I sv/rtl $($src -join ' ') --top besm6_core_pipe; synth -noabc -noshare -top besm6_core_pipe; stat; stat -tech cmos"
 ```
@@ -121,15 +121,15 @@ units through include guards, so one source file is enough.
 
 ```powershell
 $src = @(
-  'sv/rtl/besm6_pkg.sv'
-  'sv/rtl/besm6_decoder.sv'
-  'sv/rtl/besm6_alu.sv'
-  'sv/rtl/besm6_address_unit.sv'
-  'sv/rtl/besm6_memory_if.sv'
-  'sv/rtl/besm6_control.sv'
-  'sv/rtl/besm6_arch_regs.sv'
-  'sv/rtl/besm6_extracode.sv'
-  'sv/rtl/besm6_core.sv'
+  'sv/rtl/common/besm6_pkg.sv'
+  'sv/rtl/cpu/besm6_decoder.sv'
+  'sv/rtl/cpu/besm6_alu.sv'
+  'sv/rtl/cpu/besm6_address_unit.sv'
+  'sv/rtl/cpu/besm6_memory_if.sv'
+  'sv/rtl/cpu/besm6_control.sv'
+  'sv/rtl/cpu/besm6_arch_regs.sv'
+  'sv/rtl/services/besm6_extracode.sv'
+  'sv/rtl/cpu/besm6_core.sv'
 )
 yosys -l "$env:TEMP\opencode\stat\core_synth.log" -p `
   "read_slang --single-unit -I sv/rtl $($src -join ' ') --top besm6_core; synth -noabc -noshare -top besm6_core; stat; stat -tech cmos"
@@ -138,7 +138,7 @@ yosys -l "$env:TEMP\opencode\stat\core_synth.log" -p `
 ### Row 3 - `besm6_fpu_unit`
 
 ```powershell
-$src = @('sv/rtl/besm6_fpu_unit.sv')
+$src = @('sv/rtl/cpu/besm6_fpu_unit.sv')
 yosys -l "$env:TEMP\opencode\stat\fpu_synth.log" -p `
   "read_slang --single-unit -I sv/rtl $($src -join ' ') --top besm6_fpu_unit; synth -noabc -noshare -top besm6_fpu_unit; stat; stat -tech cmos"
 ```
@@ -148,10 +148,10 @@ yosys -l "$env:TEMP\opencode\stat\fpu_synth.log" -p `
 ### Rows 4 and 5 - `besm6_machine`
 
 Yosys 0.71's Slang frontend rejects the committed `always_ff` at
-`sv/rtl/besm6_machine.sv:473`:
+`sv/tb/system/besm6_machine.sv:473`:
 
 ```text
-sv/rtl/besm6_machine.sv:474: ERROR: condition cannot be matched to any signal
+sv/tb/system/besm6_machine.sv:474: ERROR: condition cannot be matched to any signal
 from the event list
 ```
 
@@ -163,7 +163,7 @@ flow:
 ```powershell
 $work = "$env:TEMP\opencode\stat\work"
 New-Item -ItemType Directory -Force $work | Out-Null
-$text = Get-Content -LiteralPath 'sv/rtl/besm6_machine.sv' -Raw
+$text = Get-Content -LiteralPath 'sv/tb/system/besm6_machine.sv' -Raw
 $pattern = '    if \(rst \|\| clear_i\)(\r?\n)      xc_unsup_q <= 1''b0;'
 if ([regex]::Matches($text, $pattern).Count -ne 1) {
   throw 'expected exactly one rst || clear_i xc_unsup_q branch'
@@ -179,23 +179,23 @@ The only difference from committed RTL is that split (`if (rst) ... else if
 ```powershell
 $workf = $work -replace '\\', '/'
 $src = @(
-  'sv/rtl/besm6_pkg.sv'
-  'sv/rtl/besm6_decoder.sv'
-  'sv/rtl/besm6_alu.sv'
-  'sv/rtl/besm6_address_unit.sv'
-  'sv/rtl/besm6_memory_if.sv'
-  'sv/rtl/besm6_control.sv'
-  'sv/rtl/besm6_arch_regs.sv'
-  'sv/rtl/besm6_extracode.sv'
-  'sv/rtl/besm6_fpu_unit.sv'
-  'sv/rtl/besm6_core.sv'
-  'sv/rtl/besm6_core_pipe.sv'
-  'sv/rtl/besm6_cpu_top_pipe.sv'
-  'sv/rtl/besm6_math.sv'
-  'sv/rtl/besm6_print.sv'
-  'sv/rtl/besm6_media.sv'
-  'sv/rtl/besm6_media_dpi.sv'
-  'sv/rtl/besm6_xc_wrapper.sv'
+  'sv/rtl/common/besm6_pkg.sv'
+  'sv/rtl/cpu/besm6_decoder.sv'
+  'sv/rtl/cpu/besm6_alu.sv'
+  'sv/rtl/cpu/besm6_address_unit.sv'
+  'sv/rtl/cpu/besm6_memory_if.sv'
+  'sv/rtl/cpu/besm6_control.sv'
+  'sv/rtl/cpu/besm6_arch_regs.sv'
+  'sv/rtl/services/besm6_extracode.sv'
+  'sv/rtl/cpu/besm6_fpu_unit.sv'
+  'sv/rtl/cpu/besm6_core.sv'
+  'sv/rtl/cpu/besm6_core_pipe.sv'
+  'sv/rtl/cpu/besm6_cpu_top_pipe.sv'
+  'sv/rtl/services/besm6_math.sv'
+  'sv/rtl/services/besm6_print.sv'
+  'sv/rtl/services/besm6_media.sv'
+  'sv/rtl/services/besm6_media_dpi.sv'
+  'sv/rtl/services/besm6_xc_wrapper.sv'
   "$workf/besm6_machine.sv"
 )
 $common = "read_slang --single-unit -I sv/rtl $($src -join ' ')"

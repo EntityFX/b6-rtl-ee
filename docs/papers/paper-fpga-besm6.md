@@ -651,7 +651,7 @@ $env:PATH = "$suite\bin;$suite\lib;$env:PATH"
 
 yosys -l "$env:TEMP\opencode\ecp5\synth_ooc_abc.log" -p @"
 plugin -i slang
-read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/besm6_core_pipe.sv
+read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/cpu/besm6_core_pipe.sv
 synth_ecp5 -top besm6_core_pipe_ooc -run begin:map_luts
 abc -lut 4
 clean

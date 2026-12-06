@@ -75,7 +75,7 @@ try {
 
     $BuildFwd = $Build.Replace('\', '/')
     $SimFwd = (Join-Path $Here "sim_main.cpp").Replace('\', '/')
-    $CoreFwd = (Join-Path $Repo "sv\rtl\besm6_core_pipe.sv").Replace('\', '/')
+    $CoreFwd = (Join-Path $Repo "sv\rtl\cpu\besm6_core_pipe.sv").Replace('\', '/')
 
     & $Verilator --cc --exe -Wno-fatal -Isv/rtl `
         --top-module besm6_core_pipe --Mdir $BuildFwd `

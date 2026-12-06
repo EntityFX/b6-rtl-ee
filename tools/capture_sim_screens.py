@@ -57,6 +57,7 @@ SOURCES = [
     RTL / "besm6_cdc_char_fifo.sv",
     RTL / "besm6_cdc_bundle.sv",
     RTL / "besm6_tang_input.sv",
+    RTL / "besm6_input_frontend.sv",
     RTL / "besm6_tang_video_ui.sv",
     TB / "tb_besm6_sim_capture.sv",
 ]

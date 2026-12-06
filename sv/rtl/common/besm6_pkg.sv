@@ -8,7 +8,7 @@
 `define BESM6_PKG_SV
 
 // CPU floating-point helpers (pure functions, no module instance).
-`include "besm6_fpu.sv"
+`include "cpu/besm6_fpu.sv"
 
 package besm6_pkg;
 

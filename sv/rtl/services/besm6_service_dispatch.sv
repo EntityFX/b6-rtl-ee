@@ -27,7 +27,7 @@
 `ifndef BESM6_SERVICE_DISPATCH_SV
 `define BESM6_SERVICE_DISPATCH_SV
 
-`include "besm6_supervisor.sv"
+`include "soc/besm6_supervisor.sv"
 
 module besm6_service_dispatch (
   input  logic        clk,

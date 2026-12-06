@@ -8,10 +8,11 @@ import tempfile
 import unittest
 
 from tests.test_besm6_rtl import find_iverilog
+from tests.rtl_paths import RtlRoot
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RTL = ROOT / "sv" / "rtl"
+RTL = RtlRoot(ROOT / "sv" / "rtl")
 TB = ROOT / "sv" / "tb" / "tb_besm6_service_parameters.sv"
 
 

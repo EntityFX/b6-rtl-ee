@@ -42,6 +42,7 @@ SOURCES = [
     RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
     RTL / "besm6_tang_clock.sv",
+    RTL / "besm6_input_frontend.sv",
     RTL / "besm6_tang_video_ui.sv",
     TB / "tb_besm6_tang_video_ui.sv",
 ]
@@ -76,12 +77,12 @@ class TestTangVideoSource:
 
     def test_integration_owns_cdc_and_keyboard(self) -> None:
         text = (RTL / "besm6_tang_video_ui.sv").read_text(encoding="utf-8")
+        frontend = (RTL / "besm6_input_frontend.sv").read_text(encoding="utf-8")
+        assert "besm6_input_frontend" in text
+        assert "ENABLE_INPUT" in text
         for token in (
             "besm6_cdc_char_fifo",
             "besm6_cdc_bundle",
-            "besm6_ui_keys",
-            "besm6_ps2_rx",
-            "besm6_uart_key",
             "besm6_video_text",
             "COMPACT_PAGES",
             "menu_names_i",
@@ -92,6 +93,8 @@ class TestTangVideoSource:
             "bundled-data toggle CDC",
         ):
             assert token in text, f"missing integration token {token!r}"
+        for token in ("besm6_ui_keys", "besm6_ps2_rx", "besm6_uart_key"):
+            assert token in frontend, f"missing input token {token!r}"
         # The status bundle is rate-limited, not a raw 33 MHz toggle.
         assert "4096" in text
 

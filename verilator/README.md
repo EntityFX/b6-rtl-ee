@@ -43,7 +43,7 @@
 
 | Цель | Команда | Результат |
 | --- | --- | --- |
-| `besm6_core_pipe` | `verilator_bin --lint-only -Wno-fatal -Isv/rtl --top-module besm6_core_pipe sv/rtl/besm6_core_pipe.sv` | exit 0, предупреждений нет |
+| `besm6_core_pipe` | `verilator_bin --lint-only -Wno-fatal -Isv/rtl --top-module besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv` | exit 0, предупреждений нет |
 | `besm6_core_pipe` | `verilator_bin --cc ...` | exit 0, ~1.0 с |
 | `besm6_cpu_top_pipe` | `--lint-only ... --top-module besm6_cpu_top_pipe` | exit 0 |
 | `besm6_machine` (весь `besm6_rtl.f`) | `--cc ... --top-module besm6_machine` | exit 0, только `PINMISSING`; 68.5 с, 291 МБ C++, ~5.1 ГБ RAM |

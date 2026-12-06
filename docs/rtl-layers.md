@@ -69,8 +69,10 @@ standalone-сборку при `-I sv/rtl`. Это структурное раз
 включаются внутри `besm6_math`, оставаясь в прежней области имён. Это текстовые
 фрагменты, не самостоятельные модули и не границы отдельного синтеза.
 Там же лежат арифметические и elementary-функции, используемые сервисом.
-Функции media и print находятся в `services/media/*.svh` и
-`services/print/*.svh`; они также включаются внутри своих прежних владельцев.
+Функции media вынесены в `services/media/*.svh`, print — в
+`services/print/*.svh`, xc-wrapper — в `services/besm6_xc_sys_functions.svh`;
+они включаются внутри своих прежних владельцев. Periph-bridge merge helpers
+лежат в `soc/besm6_periph_merge_functions.svh`.
 `besm6_media_dpi.sv` — только simulation blackbox (hybrid), остаётся рядом с
 media и явно помечается как sim-only.
 
@@ -94,6 +96,10 @@ media и явно помечается как sim-only.
 ### input
 `besm6_ps2_rx.sv`, `besm6_uart_key.sv`, `besm6_ui_keys.sv`,
 `besm6_tang_input.sv`.
+`besm6_input_frontend.sv` — единый блок клавиатуры/PS-2/UART с параметром
+`ENABLE_INPUT`; при `0` входные модули не инстанцируются, а все
+guest-visible выходы переводятся в idle. `besm6_tang_video_ui` только
+подключает этот блок.
 
 ### platform
 `besm6_tang_clock.sv`, `besm6_tang138k_top.sv`, `besm6_tang_vga_board.sv`,

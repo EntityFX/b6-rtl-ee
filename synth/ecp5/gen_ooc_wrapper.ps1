@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $CoreRtl) { $CoreRtl = Join-Path $repoRoot 'sv/rtl/besm6_core_pipe.sv' }
+if (-not $CoreRtl) { $CoreRtl = Join-Path $repoRoot 'sv/rtl/cpu/besm6_core_pipe.sv' }
 if (-not $OutFile) { $OutFile = Join-Path $PSScriptRoot 'besm6_core_pipe_ooc.sv' }
 
 $lines = Get-Content -LiteralPath $CoreRtl

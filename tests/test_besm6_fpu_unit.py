@@ -1,6 +1,6 @@
 """Equivalence test for the retimed pipeline FPU unit.
 
-Compiles sv/tb/besm6_fpu_unit_tb.sv with sv/rtl/besm6_fpu_unit.sv and the
+Compiles sv/tb/besm6_fpu_unit_tb.sv with sv/rtl/cpu/besm6_fpu_unit.sv and the
 package oracle.  The TB compares every architectural FPU opcode against the
 combinational ``fpu_exec`` oracle over a deterministic vector cross-product
 (zero, all-ones, saturation, maximum exponent, negative mantissa, the 2^39

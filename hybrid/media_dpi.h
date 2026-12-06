@@ -1,6 +1,6 @@
 // Hybrid media DPI-C integration ABI.
 //
-// The SV shim (sv/rtl/besm6_media_dpi.sv) owns the service handshake and the
+// The SV shim (sv/rtl/services/besm6_media_dpi.sv) owns the service handshake and the
 // guest-memory port.  This header is the seam to the full C++ media model in
 // hybrid/vendor/ (copied from the standalone b6-rtl-ee-media-cpp worktree).
 //

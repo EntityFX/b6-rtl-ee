@@ -55,7 +55,7 @@ from typing import Iterable
 MASK48 = (1 << 48) - 1
 
 # ---------------------------------------------------------------------------
-# Media map constants (keep in sync with sv/rtl/besm6_media.sv).
+# Media map constants (keep in sync with sv/rtl/services/besm6_media.sv).
 # ---------------------------------------------------------------------------
 DRUM_WORDS = 32768
 DRUM_BANKS = 24

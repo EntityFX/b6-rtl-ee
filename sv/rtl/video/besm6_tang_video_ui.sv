@@ -44,6 +44,7 @@ module besm6_tang_video_ui #(
   parameter int UART_BAUD     = 115200,
   parameter int UART_DIV_W    = 16,
   parameter int KEY_DEBOUNCE  = 330_000,
+  parameter bit ENABLE_INPUT  = 1'b1,
   // Main-memory size for the debug-read window.  MEM_ADDR_W is the physical
   // word-address width of the selected board profile (15/16/17).
   parameter int MEM_WORDS     = 32768,
@@ -169,100 +170,7 @@ module besm6_tang_video_ui #(
   end
 
   // ---------------------------------------------------------------------
-  // Keyboard front-end (all in the SoC clock domain).
-  // ---------------------------------------------------------------------
-  logic [1:0] ui_page;
-  logic [2:0] ui_key_pressed;
-  logic       ui_reset_req;
-
-  besm6_ui_keys #(
-    .DEBOUNCE_CYCLES(KEY_DEBOUNCE),
-    .ACTIVE_LOW    (1'b1)
-  ) u_ui_keys (
-    .clk          (clk),
-    .rst          (rst),
-    .key_i        (key_i),
-    .reset_key_i  (1'b1),
-    .page_sel_o   (ui_page),
-    .key_pressed_o(ui_key_pressed),
-    .reset_req_o  (ui_reset_req)
-  );
-
-  logic       ps2_key_valid;
-  logic [7:0] ps2_key_code;
-  logic       ps2_key_ext;
-  logic       ps2_key_release;
-  logic       ps2_frame_error;
-
-  besm6_ps2_rx #(
-    .FILTER_CYCLES(2)
-  ) u_ps2_rx (
-    .clk          (clk),
-    .rst          (rst),
-    .ps2_clk_i    (ps2_clk_i),
-    .ps2_data_i   (ps2_data_i),
-    .key_valid_o  (ps2_key_valid),
-    .key_code_o   (ps2_key_code),
-    .key_ext_o    (ps2_key_ext),
-    .key_release_o(ps2_key_release),
-    .frame_error_o(ps2_frame_error)
-  );
-
-  logic [1:0] uart_page;
-  logic [1:0] uart_page_key;
-  logic       uart_page_key_valid;
-  logic [2:0] uart_nav;
-  logic       uart_nav_valid;
-  logic [7:0] uart_char;
-  logic       uart_char_valid;
-  logic [2:0] uart_special;
-  logic       uart_special_valid;
-  logic       uart_menu_up;
-  logic       uart_menu_down;
-  logic       uart_menu_page_up;
-  logic       uart_menu_page_down;
-  logic       uart_menu_home;
-  logic       uart_menu_end;
-  logic       uart_menu_enter;
-  logic       uart_menu_rescan;
-  logic       uart_menu_cancel;
-  logic [7:0] uart_raw;
-  logic       uart_raw_valid;
-  logic       uart_frame_error;
-
-  besm6_uart_key #(
-    .CLK_HZ(CLK_HZ),
-    .BAUD  (UART_BAUD),
-    .DIV_W (UART_DIV_W)
-  ) u_uart_key (
-    .clk            (clk),
-    .rst            (rst),
-    .uart_rx_i       (uart_rx_i),
-    .page_sel_o      (uart_page),
-    .page_key_o      (uart_page_key),
-    .page_key_valid_o(uart_page_key_valid),
-    .nav_o           (uart_nav),
-    .nav_valid_o     (uart_nav_valid),
-    .char_o          (uart_char),
-    .char_valid_o    (uart_char_valid),
-    .special_o       (uart_special),
-    .special_valid_o (uart_special_valid),
-    .menu_up_o       (uart_menu_up),
-    .menu_down_o     (uart_menu_down),
-    .menu_page_up_o  (uart_menu_page_up),
-    .menu_page_down_o(uart_menu_page_down),
-    .menu_home_o     (uart_menu_home),
-    .menu_end_o      (uart_menu_end),
-    .menu_enter_o    (uart_menu_enter),
-    .menu_rescan_o   (uart_menu_rescan),
-    .menu_cancel_o   (uart_menu_cancel),
-    .raw_o           (uart_raw),
-    .raw_valid_o     (uart_raw_valid),
-    .frame_error_o   (uart_frame_error)
-  );
-
-  // ---------------------------------------------------------------------
-  // SoC-domain keyboard event combiner (PS/2 ASCII, page, terminal stream).
+  // Keyboard/terminal front-end (split into input/).
   // ---------------------------------------------------------------------
   logic [1:0] page_q;
   logic [7:0] term_char_src;
@@ -272,35 +180,29 @@ module besm6_tang_video_ui #(
   logic [7:0] mem_key_src;
   logic       mem_key_valid_src;
   logic       mem_view_src;
+  logic       input_unused;
 
-  besm6_tang_input u_input (
+  besm6_input_frontend #(
+    .ENABLE       (ENABLE_INPUT),
+    .CLK_HZ       (CLK_HZ),
+    .UART_BAUD    (UART_BAUD),
+    .UART_DIV_W   (UART_DIV_W),
+    .KEY_DEBOUNCE (KEY_DEBOUNCE)
+  ) u_input_front (
     .clk              (clk),
     .rst              (rst),
-    .uart_page_key    (uart_page_key),
-    .uart_page_key_valid(uart_page_key_valid),
-    .uart_nav         (uart_nav),
-    .uart_nav_valid   (uart_nav_valid),
-    .uart_special     (uart_special),
-    .uart_special_valid(uart_special_valid),
-    .uart_char        (uart_char),
-    .uart_char_valid  (uart_char_valid),
-    .uart_menu_up       (uart_menu_up),
-    .uart_menu_down     (uart_menu_down),
-    .uart_menu_page_up  (uart_menu_page_up),
-    .uart_menu_page_down(uart_menu_page_down),
-    .uart_menu_home     (uart_menu_home),
-    .uart_menu_end      (uart_menu_end),
-    .uart_menu_enter    (uart_menu_enter),
-    .uart_menu_rescan   (uart_menu_rescan),
-    .uart_menu_cancel   (uart_menu_cancel),
-    .ps2_key_valid    (ps2_key_valid),
-    .ps2_key_code     (ps2_key_code),
-    .ps2_key_ext      (ps2_key_ext),
-    .ps2_key_release  (ps2_key_release),
-    .ui_key_pressed   (ui_key_pressed),
+    .key_i            (key_i),
+    .ps2_clk_i        (ps2_clk_i),
+    .ps2_data_i       (ps2_data_i),
+    .uart_rx_i        (uart_rx_i),
     .page_sel_o       (page_q),
     .term_char_o      (term_char_src),
     .term_we_o        (term_we_src),
+    .nav_o            (nav_src),
+    .nav_valid_o      (nav_valid_src),
+    .mem_key_o        (mem_key_src),
+    .mem_key_valid_o  (mem_key_valid_src),
+    .mem_view_o       (mem_view_src),
     .menu_up_o        (menu_up_o),
     .menu_down_o      (menu_down_o),
     .menu_page_up_o   (menu_page_up_o),
@@ -310,11 +212,7 @@ module besm6_tang_video_ui #(
     .menu_enter_o     (menu_enter_o),
     .menu_rescan_o    (menu_rescan_o),
     .menu_cancel_o    (menu_cancel_o),
-    .nav_o            (nav_src),
-    .nav_valid_o      (nav_valid_src),
-    .mem_key_o        (mem_key_src),
-    .mem_key_valid_o  (mem_key_valid_src),
-    .mem_view_o       (mem_view_src)
+    .unused_o         (input_unused)
   );
 
   assign mem_view_o = mem_view_src;
@@ -778,10 +676,7 @@ module besm6_tang_video_ui #(
 
   // Keep the remaining status inputs referenced for synthesis/lint.
   logic unused_src;
-  assign unused_src = ui_page[0] ^ ui_page[1] ^ ui_reset_req ^
-                      uart_page[0] ^ uart_page[1] ^
-                      uart_raw[0] ^ uart_raw_valid ^ uart_frame_error ^
-                      ps2_frame_error ^ bundle_valid ^
+  assign unused_src = input_unused ^ bundle_valid ^
                       print_fifo_full ^ term_fifo_full ^
                       dump_busy ^ dump_m_sel[0] ^ dump_fifo_valid;
 

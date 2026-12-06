@@ -65,7 +65,7 @@ width; the bus zero-extends to 24 bits.
 |---|---|---|---|
 | A200T | `fpga/a200t/besm6_a200t_top.sv` | `fpga/a200t/` | XDC placeholders; Vivado Tcl never run |
 | Zynq | `fpga/zynq/rtl/besm6_zynq_top.sv` | `fpga/zynq/` | XDC/BD recipe, PS AXI-Lite |
-| Tang 138K | `sv/rtl/besm6_tang138k_top.sv` | `fpga/tang138k/` | Dock pins from Sipeed (`tang138k_dock.cst`), not board-tested; Gowin Tcl never run |
+| Tang 138K | `sv/rtl/platform/besm6_tang138k_top.sv` | `fpga/tang138k/` | Dock pins from Sipeed (`tang138k_dock.cst`), not board-tested; Gowin Tcl never run |
 | Tang 138K 32K | `fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` | `fpga/tang138k/` | 32K real machine, 8.333/25 MHz; routing/fmax experiment; not board-tested |
 | Tang 60K | `fpga/tang60k/besm6_tang60k_top.sv` | `fpga/tang60k/` | 32K only; Dock pins from Sipeed (`tang60k_dock.cst`) + OSS experiment, not board-tested |
 
@@ -302,7 +302,7 @@ A bare 3.3 V R-2R ladder cannot meet 0.7 Vpp into 75 Ω; use a buffer /
 attenuator / video DAC. A fit CST can be written from the table today, but it
 is **placeholder until the connector wiring is verified**.
 
-The receive-only PS/2 RTL is `sv/rtl/besm6_ps2_rx.sv`, wired through
+The receive-only PS/2 RTL is `sv/rtl/input/besm6_ps2_rx.sv`, wired through
 `besm6_tang_video_ui`. Only the physical PMOD pin assignment remains; it is not
 published by the Sipeed CST and is not invented here.
 
@@ -527,7 +527,7 @@ divider is 217 and the SD init half-period is 32 (≈385 kHz, below the SD
 profile table; the recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz
 SoC, 25 MHz pixel).
 
-The video core (`sv/rtl/besm6_video_text.sv`) generates 640×480@60:
+The video core (`sv/rtl/video/besm6_video_text.sv`) generates 640×480@60:
 
 | Parameter | Value |
 |---|---|
@@ -596,7 +596,7 @@ Sipeed 720p PLL settings.
 
 `HDMI_PHY_IMPL=1` selects the `OSER10` + `ELVDS_OBUF` PHY per lane plus the
 pixel-clock lane; `PHY_IMPL=0` ties all TMDS outputs low. The wrapper
-`sv/rtl/besm6_hdmi_tx.sv` implements a portable DVI 1.0 8b/10b encoder
+`sv/rtl/video/besm6_hdmi_tx.sv` implements a portable DVI 1.0 8b/10b encoder
 (`besm6_tmds_encoder.sv`) and uses Gowin primitives only for the PHY. Simulation
 (`tests/test_besm6_hdmi_tx.py`) covers the four control symbols in `OSER10` bit
 order, directed 8b/10b vectors with running disparity, all 256 data values at

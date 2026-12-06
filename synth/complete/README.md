@@ -1,6 +1,6 @@
 # Unified SoC: real synthesis / lint / STA attempt
 
-Target top: `besm6_soc_complete_top` in `sv/rtl/besm6_soc_complete_top.sv`.
+Target top: `besm6_soc_complete_top` in `sv/rtl/soc/besm6_soc_complete_top.sv`.
 Synthesis snapshot: **`e0ec171`** (02.12.2026); historical snapshot
 `75864fb` is retained below.
 
@@ -43,7 +43,7 @@ with 0 structural problems. After moving print real-format temporaries to
 combinational logic, the full-top `run_slang_check.ps1` repeat completed with
 **0 errors, 1 warning and 0 structural problems**. The single warning is an
 asynchronous load value missing for `p_attach.i` at
-`sv/rtl/besm6_media.sv:1121`; CPU-only Slang is 0 warnings / 0 problems. This
+`sv/rtl/services/besm6_media.sv:1121`; CPU-only Slang is 0 warnings / 0 problems. This
 check is not a timing or hardware signoff.
 AST compilation alone is not a synthesis result. CPU-only Slang lowering and
 `check` do complete; see `archive/synth/cpu/README.md`.
@@ -123,13 +123,13 @@ Logs: `synth/complete/logs/head75864fb_*`.
 ## First real synthesis blocker (Yosys)
 
 ```
-1. Executing Verilog-2005 frontend: sv/rtl/besm6_pkg.sv
-Parsing SystemVerilog input from `sv/rtl/besm6_pkg.sv' to AST representation.
+1. Executing Verilog-2005 frontend: sv/rtl/common/besm6_pkg.sv
+Parsing SystemVerilog input from `sv/rtl/common/besm6_pkg.sv' to AST representation.
 sv/rtl\besm6_fpu.sv:67: ERROR: syntax error, unexpected TOK_ID
 ```
 
 `besm6_pkg.sv` line 11 does `` `include "besm6_fpu.sv" ``, so the failure is at
-`sv/rtl/besm6_fpu.sv:67`:
+`sv/rtl/cpu/besm6_fpu.sv:67`:
 
 ```systemverilog
 61:  function automatic int hb64(input logic [63:0] v);
@@ -183,7 +183,7 @@ blocker probe; the canonical Yosys run above is still the failed one.
    ```
    ...\head75864fb_sv2v_wire.v:6053: ERROR:2nd expression of procedural for-loop is not constant!
    ```
-   which maps to `sv/rtl/besm6_math.sv:1104-1109`:
+   which maps to `sv/rtl/services/besm6_math.sv:1104-1109`:
    ```systemverilog
    function automatic logic [191:0] pow10_192(input int k);
      logic [191:0] p;

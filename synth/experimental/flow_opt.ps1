@@ -120,18 +120,18 @@ $env:PATH = "$Suite\bin;$Suite\lib;$env:PATH"
 switch ($Block) {
   'fpu' {
     $top = 'besm6_fpu_unit'
-    $read = @('read_slang -I sv/rtl --top besm6_fpu_unit sv/rtl/besm6_fpu_unit.sv')
+    $read = @('read_slang -I sv/rtl --top besm6_fpu_unit sv/rtl/cpu/besm6_fpu_unit.sv')
     if (-not $ShareModule) { $ShareModule = 'besm6_fpu_unit' }
   }
   'core_pipe' {
     $top = 'besm6_core_pipe'
-    $read = @('read_slang -I sv/rtl --top besm6_core_pipe sv/rtl/besm6_core_pipe.sv')
+    $read = @('read_slang -I sv/rtl --top besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv')
     if (-not $ShareModule) { $ShareModule = 'besm6_fpu_unit*' }
   }
   'core_ooc' {
     $top = 'besm6_core_pipe_ooc'
     $read = @(
-      'read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/besm6_core_pipe.sv'
+      'read_slang -I sv/rtl --top besm6_core_pipe_ooc synth/ecp5/besm6_core_pipe_ooc.sv sv/rtl/cpu/besm6_core_pipe.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_fpu_unit*' }
   }
@@ -139,7 +139,7 @@ switch ($Block) {
     # Hosted *64 print/formatting service, module level.  This is the block
     # that carries the 192-bit decimal real formatter.
     $top = 'besm6_print'
-    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_print sv/rtl/besm6_print.sv')
+    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_print sv/rtl/services/besm6_print.sv')
     if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
   }
   'print_noreal' {
@@ -147,14 +147,14 @@ switch ($Block) {
     # 3/11 trap; the rest of *64 is unchanged.  This isolates the formatter as
     # the module-level synthesis blocker.
     $top = 'besm6_print'
-    $read = @('read_slang --unroll-limit 16000 -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print sv/rtl/besm6_print.sv')
+    $read = @('read_slang --unroll-limit 16000 -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print sv/rtl/services/besm6_print.sv')
     if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
   }
   'media' {
     # Hosted *57/*70/*71 media/terminal service, module level (no storage
     # arrays: the drum/disk image is external).
     $top = 'besm6_media'
-    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_media sv/rtl/besm6_media.sv')
+    $read = @('read_slang --unroll-limit 16000 -I sv/rtl --top besm6_media sv/rtl/services/besm6_media.sv')
     if (-not $ShareModule) { $ShareModule = 'besm6_media*' }
   }
   'wrapper_print' {
@@ -162,7 +162,7 @@ switch ($Block) {
     # math/media tied off.  Exercises the BESM6_PRINT_ONLY build option.
     $top = 'besm6_print_wrapper_ooc'
     $read = @(
-      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_print.sv'
+      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/common/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/services/besm6_xc_wrapper.sv sv/rtl/services/besm6_print.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
   }
@@ -171,14 +171,14 @@ switch ($Block) {
     # This is the reduced print-only build candidate (formats 3/11 trap).
     $top = 'besm6_print_wrapper_ooc'
     $read = @(
-      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_print.sv'
+      'read_slang --unroll-limit 16000 -DBESM6_PRINT_ONLY -DBESM6_PRINT_NO_REAL -I sv/rtl --top besm6_print_wrapper_ooc sv/rtl/common/besm6_pkg.sv synth/experimental/besm6_print_wrapper_ooc.sv sv/rtl/services/besm6_xc_wrapper.sv sv/rtl/services/besm6_print.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_print*' }
   }
   'wrapper_media' {
     $top = 'besm6_media_wrapper_ooc'
     $read = @(
-      'read_slang --unroll-limit 16000 -DBESM6_MEDIA_ONLY -I sv/rtl --top besm6_media_wrapper_ooc sv/rtl/besm6_pkg.sv synth/experimental/besm6_media_wrapper_ooc.sv sv/rtl/besm6_xc_wrapper.sv sv/rtl/besm6_media.sv'
+      'read_slang --unroll-limit 16000 -DBESM6_MEDIA_ONLY -I sv/rtl --top besm6_media_wrapper_ooc sv/rtl/common/besm6_pkg.sv synth/experimental/besm6_media_wrapper_ooc.sv sv/rtl/services/besm6_xc_wrapper.sv sv/rtl/services/besm6_media.sv'
     )
     if (-not $ShareModule) { $ShareModule = 'besm6_media*' }
   }
@@ -193,7 +193,7 @@ switch ($Block) {
         $_ -and -not $_.StartsWith('//') -and -not $_.StartsWith('#') -and
         -not $_.StartsWith('+incdir+') -and
         # Included by besm6_service_dispatch.sv (no include guard).
-        $_ -ne 'sv/rtl/besm6_supervisor.sv'
+        $_ -ne 'sv/rtl/soc/besm6_supervisor.sv'
       }
     $read = @(
       ('read_slang --single-unit --unroll-limit 16000 -I sv/rtl --top besm6_tang138k_full_top ' +

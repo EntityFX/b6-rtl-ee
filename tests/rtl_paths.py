@@ -1,8 +1,8 @@
-"""Resolve canonical RTL sources during the compatibility-facade transition.
+"""Resolve canonical RTL sources in the layered layout.
 
-``str(RTL)`` remains the legacy include directory.  ``RTL / name.sv`` returns
-the single canonical layer implementation if it exists; an ambiguous basename
-is an error rather than a silently selected source.
+``str(RTL)`` is the include directory.  ``RTL / name.sv`` returns the single
+canonical layer implementation; an ambiguous basename is an error rather than
+a silently selected source.  Root implementations/facades do not exist.
 """
 from pathlib import Path
 

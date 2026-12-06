@@ -221,19 +221,19 @@ The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
 
 | File | Purpose |
 |---|---|
-| `sv/rtl/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
+| `sv/rtl/platform/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
 | `besm6_tang138k_full_top.sv` | full-machine board wrapper (64K, SD menu, 128x48 video) |
 | `besm6_tang138k_full_8m33_top.sv` | recommended 8.33 MHz SoC / 25 MHz pixel profile |
 | `besm6_tang138k_full_16m67_top.sv` | intermediate 16.667 MHz SoC / 25 MHz pixel profile |
 | `besm6_tang138k_full_20m_pll_top.sv` | optional 20 MHz SoC / 25.175 MHz pixel PLL profile |
 | `besm6_tang138k_full_16m67.ys` | 16.667 MHz synthesis recipe (nomath; not run here) |
-| `sv/rtl/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
-| `sv/rtl/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
-| `sv/rtl/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
-| `sv/rtl/besm6_gowin_ddr3_word_bridge.sv` | explicit DDR3 integration placeholder |
-| `sv/rtl/besm6_sd_spi.sv` | SPI SD block device |
-| `sv/rtl/besm6_media_sd_store.sv` | word/page cache over the SD device |
-| `sv/rtl/besm6_tang_sd_menu.sv` | board adapter: loader + arbiter + store, media port, menu UART/status |
+| `sv/rtl/soc/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
+| `sv/rtl/soc/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
+| `sv/rtl/soc/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
+| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | explicit DDR3 integration placeholder |
+| `sv/rtl/storage/besm6_sd_spi.sv` | SPI SD block device |
+| `sv/rtl/storage/besm6_media_sd_store.sv` | word/page cache over the SD device |
+| `sv/rtl/platform/besm6_tang_sd_menu.sv` | board adapter: loader + arbiter + store, media port, menu UART/status |
 | `sv/tb/besm6_media_stub.sv` | simulation-only SD stub |
 | `sv/tb/tb_besm6_tang138k.sv` | boot smoke |
 | `sv/tb/tb_besm6_tang138k_paging.sv` | paged-MMU integration test |

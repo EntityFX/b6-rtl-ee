@@ -491,9 +491,9 @@ Primary sources:
 - `docs/performance.md` §2.12 - measured 138K routed timing and utilization.
 - `fpga/tang138k/besm6_tang138k_full_meas_top.sv` - exact 64K/full-video
   measurement configuration.
-- `sv/rtl/besm6_mem_bsram.sv` - 48-bit inferred main memory.
-- `sv/rtl/besm6_video_text.sv` - fb/page/status/page_ram geometry.
-- `sv/rtl/besm6_tang_video_ui.sv` - dump/MEMORY RAM and video integration.
+- `sv/rtl/soc/besm6_mem_bsram.sv` - 48-bit inferred main memory.
+- `sv/rtl/video/besm6_video_text.sv` - fb/page/status/page_ram geometry.
+- `sv/rtl/video/besm6_tang_video_ui.sv` - dump/MEMORY RAM and video integration.
 - `docs/vga-board.md` §7 - measured Gowin module BSRAM counts and the
   128x48 full/compact splits.
 - `docs/performance.md` §6.2 - ULX3S/ECP5 board comparison.

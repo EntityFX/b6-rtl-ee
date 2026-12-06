@@ -53,7 +53,7 @@ the dockboard schematic before use.
 
 ### 2.1 `besm6_ps2_rx` - PS/2 receiver
 
-File: [`sv/rtl/besm6_ps2_rx.sv`](../sv/rtl/besm6_ps2_rx.sv)
+File: [`sv/rtl/input/besm6_ps2_rx.sv`](../sv/rtl/input/besm6_ps2_rx.sv)
 
 Receives only the device-to-host direction.  It never drives PS/2 clock or
 data and never sends host commands (no reset, no scan-code-set selection, no
@@ -93,7 +93,7 @@ few tens of nanoseconds and does not replace the keyboard's own timing.
 
 ### 2.2 `besm6_ui_keys` - three Dock keys
 
-File: [`sv/rtl/besm6_ui_keys.sv`](../sv/rtl/besm6_ui_keys.sv)
+File: [`sv/rtl/input/besm6_ui_keys.sv`](../sv/rtl/input/besm6_ui_keys.sv)
 
 ```
 clk, rst
@@ -123,9 +123,9 @@ transition; holding a key does not repeat.  A bounce restarts the counter.
 
 ### 2.3 `besm6_uart_key` - UART terminal keys
 
-File: [`sv/rtl/besm6_uart_key.sv`](../sv/rtl/besm6_uart_key.sv)
+File: [`sv/rtl/input/besm6_uart_key.sv`](../sv/rtl/input/besm6_uart_key.sv)
 
-This block wraps the existing [`besm6_uart`](../sv/rtl/besm6_uart.sv) receiver
+This block wraps the existing [`besm6_uart`](../sv/rtl/soc/besm6_uart.sv) receiver
 and adds terminal mapping.  The divider is `CLK_HZ / BAUD`; with the board
 clock and `BAUD=115200` this is 286, about +0.16 % from the ideal baud rate.
 `DIV_W=16` matches the existing UART divider port.

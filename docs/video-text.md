@@ -13,10 +13,10 @@ wrapper; it contains no vendor primitives.
 
 | File | Purpose |
 | --- | --- |
-| `sv/rtl/besm6_video_text.sv` | Timing generator, framebuffer, page buffers, renderer, status/debug UI, CPI divider; `WIDE128` selects 80x30/8x16 or 128x48/5x10 |
-| `sv/rtl/besm6_font8x16.sv` | Original 5x7 glyphs expanded to an 8x16 cell (ASCII) |
-| `sv/rtl/besm6_font5x10.sv` | Same 5x7 glyphs in a 5x10 cell (rows 1..7; 3-row gap) for the 128x48 grid |
-| `sv/rtl/besm6_video_pkg.sv` | Optional packed debug-bundle typedef for integrators/testbenches |
+| `sv/rtl/video/besm6_video_text.sv` | Timing generator, framebuffer, page buffers, renderer, status/debug UI, CPI divider; `WIDE128` selects 80x30/8x16 or 128x48/5x10 |
+| `sv/rtl/video/besm6_font8x16.sv` | Original 5x7 glyphs expanded to an 8x16 cell (ASCII) |
+| `sv/rtl/video/besm6_font5x10.sv` | Same 5x7 glyphs in a 5x10 cell (rows 1..7; 3-row gap) for the 128x48 grid |
+| `sv/rtl/video/besm6_video_pkg.sv` | Optional packed debug-bundle typedef for integrators/testbenches |
 | `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
 | `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
 | `sv/tb/tb_besm6_video_text_wide.sv` | WIDE128 testbench: 128-char record, 128-column wrap/scroll, 5x10 line/glyph pixel capture, real timing |
