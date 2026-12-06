@@ -218,6 +218,20 @@ module tb_besm6_math;
         $display("FAIL math_dec_digits value=%h", digit_value);
       end
     end
+    // The formatter uses small exact tables for 10^p (p<=15) and 10^|p-de|
+    // (|p-de|<=35); they must equal the full pow10_192 reference.
+    for (power_k = 0; power_k <= 15; power_k = power_k + 1) begin
+      checks = checks + 1;
+      if (dut.pow10_p16(power_k[3:0]) !== dut.pow10_192(power_k)) begin
+        errors = errors + 1; $display("FAIL pow10_p16 k=%0d", power_k);
+      end
+    end
+    for (power_k = 0; power_k <= 35; power_k = power_k + 1) begin
+      checks = checks + 1;
+      if (dut.pow10_k36(power_k[5:0]) !== dut.pow10_192(power_k)) begin
+        errors = errors + 1; $display("FAIL pow10_k36 k=%0d", power_k);
+      end
+    end
     // Directed boundaries of the threshold implementation: every 10^k with
     // k = 0..57, plus 10^k-1 and 10^k+1, must give the same digit count as the
     // former repeated-divide reference.
