@@ -128,6 +128,10 @@ module besm6_soc_complete_top #(
 ) (
   input  logic        clk,
   input  logic        rst,
+  // Optional replicated reset copies.  The Tang top drives one synchronized
+  // copy per submodule group; other integrations tie all four bits to rst so
+  // the OR below collapses back to the original single reset.
+  input  logic [3:0]  rst_repl_i,
 
   // Machine/CPU control.
   input  logic        clear_i,
@@ -415,6 +419,16 @@ module besm6_soc_complete_top #(
   output logic [14:0] effective_addr_o,
   output logic [224:0] m_flat_o
 );
+  // Reset replication within the SoC.  The four inputs are functionally
+  // identical synchronized resets; OR-ing with rst keeps a legacy
+  // instantiation (tied to rst) behaviour-identical while letting the Tang
+  // top spread the physical fan-out over four nets.
+  wire [3:0] rst_use = rst_repl_i | {4{rst}};
+  wire rst_cpu  = rst_use[0];
+  wire rst_boot = rst_use[1];
+  wire rst_mem  = rst_use[2];
+  wire rst_io   = rst_use[3];
+
   localparam logic [1:0] AK_FETCH = 2'd0;
   localparam logic [1:0] AK_READ  = 2'd1;
   localparam logic [1:0] AK_WRITE = 2'd2;
@@ -687,7 +701,7 @@ module besm6_soc_complete_top #(
         .PHYS_ADDR_W(PHYS_ADDR_W)
       ) u_mmu_fetch (
         .clk(clk),
-        .rst(rst),
+        .rst(rst_boot),
         .clear_i(clear_i),
         .vaddr_i(cpu_fetch_addr),
         .fetch_i(1'b1),
@@ -721,7 +735,7 @@ module besm6_soc_complete_top #(
         .PHYS_ADDR_W(PHYS_ADDR_W)
       ) u_mmu_data (
         .clk(clk),
-        .rst(rst),
+        .rst(rst_boot),
         .clear_i(clear_i),
         .vaddr_i(cpu_mem_addr),
         .fetch_i(1'b0),
@@ -758,7 +772,7 @@ module besm6_soc_complete_top #(
     end else begin : g_direct_mmu
       besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_fetch (
         .clk(clk),
-        .rst(rst),
+        .rst(rst_boot),
         .clear_i(clear_i),
         .csr_we_i(mmu_csr_we_i),
         .csr_addr_i(mmu_csr_addr_i),
@@ -778,7 +792,7 @@ module besm6_soc_complete_top #(
 
       besm6_mmu #(.PADDR_W(PHYS_ADDR_W)) u_mmu_data (
         .clk(clk),
-        .rst(rst),
+        .rst(rst_boot),
         .clear_i(clear_i),
         .csr_we_i(mmu_csr_we_i),
         .csr_addr_i(mmu_csr_addr_i),
@@ -890,7 +904,7 @@ module besm6_soc_complete_top #(
 
   besm6_boot_rom u_boot (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .rd_req_i(1'b0),
     .rd_addr_i(15'd0),
     .rd_ready_o(),
@@ -915,7 +929,7 @@ module besm6_soc_complete_top #(
   // CPU issues fetch and operand requests in mutually exclusive phases; the
   // existing u_boot view remains the data/diagnostic port and copy owner.
   besm6_boot_rom u_boot_fetch_view (
-    .clk(clk), .rst(rst),
+    .clk(clk), .rst(rst_boot),
     .rd_req_i(1'b0), .rd_addr_i(15'd0), .rd_ready_o(), .rd_rdata_o(), .rd_hit_o(),
     .reset_k_o(), .reset_h_o(),
     .ov_addr_i(cpu_fetch_addr), .ov_rdata_o(boot_fetch_ov_rdata),
@@ -1009,7 +1023,7 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   besm6_boot_copy u_copy (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(1'b0),
     .start_i(copy_start),
     .busy_o(boot_busy),
@@ -1054,7 +1068,7 @@ module besm6_soc_complete_top #(
 
   besm6_service_arbiter u_service_arb (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(clear_i),
     .boot_active_i(boot_active),
 
@@ -1119,7 +1133,7 @@ module besm6_soc_complete_top #(
     if (PIPE_CORE) begin : g_pipe_cpu
         besm6_cpu_top_pipe u_cpu (
           .clk(clk),
-          .rst(rst),
+          .rst(rst_cpu),
           .clear_i(clear_i),
           .privileged_i(privileged_i),
           .boot_load_i(cpu_boot_load),
@@ -1213,7 +1227,7 @@ module besm6_soc_complete_top #(
     end else begin : g_golden_cpu
         besm6_cpu_top u_cpu (
           .clk(clk),
-          .rst(rst),
+          .rst(rst_cpu),
           .clear_i(clear_i),
           .privileged_i(privileged_i),
           .boot_load_i(cpu_boot_load),
@@ -1326,7 +1340,7 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   besm6_bus u_bus (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_cpu),
     .refresh_req_i(refresh_req_i),
     .refresh_ack_o(refresh_ack_o),
 
@@ -1381,7 +1395,7 @@ module besm6_soc_complete_top #(
 
   besm6_mem_controller #(.ADDR_W(PHYS_ADDR_W)) u_mc (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_mem),
     .clear_i(clear_i),
 
     .data_req_i(mc_data_req),
@@ -1421,7 +1435,7 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   besm6_irq_ctrl u_irq (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(clear_i),
     .irq_src_i({7'd0, bridge_irq}),
     .irq_mask_i(irq_mask_i),
@@ -1444,7 +1458,7 @@ module besm6_soc_complete_top #(
 
   besm6_supervisor u_sup (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(clear_i),
 
     .profile_hosted_i(sup_profile_hosted_i),
@@ -1493,7 +1507,7 @@ module besm6_soc_complete_top #(
     .CLK_HZ(CLK_HZ)
   ) u_xc (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(clear_i),
 
     .profile_hosted_i(profile_hosted_i),
@@ -1648,7 +1662,7 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   besm6_guest_mmio u_guest_mmio (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_boot),
     .clear_i(clear_i),
 
     .req_i(sys_req_i),
@@ -1688,7 +1702,7 @@ module besm6_soc_complete_top #(
 
   besm6_periph_bridge u_bridge (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_io),
 
     .req_i(bridge_req),
     .write_i(bridge_write),
@@ -1790,7 +1804,7 @@ module besm6_soc_complete_top #(
 
   besm6_uart u_uart (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_io),
     .clear_i(uart_clear),
     .baud_div_i(uart_baud_q),
     .tx_start_i(uart_tx_start),
@@ -1836,7 +1850,7 @@ module besm6_soc_complete_top #(
 
   besm6_timer #(.COUNT_W(48)) u_timer (
     .clk(clk),
-    .rst(rst),
+    .rst(rst_io),
     .clear_i(timer_clear_q),
     .enable_i(timer_enable_q),
     .compare_we_i(timer_cmp_we),

@@ -54,6 +54,7 @@ UI_SOURCES = [
     RTL / "besm6_cdc_bundle.sv",
     RTL / "besm6_debug_mem.sv",
     RTL / "besm6_tang_input.sv",
+    RTL / "besm6_tang_clock.sv",
     RTL / "besm6_tang_video_ui.sv",
 ]
 
@@ -162,9 +163,11 @@ class TestCdcSource:
         assert "besm6_cdc_bundle" in text
         assert "12'd4095" in text
         assert "4096" in text
-        # The pixel reset is released through the pixel clock synchronizer.
-        assert "vid_rst_sync_q" in text
-        assert "vid_por_q" in text
+        # The pixel reset is released through replicated pixel clock
+        # synchronizers, one per destination region.
+        assert "besm6_reset_sync" in text
+        assert "vid_rst_copy" in text
+        assert "g_vid_rst_sync" in text
         # The caller must not issue two adjacent bundle sends: a page change
         # that collides with the 4096-clock tick waits for a holdoff gap,
         # otherwise the toggle can be a one-SoC-clock pulse that a slower
