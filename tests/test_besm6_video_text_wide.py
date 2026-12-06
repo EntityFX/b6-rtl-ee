@@ -150,7 +150,10 @@ def _lut_total(counts: dict[str, int]) -> int:
 
 
 def _bsram_blocks(counts: dict[str, int]) -> int:
-    return sum(counts.get(name, 0) for name in ("DPX9B", "SDPX9B", "SPX9", "SP"))
+    # The packed 12-bit framebuffer maps to DPB (or DPX9B); the 18-bit page
+    # rings stay DPX9B.  Every listed primitive occupies one BSRAM site.
+    return sum(counts.get(name, 0) for name in ("DPB", "DPX9", "DPX9B",
+                                                "SDPX9B", "SPX9", "SP"))
 
 
 def _run_wide_synth(tmp_path: Path, compact: int) -> tuple[dict[str, int], str]:
@@ -418,18 +421,21 @@ class TestWideSynthesis:
         counts, _ = _run_wide_synth(tmp_path, compact=0)
         blocks = _bsram_blocks(counts)
         lut = _lut_total(counts)
-        # Measured 2026-12 with Yosys 0.71+ and GW5A: 18 DPX9B, 6,209 LUT.
+        # Measured with the full-recipe probe: 18 blocks total (6 DPB
+        # framebuffer + 12 DPX9B page rings), 8,931 LUT1-4.  The block count is
+        # depth-limited and does not drop when the stored width is narrowed.
         assert 16 <= blocks <= 24, (blocks, counts)
-        assert 9000 <= lut <= 15000, (lut, counts)
+        assert 8500 <= lut <= 15000, (lut, counts)
 
     def test_wide_compact_core_maps(self, tmp_path: Path) -> None:
         counts, _ = _run_wide_synth(tmp_path, compact=1)
         blocks = _bsram_blocks(counts)
         lut = _lut_total(counts)
-        # Measured 2026-12: 9 DPX9B, 4,089 LUT.  This is a 138K single-page
-        # variant, not the 5-BSRAM 60B profile.
+        # Measured with the full-recipe probe: 9 blocks total (6 DPB
+        # framebuffer + 3 DPX9B page ring), 6,923 LUT1-4.  This is a 138K
+        # single-page variant, not the 5-BSRAM 60B profile.
         assert 8 <= blocks <= 12, (blocks, counts)
-        assert 7000 <= lut <= 12000, (lut, counts)
+        assert 6500 <= lut <= 12000, (lut, counts)
 
 
 if __name__ == "__main__":

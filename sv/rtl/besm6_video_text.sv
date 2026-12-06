@@ -271,7 +271,17 @@ module besm6_video_text
   assign de_now = (hc < 12'(H_VISIBLE)) && (vc < 12'(V_VISIBLE));
 
   // ── canonical framebuffer: FB_COLS x FB_ROWS cells, {attr, char} ─────
-  logic [15:0] fb [0:FB_CELLS-1];
+  // Only attr[7] (status bar), attr[6] (cursor), attr[1:0] (palette) and the
+  // character are read back.  Store those 12 bits and expand to the legacy
+  // 16-bit scan word on read, so the pixel/render mapping is unchanged.
+  localparam int FB_STORE_W = 12;
+  function automatic logic [FB_STORE_W-1:0] fb_store(input logic [15:0] w);
+    fb_store = {w[15], w[14], w[9:8], w[7:0]};
+  endfunction
+  function automatic logic [15:0] fb_load(input logic [FB_STORE_W-1:0] s);
+    fb_load = {s[11], s[10], 4'b0, s[9:8], s[7:0]};
+  endfunction
+  logic [FB_STORE_W-1:0] fb [0:FB_CELLS-1];
   logic [FB_ADDR_W-1:0] fb_rd_addr, fb_we_addr;
   /* verilator lint_off UNUSEDSIGNAL */
   logic [15:0] fb_q, fb_wdata;  // attr[5:2] reserved
@@ -293,10 +303,19 @@ module besm6_video_text
   assign fb_page_switch = (page_sel_i != fb_page_q);
 
   // ── page text rings: PAGE_ROWS x PAGE_COLS, {generation, attr, char} ─
+  // Full mode stores the palette index only (ACPU green / TERM cyan), not the
+  // whole 8-bit attribute byte; expand to the legacy 24-bit word on read.
+  localparam int PG_STORE_W = 18;
+  function automatic logic [PG_STORE_W-1:0] pg_store(input logic [23:0] w);
+    pg_store = {w[23:16], w[9:8], w[7:0]};
+  endfunction
+  function automatic logic [23:0] pg_load(input logic [PG_STORE_W-1:0] s);
+    pg_load = {s[17:10], 6'b0, s[9:8], s[7:0]};
+  endfunction
   /* verilator lint_off UNUSEDSIGNAL */
   /* verilator lint_off UNDRIVEN */
-  logic [23:0] page0_mem [0:PAGE_CELLS-1];
-  logic [23:0] page1_mem [0:PAGE_CELLS-1];
+  logic [PG_STORE_W-1:0] page0_mem [0:PAGE_CELLS-1];
+  logic [PG_STORE_W-1:0] page1_mem [0:PAGE_CELLS-1];
   logic [23:0] p0_q, p1_q;
   logic [PAGE_ADDR_W-1:0] page0_raddr, page1_raddr;
   logic [PAGE_ADDR_W-1:0] p0_waddr, p1_waddr;
@@ -1426,8 +1445,8 @@ module besm6_video_text
       if (fb_page_switch)
         fb_valid <= 1'b0;
       if (fb_we)
-        fb[fb_we_addr] <= fb_wdata;
-      fb_q <= fb[fb_rd_addr];
+        fb[fb_we_addr] <= fb_store(fb_wdata);
+      fb_q <= fb_load(fb[fb_rd_addr]);
       // A page/MENU switch invalidates the scan until the next full render
       // pass has rewritten every framebuffer cell.
       if (rnd_active_d && (rnd_idx_d == FB_ADDR_W'(FB_CELLS - 1)))
@@ -1460,14 +1479,14 @@ module besm6_video_text
           p1_q <= 24'd0;
         end else begin
           if (init_busy) begin
-            page0_mem[init_idx] <= {8'h00, ATTR_ACPU, SPACE};
-            page1_mem[init_idx] <= {8'h00, ATTR_TERM, SPACE};
+            page0_mem[init_idx] <= pg_store({8'h00, ATTR_ACPU, SPACE});
+            page1_mem[init_idx] <= pg_store({8'h00, ATTR_TERM, SPACE});
           end else begin
-            if (p0_we) page0_mem[p0_waddr] <= p0_wdata;
-            if (p1_we) page1_mem[p1_waddr] <= p1_wdata;
+            if (p0_we) page0_mem[p0_waddr] <= pg_store(p0_wdata);
+            if (p1_we) page1_mem[p1_waddr] <= pg_store(p1_wdata);
           end
-          p0_q <= page0_mem[page0_raddr];
-          p1_q <= page1_mem[page1_raddr];
+          p0_q <= pg_load(page0_mem[page0_raddr]);
+          p1_q <= pg_load(page1_mem[page1_raddr]);
         end
       end
     end else begin : g_compact_storage

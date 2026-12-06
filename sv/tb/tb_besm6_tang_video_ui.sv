@@ -25,6 +25,10 @@ module tb_besm6_tang_video_ui;
   localparam int KEY_HOLD     = 20;
   localparam int FRAME_CLKS   = (64 + 4 + 8 + 4) * (32 + 4 + 2 + 42);
 
+  function automatic logic [15:0] fb_cell(input logic [11:0] s);
+    fb_cell = {s[11], s[10], 4'b0, s[9:8], s[7:0]};
+  endfunction
+
   logic clk = 1'b0;
   logic vid_clk = 1'b0;
   always #500 clk = ~clk;       // 1 MHz
@@ -267,11 +271,11 @@ module tb_besm6_tang_video_ui;
     chk(term_idle_o, "terminal CDC returned to idle");
     $display("TERMROW %c%c", dut.u_video.fb[2 * 80 + 0][7:0],
              dut.u_video.fb[2 * 80 + 1][7:0]);
-    $display("TERMCUR %04x", dut.u_video.fb[2 * 80 + 2]);
+    $display("TERMCUR %04x", fb_cell(dut.u_video.fb[2 * 80 + 2]));
     $fflush();
     chk(dut.u_video.fb[2 * 80 + 0][7:0] == "H", "typed H is visible");
     chk(dut.u_video.fb[2 * 80 + 1][7:0] == "i", "typed i is visible");
-    chk(dut.u_video.fb[2 * 80 + 2][14] == 1'b1, "cursor follows typed line");
+    chk(dut.u_video.fb[2 * 80 + 2][10] == 1'b1, "cursor follows typed line");
 
     // ---- Dock key home -> ACPU page, write new print bytes -------------
     key_press(2);                       // key_i[2] home
