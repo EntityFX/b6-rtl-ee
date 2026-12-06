@@ -852,25 +852,27 @@ feeds 200 records and checks both full geometries, freeze-on-new-output and
 oldest-row drop. The extra wide ring measures **+6 BSRAM blocks** in
 module-level mapping (`12 DPX9B + 12 DPB` versus `18 DPX9B`); this is not a
 full-machine fit claim.
-Correct captures: **АЦПУ-128** (one 128-character record, `END` at columns
-125–127), **TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal
-M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at
-80x30, 5 x 24 at 128x48), **MENU at 80x30** (simulated 194-entry FAT-OK
-snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and
-the full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
-render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
-`800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
+Correct captures: **АЦПУ-128** early, newest (records 114..159) and Home
+(retained 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
+A/Y/R/C/K/H/M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x
+16 rows at 80x30, 5 x 24 at 128x48), **MENU in both geometries** (simulated
+194-entry FAT-OK snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both
+footer lines), and the full-frame **sync/DE/zero-X** proof. Every image is
+marked **"simulation render, not a hardware capture"**. The measured frame is
+`DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black
+pixels outside `DE`.
 
-**Known open bug: MENU at 128x48.** The committed
-`menu-128x48-sim.png` still repeats the file list below the footer. The
-resolved capture source is the branch file
-(`C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_text.sv`, SHA-256
-`10459575a83953a9816f59d9571699edfbbc9e05816ad992056ff6bca39e88da`), it
-contains the 6-bit row guard, and the capture resets the instance and waits
-for a full `fb_valid` render. None of that fixed the wide image, so this is a
-real 128x48 MENU render/display defect, not a capture-source or stale
-framebuffer issue. Do **not** treat the 128x48 MENU as fixed; fix it
-separately. The 80x30 MENU is correct.
+**MENU at 128x48 is verified fixed from the actual PNG (merged `integ/138k`
+tree).** The capture source is
+`C:\projects\b6-rtl-ee-integ\sv\rtl\besm6_video_text.sv`, SHA-256
+`b7d3b3509941ddc8ca2edf5e1841fadeadaad9e2a8d8daf40fb5eb40ff358e1f`,
+guard PASS. The tool checks the real PNG, not just the transcript: the title,
+first three list rows, state line and all three footer strips must each occur
+exactly once, and no non-black pixel may remain at or below y=250. Result:
+`title=[21] list0=[41] list1=[51] list2=[61] state=[131] footer0=[221]
+footer1=[231] footer2=[241]`, `max_nonblack_row=247`,
+`nonblack_rows_>=250=0`, **PASS**. The old repeated-list defect below the
+footer is gone.
 
 The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
 behind the idle-cycle debug port; it is a deterministic capture stub, not a
