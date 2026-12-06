@@ -51,6 +51,7 @@ param(
   [double]$Freq = 25.0,
 
   [string]$Sdc = '',
+  [string]$Cst = '',
   [switch]$NoSdc,
 
   [switch]$PackOnly,
@@ -105,7 +106,11 @@ function Format-BetaValue([double]$Value) {
   return $text
 }
 
-$cst = Join-Path $PSScriptRoot 'tang60k_dock.cst'
+$cst = if ($Cst) { $Cst } else { Join-Path $PSScriptRoot 'tang60k_dock.cst' }
+if (-not (Test-Path -LiteralPath $cst -PathType Leaf)) {
+  throw "CST not found: $cst"
+}
+$cst = (Resolve-Path -LiteralPath $cst).Path
 $sdcDefault = Join-Path $PSScriptRoot 'tang60k.sdc'
 $smokeSv = Join-Path $root 'fpga\common\pnr_smoke_counter.sv'
 $parser = Join-Path $root 'tools\pnr_report.py'

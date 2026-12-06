@@ -1,0 +1,215 @@
+// Real Sipeed Tang Mega 60K Dock pin constraints for the BESM-6 board top.
+//
+// Board: Sipeed Tang Mega 60K Dock (TANG MEGA NEO dockboard),
+//        Gowin GW5AT-LV60PG484A (GW5AT-60B).
+//
+// Pin sources (checked 2026-12-04):
+//   * Sipeed "all pins" file:
+//     https://dl.sipeed.com/TANG/Mega_138K_60K/08_Misc/tang_mega_60K_pins.cst
+//   * Sipeed cam_dvi example src/NEO_DOCK.cst (HDMI/DVI, 50 MHz clock)
+//   * Tang Mega NEO Dock 60K schematic 31004 (buttons, SD slot, UART)
+//   * Tang Mega 60K SOM schematic 30354 (V22 50 MHz oscillator, bank voltages)
+//   * Sipeed wiki: https://wiki.sipeed.com/hardware/en/tang/tang-mega-60k/mega-60k.html
+//
+// STATUS
+//   Pin *locations* below are the real Dock/SOM locations from the Sipeed
+//   files.  This file has NOT been fitted in Gowin EDA, NOT timed, and NOT
+//   tested on a board.  No fit or pinout-correctness claim follows.
+//
+// CLOCK
+//   V22 is a 50 MHz oscillator (SOM schematic net BANK7_V22_EMCCLK_50Mhz;
+//   Sipeed PLL IPC/mod uses ClkinClockFrequency=50 / -fclkin 50).  The top
+//   port is named clk_33m_i and its CLK_HZ default is 33_000_000, so either
+//   (a) feed 50 MHz and override CLK_HZ=50_000_000 and fix the SD init
+//   divider, or (b) insert a 50 -> 33 MHz PLL.  See docs/dock-pinout.md and
+//   tang60k.sdc.  This CST only places the 50 MHz pin.
+//
+// VOLTAGE
+//   The 60K SOM banks 9/10/11 are 1.5 V (SOM schematic note).  The three
+//   user keys are in that group, hence LVCMOS15/1.5 V below.  Clock, UART,
+//   SD and PMOD LEDs are 3.3 V.  HDMI needs the Gowin VCCX=1.8 V project
+//   setting (not a bank VCCIO change); see docs/hdmi-tx.md.
+
+// ---------------------------------------------------------------------------
+// System clock
+// ---------------------------------------------------------------------------
+// V22 is a 50 MHz oscillator.  The top port is clk_50m_i; the internal
+// besm6_tang_clock wrapper generates the SoC/pixel clocks.  See
+// docs/dock-pinout.md and docs/tang-video-ui.md.
+IO_LOC  "clk_50m_i" V22;
+IO_PORT "clk_50m_i" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Reset / user keys
+//
+// The dockboard has three user keys (EX_KEY.0/1/2) plus a reconfig key.
+// Sipeed's 60K all-pin CST names the three usable FPGA pins:
+//   Key_in[0] = AB13, Key_in[1] = Y12, sys_rst_n = AA13
+// The keys are active-low (internal FPGA pull-ups; no pull-ups on the board).
+//
+// AA13 is the reset key.  The top exposes it as dock_rst_n_i (active-low) and
+// inverts it internally to the active-high SoC reset.  The three-key RTL
+// block still accepts key_i[2:0]; on this dockboard key_i[2]/home is not
+// separately available because AA13 is the reset, so only AB13/Y12 are mapped.
+// ---------------------------------------------------------------------------
+IO_LOC  "dock_rst_n_i" AA13;
+IO_PORT "dock_rst_n_i" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+
+// Two general user keys (next / previous).  Home is the reset key AA13 above.
+IO_LOC  "key_i[0]" AB13;
+IO_PORT "key_i[0]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+IO_LOC  "key_i[1]" Y12;
+IO_PORT "key_i[1]" IO_TYPE=LVCMOS15 PULL_MODE=UP BANK_VCCIO=1.5;
+// key_i[2] is left unmapped: AA13 is dock_rst_n_i.  Add a PMOD key if a
+// separate home key is required.
+// Reconfig key: SOM pin N12, net BANK3_N12_RECONF.  It is the configuration
+// pin, not a general user GPIO; do not constrain it as key_i/reconfig_key_i.
+// It is operated by the board's reconfiguration circuit, not by this design.
+
+// ---------------------------------------------------------------------------
+// UART (onboard USB-JTAG/UART bridge, appears as a PC COM port)
+//
+// Dock revision 31004+ uses RX = V14.  Older 31002 boards used Y14; change
+// the RX pin if the board revision is older.  TX = U15.
+// The Sipeed 60K all-pin CST comments the RX line and shows an inconsistent
+// LVCMOS15 / BANK_VCCIO=3.3 pair.  V14 is bank 8 (3.3 V group); this file
+// uses LVCMOS33/3.3 V, matching the 138K file and the 3.3 V BL616 bridge.
+// Verify bank-8 VCCIO before a board build.
+// ---------------------------------------------------------------------------
+IO_LOC  "uart_rx_i" V14;
+IO_PORT "uart_rx_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "uart_tx_o" U15;
+IO_PORT "uart_tx_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// SD card slot, SPI mode
+//
+// The Dock TF socket is 1-bit SDIO/MMC or SPI.  In SPI mode:
+//   sd_sclk_o = CLK      -> V15
+//   sd_mosi_o = CMD/DI   -> Y16
+//   sd_miso_i = DAT0/DO  -> AA15
+//   sd_cs_n_o = DAT3/CS  -> W15
+// ---------------------------------------------------------------------------
+IO_LOC  "sd_sclk_o" V15;
+IO_PORT "sd_sclk_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_mosi_o" Y16;
+IO_PORT "sd_mosi_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "sd_miso_i" AA15;
+IO_PORT "sd_miso_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+IO_LOC  "sd_cs_n_o" W15;
+IO_PORT "sd_cs_n_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
+
+// Card-detect and write-protect are NOT wired to the FPGA on this dockboard.
+// The TF socket's DET_A/DET_B pins only drive board pull-ups; there is no
+// write-protect switch.  Tie them in the board wrapper:
+//   assign sd_cd_n_i = 1'b0;  // active-low: 0 = card present
+//   assign sd_wp_i   = 1'b0;  // active-high: 0 = not write-protected
+// If the top must expose them, external wiring to a PMOD/2x20P pin is
+// required.  No such pins are assigned here because the official all-pin CST
+// does not define the PMOD/2x20P header map; add them only from the actual
+// dockboard schematic, and mark them verified.
+
+// ---------------------------------------------------------------------------
+// 8 PMOD LEDs (LEDs[0]..[7] in the Sipeed all-pin file)
+// ---------------------------------------------------------------------------
+IO_LOC  "led_o[0]" T18;
+IO_PORT "led_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[1]" R18;
+IO_PORT "led_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[2]" R17;
+IO_PORT "led_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[3]" P16;
+IO_PORT "led_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[4]" U21;
+IO_PORT "led_o[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[5]" T21;
+IO_PORT "led_o[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[6]" R19;
+IO_PORT "led_o[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "led_o[7]" P19;
+IO_PORT "led_o[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------------------
+// Optional HDMI/DVI TX (only if the HDMI wrapper ports are instantiated)
+//
+// Same pins as tang60k_hdmi.cst.  Do not add tang60k_hdmi.cst and uncomment
+// this block in the same project: the IO_LOCs would be duplicated.
+// Lane order follows besm6_hdmi_tx: [0]=blue, [1]=green, [2]=red.
+// ---------------------------------------------------------------------------
+// IO_LOC  "tmds_d_p_o[0]" J14,H14;
+// IO_PORT "tmds_d_p_o[0]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "tmds_d_p_o[1]" J15,H15;
+// IO_PORT "tmds_d_p_o[1]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "tmds_d_p_o[2]" K17,J17;
+// IO_PORT "tmds_d_p_o[2]" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "tmds_clk_p_o" G15,G16;
+// IO_PORT "tmds_clk_p_o" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+// IO_LOC  "hpd_en_o" K13;
+// IO_PORT "hpd_en_o" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=12 BANK_VCCIO=3.3;
+//
+// The 60K HDMI demo requires the Gowin Place & Route VCCX setting 1.8 V.
+// That is not a bank VCCIO; the TMDS bank stays at 3.3 V.
+
+// ---------------------------------------------------------------------------
+// Optional PS/2 keyboard on a PMOD/2x20P adapter (receive-only)
+//
+// The Dock has no PS/2 connector.  The PMOD/2x20P header map is not part of
+// the Sipeed all-pin CST, so this repository does not assign pins it cannot
+// verify.  Derive two header pins (clock/data) from the dockboard schematic
+// or interactive BOM, add external/FPGA pull-ups, and use a 3.3 V-compatible
+// adapter or level shifter.  PS/2 is open-drain idle-high.
+//
+// Example (PLACEHOLDERS -- replace with verified header pins before use):
+// IO_LOC  "ps2_clk_i"  <verified PMOD/2x20P pin>;
+// IO_PORT "ps2_clk_i"  IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+// IO_LOC  "ps2_data_i" <verified PMOD/2x20P pin>;
+// IO_PORT "ps2_data_i" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+
+// ===========================================================================
+// PLACEHOLDER 4-4-4 VGA BALLS -- NOT A BOARD-VERIFIED PINOUT.
+// ===========================================================================
+// Copied from the published OV5640 camera-net balls used by the VGA bring-up
+// work (docs/vga-board.md, docs/vga-ps2-pinmap.md).  The physical 2x20P /
+// camera-header map is unverified.  These additions exist only so that the
+// 4-4-4 VGA output ports are legal, placed I/O in the OSS nextpnr fit
+// experiment.  Do not program a board from this file; it makes no hardware
+// claim.  Everything above this block is the real Tang 60K Dock CST.
+// ===========================================================================
+
+// Red: cmos_db[7:4]
+IO_LOC  "vga_r_o[0]" AA20;
+IO_PORT "vga_r_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[1]" AA19;
+IO_PORT "vga_r_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[2]" T20;
+IO_PORT "vga_r_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_r_o[3]" N15;
+IO_PORT "vga_r_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Green: cmos_db[3:0]
+IO_LOC  "vga_g_o[0]" R14;
+IO_PORT "vga_g_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[1]" R16;
+IO_PORT "vga_g_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[2]" P15;
+IO_PORT "vga_g_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_g_o[3]" P14;
+IO_PORT "vga_g_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Blue: cmos_pclk / cmos_href / cmos_vsync / cmos_xclk
+IO_LOC  "vga_b_o[0]" AB20;
+IO_PORT "vga_b_o[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[1]" AB21;
+IO_PORT "vga_b_o[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[2]" Y21;
+IO_PORT "vga_b_o[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_b_o[3]" AA21;
+IO_PORT "vga_b_o[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// Syncs / data enable: cmos_pwdn / cmos_rst_n / cmos_sda
+IO_LOC  "vga_hsync_o" AB22;
+IO_PORT "vga_hsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_vsync_o" Y22;
+IO_PORT "vga_vsync_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_LOC  "vga_de_o" Y13;
+IO_PORT "vga_de_o" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;

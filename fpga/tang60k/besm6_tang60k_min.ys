@@ -1,0 +1,66 @@
+# Tang 60K MIN profile mapped co-synthesis (32K + compact video + SD menu,
+# print-only services).  This is the same Gowin mapping flow used for the
+# measured console-min baseline (custom ABC9 prefix, not bare `synth_gowin`):
+#   * strict GW5A DFF legalization
+#   * official ABC9 mapper (`abc9 -maxlut 8 -W 500`)
+#   * `memory_map` so no $mem_v2 reaches the JSON
+# The only differences from the console-min recipe are the source list, the
+# top module, and the video/SD-menu parameters in the wrapper.
+#
+# Run from the repository root:
+#   yosys -Q -m slang -l fpga/tang60k/logs/60k-min/synth.log \
+#         -s fpga/tang60k/besm6_tang60k_min.ys
+#
+# Outputs:
+#   fpga/tang60k/logs/60k-min/besm6_tang60k_min.json  (nextpnr input)
+#   fpga/tang60k/logs/60k-min/stat.json               (mapped cell counts)
+
+read_slang --single-unit --unroll-limit 16000 \
+  -D BESM6_PRINT_ONLY=1 -D BESM6_PRINT_NO_REAL=1 \
+  -f fpga/tang60k/besm6_tang60k_min.f \
+  --top besm6_tang60k_min_top
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
+hierarchy -check -top besm6_tang60k_min_top
+proc
+check
+opt_expr
+check
+opt_clean
+opt -nodffe -nosdff
+fsm
+opt
+wreduce
+peepopt
+opt_clean
+opt
+memory -nomap -no-rw-check
+memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map.v
+opt -fast -mux_undef -undriven -fine
+memory_map
+opt -undriven -fine
+techmap -map +/techmap.v -map +/gowin/arith_map.v
+opt -fast
+flatten
+iopadmap -bits -inpad IBUF O:I -outpad OBUF I:O -toutpad TBUF ~OEN:I:O -tinoutpad IOBUF ~OEN:O:I:IO A:top
+opt_clean
+dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 -cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r -cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x
+techmap -map +/gowin/cells_map.v
+techmap -map +/gowin/cells_latch.v
+opt_expr -mux_undef
+simplemap
+read_verilog -icells -lib -specify -DTIMING=1 +/abc9_model.v
+abc9 -maxlut 8 -W 500
+clean
+techmap -map +/gowin/cells_map.v
+opt_lut_ins -tech gowin
+hilomap -singleton -hicell VCC V -locell GND G
+clean
+autoname
+hierarchy -check
+check -noinit
+tee -q -o fpga/tang60k/logs/60k-min/stat.json stat -json
+stat
+blackbox =A:whitebox
+write_json fpga/tang60k/logs/60k-min/besm6_tang60k_min.json

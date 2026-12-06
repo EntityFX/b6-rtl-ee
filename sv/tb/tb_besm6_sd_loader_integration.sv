@@ -68,12 +68,9 @@ module tb_besm6_sd_loader_integration;
   endfunction
 
   always @(posedge clk) begin
-    if (!rst && debug_en && dut.loader_rd_ready) begin
-      $display("LOADER_RD lba=%0d b0=%02x b1=%02x b2=%02x b510=%02x b511=%02x err=%b",
-               dut.loader_rd_lba, byte_at(dut.loader_rd_data, 0),
-               byte_at(dut.loader_rd_data, 1), byte_at(dut.loader_rd_data, 2),
-               byte_at(dut.loader_rd_data, 510),
-               byte_at(dut.loader_rd_data, 511), dut.loader_rd_error);
+    if (!rst && debug_en && dut.loader_rd_done) begin
+      $display("LOADER_RD lba=%0d err=%b", dut.loader_rd_lba,
+               dut.loader_rd_error);
       $fflush();
     end
     if (!rst && debug_en && dut.u_dir.error_o)

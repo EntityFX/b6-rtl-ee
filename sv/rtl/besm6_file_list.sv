@@ -13,10 +13,11 @@
 //   [153:152] flags: bit0 valid, bit1 extension is .DUB
 //   [159:154] reserved
 //
-// This is a simple dual-port memory: one synchronous write port and one
-// synchronous read port.  It is deliberately not reset (the menu count and
-// valid flags decide which entries exist), so synthesis can map the array to
-// BSRAM instead of a reset-enabled register file.
+// This is a single-port memory: the menu scans (writes) first and only reads
+// while navigating/loading, so read and write never coincide.  A shared address
+// mux makes the one-port intent explicit and maps to a single-port Gowin BSRAM
+// (SPX9/SP).  The earlier separate read/write-address form inferred SDPX9B,
+// whose reset port does not match the GW5A techmap used by the 60K flow.
 `ifndef BESM6_FILE_LIST_SV
 `define BESM6_FILE_LIST_SV
 
@@ -37,17 +38,21 @@ module besm6_file_list #(
 );
   localparam int DEPTH = (1 << INDEX_W);
 
-  logic [RECORD_W-1:0] mem [0:DEPTH-1];
+  (* ram_style = "block" *) logic [RECORD_W-1:0] mem [0:DEPTH-1];
   logic [RECORD_W-1:0] rd_data_q;
   logic                rd_valid_q;
+  logic [INDEX_W-1:0]  addr;
+
+  // Write wins if both are presented (the menu never does).
+  assign addr = wr_en_i ? wr_idx_i : rd_idx_i;
 
   always_ff @(posedge clk) begin
     if (wr_en_i)
-      mem[wr_idx_i] <= wr_data_i;
+      mem[addr] <= wr_data_i;
+    else if (rd_en_i)
+      rd_data_q <= mem[addr];
 
     rd_valid_q <= rd_en_i;
-    if (rd_en_i)
-      rd_data_q <= mem[rd_idx_i];
   end
 
   assign rd_data_o  = rd_data_q;

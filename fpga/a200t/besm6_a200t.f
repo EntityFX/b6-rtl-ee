@@ -38,6 +38,7 @@ sv/rtl/besm6_soc_complete_top.sv
 // Shared memory and media layer (same files as the Tang profile).
 sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_sd_spi.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_media_sd_store.sv
 
 // A200T-specific board wrapper and static catalog.

@@ -34,6 +34,7 @@ sv/rtl/besm6_cpu_top_pipe.sv
 sv/rtl/besm6_soc_complete_top.sv
 sv/rtl/besm6_mem_bsram.sv
 sv/rtl/besm6_sd_spi.sv
+sv/rtl/besm6_sd_sector_buf.sv
 sv/rtl/besm6_media_sd_store.sv
 sv/rtl/besm6_sd_catalog.sv
 fpga/a200t/besm6_a200t_top.sv

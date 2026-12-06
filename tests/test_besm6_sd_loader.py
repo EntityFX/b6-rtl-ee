@@ -131,8 +131,19 @@ class SdLoaderTests(unittest.TestCase):
 
     def _run(self, vvp: Path, args: list[str], timeout: int = 900):
         _, vvpexe = self._require_sim()
-        return subprocess.run([str(vvpexe), str(vvp), *args], cwd=ROOT,
-                              capture_output=True, text=True, timeout=timeout)
+        try:
+            return subprocess.run([str(vvpexe), str(vvp), *args], cwd=ROOT,
+                                  capture_output=True, text=True,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            out = (exc.stdout or "")
+            err = (exc.stderr or "")
+            if isinstance(out, bytes):
+                out = out.decode(errors="replace")
+            if isinstance(err, bytes):
+                err = err.decode(errors="replace")
+            self.fail(f"simulation watchdog: {vvp.name} exceeded {timeout}s\n"
+                      f"--- last output ---\n{out[-4000:]}{err[-2000:]}")
 
     def test_arbiter_request_grant_and_idle(self):
         tmp = Path(tempfile.mkdtemp(prefix="sd-arb-"))
@@ -161,6 +172,7 @@ class SdLoaderTests(unittest.TestCase):
                 RTL / "besm6_uart.sv",
                 RTL / "besm6_uart_key.sv",
                 RTL / "besm6_sd_spi.sv",
+                RTL / "besm6_sd_sector_buf.sv",
                 RTL / "besm6_sd_arbiter.sv",
                 RTL / "besm6_fat_dir_reader.sv",
                 RTL / "besm6_fat_file_stream.sv",
