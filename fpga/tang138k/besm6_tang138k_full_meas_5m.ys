@@ -13,7 +13,6 @@
 
 read_slang --single-unit --unroll-limit 16000 \
   -D BESM6_NO_HOSTED_MATH=1 \
-  -D BESM6_GOWIN_CLKDIV2=1 \
   -f fpga/tang138k/besm6_tang138k_full_meas.f \
   --top besm6_tang138k_full_meas_8m33_top
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
@@ -63,4 +62,5 @@ tee -q -o fpga/tang138k/logs/138k-5m/stat-5m.json stat -json
 stat
 blackbox =A:whitebox
 write_json fpga/tang138k/logs/138k-5m/besm6_tang138k_full_meas_5m.json
+
 

@@ -184,18 +184,13 @@ class TestCdcSource:
         assert "pix_clk_q <= ~pix_clk_q" in clk
         # Board synthesis uses the Gowin CLKDIV2/CLKDIV hardware dividers; the
         # lone raw DFF+LUT pair was the only raw DFF in the 138K full machine
-        # and could not be placed by OSS nextpnr at this density.
+        # and could not be placed by OSS nextpnr at this density.  The current
+        # GW5AST-138C chipdb does not expose placeable CLKDIV2 BELs, so the
+        # recipes keep the macro off and use the portable divider; the RTL
+        # path and blackbox are retained for a chipdb that supports it.
         assert "BESM6_GOWIN_CLKDIV2" in clk
         assert "CLKDIV2 u_pix_clkdiv2" in clk
-        for ys_name in (
-            "besm6_tang138k_full_meas.ys",
-            "besm6_tang138k_full_meas_nomath.ys",
-            "besm6_tang138k_full_meas_8m33.ys",
-            "besm6_tang138k_full_meas_6m25.ys",
-            "besm6_tang138k_full_meas_5m.ys",
-        ):
-            ys = (ROOT / "fpga" / "tang138k" / ys_name).read_text(encoding="utf-8")
-            assert "-D BESM6_GOWIN_CLKDIV2=1" in ys, ys_name
+        assert (ROOT / "fpga" / "tang138k" / "gowin_clkdiv_blackbox.sv").is_file()
         inp = (RTL / "besm6_tang_input.sv").read_text(encoding="utf-8")
         assert "All ports are" in inp
         assert "synchronous to clk" in inp

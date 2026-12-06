@@ -10,11 +10,13 @@
 # OOMs in Gowin techmap).  Print, media, SD/FAT menu and the full 128x48
 # three-page video stay real.
 #
-# BESM6_GOWIN_CLKDIV2 selects the CLKDIV2 hardware pixel divider in
-# besm6_tang_clock.sv instead of a fabric divider FF.  This is required: the
-# lone raw DFF + inverter LUT1 pair in the 25 MHz stub is what OSS nextpnr
-# could not place on the dense 138K full machine (create_passthrough_luts:
-# d_net != nullptr).  The SoC clock stays on the registered counter.
+# The clock uses the portable free-running toggle FF for the 25 MHz pixel
+# clock and the registered counter for the 8.33 MHz SoC clock.  The
+# BESM6_GOWIN_CLKDIV2 hardware-divider RTL path is retained but not enabled:
+# the installed GW5AST-138C chipdb exposes no placeable CLKDIV2 BELs
+# ("no BELs remaining to implement cell type 'CLKDIV2'"), so nextpnr cannot
+# use the vendor HCLK divider.  The merged LUT reductions bring the design to
+# ~52% packed LUT4, leaving enough placement headroom for the portable path.
 #
 # Run from the repository root:
 #   yosys -Q -m slang -l fpga/tang138k/logs/138k-8m33/synth-8m33.log \
@@ -26,7 +28,6 @@
 
 read_slang --single-unit --unroll-limit 16000 \
   -D BESM6_NO_HOSTED_MATH=1 \
-  -D BESM6_GOWIN_CLKDIV2=1 \
   -f fpga/tang138k/besm6_tang138k_full_meas.f \
   --top besm6_tang138k_full_meas_8m33_top
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
@@ -74,4 +75,5 @@ tee -q -o fpga/tang138k/logs/138k-8m33/stat-8m33.json stat -json
 stat
 blackbox =A:whitebox
 write_json fpga/tang138k/logs/138k-8m33/besm6_tang138k_full_meas_8m33.json
+
 
