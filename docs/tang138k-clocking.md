@@ -187,7 +187,8 @@ ignores them), matching the existing `besm6_fetch_fifo` parameter-check idiom.
 |---|---|---|
 | `besm6_tang138k_top` | parameterised | shared board top (default 25/25) |
 | `fpga/tang138k/besm6_tang138k_full_top.sv` | parameterised | full machine board wrapper |
-| `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **recommended first bitstream** |
+| `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **recommended first bitstream** (64K main) |
+| `fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` | **8.33 / 25 MHz** | 32K main (96 BSRAM); routing/fmax experiment |
 | `fpga/tang138k/besm6_tang138k_full_16m67_top.sv` | **16.667 / 25 MHz** | intermediate integer profile (no PLL) |
 | `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv` | **20 / 25.175 MHz** | optional performance profile (vendor PLLA) |
 | `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | parameterised | trimmed-I/O measurement top |
@@ -197,6 +198,28 @@ The recommended profile is the thin wrapper
 keeps the full device set: 64K main, SD/FAT menu + SD media, real print/media/
 math, full 128x48 three-page video, UART, PS/2/keys, timer, RTC, and the 25 MHz
 VGA pixel clock.
+
+### 3.2 32K main-memory variant (routing/fmax experiment)
+
+`fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` is the same full-machine,
+8.333 MHz / 25 MHz profile with `MEM_PROFILE=0` (32768 x 48).  It is a **real
+32K BESM-6 machine, not a debug stub**: 32K vs 64K changes only the main array
+width (15-bit vs 16-bit physical word address); the SD/FAT menu + media, real
+print, full 128x48 three-page video, UART/keys/timer/RTC and the clock profile
+are identical.
+
+Why it exists: the 64K mapping is ~235 BSRAM total, 192 of them the main
+array.  32K uses **96 main SP blocks**, so the expected total is ~**139/340
+BSRAM**.  The LUT count should be roughly unchanged because the array is BSRAM,
+not LUTRAM; the narrower address removes only a little decode/compare logic.
+Freeing 96 blocks is a **routing/fmax experiment** as well as a smaller-memory
+machine; only a completed routed build can show whether congestion or fmax
+improves.  64K remains the default board profile.
+
+Build the measurement netlist with
+`fpga/tang138k/besm6_tang138k_full_meas_8m33_32k.ys` (`chparam MEM_PROFILE=0`,
+same Gowin ABC9 flow, `setundef -zero`, `BESM6_NO_HOSTED_MATH=1`) or via the
+harness profile `8m33_32k` (§4).
 
 For a measurement/P&R netlist at the low clock, override the measurement top's
 parameters (the checked-in synthesis script targets
@@ -219,6 +242,17 @@ The checked-in 16.667 MHz recipe
 `chparam -set SOC_CLK_DIV 3 -set CLK_HZ 16666666` and
 `BESM6_NO_HOSTED_MATH=1`.  It is a recipe only; do not start it while the
 8.33 MHz full-machine P&R owns the shared heavy-job lock.
+
+The 32K variant uses the harness profile `8m33_32k`, which selects
+`besm6_tang138k_full_meas_8m33_32k.ys`, the same **8.333 MHz** nextpnr target
+and the same `tang138k_8m33.sdc` (25 MHz pixel / 120 ns SoC).  Use
+`-RequireTimingGate` for the per-domain gate and `-KeepRoutedJson` to retain
+the routed netlist, for example:
+
+```powershell
+pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
+     -Profile 8m33_32k -Stage All -RequireTimingGate -KeepRoutedJson
+```
 
 ## 5. CDC and reset
 
@@ -273,15 +307,17 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 * an illegal `SOC_CLK_DIV=1` elaboration/simulation check.
 
 `run_checks.ps1` additionally elaborates the five stub clock profiles, the
-recommended 8.33 MHz full-machine wrapper, the intermediate 16.667 MHz wrapper,
-the optional 20 MHz PLL wrapper, and runs the Tang boot smoke at both 25 MHz
-and 8.33 MHz (both reach the same 111-cycle internal boot).
+recommended 8.33 MHz full-machine wrapper, the **32K 8.33 MHz variant**, the
+intermediate 16.667 MHz wrapper, the optional 20 MHz PLL wrapper, and runs the
+Tang boot smoke at both 25 MHz and 8.33 MHz (both reach the same 111-cycle
+internal boot).
 
 ## 8. Recommended order
 
 | Order | Profile | SoC / pixel | PLL? | Role |
 |---:|---|---|---|---|
 | 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | **first bring-up** |
+| 1b | `besm6_tang138k_full_8m33_32k_top` | 8.333 / 25 MHz | no | 32K main; routing/fmax experiment |
 | 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | intermediate timing step |
 | 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | optional performance |
 | 4 | 25/33 MHz | 25/33 / 25 MHz | 25 no / 33 yes | legacy / further optimisation |

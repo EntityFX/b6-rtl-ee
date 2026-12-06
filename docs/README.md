@@ -84,7 +84,9 @@ in-flight документ. После его слияния `[planned]` зам�
   SoC-stub; evidence к `boot.md` (временно остаётся до Wave 2).
 - [`tang138k-clocking.md`](tang138k-clocking.md) — SoC/pixel делители Tang 138K,
   порядок 8,33 → 16,67 → 20 (PLL) → 25/33 МГц, UART/SD/RTC-делители и
-  рекомендуемый первый bitstream (8,33 МГц); supporting к `boards.md` §2.1.
+  рекомендуемый первый bitstream (8,33 МГц); плюс 32K-вариант
+  (`besm6_tang138k_full_8m33_32k_top`, `MEM_PROFILE=0`) — реальная машина
+  32768 слов, эксперимент по routing/fmax; supporting к `boards.md` §2.1.
 - [`packer-readiness.md`](packer-readiness.md) — статический аудит mapped JSON
   против chipdb/`gowin_pack` для GW5AST-138C: перечень примитивов, BSRAM X9,
   CLKDIV2, DSP, routed-JSON checker и checklist перед `.fs`; не является `.fs`.
