@@ -323,9 +323,11 @@ module besm6_print (
   //   4. convert the <=64-bit result to BCD with a shared double-dabble unit;
   //   5. apply the "carry one extra digit" correction and emit the digits.
   //
-  // No 192-bit multiplier, divider or modulo remains; the only wide operator
-  // is a 160-bit multiply-by-10 (shift+add) and a 160-bit compare, both
-  // reused across the 40-step exponent search and the k multiplications.
+  // No 192-bit multiplier, divider or modulo remains.  The wide operators are
+  // a two-cycle 160-bit multiply-by-10 (80-bit low + 4-bit carry, then 80-bit
+  // high) and a split two-by-80-bit compare; both are reused across the
+  // exponent search and the k multiplications.  The extra cycles are free
+  // because this engine is sequential and not latency-critical.
   // The pow10_192/dec_scale functions stay for the legacy testbench reference
   // but are not instantiated in this path.
   localparam logic [159:0] P20_160 = 160'h2f394219; // round(2^96/10^20)
