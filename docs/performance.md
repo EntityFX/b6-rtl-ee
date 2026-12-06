@@ -460,6 +460,17 @@ The raw `besm6_timer` has no divider: software must scale its compare value by
 the last column.  UART/key/SD dividers are derived from `SOC_CLK_HZ`; do not
 set them by hand.
 
+**Measured on the merged LUT/clock branch (`fix/138k-pnr`, without this
+branch's D1/D2):** full 8.33 MHz-profile synthesis (same math-off feature set)
+gives **Yosys LUT1–4 60,566** (baseline 69,923, **−9,357 / −13.4 %**), ALU
+11,246, DFF 17,750, BSRAM 222 (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9).  The
+pack stage reports **LUT4 72,718 / 138,240 (52.6 %)**, ALU 12,152, DFF 17,750,
+BSRAM 222/340 (65.3 %).  Baseline pack was 80,581 LUT4 / 22,175 DFF / 213
+BSRAM, so the measured delta is **−7,863 packed LUT4 (−9.8 %) and −4,425 DFF**.
+That run did not place: `CLKDIV2` has no BEL in the GW5AST-138C chipdb; the
+branch has since switched to a portable clock divider and is re-running.  No
+routed fmax/WNS exists.
+
 **D1 SD page-buffer pipeline (measured block OOC).**  `besm6_media_sd_store`
 now registers the page-BRAM strobes/address/data one cycle before the access
 and has matching `ST_ACCESS_RD1`/`ST_WB_RD1` read-wait states.  All SD store,
@@ -496,8 +507,9 @@ only on a 3-bit loop constant.  No 12-bit variable divider remains on
 128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM), filled
 during blanking by the existing `debug_char`/`menu_char` functions at 2 clocks
 per cell (12,288 clocks, well inside the ~36,000-clock vblank), then scanned
-like `page0`/`page1`.  Budget: **213 → 219 / 340 BSRAM (64.4 %), 121 free**;
-separate DEBUG+MENU RAMs would be 225/340.  Details and validation plan:
+like `page0`/`page1`.  Budget: the measured merged branch is **222/340 BSRAM**;
+one 6-DPX9B pre-render RAM gives **228/340 (67.1 %), 112 free**; separate
+DEBUG+MENU RAMs give 234/340 (68.8 %), 106 free.  Details and validation plan:
 `docs/video-prerender-fallback.md`.
 
 ## 3. Optimization backlog

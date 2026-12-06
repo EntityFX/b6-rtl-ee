@@ -37,10 +37,11 @@ Two phases per frame, both inside vertical blanking:
    framebuffer write, the same shape as the ACPU/TERM pages.
 
 Budget: 6144 × 16 = 98,304 bits.  At 18,432 bits per `DPX9B`, that is **6
-DPX9B blocks** (minimum 5.33).  Current full-machine BSRAM is 213/340; adding
-6 gives **219/340 (64.4 %), 121 free**.  If DEBUG and MENU need separate RAMs
-because a page switch must preserve both, the cost is 12 blocks → 225/340
-(66.2 %), 115 free.  Prefer one shared RAM and re-render on page change.
+DPX9B blocks** (minimum 5.33).  The measured merged-branch full machine is
+222/340 BSRAM (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9); adding 6 gives
+**228/340 (67.1 %), 112 free**.  If DEBUG and MENU need separate RAMs because a
+page switch must preserve both, the cost is 12 blocks → 234/340 (68.8 %), 106
+free.  Prefer one shared RAM and re-render on page change.
 
 Timing: 6144 cells × 2 pixel clocks = 12,288 clocks = 0.49 ms at 25 MHz.  The
 640×480 vblank is ~45 lines × 800 pixels = 36,000 clocks = 1.44 ms, so the
