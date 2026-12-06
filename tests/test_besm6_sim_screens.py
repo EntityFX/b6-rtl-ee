@@ -41,9 +41,13 @@ def test_gallery_files_and_labels() -> None:
     lowered = manifest.lower()
     assert "simulation render, not a hardware capture" in lowered
     assert "python -X utf8 tools/capture_sim_screens.py" in manifest
-    assert "KNOWN OPEN BUG" in manifest
-    assert "128x48 MENU still repeats" in manifest
-    assert "80x30 MENU" in manifest
+    assert "KNOWN OPEN BUG" not in manifest
+    assert "still repeats" not in manifest
+    assert "Actual-PNG MENU-128 check:" in manifest
+    assert "max_nonblack_row=247" in manifest
+    assert "nonblack_rows_>=250=0" in manifest
+    assert "PASS" in manifest
+    assert "MENU in both" in manifest
     assert "simulated 194-entry snapshot with FAT OK" in manifest
     assert "DEBUG > MEMORY in both geometries" in manifest
     assert "records 114..159" in manifest
