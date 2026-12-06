@@ -95,7 +95,7 @@ FRAMES = [
         "menu128",
         "menu-128x48-sim.png",
         "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus post-fix",
+        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus post-guard",
     ),
     (
         "menu80",

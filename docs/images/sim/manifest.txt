@@ -14,9 +14,9 @@ Compile commands (Icarus Verilog):
 Run commands (one bounded run per geometry):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 20.6 MiB
-Run peak RSS [wide]: 10.4 MiB (wall 242.9 s)
-Run peak RSS [narrow]: 10.3 MiB (wall 108.1 s)
+Compile peak RSS: 20.4 MiB
+Run peak RSS [wide]: 10.4 MiB (wall 254.2 s)
+Run peak RSS [narrow]: 10.3 MiB (wall 114.5 s)
 Overall run peak RSS: 10.4 MiB
 Peak generated-file footprint before PPM cleanup: 8.56 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
