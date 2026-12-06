@@ -54,42 +54,54 @@ testbenches decode the packed cell to the legacy layout).  The module-synth
 test bounds were updated to count `DPB` and use the measured 8.5k/6.5k LUT
 floors; those two tests cannot run while the full build owns the lock.
 
-## E1 — media sequential CAM (design proposal, not applied)
+## E1 - media sequential CAM (implemented, committed after the merge)
 
-Current `besm6_media` after the shared-network commit is **23,811 LUT1-4** in
-this probe flow (the LUT-hunter's full-recipe number was 22,807; the delta is
-the probe flow, not a code change).
+Baseline after the shared-network commit: **23,811 LUT1-4** in this probe
+flow (the LUT-hunter's full-recipe number was 22,807; the delta is the probe
+flow, not a code change).  The stubbed-scan probe measured the four original
+32x48 equality networks at 16,893 LUT1-4 and the module without any scan at
+9,449, i.e. ~6.7k per remaining network.
 
-The commit's stubbed-scan probe measured the four original 32x48 equality
-networks at 16,893 LUT1-4 and the module without any scan at 9,449.  Two
-shared networks remain, so roughly **13.4k LUT1-4 still sits in the scans**
-and **~6.7k can be removed per network**.
+Implemented:
 
-Proposed replacement:
+* one **32-cycle sequential scan** engine (one 48-bit comparator + 5-bit
+  counter + 32-bit registered mask) for FIND and release;
+* FIND enters `ST_E57_FIND_SCAN` (+32 cycles) and then runs
+  `find_unit_mask` on the registered mask;
+* release walks one 32-cycle scan per released indexed bit in
+  `ST_E57_REIDX` (worst case 32x32 cycles);
+* the mount path keeps **one** muxed 32x48 network: the new id is resolved in
+  the event cycle and the old/fallback id reuses the same network on the next
+  cycle (+1 cycle only in the remount-as-a-different-id case);
+* a one-entry host-config queue latches a configuration pulse that arrives
+  during the one-cycle fallback and processes it immediately afterwards.
 
-* keep one 48-bit comparator and walk one slot per clock (32 cycles) into a
-  32-bit match-mask register (or a 32x48 BSRAM table plus the same walk);
-* FIND: enter a new scan state for `a_in_q`, then run `find_unit_mask` on the
-  registered mask (up to 32 extra cycles);
-* release: the existing `ST_E57_REIDX` engine runs one 32-cycle scan per
-  released indexed bit, then applies `oldest_match_index_mask` (up to 32x32
-  cycles);
-* mount fallback: either (a) reuse the single comparator for the new id and
-  the old id on consecutive cycles (one extra cycle, no rebuild window), or
-  (b) commit the mount and run a background 32-cycle rebuild of the old id's
-  indexed bit while the service stalls.
+Why one mount network remains: a version that delayed the **entire** mount by
+32 cycles passed the scan logic but failed 28 media directed cases
+(`e57_config_attach_*`, `e57_dirty_*`, lazy-slot ownership): the attach
+notification and slot allocator are single-cycle by contract.  That attempt
+was reverted; the remaining network is the measured blocked point.
 
-The blocker is (b)/the mount path: `unit_indexed_q` is single-owner state in
-`p_attach`, and the host-config write is an asynchronous pulse that must be
-latched and either delayed or queued across a rebuild.  That touches the
-single-owner attach FSM, the `ST_E57_ATT`/`ST_E70_AMT` transitions and the
-host-config priority rule.  It was judged too invasive to land without a
-synthesis/regression window.  No media RTL was changed in this branch.
+**Estimated** area after E1: **~17.1k LUT1-4** (23,811 - ~6.7k plus the small
+scan engine).  The exact module-level number is deferred because the 8.33 MHz
+P&R owns the heavy lock; no Yosys was run after the change.
 
-**Upper bound:** removing both parallel networks is ~13.4k LUT1-4
-(23,811 -> ~10.4k); removing one is ~6.7k (23,811 -> ~17.1k).  Latency cost:
-+32 cycles per scan (or +1 cycle if the last network is kept and reused for
-the fallback).
+Measured latency (`tests/test_besm6_media_scan.py`):
+
+| Event | Cycles |
+|---|---:|
+| FIND command total (incl. service FSM) | 36 |
+| FIND scan active (`scan_busy_q`) | 32 |
+| mount fallback scan | 1 |
+
+Tests: `test_besm6_media.py` (both long vectors),
+`test_besm6_media_sd_store.py`, `test_besm6_media_router.py`,
+`test_besm6_service_fabric.py`, `test_besm6_tang_sd_menu.py` and the new
+`test_besm6_media_scan.py` -- **16 passed**.
+
+Residual scan cost: one 32x48 parallel network (~6.7k LUT1-4) still serves the
+immediate mount/new-id lookup; removing it needs either a multi-cycle mount
+contract or a precomputed/preloaded id mask.
 
 ## Commits
 
@@ -98,3 +110,5 @@ the fallback).
 | `ad9dba6` | module-level area probe harness |
 | `d2fe606` | E2 FAT shift arithmetic |
 | `cf03bb5` | E3 video storage packing |
+| `bc61ba6` | merge `integ/138k` |
+| `d122aed` | E1 sequential FIND/release scan + config queue |
