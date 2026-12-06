@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "layers": {
+    "common": "sv/rtl/common",
+    "cpu": "sv/rtl/cpu",
+    "soc": "sv/rtl/soc",
+    "services": "sv/rtl/services",
+    "storage": "sv/rtl/storage",
+    "video": "sv/rtl/video",
+    "input": "sv/rtl/input",
+    "platform": "sv/rtl/platform",
+    "simulation": "sv/tb/system"
+  },
+  "profiles": [
+    {
+      "name": "core-test",
+      "target": "core-pipe-lockstep",
+      "description": "Directed pipeline/golden lockstep in Icarus; no SoC or physical board.",
+      "features": {
+        "cpu": "pipeline",
+        "fpu": true,
+        "memory_words": null,
+        "paged_mmu_built": false,
+        "paging_enabled_at_reset": false,
+        "hosted_math": false,
+        "print": false,
+        "media": false,
+        "sd": false,
+        "sd_menu": false,
+        "video": "none",
+        "keyboard": "none"
+      },
+      "clock_hz": null,
+      "limits": [
+        "The lockstep test includes golden core and a testbench; it is not a stand-alone machine.",
+        "Disabled services are testbench boundaries, not a promise that guest software runs."
+      ]
+    },
+    {
+      "name": "interactive-138k",
+      "target": "tang138k-vga-8m33",
+      "description": "Tang 138K RGB666 board-wrapper build candidate, math disabled.",
+      "features": {
+        "cpu": "pipeline",
+        "fpu": true,
+        "memory_words": 65536,
+        "paged_mmu_built": true,
+        "paging_enabled_at_reset": false,
+        "hosted_math": false,
+        "print": true,
+        "media": true,
+        "sd": true,
+        "sd_menu": true,
+        "video": "wide128",
+        "keyboard": "uart"
+      },
+      "clock_hz": {"board": 50000000, "soc_nominal": 8333333, "pixel": 25000000},
+      "limits": [
+        "Hosted math is disabled: the tested assem.dub path traps at *50.",
+        "PS/2 pins are tied inactive in this board wrapper; UART is the input path.",
+        "RGB666 pins are proposed; no physical monitor, keyboard, card or board signoff.",
+        "Requested clocks are constraints, not measured timing closure."
+      ]
+    },
+    {
+      "name": "full-138k",
+      "target": "tang138k-full-measurement",
+      "description": "Tang 138K math-on measurement wrapper, not a hardware-ready board top.",
+      "features": {
+        "cpu": "pipeline",
+        "fpu": true,
+        "memory_words": 65536,
+        "paged_mmu_built": true,
+        "paging_enabled_at_reset": false,
+        "hosted_math": true,
+        "print": true,
+        "media": true,
+        "sd": true,
+        "sd_menu": true,
+        "video": "wide128",
+        "keyboard": "uart"
+      },
+      "clock_hz": {"board": 50000000, "soc_nominal": 25000000, "pixel": 25000000},
+      "limits": [
+        "This is the 25 MHz math-on measurement recipe; its VGA pins are placeholders.",
+        "A previous full math-on synthesis ran out of memory; a new success is required.",
+        "Requested clocks are constraints, not measured timing closure or hardware proof."
+      ]
+    }
+  ]
+}

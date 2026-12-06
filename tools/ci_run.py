@@ -80,6 +80,7 @@ FAST_TESTS = (
     "tests.test_ci_contract",
     "tests.test_monsys_compare",
     "tests.test_dhrystone_output.GostDecoderTest",
+    "tests.test_rtl_profiles",
 )
 
 # These are the report/fixture inputs that keep every full-suite test from

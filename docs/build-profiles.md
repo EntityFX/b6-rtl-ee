@@ -8,6 +8,78 @@
 
 ## Профили
 
+### Машиночитаемые профили
+
+`config/rtl_profiles.json` и `tools/rtl_profiles.py` описывают первые три
+зафиксированные конфигурации:
+
+| Имя | Реальная точка сборки | Важная граница |
+|---|---|---|
+| `core-test` | Icarus directed lockstep pipeline + golden | Не отдельная машина и не полный ISA-регресс |
+| `interactive-138k` | `run_138k_full.ps1 -Profile 8m33_vga` | Math-off; UART-ввод; PS/2 на board-wrapper привязан к idle; RGB666-пины требуют проверки |
+| `full-138k` | `run_138k_full.ps1 -Profile full` | Math-on measurement-top, SoC/pixel 25 МГц как цели; не board-ready |
+
+```powershell
+python -X utf8 tools/rtl_profiles.py list
+python -X utf8 tools/rtl_profiles.py validate
+python -X utf8 tools/rtl_profiles.py show interactive-138k
+# Реальный запуск directed lockstep; skip даёт exit 3, не PASS:
+$env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
+python -X utf8 tools/rtl_profiles.py run core-test
+# Для FPGA: только по готовности к тяжёлому synthesis/P&R:
+# python -X utf8 tools/rtl_profiles.py run interactive-138k
+```
+
+`list`, `validate` и `show` **не запускают сборку**; `run` запускает именно
+существующий runner выбранного target. Для FPGA это `-Stage All` с
+`-RequireTimingGate`; ограничения и качество timing/CDC/hold/I/O остаются
+условиями соответствующего инструмента и release-gate.
+
+Manifest является описанием **поддерживаемых фиксированных targets**, а не
+генератором произвольных параметров. Он не меняет RTL при редактировании JSON:
+валидатор отклоняет неподдерживаемые сочетания и проверяет известные привязки
+к рецепту, default-параметрам и границам top. Это статические проверки, не
+формальное доказательство состава или функциональности сборки. Для новой
+комбинации нужно сначала реализовать и проверить отдельный target, затем
+добавить его в registry и manifest.
+
+`paged_mmu_built` и `paging_enabled_at_reset` разделены намеренно: Tang RTL
+инстанцирует paged MMU, но в выбранных wrappers запуск начинается с paging
+выключенным и bypass включённым. Клавиатура `uart` означает только входную
+линию на boundary, а не доказанный ввод в произвольную гостевую программу.
+FPU ядра присутствует в обоих board-профилях независимо от hosted math.
+
+### Независимое включение сервисов в RTL
+
+`besm6_xc_wrapper`, `besm6_soc_complete_top`, общий Tang top и wrappers
+`besm6_tang138k_full_top`, `besm6_tang138k_full_meas_top`,
+`besm6_tang138k_vga_board_top`, `besm6_tang60k_top` принимают параметры
+`ENABLE_MATH`, `ENABLE_PRINT`, `ENABLE_MEDIA` (по умолчанию `1`). Это
+**elaboration-time** настройки: отключённый сервис не инстанцируется.
+
+```systemverilog
+besm6_soc_complete_top #(
+  .ENABLE_MATH (1'b0),
+  .ENABLE_PRINT(1'b1),
+  .ENABLE_MEDIA(1'b1)
+) u_soc (/* обычные порты */);
+```
+
+Старые defines сохранены и имеют приоритет: эффективное значение — параметр
+**И** разрешение legacy-конфигурации. Например, `BESM6_NO_HOSTED_MATH`
+отключает math даже при `ENABLE_MATH=1`; оба `BESM6_PRINT_ONLY` и
+`BESM6_MEDIA_ONLY` вместе по-прежнему отключают все три сервиса.
+Отключённый сервис должен завершать запрос явным trap/unsupported; если print
+отключён, его flush считается завершённым, потому что буфер отсутствует.
+
+Параметры сами по себе не исключают независимый SD backend или видео: их
+конфигурация задаётся отдельно. Изменение JSON не передаёт эти параметры в
+runner: три registry-target остаются фиксированными. Внешний размер/частоту
+для нового сочетания нужно измерять отдельной полной сборкой, а не выводить из
+названия параметров.
+
+### Другие документированные профили
+
 | Профиль | Top / состав | Клоки | Defines / параметры | Команда | Назначение при успешной проверке | Чего не доказывает |
 |---|---|---|---|---|---|---|
 | **core** | `besm6_core_pipe`, directed lockstep | testbench | — | `python -X utf8 -m unittest tests.test_besm6_core_pipe_lockstep -v` | Directed lockstep на выбранных программах | Полную ISA/FPU-регрессию, SoC, периферию, плату |
