@@ -56,8 +56,9 @@ param(
   [switch]$RequireTimingGate,
   # Build profile: full = 25 MHz math-on; nomath = 25 MHz math-off;
   # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (first bitstream profile);
+  # 8m33_32k = same clocks with MEM_PROFILE=0 (32K routing/fmax experiment);
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
-  [ValidateSet('full', 'nomath', '8m33', '6m25', '5m')]
+  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '6m25', '5m')]
   [string]$Profile = 'full',
   # Diagnostic logging: --debug dumps the final placement, --debug-placer logs
   # placer internals.  Use only for investigations; logs get large.
@@ -104,6 +105,7 @@ if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
 if (-not $Sdc) {
   $Sdc = switch ($Profile) {
     '8m33'   { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '6m25'   { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
     '5m'     { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
     default  { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
@@ -118,6 +120,18 @@ switch ($Profile) {
     $top = 'besm6_tang138k_full_meas_8m33_top'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_32k' {
+    # Same clocks/SDC as 8m33; the recipe chparams MEM_PROFILE=0.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_8m33_32k.ys'
+    $statName = 'stat-8m33-32k.json'
+    $synthLogName = 'synth-8m33-32k.log'
+    $suffix = '-8m33-32k'
+    $top = 'besm6_tang138k_full_meas_8m33_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-32k'
     }
     if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
   }
@@ -175,6 +189,7 @@ if (-not $Json) {
   # (besm6_tang138k_full_meas_nomath.json), while the log/stats use a hyphen.
   $jsonName = switch ($Profile) {
     '8m33'   { 'besm6_tang138k_full_meas_8m33.json' }
+    '8m33_32k' { 'besm6_tang138k_full_meas_8m33_32k.json' }
     '6m25'   { 'besm6_tang138k_full_meas_6m25.json' }
     '5m'     { 'besm6_tang138k_full_meas_5m.json' }
     'nomath' { 'besm6_tang138k_full_meas_nomath.json' }
@@ -433,7 +448,7 @@ try {
     if ($Sdc) {
       $report = Get-ChildItem -LiteralPath $pnrOut -Filter '*-report-*.json' -File | Select-Object -First 1
       $log = Get-ChildItem -LiteralPath $pnrOut -Filter '*-pnr-*.log' -File | Select-Object -First 1
-      $gateProfile = if ($Profile -in @('full', 'nomath')) { '25m' } else { $Profile }
+      $gateProfile = if ($Profile -in @('full', 'nomath')) { '25m' } elseif ($Profile -eq '8m33_32k') { '8m33' } else { $Profile }
       $checkT = Join-Path $repo 'tools\check_timing_domains.py'
       if ($report -and $log -and (Test-Path -LiteralPath $checkT -PathType Leaf)) {
         Write-Host ''

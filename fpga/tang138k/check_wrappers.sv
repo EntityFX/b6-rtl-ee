@@ -126,6 +126,11 @@ module besm6_tang138k_full_8m33_check;
   besm6_tang138k_full_8m33_top dut ();
 endmodule
 
+// 32K main-memory variant of the 8.33 MHz full machine (real 32768 words).
+module besm6_tang138k_full_8m33_32k_check;
+  besm6_tang138k_full_8m33_32k_top dut ();
+endmodule
+
 // Intermediate 16.667 MHz integer profile.
 module besm6_tang138k_full_16m67_check;
   besm6_tang138k_full_16m67_top dut ();
