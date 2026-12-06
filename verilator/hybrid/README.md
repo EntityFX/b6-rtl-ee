@@ -5,7 +5,12 @@ media service replaced by the C++ model from the standalone
 `b6-rtl-ee-media-cpp` worktree. The RTL `besm6_media` on Icarus remains the
 signoff reference; this path is a speed harness, not media signoff.
 
-Status:
+This is the **fast functional loop**. The four simulation loops, the
+media-signoff rule and the cheap-diagnostics policy are in
+[`docs/simulation-loops.md`](../../docs/simulation-loops.md).
+
+Status (historical, pre-merge `e0ec171`; the coordinated re-measurement is
+added after the next heavy-job window):
 
 | Fixture | Result | Notes |
 | --- | --- | --- |
@@ -28,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 Defaults: `-Opt 1`, 4 build jobs, output under
 `%TEMP%\opencode\vlmachine\hybrid\build`. Use `-Force` to rebuild.
 
-Measured cost on this host (24 GB RAM / 8 threads):
+Historical cost on this host (24 GB RAM / 8 threads, pre-merge `e0ec171`):
 
 | Stage | Value |
 | --- | ---: |
@@ -40,6 +45,35 @@ Measured cost on this host (24 GB RAM / 8 threads):
 For comparison, the full-RTL hierarchical media build is ~7.5 min and 14.2 GB
 peak. The hybrid excludes `besm6_media.sv` and `besm6_media_mem_sim.sv`; only
 the compact DPI shim and the C++ model are compiled.
+
+### Fingerprinted build cache
+
+The build is content-addressed. Before doing anything it hashes:
+
+- the RTL file list and every `.sv`/`.svh` reachable through `` `include ``
+  (media is the DPI shim, not `besm6_media.sv`);
+- `sv/tb/besm6_ram.sv` and `sv/tb/besm6_machine_tb.sv`;
+- `hybrid/media_dpi.*`, `hybrid/vendor/media_*.{h,cpp}` and their include
+  closure;
+- the `-D` defines, `-PipeCore`, `-Opt`, `-CxxOpt`, the hard-coded CFLAGS/
+  LDFLAGS and the build script itself;
+- the Verilator, g++ and make versions.
+
+The 20-hex fingerprint is printed, written to `build-info.txt` and
+`fingerprint.txt`, and used as the shared cache key below
+`<parent-of-BuildRoot>\hybrid-cache\<fingerprint>`. The same key reuses the
+executable (local or shared cache); any changed input forces a clean rebuild
+and updates the cache. This is what keeps multiple worktrees from silently
+running an exe built from other RTL. Use `-CacheRoot` to relocate the shared
+cache, `-NoCache` to disable it, or `-PrintFingerprint` to inspect the key
+without building.
+
+The build watchdog now samples **only this build's process tree** (the
+`verilator`/`make` root and its descendants). It no longer scans every `g++`,
+`cc1plus`, `make` or `verilator_bin` on the host, so a concurrent build or a
+P&R job is neither charged to this build nor killed by it. `generate:` and
+`make:` report the sampled tree peak separately; `build total` reports the
+build wall time.
 
 ## Faster variants
 
@@ -118,8 +152,37 @@ Icarus compile and keeps the same plusargs and comparisons:
 ```powershell
 python -X utf8 tools/dub_regression.py `
   --out-root "$env:TEMP\opencode\dub-hybrid-D" `
-  --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-D\build\Vbesm6_machine_tb.exe"
+  --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-D\build\Vbesm6_machine_tb.exe" `
+  --jobs 2
 ```
+
+### Parallel jobs and the C# reference cache
+
+The runner builds `CSharpBridge` once before any worker and compiles the
+Icarus machine once (not used with `--hybrid-exe`). Then `--jobs N` starts up
+to N independent jobs, each with its own directory and result. Start at
+`--jobs 2` on the 4-core/8-thread host; A/B against `--jobs 4` before raising
+it for a new job mix.
+
+The C# reference result is cached under `--cache-dir` (default
+`%TEMP%\opencode\besm6-dub-cache`). The key covers the `.dub` bytes, the tape
+images, the reference source/executable identity, the instruction limit and
+`BESM6_EXECUTION_MODEL`/`BESM6_MONBOOT_ONLY`. A hit restores the exact
+`csharp-fixture` directory, so export, media planning and comparisons are
+unchanged. Delete the cache directory to force fresh reference runs; use
+`--no-cache` for a one-off uncached run.
+
+### Diagnostics are cheap by default
+
+No VCD/FST, no per-instruction trace and no periodic memory dump. The required
+evidence is one final state line, one final 32768-word memory image and the
+decoded output. On a non-PASS job, `--trace-on-fail` opts into one bounded
+rerun: `+TRACEFROM` is anchored at the failure's retired count,
+`--trace-window` (default 20000) bounds the covered instructions and
+`--trace-max-lines` (default 4000) bounds the log via a stride. The original
+output/memory evidence is not overwritten. The machine testbench has no
+snapshot/restore, so this bounded tail rerun is the supported form; when a
+checkpoint is available, restore it and rerun only the failing segment.
 
 ## Verify
 
@@ -159,6 +222,23 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 | `hybrid/minimal/*` | Earlier minimal model, retained for reference, not built |
 | `verilator/hybrid/*.ps1` | Build/check/self-test scripts |
 | `docs/hybrid-media-dpi.md` | DPI API and integration details |
+
+## Loops and media signoff
+
+| Loop | What runs | Use it for |
+| --- | --- | --- |
+| Fast functional (this directory) | full RTL CPU/bus/MMU/print/math + C++ media DPI | hosted `.dub` regression, CPU/print/math/bus/MMU pre-screen |
+| CPU/FPU | core Verilator + lockstep TBs, no media | decoder/ALU/FPU/hazard/pipeline/CPI |
+| Peripherals | small directed RTL benches (Icarus) | SD/FAT, media router/store, video/scrollback, keyboard, RTC, DMA, boot/loader |
+| Integration | full RTL / Icarus with real `besm6_media`; full-RTL hierarchical Verilator | media sign-off, final `.dub` proof, cycle-level media |
+
+**Media rule.** Any change to media semantics always requires a real-RTL
+media test. A hybrid PASS on `assem`, the B examples or Dhrystone is not
+evidence that an E57/E70/E71, drum, disk, tape, SD or FAT change is correct.
+Run the directed media benches and the full-RTL Icarus `.dub` set before
+claiming a media change is verified. The hybrid PASS also does not replace
+board-top integration/P&R, the SD protocol, or the video/scrollback/HDMI/
+keyboard paths.
 
 ## Caveats
 
