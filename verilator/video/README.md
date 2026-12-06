@@ -137,6 +137,11 @@ python -X utf8 verilator\video\compare_capture.py --no-build --only acpu_early
 
 * One heavy build at a time; do not start `build_video.ps1` while
   `nextpnr`/`yosys` is running.
+* Also respect `%TEMP%\opencode\heavy-job.lock`: if a live holder exists, the
+  P&R queue is still active even when no `nextpnr` is momentarily visible.
+* In this repository's workflow, wait for a sustained quiet window (>= 10
+  minutes with no `nextpnr`/`yosys` and no live lock holder), announce the
+  build, and then start it.  During P&R only light Icarus tests are allowed.
 * `-Jobs 4` by default.
 * No VCD/FST dump; frames are kept in a binary buffer and only completed
   frames are written.
