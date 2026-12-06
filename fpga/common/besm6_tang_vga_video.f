@@ -18,6 +18,7 @@ sv/rtl/besm6_cdc_word_fifo.sv
 sv/rtl/besm6_cdc_bundle.sv
 sv/rtl/besm6_debug_mem.sv
 sv/rtl/besm6_mem_debug_mux.sv
+sv/rtl/besm6_tang_clock.sv
 sv/rtl/besm6_tang_input.sv
 sv/rtl/besm6_tang_video_ui.sv
 sv/rtl/besm6_vga_444.sv

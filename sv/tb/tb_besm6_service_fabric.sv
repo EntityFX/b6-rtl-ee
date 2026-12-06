@@ -197,6 +197,7 @@ module tb_besm6_service_fabric;
   besm6_soc_complete_top dut (
     .clk(clk),
     .rst(rst),
+    .rst_repl_i({4{rst}}),
     .clear_i(clear_i),
     .privileged_i(privileged_i),
 

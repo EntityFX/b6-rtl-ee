@@ -273,6 +273,7 @@ module tb_besm6_soc_complete;
   besm6_soc_complete_top dut (
     .clk(clk),
     .rst(rst),
+    .rst_repl_i({4{rst}}),
     .clear_i(clear_i),
     .privileged_i(privileged_i),
     .boot_enable_i(boot_enable_i),
