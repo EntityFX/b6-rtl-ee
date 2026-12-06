@@ -14,15 +14,16 @@ Compile commands (Icarus Verilog):
 Run commands (one bounded run per geometry):
   [wide] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_wide.vvp +MAX_VID_CYCLES=16000000
   [narrow] C:\Users\sysadm\AppData\Local\Temp\iverilog-portable\app\bin\vvp.exe artifacts/sim_capture/capture_narrow.vvp +MAX_VID_CYCLES=16000000
-Compile peak RSS: 20.4 MiB
-Run peak RSS [wide]: 10.4 MiB (wall 254.2 s)
-Run peak RSS [narrow]: 10.3 MiB (wall 114.5 s)
+Compile peak RSS: 20.1 MiB
+Run peak RSS [wide]: 10.4 MiB (wall 261.0 s)
+Run peak RSS [narrow]: 10.3 MiB (wall 104.5 s)
 Overall run peak RSS: 10.4 MiB
-Peak generated-file footprint before PPM cleanup: 8.56 MiB
+Peak generated-file footprint before PPM cleanup: 8.57 MiB
 PNG layout: exact 640x480 frame at the top plus a 40-pixel label band = 640x520.
 Measured timing: SIM_CAPTURE timing h_period=800 h_low=96 v_period=420000 v_low=1600
 Measured summary: SIM_CAPTURE summary frames=6 total_de=1843200 total_X=0 failures=0
 Measured summary: SIM_CAPTURE summary frames=2 total_de=614400 total_X=0 failures=0
+Actual-PNG MENU-128 check: title=[21], list0=[41], list1=[51], list2=[61], state=[131], footer0=[221], footer1=[231], footer2=[241]; max_nonblack_row=247; nonblack_rows_>=250=0; PASS
 
 Images (one line each):
   acpu-128col-sim.png : [simulation render, not a hardware capture] ACPU page: MONSYS/assem.dub print stream (*ASSEM / HELLO, WORLD. / STOP); the full 128-column printer page, 128x48 WIDE128.

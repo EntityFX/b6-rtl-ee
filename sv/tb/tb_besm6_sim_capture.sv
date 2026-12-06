@@ -545,6 +545,93 @@ module tb_besm6_sim_capture;
     end
   endtask
 
+  // Reset the whole board-glue instance before a capture that must not inherit
+  // any framebuffer cell from a previous page.  The SoC-side inputs (menu
+  // snapshot, debug values) are TB registers and persist across this reset.
+  task automatic reset_video;
+    begin
+      @(negedge clk);
+      rst = 1'b1;
+      repeat (8) @(posedge clk);
+      @(negedge clk);
+      rst = 1'b0;
+      while (!vid_ready_o) @(posedge vid_clk);
+      $display("SIM_CAPTURE video reset vid_ready vid_clk=%0d", vid_cycle_count);
+      $fflush();
+    end
+  endtask
+
+  // Wait for the pixel domain to select the requested page/sub-view, then for
+  // a full 48x128 (or 30x80) render pass that latched that page.  fb_valid is
+  // set only after the last framebuffer cell, so this proves a complete render
+  // rather than trusting the vsync count.  Two further full frames are then
+  // waited so the scan-out frame is stable.
+  task automatic wait_full_render(input logic [1:0] want_page,
+                                  input logic want_mem,
+                                  input string what);
+    int guard;
+    begin
+      guard = 0;
+      while ((dut.u_video.page_sel_i != want_page) && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (dut.u_video.page_sel_i != want_page) begin
+        $display("SIM_CAPTURE FAIL: %s page_sel_i=%0d want=%0d",
+                 what, dut.u_video.page_sel_i, want_page);
+        $fflush();
+        failures = failures + 1;
+      end
+
+      if (want_mem) begin
+        guard = 0;
+        while (!dut.u_video.mem_view_i && (guard < 2_000_000)) begin
+          @(posedge vid_clk);
+          guard = guard + 1;
+        end
+        if (!dut.u_video.mem_view_i) begin
+          $display("SIM_CAPTURE FAIL: %s mem_view_i never asserted", what);
+          $fflush();
+          failures = failures + 1;
+        end
+      end
+
+      // Ignore a render that was already in flight for the old page.
+      guard = 0;
+      while (!(dut.u_video.rnd_active &&
+               (dut.u_video.rnd_page == want_page)) &&
+             (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!(dut.u_video.rnd_active &&
+            (dut.u_video.rnd_page == want_page))) begin
+        $display("SIM_CAPTURE FAIL: %s no render for page %0d", what, want_page);
+        $fflush();
+        failures = failures + 1;
+      end else begin
+        while (dut.u_video.rnd_active) @(posedge vid_clk);
+      end
+
+      guard = 0;
+      while (!dut.u_video.fb_valid && (guard < 2_000_000)) begin
+        @(posedge vid_clk);
+        guard = guard + 1;
+      end
+      if (!dut.u_video.fb_valid) begin
+        $display("SIM_CAPTURE FAIL: %s fb_valid never set", what);
+        $fflush();
+        failures = failures + 1;
+      end
+
+      $display("SIM_CAPTURE full_render %s page=%0d mem=%0d fb_valid=%0d rnd_idx=%0d",
+               what, want_page, want_mem, dut.u_video.fb_valid,
+               dut.u_video.rnd_idx);
+      $fflush();
+      wait_frames(2);
+    end
+  endtask
+
   // ---------------------------------------------------------------------
   // One full 640x480 frame, written as binary P6 incrementally.
   // ---------------------------------------------------------------------
@@ -682,8 +769,8 @@ module tb_besm6_sim_capture;
     if (MENU_ONLY) begin
       prepare_menu_snapshot();
       menu_active = 1'b1;
-      repeat (20) @(posedge clk);
-      wait_frames(2);
+      reset_video;
+      wait_full_render(2'd3, 1'b0, "MENU-80");
       $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
                dut.display_page, WIDE128);
       $fflush();
@@ -700,11 +787,11 @@ module tb_besm6_sim_capture;
 
       // ---- DEBUG MEMORY sub-view (M) at 80x30 -------------------------
       menu_active = 1'b0;
-      repeat (20) @(posedge clk);
+      reset_video;
       key_f3;
-      wait_frames(2);
       key_mem;
-      wait_frames(4);
+      wait_frames(2);
+      wait_full_render(2'd2, 1'b1, "MEM-80");
       $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
                mem_view_o, dut.dump_base_q, WIDE128);
       $fflush();
@@ -822,23 +909,9 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
-    // ---- DEBUG MEMORY sub-view (M) ------------------------------------
-    key_mem;
-    wait_frames(4);
-    $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
-             mem_view_o, dut.dump_base_q, WIDE128);
-    $fflush();
-    if (!mem_view_o) fail("MEMORY sub-view is not selected");
-    capture_frame("artifacts/sim_capture/mem128.ppm",
-                  de_count, nz_count, blank_nz, x_count,
-                  rows_done, cells_lit, last_cell_lit);
-    if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-128 frame DE is not 640x480");
-    if (x_count != 0) fail("MEM-128 frame contains X");
-    if (blank_nz != 0) fail("MEM-128 frame has non-black pixels outside DE");
-    total_de = total_de + de_count;
-    total_x  = total_x + x_count;
-
     // ---- Full-frame sync/DE/zero-X proof image ------------------------
+    // Capture this before the MEM/MENU resets: those resets clear the ACPU
+    // page ring, and the proof image must keep the 128-character ACPU frame.
     key_f1;
     wait_frames(2);
     measure_timing(hperiod, hlow, vperiod, vlow);
@@ -855,11 +928,34 @@ module tb_besm6_sim_capture;
     total_de = total_de + de_count;
     total_x  = total_x + x_count;
 
+    // ---- DEBUG MEMORY sub-view (M) ------------------------------------
+    // Fresh instance: no framebuffer cells from ACPU/TERM/DEBUG can survive.
+    menu_active = 1'b0;
+    reset_video;
+    key_f3;
+    key_mem;
+    wait_frames(2);                 // let the debug-memory scan/CDC settle
+    wait_full_render(2'd2, 1'b1, "MEM-128");
+    $display("SIM_CAPTURE memory sub-view mem_view=%0d base=%0d geometry=%0d",
+             mem_view_o, dut.dump_base_q, WIDE128);
+    $fflush();
+    if (!mem_view_o) fail("MEMORY sub-view is not selected");
+    capture_frame("artifacts/sim_capture/mem128.ppm",
+                  de_count, nz_count, blank_nz, x_count,
+                  rows_done, cells_lit, last_cell_lit);
+    if (de_count != H_VISIBLE * V_VISIBLE) fail("MEM-128 frame DE is not 640x480");
+    if (x_count != 0) fail("MEM-128 frame contains X");
+    if (blank_nz != 0) fail("MEM-128 frame has non-black pixels outside DE");
+    total_de = total_de + de_count;
+    total_x  = total_x + x_count;
+
     // ---- MENU page (128x48, 5x10 cells) -------------------------------
+    // Fresh instance: the MENU capture cannot inherit any framebuffer rows
+    // from the ACPU/DEBUG/proof frames.
     prepare_menu_snapshot();
     menu_active = 1'b1;
-    repeat (20) @(posedge clk);
-    wait_frames(2);
+    reset_video;
+    wait_full_render(2'd3, 1'b0, "MENU-128");
     $display("SIM_CAPTURE menu active display_page=%0d geometry=%0d",
              dut.display_page, WIDE128);
     $fflush();
