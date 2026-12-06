@@ -434,8 +434,10 @@ class TestWideSynthesis:
         counts, _ = _run_wide_synth(tmp_path, compact=0)
         blocks = _bsram_blocks(counts)
         lut = _lut_total(counts)
-        # Measured 2026-12 with Yosys 0.71+ and GW5A: 18 DPX9B, 6,209 LUT.
-        assert 16 <= blocks <= 24, (blocks, counts)
+        # Measured 2026-12 with Yosys 0.71+ and GW5A: 25 DPX9B with the merged
+        # ACPU scrollback ring and the status pre-render RAM.  The old 18-DPX9B
+        # comment predates the scrollback ring.
+        assert 16 <= blocks <= 26, (blocks, counts)
         assert 9000 <= lut <= 15000, (lut, counts)
 
     def test_wide_compact_core_maps(self, tmp_path: Path) -> None:
