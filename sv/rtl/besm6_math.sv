@@ -1174,6 +1174,18 @@ module besm6_math (
     return f_scale2(sum, k);
   endfunction
 
+  // ── Shared elementary-function results ───────────────────────────────
+  // Each call also appears in the *5x dispatch arm.  Evaluating it once on
+  // a_lat shares one inlined CORDIC/series/divider chain instead of
+  // duplicating it in both arms; the functions are pure and a_lat is stable
+  // for the whole M_EXEC request.
+  logic [47:0] b6_sin_r, b6_cos_r, b6_atan_r, b6_asin_r, b6_log_r, b6_exp_r;
+  assign b6_sin_r  = b6_sin(a_lat);
+  assign b6_cos_r  = b6_cos(a_lat);
+  assign b6_atan_r = b6_atan(a_lat);
+  assign b6_asin_r = b6_asin(a_lat);
+  assign b6_log_r  = b6_log(a_lat);
+  assign b6_exp_r  = b6_exp(a_lat);
 
   // ── BESM-6 decimal formatter for E50 017 ─────────────────────────────
   // Value = M * 2^(e-104).  V = |value| * 2^96 (192-bit fixed point).
@@ -1665,27 +1677,27 @@ module besm6_math (
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd1) begin
-                  a_o  <= b6_sin(a_lat);
+                  a_o  <= b6_sin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd2) begin
-                  a_o  <= b6_cos(a_lat);
+                  a_o  <= b6_cos_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd3) begin
-                  a_o  <= b6_atan(a_lat);
+                  a_o  <= b6_atan_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd4) begin
-                  a_o  <= b6_asin(a_lat);
+                  a_o  <= b6_asin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd5) begin
-                  a_o  <= b6_log(a_lat);
+                  a_o  <= b6_log_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd6) begin
-                  a_o  <= b6_exp(a_lat);
+                  a_o  <= b6_exp_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (m14_lat == 15'd7) begin
@@ -1774,28 +1786,28 @@ module besm6_math (
 
               C_S51, C_S52, C_S53, C_S54, C_S55, C_S56: begin
                 if (op_lat == C_S51 && m14_lat == 15'd0) begin
-                  a_o  <= b6_sin(a_lat);
+                  a_o  <= b6_sin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if ((op_lat == C_S51 && m14_lat == 15'd1) ||
                              (op_lat == C_S52 && m14_lat == 15'd0)) begin
-                  a_o  <= b6_cos(a_lat);
+                  a_o  <= b6_cos_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S53 && m14_lat == 15'd0) begin
-                  a_o  <= b6_atan(a_lat);
+                  a_o  <= b6_atan_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S54 && m14_lat == 15'd0) begin
-                  a_o  <= b6_asin(a_lat);
+                  a_o  <= b6_asin_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S55 && m14_lat == 15'd0) begin
-                  a_o  <= b6_log(a_lat);
+                  a_o  <= b6_log_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else if (op_lat == C_S56 && m14_lat == 15'd0) begin
-                  a_o  <= b6_exp(a_lat);
+                  a_o  <= b6_exp_r;
                   do_a <= 1'b1;
                   state <= M_DONE;
                 end else begin
