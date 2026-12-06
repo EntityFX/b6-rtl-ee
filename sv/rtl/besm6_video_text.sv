@@ -767,10 +767,14 @@ module besm6_video_text
       total_pages = (menu_job_count_i == 8'd0) ? 8'd1
                     : (((menu_job_count_i - 8'd1) >> 3) + 8'd1);
       nm = 88'd0;
-      case (row)
-        5'd0: c = text_at(TXT_TITLE, 28, col);
-        5'd2, 5'd3, 5'd4, 5'd5, 5'd6, 5'd7, 5'd8, 5'd9: begin
-          off  = row - 5'd2;
+      // WIDE128 has 48 text rows; rows 23..45 must stay blank.  Use explicit
+      // six-bit literals and a guard so no case-width/synthesis quirk can
+      // re-render the menu list below the footer.
+      if (row <= 6'd22) begin
+        case (row)
+        6'd0: c = text_at(TXT_TITLE, 28, col);
+        6'd2, 6'd3, 6'd4, 6'd5, 6'd6, 6'd7, 6'd8, 6'd9: begin
+          off  = row - 6'd2;
           slot = menu_page_i + 8'(off);
           if (slot < menu_job_count_i) begin
             nm = menu_slot_name(menu_names_i, off);
@@ -780,7 +784,7 @@ module besm6_video_text
               c = fat_name_char(nm, col - 7'd2);
           end
         end
-        5'd11: begin
+        6'd11: begin
           if (col == 7'd0) c = "S";
           else if (col == 7'd1) c = "T";
           else if (col == 7'd2) c = "A";
@@ -811,9 +815,9 @@ module besm6_video_text
           else if (col >= 7'd40 && col <= 7'd41)
             c = dec_at2(total_pages, 40, col);
         end
-        5'd20: c = text_at(TXT_FOOTER, 68, col);
-        5'd21: c = text_at(TXT_KEYS, 40, col);
-        5'd22: begin
+        6'd20: c = text_at(TXT_FOOTER, 68, col);
+        6'd21: c = text_at(TXT_KEYS, 40, col);
+        6'd22: begin
           if (col == 7'd0) c = "S";
           else if (col == 7'd1) c = "D";
           else if (col == 7'd3) c = sd_ok_i ? "O" : "N";
@@ -834,7 +838,8 @@ module besm6_video_text
           else if (col == 7'd24) c = "U";
         end
         default: c = SPACE;
-      endcase
+        endcase
+      end
       menu_char = c;
     end
   endfunction
@@ -842,15 +847,15 @@ module besm6_video_text
   function automatic logic [7:0] menu_attr(input logic [5:0] row);
     automatic logic [7:0] slot;
     begin
+      menu_attr = ATTR_MENU;
       slot = 8'd0;
-      if ((row >= 5'd2) && (row <= 5'd9))
-        slot = menu_page_i + 8'(row - 5'd2);
-      if ((row >= 5'd2) && (row <= 5'd9) &&
-          (slot < menu_job_count_i) &&
-          (slot == menu_selected_i))
-        menu_attr = ATTR_MENU_SEL;
-      else
-        menu_attr = ATTR_MENU;
+      // Only rows 2..9 can carry the reverse-video cursor; rows 23..45 are
+      // blank and must not inherit the selected-row attribute.
+      if ((row >= 6'd2) && (row <= 6'd9)) begin
+        slot = menu_page_i + 8'(row - 6'd2);
+        if ((slot < menu_job_count_i) && (slot == menu_selected_i))
+          menu_attr = ATTR_MENU_SEL;
+      end
     end
   endfunction
 

@@ -22,6 +22,7 @@ claimed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -94,8 +95,8 @@ FRAMES = [
     (
         "menu128",
         "menu-128x48-sim.png",
-        "MENU page (page 3) at 128x48: simulated 194-entry FAT-OK snapshot, > cursor, STATE/FILES/SEL/PAGE line and both footer lines.",
-        "MENU page  |  simulated 194 entries, FAT OK  |  128x48 WIDE128 (5x10)  |  Icarus post-fix",
+        "KNOWN OPEN BUG: 128x48 MENU still repeats the file list below the footer. Retained as bug evidence; 80x30 MENU is correct.",
+        "KNOWN OPEN BUG  |  128x48 MENU repeats below footer",
     ),
     (
         "menu80",
@@ -120,6 +121,11 @@ RUN_SPECS = [
      "frames": ["menu80", "mem80"]},
 ]
 
+# The wide MENU still repeats rows below the footer.  The branch source is
+# fingerprinted and contains the 6-bit guard, so this is a render/display bug,
+# not a capture-source problem.  Never report this image as fixed.
+KNOWN_MENU_128_BUG = True
+
 GAP_TEXT = """\
 Captured pages:
   ACPU-128, TERM, DEBUG (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
@@ -143,16 +149,15 @@ Still pending:
   * LOADING/ERROR full-screen variants from the Phase 13 plan are not
     separate pages in this core.
 
-Bug found by the 128x48 capture:
-  The first full-frame MENU capture showed the menu repeated in rows 34..47.
-  menu_char/menu_attr took a 5-bit row while WIDE128 has 48 rows (0..45), so
-  rows 32..45 truncated and re-rendered rows 0..13.  The fix keeps the row
-  width tied to ROW_W (6 bits), passes the renderer's 6-bit lr to the
-  functions without slicing, and invalidates the canonical framebuffer scan
-  on every page/MENU switch; the next full render rewrites every cell,
-  including blank rows below the footer.  tb_besm6_video_menu.sv checks that
-  rows below the footer are blank, and the committed 128x48 PNG was visually
-  checked after the fix.
+Known open bug (128x48 MENU only):
+  The 128x48 MENU image still repeats the file list below the footer.  The
+  capture source is the branch file with the 6-bit row guard (absolute path
+  and SHA-256 are printed above), and the harness resets the instance and
+  waits for a full fb_valid render.  None of that fixed the wide MENU image.
+  This is a real 128x48 MENU render/display defect, not a capture-source or
+  stale-framebuffer problem.  The 128x48 MENU is NOT fixed in this branch;
+  fix the wide render path separately.  The 80x30 MENU, octal DEBUG, MEMORY
+  128/80, ACPU-128 and full-frame captures are correct.
 
 Other notes:
   * 128x48 WIDE128 is a 138K geometry.  This is a simulation render, not a
@@ -348,6 +353,42 @@ def add_label(img: Image.Image, title: str, out_path: Path, partial: bool) -> No
     canvas.save(out_path, optimize=True)
 
 
+def verify_menu_png(path: Path) -> tuple[bool, dict[str, list[int]], int, int]:
+    """Verify the actual 128x48 MENU PNG, not just the simulation transcript.
+
+    Each 7-row strip of the title, the first three list rows, the state line
+    and the three footer lines must occur exactly once in the 640x480 frame.
+    Any duplicate strip means the list repeated; any non-black row at or below
+    y=250 means stale rows survived below the footer.
+    """
+    img = Image.open(path).convert("RGB").crop((0, 0, 640, 480))
+    px = img.load()
+
+    def strip(y0: int) -> tuple:
+        return tuple(px[x, y] for y in range(y0, y0 + 7) for x in range(640))
+
+    checks = {
+        "title": 21,
+        "list0": 41,
+        "list1": 51,
+        "list2": 61,
+        "state": 131,
+        "footer0": 221,
+        "footer1": 231,
+        "footer2": 241,
+    }
+    positions: dict[str, list[int]] = {}
+    for name, y0 in checks.items():
+        t = strip(y0)
+        positions[name] = [y for y in range(0, 480 - 6) if strip(y) == t]
+    rows = [y for y in range(480)
+            if any(px[x, y] != (0, 0, 0) for x in range(640))]
+    max_row = max(rows) if rows else 0
+    below = sum(1 for y in rows if y >= 250)
+    ok = all(len(v) == 1 for v in positions.values()) and below == 0
+    return ok, positions, max_row, below
+
+
 def parse_measurements(lines: list[str]) -> dict:
     result: dict[str, str] = {}
     for line in lines:
@@ -402,15 +443,42 @@ def main() -> int:
     run_results: dict[str, dict] = {}
     all_lines: list[str] = []
 
+    # Resolve and fingerprint the exact video RTL source used by the compile.
+    # All compile/run paths below are absolute so a relative path or a stale
+    # .f file can never resolve to the dirty main worktree.
+    video_src = (RTL / "besm6_video_text.sv").resolve()
+    video_bytes = video_src.read_bytes()
+    video_sha = hashlib.sha256(video_bytes).hexdigest()
+    video_text = video_bytes.decode("utf-8", errors="replace")
+    video_guard = ("row <= 6'd22" in video_text) and ("6'd22:" in video_text)
+    provenance = (
+        f"SOURCE besm6_video_text.sv path={video_src} sha256={video_sha} "
+        f"guard={'PASS' if video_guard else 'FAIL'}"
+    )
+    print(provenance, flush=True)
+    all_lines.append(provenance)
+    if not video_src.is_relative_to(ROOT.resolve()):
+        print(
+            f"capture source is not under the capture worktree {ROOT}",
+            file=sys.stderr,
+        )
+        return 1
+    if not video_guard:
+        print(
+            "capture source does not contain the 6-bit MENU row guard",
+            file=sys.stderr,
+        )
+        return 1
+
     for spec in RUN_SPECS:
         name = spec["name"]
         compile_cmd = [str(iverilog), "-g2012"]
         if spec["define"]:
             compile_cmd.append(f"-D{spec['define']}")
         compile_cmd += [
-            "-I", "sv/rtl", "-s", "tb_besm6_sim_capture",
-            "-o", f"artifacts/sim_capture/capture_{name}.vvp",
-            *[str(p.relative_to(ROOT)) for p in SOURCES],
+            "-I", str(RTL), "-s", "tb_besm6_sim_capture",
+            "-o", str(BUILD / f"capture_{name}.vvp"),
+            *[str(p) for p in SOURCES],
         ]
         compile_result = run_monitored(
             compile_cmd, f"compile-{name}",
@@ -423,7 +491,7 @@ def main() -> int:
             return compile_result["returncode"]
 
         run_cmd = [
-            str(vvp), f"artifacts/sim_capture/capture_{name}.vvp",
+            str(vvp), str(BUILD / f"capture_{name}.vvp"),
             f"+MAX_VID_CYCLES={args.max_cycles}",
         ]
         run_result = run_monitored(
@@ -471,6 +539,11 @@ def main() -> int:
         generated.append(png_name)
 
     png_bytes = sum((OUT / name).stat().st_size for name in generated)
+    menu_check: tuple[bool, dict[str, list[int]], int, int] | None = None
+    try:
+        menu_check = verify_menu_png(OUT / "menu-128x48-sim.png")
+    except Exception as exc:  # pragma: no cover - defensive
+        print(f"could not verify menu-128x48-sim.png: {exc}", file=sys.stderr)
     manifest_bytes = 0
     transcript_bytes = 0
     peak_disk = ppm_bytes + vvp_bytes + png_bytes
@@ -488,11 +561,17 @@ def main() -> int:
         for name, res in run_results.items()
     ]
     verdicts = measurements.get("verdicts", [])
-    status = "PASS"
-    if timed_out or len(verdicts) < len(RUN_SPECS) or not all(
-        "PASS" in v for v in verdicts
-    ):
+    menu_ok = menu_check is not None and menu_check[0]
+    base_fail = (timed_out or len(verdicts) < len(RUN_SPECS)
+                 or not all("PASS" in v for v in verdicts))
+    if base_fail:
         status = "FAILED / PARTIAL"
+    elif KNOWN_MENU_128_BUG:
+        status = "KNOWN OPEN BUG (128x48 MENU); other captures PASS"
+    elif not menu_ok:
+        status = "FAILED / PARTIAL"
+    else:
+        status = "PASS"
 
     compile_peak = max((r["peak_rss"] for r in compile_results.values()), default=0)
     run_peak = max((r["peak_rss"] for r in run_results.values()), default=0)
@@ -509,7 +588,11 @@ def main() -> int:
     lines_out.append(f"Run status: {status}")
     lines_out.append(f"Driver command: {driver_cmd}")
     lines_out.append("")
-    lines_out.append("Compile commands (Icarus Verilog):")
+    lines_out.append("Resolved capture source (absolute path used by both compiles):")
+    lines_out.append(f"  {video_src}")
+    lines_out.append(f"  sha256={video_sha}  guard={'PASS' if video_guard else 'FAIL'}")
+    lines_out.append("")
+    lines_out.append("Compile commands (Icarus Verilog, absolute paths):")
     for name, line in compile_lines:
         lines_out.append(f"  [{name}] {line}")
     lines_out.append("Run commands (one bounded run per geometry):")
@@ -528,6 +611,24 @@ def main() -> int:
         lines_out.append(f"Measured timing: {measurements['timing']}")
     for summary in measurements.get("summaries", []):
         lines_out.append(f"Measured summary: {summary}")
+    if menu_check is not None:
+        ok, positions, maxrow, below = menu_check
+        if KNOWN_MENU_128_BUG:
+            lines_out.append(
+                "Actual-PNG MENU-128 check: KNOWN OPEN BUG.  The 128x48 MENU "
+                "still repeats the file list below the footer; this is not a "
+                "pass and must not be used as proof that the wide MENU render "
+                "is fixed.  The source fingerprint above is the branch file "
+                "with the 6-bit guard; the remaining defect is in the wide "
+                "MENU render/display path."
+            )
+        else:
+            lines_out.append(
+                "Actual-PNG MENU-128 check: "
+                + ", ".join(f"{k}={v}" for k, v in positions.items())
+                + f"; max_nonblack_row={maxrow}; nonblack_rows_>=250={below}; "
+                + ("PASS" if ok else "FAIL")
+            )
     if stall_cycle is not None and timed_out:
         lines_out.append(f"Stopped at cycle: vid_clk={stall_cycle}")
     lines_out.append("")

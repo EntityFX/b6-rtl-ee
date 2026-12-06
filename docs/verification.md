@@ -834,33 +834,35 @@ A partial gallery now exists under
 Verilog, 640x480). The exact commands, per-image descriptions and measured
 values are in [`manifest.txt`](images/sim/manifest.txt).
 
-Captured: **АЦПУ-128** (one 128-character record, `END` at columns 125–127),
-**TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal M0..M15),
-**DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at 80x30,
-5 x 24 at 128x48), **MENU** in both geometries (simulated 194-entry FAT-OK
-snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and a
-full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
+Correct captures: **АЦПУ-128** (one 128-character record, `END` at columns
+125–127), **TERMINAL**, **DEBUG** (octal A/Y/K/H/IR/PC/RET/CYC with decimal
+M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at
+80x30, 5 x 24 at 128x48), **MENU at 80x30** (simulated 194-entry FAT-OK
+snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and
+the full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
 render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
 `800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
+
+**Known open bug: MENU at 128x48.** The committed
+`menu-128x48-sim.png` still repeats the file list below the footer. The
+resolved capture source is the branch file
+(`C:\projects\b6-rtl-ee-sim-screens\sv\rtl\besm6_video_text.sv`, SHA-256
+`10459575a83953a9816f59d9571699edfbbc9e05816ad992056ff6bca39e88da`), it
+contains the 6-bit row guard, and the capture resets the instance and waits
+for a full `fb_valid` render. None of that fixed the wide image, so this is a
+real 128x48 MENU render/display defect, not a capture-source or stale
+framebuffer issue. Do **not** treat the 128x48 MENU as fixed; fix it
+separately. The 80x30 MENU is correct.
 
 The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
 behind the idle-cycle debug port; it is a deterministic capture stub, not a
 CPU/DRAM run. The MENU page uses a simulated 194-entry FAT-OK snapshot; no SD
 card or FAT scan is present in the bench.
 
-The 128x48 MENU capture exposed a real rendering defect: `menu_char` and
-`menu_attr` took a 5-bit row while WIDE128 has 48 rows (0..45), so rows 32..45
-truncated and repeated rows 0..13 in the lower half. The row width is now tied
-to `ROW_W`, the renderer passes its 6-bit `lr` without slicing, and the
-canonical framebuffer scan is invalidated on every page/MENU switch; the next
-full render rewrites every cell, including blank rows below the footer. The
-committed PNGs were visually checked after the fix; `tb_besm6_video_menu.sv`
-also checks that rows below the footer stay blank.
-
-Still pending: MENU SCAN/LOAD/DONE/ERROR state variants (supported by the
-page, not separately captured), and the LOADING/ERROR full-screen variants
-from the Phase 13 plan. The gallery remains a set of images plus this short
-section — no new Markdown document.
+Still pending: the 128x48 MENU repeat, MENU SCAN/LOAD/DONE/ERROR state
+variants (supported by the page, not separately captured), and the
+LOADING/ERROR full-screen variants from the Phase 13 plan. The gallery remains
+a set of images plus this short section — no new Markdown document.
 
 ### 5.2. Hybrid media DPI details
 

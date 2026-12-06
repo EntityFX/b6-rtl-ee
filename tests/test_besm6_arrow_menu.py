@@ -56,6 +56,8 @@ class ArrowMenuSourceTests(unittest.TestCase):
         # visible framebuffer must be invalidated on a page switch.
         self.assertIn("menu_char(input logic [5:0] row", video)
         self.assertIn("menu_attr(input logic [5:0] row", video)
+        self.assertIn("if (row <= 6'd22)", video)
+        self.assertIn("6'd22:", video)
         self.assertIn("fb_page_switch", video)
         self.assertTrue((TB / "tb_besm6_video_menu.sv").is_file())
         self.assertTrue((TB / "tb_besm6_menu_194.sv").is_file())
