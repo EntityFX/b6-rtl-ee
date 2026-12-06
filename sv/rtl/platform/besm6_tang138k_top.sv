@@ -77,6 +77,11 @@ module besm6_tang138k_top #(
   // Board top uses the pipeline core by default (CPI 2.9194 vs 4.190).
   // Set 0 to restore the golden four-phase core.
   parameter bit          PIPE_CORE       = 1'b1,
+  // Select hosted services independently; legacy compile-time defines may
+  // still force individual services off in the wrapper.
+  parameter bit          ENABLE_MATH     = 1'b1,
+  parameter bit          ENABLE_PRINT    = 1'b1,
+  parameter bit          ENABLE_MEDIA    = 1'b1,
   // First raw SD sector of the media map (see besm6_media_sd_store).  The
   // FAT/menu image uses 24576 (12 MiB); 0 is the legacy media-only layout.
   parameter int          MEDIA_SD_BASE_SECTOR = 0,
@@ -534,6 +539,9 @@ module besm6_tang138k_top #(
     // compatibility mode keeps the default direct/identity behavior.
     .PAGED_MMU(1'b1),
     .PIPE_CORE(PIPE_CORE),
+    .ENABLE_MATH(ENABLE_MATH),
+    .ENABLE_PRINT(ENABLE_PRINT),
+    .ENABLE_MEDIA(ENABLE_MEDIA),
     // Time-of-day RTC divider and any other clock-derived service timing.
     .CLK_HZ(SOC_CLK_HZ)
   ) u_soc (

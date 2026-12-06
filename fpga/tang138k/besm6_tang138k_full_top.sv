@@ -64,6 +64,9 @@ module besm6_tang138k_full_top #(
   // 1 = 128x48 grid of 5x10 cells (128-column АЦПУ page).  This is the full
   // 138K video profile; set 0 for the smaller 80x30 8x16 page.
   parameter bit          VIDEO_WIDE128  = 1'b1,
+  parameter bit          ENABLE_MATH    = 1'b1,
+  parameter bit          ENABLE_PRINT   = 1'b1,
+  parameter bit          ENABLE_MEDIA   = 1'b1,
   parameter int          PLL_IMPL       = 0
 ) (
   input  logic        clk_50m_i,
@@ -109,6 +112,9 @@ module besm6_tang138k_full_top #(
     .DRUM_ALIAS_BANKS(1'b0),
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
+    .ENABLE_MATH(ENABLE_MATH),
+    .ENABLE_PRINT(ENABLE_PRINT),
+    .ENABLE_MEDIA(ENABLE_MEDIA),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
     .SD_MENU(1'b1),
     .VIDEO_ENABLE(VIDEO_ENABLE),

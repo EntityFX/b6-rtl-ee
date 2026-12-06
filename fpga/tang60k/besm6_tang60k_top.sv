@@ -42,7 +42,10 @@ module besm6_tang60k_top #(
   parameter bit          SD_MENU = 1'b1,
   // 0 = divide-by-2 25 MHz clock stub; 1 = generated Gowin PLLA (supplied
   // separately).  See besm6_tang_clock.sv.
-  parameter int          PLL_IMPL = 0
+  parameter int          PLL_IMPL = 0,
+  parameter bit          ENABLE_MATH  = 1'b1,
+  parameter bit          ENABLE_PRINT = 1'b1,
+  parameter bit          ENABLE_MEDIA = 1'b1
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -86,6 +89,9 @@ module besm6_tang60k_top #(
     .DRUM_ALIAS_BANKS(1'b0),
     .DRUM_ON_SD(1'b1),
     .PIPE_CORE(1'b1),
+    .ENABLE_MATH(ENABLE_MATH),
+    .ENABLE_PRINT(ENABLE_PRINT),
+    .ENABLE_MEDIA(ENABLE_MEDIA),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
     .SD_MENU(SD_MENU),
     .VIDEO_ENABLE(1'b1),

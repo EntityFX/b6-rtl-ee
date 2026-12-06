@@ -124,7 +124,12 @@ module besm6_soc_complete_top #(
   parameter bit PIPE_CORE   = 1'b0,
   // Actual SoC clock frequency.  Propagated to the hosted time-of-day RTC
   // (10 Hz tick) and available to any other clock-derived service timing.
-  parameter int CLK_HZ      = 25_000_000
+  parameter int CLK_HZ      = 25_000_000,
+  // Hosted services are independent elaboration-time options. Legacy defines
+  // in besm6_xc_wrapper still override these settings when present.
+  parameter bit ENABLE_MATH  = 1'b1,
+  parameter bit ENABLE_PRINT = 1'b1,
+  parameter bit ENABLE_MEDIA = 1'b1
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -1504,7 +1509,10 @@ module besm6_soc_complete_top #(
   // ---------------------------------------------------------------------
   besm6_xc_wrapper #(
     // The RTC (E50 067 DATE*, CTIME/STIME) derives its 10 Hz tick from this.
-    .CLK_HZ(CLK_HZ)
+    .CLK_HZ(CLK_HZ),
+    .ENABLE_MATH(ENABLE_MATH),
+    .ENABLE_PRINT(ENABLE_PRINT),
+    .ENABLE_MEDIA(ENABLE_MEDIA)
   ) u_xc (
     .clk(clk),
     .rst(rst_boot),

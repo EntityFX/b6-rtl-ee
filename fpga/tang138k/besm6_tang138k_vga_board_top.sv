@@ -52,6 +52,9 @@ module besm6_tang138k_vga_board_top #(
   // Override with 0 for the 32K routing/fmax experiment; the 6:6:6 VGA port
   // set is unchanged.
   parameter int MEM_PROFILE = 1,
+  parameter bit ENABLE_MATH  = 1'b1,
+  parameter bit ENABLE_PRINT = 1'b1,
+  parameter bit ENABLE_MEDIA = 1'b1,
   // 0 = integer-divider stub; 1 = generated Gowin PLLA (supplied separately).
   parameter int PLL_IMPL    = 0
 ) (
@@ -92,6 +95,9 @@ module besm6_tang138k_vga_board_top #(
     .VIDEO_ENABLE(1'b1),
     .VIDEO_COMPACT(1'b0),
     .VIDEO_WIDE128(1'b1),
+    .ENABLE_MATH (ENABLE_MATH),
+    .ENABLE_PRINT(ENABLE_PRINT),
+    .ENABLE_MEDIA(ENABLE_MEDIA),
     .PLL_IMPL    (PLL_IMPL)
   ) dut (
     .clk_50m_i   (clk_50m_i),

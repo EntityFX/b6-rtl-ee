@@ -63,9 +63,10 @@ class ServiceBuildOptionSourceTests(unittest.TestCase):
         # The fine-grained options only tie off the other service.
         self.assertIn("`ifdef BESM6_MEDIA_ONLY", wrapper)
         self.assertIn("`ifdef BESM6_PRINT_ONLY", wrapper)
-        # Nothing is defined by default, so the base path keeps all three
-        # instances (the tie-off branches are conditional).
-        self.assertIn("`else\n  besm6_print u_print (", wrapper)
+        # Defaults keep all three instances; parameters and legacy options
+        # independently control their elaboration.
+        for name in ("MATH", "PRINT", "MEDIA"):
+            self.assertIn(f"if (ENABLE_{name} && LEGACY_{name}_ENABLED)", wrapper)
 
     def test_print_noreal_is_opt_in(self):
         text = (RTL / "besm6_print.sv").read_text(encoding="utf-8")

@@ -98,7 +98,12 @@ module besm6_xc_wrapper #(
   // SoC clock rate for the time-of-day divider.  Board tops with a non-25 MHz
   // SoC clock should override this parameter.
   parameter int          CLK_HZ       = 25_000_000,
-  parameter logic [47:0] RTC_INIT_DATE = 48'h101C92345560
+  parameter logic [47:0] RTC_INIT_DATE = 48'h101C92345560,
+  // Elaboration-time service selection. Legacy BESM6_* defines can still
+  // force a service off and take precedence over these parameters.
+  parameter bit          ENABLE_MATH  = 1'b1,
+  parameter bit          ENABLE_PRINT = 1'b1,
+  parameter bit          ENABLE_MEDIA = 1'b1
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -1213,138 +1218,37 @@ module besm6_xc_wrapper #(
   // -------------------------------------------------------------------------
   // Service instances.
   // -------------------------------------------------------------------------
+  // Defines are compatibility overrides: an explicit legacy restriction
+  // always wins over an enabled parameter. Defining both *_ONLY options
+  // retains the historical result: all three services are tied off.
 `ifdef BESM6_EXTERNAL_SERVICES
-  // Area/release config: math/print/media are external or absent.  The
-  // dispatcher still classifies opcodes and traps; no service logic is
-  // synthesized.  The default (no define) keeps the exact RTL services.
-  assign math_busy = 1'b0;
-  assign math_done = 1'b0;
-  assign math_a = 48'd0;
-  assign math_a_we = 1'b0;
-  assign math_y = 48'd0;
-  assign math_y_we = 1'b0;
-  assign math_r = 6'd0;
-  assign math_r_we = 1'b0;
-  assign math_m14 = 15'd0;
-  assign math_m14_we = 1'b0;
-  assign math_halt = 1'b0;
-  assign math_trap = 1'b1;
-  assign math_unsup = 1'b1;
-  assign math_char = 8'd0;
-  assign math_char_we = 1'b0;
-  assign math_mem_req = 1'b0;
-  assign math_mem_write = 1'b0;
-  assign math_mem_addr = 15'd0;
-  assign math_mem_wdata = 48'd0;
-
-  assign print_busy = 1'b0;
-  assign print_done = 1'b0;
-  assign print_a = 48'd0;
-  assign print_a_we = 1'b0;
-  assign print_y = 48'd0;
-  assign print_y_we = 1'b0;
-  assign print_r = 6'd0;
-  assign print_r_we = 1'b0;
-  assign print_m14 = 15'd0;
-  assign print_m14_we = 1'b0;
-  assign print_halt = 1'b0;
-  assign print_trap = 1'b1;
-  assign print_unsup = 1'b1;
-  assign print_char = 8'd0;
-  assign print_char_we = 1'b0;
-  assign print_mem_req = 1'b0;
-  assign print_mem_write = 1'b0;
-  assign print_mem_addr = 15'd0;
-  assign print_mem_wdata = 48'd0;
-  assign print_finished_o = 1'b1;
-
-  assign media_busy = 1'b0;
-  assign media_done = 1'b0;
-  assign media_a = 48'd0;
-  assign media_a_we = 1'b0;
-  assign media_y = 48'd0;
-  assign media_y_we = 1'b0;
-  assign media_r = 6'd0;
-  assign media_r_we = 1'b0;
-  assign media_m14 = 15'd0;
-  assign media_m14_we = 1'b0;
-  assign media_halt = 1'b0;
-  assign media_trap = 1'b1;
-  assign media_unsup = 1'b1;
-  assign media_char = 8'd0;
-  assign media_char_we = 1'b0;
-  assign media_mem_req = 1'b0;
-  assign media_mem_write = 1'b0;
-  assign media_mem_addr = 15'd0;
-  assign media_mem_wdata = 48'd0;
-
-  // Service-side external interfaces are quiescent in the area config.
-  assign volume_query_req_o = 1'b0;
-  assign volume_query_index_o = '0;
-  assign volume_attach_index_o = '0;
-  assign volume_attach_unit_o = '0;
-  assign volume_attach_writable_o = 1'b0;
-  assign file_req_o = 1'b0;
-  assign file_op_o = '0;
-  assign file_disc_o = '0;
-  assign file_name_o = '0;
-  assign file_unit_o = '0;
-  assign file_index_o = '0;
-  assign file_zones_o = '0;
-  assign file_write_o = 1'b0;
-  assign release_pulse_o = 1'b0;
-  assign release_mask_o = '0;
-  assign attach_pulse_o = 1'b0;
-  assign attach_mask_o = '0;
-  assign attach_unit_o = '0;
-  assign attach_slot_o = '0;
-  assign attach_writable_o = 1'b0;
-  assign attach_kind_o = '0;
-  assign attach_zero_o = 1'b0;
-  assign media_valid_mask_o = '0;
-  assign media_writable_mask_o = '0;
-  assign media_findable_mask_o = '0;
-  assign media_slot_owned_mask_o = '0;
-  assign media_mem_rd_req_o = 1'b0;
-  assign media_mem_rd_addr_o = '0;
-  assign media_mem_wr_req_o = 1'b0;
-  assign media_mem_wr_addr_o = '0;
-  assign media_mem_wr_wdata_o = '0;
+  localparam bit LEGACY_MATH_ENABLED = 1'b0;
+  localparam bit LEGACY_PRINT_ENABLED = 1'b0;
+  localparam bit LEGACY_MEDIA_ENABLED = 1'b0;
 `else
   `ifdef BESM6_NO_HOSTED_MATH
-    `define BESM6_INTERNAL_MATH_TIED_OFF
-  `endif
-  `ifdef BESM6_PRINT_ONLY
-    `define BESM6_INTERNAL_MATH_TIED_OFF
+    localparam bit LEGACY_MATH_ENABLED = 1'b0;
+  `elsif BESM6_PRINT_ONLY
+    localparam bit LEGACY_MATH_ENABLED = 1'b0;
+  `elsif BESM6_MEDIA_ONLY
+    localparam bit LEGACY_MATH_ENABLED = 1'b0;
+  `else
+    localparam bit LEGACY_MATH_ENABLED = 1'b1;
   `endif
   `ifdef BESM6_MEDIA_ONLY
-    `define BESM6_INTERNAL_MATH_TIED_OFF
-  `endif
-
-  `ifdef BESM6_INTERNAL_MATH_TIED_OFF
-  // Board build: drop the 192-bit hosted math CORDIC (the alumacc/LUT
-  // bottleneck); *50..*56 trap.  The fine-grained PRINT_ONLY/MEDIA_ONLY
-  // options mean "only that service", so math is tied off there too.
-  assign math_busy = 1'b0;
-  assign math_done = 1'b0;
-  assign math_a = 48'd0;
-  assign math_a_we = 1'b0;
-  assign math_y = 48'd0;
-  assign math_y_we = 1'b0;
-  assign math_r = 6'd0;
-  assign math_r_we = 1'b0;
-  assign math_m14 = 15'd0;
-  assign math_m14_we = 1'b0;
-  assign math_halt = 1'b0;
-  assign math_trap = 1'b1;
-  assign math_unsup = 1'b1;
-  assign math_char = 8'd0;
-  assign math_char_we = 1'b0;
-  assign math_mem_req = 1'b0;
-  assign math_mem_write = 1'b0;
-  assign math_mem_addr = 15'd0;
-  assign math_mem_wdata = 48'd0;
+    localparam bit LEGACY_PRINT_ENABLED = 1'b0;
   `else
+    localparam bit LEGACY_PRINT_ENABLED = 1'b1;
+  `endif
+  `ifdef BESM6_PRINT_ONLY
+    localparam bit LEGACY_MEDIA_ENABLED = 1'b0;
+  `else
+    localparam bit LEGACY_MEDIA_ENABLED = 1'b1;
+  `endif
+`endif  // BESM6_EXTERNAL_SERVICES
+
+  generate
+    if (ENABLE_MATH && LEGACY_MATH_ENABLED) begin : g_math
   besm6_math u_math (
     .clk(clk),
     .rst(rst),
@@ -1380,35 +1284,29 @@ module besm6_xc_wrapper #(
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i)
   );
-  `endif
-  `undef BESM6_INTERNAL_MATH_TIED_OFF
+    end else begin : g_math_disabled
+  assign math_busy = 1'b0;
+  assign math_done = 1'b0;
+  assign math_a = 48'd0;
+  assign math_a_we = 1'b0;
+  assign math_y = 48'd0;
+  assign math_y_we = 1'b0;
+  assign math_r = 6'd0;
+  assign math_r_we = 1'b0;
+  assign math_m14 = 15'd0;
+  assign math_m14_we = 1'b0;
+  assign math_halt = 1'b0;
+  assign math_trap = 1'b1;
+  assign math_unsup = 1'b1;
+  assign math_char = 8'd0;
+  assign math_char_we = 1'b0;
+  assign math_mem_req = 1'b0;
+  assign math_mem_write = 1'b0;
+  assign math_mem_addr = 15'd0;
+  assign math_mem_wdata = 48'd0;
+    end
 
-`ifdef BESM6_MEDIA_ONLY
-  // Fine-grained build: media service only.  Print is tied off exactly like
-  // BESM6_EXTERNAL_SERVICES does for all services, so *64 requests trap and no
-  // print logic is synthesized.  print_finished_o stays high so the E71
-  // terminal flush request is immediately acknowledged (nothing to flush).
-  assign print_busy = 1'b0;
-  assign print_done = 1'b0;
-  assign print_a = 48'd0;
-  assign print_a_we = 1'b0;
-  assign print_y = 48'd0;
-  assign print_y_we = 1'b0;
-  assign print_r = 6'd0;
-  assign print_r_we = 1'b0;
-  assign print_m14 = 15'd0;
-  assign print_m14_we = 1'b0;
-  assign print_halt = 1'b0;
-  assign print_trap = 1'b1;
-  assign print_unsup = 1'b1;
-  assign print_char = 8'd0;
-  assign print_char_we = 1'b0;
-  assign print_mem_req = 1'b0;
-  assign print_mem_write = 1'b0;
-  assign print_mem_addr = 15'd0;
-  assign print_mem_wdata = 48'd0;
-  assign print_finished_o = 1'b1;
-`else
+    if (ENABLE_PRINT && LEGACY_PRINT_ENABLED) begin : g_print
   besm6_print u_print (
     .clk(clk),
     .rst(rst),
@@ -1446,61 +1344,30 @@ module besm6_xc_wrapper #(
     .mem_rdata_i(mem_rdata_i),
     .mem_ready_i(mem_ready_i)
   );
-`endif  // BESM6_MEDIA_ONLY
+    end else begin : g_print_disabled
+  assign print_busy = 1'b0;
+  assign print_done = 1'b0;
+  assign print_a = 48'd0;
+  assign print_a_we = 1'b0;
+  assign print_y = 48'd0;
+  assign print_y_we = 1'b0;
+  assign print_r = 6'd0;
+  assign print_r_we = 1'b0;
+  assign print_m14 = 15'd0;
+  assign print_m14_we = 1'b0;
+  assign print_halt = 1'b0;
+  assign print_trap = 1'b1;
+  assign print_unsup = 1'b1;
+  assign print_char = 8'd0;
+  assign print_char_we = 1'b0;
+  assign print_mem_req = 1'b0;
+  assign print_mem_write = 1'b0;
+  assign print_mem_addr = 15'd0;
+  assign print_mem_wdata = 48'd0;
+  assign print_finished_o = 1'b1;
+    end
 
-`ifdef BESM6_PRINT_ONLY
-  // Fine-grained build: print service only.  Media is tied off exactly like
-  // BESM6_EXTERNAL_SERVICES does, so *57/*70/*71 trap and no media logic or
-  // external media interface logic is synthesized.  The E71 print-flush request
-  // is unused because the media service cannot run.
-  assign media_busy = 1'b0;
-  assign media_done = 1'b0;
-  assign media_a = 48'd0;
-  assign media_a_we = 1'b0;
-  assign media_y = 48'd0;
-  assign media_y_we = 1'b0;
-  assign media_r = 6'd0;
-  assign media_r_we = 1'b0;
-  assign media_m14 = 15'd0;
-  assign media_m14_we = 1'b0;
-  assign media_halt = 1'b0;
-  assign media_trap = 1'b1;
-  assign media_unsup = 1'b1;
-  assign media_char = 8'd0;
-  assign media_char_we = 1'b0;
-  assign media_mem_req = 1'b0;
-  assign media_mem_write = 1'b0;
-  assign media_mem_addr = 15'd0;
-  assign media_mem_wdata = 48'd0;
-
-  assign volume_query_req_o = 1'b0;
-  assign volume_query_index_o = '0;
-  assign volume_attach_index_o = '0;
-  assign volume_attach_unit_o = '0;
-  assign volume_attach_writable_o = 1'b0;
-  assign file_req_o = 1'b0;
-  assign file_op_o = '0;
-  assign file_disc_o = '0;
-  assign file_name_o = '0;
-  assign file_unit_o = '0;
-  assign file_index_o = '0;
-  assign file_zones_o = '0;
-  assign file_write_o = 1'b0;
-  assign release_pulse_o = 1'b0;
-  assign release_mask_o = '0;
-  assign attach_pulse_o = 1'b0;
-  assign attach_mask_o = '0;
-  assign attach_unit_o = '0;
-  assign attach_slot_o = '0;
-  assign attach_writable_o = 1'b0;
-  assign attach_kind_o = '0;
-  assign attach_zero_o = 1'b0;
-  assign media_mem_rd_req_o = 1'b0;
-  assign media_mem_rd_addr_o = '0;
-  assign media_mem_wr_req_o = 1'b0;
-  assign media_mem_wr_addr_o = '0;
-  assign media_mem_wr_wdata_o = '0;
-`else
+    if (ENABLE_MEDIA && LEGACY_MEDIA_ENABLED) begin : g_media
 `ifdef BESM6_HYBRID_MEDIA
   // Hybrid speed harness: media semantics live behind a DPI-C model.  The
   // real besm6_media remains the default and the Icarus signoff reference.
@@ -1605,8 +1472,65 @@ module besm6_xc_wrapper #(
     .mem_wr_ready_i(media_mem_wr_ready_i),
     .mem_wr_error_i(media_mem_wr_error_i)
   );
-`endif  // BESM6_PRINT_ONLY
-`endif  // BESM6_EXTERNAL_SERVICES
+    end else begin : g_media_disabled
+  assign media_busy = 1'b0;
+  assign media_done = 1'b0;
+  assign media_a = 48'd0;
+  assign media_a_we = 1'b0;
+  assign media_y = 48'd0;
+  assign media_y_we = 1'b0;
+  assign media_r = 6'd0;
+  assign media_r_we = 1'b0;
+  assign media_m14 = 15'd0;
+  assign media_m14_we = 1'b0;
+  assign media_halt = 1'b0;
+  assign media_trap = 1'b1;
+  assign media_unsup = 1'b1;
+  assign media_char = 8'd0;
+  assign media_char_we = 1'b0;
+  assign media_mem_req = 1'b0;
+  assign media_mem_write = 1'b0;
+  assign media_mem_addr = 15'd0;
+  assign media_mem_wdata = 48'd0;
+
+  // Service-side external interfaces are quiescent in the area config.
+  assign volume_query_req_o = 1'b0;
+  assign volume_query_index_o = '0;
+  assign volume_attach_index_o = '0;
+  assign volume_attach_unit_o = '0;
+  assign volume_attach_writable_o = 1'b0;
+  assign file_req_o = 1'b0;
+  assign file_op_o = '0;
+  assign file_disc_o = '0;
+  assign file_name_o = '0;
+  assign file_unit_o = '0;
+  assign file_index_o = '0;
+  assign file_zones_o = '0;
+  assign file_write_o = 1'b0;
+  assign release_pulse_o = 1'b0;
+  assign release_mask_o = '0;
+  assign attach_pulse_o = 1'b0;
+  assign attach_mask_o = '0;
+  assign attach_unit_o = '0;
+  assign attach_slot_o = '0;
+  assign attach_writable_o = 1'b0;
+  assign attach_kind_o = '0;
+  assign attach_zero_o = 1'b0;
+  assign media_valid_mask_o = '0;
+  assign media_writable_mask_o = '0;
+  assign media_findable_mask_o = '0;
+  assign media_slot_owned_mask_o = '0;
+  assign media_mem_rd_req_o = 1'b0;
+  assign media_mem_rd_addr_o = '0;
+  assign media_mem_wr_req_o = 1'b0;
+  assign media_mem_wr_addr_o = '0;
+  assign media_mem_wr_wdata_o = '0;
+`ifdef BESM6_MEDIA_PRINT_FLUSH
+      // No media engine can request a flush in this configuration.
+      assign media_print_flush_req = 1'b0;
+`endif
+    end
+  endgenerate
 
 endmodule
 
