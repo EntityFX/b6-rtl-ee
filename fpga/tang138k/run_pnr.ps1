@@ -45,12 +45,24 @@ param(
 [string]$Top = '',
   [string]$OutDir = '',
 
+  # CST override for measurement/experiment wrappers.  Empty keeps the real
+  # Dock CST.  The 60K harness has the same switch.
+  [string]$Cst = '',
+
   # String[] so `pwsh -File ... -Beta 0.5,0.8,1.0` works: -File does not
   # convert a comma-separated token into a Double[] itself.
   [string[]]$Beta = @('0.5', '0.8', '1.0'),
   [int]$Seed = 1,
   [int]$Threads = 0,
   [double]$Freq = 25.0,
+
+  # Placer knobs for dense/high-utilisation experiments: the default heap
+  # cell-placement timeout (8) and control-set awareness can fail to legalise
+  # an otherwise fitting design.  -1 leaves the timeout at the tool default.
+  [ValidateSet('heap', 'sa', 'static')]
+  [string]$Placer = 'heap',
+  [switch]$PlacerNoCtrlSet,
+  [int]$PlacerCellTimeout = -1,
 
   [string]$Sdc = '',
   [switch]$NoSdc,
@@ -107,7 +119,7 @@ function Format-BetaValue([double]$Value) {
   return $text
 }
 
-$cst = Join-Path $PSScriptRoot 'tang138k_dock.cst'
+$cst = if ($Cst) { $Cst } else { Join-Path $PSScriptRoot 'tang138k_dock.cst' }
 $sdcDefault = Join-Path $PSScriptRoot 'tang138k.sdc'
 $smokeSv = Join-Path $root 'fpga\common\pnr_smoke_counter.sv'
 $parser = Join-Path $root 'tools\pnr_report.py'
@@ -305,10 +317,16 @@ foreach ($betaValue in $Beta) {
     '--log', $log,
     '--seed', "$Seed",
     '--threads', "$Threads",
-    '--placer', 'heap',
-    '--placer-heap-beta', $betaText,
+    '--placer', $Placer,
     '--top', $top
   )
+  if ($Placer -eq 'heap') {
+    $pnrArgs += @('--placer-heap-beta', $betaText)
+    if ($PlacerNoCtrlSet) { $pnrArgs += '--placer-heap-no-ctrl-set' }
+    if ($PlacerCellTimeout -ge 0) {
+      $pnrArgs += @('--placer-heap-cell-placement-timeout', "$PlacerCellTimeout")
+    }
+  }
   if ($useSdc) { $pnrArgs += @('--sdc', $Sdc) }
   if ($PackOnly) { $pnrArgs += '--pack-only' }
   elseif ($NoRoute) { $pnrArgs += '--no-route' }
