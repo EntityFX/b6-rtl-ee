@@ -782,10 +782,17 @@ console-min used `BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL`, legacy `SD_MENU=0`.
 Artifacts: `fpga/tang60k/logs/pnr-Full-20261205-143854/` and
 `...-165057/` (gitignored).
 
-**The full FAT menu + media console does not fit 60B:** print + SD-menu
-placement fails, and `besm6_media` alone is 66 943 LUT1-4. That is the 138K
-profile. The 60B console-min limits are: no FAT/`.JOB` menu (raw SD), no media
-extracodes (`*70`), real number formats 3/11 trap, no video/HDMI.
+**60K MIN full UI (2026-12-06): area fits, placement fails.** With the
+streamed SD SPI and the single-port 194-entry list, the FAT/`.JOB` menu +
+compact video + print-only profile maps to **47 805 LUT1-4** and packs to
+**57 261 / 59 904 LUT4 (95.6 %)**, **111 / 118 BSRAM (94.1 %)**. The heap
+placer still reports `Unable to find legal placement` at beta 0.5/0.8, so
+there is no bitstream. After the debug-memory merge, `dump_ram` also infers
+`SDPX9B`, whose `RESETB` port does not match the installed GW5A cell model;
+the updated 60K filelist therefore fails synthesis until that page is dropped
+or remapped. See [`performance.md`](performance.md) §2.10. The 60B
+console-min remains the buildable fallback: no FAT/`.JOB` menu (raw SD), no
+media extracodes (`*70`), real number formats 3/11 trap, no video/HDMI.
 
 **OSS P&R smoke (tiny counter on the real CST, 2026-12-05, beta 0.8, seed 1,
 `-Freq 50`):**
