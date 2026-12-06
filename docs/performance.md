@@ -460,6 +460,46 @@ The raw `besm6_timer` has no divider: software must scale its compare value by
 the last column.  UART/key/SD dividers are derived from `SOC_CLK_HZ`; do not
 set them by hand.
 
+**D1 SD page-buffer pipeline (measured block OOC).**  `besm6_media_sd_store`
+now registers the page-BRAM strobes/address/data one cycle before the access
+and has matching `ST_ACCESS_RD1`/`ST_WB_RD1` read-wait states.  All SD store,
+loader, menu and router tests pass.  Block abc9: store LUT1–4 **1235 → 1226
+(−9)**, longest chain **25 → 24 cells**; loader OOC longest **42 → 42**.  The
+previously reported 185-cell `page_buf` cone is **not reproduced in either
+block OOC**, so it is a cross-module full-top cone and must be re-measured on
+the next full netlist.  This is a negative block-level result, not a claim that
+the integrated cone was fixed.
+
+**D2 print two-cycle `mul10_160` (measured variant + calculated DFF).**  The
+real engine now does low-80 bits + 4-bit carry in `S_REAL_M10L`, then
+high-80 + carry in `S_REAL_M10H`, and uses two 80-bit compares instead of one
+160-bit compare.  Print vector TB (all real cases), E71 flush, flow control and
+deferred print pass; the deferred filelist now includes `besm6_rtc.sv`.
+Measured pre-D2 (78810d4): **9023 LUT1–4 / 1413 ALU / 1995 DFF / 185-cell
+chain**.  Measured D2 variant with a 160-bit input snapshot: **9157 / 1423 /
+2238 / 160**.  The committed version removes the snapshot (`calc_a` is stable
+during both multiply states): **~2078 DFF by calculation**, LUT/chain expected
+≈9157/160 but not re-synthesized while the 8.33 build owns the lock.  The
+remaining 160-cell print chain starts at `itm_map`, not the decimal engine.
+
+**D4 LUT-branch video verification (static).**  In `opt/138k-lut` the pixel
+path no longer contains variable `hc/5`, `hc%5`, `vc/10`, `vc%10`
+(`fb_rd_addr` uses registered `hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` use
+`hc_pix_q`/`vc_pix_q`).  Remaining arithmetic is constant and small:
+`phys_row` is a compare/subtract by 48 (not a divider), `page_addr * 128` is a
+shift, `(row-TEXT_TOP)*MEM_WPR` is a shift/add for `MEM_WPR=5`, `div10_8` is a
+constant ×205>>11 in the status/decimal formatter, and `dec_digit`'s `%10` is
+only on a 3-bit loop constant.  No 12-bit variable divider remains on
+`fb_rd_addr`/`hc_d1`/`vc_d1`.
+
+**D5 pre-render fallback (design only).**  If a formatter cone remains, use a
+128×48×16 pre-render page RAM (**6 DPX9B**; one shared DEBUG/MENU RAM), filled
+during blanking by the existing `debug_char`/`menu_char` functions at 2 clocks
+per cell (12,288 clocks, well inside the ~36,000-clock vblank), then scanned
+like `page0`/`page1`.  Budget: **213 → 219 / 340 BSRAM (64.4 %), 121 free**;
+separate DEBUG+MENU RAMs would be 225/340.  Details and validation plan:
+`docs/video-prerender-fallback.md`.
+
 ## 3. Optimization backlog
 
 Savings are **estimates**, not measured results, and are not additive: several
