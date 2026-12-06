@@ -300,6 +300,75 @@ module besm6_video_text
   /* verilator lint_on UNUSEDSIGNAL */
   logic        fb_we, fb_valid;
 
+  // ── pre-rendered status bar (top two rows) ───────────────────────────
+  // The status formatter (time/retired/cycles/CPI/page/flags) is expensive
+  // and used to sit in the framebuffer scan path.  Pre-render the 2 x FB_COLS
+  // cells into a small single-port RAM during active video; the vblank
+  // framebuffer renderer reads the RAM instead of calling status_char.
+  localparam int STATUS_COLS  = FB_COLS;
+  localparam int STATUS_CELLS = 2 * STATUS_COLS;
+  localparam int STATUS_AW    = (STATUS_CELLS <= 1) ? 1 : $clog2(STATUS_CELLS);
+
+  logic [15:0] status_ram [0:STATUS_CELLS-1];
+  logic [15:0] status_q;
+  logic        status_we, status_re;
+  logic [STATUS_AW-1:0] status_waddr, status_raddr;
+  logic [15:0] status_wdata;
+  logic [7:0]  status_pre_col;
+  logic        status_pre_row;
+
+  // Octal digit strings for the 64-bit RET/CYC fields.  A sequential
+  // MSB-first extractor fills 22 three-bit digits without a 64-bit barrel
+  // shifter in the status formatter.  The arrays update every 44 clocks,
+  // far faster than a frame.
+  localparam int STATUS_OCT_DIGITS = 22;
+  logic [2:0] retired_digits_q [0:STATUS_OCT_DIGITS-1];
+  logic [2:0] cycles_digits_q  [0:STATUS_OCT_DIGITS-1];
+  logic [65:0] oct_shift_q;
+  logic [4:0]  oct_idx_q;
+  logic        oct_sel_q;
+  logic        oct_ready_q;
+
+  always_ff @(posedge clk) begin
+    if (status_we)
+      status_ram[status_waddr] <= status_wdata;
+  end
+  always_ff @(posedge clk) begin
+    if (rst)
+      status_q <= {ATTR_BAR, SPACE};
+    else if (status_re)
+      status_q <= status_ram[status_raddr];
+  end
+
+  // One octal digit per clock from the most significant end.  A 66-bit
+  // shift register holds {2'b0, 64-bit value}; the top three bits are the
+  // next digit, so the path is a 3-bit slice, not a variable shifter.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      oct_shift_q <= {2'b0, retired_i};
+      oct_idx_q   <= 5'd0;
+      oct_sel_q   <= 1'b0;
+      oct_ready_q <= 1'b0;
+    end else begin
+      if (oct_sel_q == 1'b0)
+        retired_digits_q[oct_idx_q] <= oct_shift_q[65:63];
+      else
+        cycles_digits_q[oct_idx_q] <= oct_shift_q[65:63];
+
+      if (oct_idx_q == 5'(STATUS_OCT_DIGITS - 1)) begin
+        if (oct_sel_q)
+          oct_ready_q <= 1'b1;
+        oct_idx_q   <= 5'd0;
+        oct_sel_q   <= ~oct_sel_q;
+        oct_shift_q <= oct_sel_q ? {2'b0, retired_i}
+                                 : {2'b0, cycles_i};
+      end else begin
+        oct_idx_q   <= oct_idx_q + 5'd1;
+        oct_shift_q <= {oct_shift_q[62:0], 3'b0};
+      end
+    end
+  end
+
   // A page (or MENU) switch invalidates the visible framebuffer so the old
   // content cannot be scanned.  The next full render pass rewrites every
   // cell, including blank rows below the MENU footer, before fb_valid is set.
@@ -961,6 +1030,37 @@ module besm6_video_text
   endfunction
 
   // ── status line characters ───────────────────────────────────────────
+  // Same grouped-octal layout as oct_field_char, but the 22 digits come from
+  // the precomputed arrays: no 64-bit variable shift in the per-cell path.
+  function automatic logic [7:0] status_oct_field(input logic which,
+                                                   input int start,
+                                                   input logic [6:0] col);
+    automatic int off, loc, lead, n;
+    automatic logic [2:0] d;
+    begin
+      off = int'(col) - start;
+      status_oct_field = SPACE;
+      if (off >= 0) begin
+        lead = STATUS_OCT_DIGITS % 3;
+        if (lead == 0)
+          lead = 3;
+        if (off < lead) begin
+          d = which ? cycles_digits_q[off] : retired_digits_q[off];
+          status_oct_field = 8'h30 + {5'd0, d};
+        end else begin
+          loc = off - lead;
+          if ((loc % 4) != 0) begin
+            n = lead + (loc / 4) * 3 + (loc % 4) - 1;
+            if (n < STATUS_OCT_DIGITS) begin
+              d = which ? cycles_digits_q[n] : retired_digits_q[n];
+              status_oct_field = 8'h30 + {5'd0, d};
+            end
+          end
+        end
+      end
+    end
+  endfunction
+
   function automatic logic [7:0] status_char(input logic [ROW_W-1:0] row,
                                              input logic [COL_W-1:0] col);
     automatic logic [7:0] c;
@@ -1019,7 +1119,7 @@ module besm6_video_text
         7'd58: c = ")";
         default: begin
           if (col >= 7'd23 && col <= 7'd51)
-            c = oct_field_char(retired_i, 22, 23, col);
+            c = status_oct_field(1'b0, 23, col);
           else if (col >= 7'd60 && col <= 7'd63)
             c = hex_at({48'd0, cpi_value}, 60, 4, col);
         end
@@ -1062,7 +1162,7 @@ module besm6_video_text
         7'd42: c = "C";
         default: begin
           if (col >= 7'd44 && col <= 7'd72)
-            c = oct_field_char(cycles_i, 22, 44, col);
+            c = status_oct_field(1'b1, 44, col);
           else
             c = SPACE;
         end
@@ -1707,7 +1807,7 @@ module besm6_video_text
         end
 
         if (rnd_row_d < ROW_W'(TEXT_TOP))
-          fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
+          fb_wdata = status_q;
         else if (rnd_page == 2'd0)
           fb_wdata = v0 ? {p0_q[15:8], ch0} : {ATTR_ACPU, SPACE};
         else if (rnd_page == 2'd1) begin
@@ -1758,7 +1858,7 @@ module besm6_video_text
           lr = rnd_row_d - ROW_W'(TEXT_TOP);
 
         if (rnd_row_d < ROW_W'(TEXT_TOP))
-          fb_wdata = {ATTR_BAR, status_char(rnd_row_d, rnd_col_d)};
+          fb_wdata = status_q;
         else if (rnd_page == 2'd2)
           fb_wdata = mem_view_i
                      ? {ATTR_DBG, mem_char(lr, rnd_col_d, dump_rdata_i,
@@ -1779,6 +1879,29 @@ module besm6_video_text
       end
     end
   endgenerate
+
+  assign status_we    = !rnd_active && oct_ready_q;
+  assign status_re    = rnd_active;
+  assign status_waddr = status_pre_row ? STATUS_AW'(STATUS_COLS) +
+                                          STATUS_AW'(status_pre_col)
+                                       : STATUS_AW'(status_pre_col);
+  assign status_wdata = {ATTR_BAR, status_char(status_pre_row, status_pre_col)};
+  assign status_raddr = STATUS_AW'(rnd_row[0] ? STATUS_COLS : 0) +
+                        STATUS_AW'(rnd_col);
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      status_pre_col  <= 8'd0;
+      status_pre_row  <= 1'b0;
+    end else if (status_we) begin
+      if (status_pre_col == 8'(STATUS_COLS - 1)) begin
+        status_pre_col <= 8'd0;
+        status_pre_row <= ~status_pre_row;
+      end else begin
+        status_pre_col <= status_pre_col + 8'd1;
+      end
+    end
+  end
 
   // ── framebuffer renderer ─────────────────────────────────────────────
   always_ff @(posedge clk) begin
