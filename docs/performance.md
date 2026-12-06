@@ -649,6 +649,26 @@ branch **222/340 BSRAM** + 1 status + 6 scrollback + 6 page RAM =
 **235/340**.  Exact mapped block count is deferred to the next synthesis.
 Details: `docs/video-prerender-fallback.md`.
 
+**W2 vblank formatter split (implemented).**  The pre-render formatter's
+measured 52 ns cone is split in two places.  (1) The 64-bit RET/CYC octal
+fields in `debug_char`/`mem_char` now read the already-registered
+`retired_digits_q`/`cycles_digits_q` arrays through `status_oct_field`,
+instead of the per-cell 64-bit variable shift in `oct_field_char`
+(`oct_digit_at`).  (2) The CPI divider iteration is two registered phases:
+phase 0 compares/subtracts the low 32 bits and registers the high-half
+operands, compare results and borrow; phase 1 commits the high-half subtract,
+quotient bit and dividend shift.  A division is 128 clocks (was 64), and the
+start is gated by `!div_busy`; it runs once per tick, so it stays outside the
+vblank budget.  The page engine is unchanged at **3 clocks/cell**
+(128x48 = 18,432 clocks, inside ~36,000 vblank clocks); the status engine is
+unchanged.  **0 new BSRAM** (235/340); **~103 added DFF** (`div_phase_q` 1,
+`div_a_hi_q` 33, `div_b_hi_q` 33, compare/carry 4, `div_diff_lo_q` 32).
+Directed cell dump against the pre-change HEAD: DEBUG, DEBUG>MEMORY and MENU
+at 128x48 and 80x30 give **0 differing cells** (138 wide and 84 narrow page
+rows; all 6 status rows also 0).  The six video test files (simulation/source
+subset) pass **36/36**, with 3 synthesis cases deselected under the P&R lock.
+No fmax claim: the next routed build is the measurement.
+
 ### 2.12. 138K routed timing: first per-domain result
 
 Measured on the **measurement top** (`besm6_tang138k_full_meas_8m33_top`,
