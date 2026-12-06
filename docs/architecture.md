@@ -35,6 +35,7 @@
 
 - [`../besm6-machine-architecture.svg`](../besm6-machine-architecture.svg) — машина с периферией: SoC, 64K×48 BSRAM, SD/FAT и media, видео/UI, ввод, RTC, clock/reset.
 - [`../besm6-core-architecture.svg`](../besm6-core-architecture.svg) — конвейерное ядро: IF/ID/EX/MEM-WB, fetch FIFO, hazard/forwarding, порты памяти и экстракодов.
+- [`../besm6-pipeline-soc-architecture.svg`](../besm6-pipeline-soc-architecture.svg) — детальная схема «ядро + SoC»: стадии, hazard/forwarding, redirect-источники, debug, шина/MMU/память, сервисы, измеренные критические пути и латентности.
 
 Обе схемы — логическая RTL-архитектура. Это **не** timing-отчёт, не fit и не подтверждение железа; статусы (pixel 25 МГц, hosted math OFF, VGA/RGB666) отмечены на схеме машины.
 
