@@ -103,6 +103,14 @@ def _parse_cells(output: str, tag: str, row: int) -> list[int]:
     raise AssertionError(f"missing framebuffer row {tag} {row}")
 
 
+def video_text() -> str:
+    text = (RTL / "besm6_video_text.sv").read_text(encoding="utf-8")
+    return text + "\n" + "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((RTL / "video").glob("*.svh"))
+    )
+
+
 class TestVideoSource:
     def test_deliverables_exist(self) -> None:
         for path in (*SOURCES, DOC):
@@ -117,7 +125,7 @@ class TestVideoSource:
             assert f"`endif  // {guard.group(1)}" in text
 
     def test_block_ram_style(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         assert "always_ff @(posedge clk)" in text
         assert "posedge clk or" not in text, (
             "storage must not use an asynchronous reset"
@@ -131,14 +139,14 @@ class TestVideoSource:
         assert "no asynchronous reset" in text.lower() or "No asynchronous reset" in text
 
     def test_no_vendor_primitives(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         for token in (
             "Gowin", "gw5a", "SB_", "XPM_", "TRELLIS_", "LUT4", "DP16KD",
         ):
             assert token not in text, f"vendor primitive token {token!r} found"
 
     def test_debug_menu_formatters_leave_scan_path(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         assert "logic [15:0] page_ram [0:PAGE_RAM_CELLS-1];" in text
         assert "fb_wdata = page_q;" in text
         # The scan path must not call the wide formatter functions; they are
@@ -149,7 +157,7 @@ class TestVideoSource:
         assert "page_pre_cell" in text
 
     def test_phy_and_ui_interface(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         for port in (
             "input  logic        clk",
             "input  logic        rst",
@@ -185,7 +193,7 @@ class TestVideoSource:
             assert port in text, f"missing interface: {port}"
 
     def test_timing_defaults_are_vga_640x480_60(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         for token in (
             "parameter int H_VISIBLE = 640",
             "parameter int H_FRONT   = 16",
@@ -200,7 +208,7 @@ class TestVideoSource:
             assert token in text, f"missing timing default: {token}"
 
     def test_compact_mode_parameter(self) -> None:
-        text = VIDEO.read_text(encoding="utf-8")
+        text = video_text()
         assert "parameter bit COMPACT_PAGES = 1'b0" in text
         assert "localparam int CPAGE_ROWS = 24" in text
         assert "logic [15:0] c_page_mem [0:CPAGE_CELLS-1]" in text

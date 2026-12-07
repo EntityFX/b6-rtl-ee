@@ -70,6 +70,14 @@ def _find_iverilog() -> tuple[Path, Path] | None:
     return None
 
 
+def tang_top() -> str:
+    text = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+    return text + "\n" + "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((RTL / "platform").glob("besm6_tang138k_*.svh"))
+    )
+
+
 class TestTangVideoSource:
     def test_files_exist(self) -> None:
         for path in SOURCES:
@@ -99,7 +107,7 @@ class TestTangVideoSource:
         assert "4096" in text
 
     def test_shared_tang_top_has_video_ports(self) -> None:
-        text = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+        text = tang_top()
         for port in (
             "input  logic        clk_50m_i",
             "input  logic        dock_rst_n_i",
@@ -155,7 +163,7 @@ class TestTangVideoSource:
                 assert module in text, f"{name} missing {module}"
 
     def test_compact_and_full_parameterization(self) -> None:
-        text = (RTL / "besm6_tang138k_top.sv").read_text(encoding="utf-8")
+        text = tang_top()
         assert "parameter bit          VIDEO_COMPACT" in text
         assert ".COMPACT_PAGES(VIDEO_COMPACT)" in text
         ui = (RTL / "besm6_tang_video_ui.sv").read_text(encoding="utf-8")
