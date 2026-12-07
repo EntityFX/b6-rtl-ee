@@ -1,84 +1,84 @@
-# CPU-only synthesis/lint baseline
+# Базовая линия синтеза/lint только для CPU
 
-Baseline for the `besm6_core` CPU only. It exists to answer three questions
-without pulling in the machine wrapper or the math/print/media services:
+Базовая линия только для CPU `besm6_core`. Она существует, чтобы ответить на три вопроса
+без привлечения обёртки machine или сервисов math/print/media:
 
-1. Does the CPU-only source set parse and elaborate?
-2. What do Yosys `check` and Verilator lint report (latches, multiple drivers,
-   unconstrained nets)?
-3. What is the smallest realistic next step before a mapped synthesis run?
+1. Разбирается и элаборируется ли набор исходников только для CPU?
+2. Что сообщают `check` Yosys и lint Verilator (защёлки, множественные драйверы,
+   неподключённые сети)?
+3. Каков наименьший реалистичный следующий шаг перед прогоном отображённого синтеза?
 
-This is **not** a technology-mapped synthesis flow. No cell counts, area or
-fmax numbers are produced or claimed.
+Это **не** поток технологически отображённого синтеза. Числа ячеек, площади или
+fmax не создаются и не заявляются.
 
-## Working-tree follow-up (30.11.2026)
+## Продолжение по рабочему дереву (30.11.2026)
 
-The portable OSS CAD Suite is now available under
-`%TEMP%\opencode\oss-cad\oss-cad-suite`. On the later uncommitted working
-tree, `run_verilator_lint.ps1` completed with **29 width warnings**
-(`-Wno-fatal`; not clean lint). After replacing FPU early returns, the current
-`run_yosys.ps1` gets past the FPU package but Yosys 0.71+140 fails on `import`
-at `besm6_decoder.sv:59`, before hierarchy/check/stat. With the Yosys `slang`
-plugin and explicit asynchronous reset/synchronous clear, the reproducible
-`pwsh -NoProfile -File archive/synth/cpu/run_slang_check.ps1` completes CPU
-hierarchy/opt/check/stat with **0 check problems**. This is word-level
-elaboration, not mapped synthesis or timing closure. The tool status and
-results below describe the earlier run, not the current environment.
+Портативный OSS CAD Suite теперь доступен по
+`%TEMP%\opencode\oss-cad\oss-cad-suite`. В более позднем незакоммиченном рабочем
+дереве `run_verilator_lint.ps1` завершился с **29 предупреждениями ширины**
+(`-Wno-fatal`; это не чистый lint). После замены ранних return в FPU текущий
+`run_yosys.ps1` проходит пакет FPU, но Yosys 0.71+140 падает на `import`
+в `besm6_decoder.sv:59`, до hierarchy/check/stat. С плагином `slang` Yosys
+и явными асинхронным сбросом/синхронной очисткой воспроизводимый
+`pwsh -NoProfile -File archive/synth/cpu/run_slang_check.ps1` завершает CPU
+hierarchy/opt/check/stat с **0 проблем check**. Это элаборация на уровне слов,
+а не отображённый синтез или timing closure. Статус инструментов и
+результаты ниже описывают более ранний прогон, а не текущее окружение.
 
-## Earlier tool status (2026-11-30, before portable install)
+## Более ранний статус инструментов (2026-11-30, до портативной установки)
 
-Detection command:
+Команда обнаружения:
 
 ```powershell
 pwsh -NoProfile -File archive/synth/cpu/detect_tools.ps1
 ```
 
-| Tool | Status | Version / path |
+| Инструмент | Статус | Версия / путь |
 | --- | --- | --- |
-| Yosys | **missing** | not on `PATH`, not in the checked fallback locations |
-| Verilator | **missing** | not on `PATH`, not in the checked fallback locations |
-| Icarus Verilog | **available** | 12.0 (devel) s20150603, `%TEMP%\iverilog-portable\app\bin\iverilog.exe` |
-| sv2v | **missing** | not on `PATH`, not in the checked fallback locations |
+| Yosys | **отсутствует** | нет в `PATH`, нет в проверенных запасных расположениях |
+| Verilator | **отсутствует** | нет в `PATH`, нет в проверенных запасных расположениях |
+| Icarus Verilog | **доступен** | 12.0 (devel) s20150603, `%TEMP%\iverilog-portable\app\bin\iverilog.exe` |
+| sv2v | **отсутствует** | нет в `PATH`, нет в проверенных запасных расположениях |
 
-No tool was installed or downloaded while producing this baseline.
+Ни один инструмент не устанавливался и не скачивался при создании этой базовой линии.
 
-## Files
+## Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `besm6_cpu.f` | CPU-only source list, paths relative to the repo root. Also usable by `verilator -f`. |
+| `besm6_cpu.f` | Список исходников только для CPU, пути относительно корня репозитория. Также пригоден для `verilator -f`. |
 | `yosys_cpu.ys` | `read_verilog -sv` -> `hierarchy -check -top besm6_core` -> `proc` -> `opt` -> `check` -> `stat`. |
-| `run_yosys.ps1` | Resolves Yosys, cross-checks the `.f`/`.ys` source sets, writes `logs/yosys_cpu_<stamp>.log`. |
-| `run_verilator_lint.ps1` | `--lint-only -Wall` with the documented waivers; writes `logs/verilator_lint_<stamp>.log`. |
-| `run_iverilog_elab.ps1` | Icarus parse/elaboration of the same list; writes a log and `.vvp`. |
-| `detect_tools.ps1` | Reports Yosys/Verilator/Icarus/sv2v availability (never installs). |
-| `logs/` | Generated logs, `.vvp` and Verilator build dirs; kept untracked by `logs/.gitignore` (`*.log` is also ignored repo-wide). |
+| `run_yosys.ps1` | Находит Yosys, сверяет наборы исходников `.f`/`.ys`, пишет `logs/yosys_cpu_<stamp>.log`. |
+| `run_verilator_lint.ps1` | `--lint-only -Wall` с документированными освобождениями; пишет `logs/verilator_lint_<stamp>.log`. |
+| `run_iverilog_elab.ps1` | Разбор/элаборация Icarus того же списка; пишет лог и `.vvp`. |
+| `detect_tools.ps1` | Сообщает доступность Yosys/Verilator/Icarus/sv2v (никогда не устанавливает). |
+| `logs/` | Сгенерированные логи, `.vvp` и каталоги сборки Verilator; остаются вне git благодаря `logs/.gitignore` (`*.log` также игнорируется во всём репозитории). |
 
-Source order is `pkg, decoder, alu, address_unit, arch_regs, control,
-extracode, memory_if, core`. `besm6_pkg.sv` includes `besm6_fpu.sv` (CPU
-floating arithmetic), so `sv/rtl` must be an include directory;
-`besm6_fpu.sv` is not listed separately, matching `sv/rtl/besm6_rtl.f`.
-`besm6_core.sv` also includes `besm6_extracode.sv`; the include guard makes
-the explicit listing safe.
+Порядок исходников: `pkg, decoder, alu, address_unit, arch_regs, control,
+extracode, memory_if, core`. `besm6_pkg.sv` включает `besm6_fpu.sv` (плавающая
+арифметика CPU), поэтому `sv/rtl` должен быть каталогом include;
+`besm6_fpu.sv` не перечислен отдельно, что соответствует `sv/rtl/besm6_rtl.f`.
+`besm6_core.sv` также включает `besm6_extracode.sv`; include guard делает
+явное перечисление безопасным.
 
-## Exact commands
+## Точные команды
 
-Run from the repository root.
+Запуск из корня репозитория.
 
-### Icarus: parse + elaboration (available today)
+### Icarus: разбор + элаборация (доступен сегодня)
 
 ```powershell
 pwsh -NoProfile -File archive/synth/cpu/run_iverilog_elab.ps1
 ```
 
-POSIX equivalent:
+Эквивалент POSIX:
 
 ```bash
 iverilog -g2012 -Wall -I sv/rtl -s besm6_core -o /tmp/besm6_cpu.vvp \
   $(grep -E '^sv/' archive/synth/cpu/besm6_cpu.f)
 ```
 
-### Yosys: elaboration + `check` + generic `stat`
+### Yosys: элаборация + `check` + обобщённый `stat`
 
 ```powershell
 pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1
@@ -86,14 +86,14 @@ pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1
 pwsh -NoProfile -File archive/synth/cpu/run_yosys.ps1 -Yosys C:\tools\oss-cad-suite\bin\yosys.exe
 ```
 
-Direct invocation:
+Прямой вызов:
 
 ```bash
 mkdir -p archive/synth/cpu/logs
 yosys -l archive/synth/cpu/logs/yosys_cpu.log -s archive/synth/cpu/yosys_cpu.ys
 ```
 
-### Verilator: lint only
+### Verilator: только lint
 
 ```powershell
 pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1
@@ -101,7 +101,7 @@ pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1
 pwsh -NoProfile -File archive/synth/cpu/run_verilator_lint.ps1 -Strict
 ```
 
-Direct invocation (default `-Wno-fatal` so all findings are collected):
+Прямой вызов (по умолчанию `-Wno-fatal`, чтобы собрать все находки):
 
 ```bash
 verilator --lint-only -Wall --top-module besm6_core \
@@ -110,102 +110,102 @@ verilator --lint-only -Wall --top-module besm6_core \
   -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY
 ```
 
-## Earlier results (before portable install)
+## Более ранние результаты (до портативной установки)
 
-### Icarus (run 2026-11-30)
+### Icarus (прогон 2026-11-30)
 
-`RESULT: PASS` - the 9-file CPU-only set parses and elaborates around
-`besm6_core`. 0 errors, 0 warnings. Icarus emits 27 `sorry:` notes from its
-`vvp` target, which are simulator limitations, not RTL errors:
+`RESULT: PASS` — набор из 9 файлов только для CPU разбирается и элаборируется вокруг
+`besm6_core`. 0 ошибок, 0 предупреждений. Icarus выдаёт 27 заметок `sorry:` из своей
+цели `vvp`, которые являются ограничениями симулятора, а не ошибками RTL:
 
 - 18 x `constant selects in always_* processes are not currently supported`
   (`besm6_alu.sv:23`, `besm6_core.sv:702/735`);
 - 9 x `Case unique/unique0 qualities are ignored`
   (`besm6_decoder.sv:128`, `besm6_alu.sv:38`, `besm6_core.sv:687/705/725/741/759/775/806`).
 
-Elaboration success is the only claim this run supports.
+Успех элаборации — единственное утверждение, которое поддерживает этот прогон.
 
-### Yosys (blocked)
+### Yosys (заблокирован)
 
-Not run: no Yosys installation was found. Therefore there is **no** Yosys
-elaboration result, `check` result, latch/multiple-driver/unconstrained
-report, cell count or fmax. `run_yosys.ps1` exits 127 with a `BLOCKED:` note.
+Не запускался: установка Yosys не найдена. Поэтому **нет** результата элаборации Yosys,
+результата `check`, отчёта о защёлках/множественных драйверах/неподключённых
+сетях, числа ячеек или fmax. `run_yosys.ps1` выходит с 127 с заметкой `BLOCKED:`.
 
-### Verilator (blocked)
+### Verilator (заблокирован)
 
-Not run: no Verilator installation was found. Therefore there is **no** lint
-report. `run_verilator_lint.ps1` exits 127 with a `BLOCKED:` note.
+Не запускался: установка Verilator не найдена. Поэтому **нет** отчёта
+lint. `run_verilator_lint.ps1` выходит с 127 с заметкой `BLOCKED:`.
 
-### Latches / multiple drivers / unconstrained nets
+### Защёлки / множественные драйверы / неподключённые сети
 
-No tool result is available. A manual read of the CPU-only `always_comb`
-blocks shows explicit defaults before every `case` (`besm6_alu.sv`,
-`besm6_address_unit.sv`, `besm6_core.sv`, `besm6_decoder.sv`) and clocked
-state in `always_ff`, so no obvious latch source was found. This is an
-observation, not a synthesis check. Multiple-driver and unconstrained-net
-status remains unknown until Yosys `check` or Verilator lint runs.
+Результата инструментов нет. Ручное чтение блоков `always_comb` только для CPU
+показывает явные значения по умолчанию перед каждым `case` (`besm6_alu.sv`,
+`besm6_address_unit.sv`, `besm6_core.sv`, `besm6_decoder.sv`) и тактируемое
+состояние в `always_ff`, поэтому очевидный источник защёлки не найден. Это
+наблюдение, а не проверка синтеза. Статус множественных драйверов и неподключённых сетей
+остаётся неизвестным, пока не запущены `check` Yosys или lint Verilator.
 
-## Verilator waivers
+## Освобождения Verilator
 
-Keep the waiver list short; remove an entry when the underlying issue is fixed.
+Держите список освобождений коротким; удаляйте запись, когда исправлена основная проблема.
 
-| Waiver | Reason |
+| Освобождение | Причина |
 | --- | --- |
-| `-Wno-DECLFILENAME` | `besm6_pkg.sv` also defines `besm6_fpu_pkg` via an include. Renaming would break the single-package compile list used by simulation. |
-| `-Wno-UNUSEDSIGNAL` | Debug/observability ports are intentionally unused by the CPU top (for example `reg_observed_o`). |
-| `-Wno-UNUSEDPARAM` | Reserved ISA/encoding constants in `besm6_pkg` / `besm6_fpu_pkg`. |
-| `-Wno-PINCONNECTEMPTY` | `besm6_core` intentionally leaves `reg_observed_o` open. |
+| `-Wno-DECLFILENAME` | `besm6_pkg.sv` также определяет `besm6_fpu_pkg` через include. Переименование сломало бы список компиляции одного пакета, используемый симуляцией. |
+| `-Wno-UNUSEDSIGNAL` | Порты debug/наблюдаемости намеренно не используются верхним уровнем CPU (например `reg_observed_o`). |
+| `-Wno-UNUSEDPARAM` | Зарезервированные константы ISA/кодирования в `besm6_pkg` / `besm6_fpu_pkg`. |
+| `-Wno-PINCONNECTEMPTY` | `besm6_core` намеренно оставляет `reg_observed_o` открытым. |
 
-Deliberately **not** waived: `LATCH`, `MULTIDRIVEN`, `UNDRIVEN`, `WIDTH`,
-`CASEINCOMPLETE`. Those are the findings this baseline is meant to surface.
+Намеренно **не** освобождены: `LATCH`, `MULTIDRIVEN`, `UNDRIVEN`, `WIDTH`,
+`CASEINCOMPLETE`. Именно эти находки должна выявлять базовая линия.
 
-## Blockers (current working tree)
+## Блокеры (текущее рабочее дерево)
 
-1. **Yosys frontend failure.** The current Yosys run stops on `import` at
-   `besm6_decoder.sv:59`; `run_slang_check.ps1` uses the Slang plugin instead
-   and completes a structural word-level `check`.
-2. **Lint warnings remain.** The CPU-only Verilator run reports 29 width
-   warnings with `-Wno-fatal`; they have not been individually resolved.
-3. **No mapped synthesis.** Even if Yosys succeeds, `yosys_cpu.ys` stops after
-   `proc/opt/check/stat`. A cell count or fmax claim requires a technology
-   library and a real `synth`/`abc`/STA run, which this baseline does not do.
+1. **Сбой фронтенда Yosys.** Текущий прогон Yosys останавливается на `import` в
+   `besm6_decoder.sv:59`; `run_slang_check.ps1` вместо этого использует плагин Slang
+   и завершает структурную проверку на уровне слов (`check`).
+2. **Предупреждения lint остаются.** Прогон Verilator только для CPU сообщает 29 предупреждений
+   ширины с `-Wno-fatal`; они не были разрешены по отдельности.
+3. **Нет отображённого синтеза.** Даже если Yosys успешен, `yosys_cpu.ys` останавливается после
+   `proc/opt/check/stat`. Заявление о числе ячеек или fmax требует технологической
+   библиотеки и реального прогона `synth`/`abc`/STA, который эта базовая линия не выполняет.
 
-## Top-3 RTL changes needed before CPU synthesis
+## Топ-3 изменения RTL, необходимые перед синтезом CPU
 
-These are the changes most likely to make a first mapped synthesis run
-feasible. They were based on static inspection plus Icarus elaboration before
-the later Yosys/Verilator attempts; treat them as priorities, not as proof of
-timing or area.
+Это изменения, которые наиболее вероятно сделают первый прогон отображённого синтеза
+выполнимым. Они основаны на статическом осмотре плюс элаборации Icarus до
+более поздних попыток Yosys/Verilator; считайте их приоритетами, а не доказательством
+тайминга или площади.
 
-1. **Take the floating block off the single-cycle combinational path.**
-   `besm6_core.sv:696` calls `fpu_exec()` unconditionally, and
-   `besm6_fpu.sv` elaborates every operation: 64-bit `*` in `me_multiply`
-   (lines 211-212) and a 40-iteration restoring division loop in `nr_div`
-   (line 257), plus 48-bit pack/unpack/count loops. All of it is built for
-   every instruction and muxed by `d_fp_op`, so expect a very large cone,
-   long synthesis and no timing closure. Move the FPU behind an op-gated or
-   multi-cycle unit (or split integer/FPU paths) before mapping.
-2. **Remove default values from `besm6_core` input ports.**
-   `besm6_core.sv:59-77,97-98` use `input logic ... = <constant>`. This is
-   legal SystemVerilog and fine for Icarus/Verilator, but stricter/older
-   synthesis frontends may reject it or silently ignore it. Drive tie-offs
-   from the parent wrapper, or make them parameters, before the first Yosys
-   run. This is the most likely first elaboration error.
-3. **Flatten unpacked register arrays and the dual variable write ports.**
+1. **Уберите плавающий блок с однотактового комбинационного пути.**
+   `besm6_core.sv:696` вызывает `fpu_exec()` безусловно, а
+   `besm6_fpu.sv` элаборирует каждую операцию: 64-битное `*` в `me_multiply`
+   (строки 211-212) и цикл восстанавливающего деления на 40 итераций в `nr_div`
+   (строка 257), плюс 48-битные циклы pack/unpack/count. Всё это строится для
+   каждой инструкции и мультиплексируется по `d_fp_op`, поэтому ожидайте очень большой конус,
+   долгий синтез и отсутствие timing closure. Переместите FPU за блок с управлением по операции или
+   многотактовый блок (или разделите целочисленный/FPU-пути) перед отображением.
+2. **Удалите значения по умолчанию с входных портов `besm6_core`.**
+   `besm6_core.sv:59-77,97-98` используют `input logic ... = <constant>`. Это
+   допустимый SystemVerilog и нормально для Icarus/Verilator, но более строгие/старые
+   фронтенды синтеза могут его отвергнуть или молча проигнорировать. Подавайте привязки
+   из родительской обёртки или сделайте их параметрами до первого прогона Yosys.
+   Это наиболее вероятная первая ошибка элаборации.
+3. **Разверните непакованные массивы регистров и двойные переменные порты записи.**
    `besm6_arch_regs.sv:68` (`m_q[1:15]`), `besm6_core.sv:196-198`
-   (`m_regs`/`m_read`/`m_flat`) and `besm6_memory_if.sv:27` (`store_q[0:7]`)
-   rely on unpacked arrays with variable indexing; `besm6_arch_regs.sv:136-141`
-   has two variable-index writes to `m_q` in one `always_ff`. This can be
-   inferred as registers with large muxes, or as a memory with conflicting
-   write ports, depending on the tool. Use packed vectors plus explicit
-   read/write muxes (or merge to one write port) to make the inferred
-   structure portable and predictable.
+   (`m_regs`/`m_read`/`m_flat`) и `besm6_memory_if.sv:27` (`store_q[0:7]`)
+   полагаются на непакованные массивы с переменной индексацией; `besm6_arch_regs.sv:136-141`
+   имеет две записи с переменным индексом в `m_q` в одном `always_ff`. Это может быть
+   выведено как регистры с большими мультиплексорами или как память с конфликтующими
+   портами записи, в зависимости от инструмента. Используйте пакованные векторы плюс явные
+   мультиплексоры чтения/записи (или объедините в один порт записи), чтобы выведенная
+   структура была переносимой и предсказуемой.
 
-## Notes
+## Примечания
 
-- `archive/synth/cpu/logs/` is local build output; `archive/synth/cpu/logs/.gitignore` keeps
-  generated logs, `.vvp` files and Verilator build dirs untracked.
-- The Yosys script and the `.f` list must be edited together.
-  `run_yosys.ps1` refuses to run if their source sets differ.
-- `archive/synth/cpu` deliberately contains no machine wrapper, `xc_wrapper`,
-  math/print/media, RAM or testbench sources.
+- `archive/synth/cpu/logs/` — локальный продукт сборки; `archive/synth/cpu/logs/.gitignore` держит
+  сгенерированные логи, файлы `.vvp` и каталоги сборки Verilator вне git.
+- Скрипт Yosys и список `.f` нужно редактировать вместе.
+  `run_yosys.ps1` отказывается запускаться, если их наборы исходников различаются.
+- `archive/synth/cpu` намеренно не содержит обёртку machine, `xc_wrapper`,
+  math/print/media, RAM или исходники тестбенча.

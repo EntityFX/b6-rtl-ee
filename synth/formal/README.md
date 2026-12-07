@@ -1,61 +1,62 @@
-# Formal / SVA harnesses for bus, arbiter, boot copy, dispatch, memory, and pipeline units
+# Формальные/SVA-стенды для шины, арбитра, копирования загрузчика, диспетчеризации, памяти и конвейерных блоков
 
-Status: **bounded and unbounded proofs completed** (2026-12-02) on the
-checked-in RTL; current tree HEAD `41b89c8`, formal task-set snapshot `c4da371`.
-Nothing in this directory is synthesizable
-RTL and no existing RTL/TB/SVA file was modified.  The bus/arbiter results
-below were produced earlier on HEAD `0d9899e`; the boot/dispatch blocks were
-added on `b8b964d`; the memory-controller queue has an unbounded
-compositional `abc pdr` proof from `cc1f4dd`; the pipeline track below is new
-on `a02fa64` and covers the fetch FIFO and hazard/forwarding units only, not
-the full `besm6_core_pipe` commit/IRQ/debug path.  The direct one-shot PDR run
-on the mixed memory-queue property set is still intractable; its exact blocker
-is recorded under Limitations.
+Статус: **ограниченные и неограниченные доказательства завершены** (2026-12-02) на
+зафиксированном в репозитории RTL; текущий HEAD дерева `41b89c8`, снимок набора
+формальных задач `c4da371`.
+Ничто в этом каталоге не является синтезируемым
+RTL, и ни один существующий файл RTL/TB/SVA не изменялся.  Результаты по шине/арбитру
+ниже получены ранее на HEAD `0d9899e`; блоки загрузки/диспетчеризации
+добавлены на `b8b964d`; очередь контроллера памяти имеет неограниченное
+композиционное доказательство `abc pdr` из `cc1f4dd`; конвейерная трасса ниже новая
+на `a02fa64` и охватывает только FIFO выборки и блоки опасностей/продвижения, а не
+полный путь commit/IRQ/debug в `besm6_core_pipe`.  Прямой однократный запуск PDR
+на смешанном наборе свойств очереди памяти по-прежнему неразрешим; точный блокер
+записан в разделе «Ограничения».
 
-This directory is new and self-contained:
+Этот каталог новый и самодостаточный:
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `besm6_bus_flow_fv.sv` | Formal copy of the 13 bus flow properties from `sv/tb/besm6_flow_sva.sv` as clocked immediate assertions/covers. |
-| `besm6_service_arbiter_flow_fv.sv` | Formal copy of the 12 service-arbiter flow properties. |
-| `besm6_bus_fv_top.sv` | Bus wrapper: local reset generator, free environment stimulus, master-handshake assumptions. |
-| `besm6_service_arbiter_fv_top.sv` | Arbiter wrapper: same, plus `boot_active_i` rules and `clear_i = 0`. |
-| `bus_bmc.sby`, `arb_bmc.sby` | BMC, depth 40, `smtbmc yices`. |
-| `bus_prove_pdr.sby`, `arb_prove_pdr.sby` | Unbounded safety proof, `abc pdr`. |
-| `bus_prove_smt.sby`, `arb_prove_smt.sby` | Basecase + SMT temporal induction attempt (basecase passes, induction does not close; see below). |
-| `bus_cover.sby`, `arb_cover.sby` | Cover reachability, depth 40. |
-| `bus_double_complete_bug.sby` | Negative control against an injected-bug RTL copy (BMC). |
-| `bus_double_complete_bug_pdr.sby` | Same negative control under `abc pdr`. |
-| `negative/besm6_bus_double_complete_bug.sv` | Copy of `besm6_bus` with the fetch duplicate-completion latch deliberately broken. **Not real RTL.** |
-| `besm6_boot_copy_fv_top.sv` | Boot wrapper: `besm6_boot_rom` + `besm6_boot_copy`, independent expected-image monitor, sequence/handshake checks. |
-| `boot_bmc.sby`, `boot_prove_pdr.sby`, `boot_cover.sby` | Boot copy/ROM BMC depth 60, unbounded `abc pdr`, cover depth 60. |
-| `boot_addr_bug.sby` | Negative control against a boot-copy address-offset bug (BMC). |
-| `negative/besm6_boot_copy_addr_bug.sv` | Copy of `besm6_boot_copy` with `service_addr_o` offset by one. **Not real RTL.** |
-| `besm6_xc_dispatch_fv_top.sv` | Dispatch-boundary wrapper: `besm6_service_dispatch`/`besm6_supervisor` routing, fault-log, and privilege checks. |
-| `xc_dispatch_bmc.sby`, `xc_dispatch_prove_pdr.sby`, `xc_dispatch_cover.sby` | Dispatch BMC depth 40, unbounded `abc pdr`, cover depth 50. |
-| `besm6_mem_controller_queue_fv_top.sv` | Memory-controller queue/ordering wrapper with a shadow address/be FIFO; free environment. Supports build-time property-group split and refinement-invariant assert/assume modes. |
-| `mem_queue_bmc.sby`, `mem_queue_cover.sby` | Bounded queue safety BMC depth 16 and cover depth 30 (full mixed property set). |
-| `mem_queue_inv_pdr.sby` | Unbounded `abc pdr` proof of the white-box refinement invariants (shadow head/count and all eight address/be slots match the DUT queue). Uses `read_slang` for hierarchical references. |
-| `mem_queue_prove_pdr.sby` | Unbounded `abc pdr` proof of the full queue property set, using the separately proven refinement invariants as lemmas. |
-| `mem_queue_order_bug.sby`, `mem_queue_occ_bug.sby` | Negative controls (BMC) against injected queue-order and queue-overflow RTL copies. |
-| `mem_queue_order_bug_pdr.sby` | Same queue-order bug under `abc pdr` with the proven invariants assumed; shows the assume-guarantee proof still catches the bug. |
-| `negative/besm6_mem_controller_order_bug.sv` | Copy of `besm6_mem_controller` that drains the slot after `head`. **Not real RTL.** |
-| `negative/besm6_mem_controller_occ_bug.sv` | Copy of `besm6_mem_controller` that accepts stores when the queue is full. **Not real RTL.** |
-| `besm6_mem_controller_data_fv_top.sv` | Directed data/forwarding scenario through the real controller (fixed self-checking sequence). |
-| `mem_data_bmc.sby`, `mem_data_cover.sby` | Directed data BMC depth 60 and cover depth 60. |
-| `besm6_pipe_fetch_fifo_fv_top.sv` | Pipeline fetch-FIFO wrapper: real `besm6_fetch_fifo`, free environment, count/flag/flush/push/pop/invalidate/order properties. Supports `PIPE_FIFO_ON_*` property-group selects. |
-| `pipe_fifo_bmc.sby`, `pipe_fifo_cover.sby` | Full fetch-FIFO property set BMC depth 20 and cover depth 30. |
-| `pipe_fifo_control_pdr.sby`, `pipe_fifo_order_pdr.sby`, `pipe_fifo_slots_pdr.sby` | Split unbounded `abc pdr` proofs: occupancy/flags/count transitions, head/push/pop order, and cleared-slot/empty-head invariants. |
-| `pipe_fifo_inv_bug.sby` | Negative control against an injected FIFO invalidation-comparator bug (BMC). |
-| `negative/besm6_pipe_fetch_fifo_inv_bug.sv` | Copy of `besm6_fetch_fifo` whose invalidation compares `invalidate_addr_i ^ 1`. **Not real RTL.** |
-| `besm6_pipe_hazard_fv_top.sv` | Pipeline hazard/forwarding wrapper: real `besm6_pipe_hazard`, free environment, EX-vs-WB priority, load-use/C stall, branch/commit flush policy. |
-| `pipe_hazard_bmc.sby`, `pipe_hazard_prove_pdr.sby`, `pipe_hazard_cover.sby` | Hazard BMC depth 12, unbounded `abc pdr`, cover depth 16. |
-| `pipe_hazard_ex_load_bug.sby` | Negative control against an injected load-like EX stale-WB forwarding bug (BMC). |
-| `negative/besm6_pipe_hazard_ex_load_bug.sv` | Copy of `besm6_pipe_hazard` that forwards the older MEM-WB A value when a load-like EX producer hits. **Not real RTL.** |
-| `run_formal.ps1` | Locates the OSS CAD Suite, runs every task, writes logs, checks expected statuses. |
-| `logs/` | Generated run logs (root `.gitignore` ignores `*.log`; the runner regenerates them). |
+| `besm6_bus_flow_fv.sv` | Формальная копия 13 свойств потока шины из `sv/tb/besm6_flow_sva.sv` в виде тактируемых immediate-утверждений/покрытий. |
+| `besm6_service_arbiter_flow_fv.sv` | Формальная копия 12 свойств потока сервисного арбитра. |
+| `besm6_bus_fv_top.sv` | Обёртка шины: локальный генератор сброса, свободная стимуляция окружения, предположения о рукопожатии ведущего. |
+| `besm6_service_arbiter_fv_top.sv` | Обёртка арбитра: то же самое, плюс правила `boot_active_i` и `clear_i = 0`. |
+| `bus_bmc.sby`, `arb_bmc.sby` | BMC, глубина 40, `smtbmc yices`. |
+| `bus_prove_pdr.sby`, `arb_prove_pdr.sby` | Неограниченное доказательство безопасности, `abc pdr`. |
+| `bus_prove_smt.sby`, `arb_prove_smt.sby` | Базовый случай + попытка временной индукции SMT (базовый случай проходит, индукция не замыкается; см. ниже). |
+| `bus_cover.sby`, `arb_cover.sby` | Достижимость покрытия, глубина 40. |
+| `bus_double_complete_bug.sby` | Негативный контроль против копии RTL с внедрённой ошибкой (BMC). |
+| `bus_double_complete_bug_pdr.sby` | Тот же негативный контроль под `abc pdr`. |
+| `negative/besm6_bus_double_complete_bug.sv` | Копия `besm6_bus` с намеренно сломанной защёлкой дублирующего завершения выборки. **Не настоящий RTL.** |
+| `besm6_boot_copy_fv_top.sv` | Обёртка загрузки: `besm6_boot_rom` + `besm6_boot_copy`, независимый монитор ожидаемого образа, проверки последовательности/рукопожатия. |
+| `boot_bmc.sby`, `boot_prove_pdr.sby`, `boot_cover.sby` | BMC копирования загрузчика/ROM глубины 60, неограниченный `abc pdr`, покрытие глубины 60. |
+| `boot_addr_bug.sby` | Негативный контроль против ошибки смещения адреса в копировании загрузчика (BMC). |
+| `negative/besm6_boot_copy_addr_bug.sv` | Копия `besm6_boot_copy` со смещением `service_addr_o` на единицу. **Не настоящий RTL.** |
+| `besm6_xc_dispatch_fv_top.sv` | Обёртка границы диспетчеризации: маршрутизация `besm6_service_dispatch`/`besm6_supervisor`, журнал сбоев и проверки привилегий. |
+| `xc_dispatch_bmc.sby`, `xc_dispatch_prove_pdr.sby`, `xc_dispatch_cover.sby` | BMC диспетчеризации глубины 40, неограниченный `abc pdr`, покрытие глубины 50. |
+| `besm6_mem_controller_queue_fv_top.sv` | Обёртка очереди/упорядочивания контроллера памяти с теневым FIFO адреса/be; свободное окружение. Поддерживает разделение групп свойств на этапе сборки и режимы assert/assume для инвариантов уточнения. |
+| `mem_queue_bmc.sby`, `mem_queue_cover.sby` | BMC безопасности ограниченной очереди глубины 16 и покрытие глубины 30 (полный смешанный набор свойств). |
+| `mem_queue_inv_pdr.sby` | Неограниченное доказательство `abc pdr` инвариантов уточнения «белого ящика» (теневые head/count и все восемь слотов адреса/be совпадают с очередью DUT). Использует `read_slang` для иерархических ссылок. |
+| `mem_queue_prove_pdr.sby` | Неограниченное доказательство `abc pdr` полного набора свойств очереди с использованием отдельно доказанных инвариантов уточнения как лемм. |
+| `mem_queue_order_bug.sby`, `mem_queue_occ_bug.sby` | Негативные контроли (BMC) против копий RTL с внедрёнными ошибками порядка очереди и переполнения очереди. |
+| `mem_queue_order_bug_pdr.sby` | Та же ошибка порядка очереди под `abc pdr` с предположением доказанных инвариантов; показывает, что доказательство assume-guarantee всё равно ловит ошибку. |
+| `negative/besm6_mem_controller_order_bug.sv` | Копия `besm6_mem_controller`, которая опустошает слот после `head`. **Не настоящий RTL.** |
+| `negative/besm6_mem_controller_occ_bug.sv` | Копия `besm6_mem_controller`, которая принимает записи при полной очереди. **Не настоящий RTL.** |
+| `besm6_mem_controller_data_fv_top.sv` | Направленный сценарий данных/продвижения через реальный контроллер (фиксированная самопроверяющаяся последовательность). |
+| `mem_data_bmc.sby`, `mem_data_cover.sby` | Направленный BMC данных глубины 60 и покрытие глубины 60. |
+| `besm6_pipe_fetch_fifo_fv_top.sv` | Обёртка конвейерного FIFO выборки: реальный `besm6_fetch_fifo`, свободное окружение, свойства count/flag/flush/push/pop/invalidate/order. Поддерживает выбор групп свойств `PIPE_FIFO_ON_*`. |
+| `pipe_fifo_bmc.sby`, `pipe_fifo_cover.sby` | BMC полного набора свойств FIFO выборки глубины 20 и покрытие глубины 30. |
+| `pipe_fifo_control_pdr.sby`, `pipe_fifo_order_pdr.sby`, `pipe_fifo_slots_pdr.sby` | Разделённые неограниченные доказательства `abc pdr`: переходы занятости/флагов/счётчика, порядок head/push/pop и инварианты очищенных слотов/пустого head. |
+| `pipe_fifo_inv_bug.sby` | Негативный контроль против внедрённой ошибки компаратора инвалидации FIFO (BMC). |
+| `negative/besm6_pipe_fetch_fifo_inv_bug.sv` | Копия `besm6_fetch_fifo`, в которой инвалидация сравнивает `invalidate_addr_i ^ 1`. **Не настоящий RTL.** |
+| `besm6_pipe_hazard_fv_top.sv` | Обёртка опасностей/продвижения конвейера: реальный `besm6_pipe_hazard`, свободное окружение, приоритет EX против WB, остановка load-use/C, политика сброса branch/commit. |
+| `pipe_hazard_bmc.sby`, `pipe_hazard_prove_pdr.sby`, `pipe_hazard_cover.sby` | BMC опасностей глубины 12, неограниченный `abc pdr`, покрытие глубины 16. |
+| `pipe_hazard_ex_load_bug.sby` | Негативный контроль против внедрённой ошибки продвижения устаревшего WB при load-подобном EX (BMC). |
+| `negative/besm6_pipe_hazard_ex_load_bug.sv` | Копия `besm6_pipe_hazard`, которая продвигает более старое значение MEM-WB A, когда срабатывает load-подобный производитель EX. **Не настоящий RTL.** |
+| `run_formal.ps1` | Находит OSS CAD Suite, запускает каждую задачу, пишет логи, проверяет ожидаемые статусы. |
+| `logs/` | Сгенерированные логи прогонов (корневой `.gitignore` игнорирует `*.log`; раннер пересоздаёт их). |
 
-## Tool versions / exact paths
+## Версии инструментов / точные пути
 
 ```
 suite_root = C:\Users\sysadm\AppData\Local\Temp\opencode\oss-cad\oss-cad-suite
@@ -65,10 +66,10 @@ slang version 12.1.0+42710c788
 sv2v v0.0.13   (C:\Users\sysadm\AppData\Local\Temp\opencode\sv2v\sv2v-Windows\sv2v.exe)
 ```
 
-The runner finds the suite through `-SuiteRoot`, `YOSYSHQ_ROOT`, or the two
-portable locations used by the other `synth/*` scripts.
+Раннер находит набор через `-SuiteRoot`, `YOSYSHQ_ROOT` или два
+портативных расположения, используемых другими скриптами `synth/*`.
 
-## Commands
+## Команды
 
 ```powershell
 pwsh -NoProfile -File synth/formal/run_formal.ps1
@@ -112,273 +113,275 @@ sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_cover" pipe_hazard_cover.sby
 sby -f -d "$env:TEMP\opencode\b6_formal\pipe_hazard_ex_load_bug" pipe_hazard_ex_load_bug.sby
 ```
 
-`run_formal.ps1` exits 0 only when every task returns its expected status.
+`run_formal.ps1` завершается с кодом 0, только когда каждая задача возвращает ожидаемый статус.
 
-## Results
+## Результаты
 
-| Task | Engine / depth | Status | Evidence |
+| Задача | Движок / глубина | Статус | Доказательство |
 | --- | --- | --- | --- |
-| `bus_bmc` | `smtbmc yices`, depth 40 | **PASS** | no assertion failure at steps 0..39 |
-| `arb_bmc` | `smtbmc yices`, depth 40 | **PASS** | no assertion failure at steps 0..39 |
-| `bus_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.94 s", all outputs solved in frame 9 |
-| `arb_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.71 s", all outputs solved in frame 8 |
-| `bus_cover` | `smtbmc yices`, depth 40 | **PASS** | 11/11 covers reached (steps 8..10) |
-| `arb_cover` | `smtbmc yices`, depth 40 | **PASS** | 12/12 covers reached (steps 8..10) |
-| `bus_prove_smt` | `smtbmc yices` | **UNKNOWN** | basecase PASS through step 29; temporal induction FAIL at `p_no_double_completion` (line 115) |
-| `arb_prove_smt` | `smtbmc yices` | **UNKNOWN** | basecase PASS through step 29; temporal induction FAIL at `p_no_double_completion` (line 103) |
-| `bus_double_complete_bug` | `smtbmc yices`, depth 40 | **FAIL (expected)** | detects injected duplicate completion at step 11 |
-| `bus_double_complete_bug_pdr` | `abc pdr` | **FAIL (expected)** | detects the same bug at step 13 |
-| `boot_bmc` | `smtbmc yices`, depth 60 | **PASS** | no assertion failure at steps 0..59; full 21-word walk completes at step ~52 |
-| `boot_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 2.71 s"; slowest output frame 30, rest converged |
-| `boot_cover` | `smtbmc yices`, depth 60 | **PASS** | 12/12 covers reached (steps 8..53), including both blocks and `done_o` |
-| `boot_addr_bug` | `smtbmc yices`, depth 60 | **FAIL (expected)** | address-offset negative control detected at step 11 |
-| `xc_dispatch_bmc` | `smtbmc yices`, depth 40 | **PASS** | no assertion failure at steps 0..39 |
-| `xc_dispatch_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.46 s"; slowest output frame 5, rest converged |
-| `xc_dispatch_cover` | `smtbmc yices`, depth 50 | **PASS** | 13/13 covers reached (steps 1..17) |
-| `mem_queue_bmc` | `smtbmc yices`, depth 16 | **PASS (bounded)** | no assertion failure at steps 0..15 on the full mixed property set |
-| `mem_queue_cover` | `smtbmc yices`, depth 30 | **PASS** | 13/13 covers reached (steps 1..11) |
-| `mem_queue_inv_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 1.76 s"; refinement invariants proved by frame 10, all outputs converged |
-| `mem_queue_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 13.46 s"; full property set under the proven invariants, slowest outputs at frame 12 |
-| `mem_queue_order_bug` | `smtbmc yices`, depth 20 | **FAIL (expected)** | injected drain-from-next-slot bug detected at step 10 (address-order assert) |
-| `mem_queue_order_bug_pdr` | `abc pdr` | **FAIL (expected)** | same bug asserted in frame 10 (2.35 s) even with the proven invariants assumed |
-| `mem_queue_occ_bug` | `smtbmc yices`, depth 18 | **FAIL (expected)** | injected full-queue-store bug detected at step 16 (`sh_count <= 8`) |
-| `mem_data_bmc` | `smtbmc yices`, depth 60 | **PASS** | full directed store/forward/load/fetch/fill/drain sequence checked |
-| `mem_data_cover` | `smtbmc yices`, depth 60 | **PASS** | 10/10 covers reached (steps 1..24) |
-| `pipe_fifo_bmc` | `smtbmc yices`, depth 20 | **PASS (bounded)** | no assertion failure at steps 0..19 on the full FIFO property set |
-| `pipe_fifo_control_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.08 s"; occupancy/flags/count outputs proved by frame 8 |
-| `pipe_fifo_order_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.87 s"; head/push/pop order outputs proved by frame 7 |
-| `pipe_fifo_slots_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.47 s"; cleared-slot/empty-head outputs proved by frame 6 |
-| `pipe_fifo_cover` | `smtbmc yices`, depth 30 | **PASS** | 10/10 covers reached (steps 8..12) |
-| `pipe_fifo_inv_bug` | `smtbmc yices`, depth 16 | **FAIL (expected)** | injected invalidation-comparator bug detected at step 10 (`p_invalidate_count`) |
-| `pipe_hazard_bmc` | `smtbmc yices`, depth 12 | **PASS (bounded)** | no assertion failure at steps 0..11 |
-| `pipe_hazard_prove_pdr` | `abc pdr` | **PASS (unbounded)** | "Property proved. Time = 0.03 s"; all 37 outputs proved by frame 2 |
-| `pipe_hazard_cover` | `smtbmc yices`, depth 16 | **PASS** | 10/10 covers reached (step 8) |
-| `pipe_hazard_ex_load_bug` | `smtbmc yices`, depth 14 | **FAIL (expected)** | injected stale-WB bug detected at step 8 (`p_fwd_a_load_no_wb`, `p_fwd_a_wb_requires_older`) |
+| `bus_bmc` | `smtbmc yices`, глубина 40 | **PASS** | нет нарушения утверждений на шагах 0..39 |
+| `arb_bmc` | `smtbmc yices`, глубина 40 | **PASS** | нет нарушения утверждений на шагах 0..39 |
+| `bus_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.94 s", все выходы решены в кадре 9 |
+| `arb_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.71 s", все выходы решены в кадре 8 |
+| `bus_cover` | `smtbmc yices`, глубина 40 | **PASS** | достигнуто 11/11 покрытий (шаги 8..10) |
+| `arb_cover` | `smtbmc yices`, глубина 40 | **PASS** | достигнуто 12/12 покрытий (шаги 8..10) |
+| `bus_prove_smt` | `smtbmc yices` | **UNKNOWN** | базовый случай PASS до шага 29; временная индукция FAIL на `p_no_double_completion` (строка 115) |
+| `arb_prove_smt` | `smtbmc yices` | **UNKNOWN** | базовый случай PASS до шага 29; временная индукция FAIL на `p_no_double_completion` (строка 103) |
+| `bus_double_complete_bug` | `smtbmc yices`, глубина 40 | **FAIL (ожидаемо)** | обнаруживает внедрённое дублирующее завершение на шаге 11 |
+| `bus_double_complete_bug_pdr` | `abc pdr` | **FAIL (ожидаемо)** | обнаруживает ту же ошибку на шаге 13 |
+| `boot_bmc` | `smtbmc yices`, глубина 60 | **PASS** | нет нарушения утверждений на шагах 0..59; полный обход 21 слова завершается примерно на шаге 52 |
+| `boot_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 2.71 s"; самый медленный выход — кадр 30, остальные сошлись |
+| `boot_cover` | `smtbmc yices`, глубина 60 | **PASS** | достигнуто 12/12 покрытий (шаги 8..53), включая оба блока и `done_o` |
+| `boot_addr_bug` | `smtbmc yices`, глубина 60 | **FAIL (ожидаемо)** | негативный контроль смещения адреса обнаружен на шаге 11 |
+| `xc_dispatch_bmc` | `smtbmc yices`, глубина 40 | **PASS** | нет нарушения утверждений на шагах 0..39 |
+| `xc_dispatch_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.46 s"; самый медленный выход — кадр 5, остальные сошлись |
+| `xc_dispatch_cover` | `smtbmc yices`, глубина 50 | **PASS** | достигнуто 13/13 покрытий (шаги 1..17) |
+| `mem_queue_bmc` | `smtbmc yices`, глубина 16 | **PASS (ограниченно)** | нет нарушения утверждений на шагах 0..15 на полном смешанном наборе свойств |
+| `mem_queue_cover` | `smtbmc yices`, глубина 30 | **PASS** | достигнуто 13/13 покрытий (шаги 1..11) |
+| `mem_queue_inv_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 1.76 s"; инварианты уточнения доказаны к кадру 10, все выходы сошлись |
+| `mem_queue_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 13.46 s"; полный набор свойств при доказанных инвариантах, самые медленные выходы на кадре 12 |
+| `mem_queue_order_bug` | `smtbmc yices`, глубина 20 | **FAIL (ожидаемо)** | внедрённая ошибка опустошения из следующего слота обнаружена на шаге 10 (assert порядка адресов) |
+| `mem_queue_order_bug_pdr` | `abc pdr` | **FAIL (ожидаемо)** | та же ошибка утверждается в кадре 10 (2.35 s) даже при предположении доказанных инвариантов |
+| `mem_queue_occ_bug` | `smtbmc yices`, глубина 18 | **FAIL (ожидаемо)** | внедрённая ошибка записи при полной очереди обнаружена на шаге 16 (`sh_count <= 8`) |
+| `mem_data_bmc` | `smtbmc yices`, глубина 60 | **PASS** | проверена полная направленная последовательность store/forward/load/fetch/fill/drain |
+| `mem_data_cover` | `smtbmc yices`, глубина 60 | **PASS** | достигнуто 10/10 покрытий (шаги 1..24) |
+| `pipe_fifo_bmc` | `smtbmc yices`, глубина 20 | **PASS (ограниченно)** | нет нарушения утверждений на шагах 0..19 на полном наборе свойств FIFO |
+| `pipe_fifo_control_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.08 s"; выходы занятости/флагов/счётчика доказаны к кадру 8 |
+| `pipe_fifo_order_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.87 s"; выходы порядка head/push/pop доказаны к кадру 7 |
+| `pipe_fifo_slots_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.47 s"; выходы очищенных слотов/пустого head доказаны к кадру 6 |
+| `pipe_fifo_cover` | `smtbmc yices`, глубина 30 | **PASS** | достигнуто 10/10 покрытий (шаги 8..12) |
+| `pipe_fifo_inv_bug` | `smtbmc yices`, глубина 16 | **FAIL (ожидаемо)** | внедрённая ошибка компаратора инвалидации обнаружена на шаге 10 (`p_invalidate_count`) |
+| `pipe_hazard_bmc` | `smtbmc yices`, глубина 12 | **PASS (ограниченно)** | нет нарушения утверждений на шагах 0..11 |
+| `pipe_hazard_prove_pdr` | `abc pdr` | **PASS (неограниченно)** | "Property proved. Time = 0.03 s"; все 37 выходов доказаны к кадру 2 |
+| `pipe_hazard_cover` | `smtbmc yices`, глубина 16 | **PASS** | достигнуто 10/10 покрытий (шаг 8) |
+| `pipe_hazard_ex_load_bug` | `smtbmc yices`, глубина 14 | **FAIL (ожидаемо)** | внедрённая ошибка устаревшего WB обнаружена на шаге 8 (`p_fwd_a_load_no_wb`, `p_fwd_a_wb_requires_older`) |
 
-The SMT induction failure is not a design failure: induction starts from an
-arbitrary (unreachable) state where the checker `done_q` mirror is inconsistent
-with the RTL latch.  The PDR runs prove the same properties from the reset
-state over all reachable states, so unbounded safety is established by PDR.
-The basecase (depth 29) independently agrees.
+Сбой индукции SMT не является сбоем проекта: индукция стартует из
+произвольного (недостижимого) состояния, где зеркало `done_q` проверяющего
+модуля несогласовано с защёлкой RTL.  Прогоны PDR доказывают те же свойства из
+состояния сброса по всем достижимым состояниям, поэтому неограниченная
+безопасность установлена с помощью PDR.
+Базовый случай (глубина 29) независимо согласуется.
 
-Coverage reached (all bins):
+Достигнутое покрытие (все бины):
 
-* bus: single requester, multiple requesters, slave stall, backpressure,
-  simultaneous fetch+data new requests, refresh completion, fetch/data/service
-  completion, fetch completion with pending data, data completion with pending
-  service.
-* arbiter: single requester, multiple requesters, slave stall, backpressure,
-  boot-exclusive ownership, simultaneous wrap+ext new requests, boot/wrap/ext
-  completion, and boot/wrap/ext grant.
+* шина: одиночный запрашивающий, несколько запрашивающих, остановка ведомого, backpressure,
+  одновременные новые запросы fetch+data, завершение refresh, завершения fetch/data/service,
+  завершение выборки при ожидающих данных, завершение данных при ожидающем
+  сервисе.
+* арбитр: одиночный запрашивающий, несколько запрашивающих, остановка ведомого, backpressure,
+  эксклюзивное владение при загрузке, одновременные новые запросы wrap+ext, завершения
+  boot/wrap/ext и выдача boot/wrap/ext.
 
-The two `*_flow_fv.sv` files contain 18 immediate asserts each: the bus copy
-represents the 13 checked-in SVA properties and the arbiter copy represents
-the 12, with the conjunction-style properties (`p_error_with_ready`,
+Два файла `*_flow_fv.sv` содержат по 18 immediate-assert: копия шины
+представляет 13 зафиксированных SVA-свойств, а копия арбитра — 12, причём
+свойства в стиле конъюнкции (`p_error_with_ready`,
 `p_no_double_completion`, `p_no_reissue_*`, `p_owner_follows_grant`,
-`p_blocked_after_ready`) split into one assert per implication.
+`p_blocked_after_ready`) разделены на один assert на импликацию.
 
-## What is proven
+## Что доказано
 
-Bus (`besm6_bus`), under the assumptions below:
+Шина (`besm6_bus`), при предположениях ниже:
 
-* `mc_req_o` holds until `mc_ready_i`.
-* `mc_write/addr/wdata/be/size/src` are stable while `mc_req_o && !mc_ready_i`.
-* At most one completion pulse per cycle.
-* Every completion requires an active `mc_req_o && mc_ready_i`.
-* `fetch/data/service/refresh` completions carry the matching `mc_src_o`.
-* `*_error_o` only asserts together with the matching ready.
-* No second completion for a held request; `done_q` mirror / no-reissue
-  checks pass.
-* Negative control: removing the fetch `done_q` latch makes the same harness
-  fail at step 11.
+* `mc_req_o` удерживается до `mc_ready_i`.
+* `mc_write/addr/wdata/be/size/src` стабильны, пока `mc_req_o && !mc_ready_i`.
+* Не более одного импульса завершения за такт.
+* Каждое завершение требует активных `mc_req_o && mc_ready_i`.
+* Завершения `fetch/data/service/refresh` несут соответствующий `mc_src_o`.
+* `*_error_o` утверждается только вместе с соответствующим ready.
+* Нет второго завершения для удерживаемого запроса; проверки зеркала `done_q` /
+  отсутствия повторной выдачи проходят.
+* Негативный контроль: удаление защёлки `done_q` для выборки заставляет тот же стенд
+  упасть на шаге 11.
 
-Arbiter (`besm6_service_arbiter`), under the assumptions below:
+Арбитр (`besm6_service_arbiter`), при предположениях ниже:
 
-* `s_req_o` holds until `s_ready_i`; `s_write/addr/wdata/be/size/owner_o`
-  stable while waiting.
-* At most one master completion per cycle; completion requires
+* `s_req_o` удерживается до `s_ready_i`; `s_write/addr/wdata/be/size/owner_o`
+  стабильны во время ожидания.
+* Не более одного завершения ведущего за такт; завершение требует
   `s_req_o && s_ready_i`.
-* `grant_o` one-hot; `owner_o` follows a grant on the next cycle; owner is
-  non-zero while busy; `busy_o == s_req_o`; `complete_o == s_req_o && s_ready_i`.
-* `boot_active_i` grants are boot-only.
-* No double completion; a held completed request shows the matching
-  `blocked_o` bit on the next cycle.
+* `grant_o` — one-hot; `owner_o` следует за выдачей на следующем такте; owner
+  ненулевой, пока занят; `busy_o == s_req_o`; `complete_o == s_req_o && s_ready_i`.
+* Выдачи при `boot_active_i` предназначены только загрузке.
+* Нет двойного завершения; удерживаемый завершённый запрос показывает соответствующий
+  бит `blocked_o` на следующем такте.
 
-Boot copy (`besm6_boot_rom` + `besm6_boot_copy`):
+Копирование загрузчика (`besm6_boot_rom` + `besm6_boot_copy`):
 
-* `busy_o` is exactly the START/WAIT/REQ window; `done_o` and `error_o` are
-  mutually exclusive and never assert while busy.
-* `copy_start_o` is a single-cycle pulse and is not reissued while a walk is
-  in progress.
-* `service_req_o` holds until `service_ready_i`, and
-  `write/addr/wdata/be/size` are stable while waiting.
-* `copy_ready_o` (the ROM advance/overlay handshake) only asserts on a
-  successful `service_req_o && service_ready_i && !service_error_i` cycle;
-  there is never a second copy handshake without an intervening request.
-* Every service request presents the ROM word for the current progress
-  position: addresses run 1032..1043 then 1536..1544, and the 48-bit data
-  matches an independent copy of the image.
-* `done_o` implies exactly 21 completed words; a copy error stops the walk
-  with a sticky `error_o`, and a restart from ERROR retries the interrupted
-  word rather than silently skipping it.
-* Negative control: adding one to `service_addr_o` makes the address property
-  fail at step 11.
+* `busy_o` — это в точности окно START/WAIT/REQ; `done_o` и `error_o` взаимно
+  исключают друг друга и никогда не утверждаются во время занятости.
+* `copy_start_o` — однотактовый импульс и не выдаётся повторно, пока идёт
+  обход.
+* `service_req_o` удерживается до `service_ready_i`, а
+  `write/addr/wdata/be/size` стабильны во время ожидания.
+* `copy_ready_o` (рукопожатие продвижения/наложения ROM) утверждается только в
+  успешном такте `service_req_o && service_ready_i && !service_error_i`;
+  второго рукопожатия копирования без промежуточного запроса никогда нет.
+* Каждый сервисный запрос выдаёт слово ROM для текущей позиции прогресса:
+  адреса идут 1032..1043, затем 1536..1544, а 48-битные данные
+  совпадают с независимой копией образа.
+* `done_o` означает ровно 21 завершённое слово; ошибка копирования останавливает обход
+  с липким `error_o`, а перезапуск из ERROR повторяет прерванное
+  слово, а не пропускает его молча.
+* Негативный контроль: добавление единицы к `service_addr_o` заставляет свойство
+  адреса упасть на шаге 11.
 
-Dispatch boundary (`besm6_service_dispatch` + `besm6_supervisor`, the seam
-used by `besm6_xc_wrapper`):
+Граница диспетчеризации (`besm6_service_dispatch` + `besm6_supervisor`, стык,
+используемый `besm6_xc_wrapper`):
 
-* At most one of vector/service/trap is asserted, and only while `xc_req_i`
-  is high.
-* Opcode > 79 always traps; `*20`/`*21` and CPU-marked supervisor transfers
-  use 0x170/0x171 or 0x140+opcode in both profiles.
-* Native profile uses 0x140+opcode; hosted profile selects an external
-  service only when the matching bitmap bit is set, otherwise traps.
-* Each accepted trap request adds exactly one fault-log entry (code 2 service
-  absent, code 3 unknown opcode); the 4-entry count saturates and sets the
-  sticky overflow flag.
-* Supervisor entry saves `xc_privileged_i` and sets `privileged_o`;
-  `supervisor_ret_i` restores the saved bit (entry wins on a same-cycle tie).
-* CSR write ports update the profile/bitmap exactly on the write cycle.
+* Утверждается максимум одно из vector/service/trap, и только пока `xc_req_i`
+  высок.
+* Opcode > 79 всегда вызывает trap; `*20`/`*21` и передача супервизору, отмеченная CPU,
+  используют 0x170/0x171 или 0x140+opcode в обоих профилях.
+* Нативный профиль использует 0x140+opcode; hosted-профиль выбирает внешний
+  сервис, только когда установлен соответствующий бит битовой карты, иначе — trap.
+* Каждый принятый запрос trap добавляет ровно одну запись журнала сбоев (код 2 —
+  сервис отсутствует, код 3 — неизвестный opcode); счётчик из 4 записей насыщается и устанавливает
+  липкий флаг переполнения.
+* Вход в супервизор сохраняет `xc_privileged_i` и устанавливает `privileged_o`;
+  `supervisor_ret_i` восстанавливает сохранённый бит (при совпадении в одном такте побеждает вход).
+* Порты записи CSR обновляют профиль/битовую карту ровно в такте записи.
 
-Memory controller (`besm6_mem_controller`):
+Контроллер памяти (`besm6_mem_controller`):
 
-The queue properties below are now proven **unbounded** by `abc pdr`, in two
-compositional steps.  `mem_queue_inv_pdr` proves the refinement invariants
-from reset: the shadow head/count equal the DUT `head`/`count`, and for every
-one of the eight slots the shadow address/be equal the DUT `q_addr`/`q_be`.
-`mem_queue_prove_pdr` then proves the full property set with those invariants
-as assumptions (assume-guarantee).  The invariants are ordinary assertions in
-the first task, not assumptions, so nothing circular is assumed.
+Свойства очереди ниже теперь доказаны **неограниченно** с помощью `abc pdr`, в два
+композиционных шага.  `mem_queue_inv_pdr` доказывает инварианты уточнения
+из сброса: теневые head/count равны `head`/`count` DUT, а для каждого
+из восьми слотов теневые адрес/be равны `q_addr`/`q_be` DUT.
+Затем `mem_queue_prove_pdr` доказывает полный набор свойств с этими инвариантами
+как предположениями (assume-guarantee).  Инварианты — обычные утверждения в
+первой задаче, а не предположения, поэтому ничего циклического не предполагается.
 
-* Queue occupancy never exceeds 8, and a store is not accepted when full.
-* Drain order matches the shadow FIFO: address and byte-enable of each
-  accepted store appear on the SRAM port in the same order.
-* The SRAM port carries one transaction at a time and is idle for at least
-  one sampled cycle after a completion; request/payload is stable while the
-  SRAM stalls.
-* Load/fetch completions return `mem_rdata_i`; a blocked store is
-  acknowledged with an error and never enters the queue; the page-fault and
-  write-error hooks latch.
-* The directed data scenario additionally proves store-to-load forwarding of
-  the **newest** matching queued word (A/D1 then A/D2 forwards D2), a
-  non-queued load and a fetch from SRAM, all eight slots filling, rejection
-  of the ninth store, and FIFO drain of E0..E7 with exact address/data/be.
-* Negative controls now cover both queue classes: draining the slot after
-  `head` makes `mem_queue_order_bug` fail at step 10 (and the same bug is
-  caught by `mem_queue_order_bug_pdr` in frame 10 with the proven invariants
-  assumed), and accepting a store when the queue is full makes
-  `mem_queue_occ_bug` fail at step 16.
+* Занятость очереди никогда не превышает 8, и запись не принимается при
+  заполнении.
+* Порядок опустошения совпадает с теневым FIFO: адрес и byte-enable каждой
+  принятой записи появляются на порту SRAM в том же порядке.
+* Порт SRAM несёт одну транзакцию за раз и простаивает как минимум
+  один выборочный такт после завершения; request/payload стабильны, пока
+  SRAM останавливается.
+* Завершения load/fetch возвращают `mem_rdata_i`; заблокированная запись
+  подтверждается ошибкой и никогда не попадает в очередь; защёлкиваются хуки
+  page-fault и write-error.
+* Направленный сценарий данных дополнительно доказывает продвижение store-to-load
+  **самого нового** совпадающего слова в очереди (A/D1, затем A/D2 продвигает D2),
+  load вне очереди и выборку из SRAM, заполнение всех восьми слотов, отклонение
+  девятой записи и опустошение FIFO E0..E7 с точными address/data/be.
+* Негативные контроли теперь покрывают оба класса очереди: опустошение слота после
+  `head` заставляет `mem_queue_order_bug` упасть на шаге 10 (и та же ошибка
+  ловится `mem_queue_order_bug_pdr` в кадре 10 при предположении доказанных инвариантов),
+  а приём записи при полной очереди заставляет
+  `mem_queue_occ_bug` упасть на шаге 16.
 
-Pipeline fetch FIFO (`besm6_fetch_fifo`, the unit instantiated by
-`besm6_core_pipe`), under a completely free environment:
+Конвейерный FIFO выборки (`besm6_fetch_fifo`, блок, инстанцируемый
+`besm6_core_pipe`), при полностью свободном окружении:
 
-* Occupancy never exceeds `DEPTH` (4).  `full_o`/`empty_o` agree with the
-  count; every slot at or above the count is cleared, and `entry_o` is zero
-  when empty.
-* A push while full is ignored (no overflow), a push with room adds exactly one
-  entry, a pop removes exactly one, and a same-cycle push+pop leaves the count
-  unchanged.
-* Flush empties the queue on the next edge and takes priority over every
-  other operation.
-* A push into an empty queue becomes the head, including a same-cycle
-  invalidate (the appended entry survives, matching the documented ordering).
-  A pop advances the head to the former second slot; an idle queue keeps its
+* Занятость никогда не превышает `DEPTH` (4).  `full_o`/`empty_o` согласуются со
+  счётчиком; каждый слот на счётчике и выше очищается, а `entry_o` равен нулю
+  при пустоте.
+* Push при заполнении игнорируется (нет переполнения), push при наличии места добавляет ровно одну
+  запись, pop удаляет ровно одну, а push+pop в одном такте оставляет счётчик
+  неизменным.
+* Flush опустошает очередь на следующем фронте и имеет приоритет над любой
+  другой операцией.
+* Push в пустую очередь становится head, включая инвалидацию в том же такте
+  (добавленная запись выживает, что соответствует документированному порядку).
+  Pop продвигает head в бывший второй слот; простаивающая очередь сохраняет свой
   head.
-* Invalidation drops every live entry whose word address matches (checked on
-  the internal compacted slot array), reduces the count by exactly the number
-  of matches, and never leaves a matching survivor.  The invalidation
-  properties are **bounded BMC only** (depth 20): the full-set PDR attempt on
-  this unit did not converge in a useful time, so the PDR result is split into
-  control, order, and cleared-slot tasks that exclude the 15-bit address
-  invalidation equality scan.
-* Negative control: comparing the invalidated address to `addr ^ 1` makes
-  `pipe_fifo_inv_bug` fail at step 10.
+* Инвалидация отбрасывает каждую живую запись, чей адрес слова совпадает (проверяется по
+  внутреннему уплотнённому массиву слотов), уменьшает счётчик ровно на число
+  совпадений и никогда не оставляет совпавшего выжившего.  Свойства инвалидации
+  — **только ограниченный BMC** (глубина 20): попытка PDR на полном наборе для
+  этого блока не сошлась за разумное время, поэтому результат PDR разделён на
+  задачи управления, порядка и очищенных слотов, которые исключают
+  сканирование равенства 15-битного адреса при инвалидации.
+* Негативный контроль: сравнение инвалидируемого адреса с `addr ^ 1` заставляет
+  `pipe_fifo_inv_bug` упасть на шаге 10.
 
-Pipeline hazard/forwarding (`besm6_pipe_hazard`, combinational), under a
-completely free environment:
+Конвейерные опасности/продвижение (`besm6_pipe_hazard`, комбинационный), при
+полностью свободном окружении:
 
-* EX has priority over MEM-WB for A/Y/R/M0/M1.  A ready EX hit selects EX; a
-  load-like EX hit selects nothing and never falls through to the older MEM-WB
-  value, which is the stale-value hazard.
-* C is commit-time state: an EX C writer never selects EX and falls back to
-  nothing; a MEM-WB C writer forwards normally.
-* A load-use or C-writer raw hit inserts a one-cycle stall (`stall_id_o` and
-  `stall_if_o`, no flush) when no higher-priority control applies.
-* A taken branch flushes IF/ID only (the branch itself is in ID/EX and must
-  still reach MEM-WB); `commit_flush_i` flushes all three stages; `ext_stall_i`
-  freezes ID and IF without flushing.  No stall or flush is produced without
-  the matching cause.
-* Negative control: making a load-like EX A producer fall back to the WB value
-  makes `pipe_hazard_ex_load_bug` fail at step 8.
+* EX имеет приоритет над MEM-WB для A/Y/R/M0/M1.  Готовое попадание EX выбирает EX;
+  load-подобное попадание EX не выбирает ничего и никогда не проваливается к более старому
+  значению MEM-WB, что и есть опасность устаревшего значения.
+* C — состояние на момент commit: писатель C в EX никогда не выбирает EX и откатывается
+  к ничему; писатель C в MEM-WB продвигается обычным образом.
+* Сырое попадание load-use или писателя C вставляет остановку на один такт (`stall_id_o` и
+  `stall_if_o`, без сброса), когда не применяется управление с более высоким приоритетом.
+* Взятая ветвь сбрасывает только IF/ID (сама ветвь находится в ID/EX и должна
+  всё ещё дойти до MEM-WB); `commit_flush_i` сбрасывает все три стадии; `ext_stall_i`
+  замораживает ID и IF без сброса.  Ни одна остановка или сброс не возникают без
+  соответствующей причины.
+* Негативный контроль: заставление load-подобного производителя A в EX откатываться к значению WB
+  заставляет `pipe_hazard_ex_load_bug` упасть на шаге 8.
 
-These are unit-level proofs for two of the core's sub-units.  Commit/retire
-ordering, branch-kill of a specific instruction, IRQ/debug priority, and the
-full `besm6_core_pipe` datapath are **not** covered here; see Limitations.
+Это доказательства уровня блоков для двух подблоков ядра.  Упорядочивание
+commit/retire, уничтожение конкретной инструкции ветвью, приоритет IRQ/debug и
+полный тракт данных `besm6_core_pipe` здесь **не** покрыты; см. «Ограничения».
 
-## Environment assumptions (explicit)
+## Предположения окружения (явные)
 
-The original bus/arbiter assumptions are listed first; the new harnesses add
-only the assumptions called out in the following subsections.
+Сначала перечислены исходные предположения шины/арбитра; новые стенды добавляют
+только предположения, указанные в следующих подразделах.
 
-These are all in the two `*_fv_top.sv` wrappers.  They encode the documented
-master contract, not design behavior:
+Все они находятся в двух обёртках `*_fv_top.sv`.  Они кодируют документированный
+контракт ведущего, а не поведение проекта:
 
-1. **Request held until ready**: if a master's `req` was high and its matching
-   `ready` was low on the previous edge, `req` must still be high.  This is the
-   level-handshake contract.  It also makes the checker `done_q` mirror match
-   the RTL's priority (`ready` is always accompanied by `req`).
-2. **Stable payload while `req` stays high**: `write/addr/wdata/be/size` are
-   unchanged across edges while the master keeps `req` asserted.  A new
-   request therefore needs at least one sampled low cycle; a held request after
-   `ready` stays blocked by the DUT latch.
-3. **Boot rule**: `boot_active_i` may not change between two consecutive
-   cycles in which `busy_o` is high (no rising/falling edge in the middle of an
-   active service transaction).
-4. **Reset**: a local 4-bit counter initialised to 0 drives `rst` high for the
-   first seven sampled edges, then low.  Properties start after `past_valid`
-   has been high for one full cycle.  SBY's default zero-initialisation of
-   uninitialised flops is used.
-5. **No liveness/fairness**: `mc_ready_i` and `s_ready_i` are free.  Nothing
-   here proves progress, starvation escape timing, or eventual service.
-6. `clear_i` is tied to 0 on the arbiter; synchronous clear behavior is not
-   part of this proof.
+1. **Запрос удерживается до ready**: если `req` ведущего был высок, а соответствующий
+   `ready` был низок на предыдущем фронте, `req` должен оставаться высоким.  Это
+   контракт уровневой синхронизации.  Он также заставляет зеркало `done_q` проверяющего
+   модуля соответствовать приоритету RTL (`ready` всегда сопровождается `req`).
+2. **Стабильная нагрузка, пока `req` остаётся высоким**: `write/addr/wdata/be/size`
+   неизменны между фронтами, пока ведущий удерживает `req`.  Поэтому новый
+   запрос требует как минимум одного выборочного низкого такта; удерживаемый запрос после
+   `ready` остаётся заблокированным защёлкой DUT.
+3. **Правило загрузки**: `boot_active_i` не может меняться между двумя последовательными
+   тактами, в которых `busy_o` высок (нет нарастающего/спадающего фронта в середине
+   активной сервисной транзакции).
+4. **Сброс**: локальный 4-битный счётчик, инициализированный в 0, держит `rst` высоким
+   первые семь выборочных фронтов, затем низким.  Свойства начинаются после того, как `past_valid`
+   был высок один полный такт.  Используется инициализация неинициализированных
+   триггеров нулём по умолчанию в SBY.
+5. **Нет liveness/fairness**: `mc_ready_i` и `s_ready_i` свободны.  Здесь ничего
+   не доказывает прогресс, время выхода из голодания или гарантированное обслуживание.
+6. `clear_i` привязан к 0 у арбитра; поведение синхронного сброса не
+   входит в это доказательство.
 
-New harnesses:
+Новые стенды:
 
-* **Boot copy**: `start_i`, `service_ready_i`, `service_error_i` and
-  `service_rdata_i` are free; there is no reset of the ROM between a copy
-  error and a restart.  The harness therefore models the real behaviour where
-  an ERROR restart retries the ROM's interrupted word.  `clear_i` is tied low.
-* **Dispatch**: the profile/bitmap reset values and CSR write ports are free,
-  so routing is checked for arbitrary configuration.  `clear_i` is tied low
-  (fault-log clear is out of scope).
-* **Memory queue**: the documented master contract is assumed (request held
-  until ready, payload stable while waiting); `mem_ready_i`, the refresh hook,
-  protection hook and errors are otherwise free.  `clear_i` is tied low.
-  The unbounded tasks add no environment restriction: `mem_queue_inv_pdr`
-  uses `read_slang` only so the monitor can reference the DUT's internal
-  `head`/`count`/`q_addr`/`q_be`; `mem_queue_prove_pdr` assumes the
-  invariants that the first task proves.  The build-time
-  `MEM_QUEUE_ON_*`/`MEM_QUEUE_ASSUME_INV` selects are property-set/monitor
-  controls, not RTL or input assumptions.
-* **Memory directed data**: no external inputs beyond `clk`; the stimulus is a
-  fixed self-checking sequence, so the result is a directed proof rather than
-  a universal free-environment proof.
-* **Pipeline fetch FIFO and hazard**: every DUT input is free; there is no
-  master/handshake assumption and no input-abstraction define.  A local reset
-  counter holds the unit in reset for the first seven sampled edges, then
-  releases it.  The `PIPE_FIFO_ON_*` defines only select property groups; they
-  do not change the DUT or constrain inputs.  The FIFO wrapper uses
-  `read_slang` to read the internal compacted `entry_q` for the cleared-slot
-  and invalidation-survivor checks.
+* **Копирование загрузчика**: `start_i`, `service_ready_i`, `service_error_i` и
+  `service_rdata_i` свободны; между ошибкой копирования и перезапуском нет сброса ROM.
+  Поэтому стенд моделирует реальное поведение, когда перезапуск из ERROR повторяет
+  прерванное слово ROM.  `clear_i` привязан к низкому уровню.
+* **Диспетчеризация**: значения сброса профиля/битовой карты и порты записи CSR свободны,
+  поэтому маршрутизация проверяется для произвольной конфигурации.  `clear_i` привязан к низкому
+  уровню (очистка журнала сбоев вне области охвата).
+* **Очередь памяти**: предполагается документированный контракт ведущего (запрос удерживается
+  до ready, нагрузка стабильна во время ожидания); `mem_ready_i`, хук refresh,
+  хук защиты и ошибки в остальном свободны.  `clear_i` привязан к низкому уровню.
+  Неограниченные задачи не добавляют ограничений окружения: `mem_queue_inv_pdr`
+  использует `read_slang` только чтобы монитор мог ссылаться на внутренние
+  `head`/`count`/`q_addr`/`q_be` DUT; `mem_queue_prove_pdr` предполагает
+  инварианты, которые доказывает первая задача.  Селекторы сборки
+  `MEM_QUEUE_ON_*`/`MEM_QUEUE_ASSUME_INV` — это управление наборами свойств/монитором,
+  а не предположения о RTL или входах.
+* **Направленные данные памяти**: внешних входов, кроме `clk`, нет; стимуляция —
+  фиксированная самопроверяющаяся последовательность, поэтому результат является направленным
+  доказательством, а не универсальным доказательством для свободного окружения.
+* **Конвейерный FIFO выборки и опасности**: каждый вход DUT свободен; нет
+  предположений о ведущем/рукопожатии и нет define для абстрагирования входов.  Локальный счётчик
+  сброса удерживает блок в сбросе первые семь выборочных фронтов, затем
+  отпускает его.  Определения `PIPE_FIFO_ON_*` только выбирают группы свойств; они
+  не меняют DUT и не ограничивают входы.  Обёртка FIFO использует
+  `read_slang`, чтобы читать внутренний уплотнённый `entry_q` для проверок очищенного слота
+  и выживших после инвалидации.
 
-The cover runs use the same assumptions, reach all listed bins, and therefore
-show the assumption set is satisfiable and non-vacuous.
+Прогоны покрытия используют те же предположения, достигают всех перечисленных бинов и,
+следовательно, показывают, что набор предположений выполним и невакуумен.
 
-## Tool-support blocker for the checked-in SVA file
+## Блокер поддержки инструментов для зафиксированного SVA-файла
 
-The checked-in `sv/tb/besm6_flow_sva.sv` cannot be fed to the available formal
-frontends as-is:
+Зафиксированный `sv/tb/besm6_flow_sva.sv` нельзя подать в доступные формальные
+фронтенды как есть:
 
 ```text
 yosys -p "read_verilog -formal -sv -DBESM6_FLOW_SVA sv/tb/besm6_flow_sva.sv"
@@ -391,118 +394,118 @@ sv2v sv/tb/besm6_flow_sva.sv
   -> exits 0 but emits no assertions (silently drops assert property)
 ```
 
-In addition, standalone `slang --lint-only` rejects the file at the property
-declarations that conjoin two implication properties with `&&`
-(lines 114/122/255/283/291: `expected 'endproperty'`).  The SVA intent is
-clearly conjunction, but `&&` between `|->` properties is not legal property
-syntax; `and` would be.  Icarus never parses this file unless
-`BESM6_FLOW_SVA` is defined, so the defect is currently latent.
+Кроме того, отдельный `slang --lint-only` отвергает файл на объявлениях свойств,
+которые соединяют два свойства-импликации через `&&`
+(строки 114/122/255/283/291: `expected 'endproperty'`).  Замысел SVA —
+явно конъюнкция, но `&&` между свойствами `|->` не является допустимым синтаксисом
+свойств; `and` был бы допустим.  Icarus вообще не разбирает этот файл, если
+`BESM6_FLOW_SVA` не определён, поэтому дефект сейчас латентен.
 
-Consequence: this harness uses **formal-specific copies** of the properties as
-clocked immediate `assert`/`assume`/`cover` statements.  Every original
-property is represented:
+Следствие: этот стенд использует **специальные для формальной проверки копии** свойств как
+тактируемые immediate-операторы `assert`/`assume`/`cover`.  Каждое исходное
+свойство представлено:
 
-| Original SVA property | Formal copy |
+| Исходное свойство SVA | Формальная копия |
 | --- | --- |
-| `p_mc_req_hold`, `p_mc_payload_stable` | same, `$past`-based |
-| `p_one_completion`, `p_completion_needs_txn` | same |
-| `p_fetch_src`, `p_data_src`, `p_service_src`, `p_refresh_src` | same |
-| `p_error_with_ready` | three separate asserts (one per master) |
-| `p_no_double_completion` | four separate asserts |
-| `p_no_reissue_selected/_data/_service` | three separate asserts |
-| `p_s_req_hold`, `p_s_payload_stable` | same, `$past`-based |
-| `p_one_completion`, `p_completion_needs_txn` | same |
-| `p_grant_onehot` | explicit sum <= 1 |
-| `p_owner_follows_grant` | three `$past(grant)` checks |
-| `p_boot_exclusive_grant`, `p_busy_matches_req`, `p_complete_matches_slave`, `p_owner_valid_while_busy` | same |
-| `p_no_double_completion` | three separate asserts |
-| `p_blocked_after_ready` | three `$past(ready)` checks |
-| all `c_*` covers | same expressions, plus extra ownership bins |
+| `p_mc_req_hold`, `p_mc_payload_stable` | то же, на основе `$past` |
+| `p_one_completion`, `p_completion_needs_txn` | то же |
+| `p_fetch_src`, `p_data_src`, `p_service_src`, `p_refresh_src` | то же |
+| `p_error_with_ready` | три отдельных assert (по одному на ведущего) |
+| `p_no_double_completion` | четыре отдельных assert |
+| `p_no_reissue_selected/_data/_service` | три отдельных assert |
+| `p_s_req_hold`, `p_s_payload_stable` | то же, на основе `$past` |
+| `p_one_completion`, `p_completion_needs_txn` | то же |
+| `p_grant_onehot` | явная сумма <= 1 |
+| `p_owner_follows_grant` | три проверки `$past(grant)` |
+| `p_boot_exclusive_grant`, `p_busy_matches_req`, `p_complete_matches_slave`, `p_owner_valid_while_busy` | то же |
+| `p_no_double_completion` | три отдельных assert |
+| `p_blocked_after_ready` | три проверки `$past(ready)` |
+| все покрытия `c_*` | те же выражения, плюс дополнительные бины владения |
 
-## Limitations
+## Ограничения
 
-* Covered blocks: `besm6_bus`, `besm6_service_arbiter`, the
-  `besm6_boot_rom`/`besm6_boot_copy` copy path, the
-  `besm6_service_dispatch`/`besm6_supervisor` seam used by
-  `besm6_xc_wrapper`, `besm6_mem_controller`, and the pipeline
-  `besm6_fetch_fifo`/`besm6_pipe_hazard` units.  The integrated SoC tops,
-  the full `besm6_xc_wrapper` service container, the full
-  `besm6_core_pipe` datapath, and `besm6_dram_ctrl` timing are **not**
-  covered.
-* The pipeline track is deliberately unit-level.  It does **not** prove
-  commit/retire (one commit per cycle, killed instructions never committing,
-  commit order), IRQ/debug/STOP/fault priority, the IF PC redirect semantics,
-  or the ID/EX bubble insertion in the surrounding core.  Those properties
-  need a core-level harness and are left as future work; no full-pipeline
-  coverage is claimed.
-* The fetch-FIFO invalidation properties are bounded BMC (depth 20) and are
-  exercised by the negative control; the full mixed FIFO property set was not
-  tractable for a single `abc pdr` run.  The three split PDR tasks intentionally
-  omit the invalidation equality scan and the wide payload interactions they
-  do not assert; re-run the full BMC after any FIFO RTL change.
-* The hazard proof is combinational-unit safety only.  It proves the
-  decision function, not the registered stage behaviour that consumes it.
-* The dispatch proof covers routing/fault-log/privilege policy at the seam; it
-  does not prove any individual math/print/media service implementation.
-* The boot proof covers the loader copy stream only; the synchronous read port
-  and combinational overlay port of `besm6_boot_rom` are not exercised here
-  (their image is shared with the copy stream, but the ports are tied off).
-  A copy error leaves the ROM mid-walk; the harness models the documented
-  retry-the-interrupted-word behaviour rather than a clean ROM restart.
-* The **manual, direct, one-shot** `abc pdr` proof of the mixed queue property
-  set is still intractable and is not used by the unbounded result.  It was run
-  on the same model by invoking `abc pdr` directly (no separate `.sby` task is
-  kept, so the runner stays fast).  On the 22-output
-  model, PDR proves 20 outputs (occupancy, protocol, error/refresh hooks, and
-  the `pop -> sh_count != 0` check).  The two remaining outputs are exactly
-  `mem_addr_o == sh_addr[sh_head]` and `mem_be_o == sh_be[sh_head]` at a drain
-  (`besm6_mem_controller_queue_fv_top.sv:246/247`).  With `abc pdr -T 60` the
-  run reached frame 13 with ~2024 clauses after 73 s and reported a per-output
-  timeout; the earlier longer run reached frame 17 with ~2516 clauses after
-  ~147 s, still with 20/22 proved and no counterexample.  The blocker is the
-  8-entry, 15-bit address shadow plus 6-bit be shadow refinement under a free
-  24-bit address environment: PDR must discover the whole 8-slot relational
-  invariant, and the forwarding equality scan feeds control, so it cannot be
-  dropped as irrelevant data.  A reduced-alphabet experiment (addresses
-  confined to eight values, be to four; `MEM_QUEUE_REDUCED_ENV`) got to frame
-  23 with ~1068 clauses in 26 s but still timed out per output.  The final
-  proof avoids the monolithic search by proving the refinement invariants
-  first (~2 s) and then the public properties under them (~14 s).
-* The unbounded queue result is **compositional**: it relies on `read_slang`
-  resolving the DUT's internal signals for the invariant monitor, and on the
-  two-task assume-guarantee split.  Re-run both tasks together after any RTL
-  or tool change; `mem_queue_bmc`/`mem_queue_cover` remain the independent
-  bounded evidence.
-* Deeper BMC of the mixed queue is not part of the runner; depth 16 is kept as
-  the independent bounded check.  The directed data scenario at depth 60
-  checks the full 48-bit payload path for its fixed sequence.
-* The directed memory data scenario is a single deterministic sequence, not a
-  free-environment proof; it shows specific forwarding/queue behaviour rather
-  than all input combinations.
-* Handshake/ownership/ordering safety only.  Cycle-level DRAM timing, refresh
-  scheduling, protection semantics beyond the documented stubs, throughput and
-  data integrity against external memory corruption are not modeled.
-* No liveness: a permanently low ready input is allowed.  Starvation escape is
-  exercised by the randomized Icarus TB, not proven here.
-* The bus/arbiter properties are a hand translation of the checked-in SVA, not
-  the SVA source itself (the source is not accepted by the tools; see above).
-* `clear_i` and asynchronous-clear semantics are out of scope for the new
-  harnesses (tied low); the arbiter carries the original note.
-* Proofs start from the harness reset state, not from an arbitrary state.
-  PDR proves the safety properties for all reachable states after that reset;
-  bounded BMC/cover results apply only through their stated depth.
-* The negative controls are six injected bug classes (bus duplicate
-  completion, boot address offset, queue drain order, queue overflow, FIFO
-  invalidation comparator, load-like EX stale-WB forwarding); they are
-  evidence of non-vacuity, not a mutation campaign.
+* Покрытые блоки: `besm6_bus`, `besm6_service_arbiter`, путь копирования
+  `besm6_boot_rom`/`besm6_boot_copy`, стык
+  `besm6_service_dispatch`/`besm6_supervisor`, используемый
+  `besm6_xc_wrapper`, `besm6_mem_controller` и конвейерные
+  блоки `besm6_fetch_fifo`/`besm6_pipe_hazard`.  Интегрированные верхние уровни SoC,
+  полный сервисный контейнер `besm6_xc_wrapper`, полный тракт данных
+  `besm6_core_pipe` и тайминг `besm6_dram_ctrl` **не**
+  покрыты.
+* Конвейерная трасса намеренно ограничена уровнем блоков.  Она **не** доказывает
+  commit/retire (один commit за такт, уничтоженные инструкции никогда не коммитятся,
+  порядок commit), приоритет IRQ/debug/STOP/fault, семантику перенаправления IF PC
+  или вставку пузыря ID/EX в окружающем ядре.  Эти свойства
+  требуют стенда уровня ядра и оставлены на будущее; полное покрытие
+  конвейера не заявляется.
+* Свойства инвалидации FIFO выборки — ограниченный BMC (глубина 20), и они
+  задействованы негативным контролем; полный смешанный набор свойств FIFO не был
+  разрешим для одного прогона `abc pdr`.  Три разделённые задачи PDR намеренно
+  опускают сканирование равенства при инвалидации и широкие взаимодействия нагрузки, которые они
+  не утверждают; повторяйте полный BMC после любого изменения RTL FIFO.
+* Доказательство опасностей — только безопасность комбинационного блока.  Оно доказывает
+  функцию решения, а не поведение регистровой ступени, которая её потребляет.
+* Доказательство диспетчеризации покрывает политику маршрутизации/журнала сбоев/привилегий на стыке; оно
+  не доказывает реализацию какого-либо отдельного math/print/media-сервиса.
+* Доказательство загрузки покрывает только поток копирования загрузчика; синхронный порт чтения
+  и комбинационный порт наложения `besm6_boot_rom` здесь не задействованы
+  (их образ общий с потоком копирования, но порты привязаны).
+  Ошибка копирования оставляет ROM в середине обхода; стенд моделирует документированное
+  поведение повторения прерванного слова, а не чистый перезапуск ROM.
+* **Ручное, прямое, однократное** доказательство `abc pdr` смешанного набора свойств
+  очереди по-прежнему неразрешимо и не используется в неограниченном результате.  Оно было запущено
+  на той же модели прямым вызовом `abc pdr` (отдельная задача `.sby` не
+  сохраняется, чтобы раннер оставался быстрым).  На модели с 22 выходами
+  PDR доказывает 20 выходов (занятость, протокол, хуки ошибок/refresh и
+  проверку `pop -> sh_count != 0`).  Два оставшихся выхода — это ровно
+  `mem_addr_o == sh_addr[sh_head]` и `mem_be_o == sh_be[sh_head]` при опустошении
+  (`besm6_mem_controller_queue_fv_top.sv:246/247`).  С `abc pdr -T 60`
+  прогон достиг кадра 13 с ~2024 клозами за 73 s и сообщил о таймауте
+  по каждому выходу; более ранний длинный прогон достиг кадра 17 с ~2516 клозами за
+  ~147 s, всё ещё с 20/22 доказанными и без контрпримера.  Блокер — это
+  теневое уточнение 8 слотов по 15-битному адресу плюс 6-битному be при свободном
+  24-битном адресном окружении: PDR должен обнаружить весь 8-слотовый реляционный
+  инвариант, а сканирование равенства при продвижении питает управление, поэтому его нельзя
+  отбросить как нерелевантные данные.  Эксперимент с уменьшенным алфавитом (адреса
+  ограничены восемью значениями, be — четырьмя; `MEM_QUEUE_REDUCED_ENV`) дошёл до кадра
+  23 с ~1068 клозами за 26 s, но всё равно упирался в таймаут по каждому выходу.  Финальное
+  доказательство избегает монолитного поиска, сначала доказывая инварианты уточнения
+  (~2 s), а затем публичные свойства при них (~14 s).
+* Неограниченный результат очереди **композиционен**: он опирается на `read_slang`,
+  разрешающий внутренние сигналы DUT для монитора инвариантов, и на
+  разделение assume-guarantee на две задачи.  Повторяйте обе задачи вместе после любого изменения RTL
+  или инструментов; `mem_queue_bmc`/`mem_queue_cover` остаются независимым
+  ограниченным свидетельством.
+* Более глубокий BMC смешанной очереди не входит в раннер; глубина 16 сохранена как
+  независимая ограниченная проверка.  Направленный сценарий данных на глубине 60
+  проверяет полный 48-битный путь нагрузки для своей фиксированной последовательности.
+* Направленный сценарий данных памяти — одна детерминированная последовательность, а не
+  доказательство для свободного окружения; он показывает конкретное поведение продвижения/очереди, а
+  не все комбинации входов.
+* Только безопасность рукопожатия/владения/упорядочивания.  Тактовый тайминг DRAM, планирование
+  refresh, семантика защиты сверх документированных заглушек, пропускная способность и
+  целостность данных против внешнего повреждения памяти не моделируются.
+* Нет liveness: постоянно низкий вход ready допустим.  Выход из голодания
+  проверяется рандомизированным TB Icarus, а не здесь.
+* Свойства шины/арбитра — ручной перевод зафиксированного SVA, а не
+  сам исходник SVA (исходник не принимается инструментами; см. выше).
+* `clear_i` и семантика асинхронного сброса вне области охвата новых
+  стендов (привязаны к низкому уровню); у арбитра сохранена исходная заметка.
+* Доказательства начинаются из состояния сброса стенда, а не из произвольного состояния.
+  PDR доказывает свойства безопасности для всех достижимых состояний после этого сброса;
+  результаты ограниченных BMC/cover применимы только до указанной глубины.
+* Негативные контроли — шесть классов внедрённых ошибок (дублирующее завершение
+  шины, смещение адреса загрузки, порядок опустошения очереди, переполнение очереди, компаратор
+  инвалидации FIFO, продвижение устаревшего WB при load-подобном EX); они —
+  свидетельство невакуумности, а не кампания мутаций.
 
-## No commit
+## Без коммита
 
-This work was produced without committing.  The pipeline task added only files
-under `synth/formal/`: `besm6_pipe_fetch_fifo_fv_top.sv`,
-`besm6_pipe_hazard_fv_top.sv`, the new `pipe_fifo_*`/`pipe_hazard_*` `.sby`
-tasks, two negative RTL copies under `negative/`, and updates to
-`synth/formal/README.md` and `synth/formal/run_formal.ps1`.
-Earlier tasks in this directory added the memory-queue wrapper and its tasks.
-Unrelated working-tree changes made by other tasks/agents were left untouched.
-No RTL/TB/test/doc/filelist/CI file outside `synth/formal/` was modified.
+Эта работа выполнена без коммита.  Конвейерная задача добавила только файлы
+в `synth/formal/`: `besm6_pipe_fetch_fifo_fv_top.sv`,
+`besm6_pipe_hazard_fv_top.sv`, новые задачи `.sby` `pipe_fifo_*`/`pipe_hazard_*`,
+две негативные копии RTL в `negative/` и обновления
+`synth/formal/README.md` и `synth/formal/run_formal.ps1`.
+Более ранние задачи в этом каталоге добавили обёртку очереди памяти и её задачи.
+Несвязанные изменения рабочего дерева, сделанные другими задачами/агентами, оставлены без изменений.
+Ни один файл RTL/TB/test/doc/filelist/CI вне `synth/formal/` не изменялся.

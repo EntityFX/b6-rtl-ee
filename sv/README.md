@@ -15,16 +15,16 @@
 - `besm6_memory_if.sv` — `req/ready`, 8×50 store buffer;
 - `besm6_control.sv` — RPK/PVR/SPOP/IZOP/RETIRE и `retired`;
 - `besm6_core.sv` — инстанциация блоков и внешние интерфейсы;
-- `besm6_extracode.sv` — CPU-side trap/vector, без сервисов;
+- `besm6_extracode.sv` — trap/vector со стороны CPU, без сервисов;
 - `besm6_math.sv` — внешний `*50..*56`, BESM-6 floating + трансцендентные;
 - `besm6_print.sv` — внешний `*64`;
 - `besm6_media.sv` — внешний `*57/*70/*71`, упрощённые drum/disk;
 - `besm6_xc_wrapper.sv` — внешняя обёртка сервисов и `*61/*63/*65/*67/*72/*73/*75/*76`;
-- `besm6_machine.sv` — CPU + wrapper + внешняя память/char/media порты;
+- `besm6_machine.sv` — CPU + обёртка + внешняя память/порты char/media;
 - `tb/besm6_tb.sv` + `tb/besm6_ram.sv` — CPU smoke;
 - `tb/besm6_machine_tb.sv` — hello/smoke/Dhrystone-попытка с внешними сервисами;
 - `../tools/rtl_sim.py` — компиляция/запуск через Icarus Verilog;
-- `../tools/export_rtl_fixture.py` — C# fixture → `memory.hex` + media meta.
+- `../tools/export_rtl_fixture.py` — фикстура C# → `memory.hex` + метаданные media.
 
 ## Границы
 

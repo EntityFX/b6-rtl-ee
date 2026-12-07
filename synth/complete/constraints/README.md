@@ -1,19 +1,19 @@
-# Target constraints
+# Ограничения цели
 
-`besm6_soc_complete.sdc.in` is a tokenised SDC template.  It is not read by
-OpenSTA directly.  `../New-TargetSdc.ps1` fills the tokens from a target
-manifest, and `../run_sta.ps1` rejects a generated file if any token or
-placeholder text remains.
+`besm6_soc_complete.sdc.in` — токенизированный шаблон SDC.  Он не читается
+OpenSTA напрямую.  `../New-TargetSdc.ps1` заполняет токены из манифеста цели,
+а `../run_sta.ps1` отвергает сгенерированный файл, если в нём остался какой-либо токен или
+текст-заглушка.
 
-## Why not use the old SDC directly?
+## Почему не использовать старый SDC напрямую?
 
-`../besm6_complete.sdc` contains explicit `PLACEHOLDER` values (100 MHz,
-0.25 ns uncertainty, 2 ns I/O delays).  It documents the shape of the
-constraints, not a board or library timing budget.  Running STA with it would
-produce numbers that look real but have no target meaning.  The strict gate
-therefore rejects it until real values are supplied.
+`../besm6_complete.sdc` содержит явные значения `PLACEHOLDER` (100 MHz,
+0.25 ns неопределённости, 2 ns задержек I/O).  Он документирует форму
+ограничений, а не бюджет тайминга платы или библиотеки.  Запуск STA с ним
+дал бы числа, которые выглядят реальными, но не имеют смысла для цели.  Поэтому строгий этап
+отвергает его, пока не предоставлены реальные значения.
 
-## Generate
+## Генерация
 
 ```powershell
 # 1. Copy and fill the manifest (never commit a target with guessed values).
@@ -32,35 +32,34 @@ pwsh -NoProfile -File synth/complete/run_sta.ps1 `
   -TargetSpec synth/complete/targets/my-target.json -PreflightOnly
 ```
 
-Generated files default to `constraints/generated/`.  That directory is
-ignored by git because a generated SDC is target-specific build output.
+Сгенерированные файлы по умолчанию попадают в `constraints/generated/`.  Этот каталог
+игнорируется git, потому что сгенерированный SDC — это зависящий от цели продукт сборки.
 
-## Required manifest fields used here
+## Используемые здесь обязательные поля манифеста
 
-| Field | Meaning |
+| Поле | Смысл |
 | --- | --- |
-| `targetName` | Short target id used in generated filenames/comments. |
-| `constraints.clockName` | Top-level clock port.  Current RTL has one: `clk`. |
-| `constraints.clockPeriodNs` | Target clock period in ns (> 0). |
-| `constraints.clockUncertaintyNs` | Jitter + skew budget in ns (>= 0). |
-| `constraints.clockTransitionNs` | Clock transition in ns (> 0). |
-| `constraints.inputDelayNs` | Uniform first-gate input delay in ns (>= 0). |
-| `constraints.outputDelayNs` | Uniform first-gate output delay in ns (>= 0). |
-| `constraints.inputTransitionNs` | Input transition in ns (> 0). |
-| `constraints.outputLoadPf` | Output load in pF (> 0). |
-| `constraints.resetPort` | Reset port name.  Current RTL: `rst`. |
-| `constraints.resetStyle` | `async` or `sync`; written into the header. |
-| `constraints.resetFalsePath` | Boolean.  Set `true` only for a documented asynchronous reset with no synchronizer, and record that fact in `resetSynchronizer`. |
-| `constraints.resetSynchronizer` | Path/description of the reset synchronizer, or a clear statement that none exists. |
+| `targetName` | Короткий id цели, используемый в именах/комментариях сгенерированных файлов. |
+| `constraints.clockName` | Порт такта верхнего уровня.  В текущем RTL он один: `clk`. |
+| `constraints.clockPeriodNs` | Целевой период такта в ns (> 0). |
+| `constraints.clockUncertaintyNs` | Бюджет джиттера + перекоса в ns (>= 0). |
+| `constraints.clockTransitionNs` | Переход такта в ns (> 0). |
+| `constraints.inputDelayNs` | Единая задержка входа первого этапа в ns (>= 0). |
+| `constraints.outputDelayNs` | Единая задержка выхода первого этапа в ns (>= 0). |
+| `constraints.inputTransitionNs` | Переход входа в ns (> 0). |
+| `constraints.outputLoadPf` | Нагрузка выхода в pF (> 0). |
+| `constraints.resetPort` | Имя порта сброса.  Текущий RTL: `rst`. |
+| `constraints.resetStyle` | `async` или `sync`; записывается в заголовок. |
+| `constraints.resetFalsePath` | Булево значение.  Устанавливайте `true` только для документированного асинхронного сброса без синхронизатора, и фиксируйте этот факт в `resetSynchronizer`. |
+| `constraints.resetSynchronizer` | Путь/описание синхронизатора сброса или ясное утверждение, что его нет. |
 
-A uniform I/O budget is suitable only for the first mapped-netlist gate.  The
-top has many interface classes (SRAM, external DMA/service, media image,
-UART, IRQ, debug).  Signoff requires per-interface delays, transitions, loads
-and I/O standards from the board and library data.
+Единый бюджет I/O подходит только для первого этапа отображённого netlist.  У
+верхнего уровня много классов интерфейсов (SRAM, внешний DMA/service, образ media,
+UART, IRQ, debug).  Signoff требует задержек, переходов, нагрузок и стандартов I/O
+по каждому интерфейсу из данных платы и библиотеки.
 
-## Non-claims
+## Не-утверждения
 
-A generated SDC is an input to STA, not evidence of timing closure.  No
-area, fmax, slack or hardware-signoff claim is valid until a mapped netlist
-and matching liberty file have been linked and the resulting report has been
-reviewed.
+Сгенерированный SDC — вход для STA, а не свидетельство timing closure.  Ни одно
+утверждение о площади, fmax, slack или аппаратном signoff не имеет силы, пока не связаны отображённый netlist
+и соответствующая liberty-библиотека и не проверен полученный отчёт.

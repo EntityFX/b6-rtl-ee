@@ -1,46 +1,47 @@
-# Menu boot proof: FAT job selection -> media -> SoC program output
+# Доказательство загрузки из меню: выбор задания FAT -> носитель -> вывод программы SoC
 
-Status: **functional RTL simulation proof only.**  There is no hardware run, no
-bitstream, no place-and-route, no timing result and no native MONSYS OS boot in
-this evidence.  The SoC is the small `besm6_machine` stub (CPU + extracode
-wrapper + 32K RAM + `*64` print), not the full MONSYS disk/DRAM system.
+Статус: **только функциональное доказательство RTL-симуляции.**  В этих
+свидетельствах нет аппаратного запуска, нет bitstream, нет place-and-route, нет
+результата таймингов и нет нативной загрузки OS MONSYS.  SoC — это небольшой
+заглушечный `besm6_machine` (CPU + обёртка extracode + 32K RAM + печать `*64`),
+а не полная дисковая/DRAM-система MONSYS.
 
-This document is the acceptance evidence that the machine can boot through the
-SD/FAT menu, select a program image and execute it.  It complements
-[`dub-loader.md`](dub-loader.md) (loader scope) and [`monsys.md`](monsys.md)
-(hosted MONSYS scope).
+Этот документ — приёмочное свидетельство того, что машина может загрузиться
+через меню SD/FAT, выбрать образ программы и выполнить его.  Он дополняет
+[`dub-loader.md`](dub-loader.md) (область загрузчика) и [`monsys.md`](monsys.md)
+(область hosted MONSYS).
 
-## 1. What is proven
+## 1. Что доказано
 
-One Icarus Verilog simulation (`sv/tb/tb_besm6_menu_boot.sv`) proves, for three
-different `.JOB` program images:
+Одна симуляция Icarus Verilog (`sv/tb/tb_besm6_menu_boot.sv`) доказывает для трёх
+различных образов программ `.JOB`:
 
-1. a behavioural SPI-mode SD card carries an MBR/FAT16 image with three
-   `*.JOB` files;
-2. the board wrapper `besm6_tang_sd_menu` initialises the card, scans the FAT
-   root and prints the UART menu;
-3. the testbench drives the real 115200 8N1 UART line with F1/F2/F3, Enter and
-   R and decodes the loader's TX into a transcript;
-4. the selected `.JOB` bytes are written into media drum 1 at
-   `DEST_WORD_BASE = 0x008000` and are present both in the card model and
-   through the post-handover media word port;
-5. after handover the loaded words are copied into the SoC stub, the CPU is
-   released, and the `*64` print stream is the expected byte sequence for the
-   selected package.
+1. поведенческая SD-карта в режиме SPI несёт образ MBR/FAT16 с тремя
+   файлами `*.JOB`;
+2. обёртка платы `besm6_tang_sd_menu` инициализирует карту, сканирует корень FAT
+   и печатает меню UART;
+3. тестбенч управляет реальной линией UART 115200 8N1 с F1/F2/F3, Enter и R и
+   декодирует TX загрузчика в транскрипт;
+4. выбранные байты `.JOB` записываются в барабан носителя 1 по
+   `DEST_WORD_BASE = 0x008000` и присутствуют как в модели карты, так и через
+   порт слова носителя после передачи управления;
+5. после передачи загруженные слова копируются в заглушку SoC, CPU
+   освобождается, и поток печати `*64` представляет ожидаемую
+   последовательность байтов для выбранного пакета.
 
-Two negative cases prove the menu/triage behaviour:
+Два отрицательных случая доказывают поведение меню/отбраковки:
 
-* **missing job**: a card with no `*.JOB` prints `MENU 0`, Enter does nothing,
-  and R rescans and prints `MENU 0` again;
-* **bad selection**: a card with two `*.JOB` files ignores F3 (out of range),
-  leaves the selection at slot 0 and loads the first package on Enter.
+* **отсутствующее задание**: карта без `*.JOB` печатает `MENU 0`, Enter ничего
+  не делает, а R пересканирует и снова печатает `MENU 0`;
+* **неверный выбор**: карта с двумя файлами `*.JOB` игнорирует F3 (вне
+  диапазона), оставляет выбор в слоте 0 и загружает первый пакет по Enter.
 
-## 2. Exact commands
+## 2. Точные команды
 
-The proof tool builds the card images with the same FAT/media routines used by
-`tools/dub_loader_image.py` (`build_fat`, `fat_image_bytes`, `mbr_bytes`,
-`le_word_bytes`, `MediaMap` conventions), compiles the bench with Icarus and
-checks the transcript.
+Инструмент доказательства собирает образы карт теми же процедурами FAT/носителя,
+что использует `tools/dub_loader_image.py` (`build_fat`, `fat_image_bytes`,
+`mbr_bytes`, `le_word_bytes`, соглашения `MediaMap`), компилирует тестбенч с
+Icarus и проверяет транскрипт.
 
 ```powershell
 cd C:\projects\b6-rtl-ee-menu-boot
@@ -63,55 +64,56 @@ python tools/prove_menu_boot.py all `
   --iverilog-bin "$env:TEMP\iverilog-portable\app\bin"
 ```
 
-`all`/`run` exit with 0 only when every case passes and `proof.json` says
-`passed: true`.  Each case writes `log-<case>.txt` and
-`transcript-<case>.txt` below `--out`.
+`all`/`run` завершаются с кодом 0 только когда проходит каждый случай и
+`proof.json` говорит `passed: true`.  Каждый случай пишет `log-<case>.txt` и
+`transcript-<case>.txt` ниже `--out`.
 
-For reference, a single `.dub`-derived package can still be built with the
-existing host tool:
+Для справки, отдельный пакет, производный от `.dub`, всё ещё можно собрать
+существующим хостовым инструментом:
 
 ```powershell
 python tools/dub_loader_image.py build `
   --dub examples/assem.dub --tapes tapes --out out/assem
 ```
 
-That path packages the COSY-encoded MONSYS job script.  The proof below uses
-pre-encoded 48-bit program images instead, because the reduced SoC stub
-executes the loaded words directly rather than running the hosted MONSYS
-script interpreter.
+Этот путь упаковывает закодированный в COSY скрипт задания MONSYS.  Приведённое
+ниже доказательство вместо этого использует предварительно закодированные
+48-битные образы программ, потому что сокращённая заглушка SoC выполняет
+загруженные слова напрямую, а не запускает hosted-интерпретатор скриптов MONSYS.
 
-## 3. Card image and job programs
+## 3. Образ карты и программы заданий
 
-The compact simulation card is built by `tools/prove_menu_boot.py`
+Компактная карта симуляции собирается `tools/prove_menu_boot.py`
 (`build_card`):
 
-| LBA range | Content |
+| Диапазон LBA | Содержимое |
 |---|---|
-| 0 | MBR, partition type `0x06` (FAT16), partition at LBA 1 |
-| 1 .. 128 | FAT16 partition (1 reserved + 2 FATs + 32 root sectors + data) |
-| 256 .. 651 | raw media map prefix; drum-1 page is sectors 640..651 |
-| 1024 | end of the test card image (512 KiB) |
+| 0 | MBR, тип раздела `0x06` (FAT16), раздел по LBA 1 |
+| 1 .. 128 | раздел FAT16 (1 зарезервированный + 2 FAT + 32 сектора корня + данные) |
+| 256 .. 651 | префикс сырой карты носителя; страница барабана 1 — секторы 640..651 |
+| 1024 | конец образа тестовой карты (512 KiB) |
 
-The FAT root contains:
+Корень FAT содержит:
 
-| File | Cluster | Bytes | Content |
+| Файл | Кластер | Байты | Содержимое |
 |---|---:|---:|---|
-| `HELLO.JOB` | 2 | 30 | 5 little-endian 48-bit words; `*64` prints `HI` |
-| `AB.JOB` | 3 | 30 | same program, text word `AB` |
-| `XYZ.JOB` | 4 | 30 | same program, text word `XYZ` |
-| `LAYOUT.TXT` | 5 | 146 | human-readable layout note |
+| `HELLO.JOB` | 2 | 30 | 5 little-endian 48-битных слов; `*64` печатает `HI` |
+| `AB.JOB` | 3 | 30 | та же программа, текстовое слово `AB` |
+| `XYZ.JOB` | 4 | 30 | та же программа, текстовое слово `XYZ` |
+| `LAYOUT.TXT` | 5 | 146 | удобочитаемая заметка о раскладке |
 
-The drum-1 media page (sectors 640..651) is explicitly zeroed after the card is
-assembled, so a successful readback can only come from the RTL loader write.
+Страница носителя барабана 1 (секторы 640..651) явно обнуляется после сборки
+карты, поэтому успешное чтение может происходить только из записи загрузчика
+RTL.
 
-The three-job card (`card3`) SHA-256 is
+SHA-256 карты с тремя заданиями (`card3`) —
 `899a526134107e3bfd02c1eb1468546975fef74da8ceba8d069db4f997087e69`;
-rebuilding it produces the same image.  `card2` is
-`1b48d73a6dfa14d79246b0bd168e3ddcf2327e4cab6f12b058e061262cd113ca`
-and `card0` is
+пересборка даёт тот же образ.  `card2` —
+`1b48d73a6dfa14d79246b0bd168e3ddcf2327e4cab6f12b058e061262cd113ca`,
+а `card0` —
 `1d0aa4cd41a443086dd6423684c6ecf42c03e80ed8ca9fe8e4ecce507707339e`.
 
-The five words of the base program (from `sv/tb/fixtures/hello.mem`) are:
+Пять слов базовой программы (из `sv/tb/fixtures/hello.mem`):
 
 ```text
 034202000000
@@ -121,24 +123,24 @@ The five words of the base program (from `sv/tb/fixtures/hello.mem`) are:
 2d427a000000   ; *64 text word: 2d 42 7a 00 00 00 ("HI" + 0x7a terminator)
 ```
 
-The selected text word changes per package:
+Выбранное текстовое слово меняется для каждого пакета:
 
-| Package | Word 4 | Expected `*64` bytes |
+| Пакет | Слово 4 | Ожидаемые байты `*64` |
 |---|---|---|
-| `HELLO.JOB` | `2d427a000000` | `2d 42 fe` (`HI` + record end) |
+| `HELLO.JOB` | `2d427a000000` | `2d 42 fe` (`HI` + конец записи) |
 | `AB.JOB` | `41427a000000` | `41 42 fe` (`AB`) |
 | `XYZ.JOB` | `58595a7a0000` | `58 59 5a fe` (`XYZ`) |
 
-`0x7a` is the GOST end-of-information terminator; `0xfe` is the print line
-separator emitted by `besm6_print` at the end of the `*64` call.  The expected
-output for the unchanged `hello.mem` program is the same `2d 42 fe` sequence
-checked by the existing machine/SoC tests.
+`0x7a` — терминатор конца информации ГОСТ; `0xfe` — разделитель строки печати,
+выдаваемый `besm6_print` в конце вызова `*64`.  Ожидаемый вывод для неизменной
+программы `hello.mem` — та же последовательность `2d 42 fe`, которую проверяют
+существующие тесты машины/SoC.
 
-## 4. Menu transcript
+## 4. Транскрипт меню
 
-The testbench sends `ESC O P` (F1), `ESC O Q` (F2), `ESC O R` (F3) and CR
-(Enter) at 115200 8N1, and decodes the loader UART TX.  For the F1 case the
-transcript is:
+Тестбенч отправляет `ESC O P` (F1), `ESC O Q` (F2), `ESC O R` (F3) и CR
+(Enter) на 115200 8N1 и декодирует TX UART загрузчика.  Для случая F1
+транскрипт:
 
 ```text
 MENU 3\r\n
@@ -147,34 +149,34 @@ LOAD  \r\n
 DONE  \r\n
 ```
 
-For F2/F3 the `SEL` line is `SEL  2` / `SEL  3`.  The exact bytes are
+Для F2/F3 строка `SEL` — `SEL  2` / `SEL  3`.  Точные байты —
 `4d 45 4e 55 20 33 0d 0a 53 45 4c 20 20 31 0d 0a ...`.
 
-> **Two RTL defects found and fixed by this proof.**
+> **Два дефекта RTL найдены и исправлены этим доказательством.**
 >
-> 1. `besm6_dub_menu` advanced its UART shifter whenever `tx_ready_i` was high.
->    `tx_ready_i` is still high for one cycle after `tx_valid`, so every other
->    byte was presented before the UART registered busy and was silently
->    dropped.  The shifter now waits for the UART to actually go busy
->    (`tx_pending_q`).
-> 2. A new status line could overwrite the line still being shifted (the host
->    can send F1/Enter faster than eight bytes drain).  The menu now has a
->    four-entry message FIFO; `MENU`, `SEL`, `LOAD` and `DONE` are queued and
->    transmitted in order.
+> 1. `besm6_dub_menu` продвигал свой сдвигатель UART всякий раз, когда
+>    `tx_ready_i` был высоким.  `tx_ready_i` остаётся высоким ещё один такт
+>    после `tx_valid`, поэтому каждый второй байт подавался до того, как UART
+>    регистрировал занятость, и молча терялся.  Теперь сдвигатель ждёт, пока
+>    UART действительно станет занятым (`tx_pending_q`).
+> 2. Новая строка статуса могла перезаписать строку, которая ещё
+>    сдвигалась (хост может отправить F1/Enter быстрее, чем вытекают восемь
+>    байтов).  Теперь у меню есть FIFO сообщений на четыре записи; `MENU`,
+>    `SEL`, `LOAD` и `DONE` ставятся в очередь и передаются по порядку.
 >
-> Neither defect was visible to the older loader/Tang benches because they
-> never decoded the menu TX pin.
+> Ни один дефект не был виден старым тестбенчам загрузчика/Tang, потому что
+> они никогда не декодировали вывод TX меню.
 
-## 5. Loaded job bytes and addresses
+## 5. Загруженные байты задания и адреса
 
-After `menu_done` the testbench checks two independent views:
+После `menu_done` тестбенч проверяет два независимых представления:
 
-* the behavioural card model at media byte offset `0x008000 * 6` (sector
-  `256 + 384 = 640`), and
-* the external media word port of `besm6_tang_sd_menu` after the loader ->
-  media-store handover.
+* поведенческая модель карты по байтовому смещению носителя `0x008000 * 6`
+  (сектор `256 + 384 = 640`), и
+* внешний порт слова носителя `besm6_tang_sd_menu` после передачи
+  загрузчик -> хранилище носителя.
 
-For F1 (`HELLO.JOB`) both views return exactly:
+Для F1 (`HELLO.JOB`) оба представления возвращают ровно:
 
 ```text
 word 0x008000: 034202000000
@@ -184,51 +186,51 @@ word 0x008003: 000000800000
 word 0x008004: 2d427a000000
 ```
 
-The test log lines are:
+Строки лога теста:
 
 ```text
 MENU_BOOT_CARD words=5 sector=640
 MENU_BOOT_MEDIA words=5
 ```
 
-F2 and F3 load the same first four words and the `AB` / `XYZ` text word.
+F2 и F3 загружают те же первые четыре слова и текстовое слово `AB` / `XYZ`.
 
-## 6. SoC program output
+## 6. Вывод программы SoC
 
-The loaded words are written into the `besm6_ram` used by the
-`besm6_machine` stub at `0o1000` (512), the CPU is released at
-`K=0o1000, H=0`, and it runs to STOP.  The observed program state is:
+Загруженные слова записываются в `besm6_ram`, используемую заглушкой
+`besm6_machine` по `0o1000` (512), CPU освобождается при
+`K=0o1000, H=0` и работает до STOP.  Наблюдаемое состояние программы:
 
 ```text
 MENU_BOOT_PROGRAM chars=3 2d 42 fe
 MENU_BOOT_SOC halted=1 retired=2 K=1001 H=1 A=000000000000
 ```
 
-for F1; F2 prints `41 42 fe`, F3 prints `58 59 5a fe`, with the same STOP
-state.  This is the same `*64`/STOP behaviour as the existing `hello.mem`
-machine test; the only difference is that the words came through the menu,
-FAT, SD card, media store and handover first.
+для F1; F2 печатает `41 42 fe`, F3 печатает `58 59 5a fe`, с тем же
+состоянием STOP.  Это то же поведение `*64`/STOP, что и существующий тест
+машины `hello.mem`; единственное отличие в том, что слова пришли сначала через
+меню, FAT, SD-карту, хранилище носителя и передачу.
 
-## 7. Negative cases
+## 7. Отрицательные случаи
 
-### Missing job (`card0`)
+### Отсутствующее задание (`card0`)
 
-`card0` has no `*.JOB`.  The transcript is:
+В `card0` нет `*.JOB`.  Транскрипт:
 
 ```text
 MENU 0\r\n
 MENU 0\r\n
 ```
 
-The first `MENU 0` is the boot scan.  Enter is ignored (the menu requires
-`job_count != 0`); R triggers a rescan and the second `MENU 0`.  The bench
-also checks `menu_done == 0`, `menu_state == ST_MENU` and `job_count == 0`.
+Первый `MENU 0` — сканирование при загрузке.  Enter игнорируется (меню требует
+`job_count != 0`); R запускает пересканирование и второй `MENU 0`.  Тестбенч
+также проверяет `menu_done == 0`, `menu_state == ST_MENU` и `job_count == 0`.
 
-### Bad selection (`card2`)
+### Неверный выбор (`card2`)
 
-`card2` has `HELLO.JOB` and `AB.JOB` only.  The bench sends F3 (slot 3 is out
-of range), verifies the selection stays at slot 0 and no `SEL  3` line is
-printed, then sends Enter.  The transcript is:
+В `card2` есть только `HELLO.JOB` и `AB.JOB`.  Тестбенч отправляет F3 (слот 3
+вне диапазона), проверяет, что выбор остаётся в слоте 0 и строка `SEL  3` не
+печатается, затем отправляет Enter.  Транскрипт:
 
 ```text
 MENU 2\r\n
@@ -236,22 +238,22 @@ LOAD  \r\n
 DONE  \r\n
 ```
 
-and the loaded package is `HELLO.JOB` (`2d 42 fe`), proving both the triage of
-an invalid selection and the slot-0 default.
+и загруженный пакет — `HELLO.JOB` (`2d 42 fe`), что доказывает как отбраковку
+неверного выбора, так и выбор по умолчанию слота 0.
 
-## 8. Result
+## 8. Результат
 
-`python tools/prove_menu_boot.py all` result (Icarus Verilog, 2026-12-05):
+Результат `python tools/prove_menu_boot.py all` (Icarus Verilog, 2026-12-05):
 
-| Case | Result | Cycles | Menu transcript | Program output |
+| Случай | Результат | Такты | Транскрипт меню | Вывод программы |
 |---|---|---:|---|---|
 | `positive_f1` | PASS | 867197 | `MENU 3` / `SEL  1` / `LOAD` / `DONE` | `2d 42 fe` |
 | `positive_f2` | PASS | 867197 | `MENU 3` / `SEL  2` / `LOAD` / `DONE` | `41 42 fe` |
 | `positive_f3` | PASS | 867201 | `MENU 3` / `SEL  3` / `LOAD` / `DONE` | `58 59 5a fe` |
-| `bad_selection` | PASS | 917196 | `MENU 2` / `LOAD` / `DONE` (no `SEL  3`) | `2d 42 fe` |
-| `missing_job` | PASS | 354719 | `MENU 0` twice (scan + R rescan) | none (no load) |
+| `bad_selection` | PASS | 917196 | `MENU 2` / `LOAD` / `DONE` (без `SEL  3`) | `2d 42 fe` |
+| `missing_job` | PASS | 354719 | `MENU 0` дважды (сканирование + пересканирование R) | нет (без загрузки) |
 
-Exact F1 simulator lines:
+Точные строки симулятора F1:
 
 ```text
 MENU_BOOT_SCAN jobs=3 state=2 owner=0 cycles=189002
@@ -265,7 +267,7 @@ MENU_BOOT_TX_BYTES=32 hex=4d454e5520330d0a53454c2020310d0a4c4f414420200d0a444f4e
 TB_BESM6_MENU_BOOT PASS mode=positive cycles=867197
 ```
 
-Exact negative-case lines:
+Точные строки отрицательных случаев:
 
 ```text
 MENU_BOOT_BADSEL ignored F3 selection=0
@@ -277,51 +279,54 @@ MENU_BOOT_TX_BYTES=16 hex=4d454e5520300d0a4d454e5520300d0a
 TB_BESM6_MENU_BOOT PASS mode=none cycles=354719
 ```
 
-The machine-readable result is `proof.json` in the output directory
-(`passed: true` and one record per case); each case also keeps its full
-simulator log and raw UART transcript.
+Машиночитаемый результат — `proof.json` в выходном каталоге
+(`passed: true` и одна запись на случай); каждый случай также сохраняет полный
+лог симулятора и сырой транскрипт UART.
 
-## 9. What is still hardware-only / not claimed
+## 9. Что всё ещё только для оборудования / не утверждается
 
-* No real SD card, card reader, Tang board, bitstream, place-and-route, timing
-  or fmax result.  The card is a behavioural SPI model.
-* No SDSC block-length handover; the model behaves like an SDHC card.
-* No native MONSYS OS boot.  The full hosted MONSYS `.dub` path (disk 24, drum
-  17, the COSY job script) is covered separately by
-  `tests/test_besm6_tang_sd_menu.py`, `tests/test_besm6_soc_monsys.py` and
-  `docs/monsys.md`; the SoC here is a reduced executable stub.
-* The three `.JOB` files are pre-encoded 48-bit program images, not
-  on-FPGA `.dub` text encoding.  The host preprocessing contract is unchanged
-  (see `docs/dub-loader.md`).
-* No synthesis/resource claim for `besm6_tang_sd_menu` or the Tang top.
-* One media-store page-cache handoff caveat from `docs/dub-loader.md` still
-  applies; the proof deliberately uses word 0 of the loaded page (sector 0 of
-  the 12-sector page), which is the documented safe case.
+* Никакой реальной SD-карты, кардридера, платы Tang, bitstream,
+  place-and-route, таймингов или результата fmax.  Карта — поведенческая модель
+  SPI.
+* Нет передачи блочной длины SDSC; модель ведёт себя как карта SDHC.
+* Нет нативной загрузки OS MONSYS.  Полный hosted-путь MONSYS `.dub` (диск 24,
+  барабан 17, скрипт задания COSY) отдельно покрывается
+  `tests/test_besm6_tang_sd_menu.py`, `tests/test_besm6_soc_monsys.py` и
+  `docs/monsys.md`; здешняя SoC — сокращённая исполняемая заглушка.
+* Три файла `.JOB` — предварительно закодированные 48-битные образы программ, а
+  не кодирование текста `.dub` на FPGA.  Контракт предобработки на хосте не
+  меняется (см. `docs/dub-loader.md`).
+* Нет утверждения о синтезе/ресурсах для `besm6_tang_sd_menu` или верхнего
+  уровня Tang.
+* Одна оговорка о передаче кэша страниц хранилища носителя из
+  `docs/dub-loader.md` всё ещё применима; доказательство намеренно использует
+  слово 0 загруженной страницы (сектор 0 страницы из 12 секторов), что является
+  документированным безопасным случаем.
 
-## 10. Files
+## 10. Файлы
 
-| File | Role |
+| Файл | Роль |
 |---|---|
-| `sv/tb/tb_besm6_menu_boot.sv` | end-to-end menu/FAT/media/SoC bench |
-| `sv/rtl/storage/besm6_dub_menu.sv` | queued, handshake-correct UART status output |
-| `tools/prove_menu_boot.py` | card builder, Icarus runner, transcript/proof checker |
-| `tests/test_besm6_menu_boot.py` | fast deterministic build/checker tests (no simulator) |
-| `docs/menu-boot-proof.md` | this document |
+| `sv/tb/tb_besm6_menu_boot.sv` | сквозной тестбенч меню/FAT/носителя/SoC |
+| `sv/rtl/storage/besm6_dub_menu.sv` | вывод статуса UART с очередью и корректным хендшейком |
+| `tools/prove_menu_boot.py` | сборщик карт, раннер Icarus, проверка транскриптов/доказательства |
+| `tests/test_besm6_menu_boot.py` | быстрые детерминированные тесты сборки/проверки (без симулятора) |
+| `docs/menu-boot-proof.md` | этот документ |
 
-## 11. Rendered screenshots (simulation)
+## 11. Отрисованные скриншоты (симуляция)
 
-These are renders of the exact simulation transcript, **not hardware
-captures**.  The first is the UART SD menu after selecting F1; the second is
-the loaded `HELLO.JOB` program output captured from the SoC stub.
+Это отрисовки точного транскрипта симуляции, **не аппаратные захваты**.  Первый —
+меню SD UART после выбора F1; второй — вывод загруженной программы `HELLO.JOB`,
+захваченный из заглушки SoC.
 
-![SD menu simulation](images/menu-sim.png)
+![Симуляция меню SD](images/menu-sim.png)
 
-![Loaded program simulation](images/program-sim.png)
+![Симуляция загруженной программы](images/program-sim.png)
 
-The menu bytes are `MENU 3\r\nSEL  1\r\nLOAD  \r\nDONE  \r\n`; the program
-output is `2d 42 fe` (`-B` + `0xFE` newline).
+Байты меню — `MENU 3\r\nSEL  1\r\nLOAD  \r\nDONE  \r\n`; вывод программы —
+`2d 42 fe` (`-B` + `0xFE` новая строка).
 
-Regression runs used while producing this proof:
+Регрессионные прогоны, использованные при создании этого доказательства:
 
 ```powershell
 python -m pytest tests/test_besm6_menu_boot.py -q
@@ -331,5 +336,5 @@ python -m pytest tests/test_besm6_tang_sd_menu.py tests/test_besm6_sd_loader.py 
 # 3 passed
 ```
 
-The full simulation suite (`python tools/prove_menu_boot.py all`) was run after
-these changes: 5/5 cases PASS.
+Полный набор симуляции (`python tools/prove_menu_boot.py all`) был запущен
+после этих изменений: 5/5 случаев PASS.

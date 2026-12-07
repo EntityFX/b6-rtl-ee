@@ -1,14 +1,14 @@
-# Changelog
+# История изменений
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии не тегированы; даты — по фактическим изменениям.
 
-## Unreleased
+## Не выпущено
 
-### Added
+### Добавлено
 
 - Paged MMU (`besm6_mmu_paged`): PTE present/modified/referenced, r/w/x,
-  supervisor, `ppn`, page-fault, RP/RZ import; 147 checks.
+  supervisor, `ppn`, page-fault, импорт RP/RZ; 147 проверок.
 - FPGA-профили A200T, Zynq-7020, Tang 138K: 32/64/128K, SD media, paged MMU
   (opt-in), общий параметризуемый memory/SD-слой.
 - SD SPI (`besm6_sd_spi`) и media-store (`besm6_media_sd_store`):
@@ -34,20 +34,22 @@
   bring-up профиль: 20 МГц выше оценки 9,09 МГц; целочисленный stub не может
   дать настоящие 20 МГц (период 2,5 такта, минимальный период 40 нс = 25 МГц).
 
-### Changed
+### Изменено
 
-- DEBUG/MENU pages are pre-rendered into a shared 16-bit page RAM by a
-  three-clock-per-cell format engine; the pixel scan reads `page_q` and no
-  longer evaluates `debug_char`/`menu_char`/`mem_char`.  Pages are
-  cell-identical to the pre-change RTL; BSRAM estimate +6 blocks at 128x48.
+- Страницы DEBUG/MENU предварительно рендерятся в общую 16-битную page RAM
+  движком формата с тремя тактами на ячейку; пиксельное сканирование читает
+  `page_q` и больше не вычисляет `debug_char`/`menu_char`/`mem_char`. Страницы
+  ячейково идентичны RTL до изменения; оценка BSRAM +6 блоков при 128x48.
 
-- DEBUG page is now one register per line at 128 columns (80-column
-  second-column fallback), with a real 15-bit C value + `ACT`, six R bits plus
-  octal, and 5-digit K/H/C/PC/EA/M fields; the debug bundle/CDC widened from
-  560 to 575 bits (`c_o` + `c_active`).
-- ACPU captures now use a 160-record MONSYS-style listing; full mode retains
-  two visible pages (92/56 rows) with PgUp/PgDn/Home/End scrollback, and the
-  directed test covers 200 records, freeze-on-new-output and oldest-row drop.
+- Страница DEBUG теперь — один регистр на строку при 128 колонках (fallback
+  второй колонки на 80 колонок), с реальным 15-битным значением C + `ACT`,
+  шестью битами R плюс восьмеричным представлением и 5-значными полями
+  K/H/C/PC/EA/M; debug-бандл/CDC расширен с 560 до 575 бит (`c_o` +
+  `c_active`).
+- Захваты ACPU теперь используют листинг в стиле MONSYS на 160 записей; полный
+  режим сохраняет две видимые страницы (92/56 строк) с прокруткой
+  PgUp/PgDn/Home/End, а directed-тест покрывает 200 записей, заморозку на
+  новом выводе и отбрасывание самой старой строки.
 - SD media store: sector beats переведены на потоковый byte valid/ready
   (`besm6_sd_spi_stream` + тонкий legacy-адаптер `besm6_sd_spi`). Убраны два
   4096-битных буфера в SPI и `work_buf_q` в store; page cache остался
@@ -58,7 +60,7 @@
   chip specs, `tapes/manifest.json`, `tapes/local/` для локальных образов.
 - Добавлены `CONTRIBUTING.md`, `.gitattributes`, `.editorconfig`.
 
-### Fixed
+### Исправлено
 
 - Полный `unittest discover`: 359 ran, OK, 6 skipped.
 - Hosted gate: 13/13 exact, агрегат 203 522 738 cycles / CPI 4,190.

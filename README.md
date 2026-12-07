@@ -24,11 +24,11 @@ board top); Sky130 — только площадь.
 |---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на 21,65 МГц; **13/13** на `fpu-div-pack` |
-| Paged MMU | 147 checks + directed FPGA smoke |
+| Paged MMU | 147 проверок + directed FPGA smoke |
 | FPGA-профили | A200T / Zynq-7020 / Tang 138K / Tang 60K (RTL) |
-| Pipeline-core OOC fit (OSS) | **20,31 МГц**, 24 967 LUT4, 4 484 FF на GW5AST-138C (`besm6_core_pipe_ooc`, экспериментальный CST; **не** golden Tang top) |
-| ECP5-85F timing | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
-| Sky130 HD area | **0,507 мм²**, 88 609 cells (без timing) |
+| OOC fit pipeline-ядра (OSS) | **20,31 МГц**, 24 967 LUT4, 4 484 FF на GW5AST-138C (`besm6_core_pipe_ooc`, экспериментальный CST; **не** golden Tang top) |
+| Timing ECP5-85F | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
+| Площадь Sky130 HD | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
 | Native OS boot | **не доказан, вне scope** |
 
@@ -187,7 +187,7 @@ Verilator lint — **0 warnings**. Generic synthesis проходит structural
 | Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
 | Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
 
-Default везде — **32K direct/identity**. Paging включается опционально.
+По умолчанию везде — **32K direct/identity**. Paging включается опционально.
 Нет Vivado/Gowin EDA, поэтому нет fit/utilization/board-fmax/bitstream
 **полного дизайна**; OSS pipeline-core OOC fit на GW5AST-138C даёт 20,31 МГц,
 `gowin_pack` — bitstream на tiny-дизайне. Барабаны по умолчанию на SD.

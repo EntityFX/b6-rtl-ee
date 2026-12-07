@@ -1,76 +1,76 @@
-# Target manifests for the first mapped-netlist gate
+# Манифесты целей для первого этапа отображённого netlist
 
-`target.example.json` is deliberately incomplete.  `run_sta.ps1` treats every
-`null`/empty required field as a blocker, so copying this file and running STA
-without filling it produces `RESULT: BLOCKED`, never timing numbers.
+`target.example.json` намеренно неполон.  `run_sta.ps1` считает каждое
+`null`/пустое обязательное поле блокером, поэтому копирование этого файла и запуск STA
+без его заполнения даёт `RESULT: BLOCKED` и никогда — числа тайминга.
 
-## Required decisions
+## Обязательные решения
 
-### 1. Target technology
+### 1. Целевая технология
 
-`kind` is `asic` or `fpga`.  For ASIC, provide the standard-cell library id,
-liberty corner(s), `technology.voltageV` and `technology.temperatureC`.  For
-FPGA, provide `technology.device`, `technology.package`,
-`technology.speedGrade`, the synthesis tool and the timing model actually used
-by STA.  A vendor place-and-route timing report is not interchangeable with an
-OpenSTA run; record which one is being claimed.
+`kind` — это `asic` или `fpga`.  Для ASIC укажите id библиотеки стандартных ячеек,
+угол (углы) liberty, `technology.voltageV` и `technology.temperatureC`.  Для
+FPGA укажите `technology.device`, `technology.package`,
+`technology.speedGrade`, инструмент синтеза и модель тайминга, фактически используемую
+STA.  Отчёт тайминга вендорского place-and-route не взаимозаменяем с
+прогоном OpenSTA; запишите, какой именно заявляется.
 
-`technology.libertyFiles` must list every liberty file needed to link the
-netlist.  The first gate requires a real mapped netlist; generic Yosys cells
-(`$_AND_`, `$_DFF_`) are not accepted because OpenSTA cannot time them
-without a matching library.
+`technology.libertyFiles` должен перечислять каждый liberty-файл, необходимый для связывания
+netlist.  Первый этап требует реального отображённого netlist; обобщённые ячейки Yosys
+(`$_AND_`, `$_DFF_`) не принимаются, потому что OpenSTA не может рассчитать их тайминг
+без соответствующей библиотеки.
 
-### 2. Top and netlist
+### 2. Верхний уровень и netlist
 
-`top` and `netlist.topModule` must both name `besm6_soc_complete_top` unless a
-wrapper is deliberately introduced.  `netlist.mapped` must be `true`.
-`netlist.producer` and `netlist.producerVersion` identify the tool that made
-the netlist (Yosys + `abc -liberty`, Vivado, Quartus, ...).
+`top` и `netlist.topModule` должны оба указывать `besm6_soc_complete_top`, если только
+намеренно не введена обёртка.  `netlist.mapped` должен быть `true`.
+`netlist.producer` и `netlist.producerVersion` идентифицируют инструмент, создавший
+netlist (Yosys + `abc -liberty`, Vivado, Quartus, ...).
 
-### 3. Clock, reset and I/O
+### 3. Такт, сброс и I/O
 
-The current RTL has one clock (`clk`) and one asynchronous reset input (`rst`).
-`clear_i` is a synchronous control input and is not a reset.  The manifest
-must supply an actual period, uncertainty, transition, input/output delays,
-input transition and output load.  `resetFalsePath` may be `true` only when
-the reset is genuinely asynchronous and the manifest records whether a reset
-synchronizer exists.
+Текущий RTL имеет один такт (`clk`) и один вход асинхронного сброса (`rst`).
+`clear_i` — вход синхронного управления, а не сброс.  Манифест
+должен указывать фактический период, неопределённость, переход, задержки входа/выхода,
+переход входа и нагрузку выхода.  `resetFalsePath` может быть `true`, только когда
+сброс действительно асинхронный, и манифест фиксирует, существует ли синхронизатор
+сброса.
 
-### 4. Black-box policy
+### 4. Политика чёрных ящиков
 
-`blackBoxPolicy.mode` is one of:
+`blackBoxPolicy.mode` — одно из:
 
-- `synthesize-all` — no RTL black boxes.  Required for a claim that the
-  hosted math/print/media logic was timed.
-- `hosted-services` — black-box `besm6_math`, `besm6_print` and `besm6_media`
-  (instance path `u_xc.u_math`, `u_xc.u_print`, `u_xc.u_media`).  A first gate
-  may do this to bound runtime, but the resulting timing report excludes those
-  service paths and must say so.
-- `explicit-module-list` — `modules` lists every black box, with a reason in
+- `synthesize-all` — без чёрных ящиков RTL.  Требуется для заявления, что
+  hosted-логика math/print/media была рассчитана по таймингу.
+- `hosted-services` — чёрные ящики `besm6_math`, `besm6_print` и `besm6_media`
+  (путь экземпляра `u_xc.u_math`, `u_xc.u_print`, `u_xc.u_media`).  Первый этап
+  может так поступить, чтобы ограничить время выполнения, но полученный отчёт тайминга исключает эти
+  сервисные пути и должен это указывать.
+- `explicit-module-list` — `modules` перечисляет каждый чёрный ящик с причиной в
   `justification`.
 
-Black boxes change what the STA result means.  Never describe a black-boxed
-run as full-design timing closure.
+Чёрные ящики меняют смысл результата STA.  Никогда не описывайте прогон с чёрными ящиками
+как timing closure полного проекта.
 
-### 5. Memory mapping
+### 5. Отображение памяти
 
-The SoC exposes its main SRAM and media image memory as top-level ports; the
-boot ROM is a constant case function, not an inferred file-loaded ROM.  The
-manifest must say how each memory class is handled:
+SoC выставляет основную SRAM и память образа media как порты верхнего уровня; загрузочный
+ROM — это константная функция case, а не выведенный из файла ROM.  Манифест
+должен указать, как обрабатывается каждый класс памяти:
 
-- `sram` — normally `external-top-ports` for this top.
-- `bootRom` — normally `inferred-rom` or `constant-logic`.
-- `mediaImage` — normally `external-top-ports`.
-- `scratchArrays` — `inferred-distributed-ram`, `inferred-block-ram` or
-  `technology-macro`, with the chosen policy recorded.
+- `sram` — обычно `external-top-ports` для этого верхнего уровня.
+- `bootRom` — обычно `inferred-rom` или `constant-logic`.
+- `mediaImage` — обычно `external-top-ports`.
+- `scratchArrays` — `inferred-distributed-ram`, `inferred-block-ram` или
+  `technology-macro`, с записанной выбранной политикой.
 
-If block RAM inference or a technology macro is required, the liberty/model
-and the memory wrapper are part of the gate inputs.
+Если требуется вывод блочной RAM или технологический макрос, liberty/модель
+и обёртка памяти являются частью входов этапа.
 
-## Minimal complete example (illustrative only)
+## Минимальный полный пример (только иллюстрация)
 
-Do not copy these numbers into a real run; they are not a board or library
-specification.
+Не копируйте эти числа в реальный прогон; они не являются
+спецификацией платы или библиотеки.
 
 ```json
 {
@@ -85,6 +85,6 @@ specification.
 }
 ```
 
-That example is structurally valid but still incomplete for `run_sta.ps1`
-because optional-but-gate-required fields (corner, reset policy, I/O values,
-OpenSTA path) are absent.  `run_sta.ps1` prints the exact missing field list.
+Этот пример структурно корректен, но всё ещё неполон для `run_sta.ps1`,
+потому что необязательные, но требуемые этапом поля (угол, политика сброса, значения I/O,
+путь OpenSTA) отсутствуют.  `run_sta.ps1` выводит точный список недостающих полей.

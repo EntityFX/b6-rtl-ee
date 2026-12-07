@@ -1,253 +1,263 @@
-# BESM-6 on Sipeed Tang Mega 138K Dock
+# БЭСМ-6 на Sipeed Tang Mega 138K Dock
 
-Board: **Sipeed Tang Mega 138K Dock**, Gowin **GW5AST-LV138PG484A** (22 nm).
-Target resources: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 blocks),
-298 DSP 18x18, 1 GB DDR3 on the SOM, a hard **RISC-V AE350** core, and a
-1-bit SDIO/MMC or SPI SD slot.  The 60K and 138K Dock share the same dockboard:
-**HDMI/DVI TX/RX**, USB3 CH569 (device), USB-JTAG/UART, SD, PMOD, 3 user keys.
-There is **no PS/2 and no USB host**; the HDMI/DVI TMDS pins and keyboard
-options are listed in [`../tang60k/README.md`](../tang60k/README.md) §1.1.
-The optional 640×480 TMDS wrapper and Dock pin constraint file are shared
-with the 60K profile; see [`../../docs/boards.md`](../../docs/boards.md).
-The text video/UI and keyboard inputs are integrated here too: the 138K top
-defaults to full three-page video history (`VIDEO_COMPACT=0`), takes the 50 MHz
-V22 oscillator through `besm6_tang_clock`, and uses the active-low AA13 reset
-key.  See [`../../docs/tang-video-ui.md`](../../docs/tang-video-ui.md).
+Плата: **Sipeed Tang Mega 138K Dock**, Gowin **GW5AST-LV138PG484A** (22 нм).
+Целевые ресурсы: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 блоков),
+298 DSP 18x18, 1 GB DDR3 на SOM, жёсткое ядро **RISC-V AE350** и слот SD на
+1 бит SDIO/MMC или SPI.  Dock 60K и 138K используют одну и ту же dockboard:
+**HDMI/DVI TX/RX**, USB3 CH569 (device), USB-JTAG/UART, SD, PMOD, 3
+пользовательские клавиши.  **Нет PS/2 и нет USB host**; TMDS-пины HDMI/DVI и
+варианты клавиатуры перечислены в [`../tang60k/README.md`](../tang60k/README.md) §1.1.
+Опциональная обёртка TMDS 640×480 и файл ограничений пинов Dock общие с
+профилем 60K; см. [`../../docs/boards.md`](../../docs/boards.md).
+Текстовое видео/UI и клавиатурные входы здесь тоже интегрированы: топ 138K
+по умолчанию использует полную трёхстраничную историю видео (`VIDEO_COMPACT=0`),
+берёт осциллятор 50 MHz на V22 через `besm6_tang_clock` и использует активную
+низким уровнем клавишу сброса AA13.  См. [`../../docs/tang-video-ui.md`](../../docs/tang-video-ui.md).
 
-This directory adds the board profile **without changing the default 32K
-direct/identity behavior** of the BESM-6 SoC.  It is primarily a
-source/elaboration deliverable: Gowin EDA is not installed in this
-environment, so there is no full-design fit, board-level fmax, timing closure,
-DDR3 calibration or board bitstream.  OSS nextpnr gives a pipeline-core OOC
-fit and `gowin_pack` a tiny-design bitstream; see §8.
+Этот каталог добавляет board-профиль, **не меняя поведение 32K direct/identity
+по умолчанию** у SoC БЭСМ-6.  Это прежде всего результат уровня
+исходников/elaboration: Gowin EDA в этом окружении не установлена, поэтому нет
+fit полного дизайна, board-level fmax, закрытия тайминга, калибровки DDR3 или
+bitstream для платы.  OSS nextpnr даёт OOC fit pipeline-ядра, а `gowin_pack` —
+bitstream крошечного дизайна; см. §8.
 
-## 1. PS/PL split
+## 1. Разделение PS/PL
 
-### PL (implemented here)
+### PL (реализовано здесь)
 
-`besm6_tang138k_top` contains the complete BESM-6 SoC on the FPGA fabric:
+`besm6_tang138k_top` содержит полный SoC БЭСМ-6 на FPGA-фабрике:
 
-- `besm6_soc_complete_top`: CPU, MMU pair, bus, boot ROM/copy, IRQ,
-  supervisor, hosted math/print/media services, UART and timer;
-- one of the three physical memory backends;
-- the pure-RTL SD SPI block device and the 6144-byte media page cache
-  (canonical 1024×48 single-write-port BSRAM: **3 SPX9** in `synth_gowin`);
-- a startup CSR writer that programs the real UART baud divider;
-- reset synchroniser and LED/debug observability.
+- `besm6_soc_complete_top`: CPU, пара MMU, шина, boot ROM/copy, IRQ,
+  супервизор, hosted-сервисы math/print/media, UART и таймер;
+- один из трёх backend'ов физической памяти;
+- чисто RTL блочное устройство SD SPI и 6144-байтный кэш страницы media
+  (каноническая BSRAM 1024×48 с одним портом записи: **3 SPX9** в `synth_gowin`);
+- стартовый CSR-writer, программирующий реальный делитель скорости UART;
+- синхронизатор сброса и наблюдаемость через LED/debug.
 
-### PS-like hard core (optional, not instantiated)
+### Жёсткое ядро типа PS (опционально, не инстанцировано)
 
-The GW5AST hard **RISC-V AE350** can own SD/FAT and swap policy the way a PS
-owns storage.  That path is deliberately **not** instantiated in this PL-only
-build.  The SD SPI backend below keeps the design self-contained and makes the
-media service simulatable.  A future AE350 variant can share the same raw
-sector contract (512-byte block read/write) and take over the E70 swap policy.
+Жёсткое ядро GW5AST **RISC-V AE350** может владеть SD/FAT и политикой swap так
+же, как PS владеет хранилищем.  Этот путь намеренно **не инстанцирован в этой
+PL-only сборке**.  Описанный ниже SD SPI backend сохраняет дизайн
+самодостаточным и делает media-сервис симулируемым.  Будущий вариант с AE350
+может использовать тот же контракт сырых секторов (чтение/запись блока
+512 байт) и взять на себя политику swap E70.
 
-## 2. Memory profiles
+## 2. Профили памяти
 
-`besm6_soc_complete_top` is parametrized by `MEM_WORDS` and `PHYS_ADDR_W`.
-The CPU virtual address remains 15 bits; the MMU page map composes the wider
-physical address.  The Tang top selects:
+`besm6_soc_complete_top` параметризуется `MEM_WORDS` и `PHYS_ADDR_W`.
+Виртуальный адрес CPU остаётся 15-битным; карта страниц MMU составляет более
+широкий физический адрес.  Топ Tang выбирает:
 
-| `MEM_PROFILE` | Words | Size | `PHYS_ADDR_W` | Backend |
+| `MEM_PROFILE` | Слова | Размер | `PHYS_ADDR_W` | Backend |
 |---|---:|---:|---:|---|
 | `0` | 32 768 | 1.5 Mb | 15 | on-chip B-SRAM (`besm6_mem_bsram`) |
 | `1` | 65 536 | 3.0 Mb | 16 | on-chip B-SRAM (`besm6_mem_bsram`) |
-| `2` | 131 072 | 6.29 Mb | 17 | off-chip: external SRAM default, DDR3 seam optional |
+| `2` | 131 072 | 6.29 Mb | 17 | off-chip: по умолчанию внешняя SRAM, DDR3 seam опционален |
 
-- Gowin BSRAM mapping (`synth_gowin -family gw5a`; a canonical 48-bit RAM
-  maps to 3 SPX9 per 1024 words): **32K = 96 SP blocks, 64K = 192,
-  128K = 384**.  The GW5AST-138 has 340 blocks, so 128K does not fit.  These
-  are mapping measurements, not placement/fit.
-- 32K and 64K fit the 6.12 Mb B-SRAM budget with room for the rest of the
-  design (32K: 96/340 ≈ 28 %; 64K: 192/340 ≈ 56 %).
-- **128K x 48 = 6.29 Mb does not fit the 6.12 Mb B-SRAM** (and 384 > 340
-  blocks).  The top never selects an inferred 131072 x 48 on-chip array.
-  `MEM_PROFILE=2` uses `besm6_mem_extsram` (fully RTL, external 1M x 48-class
-  SRAM daughterboard) when `MEM_128K_BACKEND=1`, or the DDR3 seam when
+- Отображение Gowin BSRAM (`synth_gowin -family gw5a`; каноническая 48-битная
+  RAM отображается в 3 SPX9 на 1024 слова): **32K = 96 SP-блоков, 64K = 192,
+  128K = 384**.  У GW5AST-138 340 блоков, поэтому 128K не помещается.  Это
+  измерения отображения, а не размещение/fit.
+- 32K и 64K укладываются в бюджет 6.12 Mb B-SRAM с запасом для остального
+  дизайна (32K: 96/340 ≈ 28 %; 64K: 192/340 ≈ 56 %).
+- **128K x 48 = 6.29 Mb не помещается в 6.12 Mb B-SRAM** (и 384 > 340 блоков).
+  Топ никогда не выбирает выведенный on-chip массив 131072 x 48.
+  `MEM_PROFILE=2` использует `besm6_mem_extsram` (полностью RTL, внешняя
+  дочерняя SRAM класса 1M x 48) при `MEM_128K_BACKEND=1` либо DDR3 seam при
   `MEM_128K_BACKEND=0`.
-- The DDR3 seam (`besm6_mem_ddr3` + `besm6_gowin_ddr3_word_bridge`) exposes
-  the SOM DDR3 pins and a 48-bit word port.  The checked-in bridge is an
-  **explicit non-functional placeholder**: it never asserts ready and reports
-  an error.  A real build must generate the Gowin DDR3 Memory Controller IP
-  and implement the word <-> AXI/native burst adapter there.  It is not
-  acceptable to replace it with an inferred on-chip array.
-- 32K/64K use one-cycle registered B-SRAM reads; the 128K external-SRAM
-  adapter uses a one-cycle asynchronous access at 33 MHz.
+- DDR3 seam (`besm6_mem_ddr3` + `besm6_gowin_ddr3_word_bridge`) выводит пины
+  DDR3 SOM и 48-битный word-порт.  Закоммиченный мост — **явный
+  нефункциональный placeholder**: он никогда не выставляет ready и сообщает об
+  ошибке.  Реальная сборка должна сгенерировать Gowin DDR3 Memory Controller IP
+  и реализовать там адаптер слово <-> AXI/native burst.  Недопустимо заменять
+  его выведенным on-chip массивом.
+- 32K/64K используют регистровые чтения B-SRAM за один такт; адаптер внешней
+  SRAM для 128K использует асинхронный доступ за один такт на 33 MHz.
 
-The memory controller (`besm6_mem_controller #(.ADDR_W(...))`), the MMU
-(`besm6_mmu #(.PADDR_W(...))` / `besm6_mmu_paged`) and the SRAM adapter all
-carry the selected physical width.  The bus address is zero-extended to 24
-bits, so 15/16/17-bit physical addresses remain word addresses.
+Контроллер памяти (`besm6_mem_controller #(.ADDR_W(...))`), MMU
+(`besm6_mmu #(.PADDR_W(...))` / `besm6_mmu_paged`) и SRAM-адаптер несут
+выбранную физическую ширину.  Адрес шины дополняется нулями до 24 бит, поэтому
+15/16/17-битные физические адреса остаются словными адресами.
 
-**Drums are not main memory.**  They occupy the first `24 × 32768` words of
-the media map and are routed by `besm6_media_router`.  The default Tang
-configuration (`DRUM_ON_SD=1`) puts drums on the SD store, which makes a
-complete media set buildable without DDR3.  Setting `DRUM_ON_SD=0` selects
-`besm6_drum_store` instead: one 32K-word drum bank can be mapped to BSRAM next
-to 32K main on the 138K (`DRUM_BSRAM_BANKS=1`, prototype only), and the same
-word interface is reserved for a future DDR3 controller.  Disks/tapes
-(`≥0xC0000`) always stay on SD.
+**Барабаны — не основная память.**  Они занимают первые `24 × 32768` слов карты
+media и маршрутизируются `besm6_media_router`.  Конфигурация Tang по умолчанию
+(`DRUM_ON_SD=1`) размещает барабаны на SD store, что делает полный набор media
+собираемым без DDR3.  Установка `DRUM_ON_SD=0` выбирает `besm6_drum_store`:
+один банк барабана на 32K слов можно отобразить в BSRAM рядом с 32K main на
+138K (`DRUM_BSRAM_BANKS=1`, только прототип), а тот же word-интерфейс
+зарезервирован под будущий контроллер DDR3.  Диски/ленты (`≥0xC0000`) всегда
+остаются на SD.
 
-The shared top defaults to **`PIPE_CORE=1`** (pipeline core, CPI 2.9194);
-`PIPE_CORE=0` restores the golden core (CPI 4.190).  Boot smoke and paging
-pass with both.  `besm6_cpu_top_pipe` still ties off `xc_return_k/h`, `ea` and
-`xc_privileged` (M4b2), so hosted `.dub` through the SoC top is not yet
-claimed; the 13/13 pipeline `.dub` result is on `besm6_machine`.
+Общий топ по умолчанию использует **`PIPE_CORE=1`** (pipeline-ядро, CPI 2.9194);
+`PIPE_CORE=0` возвращает golden-ядро (CPI 4.190).  Boot smoke и paging проходят
+с обоими.  `besm6_cpu_top_pipe` по-прежнему зануляет `xc_return_k/h`, `ea` и
+`xc_privileged` (M4b2), поэтому hosted `.dub` через топ SoC пока не заявляется;
+результат 13/13 pipeline `.dub` получен на `besm6_machine`.
 
-## 3. Paging and swap integration
+## 3. Интеграция paging и swap
 
-The Tang top instantiates the merged `besm6_mmu_paged` pair
-(`PAGED_MMU=1`).  `besm6_soc_complete_top` keeps `PAGED_MMU=0` as its default
-so the original 13/13 direct path is unchanged; the Tang profile opts in.
+Топ Tang инстанцирует слитую пару `besm6_mmu_paged` (`PAGED_MMU=1`).
+У `besm6_soc_complete_top` по умолчанию остаётся `PAGED_MMU=0`, поэтому
+исходный direct-путь 13/13 не меняется; профиль Tang включает paging
+опционально.
 
-- `paging_enable_i=0` **or** `mmu_bypass_i=1` selects the paged MMU's
-  `assignment_blocked` compatibility mode: direct physical addressing, no PTE
-  lookup, no faults.  This is the board default.
-- Software first initializes PTEs/RZ, then sets `paging_enable_i=1` and
-  `mmu_bypass_i=0`.  M17 bit 1 is exposed as `protection_blocked_i`.
-- PTE CSR: 16-bit data, 5-bit index.  The PTE layout is
+- `paging_enable_i=0` **или** `mmu_bypass_i=1` выбирает режим совместимости
+  `assignment_blocked` paged MMU: прямое физическое адресование, без lookup
+  PTE, без fault'ов.  Это режим платы по умолчанию.
+- ПО сначала инициализирует PTE/RZ, затем выставляет `paging_enable_i=1` и
+  `mmu_bypass_i=0`.  Бит 1 M17 выведен как `protection_blocked_i`.
+- CSR PTE: данные 16 бит, индекс 5 бит.  Раскладка PTE —
   `{present, modified, referenced, supervisor, x, w, r, ppn[PPN_W-1:0]}`.
-  The SoC exposes the decoded PTE/RP/RZ write strobes directly: PTE
+  SoC напрямую выводит декодированные стробы записи PTE/RP/RZ: PTE
   `pte_we_i`/`pte_index_i[4:0]`/`pte_wdata_i[15:0]`, RP
   `rp_we_i`/`rp_group_i[2:0]`/`rp_wdata_i[47:0]`, RZ
-  `rz_we_i`/`rz_group_i[1:0]`/`rz_wdata_i[47:0]`.  A host/AE350 can decode its
-  own MMIO window onto these pins.  The legacy 13-bit `mmu_csr_*` window is
-  only used by the `PAGED_MMU=0` direct-MMU path.
-- RP0..RP7 and RZ0..RZ3 import ports are exposed.  RP writes only the PPN;
-  RZ bit `n` protects virtual page `8g+n` for operand accesses.
-- Two paged MMU copies share the broadcast PTE/RP/RZ write port.  PTE reads
-  are OR-combined, so the fetch copy's `referenced` bit and the data copy's
-  `modified` bit are both visible; software never observes half the status.
-- `mmu_page_fault_o` is a sticky latch (cleared by `clear_i`) with
-  `mmu_page_fault_cause_o[2:0]` and `mmu_page_fault_addr_o[14:0]` for a swap
-  handler.  Causes: 0 none, 1 not-present, 2 protection, 3 supervisor,
+  `rz_we_i`/`rz_group_i[1:0]`/`rz_wdata_i[47:0]`.  Хост/AE350 может
+  декодировать на эти пины собственное окно MMIO.  Устаревшее 13-битное окно
+  `mmu_csr_*` используется только direct-путём MMU при `PAGED_MMU=0`.
+- Порты импорта RP0..RP7 и RZ0..RZ3 выведены.  RP записывает только PPN;
+  бит `n` RZ защищает виртуальную страницу `8g+n` для доступов к операндам.
+- Две копии paged MMU совместно используют широковещательный порт записи
+  PTE/RP/RZ.  Чтения PTE OR-объединяются, поэтому видны и бит `referenced`
+  fetch-копии, и бит `modified` data-копии; ПО никогда не видит половину
+  статуса.
+- `mmu_page_fault_o` — sticky-защёлка (очищается `clear_i`) с
+  `mmu_page_fault_cause_o[2:0]` и `mmu_page_fault_addr_o[14:0]` для обработчика
+  swap.  Причины: 0 нет, 1 not-present, 2 protection, 3 supervisor,
   4 ROM write, 5 bad access.
-- The page/swap format is 1024 words/page = 6144 B = **12 SD sectors**;
-  an E70 sector is 256 words = 1536 B = **3 SD sectors**.  Dirty write-back is
-  a policy decision made by the OS/AE350; the SD store only performs raw
-  page/sector movement and a dirty-sector write-back on cache eviction.
+- Формат страницы/swap — 1024 слова/страницу = 6144 B = **12 SD-секторов**;
+  сектор E70 — 256 слов = 1536 B = **3 SD-сектора**.  Dirty write-back —
+  решение политики, принимаемое ОС/AE350; SD store выполняет только
+  перемещение сырых страниц/секторов и write-back dirty-секторов при вытеснении
+  из кэша.
 
-The reserved hook ports are board-level, so the paging branch can be integrated
-without changing the CST again.  See `docs/paging-swap.md` for the model.
+Зарезервированные hook-порты находятся на уровне платы, поэтому ветку paging
+можно интегрировать, не меняя CST снова.  Модель описана в `docs/paging-swap.md`.
 
 ## 4. SD/media backend
 
-`besm6_media` already externalizes storage through its 21-bit word port.  The
-Tang top splits that port with `besm6_media_router`:
+`besm6_media` уже выносит хранилище наружу через свой 21-битный word-порт.  Топ
+Tang разделяет этот порт с помощью `besm6_media_router`:
 
-- **drums, `0x00000–0xBFFFF`** (24 controllers × 32768 words) are routed
-  either to the SD store (`DRUM_ON_SD=1`, the default buildable full-media
-  configuration; drums use the same 6-byte/word image and page cache as
-  disks/tapes) or to `besm6_drum_store` (`DRUM_ON_SD=0`: BSRAM fallback or a
-  future DDR3 controller).  The SD path costs a 12-sector page change on a
-  drum page miss, so latency and card wear are prototype-level, not
-  historical drum timing.
-- **disks and tapes, `≥0xC0000`** go to the SD-backed dense store:
-  `besm6_sd_spi` (SPI-mode SD/MMC block device; CMD0, CMD8, CMD55/ACMD41,
-  CMD58, CMD16, CMD17, CMD24; 400 kHz init then the fast divider) and
-  `besm6_media_sd_store` (6 bytes per BESM word, 1024-word page cache,
-  12 sectors per page, dirty write-back on page change).
+- **барабаны, `0x00000–0xBFFFF`** (24 контроллера × 32768 слов)
+  маршрутизируются либо в SD store (`DRUM_ON_SD=1`, собираемая конфигурация
+  полного media по умолчанию; барабаны используют тот же образ 6 байт/слово и
+  кэш страниц, что диски/ленты), либо в `besm6_drum_store` (`DRUM_ON_SD=0`:
+  резерв на BSRAM или будущий контроллер DDR3).  SD-путь стоит смены страницы
+  на 12 секторов при промахе страницы барабана, поэтому латентность и износ
+  карты — уровня прототипа, а не исторического тайминга барабанов.
+- **диски и ленты, `≥0xC0000`** идут в плотный store на SD:
+  `besm6_sd_spi` (блочное устройство SD/MMC в режиме SPI; CMD0, CMD8,
+  CMD55/ACMD41, CMD58, CMD16, CMD17, CMD24; инициализация на 400 kHz, затем
+  быстрый делитель) и `besm6_media_sd_store` (6 байт на слово БЭСМ, кэш
+  страницы на 1024 слова, 12 секторов на страницу, write-back dirty-секторов
+  при смене страницы).
 
-Image format: word `w` occupies bytes `6*w .. 6*w+5`; a page is
-`1024` words / `6144` bytes / `12` sectors.  No FAT layer is required for raw
-media; the AE350 alternative may add FAT on top of the same block device.
+Формат образа: слово `w` занимает байты `6*w .. 6*w+5`; страница —
+`1024` слова / `6144` байта / `12` секторов.  Для сырого media слой FAT не
+нужен; вариант с AE350 может добавить FAT поверх того же блочного устройства.
 
-**SD menu option:** the shared top has `SD_MENU` (default 0 = the path above).
-Set `SD_MENU=1` (and `MEDIA_SD_BASE_SECTOR=24576` for the FAT layout) to
-replace the single store with `besm6_tang_sd_menu`: SD init -> FAT scan -> UART
-menu -> selected `.JOB` into drum 1 -> flush -> handover -> hosted SoC release.
-The SoC is held in reset and the UART is owned by the menu until handover.  No
-pin/CST change is needed; the menu reuses the existing SD SPI pins and UART.
-This mode assumes `DRUM_ON_SD=1`.  It is verified in simulation/elaboration
-(`tests/test_besm6_tang_sd_menu.py`, `run_checks.ps1`), not on a real card or
-in a fit.  The 60K wrapper enables it by default; the 138K
-`check_wrappers.sv` profiles keep the legacy default.
+**Опция SD-меню:** у общего топа есть `SD_MENU` (по умолчанию 0 = путь выше).
+Установите `SD_MENU=1` (и `MEDIA_SD_BASE_SECTOR=24576` для раскладки FAT),
+чтобы заменить единственный store на `besm6_tang_sd_menu`: инициализация SD ->
+скан FAT -> UART-меню -> выбранный `.JOB` в барабан 1 -> flush -> передача
+управления -> освобождение hosted SoC.  SoC удерживается в сбросе, а UART
+принадлежит меню до передачи.  Изменения пинов/CST не нужны; меню
+переиспользует существующие пины SD SPI и UART.  Этот режим предполагает
+`DRUM_ON_SD=1`.  Он проверен в симуляции/elaboration
+(`tests/test_besm6_tang_sd_menu.py`, `run_checks.ps1`), но не на реальной
+карте и не в fit.  Обёртка 60K включает его по умолчанию; профили 138K в
+`check_wrappers.sv` сохраняют прежнее значение по умолчанию.
 
-Simulation cannot access a real card.  Compile the top with
-`-DBESM6_SIM` to replace the SD store with `sv/tb/besm6_media_stub.sv`
-(a small word memory that reports init done immediately).
+Симуляция не имеет доступа к реальной карте.  Скомпилируйте топ с
+`-DBESM6_SIM`, чтобы заменить SD store на `sv/tb/besm6_media_stub.sv`
+(небольшая word-память, немедленно сообщающая о готовности инициализации).
 
-### SD wiring (SPI mode)
+### Подключение SD (режим SPI)
 
-| Top port | SD card pin | Notes |
+| Порт топа | Пин SD-карты | Примечания |
 |---|---|---|
-| `sd_sclk_o` | CLK | SPI clock |
-| `sd_mosi_o` | CMD / DI | host -> card |
-| `sd_miso_i` | DAT0 / DO | card -> host |
-| `sd_cs_n_o` | DAT3 / CS | active low |
-| `sd_cd_n_i` | card detect | active low, board option |
-| `sd_wp_i` | write protect | active high, board option |
+| `sd_sclk_o` | CLK | Такт SPI |
+| `sd_mosi_o` | CMD / DI | хост -> карта |
+| `sd_miso_i` | DAT0 / DO | карта -> хост |
+| `sd_cs_n_o` | DAT3 / CS | активный низкий |
+| `sd_cd_n_i` | детект карты | активный низкий, опция платы |
+| `sd_wp_i` | защита от записи | активный высокий, опция платы |
 
-The native 1-bit SDIO/MMC mode is not implemented; use the SPI header.
+Нативный режим SDIO/MMC на 1 бит не реализован; используйте SPI-разъём.
 
-## 5. Clock, reset and startup
+## 5. Тактирование, сброс и старт
 
-- The Dock oscillator on V22 is **50 MHz**, not 33 MHz.  `besm6_tang_clock`
-  generates two independent stub clocks: `clk_pix = 50/2 = 25 MHz` (VGA pixel
-  clock, never lowered) and `clk_soc = 50/SOC_CLK_DIV` (SoC/UART/SD/RTC/timer).
-  The profiles are 25/16.67/12.5/10/8.33 MHz for `SOC_CLK_DIV=2/3/4/5/6`; see
-  [`docs/tang138k-clocking.md`](../../docs/tang138k-clocking.md).  The
-  recommended first bitstream is `SOC_CLK_DIV=6` (8.33 MHz SoC, 25 MHz pixel)
-  via `besm6_tang138k_full_8m33_top`; the full-machine pre-route estimate is
-  9.09 MHz, so this is a starting point, not a timing-closure claim.
-- The intermediate **16.667 MHz** profile (`SOC_CLK_DIV=3`, 50/3 = 60 ns) needs
-  no vendor PLL: `besm6_tang138k_full_16m67_top`, UART 145, SD init half 21,
-  RTC 1 666 666, pixel still 25 MHz.  It is the next timing experiment after
-  8.33 MHz and is above the 9.09 MHz estimate.
-- The optional **20 MHz performance profile** uses the vendor PLLA
-  (`PLL_IMPL=1`, `besm6_tang138k_full_20m_pll_top`): `IDIV=2, MDIV=32,
-  ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), pixel 25.175 MHz, UART 174,
-  SD init half 25, RTC 2 000 000.  It is far above the 9.09 MHz estimate and
-  is **not** a bring-up profile.  Without the generated Gowin PLLA IP the PLL
-  branch holds the clocks low.  The integer stub cannot make a true 20 MHz
-  clock (2.5-cycle period; the shortest 50 MHz-edge period is 40 ns = 25 MHz).
-- `tang138k.sdc` constrains the 50 MHz input and the stub generated clocks.
-  For `SOC_CLK_DIV!=2` change the `clk_soc_stub` `-divide_by` and use the
-  `u_clock/g_soc_div.soc_clk_q` pin (see the comment in the SDC; `/3` uses
-  `-divide_by 3`).  For a PLL SoC clock, set `PLL_IMPL=1` and supply the
-  generated PLLA.
-- `rst_btn_i`/`dock_rst_n_i`: asynchronous active-low reset key (AA13) is
-  inverted, synchronised and stretched on-chip.
-- After reset the startup FSM writes the real UART divider at `0xFF0B00`
-  (offset 0) from `round(SOC_CLK_HZ/UART_BAUD)`, so the default 115200 baud
-  follows the selected SoC clock.  The SD init divider is also derived from
-  `SOC_CLK_HZ` (`ceil(CLK_HZ/800000)`), and the RTC gets the real clock.
-- The SD card receives an init pulse after reset; `media_present` is gated by
-  `sd_init_done`.  `besm6_sd_spi`'s standalone defaults (41/2) are the legacy
-  33 MHz values; the board modules pass the derived values.
+- Осциллятор Dock на V22 — **50 MHz**, а не 33 MHz.  `besm6_tang_clock`
+  генерирует два независимых stub-такта: `clk_pix = 50/2 = 25 MHz` (пиксельный
+  такт VGA, никогда не понижается) и `clk_soc = 50/SOC_CLK_DIV`
+  (SoC/UART/SD/RTC/таймер).  Профили — 25/16.67/12.5/10/8.33 MHz для
+  `SOC_CLK_DIV=2/3/4/5/6`; см. [`docs/tang138k-clocking.md`](../../docs/tang138k-clocking.md).
+  Рекомендуемый первый bitstream — `SOC_CLK_DIV=6` (SoC 8.33 MHz, пиксель
+  25 MHz) через `besm6_tang138k_full_8m33_top`; предварительная оценка
+  маршрутизации для полной машины — 9.09 MHz, поэтому это отправная точка, а
+  не заявка на закрытие тайминга.
+- Промежуточному профилю **16.667 MHz** (`SOC_CLK_DIV=3`, 50/3 = 60 нс) не
+  нужен вендорский PLL: `besm6_tang138k_full_16m67_top`, UART 145, половина
+  инициализации SD 21, RTC 1 666 666, пиксель по-прежнему 25 MHz.  Это
+  следующий эксперимент по таймингу после 8.33 MHz, и он выше оценки 9.09 MHz.
+- Опциональный **профиль производительности 20 MHz** использует вендорский
+  PLLA (`PLL_IMPL=1`, `besm6_tang138k_full_20m_pll_top`): `IDIV=2, MDIV=32,
+  ODIV=40` → SoC 20.000 MHz (VCO 800 MHz), пиксель 25.175 MHz, UART 174,
+  половина инициализации SD 25, RTC 2 000 000.  Он намного выше оценки
+  9.09 MHz и **не** является bring-up-профилем.  Без сгенерированного Gowin
+  PLLA IP ветка PLL удерживает такты внизу.  Целочисленный stub не может
+  создать истинный такт 20 MHz (период 2.5 такта; самый короткий период из
+  фронтов 50 MHz — 40 нс = 25 MHz).
+- `tang138k.sdc` ограничивает вход 50 MHz и сгенерированные stub-такты.  Для
+  `SOC_CLK_DIV!=2` измените `-divide_by` у `clk_soc_stub` и используйте пин
+  `u_clock/g_soc_div.soc_clk_q` (см. комментарий в SDC; для `/3` —
+  `-divide_by 3`).  Для такта SoC от PLL установите `PLL_IMPL=1` и подайте
+  сгенерированный PLLA.
+- `rst_btn_i`/`dock_rst_n_i`: асинхронная клавиша сброса с активным низким
+  уровнем (AA13) инвертируется, синхронизируется и растягивается на кристалле.
+- После сброса стартовый FSM записывает реальный делитель UART по `0xFF0B00`
+  (смещение 0) из `round(SOC_CLK_HZ/UART_BAUD)`, поэтому скорость 115200 по
+  умолчанию следует за выбранным тактом SoC.  Делитель инициализации SD тоже
+  выводится из `SOC_CLK_HZ` (`ceil(CLK_HZ/800000)`), а RTC получает реальный
+  такт.
+- SD-карта получает импульс инициализации после сброса; `media_present`
+  стробируется `sd_init_done`.  Автономные значения по умолчанию
+  `besm6_sd_spi` (41/2) — прежние значения для 33 MHz; board-модули передают
+  вычисленные значения.
 
-## 6. Files
+## 6. Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 |---|---|
-| `sv/rtl/platform/besm6_tang138k_top.sv` | board top, memory mux, SD/media, LEDs |
-| `besm6_tang138k_full_top.sv` | full-machine board wrapper (64K, SD menu, 128x48 video) |
-| `besm6_tang138k_full_8m33_top.sv` | recommended 8.33 MHz SoC / 25 MHz pixel profile |
-| `besm6_tang138k_full_16m67_top.sv` | intermediate 16.667 MHz SoC / 25 MHz pixel profile |
-| `besm6_tang138k_full_20m_pll_top.sv` | optional 20 MHz SoC / 25.175 MHz pixel PLL profile |
-| `besm6_tang138k_full_16m67.ys` | 16.667 MHz synthesis recipe (nomath; not run here) |
-| `sv/rtl/soc/besm6_mem_bsram.sv` | inferred 48-bit B-SRAM backend |
-| `sv/rtl/soc/besm6_mem_extsram.sv` | external 48-bit SRAM adapter |
-| `sv/rtl/soc/besm6_mem_ddr3.sv` | 128K DDR3 word port + SIM behavioral model |
-| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | explicit DDR3 integration placeholder |
-| `sv/rtl/storage/besm6_sd_spi.sv` | SPI SD block device |
-| `sv/rtl/storage/besm6_media_sd_store.sv` | word/page cache over the SD device |
-| `sv/rtl/platform/besm6_tang_sd_menu.sv` | board adapter: loader + arbiter + store, media port, menu UART/status |
-| `sv/tb/besm6_media_stub.sv` | simulation-only SD stub |
-| `sv/tb/tb_besm6_tang138k.sv` | boot smoke |
-| `sv/tb/tb_besm6_tang138k_paging.sv` | paged-MMU integration test |
-| `besm6_tang138k.f` | synthesis filelist |
-| `check_wrappers.sv` | profile wrappers for static checks |
-| `tang138k.gowin.tcl` | Gowin project template (uses `tang138k_dock.cst`) |
-| `tang138k_dock.cst` | **real Dock pin locations** from Sipeed (not board-tested) |
-| `tang138k_placeholder.cst` | legacy fake pins; not used by the template |
-| `tang138k.sdc` | 50 MHz input + stub generated clocks (pixel /2, SoC /N); PLL notes |
-| `run_checks.ps1` | Icarus + optional Yosys/Slang checks |
+| `sv/rtl/platform/besm6_tang138k_top.sv` | board-топ, мультиплексор памяти, SD/media, светодиоды |
+| `besm6_tang138k_full_top.sv` | board-обёртка полной машины (64K, SD-меню, видео 128x48) |
+| `besm6_tang138k_full_8m33_top.sv` | рекомендуемый профиль SoC 8.33 MHz / пиксель 25 MHz |
+| `besm6_tang138k_full_16m67_top.sv` | промежуточный профиль SoC 16.667 MHz / пиксель 25 MHz |
+| `besm6_tang138k_full_20m_pll_top.sv` | опциональный профиль SoC 20 MHz / пиксель 25.175 MHz на PLL |
+| `besm6_tang138k_full_16m67.ys` | рецепт синтеза 16.667 MHz (nomath; здесь не запускался) |
+| `sv/rtl/soc/besm6_mem_bsram.sv` | выведенный 48-битный B-SRAM backend |
+| `sv/rtl/soc/besm6_mem_extsram.sv` | адаптер внешней 48-битной SRAM |
+| `sv/rtl/soc/besm6_mem_ddr3.sv` | word-порт DDR3 для 128K + поведенческая модель для SIM |
+| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | явный placeholder интеграции DDR3 |
+| `sv/rtl/storage/besm6_sd_spi.sv` | блочное устройство SD SPI |
+| `sv/rtl/storage/besm6_media_sd_store.sv` | кэш слов/страниц поверх SD-устройства |
+| `sv/rtl/platform/besm6_tang_sd_menu.sv` | board-адаптер: загрузчик + арбитр + store, media-порт, UART/статус меню |
+| `sv/tb/besm6_media_stub.sv` | stub SD только для симуляции |
+| `sv/tb/tb_besm6_tang138k.sv` | smoke загрузки |
+| `sv/tb/tb_besm6_tang138k_paging.sv` | тест интеграции paged-MMU |
+| `besm6_tang138k.f` | список файлов для синтеза |
+| `check_wrappers.sv` | обёртки профилей для статических проверок |
+| `tang138k.gowin.tcl` | шаблон проекта Gowin (использует `tang138k_dock.cst`) |
+| `tang138k_dock.cst` | **реальные расположения пинов Dock** от Sipeed (не проверены на плате) |
+| `tang138k_placeholder.cst` | прежние фиктивные пины; шаблоном не используются |
+| `tang138k.sdc` | вход 50 MHz + сгенерированные stub-такты (пиксель /2, SoC /N); заметки о PLL |
+| `run_checks.ps1` | проверки Icarus + опционально Yosys/Slang |
 
-## 7. Checks
+## 7. Проверки
 
-Run from the repository root:
+Запуск из корня репозитория:
 
 ```powershell
 . C:\tools\b6-toolchain\env.ps1
@@ -256,64 +266,64 @@ pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 pwsh -NoProfile -File fpga/tang138k/run_checks.ps1 -Yosys -YosysProfiles 32k,64k,128k-sram,128k-ddr3
 ```
 
-The Icarus checks compile `besm6_tang138k_top` and the 64K/128K wrappers,
-elaborate the five clock profiles, the 8.33 MHz full-machine wrapper, the
-intermediate 16.667 MHz wrapper and the optional 20 MHz PLL wrapper, run the
-`BESM6_SIM` boot smoke at both 25 MHz and 8.33 MHz, and run the forced
-paged-MMU integration test.  `tests/test_besm6_tang_clock.py` adds the directed
-clock/UART and SD-init divider simulations (including /3 and the 20 MHz PLL
-divisors).  The Yosys/Slang pass reads `besm6_tang138k.f`, runs
-`hierarchy -check` and `stat` with `--no-proc`; it is word-level elaboration
-only and produces no area/fmax claim.  A full `proc`/`check -assert` pass over
-the whole board top (hosted services + media + SD + memory) is extremely
-memory-hungry in this environment; the core SoC's `check -assert` remains in
-`synth/complete`.
+Проверки Icarus компилируют `besm6_tang138k_top` и обёртки 64K/128K, выполняют
+elaboration пяти тактовых профилей, обёртки полной машины 8.33 MHz,
+промежуточной обёртки 16.667 MHz и опциональной обёртки PLL 20 MHz, запускают
+boot smoke `BESM6_SIM` и на 25 MHz, и на 8.33 MHz, а также принудительный тест
+интеграции paged-MMU.  `tests/test_besm6_tang_clock.py` добавляет
+directed-симуляции такта/UART и делителя инициализации SD (включая /3 и
+делители PLL 20 MHz).  Проход Yosys/Slang читает `besm6_tang138k.f`, запускает
+`hierarchy -check` и `stat` с `--no-proc`; это только word-level elaboration, и
+он не даёт заявки на площадь/fmax.  Полный проход `proc`/`check -assert` по
+всему board-топу (hosted-сервисы + media + SD + память) крайне требователен к
+памяти в этом окружении; `check -assert` ядра SoC остаётся в `synth/complete`.
 
-The checked run for this profile is logged under
-`fpga/tang138k/logs/` (ignored by git): Icarus 32K/64K/128K-SRAM/128K-DDR3
-elaboration, boot smoke, paging integration, and Yosys/Slang
-`read_slang --no-proc; hierarchy -check; stat` for all four profile selections
-all exited 0.
+Проверенный прогон для этого профиля залогирован в `fpga/tang138k/logs/`
+(игнорируется git): elaboration Icarus 32K/64K/128K-SRAM/128K-DDR3, boot smoke,
+интеграция paging и Yosys/Slang `read_slang --no-proc; hierarchy -check; stat`
+для всех четырёх выбранных профилей завершились с кодом 0.
 
-Default regression remains `besm6_soc_complete_top` with `PAGED_MMU=0`:
-the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
+Регрессия по умолчанию остаётся `besm6_soc_complete_top` с `PAGED_MMU=0`:
+историческая пара `besm6_mmu` и direct-путь 13/13 не изменились.
 
-## 8. Caveats / blockers
+## 8. Оговорки / блокеры
 
-- **No full-design Gowin fit, fmax, timing closure or board bitstream.** Gowin
-  EDA is not installed.  OSS nextpnr on GW5AST-138C gives a **pipeline-core
-  OOC** fit (`besm6_core_pipe_ooc`: 20.31 MHz, 24,967 LUT4, 4,484 FF,
-  experimental CST, hold/timing warnings); the board top uses the **golden**
-  `besm6_core`, whose full-SoC fmax is not measured.  `gowin_pack` produces a
-  bitstream on a tiny design.  Neither is a board sign-off.
-- **No P&R at the recommended 8.33 MHz profile yet.** The full-machine
-  pre-route estimate is 9.09 MHz (`docs/performance.md` §2.9), so
-  `SOC_CLK_DIV=6` is the first profile below it, but the 8.33 MHz netlist has
-  not been routed.  Treat it as the first P&R attempt, not a closure claim.
-- **The 16.667 MHz profile is an unmeasured timing experiment.** It is above
-  the 9.09 MHz pre-route estimate and has not been routed; it needs no vendor
-  PLL, so it is the next integer step after 8.33 MHz.
-- **The 20 MHz PLL profile is optional and unmeasured.** It is above the
-  9.09 MHz pre-route estimate and depends on the vendor PLLA / 25.175 MHz pixel
-  PLL.  It is for later performance work, not bring-up.
-- No module-level LUT/DFF/BSRAM count is claimed for `besm6_tang_sd_menu` yet:
-  the `synth_gowin` attempt was stopped to protect a concurrent full-SoC
-  synthesis that owns the host RAM.
-- **DDR3 is a seam, not a working controller.** The Gowin DDR3 Memory
-  Controller IP and the word/burst bridge are not present.  This is the
-  optional fast drum path; the default Tang build routes drums to SD
-  (`DRUM_ON_SD=1`).  `besm6_drum_store` provides the word interface, a full
-  simulation model and a BSRAM fallback, but not a working DDR3 controller.  The external-SRAM
-  backend is the fully implemented 128K RTL path.
-- The external-SRAM backend is not on the Dock; it needs a 48-bit SRAM
-  daughterboard and a real pinout.  The external-SRAM CST pins are still
-  placeholders (the Dock signal pins are in `tang138k_dock.cst`).
-- The dock CST has real Sipeed pin locations but is not board-tested; the
-  active-low keys need inversion for `rst_btn_i`, card-detect/write-protect
-  are not routed, and the 50 MHz board clock needs the `CLK_HZ`/PLL decision.
-  See [`docs/boards.md`](../../docs/boards.md).
-- A real SD card is not available to the simulator; the smoke/regression use
-  the stub.  SPI electrical timing, card compatibility and hot-plug are not
-  verified.
-- No AE350 PS-side software, FAT driver or E70 swap policy is included.
-- No native OS boot, ECC, DDR3 calibration or hardware media signoff claim.
+- **Нет Gowin fit полного дизайна, fmax, закрытия тайминга или bitstream для
+  платы.**  Gowin EDA не установлена.  OSS nextpnr на GW5AST-138C даёт **OOC
+  fit pipeline-ядра** (`besm6_core_pipe_ooc`: 20.31 MHz, 24 967 LUT4,
+  4 484 FF, экспериментальный CST, предупреждения hold/timing); board-топ
+  использует **golden** `besm6_core`, чей fmax полного SoC не измерен.
+  `gowin_pack` создаёт bitstream на крошечном дизайне.  Ни то, ни другое не
+  является sign-off платы.
+- **P&R на рекомендуемом профиле 8.33 MHz пока нет.**  Предварительная оценка
+  маршрутизации полной машины — 9.09 MHz (`docs/performance.md` §2.9), поэтому
+  `SOC_CLK_DIV=6` — первый профиль ниже неё, но netlist 8.33 MHz не разводился.
+  Считайте это первой попыткой P&R, а не заявкой на закрытие.
+- **Профиль 16.667 MHz — неизмеренный эксперимент по таймингу.**  Он выше
+  предварительной оценки 9.09 MHz и не разводился; вендорский PLL ему не нужен,
+  поэтому это следующий целочисленный шаг после 8.33 MHz.
+- **Профиль 20 MHz на PLL опционален и не измерен.**  Он выше предварительной
+  оценки 9.09 MHz и зависит от вендорского PLLA / пиксельного PLL 25.175 MHz.
+  Он предназначен для последующей работы над производительностью, а не для
+  bring-up.
+- Для `besm6_tang_sd_menu` пока не заявляется модульный счётчик LUT/DFF/BSRAM:
+  попытка `synth_gowin` была остановлена, чтобы не мешать параллельному синтезу
+  полного SoC, занимающему RAM хоста.
+- **DDR3 — это seam, а не работающий контроллер.**  Gowin DDR3 Memory Controller
+  IP и мост слово/burst отсутствуют.  Это опциональный быстрый путь барабанов;
+  сборка Tang по умолчанию маршрутизирует барабаны на SD (`DRUM_ON_SD=1`).
+  `besm6_drum_store` даёт word-интерфейс, полную модель симуляции и резерв на
+  BSRAM, но не работающий контроллер DDR3.  Backend внешней SRAM — полностью
+  реализованный RTL-путь 128K.
+- Backend внешней SRAM не находится на Dock; ему нужна дочерняя плата SRAM на
+  48 бит и реальный pinout.  Пины CST внешней SRAM всё ещё placeholders
+  (сигнальные пины Dock — в `tang138k_dock.cst`).
+- CST Dock содержит реальные расположения пинов Sipeed, но не проверен на
+  плате; клавишам с активным низким уровнем нужна инверсия для `rst_btn_i`,
+  детект карты/защита от записи не разведены, а такт платы 50 MHz требует
+  решения по `CLK_HZ`/PLL.  См. [`docs/boards.md`](../../docs/boards.md).
+- Реальная SD-карта недоступна симулятору; smoke/регрессия используют stub.
+  Электрический тайминг SPI, совместимость карт и hot-plug не проверены.
+- Не включены ПО стороны PS для AE350, драйвер FAT или политика swap E70.
+- Нет заявок на native OS boot, ECC, калибровку DDR3 или аппаратный sign-off
+  media.

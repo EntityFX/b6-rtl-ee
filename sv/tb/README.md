@@ -1,4 +1,4 @@
-# sv/tb — RTL simulation harnesses
+# sv/tb — стенды симуляции RTL
 
 Два стенда:
 
@@ -39,10 +39,10 @@ MACHINE_HALT cycles=42 retired=2 K=1001 H=1 A=000000000000
 MACHINE_TB PASS expect=1
 ```
 
-## Fixtures
+## Фикстуры
 
 - `fixtures/hello.mem`, `fixtures/smoke.mem` — короткие программы;
-- `tools/export_rtl_fixture.py` — C# fixture → `memory.hex`, disk/drum hex;
+- `tools/export_rtl_fixture.py` — фикстура C# → `memory.hex`, hex диска/барабана;
 - media-образы генерируются из C#-фикстуры, а не хранятся в git.
 
 Dhrystone/BEMSH: `+BOOTK=1032`, `+DISK=<disk-24.hex>`,
@@ -62,8 +62,8 @@ Legacy `+DISK` загружает slot 0 и независимую physIo-коп
 - `besm6_media` — упрощённая dense-модель, не исторический контроллер.
 - Каталог E57 содержит три слота; большее число требует расширения модели.
 - `+DRUM1` и другие drum-образы должны нести абсолютные адреса банка
-  (например `@008000` для drum 1); disk/volume-образы могут быть relative.
-- BEMSH и Dhrystone доходят до STOP на hosted fixture; native MONSYS OS boot
-  не доказан, synthesis/STA отсутствуют, `verified=false`.
+  (например `@008000` для drum 1); disk/volume-образы могут быть относительными.
+- BEMSH и Dhrystone доходят до STOP на hosted-фикстуре; нативная загрузка ОС MONSYS
+  не доказана, synthesis/STA отсутствуют, `verified=false`.
 
 Подробности: [`docs/rtl-status.md`](../../docs/rtl-status.md).

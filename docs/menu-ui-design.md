@@ -1,47 +1,50 @@
-# BESM-6 Tang monitor menu — UI design and implementation contract
+# Меню монитора БЭСМ-6 для Tang — дизайн UI и контракт реализации
 
-Status: **design + build contract**, not a hardware capture.  This defines the
-80×30 text UI for the Tang monitor: the SD/FAT image menu and the four monitor
-views.  It is the reference for the arrow-menu and debug/mem RTL agents.
+Статус: **контракт дизайна + сборки**, не аппаратный захват.  Здесь определяется
+текстовый UI 80×30 для монитора Tang: меню образов SD/FAT и четыре
+представления монитора.  Это эталон для агентов RTL стрелочного меню и
+debug/mem.
 
-## 1. Principles
+## 1. Принципы
 
-- **Simple.** One list, one cursor, one primary action (Enter = load).
-- **Precise.** Exact 8.3 name, size, sector count, load address, status code.
-  No decorative or invented data.
-- **Detailed.** The selected item has a detail pane; every state has a
-  specific message, including the cause of an error.
-- **Consistent.** Fixed columns, fixed key map, fixed palette, no color-only
-  information (cursor `>`, `ERR`, `[SEL]`).
+- **Просто.** Один список, один курсор, одно основное действие (Enter = загрузка).
+- **Точно.** Точное имя 8.3, размер, число секторов, адрес загрузки, код
+  состояния.  Никаких декоративных или выдуманных данных.
+- **Подробно.** У выбранного элемента есть панель деталей; у каждого состояния
+  есть конкретное сообщение, включая причину ошибки.
+- **Согласованно.** Фиксированные столбцы, фиксированная карта клавиш,
+  фиксированная палитра, никакой информации только цветом (курсор `>`, `ERR`,
+  `[SEL]`).
 
-## 2. Information architecture (2-bit page select)
+## 2. Информационная архитектура (2-битный выбор страницы)
 
-| Page | Screen | Enter from |
+| Страница | Экран | Вход из |
 |---:|---|---|
-| 0 | ACPU line printer | F1 / boot default |
-| 1 | TERM terminal (input + cursor) | F2 |
-| 2 | DEBUG registers; `M` toggles MEMORY dump | F3 |
-| 3 | MENU: SD/FAT image selection | F4 / boot |
+| 0 | Строчный принтер ACPU | F1 / по умолчанию при загрузке |
+| 1 | Терминал TERM (ввод + курсор) | F2 |
+| 2 | Регистры DEBUG; `M` переключает дамп MEMORY | F3 |
+| 3 | MENU: выбор образа SD/FAT | F4 / при загрузке |
 
-- **F1–F4** select pages; **Arrows** move/scroll; **Enter** load/confirm;
-  **R** rescan; **Esc** cancel/back.
-- The MENU is a page, not a modal: after a successful load the machine switches
-  to ACPU/TERM; Esc returns to ACPU.
-- The MEMORY dump is a **sub-view of DEBUG** (`M` toggles registers/memory), so
-  the 2-bit page selector stays 0–3.
+- **F1–F4** выбирают страницы; **стрелки** двигают/прокручивают; **Enter**
+  загружает/подтверждает; **R** пересканирует; **Esc** отменяет/назад.
+- MENU — это страница, а не модальное окно: после успешной загрузки машина
+  переключается на ACPU/TERM; Esc возвращает на ACPU.
+- Дамп MEMORY — **подпредставление DEBUG** (`M` переключает
+  регистры/память), поэтому 2-битный селектор страниц остаётся 0–3.
 
-## 3. Grid, palette, typography
+## 3. Сетка, палитра, типографика
 
-- Default 80 columns × 30 rows, 8×16 glyphs; rows 0–1 status, row 2 separator,
-  rows 3..26 content, rows 27–29 footer.  The `WIDE128` mode is 128×48 cells
-  of 5×10 pixels; the menu can use the same 128×48 grid, and the АЦПУ page is
-  128 columns wide (see §10).
-- Palette: ACPU green, TERM cyan, DEBUG/MEM amber, MENU white/amber,
-  status white on dark blue, error red/orange.
-- ASCII only in the 8×16 font (`-`, `=`, `|`, `#`, `>`): no missing glyphs.
-- Uppercase headers; FAT 8.3 names are uppercase.
+- По умолчанию 80 столбцов × 30 строк, глифы 8×16; строки 0–1 статус, строка 2
+  разделитель, строки 3..26 содержимое, строки 27–29 нижний колонтитул.  Режим
+  `WIDE128` — 128×48 ячеек по 5×10 пикселей; меню может использовать ту же сетку
+  128×48, а страница АЦПУ имеет ширину 128 столбцов (см. §10).
+- Палитра: ACPU зелёный, TERM голубой, DEBUG/MEM янтарный, MENU
+  белый/янтарный, статус белый на тёмно-синем, ошибка красный/оранжевый.
+- Только ASCII в шрифте 8×16 (`-`, `=`, `|`, `#`, `>`): нет отсутствующих
+  глифов.
+- Заголовки заглавными; имена FAT 8.3 заглавными.
 
-## 4. MENU layout (80 columns)
+## 4. Раскладка MENU (80 столбцов)
 
 ```text
 BESM-6  TANG 60K/138K  SD/FAT  MENU
@@ -65,22 +68,22 @@ MENU 194   PAGE 1/5   SELECT IMAGE   ESC CANCEL
 F1 ACPU  F2 TERM  F3 DEBUG  F4 MENU
 ```
 
-Columns: cursor 0, `#` 2, name 4..15, type 17..20, size 22..27, sectors
-29..33, load 35..40.  The list is full width; the selected-item details are a
-**separate block below the list**, not a side-by-side pane, so no column can
-collide.  Only the selected row is highlighted; the cursor is also `>` so
-color is redundant.  `LOAD` is a BESM-6 address in octal; `SECT`/`SIZE` are
-decimal.  The card holds **all 194 `.dub` examples**; the list is paged
-(`PAGE n/m`), not truncated.  `SOURCE` maps the 8.3 name back to the original
-`examples/...` path from the manifest.
+Столбцы: курсор 0, `#` 2, имя 4..15, тип 17..20, размер 22..27, секторы
+29..33, загрузка 35..40.  Список на всю ширину; детали выбранного элемента —
+**отдельный блок под списком**, а не панель рядом, поэтому ни один столбец не
+может столкнуться.  Подсвечивается только выбранная строка; кроме того, курсор
+обозначен `>`, поэтому цвет избыточен.  `LOAD` — адрес БЭСМ-6 в восьмеричном
+виде; `SECT`/`SIZE` — десятичные.  Карта содержит **все 194 примера `.dub`**;
+список разбит на страницы (`PAGE n/m`), а не усечён.  `SOURCE` сопоставляет имя
+8.3 обратно исходному пути `examples/...` из манифеста.
 
-## 5. States and exact messages
+## 5. Состояния и точные сообщения
 
-| State | Status line | Body |
+| Состояние | Строка статуса | Тело |
 |---|---|---|
 | SCAN | `SD OK  SCANNING ...` | `READING FAT16/32 ROOT` |
-| LIST | `SD OK  FAT16  CARD 0  N JOBS` | the list |
-| LOAD | `LOADING <NAME>` | progress bar + `SECTOR n/m` + `ADDR` |
+| LIST | `SD OK  FAT16  CARD 0  N JOBS` | список |
+| LOAD | `LOADING <NAME>` | индикатор прогресса + `SECTOR n/m` + `ADDR` |
 | DONE | `DONE <NAME>` | `ENTER: RUN   R: RESCAN` |
 | EMPTY | `SD OK  FAT16  0 JOBS` | `NO .DUB IMAGES` + `BASE 24576` |
 | ERR_FAT | `ERR  FAT NOT FOUND` | `CHECK CARD / BASE 24576` |
@@ -88,156 +91,159 @@ decimal.  The card holds **all 194 `.dub` examples**; the list is paged
 | ERR_READ | `ERR  SECTOR n` | `CARD REMOVED OR I/O ERROR` |
 | CARD_REMOVED | `ERR  CARD` | `INSERT CARD, R RESCAN` |
 
-Loading progress uses only real counters (`sector`, `sectors`, `bytes`); no
-fake percentages are shown if the total is unknown.
+Прогресс загрузки использует только реальные счётчики (`sector`, `sectors`,
+`bytes`); никакие фиктивные проценты не показываются, если итог неизвестен.
 
-## 6. Key map
+## 6. Карта клавиш
 
-| Key | MENU | DEBUG | MEMORY | TERM | Global |
+| Клавиша | MENU | DEBUG | MEMORY | TERM | Глобально |
 |---|---|---|---|---|---|
-| Up/Down | move cursor (wrap) | — | address ∓ row | — | — |
-| PgUp/PgDn | page the list | — | address ∓ page | ACPU scrollback (half screen) | — |
-| Home/End | first/last | — | — | ACPU oldest/newest | — |
-| Enter | load selected | — | — | send line | — |
-| R | rescan | — | refresh | — | — |
-| P / E | — | — | jump to PC / EA | — | — |
-| N | — | — | jump to selected M; advances M1..M15 | — | — |
-| M | — | toggle MEM | toggle registers | — | — |
-| Esc | cancel → ACPU | — | close MEM | — | — |
-| F1..F4 | pages | pages | pages | pages | page select |
+| Up/Down | движение курсора (с обёрткой) | — | адрес ∓ строка | — | — |
+| PgUp/PgDn | листать список | — | адрес ∓ страница | прокрутка ACPU (полэкрана) | — |
+| Home/End | первый/последний | — | — | самый старый/новый ACPU | — |
+| Enter | загрузить выбранный | — | — | отправить строку | — |
+| R | пересканировать | — | обновить | — | — |
+| P / E | — | — | перейти к PC / EA | — | — |
+| N | — | — | перейти к выбранному M; перебор M1..M15 | — | — |
+| M | — | переключить MEM | переключить регистры | — | — |
+| Esc | отмена → ACPU | — | закрыть MEM | — | — |
+| F1..F4 | страницы | страницы | страницы | страницы | выбор страницы |
 
-## 7. `.DUB` vs `.JOB` contract
+## 7. Контракт `.DUB` против `.JOB`
 
-**Target (native).**  The card is an ordinary FAT16/32 volume.  The folder
-holds `.dub` **text** jobs plus the OS/translator tapes (`monsys.9`, `b.7`,
-`librar.12/37`, `bemsh.739`).  The loader writes the selected `.dub` text to
-the job drum in COSY; the machine boots MONSYS, which compiles the text with
-its built-in translators.  No host compiler is required.
+**Цель (нативная).**  Карта — обычный том FAT16/32.  Папка содержит **текстовые**
+задания `.dub` плюс ленты OS/транслятора (`monsys.9`, `b.7`, `librar.12/37`,
+`bemsh.739`).  Загрузчик пишет выбранный текст `.dub` в барабан заданий в COSY;
+машина загружает MONSYS, который компилирует текст своими встроенными
+трансляторами.  Хостовый компилятор не требуется.
 
-**Current / fallback (proven, hosted).**  For the 60K MIN and early bring-up
-the card carries host-prepared, pre-encoded `.JOB` images (the host converts
-`.dub` with the C#/COSY path); the FPGA loads the image directly.  Native
-MONSYS boot is not yet proven.  The on-board menu lists 8.3 `*.DUB`/`*.JOB`
-entries in both cases.
+**Текущий / запасной (доказанный, hosted).**  Для 60K MIN и раннего bring-up
+карта несёт подготовленные на хосте, предварительно закодированные образы
+`.JOB` (хост конвертирует `.dub` через путь C#/COSY); FPGA загружает образ
+напрямую.  Нативная загрузка MONSYS пока не доказана.  Встроенное меню в обоих
+случаях перечисляет записи 8.3 `*.DUB`/`*.JOB`.
 
-The card image contains **all 194 `.dub` examples** from
-`C:\projects\besm6.net\examples` (recursive; 194 files, 460,384 B).  The FAT
-root holds 194 entries; a host-side manifest (and optionally `MANIFEST.TXT`)
-maps each 8.3 name to the original `examples/...` path, shown as `SOURCE` in
-the detail block.  The list is paged (`MENU 194`, `PAGE n/m`), never
-truncated to F1/F2/F3.
+Образ карты содержит **все 194 примера `.dub`** из
+`C:\projects\besm6.net\examples` (рекурсивно; 194 файла, 460,384 B).  Корень FAT
+содержит 194 записи; манифест на стороне хоста (и опционально `MANIFEST.TXT`)
+сопоставляет каждое имя 8.3 исходному пути `examples/...`, показываемому как
+`SOURCE` в блоке деталей.  Список разбит на страницы (`MENU 194`,
+`PAGE n/m`) и никогда не усекается до F1/F2/F3.
 
-Prototype note: the current simulation image uses a FAT partition plus a raw
-media map at LBA 24576; the target is a plain FAT folder.  The prototype
-layout is a bring-up shortcut, not the shipping contract.
+Замечание о прототипе: текущий образ симуляции использует раздел FAT плюс
+сырую карту носителя по LBA 24576; цель — обычная папка FAT.  Раскладка
+прототипа — ярлык для bring-up, а не финальный контракт.
 
-## 8. Implementation notes
+## 8. Заметки по реализации
 
-- The menu list/cursor/state live in the SoC/loader clock; CDC to the pixel
-  domain through a small bundled-data channel (reuse `besm6_cdc_bundle` or a
-  dedicated menu CDC).  No unsynchronized multi-bit crossing.
-- The video core adds the MENU page (page 3) and a `DEBUG` register/memory
-  sub-mode; the 8×16 font and the 80×30 framebuffer are unchanged.
-- The loader/arbiter (`besm6_sd_loader_top`, `besm6_sd_arbiter`) stays the
-  owner of the SD bus; the menu only selects and requests a load.
-- Exact status texts above are part of the test contract; tests compare the
-  transcript, not pixels.
+- Список/курсор/состояние меню живут в тактовом домене SoC/загрузчика; CDC в
+  пиксельный домен через небольшой bundled-data канал (использовать
+  `besm6_cdc_bundle` или выделенный CDC меню).  Никаких несинхронизированных
+  многобитных переходов.
+- Видео ядро добавляет страницу MENU (страница 3) и подрежим регистров/памяти
+  `DEBUG`; шрифт 8×16 и фреймбуфер 80×30 не меняются.
+- Загрузчик/арбитр (`besm6_sd_loader_top`, `besm6_sd_arbiter`) остаётся
+  владельцем шины SD; меню только выбирает и запрашивает загрузку.
+- Точные тексты статуса выше — часть тестового контракта; тесты сравнивают
+  транскрипт, а не пиксели.
 
-## 9. Numeric formatting (octal)
+## 9. Числовое форматирование (восьмеричное)
 
-All DEBUG register and MEMORY dump values are **octal, grouped by three
-digits from the right**; the most significant group may be shorter.  No hex
-on the DEBUG/MEM pages.
+Все значения регистров DEBUG и дампа MEMORY — **восьмеричные, сгруппированные
+по три цифры справа**; старшая группа может быть короче.  Никакого hex на
+страницах DEBUG/MEM.
 
-Index/register **numbers** follow the textbooks/TО: **decimal `M0..M15`**
-(`M15` is the stack pointer; `M0` is the constant zero and is not a normal
-index).  Do **not** use hex labels `MA..ME`.  Only the numeric **values** are
-octal.
+**Номера** индексов/регистров следуют учебникам/TО: **десятичные `M0..M15`**
+(`M15` — указатель стека; `M0` — константа ноль и не является обычным индексом).
+**Не** используйте hex-метки `MA..ME`.  Только числовые **значения**
+восьмеричные.
 
-| Field | Digits | Example |
+| Поле | Цифры | Пример |
 |---|---:|---|
-| 48-bit (A/Y, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
-| 64-bit (RET, CYC) | 22 | `0 000 000 000 000 000 000 000` |
-| 15-bit (C/K/H, M0..M15, PC/EA) | 5 | `00 000` |
-| 6-bit R | 6 bits + octal | `101 010 = 52` |
-| 6-bit IRQ | 2 | `00` (one 2-digit group; no padding) |
-| 3-bit stage / 1-bit flags | 1 | `0` / `1` |
-| memory address | varies | 15-bit `00000` (5), 16/17-bit `000000` (6), media 21-bit `0000000` (7) |
-| memory row | — | `000000  0 000 000 000 000 000  …` (3 words per 80-col row; 5 per 128-col row) |
+| 48-бит (A/Y, IR/opcode, PTE) | 16 | `0 000 000 000 000 000` |
+| 64-бит (RET, CYC) | 22 | `0 000 000 000 000 000 000 000` |
+| 15-бит (C/K/H, M0..M15, PC/EA) | 5 | `00 000` |
+| 6-бит R | 6 бит + восьмеричное | `101 010 = 52` |
+| 6-бит IRQ | 2 | `00` (одна группа из 2 цифр; без дополнения) |
+| 3-бит stage / 1-бит флаги | 1 | `0` / `1` |
+| адрес памяти | варьируется | 15-бит `00000` (5), 16/17-бит `000000` (6), носитель 21-бит `0000000` (7) |
+| строка памяти | — | `000000  0 000 000 000 000 000  …` (3 слова на строку 80 столбцов; 5 на строку 128 столбцов) |
 
-C is the **15-bit register value** plus `ACT`; R shows all six named bits in two
-groups of three and the two-digit octal equivalent.  The DEBUG page is
-one-register-per-line at 128 columns.  At 80 columns the same main block stays
-in the left column and the auxiliary block moves to a second column (separator
-at column 38), because 36 lines do not fit in 28 rows.
+C — это **15-битное значение регистра** плюс `ACT`; R показывает все шесть
+именованных бит в двух группах по три и двузначный восьмеричный эквивалент.
+Страница DEBUG — один регистр на строку при 128 столбцах.  При 80 столбцах тот
+же основной блок остаётся в левом столбце, а вспомогательный блок переходит во
+второй столбец (разделитель в столбце 38), потому что 36 строк не помещаются в
+28 строк.
 
-The octal digit count is the **exact field width**: 48→16, 64→22, 15→5,
-6→2, 3→1, 1→1.  Group by 3 from the right for readability; the leading group
-is 1–2 digits.  **Never pad to a multiple of 3** (do not print an 18-digit
-48-bit word or a 6-digit 15-bit address).  Grouping is a separator, not a
-leading zero.  A negative register is shown as its raw two's-complement
-48-bit pattern, not a sign.  Register numbers remain decimal `M0..M15`; only
-values are octal.
+Число восьмеричных цифр — **точная ширина поля**: 48→16, 64→22, 15→5, 6→2,
+3→1, 1→1.  Группируйте по 3 справа для читаемости; ведущая группа — 1–2 цифры.
+**Никогда не дополняйте до кратного 3** (не печатайте 18-значное 48-битное
+слово или 6-значный 15-битный адрес).  Группировка — разделитель, а не ведущий
+ноль.  Отрицательный регистр показывается как его необработанный
+48-битный узор в дополнительном коде, а не как знак.  Номера регистров остаются
+десятичными `M0..M15`; восьмеричные только значения.
 
-`RET`/`CYC` in the status bar are octal too; `CPI` may stay decimal/hex if it
-is labelled.  If a 48-bit octal field and its neighbour do not fit on one
-80-column row, use one field per row.
+`RET`/`CYC` в строке статуса тоже восьмеричные; `CPI` может оставаться
+десятичным/hex, если он помечен.  Если 48-битное восьмеричное поле и его сосед
+не помещаются в одну строку 80 столбцов, используйте по одному полю на строку.
 
-### Incremental cost, compact 60K profile
+### Добавочная стоимость, компактный профиль 60K
 
-Measured with `synth_gowin -family gw5a` on `besm6_tang_video_ui`
-(`COMPACT_PAGES=1`, module mapping only, not a fit):
+Измерено с `synth_gowin -family gw5a` на `besm6_tang_video_ui`
+(`COMPACT_PAGES=1`, только отображение модуля, не fit):
 
-| Build | LUT1-4 | BSRAM |
+| Сборка | LUT1-4 | BSRAM |
 | --- | ---: | ---: |
-| pre-debug wrapper (`44c0aff`, MENU + 6-bit row) | 6,898 | 5 `DPX9B` |
-| DEBUG/MEMORY wrapper | 11,446 | 7 (5 `DPX9B` + 2 `SDPX9B`) |
-| **delta** | **+4,548** | **+2 `SDPX9B`** |
-| idle-cycle debug mux (`besm6_mem_debug_mux`) | +21 | 0 |
-| **total debug/mem delta** | **+4,569** | **+2** |
+| обёртка до debug (`44c0aff`, MENU + 6-битная строка) | 6,898 | 5 `DPX9B` |
+| Обёртка DEBUG/MEMORY | 11,446 | 7 (5 `DPX9B` + 2 `SDPX9B`) |
+| **дельта** | **+4,548** | **+2 `SDPX9B`** |
+| отладочный мультиплексор циклов простоя (`besm6_mem_debug_mux`) | +21 | 0 |
+| **итоговая дельта debug/mem** | **+4,569** | **+2** |
 
-The main memory stays single-port (96 BSRAM); the rejected second read port
-mapped to 192 `DPB` and did not fit the 60K.  Applying the delta to the measured
-60K baseline (47,805 LUT1-4 / 111 BSRAM) gives **52,374 / 113**, inside the
-**59,904 / 118** budget (7,530 LUT1-4 and 5 BSRAM headroom).
+Основная память остаётся однопортовой (96 BSRAM); отклонённый второй порт
+чтения отображался в 192 `DPB` и не помещался в 60K.  Применение дельты к
+измеренной базе 60K (47,805 LUT1-4 / 111 BSRAM) даёт **52,374 / 113**, внутри
+бюджета **59,904 / 118** (запас 7,530 LUT1-4 и 5 BSRAM).
 
-## 10. АЦПУ-128: 128-column printouts
+## 10. АЦПУ-128: распечатки на 128 столбцов
 
-The АЦПУ line is **128 characters**.  The implemented monitor grid is 80×30
-(default) or 128×48 (`WIDE128`), so the АЦПУ page must **not reflow/wrap** the
-line at 80 columns.  Two configurations:
+Строка АЦПУ — **128 символов**.  Реализованная сетка монитора — 80×30
+(по умолчанию) или 128×48 (`WIDE128`), поэтому страница АЦПУ **не должна
+перекомпоновывать/переносить** строку на 80 столбцах.  Две конфигурации:
 
-- **Window mode (60B, 80 columns).**  The АЦПУ page stores the full
-  128-character line buffer and shows an 80-column viewport on the existing
-  80×30/8×16 grid.  `←/→` scroll by 8/16 columns, `Home/End` jump; the status
-  shows `COL nnn-nnn/128`.  The 8×16 font is unchanged and the video core
-  stays 5 BSRAM.  No character is lost; the line structure is preserved.  The
-  window is a wrapper/UI feature; it is not implemented in the current video
-  core.
-- **Full mode (138K, 128 columns).**  A **5×10** glyph cell
-  (`128×5 = 640 px`, `48×10 = 480 px`) shows all 128 columns and 48 rows on
-  640×480.  A 128-character record fills exactly one text row and `0xFE`
-  advances to the next row with no blank line.  The core is `WIDE128=1`;
-  mapping is **18 BSRAM** for the full three-page history and **9 BSRAM** for
-  a single shared page.  The 138K (340 BSRAM) has room; the 60B compact video
-  (5 BSRAM) uses window mode instead.
+- **Режим окна (60B, 80 столбцов).**  Страница АЦПУ хранит полный буфер строки
+  из 128 символов и показывает окно на 80 столбцов на существующей сетке
+  80×30/8×16.  `←/→` прокручивают на 8/16 столбцов, `Home/End` переходят;
+  статус показывает `COL nnn-nnn/128`.  Шрифт 8×16 не меняется, и видео ядро
+  остаётся 5 BSRAM.  Ни один символ не теряется; структура строки сохраняется.
+  Окно — функция обёртки/UI; в текущем видеоядре оно не реализовано.
+- **Полный режим (138K, 128 столбцов).**  Ячейка глифа **5×10**
+  (`128×5 = 640 px`, `48×10 = 480 px`) показывает все 128 столбцов и 48 строк на
+  640×480.  Запись из 128 символов заполняет ровно одну текстовую строку, и
+  `0xFE` переходит к следующей строке без пустой строки.  Ядро — `WIDE128=1`;
+  отображение — **18 BSRAM** для полной трёхстраничной истории и **9 BSRAM** для
+  одной общей страницы.  У 138K (340 BSRAM) есть запас; компактное видео 60B
+  (5 BSRAM) вместо этого использует режим окна.
 
-The print path writes a 128-character record; `0xFE` ends the record.  The
-line buffer/ring wraps at 128, never at 80.  In the implemented full-wide core
-the other pages (TERM/DEBUG) use the same 128×48 grid; the status bar keeps
-its left-aligned fields and has 48 extra blank columns.  The DEBUG register
-page uses one register per line at 128 columns and the documented second-column
-fallback at 80 columns; the MEMORY sub-view uses five 48-bit words per row
-(address + 5×21 + separators fits 128 columns) and 24 data rows.  The 80-column
-build keeps three words per row and 16 data rows.  The АЦПУ ring retains two
-visible pages (92 rows at 128×48, 56 at 80×30 full): PgUp/PgDn move half a
-screen, Home/End jump to oldest/newest, and compact mode has only its 24-row
-page.  The print stream can also be captured to SD/UART for a full 128-column
-printout.
+Путь печати пишет запись из 128 символов; `0xFE` завершает запись.  Буфер
+строки/кольцо переносится на 128, никогда на 80.  В реализованном полном широком
+ядре остальные страницы (TERM/DEBUG) используют ту же сетку 128×48; строка
+статуса сохраняет свои выровненные влево поля и имеет 48 лишних пустых столбцов.
+Страница регистров DEBUG использует один регистр на строку при 128 столбцах и
+документированный запасной вариант со вторым столбцом при 80 столбцах;
+подпредставление MEMORY использует пять 48-битных слов на строку
+(адрес + 5×21 + разделители помещаются в 128 столбцов) и 24 строки данных.
+Сборка на 80 столбцов сохраняет три слова на строку и 16 строк данных.  Кольцо
+АЦПУ сохраняет две видимые страницы (92 строки при 128×48, 56 при 80×30 полный):
+PgUp/PgDn двигают на полэкрана, Home/End переходят к самому старому/новому, а
+компактный режим имеет только свою 24-строчную страницу.  Поток печати также
+можно захватить в SD/UART для полной 128-столбцовой распечатки.
 
-## 11. Non-claims
+## 11. Неутверждения
 
-- No hardware monitor, SD card, or board validation.
-- Native MONSYS boot / on-FPGA `.dub` text compilation is **not yet proven**;
-  the proven path is hosted/pre-encoded `.JOB`.  The target is the native path.
-- No HDMI in the OSS flow; VGA pin map remains placeholder until verified.
+- Никакой аппаратной проверки монитора, SD-карты или платы.
+- Нативная загрузка MONSYS / компиляция текста `.dub` на FPGA **пока не
+  доказана**; доказанный путь — hosted/предварительно закодированный `.JOB`.
+  Цель — нативный путь.
+- Нет HDMI в потоке OSS; карта выводов VGA остаётся заполнителем до проверки.

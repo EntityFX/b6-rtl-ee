@@ -1,29 +1,29 @@
-# BESM-6 media model (C++)
+# Модель media БЭСМ-6 (C++)
 
-Standalone, deterministic C++ implementation of the BESM-6 media service
-semantics used by `*57`, `*70` and `*71`.  It is aimed at the **hybrid path**:
-the media RTL in `sv/rtl/services/besm6_media.sv` remains the sign-off reference, and
-this model can be called from a Verilator DPI-C shim instead of instantiating
-that RTL.
+Автономная детерминированная C++-реализация семантики сервиса media БЭСМ-6,
+используемой `*57`, `*70` и `*71`.  Она нацелена на **гибридный путь**:
+RTL media в `sv/rtl/services/besm6_media.sv` остаётся эталоном sign-off, а
+эту модель можно вызывать из DPI-C-шима Verilator вместо инстанцирования
+этого RTL.
 
-There is **no machine/Verilator integration in this directory**, no cycle
-timing, and no host filesystem access.  It is a functional model with the same
-dense disk/drum storage layout, volume-catalog allocation policy and
-file-catalog protocol as the RTL, within the boundary documented below.
+В этом каталоге **нет интеграции с machine/Verilator**, нет тактового
+тайминга и нет доступа к файловой системе хоста.  Это функциональная модель с той же
+плотной раскладкой хранилища диск/барабан, политикой распределения томов-каталогов и
+протоколом файлового каталога, что и RTL, в границах, описанных ниже.
 
-## Files
+## Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `media_model.h` / `media_model.cpp` | `besm6_media::MediaModel`: dense drums/disks, volume catalog, units 24..55, E57/E70/E71, embedded file catalog, traps. |
-| `media_dpi.h` / `media_dpi.cpp` | C ABI (`besm6_media_*`) suitable for DPI-C / `ctypes`. |
-| `tests/media_model_tests.cpp` | Directed C++ tests mirroring the supported subset of `tests/test_besm6_media.py`. |
-| `tests/test_media_cpp.py` | Builds and runs the C++ tests; skips when no compiler is available. |
-| `CMakeLists.txt` | Static library + test target. |
+| `media_model.h` / `media_model.cpp` | `besm6_media::MediaModel`: плотные барабаны/диски, каталог томов, устройства 24..55, E57/E70/E71, встроенный файловый каталог, trap. |
+| `media_dpi.h` / `media_dpi.cpp` | C ABI (`besm6_media_*`), пригодный для DPI-C / `ctypes`. |
+| `tests/media_model_tests.cpp` | Направленные C++-тесты, повторяющие поддерживаемое подмножество `tests/test_besm6_media.py`. |
+| `tests/test_media_cpp.py` | Собирает и запускает C++-тесты; пропускает, если нет компилятора. |
+| `CMakeLists.txt` | Статическая библиотека + цель тестов. |
 
-## Build and run
+## Сборка и запуск
 
-Direct compiler (MinGW on the dev image lives at `C:\mingw64\bin\g++.exe`):
+Прямой компилятор (MinGW на образе разработки находится в `C:\mingw64\bin\g++.exe`):
 
 ```powershell
 g++ -std=c++17 -O2 -static -I media_cpp `
@@ -32,17 +32,17 @@ g++ -std=c++17 -O2 -static -I media_cpp `
 .\media_model_tests.exe
 ```
 
-(`-static` keeps the Windows test executable independent of the MinGW
-runtime DLLs; the Python runner uses it automatically on Windows.)
+(`-static` сохраняет независимость тестового исполняемого файла Windows от DLL
+runtime MinGW; Python-раннер использует это автоматически в Windows.)
 
-Expected tail:
+Ожидаемый хвост:
 
 ```text
 MEDIA_CPP_SUMMARY pass=211 fail=0
 MEDIA_CPP PASS
 ```
 
-Python unittest (rebuilds in a temp directory, skips if no compiler):
+Python unittest (пересобирает во временном каталоге, пропускает, если нет компилятора):
 
 ```powershell
 python -X utf8 media_cpp\tests\test_media_cpp.py -v
@@ -56,49 +56,49 @@ cmake --build media_cpp\build
 ctest --test-dir media_cpp\build --output-on-failure
 ```
 
-## Storage layout
+## Раскладка хранилища
 
-All words are 48-bit values in `uint64_t`; only the low 48 bits are used.
+Все слова — 48-битные значения в `uint64_t`; используются только младшие 48 бит.
 
-| Region | Size | Index |
+| Область | Размер | Индекс |
 | --- | --- | --- |
-| Drums | 24 banks × 32768 words | `bank * 32768 + word` |
-| Disk slots | `volume_slots` × 294912 words | `slot * 294912 + zone * 1024 + word` |
-| physIo clone | 294912 words | `zone * 1024 + word` (independent copy) |
+| Барабаны | 24 банка × 32768 слов | `bank * 32768 + word` |
+| Слоты диска | `volume_slots` × 294912 слов | `slot * 294912 + zone * 1024 + word` |
+| Клон physIo | 294912 слов | `zone * 1024 + word` (независимая копия) |
 
-Default `volume_slots = 3` matches the RTL default.  A disk image is a dense
-288-zone image: 1024 words per zone, no physical geometry, no rotation/seek
-timing, no ECC.
+По умолчанию `volume_slots = 3`, что соответствует значению RTL по умолчанию.  Образ диска — плотный
+образ на 288 зон: 1024 слова на зону, без физической геометрии, без тайминга
+вращения/поиска, без ECC.
 
-## C++ API
+## API C++
 
-`#include "media_model.h"` and use `besm6_media::MediaModel`.
+`#include "media_model.h"` и используйте `besm6_media::MediaModel`.
 
-| Group | Members |
+| Группа | Члены |
 | --- | --- |
-| Lifecycle | `MediaModel(int volume_slots = 3)`, `reset()` (service state only; memory/images/catalog persist) |
-| Guest memory | `read_word(addr)`, `write_word(addr, value)`, `memory()` |
-| Registers | `set_m(reg, value)`, `m(reg)` (M0 = 0, M1..M15 writable) |
-| Service | `ServiceResult service(int opcode, int ea, uint64_t a, int r = 0)` |
-| Volumes | `configure_volume(slot,id,present,writable)`, `volume(slot)`, `volume_slots()` |
-| Images | `read/write_disk_word`, `read/write_drum_word`, `clear_*`, `read/write_physio_word`, `copy_physio_from_slot` |
-| Attachment | `configure_unit(unit, tape_id, present, writable)` (mirrors `media_config_we_i`) |
-| Inspection | `unit(unit)`, `unit_valid`, `find_unit(id)`, `*_mask()`, `owned_slot_mask()` |
-| File catalog | `add_file(disc, name_word, slot, zones)`, `clear_files`, `set_file_catalog_enabled`, `configure_scratch_slot` |
-| Terminal | `output()`, `take_output()`, `take_char()`, `clear_output()` |
+| Жизненный цикл | `MediaModel(int volume_slots = 3)`, `reset()` (только состояние сервиса; память/образы/каталог сохраняются) |
+| Гостевая память | `read_word(addr)`, `write_word(addr, value)`, `memory()` |
+| Регистры | `set_m(reg, value)`, `m(reg)` (M0 = 0, M1..M15 записываемые) |
+| Сервис | `ServiceResult service(int opcode, int ea, uint64_t a, int r = 0)` |
+| Тома | `configure_volume(slot,id,present,writable)`, `volume(slot)`, `volume_slots()` |
+| Образы | `read/write_disk_word`, `read/write_drum_word`, `clear_*`, `read/write_physio_word`, `copy_physio_from_slot` |
+| Подключение | `configure_unit(unit, tape_id, present, writable)` (повторяет `media_config_we_i`) |
+| Инспекция | `unit(unit)`, `unit_valid`, `find_unit(id)`, `*_mask()`, `owned_slot_mask()` |
+| Файловый каталог | `add_file(disc, name_word, slot, zones)`, `clear_files`, `set_file_catalog_enabled`, `configure_scratch_slot` |
+| Терминал | `output()`, `take_output()`, `take_char()`, `clear_output()` |
 
-`ServiceResult` carries `status` (`kDone`, `kTrap`, `kUnsupported`), `a`,
-`a_write`, `done`, `trap`, `unsupported`, `halt` (always false) and a
-diagnostic `message`.  A trap is a deliberate data/structural refusal; an
-unsupported status additionally means the operation/mode is not modelled
-(the same split as `trap_o` / `unsupported_o` in the RTL).
+`ServiceResult` несёт `status` (`kDone`, `kTrap`, `kUnsupported`), `a`,
+`a_write`, `done`, `trap`, `unsupported`, `halt` (всегда false) и диагностическое
+`message`.  Trap — намеренный отказ по данным/структуре; статус
+unsupported дополнительно означает, что операция/режим не смоделированы
+(то же разделение, что `trap_o` / `unsupported_o` в RTL).
 
-Opcodes are the decimal service-bus values used by the RTL: `47` (`*57`),
+Opcodes — десятичные значения сервисной шины, используемые RTL: `47` (`*57`),
 `56` (`*70`), `57` (`*71`).
 
-## C ABI / DPI interface
+## Интерфейс C ABI / DPI
 
-`#include "media_dpi.h"` (C-compatible).  The handle is opaque:
+`#include "media_dpi.h"` (совместим с C).  Дескриптор непрозрачен:
 
 ```c
 besm6_media_model *besm6_media_create(int volume_slots);
@@ -114,117 +114,117 @@ int besm6_media_service(besm6_media_model *, int opcode, int ea, uint64_t a,
                         int *out_halt, char *message, int message_capacity);
 ```
 
-`besm6_media_service` returns `BESM6_MEDIA_DONE` / `BESM6_MEDIA_TRAP` /
-`BESM6_MEDIA_UNSUPPORTED`, fills `out_a` and `out_a_write` (A register write
-enable), and copies a diagnostic into `message`.  `out_halt` is always 0.
-Map the return value to the RTL handshake as
+`besm6_media_service` возвращает `BESM6_MEDIA_DONE` / `BESM6_MEDIA_TRAP` /
+`BESM6_MEDIA_UNSUPPORTED`, заполняет `out_a` и `out_a_write` (разрешение записи
+регистра A) и копирует диагностику в `message`.  `out_halt` всегда 0.
+Отображайте возвращаемое значение на рукопожатие RTL как
 `done_o = (status == BESM6_MEDIA_DONE)`,
-`trap_o = (status != BESM6_MEDIA_DONE)`, and
+`trap_o = (status != BESM6_MEDIA_DONE)` и
 `unsupported_o = (status == BESM6_MEDIA_UNSUPPORTED)`.
 
-The rest of the ABI exposes volume/catalog/image configuration, unit
-inspection, the embedded file catalog and character draining
-(`besm6_media_take_char` returns `-1` when empty).  Slot masks are 32-bit, so
-keep `volume_slots <= 32`; the RTL default is 3 and the extra-slot test uses 5.
+Остальная часть ABI предоставляет конфигурацию томов/каталога/образов, инспекцию
+устройств, встроенный файловый каталог и слив символов
+(`besm6_media_take_char` возвращает `-1`, когда пусто).  Маски слотов 32-битные, поэтому
+держите `volume_slots <= 32`; значение RTL по умолчанию — 3, а тест дополнительных слотов использует 5.
 
-## Supported semantics
+## Поддерживаемая семантика
 
-| Area | Behaviour |
+| Область | Поведение |
 | --- | --- |
-| `*57` EA=0 | `A = floor(A)`, A write enabled. |
-| `*57` EA=3 | Hosted delay no-op. |
-| `*57` EA=5 | Forex compatibility: `A = 0`. |
-| `*57` EA>=010 | ASSIGN (`02000`), RELEASE (`04000`) and FIND (`010`) using the accumulator bitmask/id. |
-| ASSIGN | Unit taken from **M[13] & 0x7F**; only 24..55 accepted. Same id on a mounted unit succeeds without rebinding; a different id traps. |
-| ASSIGN read-only | Shares a clean catalog slot with no writable owner. |
-| ASSIGN writable | Never binds the catalog slot. Copies the whole 288-zone source image into the **lowest catalog-absent, unowned** slot. Traps on a dirty source, no absent slot, or a write request on a read-only catalog volume. |
-| RELEASE | C# bitmask bit `47 - (unit - 24)`; EA bit 5 ("ready") suppresses the mask but still succeeds. A=0. |
-| FIND | Per-tape-id index (most recent mount), fallback to the **oldest remaining insertion-order match** after release. Id 0 is not a wildcard. File/scratch mounts are not findable. |
-| Volume catalog | `id/present/writable` per dense slot, queried by ASSIGN. `configure_volume` lets the shim push external catalog state. |
-| `*57` `077777` | Key check; VOLUME_OPEN (`0`, local/home/tmp discs), FILE_SEARCH (`2`), FILE_OPEN (`3`), SCRATCH_OPEN (`4`). |
-| FILE_SEARCH | List records at `+1,+2,+3`, next `+4`, `1<<47` terminator; reply low 29 bits = index, bits 47:42 = 0/16/8. |
-| FILE_OPEN | Item offset `[28:0]`, write bit `29`, unit `[41:36]`; error 0/8/16 written to bits 47:42; success binds the nominated dense slot. |
-| SCRATCH_OPEN | Zones = `max(1, size*32)`, bounded to 288; binds a zeroed slot, writable. |
-| `*70` drum | Full tract (1024 words), sectIo (256), paragraph, rawSect; physIo follows `MapDrumToDisk(17,24)` using the independent clone. |
-| `*70` disk | Unit 24..55, zone `[11:0]`, page `[34:30]`; full-zone read/write. |
-| `*70` lazy disk | An unmounted unit is mounted as an empty **read-only** 288-zone image in the lowest unowned slot, like C# `MountTape(0, unit)`. Reads return zeros; writes drop. |
-| `*70` bounds | A read past the mounted zone limit/288 zero-fills; an out-of-range or read-only write is dropped (C# `TapeImage`). |
-| `*70` seek | Disk seek bit `40` is a non-data no-op before mount/range checks. |
-| `*71` flags=4 | Emits 6 bytes per word from start until NUL or end address; appends one ASCII LF. Start/end are `(offset + M[reg]) & 0x7FFF`. |
-| `*71` flags=0 | No-op success. |
-| Errors | Structural/data failures trap; unimplemented modes are also marked unsupported. No silent success for unknown units/opcodes. |
+| `*57` EA=0 | `A = floor(A)`, запись A разрешена. |
+| `*57` EA=3 | Hosted delay без операции. |
+| `*57` EA=5 | Совместимость Forex: `A = 0`. |
+| `*57` EA>=010 | ASSIGN (`02000`), RELEASE (`04000`) и FIND (`010`) с использованием битовой маски/идентификатора аккумулятора. |
+| ASSIGN | Устройство берётся из **M[13] & 0x7F**; принимаются только 24..55. Тот же id на смонтированном устройстве успешен без перепривязки; другой id — trap. |
+| ASSIGN только для чтения | Разделяет чистый слот каталога без записываемого владельца. |
+| ASSIGN записываемый | Никогда не привязывает слот каталога. Копирует весь образ источника на 288 зон в **самый низкий отсутствующий в каталоге, не принадлежащий** слот. Trap при грязном источнике, отсутствии свободного слота или запросе записи на том каталога только для чтения. |
+| RELEASE | Бит маски C# `47 - (unit - 24)`; бит EA 5 ("ready") подавляет маску, но всё равно успешен. A=0. |
+| FIND | Индекс по каждому id ленты (самое недавнее монтирование), откат к **самому старому оставшемуся совпадению в порядке вставки** после освобождения. Id 0 не является подстановочным знаком. Монтирования файлов/scratch не находятся. |
+| Каталог томов | `id/present/writable` для каждого плотного слота, запрашивается ASSIGN. `configure_volume` позволяет шиму передать внешнее состояние каталога. |
+| `*57` `077777` | Проверка ключа; VOLUME_OPEN (`0`, локальные/домашние/tmp диски), FILE_SEARCH (`2`), FILE_OPEN (`3`), SCRATCH_OPEN (`4`). |
+| FILE_SEARCH | Список записей по `+1,+2,+3`, следующая `+4`, терминатор `1<<47`; младшие 29 бит ответа = индекс, биты 47:42 = 0/16/8. |
+| FILE_OPEN | Смещение элемента `[28:0]`, бит записи `29`, устройство `[41:36]`; ошибка 0/8/16 записывается в биты 47:42; успех привязывает назначенный плотный слот. |
+| SCRATCH_OPEN | Зоны = `max(1, size*32)`, ограничено 288; привязывает обнулённый слот, записываемый. |
+| `*70` барабан | Полный тракт (1024 слова), sectIo (256), параграф, rawSect; physIo следует `MapDrumToDisk(17,24)` с использованием независимого клона. |
+| `*70` диск | Устройство 24..55, зона `[11:0]`, страница `[34:30]`; чтение/запись полной зоны. |
+| `*70` ленивый диск | Несмонтированное устройство монтируется как пустой образ на 288 зон **только для чтения** в самом низком не принадлежащем слоте, как C# `MountTape(0, unit)`. Чтения возвращают нули; записи отбрасываются. |
+| `*70` границы | Чтение за пределом смонтированной зоны/288 заполняется нулями; запись вне диапазона или в режиме только для чтения отбрасывается (C# `TapeImage`). |
+| `*70` поиск | Бит поиска диска `40` — не-данные, без операции до проверок монтирования/диапазона. |
+| `*71` flags=4 | Выдаёт 6 байт на слово от начала до NUL или конечного адреса; добавляет один ASCII LF. Начало/конец — `(offset + M[reg]) & 0x7FFF`. |
+| `*71` flags=0 | Успех без операции. |
+| Ошибки | Структурные сбои/сбои данных дают trap; нереализованные режимы также помечаются unsupported. Никакого молчаливого успеха для неизвестных устройств/opcodes. |
 
-## Unsupported / deliberately bounded
+## Неподдерживаемое / намеренно ограниченное
 
-| Item | Model behaviour |
+| Элемент | Поведение модели |
 | --- | --- |
-| `*57` EA 1,2,4,6,7 | Unsupported trap. The RTL refuses these; C# has a plotter (`2`) / pause (`7`) that this media block does not own. |
-| `*57 077777` ops 1,5,6,31, unknown | Unsupported trap (C# throws for release-volume/release-file/release-all/change-status). |
-| `*71` flags 1 (puncher), 6 (terminal input), any other | Unsupported trap. |
-| Real host file I/O / file creation | Not modelled. The file catalog is an in-memory table supplied via `add_file`. Write-mode search for an unknown name returns index 0 (error 8); C# would create a new host file when the directory exists. |
-| File bytes | The shim must place the file image into the nominated dense slot before FILE_OPEN; the model never reads host files. |
-| Scratch slot nomination | If no slot is configured, the model picks the lowest catalog-absent, unowned slot and zeroes it (the "external catalog materializes a zeroed image" contract). Use `configure_scratch_slot` to force one. |
-| Puncher/plotter/Gusev tape control | Not modelled. |
-| Physical disk geometry, seek timing, rotation, ECC, DMA | Not modelled; transfers are immediate word copies. |
-| Drum banks outside 0..23, disk units outside 24..55 | Explicit unsupported trap. |
-| E64 print flush | The standalone model has no deferred `*64` stream, so E71 emits immediately. A hybrid shim must flush E64 before calling E71 to preserve C# ordering. |
-| physIo clone bootstrap | The clone is explicit (`configure_physio`, `copy_physio_from_slot`); the model does not know a bootstrap image. Configuring unit 24 present sets the clone-present flag, matching the RTL side effect. |
-| Full C# equivalence | Not claimed. Only the directed cases listed in the tests are asserted. |
+| `*57` EA 1,2,4,6,7 | Неподдерживаемый trap. RTL отказывает в них; в C# есть плоттер (`2`) / пауза (`7`), которыми этот блок media не владеет. |
+| `*57 077777` операции 1,5,6,31, неизвестные | Неподдерживаемый trap (C# выбрасывает исключение для release-volume/release-file/release-all/change-status). |
+| `*71` flags 1 (перфоратор), 6 (ввод терминала), любые другие | Неподдерживаемый trap. |
+| Реальный файловый I/O хоста / создание файлов | Не моделируется. Файловый каталог — таблица в памяти, передаваемая через `add_file`. Поиск в режиме записи для неизвестного имени возвращает индекс 0 (ошибка 8); C# создал бы новый файл хоста, когда каталог существует. |
+| Байты файлов | Шим должен разместить образ файла в назначенном плотном слоте до FILE_OPEN; модель никогда не читает файлы хоста. |
+| Назначение scratch-слота | Если слот не сконфигурирован, модель выбирает самый низкий отсутствующий в каталоге не принадлежащий слот и обнуляет его (контракт "внешний каталог материализует обнулённый образ"). Используйте `configure_scratch_slot`, чтобы задать его принудительно. |
+| Управление перфоратором/плоттером/лентой Гусева | Не моделируется. |
+| Физическая геометрия диска, тайминг поиска, вращение, ECC, DMA | Не моделируются; передачи — немедленные копии слов. |
+| Банки барабана вне 0..23, устройства диска вне 24..55 | Явный unsupported trap. |
+| Flush печати E64 | У отдельной модели нет отложенного потока `*64`, поэтому E71 выдаёт немедленно. Гибридный шим должен выполнить flush E64 перед вызовом E71, чтобы сохранить порядок C#. |
+| Начальная загрузка клона physIo | Клон явный (`configure_physio`, `copy_physio_from_slot`); модель не знает начальный образ. Настройка устройства 24 как присутствующего устанавливает флаг присутствия клона, что соответствует побочному эффекту RTL. |
+| Полная эквивалентность C# | Не заявляется. Утверждаются только направленные случаи, перечисленные в тестах. |
 
-## Notes on ambiguous corners
+## Примечания о неоднозначных углах
 
-- `*57` treats addresses `>= 010` as tape ops.  The C# reference uses `>= 8`;
-  this model follows the RTL (`ea >= 010`), which is the sign-off reference.
-- The RTL refuses an ASSIGN write request when the catalog volume is
-  read-only even though a private copy could theoretically be synthesized.
-  This model mirrors that explicit trap.
-- A writable mount always needs an **absent** slot.  A present catalog image is
-  never overwritten by a private copy.
-- Dirty tracking covers **live writable owners** only.  An image mutated by a
-  configuration/direct mount stays mutated after release, exactly as the RTL
-  header describes ("environment-owned image").
-- The RTL's FIND fallback walks remaining findable units in insertion order
-  after the indexed unit is released.  The model reproduces that with per-unit
-  8-bit mount sequence numbers rather than a physical `_disksByTapeId` table.
-- The embedded file catalog returns error 16 ("disk busy") when the target unit
-  is already mounted; this is equivalent to the RTL's external busy bit for the
-  cases tested here.
+- `*57` трактует адреса `>= 010` как операции с лентой.  Эталон C# использует `>= 8`;
+  эта модель следует RTL (`ea >= 010`), который является эталоном sign-off.
+- RTL отказывает в запросе записи ASSIGN, когда том каталога
+  только для чтения, даже хотя частную копию теоретически можно было бы синтезировать.
+  Эта модель повторяет этот явный trap.
+- Записываемое монтирование всегда требует **отсутствующего** слота.  Присутствующий образ каталога
+  никогда не перезаписывается частной копией.
+- Отслеживание dirty охватывает **только живых записываемых владельцев**.  Образ, изменённый
+  конфигурацией/прямым монтированием, остаётся изменённым после release, точно как описывает
+  заголовок RTL ("образ, принадлежащий окружению").
+- Откат FIND в RTL проходит оставшиеся находимые устройства в порядке вставки
+  после release индексированного устройства.  Модель воспроизводит это 8-битными
+  порядковыми номерами монтирования на устройство, а не физической таблицей `_disksByTapeId`.
+- Встроенный файловый каталог возвращает ошибку 16 ("диск занят"), когда целевое устройство
+  уже смонтировано; это эквивалентно внешнему биту занятости RTL для
+  протестированных здесь случаев.
 
-## Plugging into a Verilator DPI shim
+## Подключение к DPI-шиму Verilator
 
-The shim owns the handle and replaces the `besm6_media` instance.  For the
-`*57`/`*70`/`*71` service dispatch it must:
+Шим владеет дескриптором и заменяет экземпляр `besm6_media`.  Для диспетчеризации
+сервиса `*57`/`*70`/`*71` он должен:
 
-1. **Reset**: call `besm6_media_reset` on the machine reset (or after the
-   bootstrap image/catalog have been loaded).  Images, catalogs and the guest
-   memory buffer persist by design; clear/refill them yourself if the machine
-   memory is cleared.
-2. **Serve synchronously**: call `besm6_media_service(opcode, ea, a, r)` where
-   the RTL would assert `start_i`.  The model is not cycle-accurate, so
-   `done`/`trap`/`unsupported` can be returned in the same cycle; no `busy`
-   state or memory handshake is needed.
-3. **Keep service memory coherent**: E70 reads/writes 1024-word pages; E71
-   reads text; E57 FILE_* walks guest lists; `*57` control words come from
-   memory.  The simplest correct integration copies the 32K-word guest memory
-   into the model (`besm6_media_write_mem`) before a media service and copies
-   it back after.  A performance-conscious shim can instead keep the model's
-   memory canonical for media-visible pages.
-4. **Apply the A result**: if `out_a_write` is non-zero, write `out_a` to the
-   machine A register.  Map `TRAP`/`UNSUPPORTED` to the machine trap path and
-   surface the diagnostic message.
-5. **Drain characters**: after E71, repeatedly call `besm6_media_take_char`
-   and drive `char_o`/`char_we_o` for each byte (including the final LF).
-6. **Push environment state**: call `besm6_media_configure_volume` when the
-   volume catalog changes, preload images with `*_disk_word`/`*_drum_word`,
-   and configure the physIo clone if `*70` physIo is used.  For file mounts,
-   populate `add_file` and place the bytes in the nominated dense slot.
-7. **Flush E64 first**: before invoking E71 flags=4, flush the pending print
-   line, because the model has no deferred-print handshake.
-8. **Probe state if needed**: the unit/mask accessors expose the same
-   observable state as `media_probe_*`/`media_*_mask_o` for debug and
-   assertions.
+1. **Сброс**: вызывать `besm6_media_reset` при сбросе машины (или после того, как
+   начальный образ/каталог загружены).  Образы, каталоги и буфер гостевой
+   памяти сохраняются по замыслу; очищайте/заполняйте их сами, если память машины
+   очищается.
+2. **Обслуживать синхронно**: вызывать `besm6_media_service(opcode, ea, a, r)` там, где
+   RTL утверждал бы `start_i`.  Модель не является цикло-точной, поэтому
+   `done`/`trap`/`unsupported` могут быть возвращены в том же такте; состояние `busy`
+   или рукопожатие памяти не нужны.
+3. **Держать память сервиса согласованной**: E70 читает/пишет страницы по 1024 слова; E71
+   читает текст; E57 FILE_* обходит гостевые списки; управляющие слова `*57` берутся из
+   памяти.  Самая простая правильная интеграция копирует 32K-словную гостевую память
+   в модель (`besm6_media_write_mem`) перед сервисом media и копирует
+   её обратно после.  Шим, заботящийся о производительности, может вместо этого держать память модели
+   канонической для видимых media страниц.
+4. **Применить результат A**: если `out_a_write` ненулевой, запишите `out_a` в
+   регистр A машины.  Отображайте `TRAP`/`UNSUPPORTED` на путь trap машины и
+   выводите диагностическое сообщение.
+5. **Сливать символы**: после E71 повторно вызывайте `besm6_media_take_char`
+   и управляйте `char_o`/`char_we_o` для каждого байта (включая финальный LF).
+6. **Передавать состояние окружения**: вызывайте `besm6_media_configure_volume`, когда
+   каталог томов меняется, предзагружайте образы через `*_disk_word`/`*_drum_word`
+   и настраивайте клон physIo, если используется `*70` physIo.  Для файловых монтирований
+   заполняйте `add_file` и размещайте байты в назначенном плотном слоте.
+7. **Сначала выполнить flush E64**: перед вызовом E71 flags=4 выполните сброс (flush) ожидающей строки
+   печати, потому что у модели нет рукопожатия отложенной печати.
+8. **При необходимости проверять состояние**: аксессоры unit/mask предоставляют то же
+   наблюдаемое состояние, что `media_probe_*`/`media_*_mask_o`, для отладки и
+   утверждений.
 
-Verilog-side sketch (wrap the C names if your DPI type mapping needs it):
+Эскиз на стороне Verilog (оберните имена C, если вашему отображению типов DPI это нужно):
 
 ```systemverilog
 import "DPI-C" context function chandle besm6_media_create(input int slots);
@@ -236,28 +236,28 @@ import "DPI-C" context function int  besm6_media_service(
 import "DPI-C" context function int besm6_media_take_char(input chandle h);
 ```
 
-The C entry point is declared `besm6_media_model *` rather than `void *`; a
-one-line C wrapper that takes `void *` is usually the cleanest way to bind it
-to a Verilog `chandle`.
+Точка входа C объявлена как `besm6_media_model *`, а не `void *`; однострочная
+C-обёртка, принимающая `void *`, обычно самый чистый способ привязать её
+к Verilog `chandle`.
 
-## Test coverage
+## Покрытие тестов
 
-`media_cpp/tests/media_model_tests.cpp` prints one `MEDIA_CPP_PASS <name>`
-line per check (211 checks in the current suite).  It covers:
+`media_cpp/tests/media_model_tests.cpp` печатает одну строку `MEDIA_CPP_PASS <name>`
+на проверку (211 проверок в текущем наборе).  Он покрывает:
 
-- E57 floor, delay, Forex, control refusals.
-- E71 plain and register-relative output, NUL handling, LF, flags 0/1.
-- E70 drum full-tract and sector transfers, drum write/readback.
-- E57 ASSIGN same/different id, FIND, RELEASE and post-release state.
-- First writable private mount, image copy, source isolation, release/reuse.
-- Read-only sharing, E70 read, dropped write and write-to-RO trap.
-- E70 lazy mount/zero image, FIND of the lazy id-0 image and its release,
-  out-of-zone read/write, disk seek no-op, physIo clone independence.
-- E70 disk fixture read/write through both A and a memory control word.
-- FIND most-recent/insertion-order fallback.
-- FILE_SEARCH found/not-found/no-access, FILE_OPEN success/busy/no-access,
-  FILE_OPEN/SCRATCH binding and E70 access, missing terminator/catalog,
-  oversized scratch and bad units.
-- Missing volume, invalid M[13], no-absent-slot, dirty-source and unknown
-  opcode refusals.
-- C ABI smoke path (create, catalog, service, unit probe, E71, char drain).
+- E57 floor, delay, Forex, отказы управления.
+- E71 обычный вывод и вывод относительно регистра, обработка NUL, LF, flags 0/1.
+- E70 передачи полного тракта и сектора барабана, запись/чтение барабана.
+- E57 ASSIGN с тем же/другим id, FIND, RELEASE и состояние после освобождения.
+- Первое записываемое частное монтирование, копирование образа, изоляция источника, release/reuse.
+- Совместное использование только для чтения, чтение E70, отброшенная запись и trap записи в RO.
+- E70 ленивое монтирование/нулевой образ, FIND ленивого образа id-0 и его освобождение,
+  чтение/запись вне зоны, no-op поиска диска, независимость клона physIo.
+- Чтение/запись фикстуры диска E70 через A и управляющее слово памяти.
+- Откат FIND к самому недавнему/порядку вставки.
+- FILE_SEARCH найден/не найден/нет доступа, FILE_OPEN успех/занято/нет доступа,
+  привязка FILE_OPEN/SCRATCH и доступ E70, отсутствующий терминатор/каталог,
+  слишком большой scratch и неверные устройства.
+- Отказы: отсутствующий том, неверный M[13], нет свободного слота, грязный источник и неизвестный
+  opcode.
+- Дымовой путь C ABI (create, catalog, service, проверка устройства, E71, слив символов).

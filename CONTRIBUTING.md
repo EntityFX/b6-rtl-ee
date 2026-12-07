@@ -1,6 +1,10 @@
-# Contributing
+# Участие в проекте
 
-## Scope
+> **Язык документации.** Вся Markdown-документация в этом репозитории пишется
+> на русском языке. Код, команды, пути, имена файлов, идентификаторы, URL и
+> технические имена собственные не переводятся.
+
+## Область
 
 Проект — функциональный RTL БЭСМ-6 и дифференциальный стенд сверки с
 C#-эталоном. Главный критерий корректности — hosted `.dub` exact: STOP,
@@ -13,14 +17,14 @@ C#-эталоном. Главный критерий корректности �
 - generic cells и AIG — не LUT, не µm² и не fmax;
 - hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
 
-## Prerequisites
+## Требования
 
 - Python 3.10+;
 - Icarus Verilog 12;
 - .NET 8 — для C#-эталона и `tools/CSharpBridge`;
 - опционально: Verilator, Yosys/Slang, `nextpnr-ecp5`, OSS CAD Suite.
 
-## Quick checks
+## Быстрые проверки
 
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
@@ -40,7 +44,7 @@ python -X utf8 tools/dub_regression.py `
   --pattern "examples/**/*.dub"
 ```
 
-## Layout
+## Структура
 
 ```text
 sv/rtl/        RTL (CPU, SoC, MMU, память, сервисы, периферия, FPGA-топы)
@@ -56,7 +60,7 @@ hardware/      chip specs и справочные заметки
 archive/       закрытые пилоты (microcode)
 ```
 
-## Style
+## Стиль
 
 - SystemVerilog: 2 пробела, `logic`, явные ширины, без simulation-задач в RTL.
 - Python: 4 пробела, `python -X utf8`, пути через `pathlib`.
@@ -64,14 +68,14 @@ archive/       закрытые пилоты (microcode)
 - Схемы: `docs/diagrams/gen_svgs.py` (ELK, ортогональная трассировка),
   SVG + PNG; не редактировать PNG вручную.
 
-## Commits
+## Коммиты
 
 - Один логический change set на коммит.
 - Сообщение: `area: imperative summary` (например, `fpga: add Tang 128K seam`).
 - Перед коммитом: fast CI + затронутые тесты; для RTL — targeted Icarus.
 - Не коммитить `*.bin`, `*.vvp`, `*.vcd`, `__pycache__`, `node_modules`.
 
-## Evidence
+## Доказательства
 
 Любое изменение статуса фиксируется в [`docs/rtl-status.md`](docs/rtl-status.md):
 уровень (verified / measured / estimate / not claimed), инструмент, цель.

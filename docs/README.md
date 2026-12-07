@@ -15,7 +15,7 @@
    измерено и что не заявляется.
 2. [`architecture.md`](architecture.md) — слои, boot dataflow, профили MIN/FULL,
    карта памяти и схемы.
-3. [`verification.md`](verification.md) — evidence levels, 13/13, CPI, CDC, P&R,
+3. [`verification.md`](verification.md) — уровни доказательств, 13/13, CPI, CDC, P&R,
    Verilator, RTL status.
 4. [`edu/README.md`](edu/README.md) — руководство студента,
    [`edu/quick-reference.md`](edu/quick-reference.md) и
@@ -49,7 +49,7 @@
 |---|---|---|
 | ISA | [`isa.md`](isa.md) | регистры, форматы, 80 кодов, stack/extracode |
 | System | [`architecture.md`](architecture.md) | слои/контракты, boot, профили, карта памяти, схемы |
-| Microarchitecture | [`microarchitecture.md`](microarchitecture.md) | IF/ID/EX/MEM-WB, hazard, FPU, CPI, pipeline history |
+| Microarchitecture | [`microarchitecture.md`](microarchitecture.md) | IF/ID/EX/MEM-WB, hazard, FPU, CPI, история конвейера |
 | SoC / bus / MMU / extracodes | [`soc.md`](soc.md) | official top, память/IRQ/DMA, extracode ABI, paging/swap |
 | Storage | `storage.md` [planned] → [`dub-loader.md`](dub-loader.md) | SD/FAT, `.JOB`, барабаны/диски/ленты; пока in-flight loader |
 | Boot / MONSYS | `boot.md` [planned] → [`monsys.md`](monsys.md) | меню → COSY drum → MONSYS → транслятор; evidence — [`menu-boot-proof.md`](menu-boot-proof.md) |
@@ -57,7 +57,7 @@
 | Input | `input.md` [planned] → [`keyboard-input.md`](keyboard-input.md) | PS/2, UART-терминал, 3 клавиши; in-flight |
 | Debug | `debug.md` [planned] → [`menu-ui-design.md`](menu-ui-design.md) | E67 watch/E75 intercept + DEBUG/МЕМ UI; in-flight |
 | Boards | [`boards.md`](boards.md) | Tang 60K/138K, A200T, Zynq: матрица, пины, MIN/FULL, VGA/HDMI/PS-2, bring-up |
-| Verification | [`verification.md`](verification.md) | regression, CDC, P&R, Verilator, multi-job, RTL/export |
+| Verification | [`verification.md`](verification.md) | регресс, CDC, P&R, Verilator, multi-job, RTL/export |
 | Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
 | Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog; ADR/audit/cleanup/deferred dispatcher (§15–§17) |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |

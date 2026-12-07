@@ -1,20 +1,20 @@
-# HDMI/TMDS OSS-flow probe — throw-away files
+# Проба HDMI/TMDS в OSS-маршруте — одноразовые файлы
 
-Status: **probe only. No working HDMI output is claimed.**  These files exist
-to reproduce the result in [`docs/boards.md`](../../../docs/boards.md) §4.2:
-the OSS flow synthesizes and packs a Gowin `PLLA` + `OSER10` + true-LVDS
-output, but cannot route the 5× clock into the `OSER10` `FCLK` input on the
-Tang Mega 60K Dock TMDS pins.
+Статус: **только проба.  Работающий HDMI-выход не заявляется.**  Эти файлы
+нужны, чтобы воспроизвести результат из [`docs/boards.md`](../../../docs/boards.md) §4.2:
+OSS-маршрут синтезирует и упаковывает выход Gowin `PLLA` + `OSER10` +
+true-LVDS, но не может провести 5×-тактовый сигнал во вход `FCLK` блока
+`OSER10` на TMDS-пинах Tang Mega 60K Dock.
 
-| File | Purpose |
+| Файл | Назначение |
 |---|---|
-| `tmds_pll_probe.sv` | `PLLA` + one `OSER10` + `ELVDS_OBUF`; PLLA forced to `PLL_R[0]` via `(* BEL = "X144Y37/PLL" *)`. |
-| `tmds_pll_probe_tlvds.sv` | Same, but `TLVDS_OBUF` (the Dock TMDS pins are true-LVDS pins). |
-| `tmds_probe.cst` | Dock clock V22, TMDS data J14/H14, TMDS clock G15/G16, lock LED. |
-| `tmds_clk_probe.sv` / `.cst` | Control: no PLL; `PCLK` from V22, `FCLK` from another input pin. |
-| `tmds_clkonly_probe.sv` / `.cst` | Control: `PLLA` + `TLVDS_OBUF` clock lane only, no `OSER10`. This one routes and packs. |
-| `run_probe.ps1` | Exact command sequence used for the recorded logs. |
+| `tmds_pll_probe.sv` | `PLLA` + один `OSER10` + `ELVDS_OBUF`; `PLLA` принудительно на `PLL_R[0]` через `(* BEL = "X144Y37/PLL" *)`. |
+| `tmds_pll_probe_tlvds.sv` | То же, но `TLVDS_OBUF` (TMDS-пины Dock — это true-LVDS пины). |
+| `tmds_probe.cst` | Тактирование Dock V22, данные TMDS J14/H14, такт TMDS G15/G16, LED захвата. |
+| `tmds_clk_probe.sv` / `.cst` | Контроль: без PLL; `PCLK` от V22, `FCLK` от другого входного пина. |
+| `tmds_clkonly_probe.sv` / `.cst` | Контроль: только тактовая линия `PLLA` + `TLVDS_OBUF`, без `OSER10`.  Этот вариант разводится и упаковывается. |
+| `run_probe.ps1` | Точная последовательность команд, использованная для записанных логов. |
 
-Do **not** treat these as a board design, a bitstream source, or an HDMI
-claim.  Do not run `run_probe.ps1` while a large synthesis job is using the
-host's memory.
+**Не** считайте это проектом платы, источником bitstream или заявкой на HDMI.
+Не запускайте `run_probe.ps1`, пока крупная задача синтеза использует память
+хоста.

@@ -1,60 +1,60 @@
-# Generic synthesis attempt: what OSS tools can and cannot produce
+# Попытка обобщённого синтеза: что OSS-инструменты могут и не могут дать
 
-Status: **mapped synthesis and STA remain BLOCKED**. A bounded *generic*
-gate-level netlist was produced and read back cleanly. It is **not** a
-technology-mapped netlist and has no timing, area (um²) or fmax meaning.
+Статус: **отображённый синтез и STA остаются BLOCKED**. Был получен ограниченный *обобщённый*
+gate-level netlist, и он чисто прочитан обратно. Это **не**
+технологически отображённый netlist, и он не имеет смысла для тайминга, площади (um²) или fmax.
 
-- Date: 01.12.2026
+- Дата: 01.12.2026
 - HEAD: `3c3fb19`
-- Frozen snapshot: `git archive 3c3fb19` extracted to
-  `%TEMP%\opencode\b6-synth-3c3fb19` (no working-tree edits used)
-- Scope: this attempt only added new files under
-  `archive/synth/synthesis-attempt/`; it did not edit RTL/tests/docs/tools and
-  did not commit. (Other agents' working-tree edits were not used: the snapshot
-  is `git archive 3c3fb19`.)
+- Замороженный снимок: `git archive 3c3fb19`, извлечён в
+  `%TEMP%\opencode\b6-synth-3c3fb19` (правки рабочего дерева не использовались)
+- Область: эта попытка добавила только новые файлы в
+  `archive/synth/synthesis-attempt/`; она не редактировала RTL/tests/docs/tools и
+  не коммитила. (Правки рабочего дерева других агентов не использовались: снимок —
+  `git archive 3c3fb19`.)
 
-## Answer to the core question
+## Ответ на главный вопрос
 
-Yosys can emit its **internal generic gate cells** (`$_AND_`, `$_OR_`,
-`$_XOR_`, `$_MUX_`, `$_DFF_*`, ...) without any Liberty file. That is a
-*generic gate-level / structural* netlist, **not technology mapping**:
+Yosys может выдавать свои **внутренние обобщённые вентильные ячейки** (`$_AND_`, `$_OR_`,
+`$_XOR_`, `$_MUX_`, `$_DFF_*`, ...) без какого-либо файла Liberty. Это
+*обобщённый gate-level / структурный* netlist, **не технологическое отображение**:
 
-- no standard-cell library is selected;
-- no cell area (µm²), no fmax, no slack, no power;
-- OpenSTA cannot link it without a matching library;
-- `synth/complete/run_sta.ps1` rejects it by design (it contains `$_AND_` etc.).
+- библиотека стандартных ячеек не выбрана;
+- нет площади ячеек (µm²), нет fmax, нет slack, нет мощности;
+- OpenSTA не может связать его без соответствующей библиотеки;
+- `synth/complete/run_sta.ps1` отвергает его по замыслу (он содержит `$_AND_` и т.д.).
 
-So the honest result is: **generic/structural netlist, not a mapped netlist.**
+Поэтому честный результат: **обобщённый/структурный netlist, а не отображённый netlist.**
 
-What actually worked:
+Что действительно сработало:
 
-| Flow | Result |
+| Поток | Результат |
 | --- | --- |
-| Yosys + Slang, CPU-only (`besm6_core`), lean generic flow | **PASS** (generic cells, readback clean) |
-| Yosys + Slang, full SoC, `synth -noabc` | **FAIL** — `0xC00000FD` stack overflow in SAT `share` after ~2 h 50 min |
-| Yosys + Slang, full SoC, lean flow | **FAIL** — exit 3 inside `techmap` (192-bit math lowering) |
-| Same, 64 MiB-stack Yosys binary | **FAIL** — identical exit 3, so not stack depth |
-| sv2v → native Yosys, full SoC, hosted services black-boxed | **PASS** (generic cells, readback clean) |
+| Yosys + Slang, только CPU (`besm6_core`), облегчённый обобщённый поток | **PASS** (обобщённые ячейки, чистое обратное чтение) |
+| Yosys + Slang, полный SoC, `synth -noabc` | **FAIL** — переполнение стека `0xC00000FD` в SAT `share` через ~2 ч 50 мин |
+| Yosys + Slang, полный SoC, облегчённый поток | **FAIL** — exit 3 внутри `techmap` (понижение 192-битной математики) |
+| То же, бинарник Yosys со стеком 64 MiB | **FAIL** — идентичный exit 3, значит дело не в глубине стека |
+| sv2v → нативный Yosys, полный SoC, hosted-сервисы в чёрных ящиках | **PASS** (обобщённые ячейки, чистое обратное чтение) |
 
-Yosys + Slang **flattens the whole SoC to one module**, so the hosted services
-cannot be black-boxed after elaboration. The bounded full-SoC result therefore
-uses the `sv2v` frontend (hierarchy preserved) and black-boxes
+Yosys + Slang **сглаживает весь SoC в один модуль**, поэтому hosted-сервисы
+нельзя превратить в чёрные ящики после элаборации. Поэтому ограниченный результат полного SoC
+использует фронтенд `sv2v` (иерархия сохранена) и превращает в чёрные ящики
 `besm6_math`, `besm6_print`, `besm6_media`.
 
-## Toolchain
+## Инструментарий
 
-| Tool | Version / status |
+| Инструмент | Версия / статус |
 | --- | --- |
 | Yosys | 0.71+140 (git 0aea618d4) |
-| Yosys Slang plugin | slang revision 12.1.0+42710c788 |
+| Плагин Yosys Slang | slang revision 12.1.0+42710c788 |
 | sv2v | v0.0.13 |
-| ABC (`yosys-abc`) | 1.01 (available, **not used**: no Liberty input) |
-| OpenSTA (`sta.exe`) | **MISSING** |
-| Liberty `.lib` / `.liberty` | **MISSING** (searched repo, suite, `C:\tools`) |
+| ABC (`yosys-abc`) | 1.01 (доступен, **не использовался**: нет входа Liberty) |
+| OpenSTA (`sta.exe`) | **ОТСУТСТВУЕТ** |
+| Liberty `.lib` / `.liberty` | **ОТСУТСТВУЕТ** (искали в repo, suite, `C:\tools`) |
 
-## Reproduce
+## Воспроизведение
 
-### 0. Frozen snapshot
+### 0. Замороженный снимок
 
 ```powershell
 $dest = "$env:TEMP\opencode\b6-synth-3c3fb19"
@@ -62,58 +62,58 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 git archive 3c3fb19 | tar -x -C $dest
 ```
 
-### 1. CPU-only Yosys + Slang generic netlist (PASS)
+### 1. Обобщённый netlist Yosys + Slang только для CPU (PASS)
 
-Run from the snapshot root:
+Запуск из корня снимка:
 
 ```powershell
 yosys -Q -m slang -l cpu_generic_lean.log -p `
  "read_slang -j 1 --unroll-limit 16000 --single-unit -f archive/synth/cpu/besm6_cpu.f --top besm6_core; hierarchy -check -top besm6_core; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos; write_verilog -noexpr -noattr besm6_cpu_generic_gates.v"
 ```
 
-Result: exit 0; `check` reported 0 problems.
+Результат: exit 0; `check` сообщил 0 проблем.
 
-- Generic cells: **180,831**
+- Обобщённые ячейки: **180,831**
   (`$_AND_` 47,820, `$_MUX_` 72,523, `$_OR_` 28,409, `$_XOR_` 22,536,
   `$_NOT_` 8,305, `$_DFFE_PP0P_` 1,202, `$_DFF_PP0_` 36)
-- `stat -tech cmos` estimate: **1,614,692 transistors** (excludes memory
-  macros; not µm²)
-- Netlist: `artifacts/besm6_cpu_generic_gates.v`, 19,985,896 bytes,
+- Оценка `stat -tech cmos`: **1,614,692 транзистора** (не включает макросы
+  памяти; не µm²)
+- Netlist: `artifacts/besm6_cpu_generic_gates.v`, 19,985,896 байт,
   SHA256 `CE9EFA457E7E51846BF1A20CEA33063EB70822A9B1A007F9C315E95FA7BEDDAF`
-- Readback with Yosys `share/yosys/simcells.v`: 0 problems
+- Обратное чтение с `share/yosys/simcells.v`: 0 проблем
   (`logs/verify_cpu_netlist_readback.log`)
 
-### 2. Full-SoC Yosys + Slang, default generic flow (BLOCKED)
+### 2. Полный SoC Yosys + Slang, обобщённый поток по умолчанию (BLOCKED)
 
 ```powershell
 yosys -Q -m slang -l full_generic_final.log -p `
  "read_slang -j 1 --unroll-limit 16000 --single-unit -f synth/complete/besm6_complete.f --top besm6_soc_complete_top; hierarchy -check -top besm6_soc_complete_top; synth -top besm6_soc_complete_top -noabc; stat; check; stat -tech cmos; write_verilog -noexpr -noattr besm6_soc_complete_generic_gates.v"
 ```
 
-- Exit: `-1073741571` (`0xC00000FD`, Windows stack overflow)
-- Last pass: `3.13 SHARE` (SAT-based resource sharing)
-- No netlist written; full log was 20,516,081 bytes
-- Excerpt: `logs/default_synth_share_crash_excerpt.log`
+- Выход: `-1073741571` (`0xC00000FD`, переполнение стека Windows)
+- Последний проход: `3.13 SHARE` (SAT-разделение ресурсов)
+- Netlist не записан; полный лог был 20,516,081 байт
+- Выдержка: `logs/default_synth_share_crash_excerpt.log`
 
-Lean flow (skips `fsm`/`share`/`alumacc`):
+Облегчённый поток (пропускает `fsm`/`share`/`alumacc`):
 
 ```powershell
 yosys -Q -m slang -l full_generic_lean.log -p `
  "read_slang ...; hierarchy -check -top besm6_soc_complete_top; proc; opt -full; memory_map; opt; techmap; opt; check; stat; stat -tech cmos; write_verilog -noexpr -noattr besm6_soc_complete_generic_gates.v"
 ```
 
-- Exit: `3` (process aborted inside `TECHMAP`, no `ERROR:` line, no netlist)
-- Failure point: lowering 192-bit `$mul`/`$div` arithmetic from
-  `besm6_math` (`pow10_192` and friends)
-- 64 MiB-stack binary reproduces the identical exit 3
-- Excerpts: `logs/full_slang_techmap_abort_excerpt.log`,
+- Выход: `3` (процесс прерван внутри `TECHMAP`, без строки `ERROR:`, без netlist)
+- Точка сбоя: понижение 192-битной арифметики `$mul`/`$div` из
+  `besm6_math` (`pow10_192` и родственные)
+- Бинарник со стеком 64 MiB воспроизводит идентичный exit 3
+- Выдержки: `logs/full_slang_techmap_abort_excerpt.log`,
   `logs/full_slang_techmap_abort_stack64_excerpt.log`
 
-Why no black-box workaround in this flow: `read_slang` produced exactly
-**one module** (`besm6_soc_complete_top`), so `blackbox besm6_math` has no
-module to act on (`logs/slang_module_list.log`).
+Почему в этом потоке нет обходного пути с чёрными ящиками: `read_slang` создал ровно
+**один модуль** (`besm6_soc_complete_top`), поэтому `blackbox besm6_math` не имеет
+модуля, к которому применить (`logs/slang_module_list.log`).
 
-### 3. Full SoC, sv2v → native Yosys, hosted services black-boxed (PASS, bounded)
+### 3. Полный SoC, sv2v → нативный Yosys, hosted-сервисы в чёрных ящиках (PASS, ограниченно)
 
 ```powershell
 # From the snapshot root:
@@ -126,11 +126,11 @@ yosys -Q -l generic_bb_sv2v.log -p `
  "read_verilog -sv all_sv2v.v; hierarchy -check -top besm6_soc_complete_top; blackbox besm6_math; blackbox besm6_print; blackbox besm6_media; proc; opt -full; memory_map; opt; techmap; opt; check; stat -hierarchy; stat -tech cmos; write_verilog -noexpr -noattr besm6_soc_complete_generic_bb_sv2v.v"
 ```
 
-Result: exit 0; `check` reported 0 problems; netlist read back with
-`simcells.v` + generated blackbox stubs: 0 problems.
+Результат: exit 0; `check` сообщил 0 проблем; netlist прочитан обратно с
+`simcells.v` + сгенерированными заглушками чёрных ящиков: 0 проблем.
 
-- Generic cells including submodules: **218,153**
-  (218,150 generic cells + 3 black-box service instances)
+- Обобщённые ячейки с подмодулями: **218,153**
+  (218,150 обобщённых ячеек + 3 экземпляра сервисов в чёрных ящиках)
   - `$_AND_` 59,287
   - `$_MUX_` 79,857
   - `$_OR_` 40,371
@@ -141,30 +141,30 @@ Result: exit 0; `check` reported 0 problems; netlist read back with
   - `$_DFFE_PP1P_` 97
   - `$_ALDFFE_PPP_` 162
   - `$_DFF_PP1_` 2
-- `stat -tech cmos` estimate for the top: **1,854,452 transistors**
-  (excludes `besm6_math`/`besm6_print`/`besm6_media`; not µm²)
-- Netlist: `artifacts/besm6_soc_complete_generic_bb_gates.v`, 35,370,833 bytes,
+- Оценка `stat -tech cmos` для верхнего уровня: **1,854,452 транзистора**
+  (не включает `besm6_math`/`besm6_print`/`besm6_media`; не µm²)
+- Netlist: `artifacts/besm6_soc_complete_generic_bb_gates.v`, 35,370,833 байт,
   SHA256 `8610931432B975D39AF106EC204E4D2082FFC3C5AA4CDC2577F7424B2BBA0B7B`
-- Blackbox stubs: `artifacts/blackbox_stubs.v`
-- Logs: `logs/generic_bb_sv2v.log`,
+- Заглушки чёрных ящиков: `artifacts/blackbox_stubs.v`
+- Логи: `logs/generic_bb_sv2v.log`,
   `logs/verify_netlist_readback.log`
 
-Caveats that belong with those numbers:
+Оговорки, которые относятся к этим числам:
 
-- Hosted `math`, `print`, `media` logic is **not synthesized**; it is a
-  black box, matching the `hosted-services` policy described in
-  `synth/complete/targets/README.md`. This is a bounded first gate, not
-  full-design closure.
-- The netlist contains Yosys internal cells; reading it requires
-  `share/yosys/simcells.v` (or a Yosys-aware flow). It is not a standalone
-  Verilog netlist for OpenSTA.
-- Synthesis warnings: 17 (memory inferred as registers, two non-constant
-  async reset values). `sv2v` warned once about a 48-bit literal
-  truncation at `besm6_core.sv:926`. These are not resolved by this attempt.
-- The transistor count is Yosys's built-in CMOS estimate, not a library
-  area and not a wire-load/frequency model.
+- Логика hosted `math`, `print`, `media` **не синтезирована**; это
+  чёрный ящик, соответствующий политике `hosted-services`, описанной в
+  `synth/complete/targets/README.md`. Это ограниченный первый этап, а не
+  closure полного проекта.
+- Netlist содержит внутренние ячейки Yosys; для его чтения требуется
+  `share/yosys/simcells.v` (или поток, понимающий Yosys). Это не автономный
+  Verilog netlist для OpenSTA.
+- Предупреждения синтеза: 17 (память выведена как регистры, два неконстантных
+  значения асинхронного сброса). `sv2v` один раз предупредил об усечении
+  48-битного литерала в `besm6_core.sv:926`. Эта попытка их не разрешает.
+- Число транзисторов — встроенная оценка CMOS Yosys, а не площадь
+  библиотеки и не модель wire-load/частоты.
 
-## Strict gate is still blocked
+## Строгий этап всё ещё заблокирован
 
 ```powershell
 pwsh -NoProfile -File synth/complete/audit_synth_tools.ps1 -Strict
@@ -176,7 +176,7 @@ pwsh -NoProfile -File synth/complete/audit_synth_tools.ps1 -Strict
 # mappedGateReady: false
 ```
 
-The generic netlist is explicitly rejected by the STA gate:
+Обобщённый netlist явно отвергается этапом STA:
 
 ```powershell
 pwsh -NoProfile -File synth/complete/run_sta.ps1 -AllowUnrecordedPolicy `
@@ -190,29 +190,29 @@ pwsh -NoProfile -File synth/complete/run_sta.ps1 -AllowUnrecordedPolicy `
 # timingStatus=unknown; no timing/area/fmax numbers produced.
 ```
 
-## Smallest missing external inputs for real mapped synthesis + STA
+## Наименьшие недостающие внешние входы для реального отображённого синтеза + STA
 
-1. **Target technology Liberty** (`.lib`/`.liberty`, all required corners) and
-   memory macro models, plus the target-technology decision recorded in a
-   completed manifest. This is the smallest single missing input for mapping.
-2. **OpenSTA `sta.exe`** for Windows. It is not in the installed OSS CAD Suite.
-3. **A mapped netlist** produced with `abc -liberty` (or another mapper) to
-   that library. On the current full flat Slang netlist, `techmap` aborts
-   before ABC on the 192-bit math; that needs a source-level hierarchy/
-   black-box fix or a flow that maps that arithmetic differently.
-4. **A non-placeholder SDC and completed target manifest** (real clock, I/O,
-   reset policy, memory policy, black-box policy). The current
-   `besm6_complete.sdc` is a placeholder and is rejected.
+1. **Liberty целевой технологии** (`.lib`/`.liberty`, все требуемые углы) и
+   модели макросов памяти, плюс записанное в заполненном манифесте решение о целевой
+   технологии. Это наименьший единственный недостающий вход для отображения.
+2. **OpenSTA `sta.exe`** для Windows. Его нет в установленном OSS CAD Suite.
+3. **Отображённый netlist**, созданный с `abc -liberty` (или другим мэппером) на
+   эту библиотеку. На текущем полном плоском netlist Slang `techmap` прерывается
+   до ABC на 192-битной математике; это требует исправления иерархии/чёрных ящиков
+   на уровне исходников или потока, который отображает эту арифметику иначе.
+4. **SDC без заглушек и заполненный манифест цели** (реальный такт, I/O,
+   политика сброса, политика памяти, политика чёрных ящиков). Текущий
+   `besm6_complete.sdc` — заглушка и отвергается.
 
-Only then can `synth/complete/run_sta.ps1` link the design and report slack.
-Nothing here is a timing, area or signoff claim.
+Только тогда `synth/complete/run_sta.ps1` сможет связать проект и сообщить slack.
+Ничто здесь не является заявлением о тайминге, площади или signoff.
 
-## Files
+## Файлы
 
-- `run_generic_synth.ps1` — Yosys + Slang generic flow (full top fails as
-  documented; CPU-only uses the analogous CPU source list).
-- `generic_synth.ys` — command file for that flow.
-- `run_bounded_sv2v_synth.ps1` — reproduces the successful bounded
-  sv2v → native Yosys run, including blackbox stubs and readback.
-- `artifacts/` — generated generic netlists, sv2v output, blackbox stubs.
-- `logs/` — exact logs and excerpts for every success/failure above.
+- `run_generic_synth.ps1` — обобщённый поток Yosys + Slang (полный верхний уровень падает, как
+  задокументировано; только CPU использует аналогичный список исходников CPU).
+- `generic_synth.ys` — командный файл для этого потока.
+- `run_bounded_sv2v_synth.ps1` — воспроизводит успешный ограниченный
+  прогон sv2v → нативный Yosys, включая заглушки чёрных ящиков и обратное чтение.
+- `artifacts/` — сгенерированные обобщённые netlist, вывод sv2v, заглушки чёрных ящиков.
+- `logs/` — точные логи и выдержки для каждого успеха/сбоя выше.

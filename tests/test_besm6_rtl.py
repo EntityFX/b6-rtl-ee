@@ -679,7 +679,7 @@ class TestBesm6Rtl(unittest.TestCase):
         self.assertIn("verified=false", doc)
         self.assertIn("hardwareOsBootProven=false", doc)
         self.assertIn("timingStatus=unknown", doc)
-        self.assertIn("not closed", doc)
+        self.assertIn("не закрыт", doc)
 
 
 class TestMathServiceIcarus(unittest.TestCase):

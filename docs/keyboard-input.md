@@ -1,64 +1,69 @@
-# Keyboard and terminal input for the BESM-6 video UI
+# Ввод с клавиатуры и терминала для видео UI БЭСМ-6
 
-Status: **RTL and simulation only**.  No real PS/2 adapter, USB host, board
-pinout, bitstream or on-board keyboard input is claimed.
+Статус: **только RTL и симуляция**.  Никакой реальный адаптер PS/2, USB-хост,
+распиновка платы, bitstream или ввод с клавиатуры на плате не утверждается.
 
-This document defines the keyboard/input subsystem used by a future video UI
-and terminal:
+Этот документ определяет подсистему клавиатуры/ввода, используемую будущим
+видео UI и терминалом:
 
-- a PS/2 device-to-host receiver for a PS/2 keyboard on a PMOD/2x20P header;
-- three debounced Dock user keys that cycle the video page;
-- a UART terminal key mapper for the onboard USB-JTAG/UART.
+- приёмник PS/2 от устройства к хосту для клавиатуры PS/2 на разъёме
+  PMOD/2x20P;
+- три клавиши Dock с подавлением дребезга, циклически переключающие страницу
+  видео;
+- карту клавиш терминала UART для встроенного USB-JTAG/UART.
 
-The blocks are now wired into the Tang board tops by
-[`tang-video-ui.md`](tang-video-ui.md): `besm6_input_frontend` instantiates
-`besm6_ps2_rx`, `besm6_ui_keys`, `besm6_uart_key` and `besm6_tang_input`, which
-combines their page/terminal events; `besm6_tang_video_ui` instantiates the
-frontend with its `ENABLE_INPUT` parameter.  The board tops expose `key_i`, the
-PS/2 pair and the snooped UART receiver.  See that document for the CDC and
-clock policy; the blocks themselves are unchanged.
+Блоки теперь подключены к верхним уровням плат Tang через
+[`tang-video-ui.md`](tang-video-ui.md): `besm6_input_frontend` создаёт экземпляры
+`besm6_ps2_rx`, `besm6_ui_keys`, `besm6_uart_key` и `besm6_tang_input`, который
+объединяет их события страниц/терминала; `besm6_tang_video_ui` создаёт фронтенд
+со своим параметром `ENABLE_INPUT`.  Верхние уровни платы предоставляют `key_i`,
+пару PS/2 и прослушиваемый приёмник UART.  Политику CDC и тактирования см. в том
+документе; сами блоки не меняются.
 
-## 1. Board reality on the Tang Mega 60K/138K Dock
+## 1. Реальность платы на Tang Mega 60K/138K Dock
 
-The 60K and 138K Dock share the same dockboard (`TANG MEGA NEO`).  It has:
+60K и 138K Dock используют одну и ту же dockboard (`TANG MEGA NEO`).  У неё есть:
 
-- **no PS/2 connector** and **no USB host port**;
-- an onboard **USB-JTAG/UART** bridge, which appears as a PC COM port;
-- **PMOD / 2x20P** expansion headers;
-- **three user keys** plus a reconfiguration button;
-- HDMI/DVI TX pins, plus the merged text video/UI core (RTL/simulation only).
+- **нет разъёма PS/2** и **нет порта USB-хоста**;
+- встроенный мост **USB-JTAG/UART**, который появляется как COM-порт ПК;
+- разъёмы расширения **PMOD / 2x20P**;
+- **три пользовательские клавиши** плюс кнопка реконфигурации;
+- выводы HDMI/DVI TX плюс объединённое текстовое видео/ядро UI (только
+  RTL/симуляция).
 
-Practical input paths, in order of effort:
+Практические пути ввода в порядке возрастания усилий:
 
-1. **UART terminal on a PC** through the onboard USB-JTAG/UART.  This is the
-   only path that needs no extra hardware, a cable and a terminal program
-   (`115200 8N1`, no flow control).
-2. **PS/2 keyboard through a PMOD/2x20P adapter**.  A PS/2 breakout, a 3.3 V
-   level shifter (PS/2 is commonly 5 V open-collector), or a USB-to-PS/2
-   adapter can be used.  The FPGA side is 3.3 V; do not feed 5 V into a
-   non-tolerant bank.
-3. **Three Dock user keys** for page switching without any keyboard.
+1. **Терминал UART на ПК** через встроенный USB-JTAG/UART.  Это единственный
+   путь, не требующий дополнительного оборудования, кабеля и программы
+   терминала (`115200 8N1`, без управления потоком).
+2. **Клавиатура PS/2 через адаптер PMOD/2x20P**.  Можно использовать
+   breakout PS/2, преобразователь уровня 3.3 В (PS/2 обычно 5 В с открытым
+   коллектором) или адаптер USB-в-PS/2.  Сторона FPGA — 3.3 В; не подавайте 5 В
+   в нетолерантный банк.
+3. **Три пользовательские клавиши Dock** для переключения страниц без
+   клавиатуры.
 
-The three user-key locations are now real in
-[`fpga/tang60k/tang60k_dock.cst`](../fpga/tang60k/tang60k_dock.cst) and
+Три местоположения пользовательских клавиш теперь реальны в
+[`fpga/tang60k/tang60k_dock.cst`](../fpga/tang60k/tang60k_dock.cst) и
 [`fpga/tang138k/tang138k_dock.cst`](../fpga/tang138k/tang138k_dock.cst)
-(AB13/Y12/AA13) and are listed in
-[`docs/tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md).  The keys are active-low, so the
-active-high `rst_btn_i` needs an inverter in the board wrapper.  The legacy
+(AB13/Y12/AA13) и перечислены в
+[`docs/tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md).  Клавиши имеют
+активный низкий уровень, поэтому активному высокому `rst_btn_i` нужен инвертор
+в обёртке платы.  Устаревший
 [`fpga/tang60k/tang60k_keyboard_placeholder.cst`](../fpga/tang60k/tang60k_keyboard_placeholder.cst)
-still uses **fake pin numbers** for the optional PS/2 pair and reset key; the
-PMOD/2x20P header map is not in Sipeed's all-pin CST and must be taken from
-the dockboard schematic before use.
+всё ещё использует **фиктивные номера выводов** для необязательной пары PS/2 и
+клавиши сброса; карты разъёма PMOD/2x20P нет в CST со всеми выводами от Sipeed,
+и её нужно брать из схемы dockboard перед использованием.
 
-## 2. RTL blocks
+## 2. Блоки RTL
 
-### 2.1 `besm6_ps2_rx` - PS/2 receiver
+### 2.1 `besm6_ps2_rx` — приёмник PS/2
 
-File: [`sv/rtl/input/besm6_ps2_rx.sv`](../sv/rtl/input/besm6_ps2_rx.sv)
+Файл: [`sv/rtl/input/besm6_ps2_rx.sv`](../sv/rtl/input/besm6_ps2_rx.sv)
 
-Receives only the device-to-host direction.  It never drives PS/2 clock or
-data and never sends host commands (no reset, no scan-code-set selection, no
-LED commands).
+Принимает только направление от устройства к хосту.  Он никогда не управляет
+тактовым сигналом или данными PS/2 и никогда не отправляет команды хоста (нет
+сброса, нет выбора набора сканкодов, нет команд LED).
 
 ```
 clk, rst
@@ -71,30 +76,32 @@ key_release_o               0xF0 break prefix was present
 frame_error_o               one-cycle bad start/stop/parity
 ```
 
-Protocol details:
+Детали протокола:
 
-- PS/2 clock and data pass through two-flop synchronizers.
-- The synchronized clock is filtered for `FILTER_CYCLES` (default 2) `clk`
-  cycles; a falling edge after that filter samples the synchronized data line.
-- 11-bit frame: start `0`, eight data bits LSB first, odd parity, stop `1`.
-  The parity check is `(^data) ^ parity == 1`.
-- Start, stop or parity failure sets `frame_error_o` for one cycle, emits no
-  key, and clears pending prefix state.
-- Set 2 prefixes: `0xE0` marks an extended key, `0xF0` marks a release.  Thus
-  `E0 75` is an extended make and `E0 F0 75` an extended release.
-- Protocol bytes `FA` (ACK), `AA` (BAT), `FC` (resend), `FD`, `FE` and `EE`
-  (echo) are filtered and never reported as keys.
-- `E1` (Pause/Break prefix) is consumed, but its multi-byte sequence is
-  **not decoded**.  Do not rely on Pause/Break.
-- There is no typematic repeat suppression: the keyboard decides repeats and
-  the receiver reports every make/break event it sees.
+- Тактовый сигнал и данные PS/2 проходят через двухтриггерные синхронизаторы.
+- Синхронизированный тактовый сигнал фильтруется на `FILTER_CYCLES` (по
+  умолчанию 2) такта `clk`; падающий фронт после этого фильтра сэмплирует
+  синхронизированную линию данных.
+- 11-битный кадр: старт `0`, восемь бит данных с LSB первым, нечётная
+  чётность, стоп `1`.  Проверка чётности — `(^data) ^ parity == 1`.
+- Сбой старта, стопа или чётности устанавливает `frame_error_o` на один такт,
+  не выдаёт клавишу и сбрасывает состояние ожидающего префикса.
+- Префиксы set 2: `0xE0` отмечает расширенную клавишу, `0xF0` отмечает
+  отпускание.  Так, `E0 75` — расширенный make, а `E0 F0 75` — расширенный
+  release.
+- Байты протокола `FA` (ACK), `AA` (BAT), `FC` (resend), `FD`, `FE` и `EE`
+  (echo) фильтруются и никогда не сообщаются как клавиши.
+- `E1` (префикс Pause/Break) потребляется, но его многобайтная
+  последовательность **не декодируется**.  Не полагайтесь на Pause/Break.
+- Нет подавления типематического повтора: клавиатура решает о повторах, а
+  приёмник сообщает каждое событие make/break, которое видит.
 
-`FILTER_CYCLES=1` disables the glitch filter.  At 33 MHz the filter is only a
-few tens of nanoseconds and does not replace the keyboard's own timing.
+`FILTER_CYCLES=1` отключает фильтр выбросов.  При 33 МГц фильтр — это лишь
+несколько десятков наносекунд, и он не заменяет собственные тайминги клавиатуры.
 
-### 2.2 `besm6_ui_keys` - three Dock keys
+### 2.2 `besm6_ui_keys` — три клавиши Dock
 
-File: [`sv/rtl/input/besm6_ui_keys.sv`](../sv/rtl/input/besm6_ui_keys.sv)
+Файл: [`sv/rtl/input/besm6_ui_keys.sv`](../sv/rtl/input/besm6_ui_keys.sv)
 
 ```
 clk, rst
@@ -106,30 +113,32 @@ key_pressed_o[2:0]          one-cycle debounced press per key
 reset_req_o                 one-cycle optional reset pulse
 ```
 
-Default key mapping:
+Сопоставление клавиш по умолчанию:
 
-| Key | Action |
+| Клавиша | Действие |
 |---|---|
-| `key_i[0]` | next: `0 -> 1 -> 2 -> 0` |
-| `key_i[1]` | previous: `0 -> 2 -> 1 -> 0` |
+| `key_i[0]` | следующая: `0 -> 1 -> 2 -> 0` |
+| `key_i[1]` | предыдущая: `0 -> 2 -> 1 -> 0` |
 | `key_i[2]` | home: `-> 0` |
 
-`reset_key_i` only emits `reset_req_o`; it does not move the page.  For the
-default active-low wiring, tie it to `1'b1` when unused.
+`reset_key_i` выдаёт только `reset_req_o`; он не двигает страницу.  При
+стандартной активной низкой разводке привяжите его к `1'b1`, если он не нужен.
 
-Debounce: the synchronized pin must differ from the stable state for
-`DEBOUNCE_CYCLES` consecutive `clk` cycles.  The default `330_000` is about
-10 ms at 33 MHz.  A press event is emitted once per idle-to-pressed
-transition; holding a key does not repeat.  A bounce restarts the counter.
+Подавление дребезга: синхронизированный вывод должен отличаться от стабильного
+состояния в течение `DEBOUNCE_CYCLES` последовательных тактов `clk`.  Значение
+по умолчанию `330_000` — около 10 мс при 33 МГц.  Событие нажатия выдаётся один
+раз на переход из покоя в нажатие; удержание клавиши не повторяется.  Дребезг
+перезапускает счётчик.
 
-### 2.3 `besm6_uart_key` - UART terminal keys
+### 2.3 `besm6_uart_key` — клавиши терминала UART
 
-File: [`sv/rtl/input/besm6_uart_key.sv`](../sv/rtl/input/besm6_uart_key.sv)
+Файл: [`sv/rtl/input/besm6_uart_key.sv`](../sv/rtl/input/besm6_uart_key.sv)
 
-This block wraps the existing [`besm6_uart`](../sv/rtl/soc/besm6_uart.sv) receiver
-and adds terminal mapping.  The divider is `CLK_HZ / BAUD`; with the board
-clock and `BAUD=115200` this is 286, about +0.16 % from the ideal baud rate.
-`DIV_W=16` matches the existing UART divider port.
+Этот блок оборачивает существующий приёмник
+[`besm6_uart`](../sv/rtl/soc/besm6_uart.sv) и добавляет отображение терминала.
+Делитель — `CLK_HZ / BAUD`; с тактовой платы и `BAUD=115200` это 286, около
++0.16 % от идеальной скорости передачи.  `DIV_W=16` соответствует
+существующему порту делителя UART.
 
 ```
 clk, rst
@@ -144,39 +153,40 @@ raw_o[7:0], raw_valid_o     raw received byte for menus/diagnostics
 frame_error_o               one-cycle bad stop bit
 ```
 
-Special event encoding (`special_o`):
+Кодирование специальных событий (`special_o`):
 
-| Value | Event |
+| Значение | Событие |
 |---:|---|
-| 0 | none |
-| 1 | Enter (CR `0x0D` or LF `0x0A`) |
-| 2 | Backspace (BS `0x08` or DEL `0x7F`) |
-| 3 | ESC (bare escape followed by an unrecognized byte) |
+| 0 | нет |
+| 1 | Enter (CR `0x0D` или LF `0x0A`) |
+| 2 | Backspace (BS `0x08` или DEL `0x7F`) |
+| 3 | ESC (одиночный escape, за которым следует нераспознанный байт) |
 | 4 | Tab (`0x09`) |
 | 5 | F1 |
 | 6 | F2 |
 | 7 | F3 |
 
-F1/F2/F3 select a page directly and also emit the matching special event:
+F1/F2/F3 выбирают страницу напрямую и также выдают соответствующее специальное
+событие:
 
-| Key | Page | Primary sequence | Alternate sequence |
+| Клавиша | Страница | Основная последовательность | Альтернативная последовательность |
 |---|---|---|---|
 | F1 | 0 (АЦПУ) | `ESC O P` | `ESC [ 1 1 ~` |
 | F2 | 1 (Терминал) | `ESC O Q` | `ESC [ 1 2 ~` |
 | F3 | 2 (Debug) | `ESC O R` | `ESC [ 1 3 ~` |
 
-The first form is the xterm SS3 form; the second is the Linux-console CSI
-form.  Both are accepted on purpose.  Other CSI sequences (arrows, Home/End,
-F4+, modifier forms) are consumed and ignored.  A bare ESC followed by an
-unrecognized byte emits special `ESC` and drops that byte.  There is no escape
-timeout: after an ESC byte the parser waits for the next byte.  Other control
-bytes below `0x20` are ignored.  A UART byte with a bad stop bit raises
-`frame_error_o`, is visible on `raw_o`, and never becomes a character or
-special event.
+Первая форма — форма xterm SS3; вторая — форма CSI консоли Linux.  Обе
+принимаются намеренно.  Другие CSI-последовательности (стрелки, Home/End,
+F4+, модифицированные формы) потребляются и игнорируются.  Одиночный ESC,
+за которым следует нераспознанный байт, выдаёт специальное событие `ESC` и
+отбрасывает этот байт.  Тайм-аута escape нет: после байта ESC парсер ждёт
+следующий байт.  Другие управляющие байты ниже `0x20` игнорируются.  Байт UART с
+плохим стоп-битом поднимает `frame_error_o`, виден на `raw_o` и никогда не
+становится символом или специальным событием.
 
-## 3. Unified consumer interface
+## 3. Единый интерфейс потребителя
 
-The clean system-level interface is:
+Чистый системный интерфейс:
 
 ```
 page_sel_o[1:0]     video page, level
@@ -186,22 +196,22 @@ special_o[2:0]      one-cycle special event
 special_valid_o     special_o valid
 ```
 
-Recommended consumer policy:
+Рекомендуемая политика потребителя:
 
-- Treat `page_sel_o` as the current video page; it changes on a UI key press
-  or an F1/F2/F3 terminal sequence.
-- On `char_valid_o`, append `char_o` to the terminal input FIFO/stream.
-- On `special_valid_o`, act on Enter/Backspace/Tab/F1-F3.  F1-F3 also change
-  `page_sel_o`, so a consumer may ignore the special event or use it to
-  acknowledge the page switch.
-- PS/2 events are scancodes, not ASCII.  A PS/2-to-ASCII table is intentionally
-  out of scope here.  Use the UART terminal for text input until such a table
-  and layout handling are added.
+- Рассматривайте `page_sel_o` как текущую страницу видео; она меняется при
+  нажатии клавиши UI или последовательности F1/F2/F3 терминала.
+- По `char_valid_o` добавляйте `char_o` в FIFO/поток ввода терминала.
+- По `special_valid_o` реагируйте на Enter/Backspace/Tab/F1-F3.  F1-F3 также
+  меняют `page_sel_o`, поэтому потребитель может игнорировать специальное
+  событие или использовать его для подтверждения переключения страницы.
+- События PS/2 — это сканкоды, а не ASCII.  Таблица PS/2-в-ASCII намеренно вне
+  рамок здесь.  Используйте терминал UART для текстового ввода, пока такая
+  таблица и обработка раскладки не добавлены.
 
-For a design that accepts both PS/2 and UART F-keys, the PS/2 set-2 make codes
-are `F1=0x05`, `F2=0x06`, `F3=0x04`.  The following small glue gives the same
-direct-page policy as `besm6_uart_key`; ignore release events and extended
-codes:
+Для проекта, принимающего и PS/2, и F-клавиши UART, коды make PS/2 set-2 — это
+`F1=0x05`, `F2=0x06`, `F3=0x04`.  Следующая небольшая связка даёт ту же политику
+прямого выбора страницы, что и `besm6_uart_key`; игнорируйте события отпускания
+и расширенные коды:
 
 ```systemverilog
 always_ff @(posedge clk or posedge rst) begin
@@ -224,84 +234,86 @@ always_ff @(posedge clk or posedge rst) begin
 end
 ```
 
-If the UART F-key path is also used, give it priority over the PS/2 glue and
-drive the same `page_sel_q`.  Add a one-entry terminal RX FIFO before the
-consumer if the terminal can burst faster than the video/terminal logic.
+Если также используется путь F-клавиш UART, дайте ему приоритет над связкой
+PS/2 и управляйте тем же `page_sel_q`.  Добавьте одноуровневый FIFO приёма
+терминала перед потребителем, если терминал может выдавать пакеты быстрее, чем
+логика видео/терминала.
 
-## 4. Board integration notes
+## 4. Заметки по интеграции с платой
 
-- The Tang tops now expose `ps2_clk_i`, `ps2_data_i`, `key_i[2:0]`, the
-  active-low `dock_rst_n_i` and the 50 MHz `clk_50m_i`.  `besm6_tang_video_ui`
-  instantiates `besm6_ps2_rx`, `besm6_ui_keys` and `besm6_uart_key`;
-  `besm6_tang_input` combines their page/terminal events.  See
-  [`tang-video-ui.md`](tang-video-ui.md).
-- Instantiate the keyboard blocks with the board SoC clock
-  (`CLK_HZ=33_000_000` with a 33 MHz PLL, or the 25 MHz divide-by-2 stub) and
-  `BAUD=115200`.  The UART receiver shares the same physical `uart_rx_i` as the
-  existing console UART; this branch uses two parallel receivers, each with the
-  same divider.
-- PS/2 is open-drain and idle high.  Enable pull-ups on the FPGA pins or fit
-  external pull-ups; use a level shifter if the keyboard/adapter drives 5 V.
-- The three user keys are on the Dock and are normally active-low.  Confirm
-  the polarity and pin numbers from the schematic; set `ACTIVE_LOW=0` if the
-  carrier inverts them.
-- Update the CST from the actual Dock schematic.  The active key pins are in
-  `fpga/tang60k/tang60k_dock.cst` / `fpga/tang138k/tang138k_dock.cst`; the
-  optional PS/2 pins are still unassigned because the PMOD/2x20P header map
-  is not in Sipeed's all-pin CST.
+- Верхние уровни Tang теперь предоставляют `ps2_clk_i`, `ps2_data_i`,
+  `key_i[2:0]`, активный низкий `dock_rst_n_i` и сигнал 50 МГц `clk_50m_i`.
+  `besm6_tang_video_ui` создаёт экземпляры `besm6_ps2_rx`, `besm6_ui_keys` и
+  `besm6_uart_key`; `besm6_tang_input` объединяет их события
+  страниц/терминала.  См. [`tang-video-ui.md`](tang-video-ui.md).
+- Создавайте блоки клавиатуры с тактовой SoC платы (`CLK_HZ=33_000_000` с PLL
+  на 33 МГц или заглушкой деления на 2 с 25 МГц) и `BAUD=115200`.  Приёмник
+  UART использует тот же физический `uart_rx_i`, что и существующий консольный
+  UART; эта ветка использует два параллельных приёмника, каждый со своим
+  делителем.
+- PS/2 — открытый сток и простой высокий.  Включите подтяжки на выводах FPGA
+  или поставьте внешние подтяжки; используйте преобразователь уровня, если
+  клавиатура/адаптер выдаёт 5 В.
+- Три пользовательские клавиши находятся на Dock и обычно активны низким
+  уровнем.  Подтвердите полярность и номера выводов по схеме; установите
+  `ACTIVE_LOW=0`, если носитель их инвертирует.
+- Обновите CST по фактической схеме Dock.  Активные выводы клавиш —
+  в `fpga/tang60k/tang60k_dock.cst` / `fpga/tang138k/tang138k_dock.cst`;
+  необязательные выводы PS/2 всё ещё не назначены, потому что карты разъёма
+  PMOD/2x20P нет в CST со всеми выводами от Sipeed.
 
-## 5. Verification
+## 5. Проверка
 
-Directed Icarus testbenches:
+Направленные тестбенчи Icarus:
 
-- [`sv/tb/tb_besm6_ps2_rx.sv`](../sv/tb/tb_besm6_ps2_rx.sv): F1 make
-  (`0x05`), `A` make (`0x1C`), `A` release (`F0 1C`), extended make/break
-  (`E0 75`, `E0 F0 75`), protocol-byte filtering, parity error, bad stop and
-  prefix recovery after an error;
-- [`sv/tb/tb_besm6_ui_keys.sv`](../sv/tb/tb_besm6_ui_keys.sv): next/previous/
-  home page policy, bounce rejection, long-hold single press, optional reset
-  key;
-- [`sv/tb/tb_besm6_uart_key.sv`](../sv/tb/tb_besm6_uart_key.sv): printable
-  bytes, Enter/Backspace/Tab, F1/F2/F3 in both escape forms, page selection,
-  ignored CSI/control bytes and a bad-stop frame.
+- [`sv/tb/tb_besm6_ps2_rx.sv`](../sv/tb/tb_besm6_ps2_rx.sv): нажатие F1
+  (`0x05`), нажатие `A` (`0x1C`), отпускание `A` (`F0 1C`), расширенные make/break
+  (`E0 75`, `E0 F0 75`), фильтрация байтов протокола, ошибка чётности, плохой
+  стоп и восстановление префикса после ошибки;
+- [`sv/tb/tb_besm6_ui_keys.sv`](../sv/tb/tb_besm6_ui_keys.sv): политика
+  страниц (следующая/предыдущая/home), отклонение дребезга, одиночное нажатие при
+  длительном удержании, необязательная клавиша сброса;
+- [`sv/tb/tb_besm6_uart_key.sv`](../sv/tb/tb_besm6_uart_key.sv): печатные
+  байты, Enter/Backspace/Tab, F1/F2/F3 в обеих escape-формах, выбор страницы,
+  игнорируемые CSI/управляющие байты и кадр с плохим стопом.
 
-Run:
+Запуск:
 
 ```powershell
 python -X utf8 -m pytest tests/test_besm6_keyboard.py -v
 ```
 
-Result on this branch: **10 passed** (7 source checks, 3 Icarus simulations).
-These are simulation tests only; they do not prove a real PS/2 adapter, a
-USB host, a pinout, timing closure or board-level keyboard input.
+Результат в этой ветке: **10 passed** (7 проверок исходников, 3 симуляции
+Icarus).  Это только тесты симуляции; они не доказывают реальный адаптер PS/2,
+USB-хост, распиновку, замыкание таймингов или ввод с клавиатуры на уровне
+платы.
 
-## 6. Resource estimate
+## 6. Оценка ресурсов
 
-Yosys `synth_gowin -family gw5a` mapping of each block (not a fit, not a
-place-and-route, not an fmax claim):
+Отображение Yosys `synth_gowin -family gw5a` каждого блока (не fit, не
+place-and-route, не утверждение fmax):
 
-| Block | FF | LUT1..LUT4 primitives | MUX2_LUT5..8 | Notes |
+| Блок | FF | Примитивы LUT1..LUT4 | MUX2_LUT5..8 | Примечания |
 |---|---:|---:|---:|---|
-| `besm6_ps2_rx` | 35 | 56 | 27 | synchronizers, filter, 11-bit FSM, set-2 prefixes |
-| `besm6_ui_keys` | 94 | 99 | 9 | four debounce counters (default 19-bit) |
-| `besm6_uart_key` | 71 | 137 | 11 | existing 8N1 receiver + terminal FSM |
-| **total** | **200** | **292** | **47** | order-of-magnitude estimate |
+| `besm6_ps2_rx` | 35 | 56 | 27 | синхронизаторы, фильтр, 11-битный FSM, префиксы set-2 |
+| `besm6_ui_keys` | 94 | 99 | 9 | четыре счётчика дребезга (по умолчанию 19 бит) |
+| `besm6_uart_key` | 71 | 137 | 11 | существующий приёмник 8N1 + FSM терминала |
+| **итого** | **200** | **292** | **47** | оценка порядка величины |
 
-The debounce counters dominate `besm6_ui_keys`; reducing `DEBOUNCE_CYCLES`
-below 2^17 would save a few dozen FFs.  The UART numbers include the existing
-receiver.  The real Gowin fit may pack LUTs differently.
+Счётчики дребезга доминируют в `besm6_ui_keys`; снижение `DEBOUNCE_CYCLES`
+ниже 2^17 сэкономило бы несколько десятков FF.  Цифры UART включают
+существующий приёмник.  Реальный fit Gowin может иначе упаковывать LUT.
 
-## 7. Known limitations / blockers
+## 7. Известные ограничения / блокеры
 
-- No PS/2 adapter, no PS/2 keyboard, no real board: all PS/2 tests are
-  simulation-only.
-- No USB host on the Dock; a USB keyboard needs a USB-to-PS/2 adapter (or a
-  separate host controller, which this design does not provide).
-- Pin numbers in the CST fragment are placeholders.  The Dock
-  schematic/pinout must be confirmed by the user.
-- PS/2 is receive-only; there are no host commands (reset, scan-code-set
-  selection, LEDs), no Pause/Break decode and no ASCII translation for PS/2
-  scancodes.
-- The text video/UI core and keyboard blocks are integrated into
-  `besm6_tang138k_top` / `besm6_tang60k_top`, but there is no board bitstream,
-  timing closure, monitor test or PS/2 hardware test.
+- Нет адаптера PS/2, нет клавиатуры PS/2, нет реальной платы: все тесты PS/2 —
+  только симуляция.
+- На Dock нет USB-хоста; клавиатуре USB нужен адаптер USB-в-PS/2 (или
+  отдельный хост-контроллер, который этот проект не предоставляет).
+- Номера выводов во фрагменте CST — заполнители.  Схему/распиновку Dock должен
+  подтвердить пользователь.
+- PS/2 только принимает; нет команд хоста (сброс, выбор набора сканкодов,
+  LED), нет декодирования Pause/Break и нет перевода сканкодов PS/2 в ASCII.
+- Текстовое видео/ядро UI и блоки клавиатуры интегрированы в
+  `besm6_tang138k_top` / `besm6_tang60k_top`, но нет board bitstream,
+  замыкания таймингов, теста монитора или аппаратного теста PS/2.

@@ -1,30 +1,31 @@
-# Simulation loops: fast functional, CPU/FPU, peripherals, integration
+# Циклы симуляции: быстрый функциональный, CPU/FPU, периферия, интеграция
 
-This note fixes the **four simulation loops** used by the project, what each
-one proves, and which loop a change must use before it is called verified. It
-also records the cheap-by-default diagnostics policy and the two caches that
-keep repeated runs from rebuilding.
+Эта заметка фиксирует **четыре цикла симуляции**, используемые проектом: что
+доказывает каждый из них и какой цикл должно использовать изменение, прежде чем
+его можно назвать проверенным.  Она также фиксирует политику дешёвой по
+умолчанию диагностики и два кэша, которые избавляют повторные прогоны от
+пересборки.
 
-The loops are not interchangeable. In particular, the fast hybrid loop is a
-functional pre-screen; it is **not media sign-off**.
+Циклы не взаимозаменяемы.  В частности, быстрый гибридный цикл — это
+функциональный предпроверочный экран; он **не** является sign-off носителя.
 
-## 1. Fast functional loop — hybrid Verilator (DPI media)
+## 1. Быстрый функциональный цикл — гибридный Verilator (DPI media)
 
-**Purpose.** Run the hosted `.dub` functional regression and the common
-CPU/print/math/bus/MMU paths quickly, with exact final state, memory and
-decoded output.
+**Назначение.** Быстро прогонять hosted функциональную регрессию `.dub` и общие
+пути CPU/печати/математики/шины/MMU с точным финальным состоянием, памятью и
+декодированным выводом.
 
-**What is real RTL.** The CPU (golden or pipeline), bus, MMU/paging,
-`besm6_math`, `besm6_print`, the extracode wrapper, the machine wrapper and
-the machine testbench, all compiled from the current RTL. Video/scrollback and
-the SoC-level debug bundle are not part of this harness; they belong to the
-peripheral loop below.
+**Что такое реальный RTL.** CPU (golden или конвейер), шина, MMU/страницы,
+`besm6_math`, `besm6_print`, обёртка extracode, обёртка машины и тестбенч
+машины — всё скомпилировано из текущего RTL.  Видео/прокрутка и отладочный
+bundle уровня SoC не входят в этот тестбенч; они относятся к циклу периферии
+ниже.
 
-**What is replaced.** Only `besm6_media` (and its external media-memory
-model) is replaced by `sv/rtl/services/besm6_media_dpi.sv` → `hybrid/media_dpi.cpp` →
-the C++ media model in `hybrid/vendor/`. The shim is **not cycle-accurate**.
+**Что заменяется.** Только `besm6_media` (и его внешняя модель памяти носителя)
+заменяется на `sv/rtl/services/besm6_media_dpi.sv` → `hybrid/media_dpi.cpp` →
+модель носителя на C++ в `hybrid/vendor/`.  Прослойка **не** цикл-точная.
 
-**Run it.**
+**Запуск.**
 
 ```powershell
 # Build the fastest exact variant D (pipeline core + O2); the build script
@@ -41,68 +42,68 @@ python -X utf8 tools/dub_regression.py `
   --jobs 2
 ```
 
-**What a PASS means.** RTL reached STOP and K/H/A/Y/R/C, every one of the
-32768 final memory words, and the decoded `*64`/`*71` output match the C#
-reference. M1..M15 are reported but are not required. Cycle counts are not
-compared because the DPI service is not cycle-accurate.
+**Что означает PASS.** RTL дошёл до STOP, и K/H/A/Y/R/C, каждое из 32768
+финальных слов памяти и декодированный вывод `*64`/`*71` совпадают с эталоном
+C#.  M1..M15 сообщаются, но не обязательны.  Счётчики тактов не сравниваются,
+потому что служба DPI не цикл-точная.
 
-**What a PASS does not mean.** It does **not** replace:
+**Что PASS не означает.** Он **не** заменяет:
 
-- real-RTL media tests (`besm6_media` on Icarus);
-- board-top integration or P&R/timing;
-- the SD/FAT protocol or a real card;
-- the video/UI, scrollback, HDMI or keyboard paths;
-- native MONSYS OS boot.
+- тесты носителя на реальном RTL (`besm6_media` на Icarus);
+- интеграцию верхнего уровня платы или P&R/тайминги;
+- протокол SD/FAT или реальную карту;
+- пути видео/UI, прокрутки, HDMI или клавиатуры;
+- нативную загрузку OS MONSYS.
 
-See `verilator/hybrid/README.md` for the measured build/exec table.
+См. `verilator/hybrid/README.md` для измеренной таблицы сборки/исполнения.
 
-## 2. CPU/FPU loop — core Verilator + lockstep
+## 2. Цикл CPU/FPU — core Verilator + lockstep
 
-**Purpose.** Fast, cycle-level CPU/FPU and pipeline work without the machine
-wrapper or media.
+**Назначение.** Быстрая работа с CPU/FPU и конвейером на уровне тактов без
+обёртки машины или носителя.
 
-**Tools.** `verilator/` core harness (`besm6_core_pipe`), the lockstep
-testbenches (`sv/tb/besm6_core_pipe_lockstep_tb.sv`,
-`besm6_cpu_top_pipe_lockstep_tb.sv`) and the directed FPU/ISA testbenches.
+**Инструменты.** Тестбенч ядра `verilator/` (`besm6_core_pipe`), тестбенчи
+lockstep (`sv/tb/besm6_core_pipe_lockstep_tb.sv`,
+`besm6_cpu_top_pipe_lockstep_tb.sv`) и направленные тестбенчи FPU/ISA.
 
 ```powershell
 powershell -File verilator/build.ps1
 python -X utf8 -m pytest tests/test_besm6_core_pipe_lockstep.py -q
 ```
 
-**Use it for.** Decoder/ALU/hazard/FPU changes, CPI checks, and
-golden-core/pipeline equivalence. It is not a `.dub` regression and does not
-prove media or the full SoC.
+**Используйте для.** Изменений декодера/ALU/hazard/FPU, проверок CPI и
+эквивалентности golden-ядра/конвейера.  Это не регрессия `.dub` и не
+доказательство носителя или полной SoC.
 
-## 3. Peripherals loop — small directed RTL testbenches
+## 3. Цикл периферии — малые направленные тестбенчи RTL
 
-**Purpose.** Prove one peripheral or protocol at a time with a focused
-testbench and a small, deterministic stimulus.
+**Назначение.** Доказывать одну периферию или протокол за раз с
+фокусированным тестбенчем и малым детерминированным стимулом.
 
-**Tools.** The `sv/tb/tb_besm6_*.sv` benches and their pytest wrappers
-(`tests/test_besm6_*.py`): SD SPI/arbiter/sector buffer, FAT directory/file
-stream, media router/store, video text/scrollback, keyboard/PS-2, RTC, DMA,
-boot/loader, etc. Run them with Icarus (and Yosys/Verilator lint where the
-test asks for it).
+**Инструменты.** Тестбенчи `sv/tb/tb_besm6_*.sv` и их обёртки pytest
+(`tests/test_besm6_*.py`): SD SPI/арбитр/секторный буфер, каталог/поток файлов
+FAT, маршрутизатор/хранилище носителя, текстовое видео/прокрутка,
+клавиатура/PS-2, RTC, DMA, boot/загрузчик и т.д.  Запускайте их с Icarus (и
+Yosys/Verilator lint, где этого требует тест).
 
 ```powershell
 python -X utf8 -m pytest tests/test_besm6_media_router.py `
   tests/test_besm6_video_text.py -q
 ```
 
-**Use it for.** Any peripheral, protocol, timing or board-glue change. These
-benches are the place for SD/FAT/video/scrollback proof; the hybrid loop
-cannot substitute.
+**Используйте для.** Любых изменений периферии, протокола, таймингов или
+связки платы.  Эти тестбенчи — место для доказательства SD/FAT/видео/прокрутки;
+гибридный цикл их не заменит.
 
-## 4. Integration loop — full RTL / Icarus
+## 4. Цикл интеграции — полный RTL / Icarus
 
-**Purpose.** Sign-off reference for the complete RTL machine, including the
-real `besm6_media`, and the full hosted `.dub` set.
+**Назначение.** Эталон sign-off для полной RTL-машины, включая реальный
+`besm6_media`, и полного hosted набора `.dub`.
 
-**Tools.** `tools/rtl_sim.py` / `tools/dub_regression.py` with Icarus and the
-full `sv/rtl/besm6_rtl.f` file list (`besm6_media` present), plus the
-full-RTL hierarchical Verilator path (`verilator/hier/`) for equivalence.
-The hierarchical path is not a speed replacement for Icarus.
+**Инструменты.** `tools/rtl_sim.py` / `tools/dub_regression.py` с Icarus и
+полным списком файлов `sv/rtl/besm6_rtl.f` (`besm6_media` присутствует), плюс
+иерархический путь Verilator для полного RTL (`verilator/hier/`) для
+эквивалентности.  Иерархический путь не является заменой Icarus по скорости.
 
 ```powershell
 python -X utf8 tools/dub_regression.py `
@@ -110,85 +111,90 @@ python -X utf8 tools/dub_regression.py `
 powershell -File verilator/hier/build_hier_machine.ps1
 ```
 
-**Use it for.** Media changes, final `.dub` sign-off, cycle-level media
-behaviour, and any change where the hybrid result is ambiguous. The 13/13
-hosted `.dub` result on Icarus is the reference; the hybrid 13/13 is a
-pre-screen.
+**Используйте для.** Изменений носителя, финального sign-off `.dub`,
+поведения носителя на уровне тактов и любого изменения, где гибридный результат
+неоднозначен.  Результат 13/13 hosted `.dub` на Icarus — эталон; гибридные 13/13
+— предпроверочный экран.
 
-## Which loop must I run?
+## Какой цикл мне запускать?
 
-| Change | Minimum loop | Also required |
+| Изменение | Минимальный цикл | Также требуется |
 | --- | --- | --- |
-| CPU/ALU/decoder/FPU/pipeline | CPU/FPU (core Verilator + lockstep) | fast functional for hosted `.dub` |
-| Bus/MMU/extracode/print/math | fast functional (hybrid) | integration for media-adjacent changes |
-| `besm6_media`, E57/E70/E71, drums/disks/tapes | **peripherals directed RTL + integration (real `besm6_media`)** | fast functional only as a pre-screen |
-| SD/FAT/loader | peripherals directed RTL | integration |
-| Video/scrollback/HDMI/keyboard | peripherals directed RTL | board top when claimed |
-| Board top / P&R / timing | synthesis/P&R flow, not this document | measured numbers only |
+| CPU/ALU/декодер/FPU/конвейер | CPU/FPU (core Verilator + lockstep) | быстрый функциональный для hosted `.dub` |
+| Шина/MMU/extracode/печать/математика | быстрый функциональный (гибрид) | интеграция для изменений рядом с носителем |
+| `besm6_media`, E57/E70/E71, барабаны/диски/ленты | **направленный RTL периферии + интеграция (реальный `besm6_media`)** | быстрый функциональный только как предпроверка |
+| SD/FAT/загрузчик | направленный RTL периферии | интеграция |
+| Видео/прокрутка/HDMI/клавиатура | направленный RTL периферии | верхний уровень платы, когда утверждается |
+| Верхний уровень платы / P&R / тайминги | поток синтеза/P&R, не этот документ | только измеренные цифры |
 
-## Media rule
+## Правило носителя
 
-**Any change to media semantics always requires a real-RTL media test.** The
-hybrid C++ model is a copy of the standalone media model; it can be fast and
-functionally exact for the hosted fixtures while still not being the RTL
-`besm6_media` you are changing. A hybrid PASS on `assem`, the B examples or
-Dhrystone is not evidence that an E57/E70/E71, drum, disk, tape, SD or FAT
-change is correct. Run the directed media benches and the full-RTL Icarus
-`.dub` set before claiming a media change is verified.
+**Любое изменение семантики носителя всегда требует теста носителя на реальном
+RTL.**  Гибридная модель C++ — копия автономной модели носителя; она может быть
+быстрой и функционально точной для hosted фикстур, но при этом всё равно не
+будет тем RTL `besm6_media`, который вы меняете.  Гибридный PASS на `assem`,
+примерах B или Dhrystone не является свидетельством того, что изменение
+E57/E70/E71, барабана, диска, ленты, SD или FAT корректно.  Запускайте
+направленные тестбенчи носителя и полный RTL-набор Icarus `.dub`, прежде чем
+утверждать, что изменение носителя проверено.
 
-## Diagnostics are cheap by default
+## Диагностика по умолчанию дешёвая
 
-The fast loop is a regression, not a debugger. Defaults:
+Быстрый цикл — это регрессия, а не отладчик.  По умолчанию:
 
-- no VCD/FST dump;
-- no per-instruction `$display` / typed trace;
-- no periodic or per-service full memory dump;
-- one final state line, one final 32768-word memory image and the decoded
-  output stream, which are the evidence the comparison needs.
+- нет дампа VCD/FST;
+- нет `$display` на каждую инструкцию / типизированной трассы;
+- нет периодического или после-каждой-службы полного дампа памяти;
+- одна финальная строка состояния, один финальный образ памяти на 32768 слов и
+  декодированный выходной поток, которые и есть свидетельства, нужные
+  сравнению.
 
-If a job is not `PASS`, rerun **only that job** with a bounded trace:
+Если задание не `PASS`, перезапустите **только это задание** с ограниченной
+трассой:
 
 ```powershell
 python -X utf8 tools/dub_regression.py ... --only <job> --trace-on-fail
 ```
 
-`--trace-on-fail` re-runs the failing job once with `+TRACE=1`,
-`+TRACEFROM` anchored at the failure's retired count, and a stride that keeps
-the log under `--trace-max-lines` (default 4000) over `--trace-window`
-retired instructions (default 20000). The original `+CHAROUT`/`+DUMPMEM`
-evidence is untouched. The current machine testbench has no snapshot/restore,
-so the supported form is a bounded rerun of the failing tail; when a
-checkpoint is available, prefer restoring it and rerunning only the failing
-segment.
+`--trace-on-fail` один раз перезапускает неудачное задание с `+TRACE=1`,
+`+TRACEFROM`, привязанным к счётчику retired на момент сбоя, и шагом, который
+удерживает лог под `--trace-max-lines` (по умолчанию 4000) на протяжении
+`--trace-window` retired-инструкций (по умолчанию 20000).  Исходные
+свидетельства `+CHAROUT`/`+DUMPMEM` не трогаются.  Текущий тестбенч машины не
+имеет snapshot/restore, поэтому поддерживаемая форма — ограниченный перезапуск
+неудачного хвоста; когда доступен checkpoint, предпочтительнее восстановить его
+и перезапустить только неудачный сегмент.
 
-## Build and reference caches
+## Кэши сборки и эталона
 
-**Hybrid build cache.** `verilator/hybrid/build_hybrid_machine.ps1` hashes the
-RTL file list, every included `.sv`/`.svh`, the testbench, the C++ media
-sources and headers, the build recipe, the defines, the Verilator/C++
-versions and the optimization flags. The fingerprint is printed and written
-to `build-info.txt` / `fingerprint.txt`. Same fingerprint → reuse the
-executable (local build or shared cache); any changed input → clean rebuild.
-The build's memory watchdog walks only this build's process tree, so it cannot
-kill an unrelated compiler or a concurrent P&R job.
+**Кэш гибридной сборки.** `verilator/hybrid/build_hybrid_machine.ps1` хеширует
+список файлов RTL, каждый включённый `.sv`/`.svh`, тестбенч, исходники и
+заголовки носителя C++, рецепт сборки, define-ы, версии Verilator/C++ и флаги
+оптимизации.  Отпечаток печатается и записывается в `build-info.txt` /
+`fingerprint.txt`.  Тот же отпечаток → повторное использование исполняемого
+файла (локальная сборка или общий кэш); любой изменённый вход → чистая
+пересборка.  Сторож памяти сборки обходит только дерево процессов этой сборки,
+поэтому он не может убить несвязанный компилятор или параллельное задание P&R.
 
-**C# reference cache.** `tools/dub_regression.py` builds `CSharpBridge` once
-before the workers start and caches the exact `csharp-fixture` directory under
-`--cache-dir` (default `%TEMP%\opencode\besm6-dub-cache`). The key includes
-the `.dub` bytes, the tape images used by the reference, the reference source
-identity (or an explicitly supplied executable), the instruction limit and
-`BESM6_EXECUTION_MODEL` / `BESM6_MONBOOT_ONLY`. A hit skips the C# run and
-leaves the export/comparison path unchanged. Delete the cache directory to
-force fresh reference runs.
+**Кэш эталона C#.** `tools/dub_regression.py` собирает `CSharpBridge` один раз
+перед запуском воркеров и кэширует точный каталог `csharp-fixture` под
+`--cache-dir` (по умолчанию `%TEMP%\opencode\besm6-dub-cache`).  Ключ включает
+байты `.dub`, образы лент, используемые эталоном, идентичность исходников
+эталона (или явно заданный исполняемый файл), лимит инструкций и
+`BESM6_EXECUTION_MODEL` / `BESM6_MONBOOT_ONLY`.  Попадание пропускает запуск C#
+и оставляет путь экспорта/сравнения неизменным.  Удалите каталог кэша, чтобы
+принудительно получить свежие прогоны эталона.
 
-Multiple worktrees are safe: the build key is content-based, not path-based,
-and a worktree whose inputs differ computes a different key. A run never
-reuses a cached executable whose fingerprint does not match the current tree.
+Множественные worktree безопасны: ключ сборки основан на содержимом, а не на
+пути, и worktree, входы которого различаются, вычисляет другой ключ.  Прогон
+никогда не повторно использует кэшированный исполняемый файл, отпечаток
+которого не совпадает с текущим деревом.
 
-## Parallelism
+## Параллелизм
 
-`tools/dub_regression.py --jobs N` starts up to N independent jobs after the
-one C# build and the one simulator compile. Start with `--jobs 2` on this
-4-core/8-thread host; A/B against `--jobs 4` for the specific job mix before
-raising it. Each job writes its own directory and result, so separate output
-roots are not required, but a fresh `--out-root` per run is still the rule.
+`tools/dub_regression.py --jobs N` запускает до N независимых заданий после
+одной сборки C# и одной компиляции симулятора.  Начните с `--jobs 2` на этом
+хосте с 4 ядрами/8 потоками; прежде чем повышать, сравните A/B с `--jobs 4` для
+конкретной смеси заданий.  Каждое задание пишет свой каталог и результат,
+поэтому отдельные корни вывода не обязательны, но свежий `--out-root` на прогон
+всё равно является правилом.

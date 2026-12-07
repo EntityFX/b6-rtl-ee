@@ -1,6 +1,6 @@
 # RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты
 
-**BESM-6 RTL architecture and FPGA profiles: verification and measured results (ECP5 timing, Sky130 area)**
+**RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты (тайминг ECP5, площадь Sky130)**
 
 **Автор:** `<ФИО>`
 
@@ -28,17 +28,17 @@
 
 **Ключевые слова:** БЭСМ-6, ПЛИС, FPGA, SystemVerilog, RTL, страничная MMU, свопинг, SD, ECP5, Sky130, CPI, верификация, воспроизводимость.
 
-## 2. Abstract
+## 2. Аннотация
 
-**Background.** BESM-6 is a Soviet 48-bit machine with 15-bit addressing, two 24-bit instructions per word, separate control/arithmetic pipelines, memory protection and extracodes. This paper describes an **RTL prototype** and four FPGA-oriented profiles; no fit, bitstream or board-level fmax is claimed.
+**Контекст.** БЭСМ-6 — советская 48-битная машина с 15-битной адресацией, двумя 24-битными командами в слове, раздельными конвейерами управления и арифметики, защитой памяти и экстракодами. Статья описывает её **RTL-прототип** и четыре FPGA-ориентированных профиля; fit, bitstream или board-level fmax не заявляются.
 
-**Methods.** We present a golden four-phase core (`RPK → PVR → SPOP → IZOP → RETIRE`), a four-stage `IF/ID/EX/MEM-WB` pipeline with a single commit point, an ISA of 50 architectural instructions (80 decoder codes), supervisor/IRQ/debug, a paged MMU with `present/modified/referenced` PTEs and SD-backed swapping, and a shared parameterised layer for XC7A200T, Zynq-7020, Tang 138K and Tang 60K. Verification includes differential comparison against an independent C# oracle on 13 hosted `.dub` jobs, 359 unit tests (6 skipped), 80/80 decoder-code lockstep, 147 directed paged-MMU checks and 36 formal tasks.
+**Методы.** Представлены golden-ядро с четырьмя фазами (`RPK → PVR → SPOP → IZOP → RETIRE`), четырёхстадийный конвейер `IF/ID/EX/MEM-WB` с единственной точкой фиксации, ISA из 50 архитектурных команд (80 кодов декодера), супервизор/IRQ/debug, страничная MMU с PTE `present/modified/referenced` и подкачкой на SD, а также общий параметризуемый слой для XC7A200T, Zynq-7020, Tang 138K и Tang 60K. Верификация включает дифференциальное сравнение с независимым C#-эталоном на 13 hosted `.dub`-заданиях, 359 модульных тестов (6 skipped), lockstep 80/80 кодов декодера, 147 directed-проверок paged-MMU и 36 формальных задач.
 
-**Results.** The golden core and the pre-FPU-split pipeline each pass **13/13** exact hosted jobs (**verified**); the `fpu-pipeline` and `fpu-div-pack` branches also pass **13/13**, with CPI **2.9194** on all 13 for `fpu-div-pack`. On a Lattice ECP5-85F (block-level OOC harness, legacy ABC), post-route fmax is **7.65 / 18.37 / 21.65 MHz** on seed 1 and **22.77 / 20.71 / 22.03 MHz** for `fpu-div-pack` on seeds 1–3 (**measured**); seed 2 for the first three is 7.60 / 17.99 / 20.66 MHz. These are seed samples, not a distribution. Slow path: DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 cycles, +7.4 % LUT4. Sky130 HD only area: **88,609 cells, 2,960 flip-flops, 0.507 mm²** (**measured, area only**, conservative). CPI: **4.190** (golden), **2.776** (pre-FPU-split), **2.9194** (`fpu-div-pack`, all 13).
+**Результаты.** Golden-ядро и pre-FPU-split конвейер проходят **13/13** exact hosted-заданий (**verified**); ветки `fpu-pipeline` и `fpu-div-pack` тоже проходят **13/13**, при CPI **2,9194** на всех 13 для `fpu-div-pack`. На Lattice ECP5-85F (блочная OOC-обвязка, legacy ABC) post-route fmax — **7,65 / 18,37 / 21,65 МГц** на seed 1 и **22,77 / 20,71 / 22,03 МГц** для `fpu-div-pack` на seeds 1–3 (**measured**); seed 2 для первых трёх — 7,60 / 17,99 / 20,66 МГц. Это seed-выборки, а не распределение. Медленный путь: DIV 42→22, PACK/UNPACK 50→8, COUNT/ANX 50→2 такта, +7,4 % LUT4. Sky130 HD — только площадь: **88 609 ячеек, 2 960 триггеров, 0,507 мм²** (**measured, только площадь**, консервативно). CPI: **4,190** (golden), **2,776** (pre-FPU-split), **2,9194** (`fpu-div-pack`, все 13).
 
-**Limitations.** fmax is measured only on ECP5; `fpu-div-pack` has three seeds (**22.77 / 20.71 / 22.03 MHz**, median 22.03), but this is a small sample, not a distribution. Fit/bitstream for the full design on A200T/Zynq/Tang 138K/Tang 60K (60K is 32K-only), ASIC timing, a real SD card and native OS boot are not claimed; `%TEMP%` artifacts are ephemeral and must be archived.
+**Ограничения.** fmax измерен только на ECP5; у `fpu-div-pack` три seed'а (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03), но это малая выборка, а не распределение. Fit/bitstream полного дизайна на A200T/Zynq/Tang 138K/Tang 60K (60K — только 32K), ASIC timing, реальная SD-карта и native OS boot не заявляются; артефакты `%TEMP%` эфемерны и должны быть заархивированы.
 
-**Keywords:** BESM-6, FPGA, SystemVerilog, RTL, paged MMU, swapping, SD, ECP5, Sky130, CPI, verification, reproducibility.
+**Ключевые слова:** БЭСМ-6, FPGA, SystemVerilog, RTL, страничная MMU, свопинг, SD, ECP5, Sky130, CPI, верификация, воспроизводимость.
 
 ## 3. Введение
 
@@ -67,7 +67,7 @@
 | Категория | Содержимое | Уровень |
 |---|---|---|
 | **Реализовано (RTL)** | golden и pipeline ядра; ISA 50/80; supervisor, IRQ, debug; legacy и paged MMU; шина, контроллер памяти, boot, экстракоды; SD SPI; четыре FPGA-профиля; media, drum-router и swap-механизм | RTL-исходники |
-| **Реализовано (FPGA-обвязка)** | A200T/Zynq/Tang 138K/Tang 60K tops, filelists, constraints; paged MMU, 32/64/128K, SD; Zynq AXI4-Lite | RTL, constraints — placeholders |
+| **Реализовано (FPGA-обвязка)** | топы A200T/Zynq/Tang 138K/Tang 60K, списки файлов, ограничения; paged MMU, 32/64/128K, SD; Zynq AXI4-Lite | RTL, ограничения — placeholders |
 | **Проверено (verified)** | 13/13 golden `.dub`; 13/13 pre-FPU-split; 13/13 на ветке 21,65 МГц; 13/13 на `fpu-div-pack`; 359 тестов; 80/80 lockstep; 147 MMU; 36 formal | exact-симуляция / lockstep / formal safety |
 | **Измерено (measured)** | ECP5-85F post-route fmax 7,65/18,37/21,65/22,77 МГц; Sky130 HD area 0,507 мм²; CPI 4,190/2,776/2,9194 | вывод конкретного инструмента |
 | **Оценка (estimate)** | MIPS = f/CPI; ёмкость 6,29 Mb vs B-SRAM; SRAM-площадь 1,2–1,8 мм²; seed-разброс | модель / арифметика |
@@ -95,7 +95,7 @@
 
 Сравнение по возможностям — в табл. 2.
 
-**Таблица 2. Функциональное сравнение.** Данные о чужих проектах — **as reported by the cited project, not independently measured**; прочерк означает «в доступных источниках не найдено», а не «отсутствует в проекте».
+**Таблица 2. Функциональное сравнение.** Данные о чужих проектах — **по данным цитируемого проекта, независимо не измерялись**; прочерк означает «в доступных источниках не найдено», а не «отсутствует в проекте».
 
 | Свойство | MESM-6 [8–10] | SIMH [11] | besm6.net [12] | Настоящая работа |
 |---|---|---|---|---|
@@ -114,7 +114,7 @@
 
 По сравнению с общим RTL-препринтом [`paper-besm6-chip.md`](paper-besm6-chip.md), настоящая работа добавляет четыре группы результатов. Во-первых, страничную MMU с PTE/RP/RZ и page-fault, интегрированную в четыре FPGA-профиля. Во-вторых, SD-backend для media: SPI-контроллер, формат 6 байт/слово, страничный кэш на 12 секторов и dirty write-back. В-третьих, четыре board-профиля с разной ёмкостной стратегией: всё в B-SRAM (A200T), 128K через внешнюю SRAM (Zynq), 128K через внешнюю SRAM или DDR3-seam (Tang 138K), 32K-only с SD-барабанами (Tang 60K). В-четвёртых, измеренную ECP5-частоту после двух последовательных оптимизаций — 2-стадийного FPU и индексирующего fetch-FIFO — плюс pipeline-core OOC fit на GW5AST-138C и Sky130-площадь логики.
 
-**Точная формулировка новизны.** To the best of our knowledge, as of 03.12.2026, using GitHub searches for BESM-6/BESM6 FPGA/RTL/Verilog/SystemVerilog and the pages cited in Table 2, we did not find a published BESM-6 implementation that combines (a) the full supervisor/extracode/IRQ/debug machine, (b) differential exact verification against an independent C# oracle on 13 `.dub` jobs, (c) a paged MMU with a fault/swap mechanism, (d) four parameterised FPGA profiles, and (e) reproducible open-flow ECP5 timing and Sky130 area. Новизна — в **сочетании**, а не в отдельной цифре. Это отрицательное утверждение о просмотренных источниках, а не доказательство отсутствия таких работ.
+**Точная формулировка новизны.** Насколько нам известно, по состоянию на 03.12.2026, при поиске в GitHub по BESM-6/BESM6 FPGA/RTL/Verilog/SystemVerilog и по страницам, цитируемым в табл. 2, мы не нашли опубликованной реализации БЭСМ-6, которая сочетает (a) полную машину supervisor/extracode/IRQ/debug, (b) дифференциальную exact-верификацию против независимого C#-эталона на 13 `.dub`-заданиях, (c) страничную MMU с механизмом fault/swap, (d) четыре параметризуемых FPGA-профиля и (e) воспроизводимый open-flow тайминг ECP5 и площадь Sky130. Новизна — в **сочетании**, а не в отдельной цифре. Это отрицательное утверждение о просмотренных источниках, а не доказательство отсутствия таких работ.
 
 ### 4.5. Связь с предыдущим препринтом
 
@@ -376,12 +376,12 @@ Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2
 
 | Параметр | Значение |
 |---|---|
-| Device / package | Lattice ECP5 `LFE5U-85F`, CABGA381 |
-| Toolchain | Yosys 0.71+140 (`0aea618d4`), `nextpnr-ecp5` 0.11.1-134 |
-| Mapping | `synth_ecp5` до `map_luts`, затем legacy `abc -lut 4`; ABC9 и `synth_xilinx` исключены |
-| Harness | `besm6_core_pipe_ooc`: 2 пина (clk/rst), 274 LFSR-входа, 1396 `(* keep *)`-выхода; core RTL не изменён |
-| Clock constraint | `--freq 33` (30,303 нс), timing-driven P&R |
-| Seeds | baseline: 1 и 2; 2-stage FPU: 1 и 2; index-order FIFO: 1 и 2; 3-stage: 1 |
+| Устройство / корпус | Lattice ECP5 `LFE5U-85F`, CABGA381 |
+| Тулчейн | Yosys 0.71+140 (`0aea618d4`), `nextpnr-ecp5` 0.11.1-134 |
+| Отображение | `synth_ecp5` до `map_luts`, затем legacy `abc -lut 4`; ABC9 и `synth_xilinx` исключены |
+| Обвязка | `besm6_core_pipe_ooc`: 2 пина (clk/rst), 274 LFSR-входа, 1396 `(* keep *)`-выхода; core RTL не изменён |
+| Ограничение такта | `--freq 33` (30,303 нс), timing-driven P&R |
+| Seed'ы | baseline: 1 и 2; 2-stage FPU: 1 и 2; index-order FIFO: 1 и 2; 3-stage: 1 |
 | I/O | Только `clk`/`rst`; board I/O, clock tree и system-level constraints не моделируются |
 | Не моделируется | board-level fmax, Xilinx/Tang, ASIC, реальная память/media, I/O timing |
 | Что означает число | core-internal reg-to-reg fmax данного netlist/flow/seed, не system fmax |
@@ -413,20 +413,20 @@ Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2
 
 | Метрика | Baseline | 2-stage FPU | + index-order FIFO | 3-stage (cross-check) |
 |---|---:|---:|---:|---:|
-| LUT4 (mapped) | 17 017 core-only | 13 647 | 13 265 | 13 625 |
+| LUT4 (mapped) | 17 017 только ядро | 13 647 | 13 265 | 13 625 |
 | CCU2C | 1 862 | 1 523 | 1 504 | 1 439 |
-| FF (с harness) | 4 270 | 4 541 | 4 545 | 4 821 |
+| FF (с обвязкой) | 4 270 | 4 541 | 4 545 | 4 821 |
 | `TRELLIS_COMB` | — | 17 141 / 83 640 (20,5 %) | 16 711 / 83 640 (20,0 %) | 16 927 / 83 640 (20,2 %) |
 | MULT18X18D | 14 / 156 (9,0 %) | 14 / 156 | 14 / 156 | 14 / 156 |
 | DP16KD | 0 / 208 | 0 / 208 | 0 / 208 | 0 / 208 |
 
-*Таблица 9. Утилизация ECP5-85F, **measured**. FF включает ≈1304 harness-триггера; ядро — ≈2966 (baseline) и ≈3241 (index-order). Нулевой BRAM ожидаем: `besm6_core_pipe` хранит состояние в триггерах; память в этом top не инстанцирована. 7,65-МГц baseline в таблице утилизации — core-only mapped cells, а не harness netlist; сравнивать LUT напрямую между строками нужно с этой оговоркой (R3 minor).*
+*Таблица 9. Утилизация ECP5-85F, **measured**. FF включает ≈1304 harness-триггера; ядро — ≈2966 (baseline) и ≈3241 (index-order). Нулевой BRAM ожидаем: `besm6_core_pipe` хранит состояние в триггерах; память в этом top не инстанцирована. 7,65-МГц baseline в таблице утилизации — core-only mapped cells, а не harness netlist; сравнивать LUT напрямую между строками нужно с этой оговоркой (мелкое замечание R3).*
 
 Логика влезает с запасом: 20–25 % LUT4, 5 % FF, 9 % DSP, 0 BRAM. Это не означает, что весь SoC с 32K × 48 и SD влезет на ECP5: здесь измерено только ядро. Для полной машины нужна память (B-SRAM) и периферия; на ECP5-85F 32K × 48 = 1,57 Mb при 3,7 Mb B-SRAM — ёмкостно возможно, но не размещено и не измерено. **77 МГц на ECP5 для этой микроархитектуры не продемонстрированы**: даже 33 МГц требуют следующей переделки control-пути; 77 МГц потребовали бы другой микроархитектуры и/или другого кристалла.
 
-### 8.2. Optimization ledger
+### 8.2. Реестр оптимизаций
 
-**Таблица 10. Ledger оптимизаций (baseline → 2-stage FPU → index-order FIFO).**
+**Таблица 10. Реестр оптимизаций (baseline → 2-stage FPU → index-order FIFO).**
 
 | Шаг | fmax (measured) | Δ CPI | LUT4 | FF | Принятый компромисс |
 |---|---:|---|---:|---:|---|
@@ -436,7 +436,7 @@ Formal-контур `synth/formal/` содержит **36 задач: 26 PASS, 2
 | + grouped slow FPU (`fpu-div-pack`) | **22,77 МГц** | **−0,52 %** на всех 13 (CPI 2,9347 → 2,9194) | 14 242 | 4 484 | +7,4 % LUT4 за −0,52 % CPI и +5,2 % fmax |
 | 3-stage FPU (cross-check) | 17,92 МГц | +1 такт (не оставлен) | 13 625 | 4 821 | хуже: лимитер уже не FPU |
 
-*Таблица 10. Ledger оптимизаций. fmax — **measured** (seed 1; seed 2 даёт 7,60 / 17,99 / 20,66 МГц; для `fpu-div-pack` — seeds 1–3: 22,77/20,71/22,03 МГц), CPI-дельты — **measured** (для `fpu-div-pack` — на всех 13), LUT/FF — **measured**. Строка 3-stage — cross-check, не принятое решение. Компромисс для index-order FIFO — timing-only, но он не устраняет следующий лимитер (EX hazard/redirect на seed 1; fetch FIFO entry на seed 2), поэтому не является «бесплатным» ускорением. Строка `fpu-div-pack` — первая, где одновременно есть fmax (три seed'а) и CPI на всех 13; разброс 20,71–22,77 МГц.*
+*Таблица 10. Реестр оптимизаций. fmax — **measured** (seed 1; seed 2 даёт 7,60 / 17,99 / 20,66 МГц; для `fpu-div-pack` — seeds 1–3: 22,77/20,71/22,03 МГц), CPI-дельты — **measured** (для `fpu-div-pack` — на всех 13), LUT/FF — **measured**. Строка 3-stage — cross-check, не принятое решение. Компромисс для index-order FIFO — timing-only, но он не устраняет следующий лимитер (EX hazard/redirect на seed 1; fetch FIFO entry на seed 2), поэтому не является «бесплатным» ускорением. Строка `fpu-div-pack` — первая, где одновременно есть fmax (три seed'а) и CPI на всех 13; разброс 20,71–22,77 МГц.*
 
 ### 8.3. Sky130 HD: площадь логики
 
@@ -446,12 +446,12 @@ Sky130 — только **area**, без timing, placement, CTS, parasitics и p
 
 | Метрика | Значение | Уровень |
 |---|---:|---|
-| Mapped cells | **88 609** | measured (area) |
-| Sequential cells | **2 960** (`dfrtp_1` 2 942, `dfstp_1` 18) | measured |
-| Combinational cells | 85 649 | measured |
-| Total mapped area | **507 197,6928 µm² = 0,507 мм²** | measured (no timing) |
-| Sequential area | 74 093,5616 µm² (14,61 %) | measured |
-| Combinational area | 433 104,1312 µm² (85,39 %) | measured |
+| Mapped-ячейки | **88 609** | measured (area) |
+| Последовательные ячейки | **2 960** (`dfrtp_1` 2 942, `dfstp_1` 18) | measured |
+| Комбинационные ячейки | 85 649 | measured |
+| Общая mapped-площадь | **507 197,6928 µm² = 0,507 мм²** | measured (no timing) |
+| Площадь последовательной логики | 74 093,5616 µm² (14,61 %) | measured |
+| Площадь комбинационной логики | 433 104,1312 µm² (85,39 %) | measured |
 | Generic `besm6_core_pipe` (ср. точка) | 76 212 cells / 2 960 FF | measured (generic) |
 | Generic golden `besm6_core` | 181 304 cells / 1 239 FF | measured (generic) |
 
@@ -463,7 +463,7 @@ Sky130 — только **area**, без timing, placement, CTS, parasitics и p
 
 ### 8.4. CPI и IPS
 
-CPI измерен на `.dub`-прогонах: это такты RTL-симулятора, делённые на retired. Golden-агрегат — 203 522 738 / 48 575 982 = **4,190**. Pre-FPU-split pipeline — **2,776** (134 865 677 / 48 575 982). Ветка `fpu-pipeline` (21,65 МГц): exactness 13/13, но CPI там не пересчитывался на всех 13; для четырёх FPU-насыщенных программ (`assem`, `fortran`, `ftn`, `pascal`) 2-stage FPU дал 3,004 → 3,072 (+0,069). Ветка `fpu-div-pack` (22,77 МГц на seed 1; seeds 1–3: 20,71–22,77): **13/13** exact и CPI **2,9194** на всех 13 (141 814 844 / 48 575 982) против 2,9347 baseline — **−739 670 тактов, −0,52 %**. Это **первая конфигурация с одновременно измеренными fmax и CPI на всех 13**; остающееся ограничение — три seed'а и только ECP5.
+CPI измерен на `.dub`-прогонах: это такты RTL-симулятора, делённые на retired. Golden-агрегат — 203 522 738 / 48 575 982 = **4,190**. Pre-FPU-split pipeline — **2,776** (134 865 677 / 48 575 982). Ветка `fpu-pipeline` (21,65 МГц): exact-совпадение 13/13, но CPI там не пересчитывался на всех 13; для четырёх FPU-насыщенных программ (`assem`, `fortran`, `ftn`, `pascal`) 2-stage FPU дал 3,004 → 3,072 (+0,069). Ветка `fpu-div-pack` (22,77 МГц на seed 1; seeds 1–3: 20,71–22,77): **13/13** exact и CPI **2,9194** на всех 13 (141 814 844 / 48 575 982) против 2,9347 baseline — **−739 670 тактов, −0,52 %**. Это **первая конфигурация с одновременно измеренными fmax и CPI на всех 13**; остающееся ограничение — три seed'а и только ECP5.
 
 **Таблица 12. Иллюстративная MIPS-оценка (не результат).**
 
@@ -504,7 +504,7 @@ CPI измерен на `.dub`-прогонах: это такты RTL-симу�
 
 Из таблицы следуют разные выводы, и их важно не смешивать. По **исторической таблице avg** ADD быстрее в 13,1×, MUL — в 21,5×, DIV — в 2,84×, PACK — в 2,52×, COUNT — в 2,67×, ANX — в 1,52×. По **историческому min** картина иная: DIV 47 циклов × 110 нс = 5170 нс против наших 1940 нс, то есть 2,67×; ADD min 5 × 110 = 550 нс против 92 нс, то есть 6,0×. По **sensitivity-модели** `Besm6Timing` наш ADD/MUL быстрее в 2,2×/7,6×, а DIV/PACK/COUNT медленнее в 0,62×/0,087×/0,17×: модель использует 2–12 тактов вместо реальных 50–56. Разброс min/avg/max (ADD 5–280, DIV 47–174) показывает, почему одна цифра «во сколько раз» без указания источника, УУ/АУ и статистики некорректна.
 
-Современный pipelined ALU и умножитель действительно быстрее итеративной нормализации оригинала. Итеративные DIV/PACK/COUNT остаются дорогими: 42/50 тактов — это FSM-латентность, а не задержка комбинационного пути и не STA. По исторической таблице они всё равно быстрее в 2,5–2,8×, но по упрощённой модели выглядят медленнее. ANX — единственный случай, где мы близки к историческому avg (1,52×) и хуже исторического min (7 × 110 = 770 нс против 2310 нс, то есть в 3,0× медленнее). Branch penalty в таблице — это штраф за taken branch/redirect, а не полная латентность ветви; сравнивать его с УУ 7 напрямую нельзя. **Аннотация не подразумевает hardware latency comparison**: это сравнение RTL/FSM-латентностей с документированными оценками.
+Современный pipelined ALU и умножитель действительно быстрее итеративной нормализации оригинала. Итеративные DIV/PACK/COUNT остаются дорогими: 42/50 тактов — это FSM-латентность, а не задержка комбинационного пути и не STA. По исторической таблице они всё равно быстрее в 2,5–2,8×, но по упрощённой модели выглядят медленнее. ANX — единственный случай, где мы близки к историческому avg (1,52×) и хуже исторического min (7 × 110 = 770 нс против 2310 нс, то есть в 3,0× медленнее). Branch penalty в таблице — это штраф за taken branch/redirect, а не полная латентность ветви; сравнивать его с УУ 7 напрямую нельзя. **Аннотация не подразумевает сравнения аппаратных задержек**: это сравнение RTL/FSM-латентностей с документированными оценками.
 
 ## 9. Обсуждение
 
@@ -514,7 +514,7 @@ CPI измерен на `.dub`-прогонах: это такты RTL-симу�
 
 Цена решения — не побитовая реконструкция исторических регистров приписки/защиты и добавленные PTE-биты; сама геометрия 32 × 1024 сохранена. При 128K физической памяти и 32 виртуальных листах по 1024 слова виртуальное пространство остаётся 32K, как у оригинала; расширение до 512K не является целью. Историческая ОС ожидала регистры приписки и защиты и подкачивала листы с барабана/диска; текущий модуль совместим по геометрии и механизму, но добавляет fault/PTE-слой. Это осознанное расширение, а не замена геометрии (табл. 3).
 
-### 9.2. Paging opt-in
+### 9.2. Paging как опция
 
 Paging выключен по умолчанию: `PAGED_MMU=0`, `paging_enable_i=0`, `mmu_bypass_i=1`. Это сохраняет 13/13 и direct/identity-путь, а также позволяет использовать legacy-MMU без PTE. Включение paging добавляет две копии PTE (fetch/data), OR-merge статусных битов, sticky fault и RP/RZ import. Аппаратная цена невелика: 32 × 16 бит на копию, плюс комбинационная проверка; но paging удлиняет адресный путь и требует программной инициализации PTE до первого доступа. В FPGA-профилях это выражено через CSR/MMIO; на Zynq policy живёт на ARM, на Tang зарезервирован AE350, на A200T — будущий контроллер.
 
@@ -526,13 +526,13 @@ Baseline FPU имел комбинационный fast path и критичес
 
 Третья стадия FPU не дала прироста (17,92 МГц) и не оставлена: лимитер сместился на fetch-FIFO, а дополнительный такт стоил бы CPI. Это пример того, что pipelining эффективен только до тех пор, пока режется доминирующий путь; после смены лимитера следующая стадия может быть вредной.
 
-### 9.4. Index-order FIFO: timing-only
+### 9.4. Index-order FIFO: только тайминг
 
 Исходный fetch-FIFO компактировал 65-битные записи широким mux'ом; после FPU-сплита этот mux стал критическим путём (54,44 нс). Переделка хранит данные в фиксированных слотах, а компактит только массив 2–3-битных индексов `order_q`; `entry_o` — 4:1/8:1 mux по `order_q[0]`. Логическая запись остаётся 65-битной (`word+addr+h+fetch_fault`), но физически мультиплексируется не 65-битное поле, а индекс, поэтому текст и рис. 4 согласованы. Инвалидация сравнивает адреса слотов, push/pop/flush сохраняют семантику. Результат — 21,65 МГц (46,18 нс), +17,9 % к 18,37 МГц на seed 1 (на seed 2: 20,66 vs 17,99 МГц, +14,8 %), при том же числе тактов и том же retired/state/memory/output. Это **timing-only** изменение: CPI не меняется, архитектура не меняется; `assem`-циклы совпали с предыдущим 2-stage прогоном. LUT4 даже уменьшился (13 647 → 13 265), FF почти не изменился (4 541 → 4 545).
 
 После переделки на seed 1 лимитер — hazard/forwarding-конус, а не FIFO; на seed 2 снова виден `ex_wb_reg_q → u_fetch_fifo.entry_q`. Следующий шаг — зарегистрировать branch/flush/fetch-control, что добавит такт на taken branch/redirect и потребует нового CPI-анализа. Это уже не «бесплатная» оптимизация, а смена микроархитектуры.
 
-### 9.5. Grouped slow path FPU: −0,52 % CPI и +5,2 % fmax
+### 9.5. Групповой slow path FPU: −0,52 % CPI и +5,2 % fmax
 
 Медленный путь (DIV/PACK/UNPACK/COUNT/ANX) был потактовым FSM'ом: DIV — 42 такта commit, PACK/UNPACK — 50, COUNT/ANX — 50. Переработка разворачивает циклы `besm6_fpu_pkg` в группы: DIV выполняет две non-restoring итерации за такт (radix-4, тот же early `stop`/2^39 shortcut), PACK/UNPACK — 8 бит за такт через общий group-datapath, COUNT/ANX — параллельные popcount/leading-one. Результат: DIV 22, PACK/UNPACK 8, COUNT/ANX 2 такта commit; fast path не затронут.
 
@@ -595,7 +595,7 @@ python -X utf8 tools/ci_run.py --mode fast `
   --out-dir "$env:TEMP\opencode\b6-ci"
 ```
 
-13/13 golden (fresh out-root; длинный прогон):
+13/13 golden (свежий out-root; длинный прогон):
 
 ```powershell
 python -X utf8 tools/dub_regression.py `
@@ -667,7 +667,7 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 Для 18,37 и 21,65 МГц используются те же команды на ветке `fpu-pipeline` с netlist'ами `ecp5-fastpipe` и `ecp5-fetch3`; отчёты — `%TEMP%\opencode\ecp5-fastpipe\report_33.json` и `%TEMP%\opencode\ecp5-fetch3\report_33.json`. Seed-2 повтор: та же команда с `--seed 2 --timing-allow-fail` и `report_33_seed2.json`.
 
-### 11.3. Run roots
+### 11.3. Каталоги запусков (run roots)
 
 - 13 `.dub`, снимок `b8b964d`: `%TEMP%\opencode\b6-all13-final-20261201\run-20261201-235534-10252`;
 - 13 `.dub`, снимок `97f8a70`: `%TEMP%\opencode\b6-all13-head-20261202\run-20261202-033525-33284`;
@@ -687,7 +687,7 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 Регрессия требует C#-эталона, `CSharpBridge`/`dotnet`, `tapes/` и Icarus; MONSYS/BEMSH — ещё и образов. ECP5/Sky130 воспроизводятся open-source-маршрутом, но требуют OSS CAD Suite и Liberty; Xilinx/Tang fit, ASIC timing и board-level fmax — нет. Formal `mem_queue` — unbounded композиционный PDR и bounded BMC depth 16; прямой PDR — UNKNOWN. Для fetch-FIFO unbounded PDR покрывает control/order/slots, invalidation — только bounded BMC depth 20. Hybrid Verilator — pre-screen, не cycle-accurate и не media signoff.
 
-### 11.5. Data availability (артефакты и SHA-256)
+### 11.5. Доступность данных (артефакты и SHA-256)
 
 **Репозиторий и снимки.** Код и документация — этот репозиторий (MIT), RTL-снимок `0ecbf53`; ветка `fpu-pipeline` — `3e2cd4c`; ветка `fpu-div-pack` — `378e4fd` (слита в main как experimental, `fc0199a`); рукопись — ветка `paper-rev`. Версия рукописи после коммита указывается в истории git; отдельного DOI у репозитория пока нет.
 
@@ -697,28 +697,28 @@ nextpnr-ecp5 --85k --package CABGA381 `
 
 | Артефакт | Расположение | SHA-256 | Статус |
 |---|---|---|---|
-| ECP5 baseline seed 1 report | `%TEMP%\opencode\ecp5\report_33.json` | `9C56900033FD5A84CF7F867E5129CF772DC80F05AF8092DE60B21BC4F005093F` | ephemeral |
-| ECP5 baseline seed 2 report | `%TEMP%\opencode\ecp5\report_33_seed2.json` | `DF76A138D21DF2A73A003FA518FC81006096D04CCEA3FB296A44D62D7ACC615F` | ephemeral |
-| ECP5 2-stage seed 1 report | `%TEMP%\opencode\ecp5-fastpipe\report_33.json` | `6DB5C4C9E5C252ED8219367FF388E962FD49F1453CEBCD012D9726A215B4E2D4` | ephemeral |
-| ECP5 2-stage seed 2 report | `%TEMP%\opencode\ecp5-fastpipe\report_33_seed2.json` | `67D7E8068443E6C2800030A6F67A7933E4C5366C4991479AA72C39E8E1B42A45` | ephemeral |
-| ECP5 index-order seed 1 report | `%TEMP%\opencode\ecp5-fetch3\report_33.json` | `AB2C5084A67C154D63669FC1C10977A414A525CBF076E14E01AC12B4567D1C38` | ephemeral |
-| ECP5 index-order seed 2 report | `%TEMP%\opencode\ecp5-fetch3\report_33_seed2.json` | `A7D37ADB381474DE6098330B33253404C1FDB293BE5346426ED0DDD73739BACA` | ephemeral |
-| ECP5 3-stage cross-check report | `%TEMP%\opencode\ecp5-fastpipe3\report_33.json` | `C5DCD851E91CAA74FB55A3E49687E1B4627DA5549EE0E809388CDF0EF2AC7CDE` | ephemeral |
-| ECP5 `fpu-div-pack` seed 1 report | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed1.json` | `75B0459C0A54FD58A3B9707E348677DCC9DD9D0600EDF8D02232220719B11E93` | ephemeral |
-| ECP5 `fpu-div-pack` seed 2 report | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed2.json` | `19C861E8B4AF486BA2D489F9F8361F0EE59EC1AF10B1A466B2631D33438EA487` | ephemeral |
-| ECP5 `fpu-div-pack` seed 3 report | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed3.json` | `A59D65BFD255805816235585A1D1C3ED8E65AAF907C8D411A151680272725E8C` | ephemeral |
-| `fpu-div-pack` 13/13 `.dub` summary | `%TEMP%\opencode\dub-divpack-final13\run-20261203-195440-12084\summary.json` | `E6568ABCA42E06A9254FF0142BE3AF923DF66390C885AD0341ADA6C2A14FD0DF` | ephemeral |
-| Sky130 `stat -liberty` | `synth/sta/results.txt` | `26823B7AD4938C3939C567870AD95FAD82F886969FBFA017892F81F1073D4308` | in repo |
-| 2-stage/old-FIFO `.dub` summary | `%TEMP%\opencode\b6-fetch2-dub\run-20261203-115608-17264\summary.json` | `8E3FCC33A5E3E8DAB3AC4DEBC38A3AAA28FD883D8FDE8D72B530390E8B722242` | ephemeral |
-| index-order `.dub` summary (assem) | `%TEMP%\opencode\b6-fetch3-dub\run-20261203-121243-71144\summary.json` | `10090AEBB94F16C166B024849C534798788C38B11625A1A26D548A2CB807F645` | ephemeral |
-| index-order `.dub` summary (3 jobs) | `%TEMP%\opencode\b6-fetch3-dub-extra\run-20261203-124537-54100\summary.json` | `C2D36958917FCAA15B44BA69806157DF1A84B9476A3613232DDFA8A819D96BF1` | ephemeral |
-| `b/hello` on old FIFO | `%TEMP%\opencode\b6-fpu-pipe-post-hello\run-20261203-104045-27820\summary.json` | `BE73572F7F9B7148CAC64629B5374DC8F8DD615E924EA863935B325B2058CE9C` | ephemeral |
+| Отчёт ECP5 baseline, seed 1 | `%TEMP%\opencode\ecp5\report_33.json` | `9C56900033FD5A84CF7F867E5129CF772DC80F05AF8092DE60B21BC4F005093F` | эфемерный |
+| Отчёт ECP5 baseline, seed 2 | `%TEMP%\opencode\ecp5\report_33_seed2.json` | `DF76A138D21DF2A73A003FA518FC81006096D04CCEA3FB296A44D62D7ACC615F` | эфемерный |
+| Отчёт ECP5 2-stage, seed 1 | `%TEMP%\opencode\ecp5-fastpipe\report_33.json` | `6DB5C4C9E5C252ED8219367FF388E962FD49F1453CEBCD012D9726A215B4E2D4` | эфемерный |
+| Отчёт ECP5 2-stage, seed 2 | `%TEMP%\opencode\ecp5-fastpipe\report_33_seed2.json` | `67D7E8068443E6C2800030A6F67A7933E4C5366C4991479AA72C39E8E1B42A45` | эфемерный |
+| Отчёт ECP5 index-order, seed 1 | `%TEMP%\opencode\ecp5-fetch3\report_33.json` | `AB2C5084A67C154D63669FC1C10977A414A525CBF076E14E01AC12B4567D1C38` | эфемерный |
+| Отчёт ECP5 index-order, seed 2 | `%TEMP%\opencode\ecp5-fetch3\report_33_seed2.json` | `A7D37ADB381474DE6098330B33253404C1FDB293BE5346426ED0DDD73739BACA` | эфемерный |
+| Отчёт ECP5 3-stage (cross-check) | `%TEMP%\opencode\ecp5-fastpipe3\report_33.json` | `C5DCD851E91CAA74FB55A3E49687E1B4627DA5549EE0E809388CDF0EF2AC7CDE` | эфемерный |
+| Отчёт ECP5 `fpu-div-pack`, seed 1 | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed1.json` | `75B0459C0A54FD58A3B9707E348677DCC9DD9D0600EDF8D02232220719B11E93` | эфемерный |
+| Отчёт ECP5 `fpu-div-pack`, seed 2 | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed2.json` | `19C861E8B4AF486BA2D489F9F8361F0EE59EC1AF10B1A466B2631D33438EA487` | эфемерный |
+| Отчёт ECP5 `fpu-div-pack`, seed 3 | `%TEMP%\opencode\ecp5-divpack-g8\report_33_seed3.json` | `A59D65BFD255805816235585A1D1C3ED8E65AAF907C8D411A151680272725E8C` | эфемерный |
+| Сводка `.dub` 13/13 для `fpu-div-pack` | `%TEMP%\opencode\dub-divpack-final13\run-20261203-195440-12084\summary.json` | `E6568ABCA42E06A9254FF0142BE3AF923DF66390C885AD0341ADA6C2A14FD0DF` | эфемерный |
+| Sky130 `stat -liberty` | `synth/sta/results.txt` | `26823B7AD4938C3939C567870AD95FAD82F886969FBFA017892F81F1073D4308` | в репозитории |
+| Сводка `.dub` 2-stage/старый FIFO | `%TEMP%\opencode\b6-fetch2-dub\run-20261203-115608-17264\summary.json` | `8E3FCC33A5E3E8DAB3AC4DEBC38A3AAA28FD883D8FDE8D72B530390E8B722242` | эфемерный |
+| Сводка `.dub` index-order (assem) | `%TEMP%\opencode\b6-fetch3-dub\run-20261203-121243-71144\summary.json` | `10090AEBB94F16C166B024849C534798788C38B11625A1A26D548A2CB807F645` | эфемерный |
+| Сводка `.dub` index-order (3 job'а) | `%TEMP%\opencode\b6-fetch3-dub-extra\run-20261203-124537-54100\summary.json` | `C2D36958917FCAA15B44BA69806157DF1A84B9476A3613232DDFA8A819D96BF1` | эфемерный |
+| `b/hello` на старом FIFO | `%TEMP%\opencode\b6-fpu-pipe-post-hello\run-20261203-104045-27820\summary.json` | `BE73572F7F9B7148CAC64629B5374DC8F8DD615E924EA863935B325B2058CE9C` | эфемерный |
 
 *Таблица 14. Артефакты и SHA-256. Хэши фиксируют конкретные файлы на 03.12.2026; `%TEMP%`-файлы эфемерны. Рекомендация: собрать bundle (reports, summary.json, Liberty, ключевые логи) и депонировать в Zenodo/OSF с версией и DOI; до депозита DOI не указан и не выдуман.*
 
 **Что нельзя воспроизвести/заявлять.** Vivado/Gowin fit и bitstream, ASIC STA/timing/power, реальная SD-карта, native OS boot. Liberty-файл имеет SHA-256 `EC0E1067A35C8BF20B11E58D1E8AC53326067E4DAC84A125CC1B917A3518D0D9` и корнер `tt_025C_1v80`; другие корнеры не запускались.
 
-### 11.6. Reproducibility statement
+### 11.6. Заявление о воспроизводимости
 
 Числа этой работы воспроизводятся из указанных снимков при наличии C#-эталона, `dotnet`, Icarus, OSS CAD Suite с `nextpnr-ecp5`, Yosys/Slang и Sky130 Liberty. Golden/pipeline `.dub`-регрессия детерминирована на данной трассе; ECP5 fmax зависит от seed/placement, поэтому один seed не является распределением; Sky130-площадь зависит от ABC-скрипта и является консервативной оценкой. Всё, что требует Vivado/Gowin, ASIC STA, реальной SD или native OS, **не воспроизводится** в текущем окружении и не заявляется. Артефакты и SHA-256 — в §11.5; до депозита в Zenodo/OSF они остаются в `%TEMP%` и должны быть заархивированы.
 
@@ -740,17 +740,17 @@ nextpnr-ecp5 --85k --package CABGA381 `
 | Pre-FPU-split pipeline совпадает на 13 | 13/13 PASS, union 3 прогонов | verified | чистый rerun на одном снимке падает |
 | Ветка 21,65 МГц: 13/13 | 13/13 PASS; 30 тестов | verified | повторный прогон даёт FAIL |
 | `fpu-div-pack` (seeds 1–3: 22,77/20,71/22,03 МГц): 13/13 и CPI 2,9194 | 13/13 PASS; 141 814 844 / 48 575 982 | verified + measured | rerun FAIL или CPI не воспроизводится; seed 2–3 даёт существенно иной fmax |
-| Paged MMU: 147 directed checks | 147 checks, 6 pytest | verified (directed) | комбинация PTE/RP/RZ даёт ошибку |
-| Formal: 26 safety PASS | 36 задач, 2 UNKNOWN, 8 expected FAIL | verified (safety, bounded) | counterexample или покрытие вне bound |
-| ECP5 fmax 7,65/18,37/21,65/22,77 МГц | nextpnr reports; seed 2 для 18,37/21,65, seeds 1–3 для `fpu-div-pack` | measured | seed 4–5 существенно ниже или другой flow |
+| Paged MMU: 147 directed-проверок | 147 checks, 6 pytest | verified (directed) | комбинация PTE/RP/RZ даёт ошибку |
+| Formal: 26 PASS по safety | 36 задач, 2 UNKNOWN, 8 expected FAIL | verified (safety, bounded) | counterexample или покрытие вне bound |
+| ECP5 fmax 7,65/18,37/21,65/22,77 МГц | отчёты nextpnr; seed 2 для 18,37/21,65, seeds 1–3 для `fpu-div-pack` | measured | seed 4–5 существенно ниже или другой flow |
 | Sky130 area 0,507 мм² | Yosys/ABC `stat -liberty`, один проход | measured (area only, conservative) | оптимизированный mapping даёт заметно больше (маловероятно) или другой Liberty меняет вывод |
-| CPI 4,190 / 2,776 / 2,9194 | cycles/retired на трассе; 2,9194 — все 13 | measured (deterministic) | rerun меняет такты/retired |
+| CPI 4,190 / 2,776 / 2,9194 | cycles/retired на трассе; 2,9194 — все 13 | measured (deterministic) | повторный прогон меняет такты/retired |
 | Композитная ≈7,8 MIPS | f × 1/CPI (22,77 МГц, CPI 2,9194) | estimate | seed 2–3 fmax или иная модель памяти/wait states |
 | 32/64/128K ёмкостно помещаются (A200T) | 6,29 Mb vs 13,1 Mb | estimate | synthesis/placement показывает non-fit |
 | Tang 60K: только 32K main; 64K/128K и BSRAM-барабаны не влезают | 118 BSRAM; 32K ≈96 блоков; elaboration/smoke/paging PASS | verified (RTL) + estimate (capacity) | synth показывает 32K non-fit или 64K fit |
-| Нет fit/bitstream/board fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K | нет Vivado/Gowin run; OSS core-only 138C 20,31 МГц | not claimed (full design) | появляется полный fit report |
-| Историческое пооперационное сравнение | историческая таблица + RTL FSM | estimate/measured mix | первичное историческое измерение противоречит |
-| 359 тестов | `unittest discover` | measured count, not coverage | coverage analysis показывает дыры |
+| Нет fit/bitstream/board fmax полного дизайна для A200T/Zynq/Tang 138K/Tang 60K | нет прогона Vivado/Gowin; OSS core-only 138C 20,31 МГц | not claimed (полный дизайн) | появляется полный отчёт fit |
+| Историческое пооперационное сравнение | историческая таблица + RTL FSM | смесь estimate/measured | первичное историческое измерение противоречит |
+| 359 тестов | `unittest discover` | измеренное число, а не покрытие | анализ покрытия показывает дыры |
 
 *Таблица 15. Связка «утверждение → доказательство → уровень → фальсификатор». Она делает границы работы проверяемыми, а не декларативными.*
 

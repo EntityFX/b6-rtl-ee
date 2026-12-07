@@ -1,76 +1,77 @@
-# BESM-6 Reference Manual — Volume 1: Basic Architecture
+# Справочное руководство по БЭСМ-6 — Том 1: базовая архитектура
 
-Version 1.0 · 03.12.2026
+Версия 1.0 · 03.12.2026
 
-This volume describes the BESM-6 instruction set as implemented by the RTL in
-this repository. It follows the structure of a typical ISA reference manual:
-numbered chapters, instruction formats, operation pseudocode, exceptions and
-an encoding appendix.
+Этот том описывает набор инструкций БЭСМ-6 в том виде, в каком он реализован
+RTL этого репозитория. Он следует структуре типичного справочного руководства
+по ISA: нумерованные главы, форматы инструкций, псевдокод операций, исключения
+и приложение по кодированию.
 
-## Table of Contents
+## Содержание
 
-- [About this manual](#about-this-manual)
-- [1. Introduction](#1-introduction)
-  - [1.1. Overview of the BESM-6 ISA](#11-overview-of-the-besm-6-isa)
-  - [1.2. Instruction formats](#12-instruction-formats)
-  - [1.3. Assembly instruction formats](#13-assembly-instruction-formats)
-  - [1.4. Conventions used in this manual](#14-conventions-used-in-this-manual)
-- [2. Basic instructions](#2-basic-instructions)
-  - [2.1. Programming model](#21-programming-model)
-  - [2.2. Instruction overview](#22-instruction-overview)
-  - [2.3. Data transfer and stack instructions](#23-data-transfer-and-stack-instructions)
-  - [2.4. Arithmetic and logical instructions](#24-arithmetic-and-logical-instructions)
-  - [2.5. Exponent, shift and mode instructions](#25-exponent-shift-and-mode-instructions)
-  - [2.6. Index-register instructions](#26-index-register-instructions)
-  - [2.7. Control-transfer instructions](#27-control-transfer-instructions)
-  - [2.8. Extracodes and supervisor boundary](#28-extracodes-and-supervisor-boundary)
-  - [2.9. I/O instruction](#29-io-instruction)
-- [3. Exceptions and interrupts](#3-exceptions-and-interrupts)
-- [4. Supervisor and extracode model](#4-supervisor-and-extracode-model)
-- [Appendix A: Instruction encoding](#appendix-a-instruction-encoding)
-- [Appendix B: Opcode summary](#appendix-b-opcode-summary)
-- [Appendix C: Sources and verification](#appendix-c-sources-and-verification)
+- [О руководстве](#о-руководстве)
+- [1. Введение](#1-введение)
+  - [1.1. Обзор ISA БЭСМ-6](#11-обзор-isa-бэсм-6)
+  - [1.2. Форматы инструкций](#12-форматы-инструкций)
+  - [1.3. Форматы ассемблерных инструкций](#13-форматы-ассемблерных-инструкций)
+  - [1.4. Соглашения, принятые в руководстве](#14-соглашения-принятые-в-руководстве)
+- [2. Базовые инструкции](#2-базовые-инструкции)
+  - [2.1. Модель программирования](#21-модель-программирования)
+  - [2.2. Обзор инструкций](#22-обзор-инструкций)
+  - [2.3. Инструкции пересылки и стека](#23-инструкции-пересылки-и-стека)
+  - [2.4. Арифметические и логические инструкции](#24-арифметические-и-логические-инструкции)
+  - [2.5. Инструкции экспоненты, сдвига и режима](#25-инструкции-экспоненты-сдвига-и-режима)
+  - [2.6. Инструкции индексных регистров](#26-инструкции-индексных-регистров)
+  - [2.7. Инструкции передачи управления](#27-инструкции-передачи-управления)
+  - [2.8. Экстракоды и граница супервизора](#28-экстракоды-и-граница-супервизора)
+  - [2.9. Инструкция ввода-вывода](#29-инструкция-ввода-вывода)
+- [3. Исключения и прерывания](#3-исключения-и-прерывания)
+- [4. Модель супервизора и экстракодов](#4-модель-супервизора-и-экстракодов)
+- [Приложение A: кодирование инструкций](#приложение-a-кодирование-инструкций)
+- [Приложение B: сводка опкодов](#приложение-b-сводка-опкодов)
+- [Приложение C: источники и верификация](#приложение-c-источники-и-верификация)
 
-## About this manual
+## О руководстве
 
-This manual covers the **architectural** behaviour of the BESM-6 CPU: which
-registers and memory words change, and which exceptions are possible. It does
-not describe cycle timing, pipeline hazards, electrical timing or physical
-implementation.
+Это руководство охватывает **архитектурное** поведение CPU БЭСМ-6: какие
+регистры и слова памяти изменяются и какие исключения возможны. Оно не
+описывает тактовую синхронизацию, конвейерные hazard'ы, электрический timing
+или физическую реализацию.
 
-Sources:
+Источники:
 
 - RTL: `sv/rtl/common/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
   `besm6_core_pipe.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`;
 - C# reference oracle: `C:\projects\besm6.net\src\Besm6.Architecture\Isa\Opcode.cs`,
   `InstructionCodec.cs`, `RFlags.cs`, `Besm6.Processor\Execution\*`;
-- project notes: [`microarchitecture.md`](microarchitecture.md),
+- заметки проекта: [`microarchitecture.md`](microarchitecture.md),
   [`soc.md`](soc.md), [`verification.md`](verification.md).
 
-> **Scope.** Hosted/diagnostic RTL. `verified=false`,
-> `hardwareOsBootProven=false`, `timingStatus=unknown`. This is not a
+> **Область.** Hosted/diagnostic RTL. `verified=false`,
+> `hardwareOsBootProven=false`, `timingStatus=unknown`. Это не
 > silicon/timing sign-off.
 
-## 1. Introduction
+## 1. Введение
 
-### 1.1. Overview of the BESM-6 ISA
+### 1.1. Обзор ISA БЭСМ-6
 
-BESM-6 is a 48-bit word machine with 15-bit addressing (32 768 words). It has:
+БЭСМ-6 — машина со словом 48 бит и 15-битной адресацией (32 768 слов). Она
+имеет:
 
-- 48-bit accumulator `A`, 48-bit auxiliary/remainder `Y`;
-- 6-bit mode register `R` (РАУ);
-- 15-bit base register `C` with `c_active` (historical `ApplyC`);
-- 15-bit instruction counter `K`, half-word selector `H`;
-- 16 index/modifier registers `I[0..15]`, `I[0]≡0`, `I[15]` — stack pointer;
-- supervisor state for interrupts, extracodes and protection.
+- 48-битный аккумулятор `A`, 48-битный вспомогательный/остаточный `Y`;
+- 6-битный регистр режима `R` (РАУ);
+- 15-битный базовый регистр `C` с `c_active` (исторический `ApplyC`);
+- 15-битный счётчик команд `K`, селектор полуслова `H`;
+- 16 индексных/модифицирующих регистров `I[0..15]`, `I[0]≡0`, `I[15]` — указатель стека;
+- состояние супервизора для прерываний, экстракодов и защиты.
 
-Instructions are 24-bit half-words; a 48-bit word contains two instructions.
-The ISA is **not** a load-store RISC: arithmetic and logical instructions read
-one memory operand and update `A`/`Y`/`R`.
+Инструкции — 24-битные полуслова; 48-битное слово содержит две инструкции.
+ISA **не** является load-store RISC: арифметические и логические инструкции
+читают один операнд из памяти и обновляют `A`/`Y`/`R`.
 
-### 1.2. Instruction formats
+### 1.2. Форматы инструкций
 
-#### 1.2.1. Short format
+#### 1.2.1. Короткий формат
 
 ```text
  23      20 19 18 17      12 11               0
@@ -79,18 +80,18 @@ one memory operand and update `A`/`Y`/`R`.
 +----------+--+--+----------+-----------------+
 ```
 
-| Field | Bits | Meaning |
+| Поле | Биты | Значение |
 |---|---|---|
-| `r` | 23:20 | index register 0..15 |
-| long | 19 | `0` for short format |
-| `E` | 18 | address page select |
-| `opcode` | 17:12 | 6-bit code `000..077` |
-| `addr` | 11:0 | 12-bit address field |
+| `r` | 23:20 | индексный регистр 0..15 |
+| long | 19 | `0` для короткого формата |
+| `E` | 18 | выбор страницы адреса |
+| `opcode` | 17:12 | 6-битный код `000..077` |
+| `addr` | 11:0 | 12-битное поле адреса |
 
-Short address is either `000000..007777` (`E=0`) or `070000..077777`
+Короткий адрес — либо `000000..007777` (`E=0`), либо `070000..077777`
 (`E=1`).
 
-#### 1.2.2. Long format
+#### 1.2.2. Длинный формат
 
 ```text
  23      20 19 18   15 14               0
@@ -99,36 +100,36 @@ Short address is either `000000..007777` (`E=0`) or `070000..077777`
 +----------+--+-------+-----------------+
 ```
 
-| Field | Bits | Meaning |
+| Поле | Биты | Значение |
 |---|---|---|
-| `r` | 23:20 | index register 0..15 |
-| long | 19 | `1` for long format |
-| `opidx` | 18:15 | long opcode index `0..15` |
-| `addr` | 14:0 | full 15-bit address |
+| `r` | 23:20 | индексный регистр 0..15 |
+| long | 19 | `1` для длинного формата |
+| `opidx` | 18:15 | индекс длинного опкода `0..15` |
+| `addr` | 14:0 | полный 15-битный адрес |
 
-Long opcode = `0200 + 010*opidx` (`0200, 0210, …, 0370`).
+Длинный опкод = `0200 + 010*opidx` (`0200, 0210, …, 0370`).
 
-#### 1.2.3. Effective address
+#### 1.2.3. Эффективный адрес
 
 ```text
 base = (addr_field + (c_active ? C : 0)) mod 2^15
 EA   = (base + I[r]) mod 2^15
 ```
 
-Special stack behaviour: if `addr_field == 0` and `r == 15`, loads use
-`I[15]-1` (pop), stores use `I[15]+1` (push). Exact micro-order is in the RTL
-and C# reference.
+Особое поведение стека: если `addr_field == 0` и `r == 15`, загрузки
+используют `I[15]-1` (pop), записи используют `I[15]+1` (push). Точный
+микро-порядок — в RTL и C#-эталоне.
 
-### 1.3. Assembly instruction formats
+### 1.3. Форматы ассемблерных инструкций
 
-The project uses two equivalent spellings:
+В проекте используются два эквивалентных написания:
 
 ```text
 RU:   СЛ   m, r          ; mnemonic, memory operand, index register
 EN:   ADD  r, addr       ; mnemonic, index register, address field
 ```
 
-Examples:
+Примеры:
 
 ```text
 СЛ   0100, 1            ; A = A + Mem[(0100 + I[1]) & 0x7FFF]
@@ -136,110 +137,110 @@ Examples:
 ПБ   0300, 0            ; K = 0300
 ```
 
-The canonical octal code is the primary key in this manual; the RU/EN
-mnemonics are aliases.
+Канонический восьмеричный код — первичный ключ в этом руководстве; мнемоники
+RU/EN — псевдонимы.
 
-### 1.4. Conventions used in this manual
+### 1.4. Соглашения, принятые в руководстве
 
-| Notation | Meaning |
+| Обозначение | Значение |
 |---|---|
-| `Mem[x]` | 48-bit memory word at 15-bit address `x` |
-| `I[r]` | index register `r`; `I[0]=0` |
-| `A`, `Y` | accumulators/registers |
-| `R.Mode` | `Log`, `Mult` or `Add` |
-| `K`, `H` | instruction counter and half selector |
-| `Advance` | go to the next half-word (`H`/`K`) |
-| `EA` | effective address (1.2.3) |
-| `Operation` | pseudocode block |
-| `Exceptions` | architecturally visible faults/traps |
+| `Mem[x]` | 48-битное слово памяти по 15-битному адресу `x` |
+| `I[r]` | индексный регистр `r`; `I[0]=0` |
+| `A`, `Y` | аккумуляторы/регистры |
+| `R.Mode` | `Log`, `Mult` или `Add` |
+| `K`, `H` | счётчик команд и селектор полуслова |
+| `Advance` | переход к следующему полуслову (`H`/`K`) |
+| `EA` | эффективный адрес (1.2.3) |
+| `Operation` | блок псевдокода |
+| `Exceptions` | архитектурно видимые сбои/trap'ы |
 
-Pseudocode uses `=` for assignment and `==` for comparison. All addresses are
-reduced modulo `2^15`; all words are 48-bit.
+В псевдокоде `=` означает присваивание, `==` — сравнение. Все адреса
+приводятся по модулю `2^15`; все слова — 48-битные.
 
-## 2. Basic instructions
+## 2. Базовые инструкции
 
-### 2.1. Programming model
+### 2.1. Модель программирования
 
-#### 2.1.1. Data types
+#### 2.1.1. Типы данных
 
-| Type | Width | Notes |
+| Тип | Ширина | Примечания |
 |---|---:|---|
-| Word | 48 | main memory/register unit |
-| Half-word | 24 | instruction |
-| Address | 15 | 32 768 words |
-| Floating-point | 48 | sign `[40]`, exponent `[47:41]`, mantissa `[39:0]` |
+| Слово | 48 | единица основной памяти/регистра |
+| Полуслово | 24 | инструкция |
+| Адрес | 15 | 32 768 слов |
+| Плавающая точка | 48 | знак `[40]`, экспонента `[47:41]`, мантисса `[39:0]` |
 
-Floating-point exponent is biased by 64; mantissa is 40 bits with a possible
-duplicated sign bit. Exact normalization/rounding is in `besm6_fpu.sv` and
-`besm6_fpu_unit.sv`.
+Экспонента с плавающей точкой смещена на 64; мантисса — 40 бит с возможным
+дублированным битом знака. Точная нормализация/округление — в `besm6_fpu.sv`
+и `besm6_fpu_unit.sv`.
 
-#### 2.1.2. Registers
+#### 2.1.2. Регистры
 
-| Register | Width | Description |
+| Регистр | Ширина | Описание |
 |---|---:|---|
-| `A` | 48 | accumulator |
-| `Y` | 48 | low product / remainder / old A |
-| `R` | 6 | mode and flags (2.1.3) |
-| `C` | 15 | base for `c_active` |
-| `c_active` | 1 | add `C` to the address field |
-| `K` | 15 | instruction counter |
-| `H` | 1 | 0 = left half, 1 = right half |
-| `I[0..15]` | 16×15 | index/modifier; `I[0]=0`, `I[15]` = stack |
-| `I[14]` | 15 | extracode exchange (`I[14] = EA`) |
+| `A` | 48 | аккумулятор |
+| `Y` | 48 | младшая часть произведения / остаток / старое A |
+| `R` | 6 | режим и флаги (2.1.3) |
+| `C` | 15 | база для `c_active` |
+| `c_active` | 1 | прибавить `C` к адресному полю |
+| `K` | 15 | счётчик команд |
+| `H` | 1 | 0 = левая половина, 1 = правая половина |
+| `I[0..15]` | 16×15 | индексный/модифицирующий; `I[0]=0`, `I[15]` = стек |
+| `I[14]` | 15 | обмен экстракода (`I[14] = EA`) |
 
-#### 2.1.3. Register R (РАУ)
+#### 2.1.3. Регистр R (РАУ)
 
-| Bit (oct) | Name | Meaning |
+| Бит (восьм.) | Имя | Значение |
 |---:|---|---|
-| `001` | `NormDisable` | disable normalization |
-| `002` | `RoundDisable` | disable rounding |
-| `004` | `Log` | logical mode |
-| `010` | `Mult` | multiplicative mode |
-| `020` | `Add` | additive mode |
-| `040` | `OvfDisable` | disable overflow interrupt |
+| `001` | `NormDisable` | отключить нормализацию |
+| `002` | `RoundDisable` | отключить округление |
+| `004` | `Log` | логический режим |
+| `010` | `Mult` | мультипликативный режим |
+| `020` | `Add` | аддитивный режим |
+| `040` | `OvfDisable` | отключить прерывание переполнения |
 
-Mode selection:
+Выбор режима:
 
-- additive: `(R & 020) != 0`;
-- multiplicative: `(R & 030) == 010`;
-- logical: `(R & 034) == 004`.
+- аддитивный: `(R & 020) != 0`;
+- мультипликативный: `(R & 030) == 010`;
+- логический: `(R & 034) == 004`.
 
-Instructions that change the mode preserve `NormDisable`, `RoundDisable` and
+Инструкции, меняющие режим, сохраняют `NormDisable`, `RoundDisable` и
 `OvfDisable`.
 
-#### 2.1.4. Memory and addressing
+#### 2.1.4. Память и адресация
 
-- 32 768 × 48-bit words.
-- `EA` per 1.2.3.
-- `I[0]` is always 0; writes to `I[0]` are dropped/normalized.
-- `I[15]` is the stack pointer.
+- 32 768 × 48-битных слов.
+- `EA` согласно 1.2.3.
+- `I[0]` всегда 0; записи в `I[0]` отбрасываются/нормализуются.
+- `I[15]` — указатель стека.
 
-### 2.2. Instruction overview
+### 2.2. Обзор инструкций
 
-| Group | Codes | Examples |
+| Группа | Коды | Примеры |
 |---|---|---|
-| Data transfer / stack | `000–003` | `ATX`, `STX`, `XTS` |
-| Arithmetic / logical | `004–017`, `020–023` | `ADD`, `SUB`, `MUL`, `DIV`, `AND`, `OR` |
-| Exponent / shift / mode | `024–037` | `E+X`, `ASX`, `XTR`, `RTE`, `YTA` |
-| Index registers | `040–047` | `ATI`, `STI`, `ITA`, `ITS`, `MTJ` |
-| Extracodes | `050–077` | `E50..E77` |
-| Long control | `0200–0370` | `UTC`, `WTC`, `VTM`, `UZA`, `UJ` |
-| Supervisor / I/O | `002`, `032`, `033`, `0320` | `MOD`, `EXT`, `I/O`, `IJ` |
+| Пересылка / стек | `000–003` | `ATX`, `STX`, `XTS` |
+| Арифметика / логика | `004–017`, `020–023` | `ADD`, `SUB`, `MUL`, `DIV`, `AND`, `OR` |
+| Экспонента / сдвиг / режим | `024–037` | `E+X`, `ASX`, `XTR`, `RTE`, `YTA` |
+| Индексные регистры | `040–047` | `ATI`, `STI`, `ITA`, `ITS`, `MTJ` |
+| Экстракоды | `050–077` | `E50..E77` |
+| Длинные управляющие | `0200–0370` | `UTC`, `WTC`, `VTM`, `UZA`, `UJ` |
+| Супервизор / ввод-вывод | `002`, `032`, `033`, `0320` | `MOD`, `EXT`, `I/O`, `IJ` |
 
-### 2.3. Data transfer and stack instructions
+### 2.3. Инструкции пересылки и стека
 
 ##### 2.3.1. `ATX` / `ЗП` — `000`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 ATX   r, addr
 ЗП    addr, r
 ```
 
-The `ATX` instruction stores `A` at `EA`. If the encoded form is
-`addr_field == 0 && r == 15`, the data stack pointer is incremented after the
-store.
+Инструкция `ATX` записывает `A` по адресу `EA`. Если кодировка имеет вид
+`addr_field == 0 && r == 15`, указатель стека данных инкрементируется после
+записи.
 
 ```text
 ATX:
@@ -249,18 +250,19 @@ ATX:
         I[15] = (I[15] + 1) & 0x7FFF
 ```
 
-Exceptions: memory write/protection fault.
+Исключения: сбой записи в память/защиты.
 
 ##### 2.3.2. `STX` / `ЗПМ` — `001`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 STX   r, addr
 ЗПМ   addr, r
 ```
 
-Stores `A` at `EA`, pops the data stack and loads the popped word into `A`.
+Записывает `A` по адресу `EA`, снимает слово со стека данных и загружает
+снятое слово в `A`.
 
 ```text
 STX:
@@ -271,18 +273,18 @@ STX:
     R.Mode = Log
 ```
 
-Exceptions: memory write/read/protection fault.
+Исключения: сбой записи/чтения памяти/защиты.
 
 ##### 2.3.3. `XTS` / `СЧМ` — `003`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 XTS   r, addr
 СЧМ   addr, r
 ```
 
-Pushes `A` onto the data stack, then loads the operand.
+Помещает `A` в стек данных, затем загружает операнд.
 
 ```text
 XTS:
@@ -293,11 +295,11 @@ XTS:
     R.Mode = Log
 ```
 
-Exceptions: memory write/read/protection fault.
+Исключения: сбой записи/чтения памяти/защиты.
 
 ##### 2.3.4. `XTA` / `СЧ` — `010`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 XTA   r, addr
@@ -311,17 +313,17 @@ XTA:
     R.Mode = Log
 ```
 
-Stack form (`addr=0, r=15`) reads from `I[15]-1`. Exceptions: memory read
-fault.
+Стековая форма (`addr=0, r=15`) читает из `I[15]-1`. Исключения: сбой чтения
+памяти.
 
-### 2.4. Arithmetic and logical instructions
+### 2.4. Арифметические и логические инструкции
 
-All arithmetic instructions read `Mem[EA]` and update `A`, `Y` and the mode of
-`R`. Exact FPU normalization/rounding is in the FPU implementation.
+Все арифметические инструкции читают `Mem[EA]` и обновляют `A`, `Y` и режим
+`R`. Точная нормализация/округление FPU — в реализации FPU.
 
 ##### 2.4.1. `ADD`, `SUB`, `REVSUB`, `AMX` — `004`, `005`, `006`, `007`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 ADD      r, addr      ; СЛ
@@ -345,12 +347,12 @@ AMX:
     R.Mode = Add
 ```
 
-`Y` receives the rounding/remainder information. Exceptions: overflow,
-denormal/zero where applicable.
+`Y` получает информацию округления/остатка. Исключения: переполнение,
+денормализованное/нулевое значение, где применимо.
 
 ##### 2.4.2. `AND`, `OR`, `XOR` — `011`, `015`, `012`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 AND   r, addr      ; И
@@ -375,7 +377,7 @@ ARX:
     R.Mode = Mult
 ```
 
-Cyclic (end-around carry) addition.
+Циклическое сложение (с переносом из старшего разряда в младший).
 
 ##### 2.4.4. `CHSIGN` / `ЗНАК` — `014`
 
@@ -405,11 +407,12 @@ DIV:
     R.Mode = Mult
 ```
 
-Exceptions: division by zero/denormal — trap/overflow per FPU.
+Исключения: деление на ноль/денормализованное — trap/переполнение согласно
+FPU.
 
 ##### 2.4.7. `PACK`, `UNPACK`, `COUNT`, `ANX` — `020`–`023`
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 PACK    r, addr     ; СБР
@@ -425,7 +428,7 @@ COUNT:   A = cyclic_add(count_ones(A), Mem[EA]); R.Mode = Log
 ANX:     A = cyclic_add(highest_bit(A), Mem[EA]); R.Mode = Log
 ```
 
-### 2.5. Exponent, shift and mode instructions
+### 2.5. Инструкции экспоненты, сдвига и режима
 
 ##### 2.5.1. `E+X`, `E−X`, `E+N`, `E−N` — `024`, `025`, `034`, `035`
 
@@ -471,7 +474,7 @@ YTA:
     }
 ```
 
-### 2.6. Index-register instructions
+### 2.6. Инструкции индексных регистров
 
 ##### 2.6.1. `ATI`, `ITA` — `040`, `042`
 
@@ -499,7 +502,8 @@ STI:
     R.Mode = Log
 ```
 
-Supervisor form may address 32 modifier registers; user form uses 16.
+Форма супервизора может адресовать 32 модифицирующих регистра;
+пользовательская форма использует 16.
 
 ##### 2.6.3. `MTJ`, `J+M` — `044`, `045`
 
@@ -508,7 +512,7 @@ MTJ:  I[addr & 15] = I[r]; I[0] = 0
 J+M:  I[addr & 15] = (I[addr & 15] + I[r]) & 0x7FFF; I[0] = 0
 ```
 
-### 2.7. Control-transfer instructions
+### 2.7. Инструкции передачи управления
 
 ##### 2.7.1. `UTC`, `WTC` — `0220`, `0230`
 
@@ -585,21 +589,21 @@ VLM:
 STOP: halted = true
 ```
 
-Architectural state is preserved.
+Архитектурное состояние сохраняется.
 
-### 2.8. Extracodes and supervisor boundary
+### 2.8. Экстракоды и граница супервизора
 
-Extracodes `050..077` and long `0200/0210` do not contain service semantics in
-the CPU. They form a supervisor trap/vector boundary.
+Экстракоды `050..077` и длинные `0200/0210` не содержат сервисной семантики
+в CPU. Они образуют границу trap/вектора супервизора.
 
-Instruction formats:
+Форматы инструкций:
 
 ```text
 E50..E77  r, addr
 S20/S21   r, addr
 ```
 
-Operation:
+Операция:
 
 ```text
 EXTRACODE:
@@ -611,30 +615,30 @@ EXTRACODE:
     vector = 0x170 / 0x171       ; 0200 / 0210
 ```
 
-Service mapping in the hosted profile:
+Отображение сервисов в hosted-профиле:
 
-| Code | Service |
+| Код | Сервис |
 |---|---|
-| `050..056` | math (`besm6_math`) |
-| `057` | tape/file assignment and transfer |
-| `064` | print/formatting (`besm6_print`) |
-| `070`,`071` | drum/disk/terminal (`besm6_media`) |
+| `050..056` | математика (`besm6_math`) |
+| `057` | назначение и передача лент/файлов |
+| `064` | печать/форматирование (`besm6_print`) |
+| `070`,`071` | барабаны/диски/терминал (`besm6_media`) |
 | `074` | halt/ABI |
-| `060`,`062`,`066` | explicit trap |
+| `060`,`062`,`066` | явный trap |
 | `077` | guest MMIO |
 
-After a successful extracode the CPU performs `SetLogical()`: the mode bits of
-`R` become `Log`; `NormDisable`, `RoundDisable` and `OvfDisable` are preserved.
-If no service is present, the result is a trap/unsupported, never a fabricated
+После успешного экстракода CPU выполняет `SetLogical()`: биты режима `R`
+становятся `Log`; `NormDisable`, `RoundDisable` и `OvfDisable` сохраняются.
+Если сервис отсутствует, результат — trap/unsupported, а не сфабрикованный
 `done`.
 
-See [`soc.md`](soc.md) for the full CPU↔service contract.
+Полный контракт CPU↔сервисы — в [`soc.md`](soc.md).
 
-### 2.9. I/O instruction
+### 2.9. Инструкция ввода-вывода
 
 ##### 2.9.1. `I/O` / `СЧП` / `увв` — `033`
 
-Instruction format:
+Формат инструкции:
 
 ```text
 I/O   r, addr
@@ -648,63 +652,64 @@ I/O:
     A may be updated by the device
 ```
 
-In the machine wrapper this is the media/print dispatch path; in the CPU-only
-model it is a privileged boundary. Unknown device addresses trap, not a silent
-success.
+В машинной обёртке это путь диспетчеризации media/печати; в CPU-only модели
+это привилегированная граница. Неизвестные адреса устройств дают trap, а не
+молчаливый успех.
 
-## 3. Exceptions and interrupts
+## 3. Исключения и прерывания
 
-| Situation | Behaviour |
+| Ситуация | Поведение |
 |---|---|
-| Unknown/reserved opcode | `unsupported`/trap, not NOP |
-| Privileged instruction in user mode | trap/vector |
-| Division by zero/denormal | FPU trap/overflow |
-| Overflow | FPU overflow; interrupt if `OvfDisable=0` |
-| Fetch/operand memory fault | precise fault; instruction does not commit |
-| Extracode without service | trap/unsupported, no fake `done` |
-| Write to `I[0]` | ignored/normalized to 0 |
-| Stack underflow/overflow | modulo-`2^15` pointer, no hardware guard |
+| Неизвестный/резервный опкод | `unsupported`/trap, а не NOP |
+| Привилегированная инструкция в пользовательском режиме | trap/вектор |
+| Деление на ноль/денормализованное | trap/переполнение FPU |
+| Переполнение | переполнение FPU; прерывание, если `OvfDisable=0` |
+| Сбой памяти при выборке/обращении к операнду | точный сбой; инструкция не коммитится |
+| Экстракод без сервиса | trap/unsupported, без фиктивного `done` |
+| Запись в `I[0]` | игнорируется/нормализуется в 0 |
+| Underflow/overflow стека | указатель по модулю `2^15`, аппаратной защиты нет |
 
-Interrupt entry and supervisor return are described in
-[`soc.md`](soc.md) and [`microarchitecture.md`](microarchitecture.md) §7.
+Вход в прерывание и возврат из супервизора описаны в
+[`soc.md`](soc.md) и [`microarchitecture.md`](microarchitecture.md) §7.
 
-## 4. Supervisor and extracode model
+## 4. Модель супервизора и экстракодов
 
-The CPU publishes a clean extracode bus:
+CPU предоставляет чистую шину экстракодов:
 
 ```text
 xc_req, xc_opcode, xc_ea, xc_m14, xc_a, xc_r,
 xc_return_k/h, xc_supervisor, xc_privileged
 ```
 
-The service side returns `done/a/a_we/r/r_we/halt/trap/unsupported`. The CPU
-owns only the transfer decision; it never invents a service result. This is the
-same split used by SIMH, where extracodes vector to a guest handler.
+Сторона сервиса возвращает `done/a/a_we/r/r_we/halt/trap/unsupported`. CPU
+владеет только решением о передаче; он никогда не выдумывает результат
+сервиса. Это то же разделение, что в SIMH, где экстракоды векторизуются в
+гостевой обработчик.
 
-## Appendix A: Instruction encoding
+## Приложение A: кодирование инструкций
 
-### A.1. Short format
+### A.1. Короткий формат
 
-| Bits | Field |
+| Биты | Поле |
 |---|---|
 | 23:20 | `r` |
-| 19 | `0` (short) |
+| 19 | `0` (короткий) |
 | 18 | `E` |
 | 17:12 | `opcode[5:0]` |
 | 11:0 | `addr[11:0]` |
 
-### A.2. Long format
+### A.2. Длинный формат
 
-| Bits | Field |
+| Биты | Поле |
 |---|---|
 | 23:20 | `r` |
-| 19 | `1` (long) |
+| 19 | `1` (длинный) |
 | 18:15 | `opidx[3:0]` |
 | 14:0 | `addr[14:0]` |
 
-### A.3. Worked example
+### A.3. Разобранный пример
 
-`СЛ 0100, 1` — `ADD`, `r=1`, `addr=0100` (octal 100 = 64):
+`СЛ 0100, 1` — `ADD`, `r=1`, `addr=0100` (восьмеричное 100 = 64):
 
 ```text
 raw24 = (1 << 20) | (004 << 12) | 0100
@@ -712,120 +717,120 @@ raw24 = (1 << 20) | (004 << 12) | 0100
       = 0x104040
 ```
 
-### A.4. Half-word selection
+### A.4. Выбор полуслова
 
 ```text
 H=0 -> instruction = word[47:24]   (left half)
 H=1 -> instruction = word[23:0]    (right half)
 ```
 
-## Appendix B: Opcode summary
+## Приложение B: сводка опкодов
 
-### B.1. Short codes `000..037`
+### B.1. Короткие коды `000..037`
 
-| Code | RU | EN | Group |
+| Код | RU | EN | Группа |
 |---:|---|---|---|
-| `000` | ЗП | ATX | data |
-| `001` | ЗПМ | STX | data/stack |
-| `002` | РЕГ | MOD | supervisor |
-| `003` | СЧМ | XTS | data/stack |
-| `004` | СЛ | ADD | arithmetic |
-| `005` | ВЧ | SUB | arithmetic |
-| `006` | ВЧОБ | REVSUB | arithmetic |
-| `007` | ВЧАБ | AMX | arithmetic |
-| `010` | СЧ | XTA | data |
-| `011` | И | AND | logical |
-| `012` | НТЖ | XOR | logical |
-| `013` | СЛЦ | ARX | arithmetic |
-| `014` | ЗНАК | CHSIGN | arithmetic |
-| `015` | ИЛИ | OR | logical |
-| `016` | ДЕЛ | DIV | arithmetic |
-| `017` | УМН | MUL | arithmetic |
-| `020` | СБР | PACK | bit |
-| `021` | РЗБ | UNPACK | bit |
-| `022` | ЧЕД | COUNT | bit |
-| `023` | НЕД | ANX | bit |
-| `024` | СЛП | E+X | exponent |
-| `025` | ВЧП | E−X | exponent |
-| `026` | СД | ASX | shift |
-| `027` | РЖ | XTR | mode |
-| `030` | СЧРЖ | RTE | mode |
-| `031` | СЧМР | YTA | mode |
-| `032` | ЗПП | EXT | I/O |
-| `033` | СЧП | I/O | I/O |
-| `034` | СЛПА | E+N | exponent |
-| `035` | ВЧПА | E−N | exponent |
-| `036` | СДА | ASN | shift |
-| `037` | РЖА | NTR | mode |
+| `000` | ЗП | ATX | данные |
+| `001` | ЗПМ | STX | данные/стек |
+| `002` | РЕГ | MOD | супервизор |
+| `003` | СЧМ | XTS | данные/стек |
+| `004` | СЛ | ADD | арифметика |
+| `005` | ВЧ | SUB | арифметика |
+| `006` | ВЧОБ | REVSUB | арифметика |
+| `007` | ВЧАБ | AMX | арифметика |
+| `010` | СЧ | XTA | данные |
+| `011` | И | AND | логика |
+| `012` | НТЖ | XOR | логика |
+| `013` | СЛЦ | ARX | арифметика |
+| `014` | ЗНАК | CHSIGN | арифметика |
+| `015` | ИЛИ | OR | логика |
+| `016` | ДЕЛ | DIV | арифметика |
+| `017` | УМН | MUL | арифметика |
+| `020` | СБР | PACK | биты |
+| `021` | РЗБ | UNPACK | биты |
+| `022` | ЧЕД | COUNT | биты |
+| `023` | НЕД | ANX | биты |
+| `024` | СЛП | E+X | экспонента |
+| `025` | ВЧП | E−X | экспонента |
+| `026` | СД | ASX | сдвиг |
+| `027` | РЖ | XTR | режим |
+| `030` | СЧРЖ | RTE | режим |
+| `031` | СЧМР | YTA | режим |
+| `032` | ЗПП | EXT | ввод-вывод |
+| `033` | СЧП | I/O | ввод-вывод |
+| `034` | СЛПА | E+N | экспонента |
+| `035` | ВЧПА | E−N | экспонента |
+| `036` | СДА | ASN | сдвиг |
+| `037` | РЖА | NTR | режим |
 
-### B.2. Index codes `040..047`
+### B.2. Индексные коды `040..047`
 
-| Code | RU | EN | Group |
+| Код | RU | EN | Группа |
 |---:|---|---|---|
-| `040` | УИ | ATI | index |
-| `041` | УИМ | STI | index/stack |
-| `042` | СЧИ | ITA | index |
-| `043` | СЧИМ | ITS | index/stack |
-| `044` | УИИ | MTJ | index |
-| `045` | СЛИ | J+M | index |
-| `046` | СОП | — | reserved |
-| `047` | Э47 | — | reserved |
+| `040` | УИ | ATI | индекс |
+| `041` | УИМ | STI | индекс/стек |
+| `042` | СЧИ | ITA | индекс |
+| `043` | СЧИМ | ITS | индекс/стек |
+| `044` | УИИ | MTJ | индекс |
+| `045` | СЛИ | J+M | индекс |
+| `046` | СОП | — | резерв |
+| `047` | Э47 | — | резерв |
 
-### B.3. Extracodes `050..077`
+### B.3. Экстракоды `050..077`
 
-| Code | RU | EN | Service |
+| Код | RU | EN | Сервис |
 |---:|---|---|---|
-| `050..056` | Э50..Э56 | E50..E56 | math |
-| `057` | Э57 | E57 | tape/file |
+| `050..056` | Э50..Э56 | E50..E56 | математика |
+| `057` | Э57 | E57 | ленты/файлы |
 | `060` | Э60 | E60 | trap |
-| `061` | Э61 | E61 | system/guest |
+| `061` | Э61 | E61 | система/гость |
 | `062` | Э62 | E62 | trap |
-| `063` | Э63 | E63 | native dispatch |
-| `064` | Э64 | E64 | print |
-| `065` | Э65 | E65 | tables |
+| `063` | Э63 | E63 | native-диспетчеризация |
+| `064` | Э64 | E64 | печать |
+| `065` | Э65 | E65 | таблицы |
 | `066` | Э66 | E66 | trap |
-| `067` | Э67 | E67 | debug/watch |
-| `070` | Э70 | E70 | drum/disk |
-| `071` | Э71 | E71 | terminal |
-| `072` | Э72 | E72 | system/guest |
-| `073` | Э73 | E73 | system/guest |
+| `067` | Э67 | E67 | отладка/watch |
+| `070` | Э70 | E70 | барабаны/диски |
+| `071` | Э71 | E71 | терминал |
+| `072` | Э72 | E72 | система/гость |
+| `073` | Э73 | E73 | система/гость |
 | `074` | Э74 | E74 | halt/ABI |
-| `075` | Э75 | E75 | intercept |
-| `076` | Э76 | E76 | system/guest |
+| `075` | Э75 | E75 | перехват |
+| `076` | Э76 | E76 | система/гость |
 | `077` | Э77 | E77 | guest MMIO |
 
-### B.4. Long codes `0200..0370`
+### B.4. Длинные коды `0200..0370`
 
-| Code | RU | EN | Group |
+| Код | RU | EN | Группа |
 |---:|---|---|---|
-| `0200` | Э20 | S20 | extracode |
-| `0210` | Э21 | S21 | extracode |
-| `0220` | МОДА | UTC | control |
-| `0230` | МОД | WTC | control |
-| `0240` | УИА | VTM | index |
-| `0250` | СЛИА | UTM | index |
-| `0260` | ПО | UZA | branch |
-| `0270` | ПЕ | U1A | branch |
-| `0300` | ПБ | UJ | branch |
-| `0310` | ПВ | VJM | branch |
-| `0320` | ВЫПР | IJ | supervisor |
-| `0330` | СТОП | STOP | control |
-| `0340` | ПИО | VZM | branch |
-| `0350` | ПИНО | V1M | branch |
-| `0360` | Э36 | S36 | branch |
-| `0370` | ЦИКЛ | VLM | branch |
+| `0200` | Э20 | S20 | экстракод |
+| `0210` | Э21 | S21 | экстракод |
+| `0220` | МОДА | UTC | управление |
+| `0230` | МОД | WTC | управление |
+| `0240` | УИА | VTM | индекс |
+| `0250` | СЛИА | UTM | индекс |
+| `0260` | ПО | UZA | ветвление |
+| `0270` | ПЕ | U1A | ветвление |
+| `0300` | ПБ | UJ | ветвление |
+| `0310` | ПВ | VJM | ветвление |
+| `0320` | ВЫПР | IJ | супервизор |
+| `0330` | СТОП | STOP | управление |
+| `0340` | ПИО | VZM | ветвление |
+| `0350` | ПИНО | V1M | ветвление |
+| `0360` | Э36 | S36 | ветвление |
+| `0370` | ЦИКЛ | VLM | ветвление |
 
-## Appendix C: Sources and verification
+## Приложение C: источники и верификация
 
 - RTL: `sv/rtl/common/besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_core.sv`,
   `besm6_core_pipe.sv`, `besm6_fpu.sv`, `besm6_fpu_unit.sv`.
 - C# oracle: `Opcode.cs`, `InstructionCodec.cs`, `RFlags.cs`,
   `Besm6.Processor\Execution\*`.
-- Tests: `tests/test_besm6_rtl.py`, `test_besm6_core_pipe_lockstep.py`,
+- Тесты: `tests/test_besm6_rtl.py`, `test_besm6_core_pipe_lockstep.py`,
   `test_besm6_core_pipe_isa_sweep.py`, `test_besm6_machine_pipe_dub.py`.
-- End-to-end: 13/13 golden/pipeline exact - see [`verification.md`](verification.md).
+- Сквозная проверка: 13/13 golden/pipeline exact — см. [`verification.md`](verification.md).
 
-**Non-claims.** This manual is architectural documentation, not a timing
-sign-off, not a silicon proof and not a native-OS-boot proof.
-`verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` remain in
-force.
+**Non-claims.** Это руководство — архитектурная документация, а не timing
+sign-off, не доказательство кремния и не доказательство native-OS-boot.
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` остаются
+в силе.

@@ -1,64 +1,64 @@
-# STA / ASIC-area probe for `besm6_core_pipe`
+# STA / проба площади ASIC для `besm6_core_pipe`
 
-Status: **area only, no timing.** No Windows native `sta`/`openroad` binary was
-found or obtained. The fallback requested for this task was run instead: Yosys
-technology mapping with a Sky130 Liberty file and ABC (`abc -liberty`). That
-proves ASIC cell count and cell area in um^2; it does **not** produce paths,
-slack, arrival times or fmax.
+Статус: **только площадь, без тайминга.** Не найден и не получен Windows-нативный бинарник
+`sta`/`openroad`. Вместо этого выполнен запрошенный для этой задачи запасной вариант: технологическое
+отображение Yosys с файлом Liberty Sky130 и ABC (`abc -liberty`). Это
+доказывает число и площадь ячеек ASIC в um^2; это **не** даёт путей,
+slack, времён прихода или fmax.
 
-All commands below were run from the repository root on the Windows host, with
-no WSL/Docker/conda. Nothing in `sv/`, `tests/` or `docs/` was modified.
+Все команды ниже выполнялись из корня репозитория на хосте Windows, без
+WSL/Docker/conda. Ничто в `sv/`, `tests/` или `docs/` не изменялось.
 
-## 1. Windows STA binary audit (negative)
+## 1. Аудит бинарника STA для Windows (отрицательный)
 
-| Candidate | Check | Result |
+| Кандидат | Проверка | Результат |
 |---|---|---|
-| OSS CAD Suite `oss-cad-suite-windows-x64-20261130.tgz` | `tar -tzf` over 16,994 entries | no `sta.exe`, no `openroad.exe` |
-| OSS CAD Suite `bin/` | direct listing | 100+ tools (`yosys`, `nextpnr-*`, `sby`, `verilator`, `slang`); no `sta`, no `openroad` |
-| OSS CAD Suite latest release (tag `2026-12-02`, GitHub API) | release assets | only `oss-cad-suite-linux-x64-20261202.tgz` (721.4 MB); no Windows asset |
-| OpenROAD GitHub releases | GitHub API, all releases | 1 release (`v0.9.0-beta`, 2020), **0 assets** |
-| OpenSTA GitHub releases (`parallaxsw/OpenSTA`) | GitHub API | **0 releases** |
-| conda-forge `openroad` / `opensta` | anaconda.org API | 404 (not packaged) |
-| MSYS2 package search `openroad` | packages.msys2.org | no match |
-| PyPI `openroad` | pypi.org JSON | `0.0.1`, only `manylinux_2_38_x86_64` wheel; unusable without Linux/WSL |
-| Local disk | `sta.exe` / `openroad.exe` under `C:\Users`, `C:\tools`, `C:\Projects` | none |
+| OSS CAD Suite `oss-cad-suite-windows-x64-20261130.tgz` | `tar -tzf` по 16,994 записям | нет `sta.exe`, нет `openroad.exe` |
+| OSS CAD Suite `bin/` | прямой листинг | 100+ инструментов (`yosys`, `nextpnr-*`, `sby`, `verilator`, `slang`); нет `sta`, нет `openroad` |
+| Последний релиз OSS CAD Suite (тег `2026-12-02`, GitHub API) | активы релиза | только `oss-cad-suite-linux-x64-20261202.tgz` (721.4 MB); актива для Windows нет |
+| Релизы OpenROAD на GitHub | GitHub API, все релизы | 1 релиз (`v0.9.0-beta`, 2020), **0 активов** |
+| Релизы OpenSTA на GitHub (`parallaxsw/OpenSTA`) | GitHub API | **0 релизов** |
+| conda-forge `openroad` / `opensta` | anaconda.org API | 404 (не упаковано) |
+| Поиск пакетов MSYS2 `openroad` | packages.msys2.org | нет совпадений |
+| PyPI `openroad` | pypi.org JSON | `0.0.1`, только wheel `manylinux_2_38_x86_64`; непригоден без Linux/WSL |
+| Локальный диск | `sta.exe` / `openroad.exe` в `C:\Users`, `C:\tools`, `C:\Projects` | нет |
 
-The installed suite is at `%TEMP%\opencode\oss-cad\oss-cad-suite`
+Установленный набор находится в `%TEMP%\opencode\oss-cad\oss-cad-suite`
 (`VERSION` = `20261130`), Yosys `0.71+140 (git sha1 0aea618d4)`.
 
-Consequence: a real STA run (OpenSTA/OpenROAD) is not possible on this host
-without a Linux environment or a from-source Windows build.
+Следствие: реальный прогон STA (OpenSTA/OpenROAD) невозможен на этом хосте
+без окружения Linux или сборки Windows из исходников.
 
-### Why a from-source OpenSTA build was not pursued further
+### Почему сборка OpenSTA из исходников не продолжалась
 
-The host does have MinGW-w64 GCC 16.2.0, CMake 4.4.4, Ninja 1.13.2 and
-`mingw32-make` in `C:\mingw64\bin` (not on `PATH`). It does **not** have:
+На хосте действительно есть MinGW-w64 GCC 16.2.0, CMake 4.4.4, Ninja 1.13.2 и
+`mingw32-make` в `C:\mingw64\bin` (не в `PATH`). Чего **нет**:
 
-- `tclsh`, `tcl.h`, or a Tcl import library (Python 3.14 ships `tcl90.dll`
-  only; no headers or `.lib`);
+- `tclsh`, `tcl.h` или библиотеки импорта Tcl (Python 3.14 поставляет только
+  `tcl90.dll`; без заголовков или `.lib`);
 - SWIG, bison, flex, perl;
-- a CUDD tree.
+- дерева CUDD.
 
-OpenSTA needs Tcl development files (its shell is Tcl-based) and CUDD, and its
-README only documents Ubuntu and macOS builds. Building Tcl 9 + CUDD + OpenSTA
-with MinGW on Windows is a multi-stage source port, not a bounded tool install,
-so it was stopped here. That is the remaining blocker for real timing.
+OpenSTA нужны файлы разработки Tcl (его оболочка основана на Tcl) и CUDD, а его
+README документирует сборку только для Ubuntu и macOS. Сборка Tcl 9 + CUDD + OpenSTA
+с MinGW в Windows — многостадийный перенос исходников, а не ограниченная установка инструмента,
+поэтому она остановлена здесь. Это оставшийся блокер для реального тайминга.
 
-## 2. Fallback: Sky130 Liberty + Yosys/ABC area mapping
+## 2. Запасной вариант: Liberty Sky130 + отображение площади Yosys/ABC
 
-### Inputs
+### Входы
 
-- Top: `besm6_core_pipe` (`sv/rtl/cpu/besm6_core_pipe.sv`, self-contained via
-  `include`; no SoC wrapper, no memories in this top).
+- Верхний уровень: `besm6_core_pipe` (`sv/rtl/cpu/besm6_core_pipe.sv`, самодостаточен через
+  `include`; без обёртки SoC, без памяти в этом верхнем уровне).
 - Liberty: `sky130_fd_sc_hd__tt_025C_1v80.lib`
-  - source: `https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/master/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib`
-  - 12,800,135 bytes, SHA-256
+  - источник: `https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/master/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib`
+  - 12,800,135 байт, SHA-256
     `EC0E1067A35C8BF20B11E58D1E8AC53326067E4DAC84A125CC1B917A3518D0D9`
-  - 428 `cell (...)` groups; area values are in um^2.
-- Yosys frontend: `read_slang` (the same frontend used by `synth/stat/`),
-  because the RTL uses SystemVerilog constructs the Verilog frontend rejects.
+  - 428 групп `cell (...)`; значения площади в um^2.
+- Фронтенд Yosys: `read_slang` (тот же фронтенд, что в `synth/stat/`),
+  потому что RTL использует конструкции SystemVerilog, которые отвергает фронтенд Verilog.
 
-### Flow
+### Поток
 
 ```text
 read_slang --single-unit -I sv/rtl --top besm6_core_pipe sv/rtl/cpu/besm6_core_pipe.sv
@@ -70,44 +70,44 @@ stat -liberty <sky130 lib>
 write_verilog -noattr <mapped netlist>
 ```
 
-`-noabc` in `synth` is intentional: it leaves generic gates for the later
-Liberty-aware ABC pass. `dfflibmap` maps the generic DFFs first so ABC only has
-to map combinational clouds. No `-D` delay target is given. The reduced script
-does one `strash; map` pass and no area recovery, so the number below is
-conservative (see "Runtime and the reduced ABC script").
+`-noabc` в `synth` намеренный: он оставляет обобщённые вентили для последующего
+прохода ABC, понимающего Liberty. `dfflibmap` сначала отображает обобщённые DFF, чтобы ABC
+отображал только комбинационные облака. Цель задержки `-D` не задана. Сокращённый скрипт
+делает один проход `strash; map` и никакого восстановления площади, поэтому число ниже
+консервативно (см. «Время выполнения и сокращённый скрипт ABC»).
 
-### Results
+### Результаты
 
-Run date: 2026-12-03. Yosys 0.71+140, Sky130 HD `tt_025C_1v80`.
+Дата прогона: 2026-12-03. Yosys 0.71+140, Sky130 HD `tt_025C_1v80`.
 
-| Metric | Value |
+| Метрика | Значение |
 |---|---:|
-| Total mapped cells | **88,609** |
-| Sequential cells | **2,960** (`sky130_fd_sc_hd__dfrtp_1` x 2,942, `sky130_fd_sc_hd__dfstp_1` x 18) |
-| Combinational cells | **85,649** |
-| **Total mapped area** | **507,197.6928 um^2** |
-| Sequential area | 74,093.5616 um^2 (14.61 %) |
-| Combinational area | 433,104.1312 um^2 (85.39 %) |
+| Всего отображённых ячеек | **88,609** |
+| Последовательностные ячейки | **2,960** (`sky130_fd_sc_hd__dfrtp_1` x 2,942, `sky130_fd_sc_hd__dfstp_1` x 18) |
+| Комбинационные ячейки | **85,649** |
+| **Общая отображённая площадь** | **507,197.6928 um^2** |
+| Площадь последовательностной логики | 74,093.5616 um^2 (14.61 %) |
+| Площадь комбинационной логики | 433,104.1312 um^2 (85.39 %) |
 
-Every cell in the `stat` is a `sky130_fd_sc_hd__*` library cell; there is no
-`$lut`, `$_AND_` or other unmapped generic cell in the final netlist. The
-largest contributors are `nand2_1` (17,967), `nor2_1` (12,796), `o21ai_0`
-(12,049), `clkinv_1` (9,251), `a21oi_1` (9,170), `nand3_1` (5,338) and
-`xor2_1` (4,136). The mapper also used 15 `lpflow_inputiso0p_1` cells as
-buffers; their area is included.
+Каждая ячейка в `stat` — это библиотечная ячейка `sky130_fd_sc_hd__*`; в конечном netlist нет
+`$lut`, `$_AND_` или другой неотображённой обобщённой ячейки. Наибольшие
+вклады дают `nand2_1` (17,967), `nor2_1` (12,796), `o21ai_0`
+(12,049), `clkinv_1` (9,251), `a21oi_1` (9,170), `nand3_1` (5,338) и
+`xor2_1` (4,136). Мэппер также использовал 15 ячеек `lpflow_inputiso0p_1` как
+буферы; их площадь включена.
 
-Raw output is in `%TEMP%\opencode\sta\work\liberty_area_*.log`; the mapped
-netlist is written there too (11.5 MB Verilog).
+Сырой вывод находится в `%TEMP%\opencode\sta\work\liberty_area_*.log`; отображённый
+netlist также записан туда (11.5 MB Verilog).
 
-### Runtime and the reduced ABC script
+### Время выполнения и сокращённый скрипт ABC
 
-The literal `abc -liberty <lib>` default script (which includes `&fraig -x`,
-`dretime` and `&dch -f` area recovery) did **not finish** on the 81,839-cell
-combinational cloud: after about 8 minutes of ABC CPU time it had produced no
-mapped output and was stopped. That is a tool-runtime limit on this host, not a
-design failure.
+Буквальный скрипт по умолчанию `abc -liberty <lib>` (который включает `&fraig -x`,
+`dretime` и восстановление площади `&dch -f`) **не завершился** на комбинационном облаке
+из 81,839 ячеек: после примерно 8 минут CPU-времени ABC он не выдал
+отображённого вывода и был остановлен. Это ограничение времени выполнения инструмента на этом хосте, а не
+сбой проекта.
 
-The reported run therefore uses a reduced, deterministic ABC script:
+Поэтому сообщённый прогон использует сокращённый детерминированный скрипт ABC:
 
 ```text
 read_lib -w <sky130 lib>
@@ -115,35 +115,35 @@ strash
 map
 ```
 
-It is invoked as `abc -liberty <lib> -script legacy_map.abc`. The explicit
-`read_lib` inside the script is needed because in Yosys 0.71 the `read_lib`
-that Yosys itself prefixes does not populate the legacy mapper when `-script`
-is used (without it the result is `$lut` cells with no area). This reduced pass
-does no don't-care or area recovery, so **507,197.6928 um^2 is a conservative
-upper-bound-style mapping, not a minimized area**. A quality-oriented ABC run
-could be smaller.
+Он вызывается как `abc -liberty <lib> -script legacy_map.abc`. Явный
+`read_lib` внутри скрипта нужен, потому что в Yosys 0.71 `read_lib`,
+который сам Yosys подставляет в начало, не заполняет legacy-мэппер при использовании `-script`
+(без него результат — ячейки `$lut` без площади). Этот сокращённый проход
+не делает don't-care или восстановления площади, поэтому **507,197.6928 um^2 — консервативное
+отображение класса верхней границы, а не минимизированная площадь**. Прогон ABC,
+ориентированный на качество, мог бы быть меньше.
 
-The full run takes about 2-3 minutes on this host (most of it in
-`read_slang` + `synth`), versus the default script that did not complete in
-8 minutes of ABC alone.
+Полный прогон занимает около 2-3 минут на этом хосте (большая часть в
+`read_slang` + `synth`), против скрипта по умолчанию, который не завершился за
+8 минут одного ABC.
 
-## 3. What the numbers mean / do not mean
+## 3. Что числа означают / не означают
 
-- They **are** a real mapping to Sky130 HD standard cells: every cell in the
-  result has a Liberty `area` value, and `stat -liberty` sums those values.
-- They are **not** timing. There is no placement, no clock tree, no parasitics,
-  no wire-load model, no SDC, no setup/hold analysis. Do not quote an fmax.
-- The area is for one ABC mapping pass, not an optimized PPA result. A
-  different ABC script, `-D` target, cell subset, or utilization would change
-  it.
-- The top has no SRAM/macro; all state is flops. Any large memory in the SoC
-  is out of scope here.
-- No power number is claimed.
+- Они **являются** реальным отображением на стандартные ячейки Sky130 HD: каждая ячейка в
+  результате имеет значение `area` Liberty, и `stat -liberty` суммирует эти значения.
+- Они **не** являются таймингом. Нет размещения, дерева такта, паразитов,
+  модели wire-load, SDC, анализа setup/hold. Не цитируйте fmax.
+- Площадь относится к одному проходу отображения ABC, а не к оптимизированному результату PPA. Другой
+  скрипт ABC, цель `-D`, подмножество ячеек или утилизация изменили бы
+  её.
+- Верхний уровень не имеет SRAM/макроса; всё состояние — триггеры. Любая большая память в SoC
+  вне области охвата здесь.
+- Число мощности не заявляется.
 
-## 4. Reproduction
+## 4. Воспроизведение
 
-The wrapper is fail-closed: it exits 127 if Yosys, the Liberty file, the top
-source, or the `Chip area` line is missing, or if the result contains `$lut`.
+Обёртка работает по принципу fail-closed: она выходит с 127, если отсутствуют Yosys, файл Liberty, исходник
+верхнего уровня или строка `Chip area`, или если результат содержит `$lut`.
 
 ```powershell
 # 1. Liberty (already downloaded to %TEMP%\opencode\sta\lib)
@@ -164,16 +164,16 @@ pwsh -NoProfile -File synth/sta/run_liberty_area.ps1
 #   stat -liberty <sky130 lib>
 ```
 
-`legacy_map.abc` is generated by the wrapper and contains the three lines shown
-in section 2. The wrapper prints the complete `stat -liberty` table and the
-final `RESULT: MAPPED AREA = ... um^2` line.
+`legacy_map.abc` генерируется обёрткой и содержит три строки, показанные
+в разделе 2. Обёртка печатает полную таблицу `stat -liberty` и
+финальную строку `RESULT: MAPPED AREA = ... um^2`.
 
-## 5. Files
+## 5. Файлы
 
-- `README.md` — this report.
-- `results.txt` — the exact `stat -liberty` table from the reported run
-  (88,609 instances across 66 library cell types).
-- `run_liberty_area.ps1` — bounded, fail-closed wrapper; writes only under
+- `README.md` — этот отчёт.
+- `results.txt` — точная таблица `stat -liberty` из сообщённого прогона
+  (88,609 экземпляров по 66 типам библиотечных ячеек).
+- `run_liberty_area.ps1` — ограниченная обёртка fail-closed; пишет только в
   `%TEMP%\opencode\sta\`.
-- Work products (liberty, logs, mapped Verilog) stay outside the repo in
-  `%TEMP%\opencode\sta\`; nothing was committed.
+- Рабочие продукты (liberty, логи, отображённый Verilog) остаются вне репозитория в
+  `%TEMP%\opencode\sta\`; ничего не коммитилось.

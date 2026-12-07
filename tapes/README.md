@@ -1,4 +1,4 @@
-# Tapes и media-образы
+# Ленты и media-образы
 
 `manifest.json` — SHA-256 и размеры внешних образов (`monsys.9`, `librar.*`,
 `bemsh.739` и др.).

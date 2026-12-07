@@ -90,7 +90,7 @@ class HdmiTxIcarusTests(unittest.TestCase):
     def test_docs_state_not_board_tested(self):
         # HDMI bring-up guidance was consolidated into the board document.
         doc = (ROOT / "docs" / "boards.md").read_text(encoding="utf-8")
-        self.assertIn("not board-tested", doc.lower())
+        self.assertIn("не проверено на реальной плате", doc.lower())
         self.assertIn("VCCX", doc)
         self.assertIn("DVI TX IP", doc)
         self.assertIn("OSER10", doc)

@@ -1,17 +1,17 @@
-# Tang 138K clocking profiles
+# Профили тактирования Tang 138K
 
-**Status: RTL, elaboration and directed simulation.** This document defines the
-SoC/pixel clock architecture for the Tang Mega 138K Dock, the supported clock
-profiles, and the recommended starting profile for a first working bitstream.
-It makes **no timing-closure, fit, fmax, bitstream or hardware claim.** The
-full machine has a measured *pre-route* estimate of 9.09 MHz for the SoC clock
-(see [`performance.md`](performance.md) §2.9); only a completed P&R with a
-positive WNS can establish closure.
+**Статус: RTL, elaboration и направленная симуляция.** Этот документ определяет
+архитектуру SoC/пиксельного клока для Tang Mega 138K Dock, поддерживаемые
+профили клока и рекомендуемый стартовый профиль для первого рабочего битстрима.
+Он **не делает** заявлений о закрытии таймингов, fit, fmax, битстриме или железе.
+Полная машина имеет измеренную *pre-route* оценку 9.09 MHz для клока SoC
+(см. [`performance.md`](performance.md) §2.9); закрытие может установить только
+завершённый P&R с положительным WNS.
 
-## 1. Architecture (PLL_IMPL=0 stub)
+## 1. Архитектура (заглушка PLL_IMPL=0)
 
-The board oscillator on **V22 is 50 MHz** (not 33 MHz).  The stub in
-`sv/rtl/platform/besm6_tang_clock.sv` derives two independent clocks from it:
+Платный генератор на **V22 — 50 MHz** (не 33 MHz).  Заглушка в
+`sv/rtl/platform/besm6_tang_clock.sv` выводит из него два независимых клока:
 
 ```
 V22 50 MHz
@@ -19,130 +19,132 @@ V22 50 MHz
    |-- /SOC_CLK_DIV -----------> clk_soc  25/16.67/12.5/10/8.33 MHz (SoC)
 ```
 
-* **The pixel clock is never lowered with the SoC clock.**  The text-video core
-  and the 640x480 timing need the ~25 MHz pixel rate.  Only the SoC domain
-  (CPU, main memory, UART, SD, media, RTC, timer, keyboard receivers) runs at
-  the divided clock.
-* `clk_pix` is exactly **50/2 = 25.000 MHz**.  It is not 25.175 MHz, so the
-  frame rate is 59.5 Hz rather than 59.94 Hz; most VGA monitors accept it.  An
-  exact 25.175 MHz (and the 5x TMDS clock) still needs the vendor PLLA.
-* At `SOC_CLK_DIV=2` the SoC clock reuses the historical /2 register, so both
-  domains are exactly synchronous and there is one clock net.  At
-  `SOC_CLK_DIV>2` the SoC clock is a separate glitch-free divided clock; the
-  SoC and pixel domains are then asynchronous/mesochronous.
-* The stub clocks free-run through reset.  A gated clock would leave the reset
-  synchroniser with no edge to initialise on power-up.
+* **Пиксельный клок никогда не понижается вместе с клоком SoC.**  Текстовому
+  видеоядру и таймингу 640x480 нужна частота пикселей ~25 MHz.  Только домен
+  SoC (CPU, основная память, UART, SD, media, RTC, таймер, приёмники
+  клавиатуры) работает на делённом клоке.
+* `clk_pix` — ровно **50/2 = 25.000 MHz**.  Это не 25.175 MHz, поэтому частота
+  кадров 59.5 Hz, а не 59.94 Hz; большинство VGA-мониторов это принимают.  Для
+  точных 25.175 MHz (и клока TMDS 5x) по-прежнему нужен вендорный PLLA.
+* При `SOC_CLK_DIV=2` клок SoC переиспользует исторический регистр /2, поэтому
+  оба домена точно синхронны и есть одна тактовая сеть.  При `SOC_CLK_DIV>2`
+  клок SoC — отдельный безглитчевый делённый клок; тогда домены SoC и пикселей
+  асинхронны/мезохронны.
+* Клоки-заглушки свободно идут сквозь reset.  Гейтированный клок оставил бы
+  синхронизатор сброса без фронта для инициализации при включении питания.
 
-### Board synthesis: hardware divider path (retained, blocked by chipdb)
+### Синтез для платы: путь аппаратного делителя (сохранён, заблокирован chipdb)
 
-The generic stub is fabric logic (a toggle FF for `/2` and a small counter for
-`/N`).  `besm6_tang_clock.sv` also contains a `BESM6_GOWIN_CLKDIV2` path that
-uses the GW5A `/2` hardware divider for the fixed pixel clock:
+Общая заглушка — логика в фабрике (toggle-FF для `/2` и небольшой счётчик для
+`/N`).  `besm6_tang_clock.sv` также содержит путь `BESM6_GOWIN_CLKDIV2`,
+использующий аппаратный делитель `/2` GW5A для фиксированного пиксельного клока:
 
-| Clock | N | Hardware source (CLKDIV2 path) |
+| Клок | N | Аппаратный источник (путь CLKDIV2) |
 |---|---|---|
-| `clk_pix` | 2 | `CLKDIV2` from the 50 MHz pin |
-| `clk_soc` | 2 | the same `CLKDIV2` output |
-| `clk_soc` | >2 | glitch-free registered counter from the 50 MHz pin |
+| `clk_pix` | 2 | `CLKDIV2` от вывода 50 MHz |
+| `clk_soc` | 2 | тот же выход `CLKDIV2` |
+| `clk_soc` | >2 | безглитчевый регистровый счётчик от вывода 50 MHz |
 
-This path is **not enabled in the current 138K recipes**.  The installed
-`chipdb-GW5AST-138C.bin` exposes no placeable `CLKDIV2` BELs (`has_5A_HCLK()`
-is false and the placer reports `no BELs remaining to implement cell type
-'CLKDIV2'`), so a standalone HCLK divider cannot be placed.  The recipes use the
-portable toggle/counter instead; the area reductions from the RTC/media/video
-fixes leave ~52 % packed LUT4, enough headroom for the fabric divider.
+Этот путь **не включён в текущих рецептах 138K**.  Установленный
+`chipdb-GW5AST-138C.bin` не предоставляет размещаемых BEL `CLKDIV2`
+(`has_5A_HCLK()` ложен, и размещатель сообщает `no BELs remaining to implement
+cell type 'CLKDIV2'`), поэтому отдельный делитель HCLK разместить нельзя.
+Рецепты используют переносимый toggle/счётчик; сокращения площади от исправлений
+RTC/media/video оставляют ~52 % упакованных LUT4 — достаточно запаса для
+фабричного делителя.
 
-The `read_slang` blackbox (`fpga/tang138k/gowin_clkdiv_blackbox.sv`) and the
-`CLKDIV2` RTL remain for a chipdb/toolchain that supports the primitive.  It is
-parameterless on purpose: the Yosys `-lib` loader does not preserve named
-parameters, and the SoC counter needs none.
+`read_slang` blackbox (`fpga/tang138k/gowin_clkdiv_blackbox.sv`) и RTL `CLKDIV2`
+остаются для chipdb/тулчейна, поддерживающего этот примитив.  Он намеренно без
+параметров: загрузчик Yosys `-lib` не сохраняет именованные параметры, а
+счётчику SoC они не нужны.
 
-## 2. Why the clocks are independent
+## 2. Почему клоки независимы
 
-The 138K full machine does not close at 25 MHz.  The mapped co-synthesis and
-GW5AST-138C placement run measured **9.09 MHz pre-route** for `clk_soc` against
-a 25 MHz target (with a large negative-slack histogram); the nextpnr run then
-aborted before routing (`docs/performance.md` §2.9).  Lowering the SoC clock is
-the pragmatic first step to a working bitstream, but lowering the pixel clock
-would break the video path.  The two dividers are therefore separate by
-design.
+Полная машина 138K не закрывается на 25 MHz.  Совместный синтез после маппинга и
+размещение GW5AST-138C дали измеренные **9.09 MHz pre-route** для `clk_soc` при
+цели 25 MHz (с большой гистограммой отрицательного slack); затем прогон nextpnr
+прервался до трассировки (`docs/performance.md` §2.9).  Понижение клока SoC —
+прагматичный первый шаг к рабочему битстриму, но понижение пиксельного клока
+сломало бы видеотракт.  Поэтому два делителя разделены по замыслу.
 
-### 2.1 Why a 50/2.5 stub divider is not a 20 MHz timing profile
+### 2.1 Почему заглушка-делитель 50/2.5 — не тайминговый профиль 20 MHz
 
-A 20 MHz period is 50 ns = **2.5 x 20 ns** input cycles.  A clock toggled on
-50 MHz edges can only have high/low phases of an integer number of 20 ns
-cycles.  To average 20 MHz you must alternate 2-cycle (40 ns) and 3-cycle
-(60 ns) periods; the **shortest period is 40 ns = 25 MHz**, so the timing
-constraint remains 25 MHz.  A fixed 2/3-duty five-state pattern has a 5-cycle
-period = 10 MHz, not 20 MHz.  A "20 MHz average" jittered stub therefore gives
-no fmax benefit over the integer /2 profile and is not offered as a
-performance profile.  **Exact 20 MHz requires the vendor PLLA (`PLL_IMPL=1`).**
+Период 20 MHz — 50 ns = **2.5 x 20 ns** входных циклов.  Клок, переключаемый по
+фронтам 50 MHz, может иметь высокие/низкие фазы только целое число циклов по
+20 ns.  Чтобы в среднем получить 20 MHz, нужно чередовать периоды в 2 цикла
+(40 ns) и 3 цикла (60 ns); **самый короткий период 40 ns = 25 MHz**, поэтому
+тайминговый констрейнт остаётся 25 MHz.  Фиксированный пятифазный шаблон со
+скважностью 2/3 имеет период 5 циклов = 10 MHz, а не 20 MHz.  «Средний 20 MHz»
+джиттер-заглушки поэтому не даёт выигрыша fmax над целочисленным профилем /2 и
+не предлагается как профиль производительности.  **Точные 20 MHz требуют
+вендорного PLLA (`PLL_IMPL=1`).**
 
-## 3. Supported profiles
+## 3. Поддерживаемые профили
 
-`SOC_CLK_DIV` is the build parameter.  The UART divisor is
-**round-to-nearest** `(SOC_CLK_HZ + UART_BAUD/2) / UART_BAUD`; the SD
-identification half-period is `ceil(SOC_CLK_HZ / 800000)`; the RTC uses
-`SOC_CLK_HZ / 10`.  The same rounding is used by `besm6_tang138k_top`,
-`besm6_uart_key` and `besm6_sd_loader_top`, so the shared UART line has one
-baud rate.
+`SOC_CLK_DIV` — параметр сборки.  Делитель UART — **округление до ближайшего**
+`(SOC_CLK_HZ + UART_BAUD/2) / UART_BAUD`; полупериод идентификации SD —
+`ceil(SOC_CLK_HZ / 800000)`; RTC использует `SOC_CLK_HZ / 10`.  То же округление
+используется в `besm6_tang138k_top`, `besm6_uart_key` и `besm6_sd_loader_top`,
+поэтому общая линия UART имеет одну скорость baud.
 
-| `SOC_CLK_DIV` | `SOC_CLK_HZ` | UART div @115200 | actual baud | SD init half | SD init SCLK | SD fast SCLK | RTC div | class |
+| `SOC_CLK_DIV` | `SOC_CLK_HZ` | Делитель UART @115200 | факт. baud | полупериод SD init | SD init SCLK | SD fast SCLK | Делитель RTC | класс |
 |---:|---:|---:|---:|---:|---:|---:|---:|---|
-| 2 | 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 | 384.6 kHz | 6.25 MHz | 2 500 000 | legacy stub |
-| **3** | **16.667 MHz** | **145** | **114 943 (-0.22 %)** | **21** | **387.6 kHz** | **4.17 MHz** | **1 666 666** | **intermediate (no PLL)** |
+| 2 | 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 | 384.6 kHz | 6.25 MHz | 2 500 000 | устаревшая заглушка |
+| **3** | **16.667 MHz** | **145** | **114 943 (-0.22 %)** | **21** | **387.6 kHz** | **4.17 MHz** | **1 666 666** | **промежуточный (без PLL)** |
 | 4 | 12.500 MHz | 109 | 114 679 (-0.45 %) | 16 | 378.8 kHz | 3.13 MHz | 1 250 000 | |
 | 5 | 10.000 MHz | 87 | 114 943 (-0.22 %) | 13 | 370.4 kHz | 2.50 MHz | 1 000 000 | |
-| **6** | **8.333 MHz** | **72** | **115 741 (+0.47 %)** | **11** | **362.3 kHz** | **2.08 MHz** | **833 333** | **recommended bring-up** |
+| **6** | **8.333 MHz** | **72** | **115 741 (+0.47 %)** | **11** | **362.3 kHz** | **2.08 MHz** | **833 333** | **рекомендуемый bring-up** |
 
-Notes:
+Примечания:
 
-* The SD init SCLK is `CLK_HZ/(2*DIV_INIT_HALF+1)`, not exactly
-  `CLK_HZ/(2*DIV_INIT_HALF)`: the byte engine spends one extra SoC cycle in the
-  low phase (`SB_FALL` + `SB_DRIVE`).  Every profile stays below the SD
-  specification's 400 kHz identification limit.
-* The fast SD phase is `CLK_HZ/4` (`DIV_FAST_HALF=2`).  At 8.33 MHz this is
-  2.08 MHz; at 16.667 MHz it is 4.17 MHz, comfortably within SPI-mode timing
-  for a card on a short header.
-* The raw `besm6_timer` counts SoC clocks; software programs its compare value.
-  It sees the selected `SOC_CLK_HZ`; no RTL divider is involved.  Timer scale:
-  at 16.667 MHz one count is 60 ns, 1 ms = 16 667 counts, 1 s = 16 666 666
-  counts; at 8.33 MHz 1 ms = 8 333 counts.
-* `besm6_uart_key` ESC timeout and key debounce are also derived from
-  `SOC_CLK_HZ` (20 ms and ~40 ms at 8.33 MHz; ~13 ms and ~20 ms at 16.667 MHz).
-* The SD loader's timeouts are **wall-clock** budgets (`64'(CLK_HZ) * N`), not
-  a fixed cycle count: 2 s for card init/flush and 60 s for the menu wait and
-  the job load.  The old fixed `8_000_000` cycles was 0.32 s at 25 MHz, which
-  was shorter than the SD init limit and a real multi-MB load at 2 MHz SPI.
-* `SOC_CLK_HZ` in the RTL is the integer `BOARD_CLK_HZ / SOC_CLK_DIV`
-  (`16_666_666` for /3), while the physical period is exactly 60 ns; the table
-  uses the integer value for the divider math, matching the RTL.
-* Odd dividers use `ceil(N/2)` high and `floor(N/2)` low input cycles.  `/3`
-  is 2 high / 1 low (66.7 % duty) with a 60 ns period; the timing constraint
-  is the period, and the 20 ns minimum pulse is well inside the fabric.
+* SCLK идентификации SD — `CLK_HZ/(2*DIV_INIT_HALF+1)`, а не ровно
+  `CLK_HZ/(2*DIV_INIT_HALF)`: байтовый движок проводит один лишний цикл SoC в
+  низкой фазе (`SB_FALL` + `SB_DRIVE`).  Каждый профиль остаётся ниже предела
+  идентификации SD 400 kHz.
+* Быстрая фаза SD — `CLK_HZ/4` (`DIV_FAST_HALF=2`).  На 8.33 MHz это 2.08 MHz;
+  на 16.667 MHz это 4.17 MHz, с запасом внутри тайминга SPI-режима для карты на
+  коротком заголовке.
+* Сырой `besm6_timer` считает клоки SoC; программное обеспечение задаёт его
+  значение сравнения.  Он видит выбранный `SOC_CLK_HZ`; делитель RTL не
+  участвует.  Масштаб таймера: на 16.667 MHz один счёт — 60 ns, 1 ms = 16 667
+  счётов, 1 s = 16 666 666 счётов; на 8.33 MHz 1 ms = 8 333 счёта.
+* Таймаут ESC и антидребезг клавиш `besm6_uart_key` также производятся от
+  `SOC_CLK_HZ` (20 ms и ~40 ms на 8.33 MHz; ~13 ms и ~20 ms на 16.667 MHz).
+* Таймауты загрузчика SD — **wall-clock** бюджеты (`64'(CLK_HZ) * N`), а не
+  фиксированное число циклов: 2 s на инициализацию/сброс карты и 60 s на
+  ожидание меню и загрузку job.  Старые фиксированные `8_000_000` циклов были
+  0.32 s на 25 MHz, что было короче предела инициализации SD и реальной загрузки
+  нескольких MB при SPI 2 MHz.
+* `SOC_CLK_HZ` в RTL — целое `BOARD_CLK_HZ / SOC_CLK_DIV` (`16_666_666` для /3),
+  а физический период — ровно 60 ns; таблица использует целое значение для
+  вычислений делителя, как и RTL.
+* Нечётные делители используют `ceil(N/2)` высоких и `floor(N/2)` низких входных
+  циклов.  `/3` — 2 высоких / 1 низкий (скважность 66.7 %) с периодом 60 ns;
+  тайминговый констрейнт — это период, а минимальный импульс 20 ns с большим
+  запасом внутри фабрики.
 
-### 3.1 Optional 20 MHz PLL performance profile
+### 3.1 Опциональный профиль производительности 20 MHz PLL
 
-20 MHz is only available through the vendor PLLA (`PLL_IMPL=1`), see §2.1.  It
-is an **optional performance profile**: the measured full-machine pre-route
-estimate is 9.09 MHz, so 20 MHz is far above it and only viable after
-pipelining/optimisation or a completed P&R that closes at 20 MHz.  8.33 MHz
-remains the first bring-up profile.
+20 MHz доступны только через вендорный PLLA (`PLL_IMPL=1`), см. §2.1.  Это
+**опциональный профиль производительности**: измеренная pre-route оценка полной
+машины — 9.09 MHz, поэтому 20 MHz намного выше неё и возможны только после
+конвейеризации/оптимизации или завершённого P&R, закрывающегося на 20 MHz.
+8.33 MHz остаётся первым профилем bring-up.
 
-Do not confuse 20 MHz with the **core-only OOC** numbers in
+Не путайте 20 MHz с числами **core-only OOC** в
 [`performance.md`](performance.md) §1.2 (GW5AST-138C core-only 20.31 MHz,
-GW5AT-60B 21.37 MHz).  Those are a single `besm6_core_pipe` block, not the full
-machine: they exclude the SoC glue, SD store, media/print/math and video.  A
-20 MHz full-machine profile is therefore a target for later work, not a
-restatement of the core-only result; a reduced feature set may close at
-20 MHz sooner than the full device set.
+GW5AT-60B 21.37 MHz).  Это один блок `besm6_core_pipe`, а не полная машина: они
+исключают SoC-обвязку, SD store, media/print/math и видео.  Поэтому профиль
+полной машины на 20 MHz — цель для будущей работы, а не пересказ результата
+core-only; урезанный набор функций может закрыться на 20 MHz раньше, чем полный
+набор устройства.
 
-| SoC clock | pixel clock | UART div @115200 | actual baud | SD init half | SD init SCLK | SD fast SCLK | RTC div |
+| Клок SoC | пиксельный клок | делитель UART @115200 | факт. baud | полупериод SD init | SD init SCLK | SD fast SCLK | делитель RTC |
 |---:|---:|---:|---:|---:|---:|---:|---:|
 | 20.000 MHz | 25.175 MHz | 174 | 114 943 (-0.22 %) | 25 | 392.2 kHz | 5.00 MHz | 2 000 000 |
 
-PLLA settings for the SoC output (verify the VCO range in the Gowin IP Core
-Generator; the generated wrapper is vendor IP and is not committed):
+Настройки PLLA для выхода SoC (проверьте диапазон VCO в Gowin IP Core Generator;
+сгенерированная обёртка — вендорный IP и не закоммичена):
 
 ```text
 fclkin = 50 MHz
@@ -151,79 +153,79 @@ MDIV   = 32     -> VCO 800 MHz
 ODIV   = 40     -> CLKOUT0 20.000 MHz   (exact)
 ```
 
-The pixel output needs a second output/PLLA at 25.175 MHz (and 125.875 MHz for
-the 5x TMDS clock).  The existing SDC records the 50 MHz x 1007/2000 ratio; the
-IP generator chooses the nearest legal PLLA setting, as on the current 25.175
-MHz path.  The profile wrapper is
+Пиксельному выходу нужен второй выход/PLLA на 25.175 MHz (и 125.875 MHz для
+клока TMDS 5x).  Существующий SDC фиксирует отношение 50 MHz x 1007/2000;
+генератор IP выбирает ближайшую легальную настройку PLLA, как на текущем пути
+25.175 MHz.  Обёртка профиля —
 `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv`.
 
-## 4. Build parameters
+## 4. Параметры сборки
 
 `sv/rtl/platform/besm6_tang138k_top.sv`:
 
-| Parameter | Default | Meaning |
+| Параметр | Значение по умолчанию | Смысл |
 |---|---:|---|
-| `BOARD_CLK_HZ` | 50 000 000 | Dock V22 oscillator |
-| `SOC_CLK_DIV` | 2 | stub SoC divider; 2/3/4/5/6 are the tested profiles |
-| `CLK_HZ` | 25 000 000 | actual SoC clock when `PLL_IMPL=1`; for `PLL_IMPL=0` it **must** equal `BOARD_CLK_HZ/SOC_CLK_DIV` |
-| `VIDEO_CLK_HZ` | 25 175 000 | pixel clock when `PLL_IMPL=1` |
-| `PLL_IMPL` | 0 | 0 = integer-divider stub, 1 = vendor PLLA wrapper |
+| `BOARD_CLK_HZ` | 50 000 000 | Генератор V22 на Dock |
+| `SOC_CLK_DIV` | 2 | делитель-заглушка SoC; 2/3/4/5/6 — протестированные профили |
+| `CLK_HZ` | 25 000 000 | фактический клок SoC при `PLL_IMPL=1`; для `PLL_IMPL=0` он **должен** равняться `BOARD_CLK_HZ/SOC_CLK_DIV` |
+| `VIDEO_CLK_HZ` | 25 175 000 | пиксельный клок при `PLL_IMPL=1` |
+| `PLL_IMPL` | 0 | 0 = целочисленная заглушка-делитель, 1 = вендорная обёртка PLLA |
 
-Elaboration checks reject:
+Проверки elaboration отклоняют:
 
-* `PLL_IMPL=0` with `CLK_HZ != BOARD_CLK_HZ/SOC_CLK_DIV` (prevents a profile
-  whose UART/SD/RTC dividers silently disagree with the clock);
-* `SOC_CLK_DIV` outside 2..64;
-* a UART `UART_BAUD` that leaves fewer than 16 SoC clocks per bit;
-* `PLL_IMPL=1` with a non-positive `CLK_HZ` or `VIDEO_CLK_HZ`.
+* `PLL_IMPL=0` с `CLK_HZ != BOARD_CLK_HZ/SOC_CLK_DIV` (предотвращает профиль,
+  у которого делители UART/SD/RTC молча расходятся с клоком);
+* `SOC_CLK_DIV` вне 2..64;
+* `UART_BAUD` в UART, оставляющий меньше 16 клоков SoC на бит;
+* `PLL_IMPL=1` с неположительным `CLK_HZ` или `VIDEO_CLK_HZ`.
 
-`besm6_tang_clock` also rejects `SOC_CLK_DIV < 2` and `PLL_IMPL ∉ {0,1}`.
-These are `initial $error` checks (Icarus/Verilator evaluate them; synthesis
-ignores them), matching the existing `besm6_fetch_fifo` parameter-check idiom.
+`besm6_tang_clock` также отклоняет `SOC_CLK_DIV < 2` и `PLL_IMPL ∉ {0,1}`.  Это
+проверки `initial $error` (Icarus/Verilator их вычисляют; синтез игнорирует),
+совпадающие с существующей идиомой проверки параметров `besm6_fetch_fifo`.
 
-### Profiles / wrappers
+### Профили / обёртки
 
-| Module | SoC / pixel | Use |
+| Модуль | SoC / пиксели | Использование |
 |---|---|---|
-| `besm6_tang138k_top` | parameterised | shared board top (default 25/25) |
-| `fpga/tang138k/besm6_tang138k_full_top.sv` | parameterised | full machine board wrapper |
-| `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **recommended first bitstream** (64K main) |
-| `fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` | **8.33 / 25 MHz** | 32K main (96 BSRAM); routing/fmax experiment |
-| `fpga/tang138k/besm6_tang138k_full_16m67_top.sv` | **16.667 / 25 MHz** | intermediate integer profile (no PLL) |
-| `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv` | **20 / 25.175 MHz** | optional performance profile (vendor PLLA) |
-| `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | parameterised | trimmed-I/O measurement top |
+| `besm6_tang138k_top` | параметризован | общий board top (по умолчанию 25/25) |
+| `fpga/tang138k/besm6_tang138k_full_top.sv` | параметризован | обёртка платы полной машины |
+| `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | **8.33 / 25 MHz** | **рекомендуемый первый битстрим** (основная 64K) |
+| `fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` | **8.33 / 25 MHz** | основная 32K (96 BSRAM); эксперимент routing/fmax |
+| `fpga/tang138k/besm6_tang138k_full_16m67_top.sv` | **16.667 / 25 MHz** | промежуточный целочисленный профиль (без PLL) |
+| `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv` | **20 / 25.175 MHz** | опциональный профиль производительности (вендорный PLLA) |
+| `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | параметризован | top измерения с урезанным I/O |
 
-The recommended profile is the thin wrapper
-`besm6_tang138k_full_8m33_top` (`SOC_CLK_DIV=6`, `CLK_HZ=8_333_333`).  It
-keeps the full device set: 64K main, SD/FAT menu + SD media, real print/media/
-math, full 128x48 three-page video, UART, PS/2/keys, timer, RTC, and the 25 MHz
-VGA pixel clock.
+Рекомендуемый профиль — тонкая обёртка
+`besm6_tang138k_full_8m33_top` (`SOC_CLK_DIV=6`, `CLK_HZ=8_333_333`).  Она
+сохраняет полный набор устройства: основная 64K, меню SD/FAT + SD media, реальные
+print/media/math, полное видео 128x48 на три страницы, UART, PS/2/клавиши, таймер,
+RTC и пиксельный клок VGA 25 MHz.
 
-### 3.2 32K main-memory variant (routing/fmax experiment)
+### 3.2 Вариант основной памяти 32K (эксперимент routing/fmax)
 
-`fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` is the same full-machine,
-8.333 MHz / 25 MHz profile with `MEM_PROFILE=0` (32768 x 48).  It is a **real
-32K BESM-6 machine, not a debug stub**: 32K vs 64K changes only the main array
-width (15-bit vs 16-bit physical word address); the SD/FAT menu + media, real
-print, full 128x48 three-page video, UART/keys/timer/RTC and the clock profile
-are identical.
+`fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv` — тот же профиль полной
+машины 8.333 MHz / 25 MHz, но с `MEM_PROFILE=0` (32768 x 48).  Это **реальная
+машина BESM-6 на 32K, а не отладочная заглушка**: 32K против 64K меняет только
+ширину основного массива (15-битный против 16-битного физического адреса
+слова); меню SD/FAT + media, реальный print, полное видео 128x48 на три
+страницы, UART/клавиши/таймер/RTC и профиль клока идентичны.
 
-Why it exists: the 64K mapping is ~235 BSRAM total, 192 of them the main
-array.  32K uses **96 main SP blocks**, so the expected total is ~**139/340
-BSRAM**.  The LUT count should be roughly unchanged because the array is BSRAM,
-not LUTRAM; the narrower address removes only a little decode/compare logic.
-Freeing 96 blocks is a **routing/fmax experiment** as well as a smaller-memory
-machine; only a completed routed build can show whether congestion or fmax
-improves.  64K remains the default board profile.
+Зачем он нужен: маппинг 64K — ~235 BSRAM всего, из них 192 — основной массив.
+32K использует **96 основных блоков SP**, поэтому ожидаемый итог — ~**139/340
+BSRAM**.  Число LUT должно остаться примерно неизменным, так как массив — BSRAM,
+а не LUTRAM; более узкий адрес убирает лишь немного логики декодирования/сравнения.
+Освобождение 96 блоков — это **эксперимент routing/fmax**, а также машина с
+меньшей памятью; только завершённая трассированная сборка может показать,
+улучшатся ли перегрузка или fmax.  64K остаётся профилем платы по умолчанию.
 
-Build the measurement netlist with
+Соберите измерительный нетлист с
 `fpga/tang138k/besm6_tang138k_full_meas_8m33_32k.ys` (`chparam MEM_PROFILE=0`,
-same Gowin ABC9 flow, `setundef -zero`, `BESM6_NO_HOSTED_MATH=1`) or via the
-harness profile `8m33_32k` (§4).
+тот же поток Gowin ABC9, `setundef -zero`, `BESM6_NO_HOSTED_MATH=1`) или через
+профиль harness `8m33_32k` (§4).
 
-For a measurement/P&R netlist at the low clock, override the measurement top's
-parameters (the checked-in synthesis script targets
-`besm6_tang138k_full_meas_top` at 25 MHz by default):
+Для измерительного/P&R нетлиста на низком клоке переопределите параметры top
+измерения (закоммиченный скрипт синтеза по умолчанию нацелен на
+`besm6_tang138k_full_meas_top` на 25 MHz):
 
 ```text
 read_slang ... --top besm6_tang138k_full_meas_top
@@ -233,122 +235,122 @@ hierarchy -top besm6_tang138k_full_meas_top
 ...
 ```
 
-and run nextpnr with a target frequency of 8.333 MHz.  The result is only a
-closure claim if the full P&R completes with a non-negative WNS **and** the
-bitstream is built from that netlist.
+и запустите nextpnr с целевой частотой 8.333 MHz.  Результат — заявление о
+закрытии, только если полный P&R завершится с неотрицательным WNS **и** битстрим
+будет собран из этого нетлиста.
 
-The checked-in 16.667 MHz recipe
-`fpga/tang138k/besm6_tang138k_full_16m67.ys` is the same measurement flow with
-`chparam -set SOC_CLK_DIV 3 -set CLK_HZ 16666666` and
-`BESM6_NO_HOSTED_MATH=1`.  It is a recipe only; do not start it while the
-8.33 MHz full-machine P&R owns the shared heavy-job lock.
+Закоммиченный рецепт 16.667 MHz
+`fpga/tang138k/besm6_tang138k_full_16m67.ys` — тот же измерительный поток с
+`chparam -set SOC_CLK_DIV 3 -set CLK_HZ 16666666` и
+`BESM6_NO_HOSTED_MATH=1`.  Это только рецепт; не запускайте его, пока P&R полной
+машины 8.33 MHz владеет общей блокировкой тяжёлой задачи.
 
-The 32K variant uses the harness profile `8m33_32k`, which selects
-`besm6_tang138k_full_meas_8m33_32k.ys`, the same **8.333 MHz** nextpnr target
-and the same `tang138k_8m33.sdc` (25 MHz pixel / 120 ns SoC).  Use
-`-RequireTimingGate` for the per-domain gate and `-KeepRoutedJson` to retain
-the routed netlist, for example:
+Вариант 32K использует профиль harness `8m33_32k`, который выбирает
+`besm6_tang138k_full_meas_8m33_32k.ys`, ту же цель nextpnr **8.333 MHz** и тот
+же `tang138k_8m33.sdc` (25 MHz пиксели / 120 ns SoC).  Используйте
+`-RequireTimingGate` для гейта по доменам и `-KeepRoutedJson` для сохранения
+трассированного нетлиста, например:
 
 ```powershell
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
      -Profile 8m33_32k -Stage All -RequireTimingGate -KeepRoutedJson
 ```
 
-The `8m33_32k` profile enables `-RequireTimingGate` and `-KeepRoutedJson` by
-default (they are routing/fmax-experiment safeguards); pass
-`-RequireTimingGate:$false` or `-KeepRoutedJson:$false` to opt out.
+Профиль `8m33_32k` включает `-RequireTimingGate` и `-KeepRoutedJson` по
+умолчанию (это предохранители эксперимента routing/fmax); передайте
+`-RequireTimingGate:$false` или `-KeepRoutedJson:$false`, чтобы отказаться.
 
-## 5. CDC and reset
+## 5. CDC и сброс
 
-`besm6_tang_video_ui` is the only SoC↔pixel boundary:
+`besm6_tang_video_ui` — единственная граница SoC↔пиксели:
 
-* print and terminal characters: `besm6_cdc_char_fifo`, a source-clock queue
-  plus a two-phase bundled-data toggle handshake;
-* status/debug/page/menu bundle: `besm6_cdc_bundle`, a rate-limited
-  bundled-data toggle CDC (at most once per 4096 SoC clocks or on a page
-  change, with a 7-SoC-clock gap);
-* MEMORY dump: `besm6_cdc_word_fifo` + a banked pixel-domain RAM.
+* символы print и терминала: `besm6_cdc_char_fifo`, очередь на клоке-источнике
+  плюс двухфазный handshake с bundled-data toggle;
+* набор статуса/отладки/страницы/меню: `besm6_cdc_bundle`, CDC с bundled-data
+  toggle с ограничением частоты (не чаще раза на 4096 клоков SoC или при смене
+  страницы, с зазором в 7 клоков SoC);
+* дамп MEMORY: `besm6_cdc_word_fifo` + банковая RAM в пиксельном домене.
 
-Only the toggle bits cross as asynchronous signals; the wide buses are held
-stable around them.  This is valid for the N>2 asynchronous case and remains
-correct (just conservative) when N=2 makes the clocks synchronous.  The pixel
-reset is asserted asynchronously from the SoC reset and released through a
-two-flop synchroniser and POR stretch, so both sides of every CDC reset
-together.
+Только toggle-биты пересекают границу как асинхронные сигналы; широкие шины
+удерживаются стабильными вокруг них.  Это верно для асинхронного случая N>2 и
+остаётся корректным (просто консервативным), когда N=2 делает клоки
+синхронными.  Пиксельный reset асинхронно взводится от сброса SoC и снимается
+через двухфлоповый синхронизатор и POR-растяжение, поэтому обе стороны каждого
+CDC сбрасываются вместе.
 
-## 6. PLL_IMPL=1 (vendor path preserved)
+## 6. PLL_IMPL=1 (вендорный путь сохранён)
 
-`PLL_IMPL=1` still expects a generated Gowin PLLA wrapper (vendor IP, not
-committed) and holds the clocks low when `BESM6_GOWIN_PLL` is not defined.  The
-suggested 50→33 MHz settings (`IDIV=2, MDIV=33, ODIV=25`) and the separate
-25.175 MHz / 125.875 MHz pixel/TMDS outputs are unchanged.  `SOC_CLK_DIV` is
-ignored for `PLL_IMPL=1`; `CLK_HZ` and `VIDEO_CLK_HZ` define the nominal
-frequencies.
+`PLL_IMPL=1` по-прежнему ожидает сгенерированную обёртку Gowin PLLA (вендорный
+IP, не закоммичен) и удерживает клоки в низком уровне, когда `BESM6_GOWIN_PLL` не
+определён.  Предложенные настройки 50→33 MHz (`IDIV=2, MDIV=33, ODIV=25`) и
+отдельные выходы пикселей/TMDS 25.175 MHz / 125.875 MHz не изменены.
+`SOC_CLK_DIV` игнорируется для `PLL_IMPL=1`; `CLK_HZ` и `VIDEO_CLK_HZ` задают
+номинальные частоты.
 
-## 7. Verification
+## 7. Верификация
 
-Run:
+Запуск:
 
 ```powershell
 python -X utf8 -m pytest tests/test_besm6_tang_clock.py -q
 pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 ```
 
-`tests/test_besm6_tang_clock.py` provides:
+`tests/test_besm6_tang_clock.py` даёт:
 
-* source checks that the pixel divider is fixed at /2, the SoC divider is
-  parameterised, `SOC_CLK_HZ` reaches the SoC/RTC/UART/SD/video blocks, and the
-  SDC pins match the generated-clock registers;
-* `sv/tb/tb_besm6_tang_clock.sv`: measured clock periods for
-  `SOC_CLK_DIV=2/3/4/5/6` (40/60/80/100/120 ns) and the UART start-bit width
-  for the round-to-nearest dividers (217/145/109/87/72), plus the optional
-  20 MHz PLL divisor (174) on a direct 20 MHz test clock;
-* `sv/tb/tb_besm6_sd_spi_divider.sv`: measured SD SCLK high/low phases for the
-  derived init dividers (32/21/16/13/11), all below 400 kHz, plus the optional
-  20 MHz divisor (25);
-* a Python divider-table check for 16.667 MHz (UART 145, SD 21, RTC 1 666 666)
-  and 20 MHz (UART 174, SD 25, RTC 2 000 000);
-* an illegal `SOC_CLK_DIV=1` elaboration/simulation check.
+* проверки исходников, что пиксельный делитель фиксирован на /2, делитель SoC
+  параметризован, `SOC_CLK_HZ` доходит до блоков SoC/RTC/UART/SD/video, а выводы
+  SDC соответствуют регистрам сгенерированного клока;
+* `sv/tb/tb_besm6_tang_clock.sv`: измеренные периоды клока для
+  `SOC_CLK_DIV=2/3/4/5/6` (40/60/80/100/120 ns) и ширину старт-бита UART
+  для делителей с округлением до ближайшего (217/145/109/87/72), плюс
+  опциональный делитель PLL 20 MHz (174) на прямом тестовом клоке 20 MHz;
+* `sv/tb/tb_besm6_sd_spi_divider.sv`: измеренные высокие/низкие фазы SCLK SD
+  для производных делителей инициализации (32/21/16/13/11), все ниже 400 kHz,
+  плюс опциональный делитель 20 MHz (25);
+* проверку таблицы делителей на Python для 16.667 MHz (UART 145, SD 21, RTC
+  1 666 666) и 20 MHz (UART 174, SD 25, RTC 2 000 000);
+* проверку elaboration/симуляции для нелегального `SOC_CLK_DIV=1`.
 
-`run_checks.ps1` additionally elaborates the five stub clock profiles, the
-recommended 8.33 MHz full-machine wrapper, the **32K 8.33 MHz variant**, the
-intermediate 16.667 MHz wrapper, the optional 20 MHz PLL wrapper, and runs the
-Tang boot smoke at both 25 MHz and 8.33 MHz (both reach the same 111-cycle
-internal boot).
+`run_checks.ps1` дополнительно выполняет elaboration пяти профилей клока-заглушки,
+рекомендуемой обёртки полной машины 8.33 MHz, **варианта 32K 8.33 MHz**,
+промежуточной обёртки 16.667 MHz, опциональной обёртки PLL 20 MHz и запускает
+smoke загрузки Tang на 25 MHz и 8.33 MHz (оба достигают одной и той же внутренней
+загрузки за 111 циклов).
 
-## 8. Recommended order
+## 8. Рекомендуемый порядок
 
-| Order | Profile | SoC / pixel | PLL? | Role |
+| Порядок | Профиль | SoC / пиксели | PLL? | Роль |
 |---:|---|---|---|---|
-| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | **first bring-up** |
-| 1b | `besm6_tang138k_full_8m33_32k_top` | 8.333 / 25 MHz | no | 32K main; routing/fmax experiment |
-| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | intermediate timing step |
-| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | optional performance |
-| 4 | 25/33 MHz | 25/33 / 25 MHz | 25 no / 33 yes | legacy / further optimisation |
+| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | нет | **первый bring-up** |
+| 1b | `besm6_tang138k_full_8m33_32k_top` | 8.333 / 25 MHz | нет | основная 32K; эксперимент routing/fmax |
+| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | нет | промежуточный шаг тайминга |
+| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **да** | опциональная производительность |
+| 4 | 25/33 MHz | 25/33 / 25 MHz | 25 нет / 33 да | устаревший / дальнейшая оптимизация |
 
-**First bitstream: 8.333 MHz (`SOC_CLK_DIV=6`).**  It is the first supported
-profile below the 9.09 MHz pre-route estimate, keeps the full device set, and
-keeps the VGA pixel clock at 25 MHz.  The margin over that estimate is only
-~9 % (110 ns → 120 ns period), so it is a **first attempt**, not a safe
-closure.  Do **not** use `SOC_CLK_DIV=5` (10 MHz) as a "safe" fallback: 10 MHz
-is above the only measured estimate.
+**Первый битстрим: 8.333 MHz (`SOC_CLK_DIV=6`).**  Это первый поддерживаемый
+профиль ниже pre-route оценки 9.09 MHz, он сохраняет полный набор устройства и
+держит пиксельный клок VGA на 25 MHz.  Запас над этой оценкой — лишь ~9 %
+(период 110 ns → 120 ns), поэтому это **первая попытка**, а не безопасное
+закрытие.  **Не** используйте `SOC_CLK_DIV=5` (10 MHz) как «безопасный» запасной
+вариант: 10 MHz выше единственной измеренной оценки.
 
-**Intermediate step: 16.667 MHz (`SOC_CLK_DIV=3`).**  This is the next timing
-experiment after 8.33 MHz.  It needs no vendor PLL, is a 60 ns period, and
-keeps the pixel clock at 25 MHz.  It is above the 9.09 MHz full-machine
-estimate, so it is *not* a bring-up profile and remains unproven until P&R.
+**Промежуточный шаг: 16.667 MHz (`SOC_CLK_DIV=3`).**  Это следующий эксперимент
+по таймингу после 8.33 MHz.  Он не требует вендорного PLL, имеет период 60 ns и
+держит пиксельный клок на 25 MHz.  Он выше оценки полной машины 9.09 MHz, поэтому
+это *не* профиль bring-up и он остаётся недоказанным до P&R.
 
-**Optional performance: 20 MHz via PLL**
-(`besm6_tang138k_full_20m_pll_top`).  This is *not* a bring-up profile: 20 MHz
-is more than twice the only measured pre-route estimate.  It becomes relevant
-only after the pipelining/area work (or a P&R at 20 MHz with positive WNS).
-The exact SoC PLL settings are `IDIV=2, MDIV=32, ODIV=40` (20.000 MHz, VCO
-800 MHz); UART/SD/RTC dividers are 174 / 25 / 2 000 000.  **PLL-seam caveat:**
-without the generated Gowin PLLA wrapper (vendor IP, not committed), the
-`PLL_IMPL=1` branch holds the clocks low; the 20 MHz profile cannot run until
-that IP is generated and dropped into the seam.
+**Опциональная производительность: 20 MHz через PLL**
+(`besm6_tang138k_full_20m_pll_top`).  Это *не* профиль bring-up: 20 MHz более
+чем вдвое превышают единственную измеренную pre-route оценку.  Он становится
+актуален только после работы по конвейеризации/площади (или P&R на 20 MHz с
+положительным WNS).  Точные настройки PLL SoC — `IDIV=2, MDIV=32, ODIV=40`
+(20.000 MHz, VCO 800 MHz); делители UART/SD/RTC — 174 / 25 / 2 000 000.
+**Оговорка о PLL-шве:** без сгенерированной обёртки Gowin PLLA (вендорный IP, не
+закоммичен) ветка `PLL_IMPL=1` удерживает клоки в низком уровне; профиль 20 MHz
+не может работать, пока этот IP не сгенерирован и не вставлен в шов.
 
-The next gate is a completed GW5AST-138C P&R on
-`besm6_tang138k_full_8m33_top` (or the equivalent `chparam` measurement
-netlist) at 8.333 MHz, reporting LUT/DFF/BSRAM, fmax and WNS.  No hardware or
-timing claim exists until that run completes.
+Следующий гейт — завершённый P&R GW5AST-138C на
+`besm6_tang138k_full_8m33_top` (или эквивалентном измерительном нетлисте
+`chparam`) на 8.333 MHz с отчётом LUT/DFF/BSRAM, fmax и WNS.  Никакого заявления
+о железе или тайминге не существует, пока этот прогон не завершён.

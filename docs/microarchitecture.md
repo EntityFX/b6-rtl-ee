@@ -1,4 +1,4 @@
-# BESM-6 microarchitecture
+# Микроархитектура БЭСМ-6
 
 Дополнение к [`isa.md`](isa.md) и [`soc.md`](soc.md). Здесь — **как устроен
 CPU/SoC внутри**: стадии, тракты, hazard/forwarding, FPU, память/шина/MMU,
@@ -61,7 +61,7 @@ RPK -> PVR -> SPOP -> IZOP -> RETIRE
 Golden не имеет спекулятивного fetch и forwarding-сети; он остаётся
 оракулом для lockstep.
 
-## 3. Pipeline: IF / ID / EX / MEM-WB
+## 3. Конвейер: IF / ID / EX / MEM-WB
 
 ```text
 IF -> IF/ID -> ID -> ID/EX -> EX -> EX/MEM-WB -> MEM-WB
@@ -156,7 +156,7 @@ Flush/stall:
 
 `besm6_fpu_unit.sv` (pipeline-only; golden использует `besm6_fpu.sv`).
 
-### 5.1. Fast path
+### 5.1. Быстрый путь
 
 Два регистровых каскада (было — один комбинационный такт):
 
@@ -188,7 +188,7 @@ ECP5 block-level OOC harness (seed 1): **21.65 MHz** post-route, WNS
 (та же RTL): **13/13 PASS exact**, CPI **2.9194** против 2.9347 baseline
 (−0.52 %); таблица — §13.3. Подробности и логи — `synth/ecp5/README.md`.
 
-### 5.2. Slow path
+### 5.2. Медленный путь
 
 Multi-cycle, `busy_o`/`result_valid_o`/`ack_i`:
 
@@ -274,7 +274,7 @@ boot_copy > xc_wrapper > external DMA
 - Supervisor bypass: проверки R/W/X снимаются, но mapped и ROM-write
   проверяются.
 
-### 6.5. Boot
+### 6.5. Загрузка
 
 `besm6_boot_rom`:
 
@@ -285,9 +285,9 @@ boot_copy > xc_wrapper > external DMA
 `besm6_boot_copy` превращает copy-stream в 21 service-bus write
 (`be=6'h3F`). Overlay-порт позволяет ROM подменять stale RAM при cold start.
 
-## 7. Supervisor, extracode, IRQ, debug
+## 7. Супервизор, экстракод, IRQ, отладка
 
-### 7.1. Extracode boundary
+### 7.1. Граница экстракодов
 
 `besm6_xc_wrapper.sv` + `besm6_service_dispatch`/`besm6_supervisor`:
 
@@ -325,7 +325,7 @@ CPU принимает IRQ только на RETIRE; сохраняет M27/M23,
 - `dbg_hold_c_active` сохраняет ApplyC через E67 RETIRE;
 - debug abort имеет приоритет выше IRQ/branch.
 
-### 7.4. E75 intercept
+### 7.4. Перехват E75
 
 - overflow/div-zero detection на retiring FPU-инструкции;
 - один armed pending bit;

@@ -1,256 +1,266 @@
-# Text video / UI core (`besm6_video_text`)
+# Текстовое видео / ядро UI (`besm6_video_text`)
 
-**Status: RTL + simulation only.**  This document describes a platform-agnostic
-text display with a 640x480@60 VGA-style pixel stream.  Two character
-geometries are selectable: the original **80x30** grid of **8x16** cells and a
-1.5x-smaller **128x48** grid of **5x10** cells.  The 128-column mode gives the
-АЦПУ printer page a full-width line: a 128-character record fills exactly one
-row with no 80-column fold.  No board, VGA connector, HDMI PHY or timing
-sign-off is implied.  The block is intended to sit under a later VGA/HDMI
-wrapper; it contains no vendor primitives.
+**Статус: только RTL + симуляция.**  Этот документ описывает платформенно-независимый
+текстовый дисплей с пиксельным потоком VGA-стиля 640x480@60.  Доступны две
+геометрии символов: исходная сетка **80x30** из ячеек **8x16** и в 1,5 раза
+меньшая сетка **128x48** из ячеек **5x10**.  Режим 128 столбцов даёт странице
+принтера АЦПУ строку полной ширины: запись из 128 символов заполняет ровно одну
+строку без переноса на 80 столбцах.  Ни плата, ни разъём VGA, ни PHY HDMI, ни
+sign-off по таймингам не подразумеваются.  Блок предназначен для размещения под
+более поздней обёрткой VGA/HDMI; вендорских примитивов он не содержит.
 
-## Files
+## Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `sv/rtl/video/besm6_video_text.sv` | Timing generator, framebuffer, page buffers, renderer, status/debug UI, CPI divider; `WIDE128` selects 80x30/8x16 or 128x48/5x10 |
-| `sv/rtl/video/besm6_font8x16.sv` | Original 5x7 glyphs expanded to an 8x16 cell (ASCII) |
-| `sv/rtl/video/besm6_font5x10.sv` | Same 5x7 glyphs in a 5x10 cell (rows 1..7; 3-row gap) for the 128x48 grid |
-| `sv/rtl/video/besm6_video_pkg.sv` | Optional packed debug-bundle typedef for integrators/testbenches |
-| `sv/tb/tb_besm6_video_text.sv` | Icarus testbench (fast functional instance + real 640x480 instance) |
-| `sv/tb/tb_besm6_video_text_compact.sv` | Compact-mode testbench (shared page, real timing/pixels) |
-| `sv/tb/tb_besm6_video_text_wide.sv` | WIDE128 testbench: 128-char record, 128-column wrap/scroll, 5x10 line/glyph pixel capture, real timing |
-| `sv/tb/tb_besm6_video_text_scroll.sv` | Directed 200-record ACPU scrollback test (92/56-row rings, PgUp/Home/End, freeze) |
-| `tests/test_besm6_video_text.py` | Pytest source checks and simulation assertions for the 80x30 and compact modes |
-| `tests/test_besm6_video_text_wide.py` | Pytest checks for the 128x48 mode, including module-level synthesis |
-| `tests/test_besm6_video_text_scroll.py` | Pytest directed check of the ACPU scrollback ring (128x48 and 80x30 full) |
-| `docs/video-text.md` | This document |
+| `sv/rtl/video/besm6_video_text.sv` | Генератор таймингов, фреймбуфер, страничные буферы, рендерер, UI статуса/отладки, делитель CPI; `WIDE128` выбирает 80x30/8x16 или 128x48/5x10 |
+| `sv/rtl/video/besm6_font8x16.sv` | Исходные глифы 5x7, растянутые в ячейку 8x16 (ASCII) |
+| `sv/rtl/video/besm6_font5x10.sv` | Те же глифы 5x7 в ячейке 5x10 (строки 1..7; зазор 3 строки) для сетки 128x48 |
+| `sv/rtl/video/besm6_video_pkg.sv` | Необязательный упакованный typedef отладочного bundle для интеграторов/тестбенчей |
+| `sv/tb/tb_besm6_video_text.sv` | Тестбенч Icarus (быстрый функциональный экземпляр + реальный экземпляр 640x480) |
+| `sv/tb/tb_besm6_video_text_compact.sv` | Тестбенч компактного режима (общая страница, реальные тайминги/пиксели) |
+| `sv/tb/tb_besm6_video_text_wide.sv` | Тестбенч WIDE128: запись из 128 символов, перенос/прокрутка на 128 столбцах, захват пикселей строки/глифа 5x10, реальные тайминги |
+| `sv/tb/tb_besm6_video_text_scroll.sv` | Направленный тест прокрутки 200 записей ACPU (кольца на 92/56 строк, PgUp/Home/End, заморозка) |
+| `tests/test_besm6_video_text.py` | Проверки исходников Pytest и утверждения симуляции для режимов 80x30 и компактного |
+| `tests/test_besm6_video_text_wide.py` | Проверки Pytest для режима 128x48, включая синтез на уровне модуля |
+| `tests/test_besm6_video_text_scroll.py` | Направленная проверка Pytest кольца прокрутки ACPU (128x48 и 80x30 полный) |
+| `docs/video-text.md` | Этот документ |
 
-## Pixel-stream interface
+## Интерфейс пиксельного потока
 
-`clk` is the pixel clock.  The nominal frequency is 25.175 MHz for
-640x480@60; `pclk` is the same clock brought out for the PHY.  All UI inputs
-are synchronous to this clock.  A CPU-side wrapper must synchronize character
-writes and status/debug fields into this domain.
+`clk` — пиксельная частота.  Номинальная частота — 25.175 МГц для
+640x480@60; `pclk` — та же частота, выведенная для PHY.  Все входы UI
+синхронны этой частоте.  Обёртка со стороны CPU должна синхронизировать записи
+символов и поля статуса/отладки в этот домен.
 
-| Signal | Direction | Description |
+| Сигнал | Направление | Описание |
 | --- | --- | --- |
-| `clk` | in | Pixel clock (25.175 MHz nominal) |
-| `rst` | in | Synchronous active-high reset |
-| `pclk` | out | Pixel clock (= `clk`) |
-| `hsync` | out | Horizontal sync, active low |
-| `vsync` | out | Vertical sync, active low |
-| `de` | out | Display enable: visible pixel |
-| `rgb` | out | 24-bit RGB, 8 bits per component |
-| `clk_hz_i` | in | Clock frequency for the 1 Hz time base; 0 selects `CLK_HZ` |
+| `clk` | вход | Пиксельная частота (номинал 25.175 МГц) |
+| `rst` | вход | Синхронный сброс с активным высоким уровнем |
+| `pclk` | выход | Пиксельная частота (= `clk`) |
+| `hsync` | выход | Горизонтальная синхронизация, активный низкий |
+| `vsync` | выход | Вертикальная синхронизация, активный низкий |
+| `de` | выход | Разрешение вывода: видимый пиксель |
+| `rgb` | выход | 24-бит RGB, по 8 бит на компонент |
+| `clk_hz_i` | вход | Частота тактирования для базы времени 1 Гц; 0 выбирает `CLK_HZ` |
 
-`rgb` is zero whenever `de` is low.  The pixel pipeline is two cycles from the
-internal scan counters to `rgb`/`de`; the sync and DE outputs are delayed
-together so the stream is already aligned.
+`rgb` равен нулю всякий раз, когда `de` низкий.  Пиксельный конвейер
+составляет две тактовые фазы от внутренних счётчиков развёртки до `rgb`/`de`;
+выходы sync и DE задерживаются вместе, поэтому поток уже выровнен.
 
-### VGA timing
+### Тайминги VGA
 
-| Parameter | Default | Meaning |
+| Параметр | По умолчанию | Значение |
 | --- | --- | --- |
-| `H_VISIBLE` | 640 | Visible columns |
-| `H_FRONT` | 16 | Horizontal front porch |
-| `H_SYNC` | 96 | Horizontal sync width |
-| `H_BACK` | 48 | Horizontal back porch |
-| `V_VISIBLE` | 480 | Visible lines |
-| `V_FRONT` | 10 | Vertical front porch |
-| `V_SYNC` | 2 | Vertical sync width |
-| `V_BACK` | 33 | Vertical back porch |
-| `CLK_HZ` | 25175000 | Fallback pixel clock frequency |
-| `WIDE128` | 0 | 0 = 80x30 cells of 8x16 pixels; 1 = 128x48 cells of 5x10 pixels |
-| `COMPACT_PAGES` | 0 | 0 = full ACPU/TERM page history; 1 = one shared 24-row text page |
-| `ACPU_HIST_PAGES` | 2 | Full-mode retained ACPU pages (2 = 92 rows at 128x48, 56 at 80x30); compact ignores it |
+| `H_VISIBLE` | 640 | Видимые столбцы |
+| `H_FRONT` | 16 | Горизонтальный передний porch |
+| `H_SYNC` | 96 | Ширина горизонтальной синхронизации |
+| `H_BACK` | 48 | Горизонтальный задний porch |
+| `V_VISIBLE` | 480 | Видимые строки |
+| `V_FRONT` | 10 | Вертикальный передний porch |
+| `V_SYNC` | 2 | Ширина вертикальной синхронизации |
+| `V_BACK` | 33 | Вертикальный задний porch |
+| `CLK_HZ` | 25175000 | Резервная частота пикселей |
+| `WIDE128` | 0 | 0 = 80x30 ячеек по 8x16 пикселей; 1 = 128x48 ячеек по 5x10 пикселей |
+| `COMPACT_PAGES` | 0 | 0 = полная история страниц ACPU/TERM; 1 = одна общая текстовая страница на 24 строки |
+| `ACPU_HIST_PAGES` | 2 | Сохраняемые страницы ACPU в полном режиме (2 = 92 строки при 128x48, 56 при 80x30); компактный его игнорирует |
 
-Totals are 800x525 pixels/lines.  Both syncs are active low, the usual VGA
-polarity.  The parameters exist so a testbench can reduce the frame length;
-the character grid itself is fixed by `WIDE128`.
+Итоговый размер — 800x525 пикселей/строк.  Оба sync активны низким уровнем,
+как обычно у VGA.  Параметры существуют, чтобы тестбенч мог сократить длину
+кадра; сама сетка символов фиксируется `WIDE128`.
 
-### Character geometry
+### Геометрия символов
 
-| Mode | Cell | Columns | Rows | Status rows | Text rows | Pixel clock |
+| Режим | Ячейка | Столбцы | Строки | Строки статуса | Текстовые строки | Пиксельная частота |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| Default (`WIDE128=0`) | 8x16 | 80 | 30 | 0..1 | 2..29 (28) | 25.175 MHz |
-| Wide (`WIDE128=1`) | 5x10 | 128 | 48 | 0..1 | 2..47 (46) | 25.175 MHz |
+| По умолчанию (`WIDE128=0`) | 8x16 | 80 | 30 | 0..1 | 2..29 (28) | 25.175 МГц |
+| Wide (`WIDE128=1`) | 5x10 | 128 | 48 | 0..1 | 2..47 (46) | 25.175 МГц |
 
-Both are exact at 640x480: `80*8 = 128*5 = 640` and `30*16 = 48*10 = 480`.
-The pixel clock, hsync/vsync periods and DE window are unchanged; only the
-cell division changes.  The 5x10 cell uses the same 5x7 glyph rows 1..7, with
-row 0 and rows 8..9 blank (a 3-row vertical gap), so a 128-character line is
-`128*5 = 640` pixels wide with no horizontal padding.
+Оба режима точны при 640x480: `80*8 = 128*5 = 640` и `30*16 = 48*10 = 480`.
+Пиксельная частота, периоды hsync/vsync и окно DE не меняются; меняется только
+деление на ячейки.  Ячейка 5x10 использует те же строки глифа 5x7 1..7, причём
+строка 0 и строки 8..9 пустые (вертикальный зазор в 3 строки), поэтому строка из
+128 символов имеет ширину `128*5 = 640` пикселей без горизонтальных отступов.
 
-## Pages and character inputs
+## Страницы и входы символов
 
-`page_sel_i` selects one page at the next redraw:
+`page_sel_i` выбирает одну страницу при следующей перерисовке:
 
-| Value | Page | Input |
+| Значение | Страница | Вход |
 | --- | --- | --- |
-| 0 | ACPU (printer) | `print_char_i` / `print_we_i` |
-| 1 | TERM (terminal) | `term_char_i` / `term_we_i` |
-| 2 | DEBUG (registers) | live `dbg_i` and status inputs; `mem_view_i=1` selects the MEMORY sub-view |
-| 3 | MENU | reserved for the arrow-menu SD/FAT image menu |
+| 0 | ACPU (принтер) | `print_char_i` / `print_we_i` |
+| 1 | TERM (терминал) | `term_char_i` / `term_we_i` |
+| 2 | DEBUG (регистры) | живые `dbg_i` и входы статуса; `mem_view_i=1` выбирает подпредставление MEMORY |
+| 3 | MENU | зарезервировано для стрелочного меню образов SD/FAT |
 
-The MEMORY dump is a **sub-view of DEBUG**, selected by `mem_view_i` (the `M`
-key in the Tang integration).  It uses `dump_base_i`, `dump_rdata_i`,
-`dump_valid_i` and `dump_idx_o`.  Page 3 stays free for the arrow-menu page.
+Дамп MEMORY — это **подпредставление DEBUG**, выбираемое `mem_view_i` (клавиша
+`M` в интеграции Tang).  Он использует `dump_base_i`, `dump_rdata_i`,
+`dump_valid_i` и `dump_idx_o`.  Страница 3 остаётся свободной для страницы
+стрелочного меню.
 
-The top two character rows are the status area.  The text area starts at row
-2.  Storage modes differ below that:
+Верхние две строки символов — область статуса.  Текстовая область начинается со
+строки 2.  Ниже режимы хранения различаются:
 
-* **Full mode (`COMPACT_PAGES=0`, default).**  Page text occupies the rows
-  below the status area: 28 rows x 80 columns in the default geometry, 46
-  rows x 128 columns in `WIDE128` mode.  ACPU and TERM each have a private
-  circular row ring, so switching pages preserves both text streams.  This is
-  the original mode.
-* **Compact mode (`COMPACT_PAGES=1`).**  ACPU and TERM share one 24-row text
-  page (rows 2..25; the remaining text rows are blank for text pages).
-  The page is 80 columns wide by default and 128 columns wide in `WIDE128`.
-  Switching between ACPU and TERM clears the shared page.  Switching to DEBUG
-  or MEMORY and back preserves the active shared page.  The DEBUG and MEMORY
-  pages are generated from live data and use all live text rows.  Vertical
-  scroll depth is 24 rows.  The 80-column compact mode is the 5-BSRAM 60B
-  profile; the 128-column compact mode is a 138K single-page option (9 BSRAM)
-  and must not be used for the 60B build.  The MEMORY window adds one small
-  pixel-clock RAM in the integration wrapper.  ACPU/printer input is accepted
-  in the background; TERM/keyboard input is accepted while page 1 is selected.
+* **Полный режим (`COMPACT_PAGES=0`, по умолчанию).**  Текст страницы занимает
+  строки ниже области статуса: 28 строк x 80 столбцов в геометрии по умолчанию,
+  46 строк x 128 столбцов в режиме `WIDE128`.  ACPU и TERM имеют каждый своё
+  приватное круговое кольцо строк, поэтому переключение страниц сохраняет оба
+  текстовых потока.  Это исходный режим.
+* **Компактный режим (`COMPACT_PAGES=1`).**  ACPU и TERM совместно используют
+  одну текстовую страницу на 24 строки (строки 2..25; остальные текстовые строки
+  пусты для текстовых страниц).  Страница имеет ширину 80 столбцов по умолчанию
+  и 128 столбцов в `WIDE128`.  Переключение между ACPU и TERM очищает общую
+  страницу.  Переключение на DEBUG или MEMORY и обратно сохраняет активную общую
+  страницу.  Страницы DEBUG и MEMORY генерируются из живых данных и используют
+  все живые текстовые строки.  Глубина вертикальной прокрутки — 24 строки.
+  Компактный режим на 80 столбцов — это профиль 5-BSRAM 60B; компактный режим на
+  128 столбцов — вариант 138K с одной страницей (9 BSRAM), и его нельзя
+  использовать для сборки 60B.  Окно MEMORY добавляет одну небольшую RAM
+  пиксельной частоты в обёртке интеграции.  Вход ACPU/принтера принимается в
+  фоне; вход TERM/клавиатуры принимается, пока выбрана страница 1.
 
-### ACPU input
+### Вход ACPU
 
-`print_char_i` accepts the GOST-like stream from `besm6_print`:
+`print_char_i` принимает поток в стиле ГОСТ от `besm6_print`:
 
-* `0xFE` end of record: new line; at the bottom it scrolls;
-* `0xFD` form feed: clears the page;
-* everything else is a GOST display code.  It is transliterated to printable
-  ASCII for the bitmap font.  GOST `0x0F` is space, `0x00..0x09` are digits,
-  `0x0A..0x1F` are punctuation, and the mixed GOST/Cyrillic alphabet is mapped
-  to Latin homoglyphs/transliterations (for example `0x20 -> A`,
-  `0x21 -> B`, `0x22 -> V`, `0x3D -> U`).  This is a display convenience, not a
-  reversible text encoding.
+* `0xFE` конец записи: новая строка; внизу она прокручивается;
+* `0xFD` перевод формата: очищает страницу;
+* всё остальное — код отображения ГОСТ.  Он транслитерируется в печатный
+  ASCII для растрового шрифта.  ГОСТ `0x0F` — пробел, `0x00..0x09` — цифры,
+  `0x0A..0x1F` — пунктуация, а смешанный алфавит ГОСТ/кириллица отображается
+  на латинские гомоглифы/транслитерации (например `0x20 -> A`,
+  `0x21 -> B`, `0x22 -> V`, `0x3D -> U`).  Это удобство отображения, а не
+  обратимая текстовая кодировка.
 
-In the default 80-column mode a printable character at column 79 wraps to
-column 0 of the next row.  In `WIDE128` mode the wrap point is column 127, not
-column 79: the АЦПУ line is **128 characters**, one printer line per text row.
+В режиме по умолчанию на 80 столбцов печатный символ в столбце 79 переносится
+в столбец 0 следующей строки.  В режиме `WIDE128` точка переноса — столбец 127,
+а не столбец 79: строка АЦПУ — **128 символов**, одна строка принтера на
+текстовую строку.
 
-A record that exactly fills the line is handled without an extra blank line:
-the last printable character auto-advances to the next row and sets a
-"wrapped" flag; a following `0xFE` consumes that flag instead of advancing a
-second time.  A short record followed by `0xFE` starts on the next row as
-before.  The simulation proof writes 128 characters, then `0xFE`, then a short
-`A` record and shows the `A` on the immediately following row.
+Запись, которая ровно заполняет строку, обрабатывается без лишней пустой
+строки: последний печатный символ автоматически переходит на следующую строку и
+устанавливает флаг "перенесено"; следующий `0xFE` поглощает этот флаг вместо
+повторного перехода.  Короткая запись, за которой идёт `0xFE`, как и прежде
+начинается на следующей строке.  Доказательство симуляции записывает 128
+символов, затем `0xFE`, затем короткую запись `A` и показывает `A` на
+непосредственно следующей строке.
 
-At the bottom text row (27 in default full mode, 45 in wide full mode; 23 in
-either compact mode) the display scrolls instead of writing below the visible
-text area.  The ACPU page is a circular row ring; full mode retains
-`ACPU_HIST_PAGES` visible pages (default **2**): **92 rows at 128x48** and
-**56 rows at 80x30**, of which 46/28 are on screen.  Compact mode keeps its
-single 24-row ring and has no off-screen history.
+На нижней текстовой строке (27 в полном режиме по умолчанию, 45 в широком
+полном режиме; 23 в любом компактном режиме) дисплей прокручивается вместо
+записи ниже видимой текстовой области.  Страница ACPU — круговое кольцо строк;
+полный режим сохраняет `ACPU_HIST_PAGES` видимых страниц (по умолчанию **2**):
+**92 строки при 128x48** и **56 строк при 80x30**, из которых 46/28 на экране.
+Компактный режим хранит своё единственное кольцо на 24 строки и не имеет
+заэкранной истории.
 
-PgUp/PgDn move half a screen through the retained history; Home jumps to the
-oldest retained window and End returns to the newest.  While the view is
-offset, new output advances the view offset so the reviewed window stays put;
-once the history ring is full the oldest rows are recycled.  Scrolling is
-implemented for full mode at both 80x30 and 128x48; compact mode ignores the
-scroll keys.  The directed test `tb_besm6_video_text_scroll` feeds 200 records
-and checks PgUp/Home/End, freeze-on-new-output and oldest-row drop in both full
-geometries.
+PgUp/PgDn перемещают на полэкрана по сохранённой истории; Home переходит к
+самому старому сохранённому окну, а End возвращается к самому новому.  Пока
+представление смещено, новый вывод сдвигает смещение представления, чтобы
+просматриваемое окно оставалось на месте; как только кольцо истории заполнено,
+самые старые строки переиспользуются.  Прокрутка реализована для полного режима
+как при 80x30, так и при 128x48; компактный режим игнорирует клавиши прокрутки.
+Направленный тест `tb_besm6_video_text_scroll` подаёт 200 записей и проверяет
+PgUp/Home/End, заморозку при новом выводе и отбрасывание самой старой строки в
+обеих полных геометриях.
 
-The extra wide ring is 46 x 128 x 24 = 141,312 bits.  Module-level
-`synth_gowin` mapping of `besm6_video_text` measures **12 DPX9B + 12 DPB**
-for `ACPU_HIST_PAGES=2` versus **18 DPX9B** for one page, i.e. **+6 BSRAM
-blocks**.  The 138K device has **340 BSRAM blocks** (nextpnr GW5AST-138C
-chipdb / `docs/boards.md`); the running full-machine figure is 213 blocks,
-so 219/340 is the arithmetic after this change.  This is module mapping, not
-a full-machine fit, P&R or timing claim.  More history is available by setting
-`ACPU_HIST_PAGES`; 4 pages adds another 46-row ring (about +6 blocks at this
-mapping) and still fits the block budget, but only 2 pages are enabled by
-default.
+Дополнительное широкое кольцо — 46 x 128 x 24 = 141,312 бит.  Отображение
+`synth_gowin` на уровне модуля для `besm6_video_text` даёт **12 DPX9B + 12 DPB**
+для `ACPU_HIST_PAGES=2` против **18 DPX9B** для одной страницы, то есть
+**+6 блоков BSRAM**.  Устройство 138K имеет **340 блоков BSRAM** (chipdb
+nextpnr GW5AST-138C / `docs/boards.md`); текущая цифра для полной машины — 213
+блока, поэтому 219/340 — это арифметика после данного изменения.  Это
+отображение модуля, а не утверждение о fit, P&R или таймингах полной машины.
+Больше истории доступно при установке `ACPU_HIST_PAGES`; 4 страницы добавляют
+ещё одно кольцо на 46 строк (около +6 блоков при этом отображении) и всё ещё
+укладываются в бюджет блоков, но по умолчанию включены только 2 страницы.
 
-The print path is the GOST stream from `besm6_print`: `0xFE` ends a record and
-`0xFD` clears the page.  The capture bench feeds a scripted 160-record
-MONSYS/assem.dub-style listing: the early frame shows the listing head, the
-newest frame shows records 114..159 with `STOP`, and the Home frame shows the
-retained history window 68..113.
+Путь печати — поток ГОСТ от `besm6_print`: `0xFE` завершает запись, а `0xFD`
+очищает страницу.  Тестбенч захвата подаёт сценарный листинг из 160 записей в
+стиле MONSYS/assem.dub: ранний кадр показывает начало листинга, самый новый
+кадр показывает записи 114..159 с `STOP`, а кадр Home показывает сохранённое
+окно истории 68..113.
 
-### TERM input
+### Вход TERM
 
-`term_char_i` is 8-bit ASCII:
+`term_char_i` — 8-битный ASCII:
 
-* `0x0A` or `0x0D`: new line;
-* `0x08` or `0x7F`: backspace;
-* `0x09`: next 8-column tab stop;
-* `0x0C`: form feed / clear page;
-* `0x20..0x7E`: printable characters.
+* `0x0A` или `0x0D`: новая строка;
+* `0x08` или `0x7F`: забой;
+* `0x09`: следующая позиция табуляции через 8 столбцов;
+* `0x0C`: перевод формата / очистка страницы;
+* `0x20..0x7E`: печатные символы.
 
-The terminal has a reverse-video cursor at the active text page's write
-position, shown even on a blank cell.  In compact mode the cursor belongs to the
-shared ACPU/TERM page and is shown when `page_sel_i=1`.
+Терминал имеет курсор с инверсным видео в позиции записи активной текстовой
+страницы, показываемый даже на пустой ячейке.  В компактном режиме курсор
+принадлежит общей странице ACPU/TERM и показывается при `page_sel_i=1`.
 
-## Status bar
+## Строка статуса
 
-Rows 0 and 1 are:
+Строки 0 и 1:
 
 ```text
 BESM-6  UP HH:MM:SS  RET 0 104 421 464 212 531 473 610  CPI(h) 0008
 CORE PIPE  SD OK  FAT NO  RUN   PAGE 3 MEM   CYC 1 146 525 674 633 573 577 400
 ```
 
-* `UP` is the uptime from the `clk_hz_i` divider (24-hour wrap).
-* `RET` and `CYC` are 64-bit **grouped octal**, 22 digits, MSB first, updated
-  live.  A 64-bit field is `0 000 000 000 000 000 000 000`.
-* `CPI(h)` is a 4-digit **hexadecimal** average `cycles / retired`, computed by
-  a 64-step sequential divider once per 1 Hz tick.  It saturates at `FFFF`; a
-  zero retired count displays `0000`.  The `(h)` label makes the base explicit
-  now that the counters are octal.
-* `CORE` is `PIPE` when `core_mode_i=1`, otherwise `GOLD`.
-* `SD` and `FAT` show `OK` or `NO` from `sd_ok_i` / `fat_ok_i`.
-* The state field is `TRAP`, `HALT` or `RUN `.
-* `PAGE` shows the current page number and name (`ACPU`, `TERM`, `DBG`, `MEM`).
+* `UP` — время работы от делителя `clk_hz_i` (обёртка через 24 часа).
+* `RET` и `CYC` — 64-битные **сгруппированные восьмеричные** числа, 22 цифры,
+  от старшего бита, обновляются вживую.  64-битное поле выглядит как
+  `0 000 000 000 000 000 000 000`.
+* `CPI(h)` — 4-значное **шестнадцатеричное** среднее `cycles / retired`,
+  вычисляемое 64-шаговым последовательным делителем раз за такт 1 Гц.  Оно
+  насыщается на `FFFF`; при нулевом счётчике retired отображается `0000`.
+  Метка `(h)` делает основание явным теперь, когда счётчики восьмеричные.
+* `CORE` — `PIPE`, когда `core_mode_i=1`, иначе `GOLD`.
+* `SD` и `FAT` показывают `OK` или `NO` из `sd_ok_i` / `fat_ok_i`.
+* Поле состояния — `TRAP`, `HALT` или `RUN `.
+* `PAGE` показывает номер и имя текущей страницы (`ACPU`, `TERM`, `DBG`, `MEM`).
 
-### Number format
+### Формат чисел
 
-All DEBUG/MEMORY register and memory values use the BESM-6 monitor convention:
-octal, grouped in threes from the right, with the leading group shortened to the
-exact field width (never padded to a multiple of three).
+Все значения регистров и памяти DEBUG/MEMORY используют соглашение монитора
+БЭСМ-6: восьмеричное, сгруппированное по три справа, причём ведущая группа
+сокращается до точной ширины поля (никогда не дополняется до кратного трём).
 
-| Field | Digits | Example |
+| Поле | Цифры | Пример |
 | --- | ---: | --- |
-| 48-bit A/Y/IR/PTE | 16 | `0 000 000 000 000 000` |
-| 64-bit RET/CYC | 22 | `0 000 000 000 000 000 000 000` |
-| 15-bit C/K/H/M/PC/EA | 5 | `00 000` |
-| 6-bit R | 6 bits | `101 010` (`= 52` octal) |
-| 6-bit IRQ | 2 | `00` |
-| 3-bit stage / 1-bit flag | 1 | `0` / `1` |
-| 15-bit main-memory address | 5 | `00000` |
-| 16/17-bit main-memory address | 6 | `010000` |
-| 21-bit media address | 7 | `0100000` |
+| 48-бит A/Y/IR/PTE | 16 | `0 000 000 000 000 000` |
+| 64-бит RET/CYC | 22 | `0 000 000 000 000 000 000 000` |
+| 15-бит C/K/H/M/PC/EA | 5 | `00 000` |
+| 6-бит R | 6 бит | `101 010` (`= 52` восьмеричное) |
+| 6-бит IRQ | 2 | `00` |
+| 3-бит stage / 1-бит флаг | 1 | `0` / `1` |
+| 15-бит адрес основной памяти | 5 | `00000` |
+| 16/17-бит адрес основной памяти | 6 | `010000` |
+| 21-бит адрес носителя | 7 | `0100000` |
 
-R is shown as **all six bits in two groups of three** plus its two-digit octal
-value; the bits are the `R` register described in the textbook (§4): bit 6 =
-normalization lock, 5 = rounding lock, 4/3/2 = logic/multiply/add group, 1 =
-overflow-interrupt lock.  C is the real **15-bit change register value** plus
-the separate `ACT` (apply-C) flag, not the one-bit carry/active state.  K and
-H are printed as 15-bit fields; the core stores H as the one-bit half-word
-selector, zero-extended into that field.  Register indices stay decimal
-(M0..M15).  Memory-dump words use the same 48-bit 21-character form; the
-80-column page shows three words per row and the 128-column page five.
+R показывается как **все шесть бит в двух группах по три** плюс его
+двузначное восьмеричное значение; биты — это регистр `R`, описанный в учебнике
+(§4): бит 6 = блокировка нормализации, 5 = блокировка округления, 4/3/2 =
+группа логики/умножения/сложения, 1 = блокировка прерывания по переполнению.  C —
+это реальное **15-битное значение регистра изменений** плюс отдельный флаг
+`ACT` (применить-C), а не одноразрядное состояние переноса/активности.  K и H
+печатаются как 15-битные поля; ядро хранит H как одноразрядный селектор
+полуслова, расширенный нулями в это поле.  Индексы регистров остаются
+десятичными (M0..M15).  Слова дампа памяти используют ту же 48-битную
+21-символьную форму; страница на 80 столбцов показывает три слова на строку, а
+страница на 128 столбцов — пять.
 
-Register **indices remain decimal**: M0..M15.  M0 is the architectural
-constant zero and is shown as `M0   00 000`; the 225-bit bundle carries
-M1..M15.  M15 is the stack pointer.  Only values are octal.
+Индексы регистров **остаются десятичными**: M0..M15.  M0 — архитектурная
+константа ноль и показывается как `M0   00 000`; 225-битный bundle несёт
+M1..M15.  M15 — указатель стека.  Только значения восьмеричные.
 
-## Debug page
+## Страница DEBUG
 
-The DEBUG page follows the historical monitor/dialog practice of
-**one register per line** and shows the main registers first, then the auxiliary
-state after a separator.  It is **pre-rendered**: `debug_char` / `mem_char` /
-`menu_char` run in a small format engine while the framebuffer renderer is
-idle, and the vblank scan reads a shared 16-bit `page_ram` exactly like the
-ACPU/TERM rings.  The pixel scan path no longer evaluates the formatter muxes.
-Values are grouped octal (see the number-format table); register numbers are
-decimal M0..M15.  Layout at 128x48:
+Страница DEBUG следует исторической практике монитора/диалога
+**один регистр на строку** и сначала показывает основные регистры, затем
+вспомогательное состояние после разделителя.  Она **предварительно
+рендерится**: `debug_char` / `mem_char` / `menu_char` работают в небольшом
+движке форматирования, пока рендерер фреймбуфера простаивает, и сканирование
+vblank читает общую 16-битную `page_ram` точно так же, как кольца ACPU/TERM.
+Путь пиксельной развёртки больше не вычисляет мультиплексоры форматтера.
+Значения сгруппированы восьмерично (см. таблицу формата чисел); номера
+регистров десятичные M0..M15.  Раскладка при 128x48:
 
 ```text
 BESM-6 DEBUG
@@ -281,40 +291,41 @@ C = 15-bit change register; ACT = apply flag
 M0 = 0 (CONSTANT ZERO, NOT AN INDEX)
 ```
 
-At 128 columns that is 38 text rows, well inside the 46 rows below the status
-bar.  The 80-column geometry has only 28 text rows, so it uses the documented
-**second-column fallback**: A/Y/R/C/K/H and M0..M15 stay one-per-line in the
-left column (rows 0..22), and the auxiliary block moves to the right column at
-column 40 with a `|` separator at column 38.  Every register still has its own
-line; no line carries two unrelated registers.
+При 128 столбцах это 38 текстовых строк, с большим запасом внутри 46 строк под
+строкой статуса.  Геометрия на 80 столбцов имеет только 28 текстовых строк,
+поэтому она использует документированный **запасной вариант со вторым
+столбцом**: A/Y/R/C/K/H и M0..M15 остаются по одному на строку в левом столбце
+(строки 0..22), а вспомогательный блок переходит в правый столбец на позиции 40
+с разделителем `|` в столбце 38.  У каждого регистра по-прежнему своя строка;
+ни одна строка не несёт два несвязанных регистра.
 
-A/Y are 48-bit octal (16 digits / 21 characters), grouped in threes (the
-project contract, *not* the Android formatter's 4x4 grouping).  K/H/C/M/PC/EA
-are 15-bit (5 digits / 6 characters); R is six bits in two groups of three plus
-the two-digit octal equivalent.  C is the 15-bit value plus `ACT`; the one-bit
-apply flag is not substituted for the register.  IR/PTE are 48-bit; RET/CYC are
-64-bit confined octal; IRQ is 6-bit; stage is 3-bit; MMU fault, halt and trap
-are one bit.  M0 is the constant zero; the bundle carries M1..M15.  M15 is the
-stack pointer.
+A/Y — 48-битные восьмеричные (16 цифр / 21 символ), сгруппированные по три
+(контракт проекта, *не* группировка 4x4 форматтера Android).  K/H/C/M/PC/EA —
+15-битные (5 цифр / 6 символов); R — шесть бит в двух группах по три плюс
+двузначный восьмеричный эквивалент.  C — 15-битное значение плюс `ACT`;
+одноразрядный флаг применения не подставляется вместо регистра.  IR/PTE —
+48-битные; RET/CYC — 64-битные ограниченные восьмеричные; IRQ — 6-битный;
+stage — 3-битный; ошибка MMU, halt и trap — по одному биту.  M0 — константа
+ноль; bundle несёт M1..M15.  M15 — указатель стека.
 
-### Historical note
+### Историческая справка
 
-The available textbook sources (`fortran-1976/01-besm6.md` §3-§4 and
-`09-execution-madlen.md`) describe A/Y as 48-bit, R as six named bits, C and
-M1..M15 as 15-bit, and print R in octal (for example `23B`); they do not
-contain a complete old monitor dump layout.  The modern register dialog in
-`besm6.net/src/Besm6.Android/Services/RegisterFormatter.cs` is the closest
-one-register-per-line reference: K/C address rows, one A/Y row each, R as a
-two-digit octal field, a separate ApplyC line, and one M per line.  The
-project's grouped-by-three contract and the two-group R bits above are display
-choices layered on those descriptions, not a claim about one exact historic
-printout.
+Доступные источники учебника (`fortran-1976/01-besm6.md` §3-§4 и
+`09-execution-madlen.md`) описывают A/Y как 48-битные, R как шесть именованных
+бит, C и M1..M15 как 15-битные и печатают R в восьмеричном виде (например
+`23B`); они не содержат полную раскладку старого дампа монитора.  Современный
+диалог регистров в `besm6.net/src/Besm6.Android/Services/RegisterFormatter.cs`
+является ближайшим эталоном "один регистр на строку": строки адресов K/C, по
+одной строке A/Y, R как двузначное восьмеричное поле, отдельная строка ApplyC и
+по одной M на строку.  Контракт проекта "группировать по три" и приведённые
+выше два группы бит R — это варианты отображения, надстроенные над этими
+описаниями, а не утверждение о каком-то одном точном историческом распечатке.
 
-## MEMORY page (DEBUG sub-view)
+## Страница MEMORY (подпредставление DEBUG)
 
-The MEMORY page is a pure view inside DEBUG (`mem_view_i=1`).  The integration
-reads the SoC main memory through the idle-cycle debug mux and presents a
-48-word window:
+Страница MEMORY — чистый вид внутри DEBUG (`mem_view_i=1`).  Интеграция
+читает основную память SoC через отладочный мультиплексор циклов простоя и
+показывает окно из 48 слов:
 
 ```text
 BESM-6 MEMORY DUMP  BASE 00020  PC 00 020  EA 00 000
@@ -324,22 +335,23 @@ ADDR     +0                    +1                    +2
 ...
 ```
 
-* 16 data rows x 3 words, 48 words per window.  Row stride is 3 words.
-* The address is octal at the view's width: 5 digits for a 15-bit main memory,
-  6 digits for 16/17-bit, 7 for a 21-bit media view.
-* The dot cells in the example are octal-group placeholders for a word the test
-  did not initialise; a real page shows `0 000 000 000 000 000` for zero.
-* Controls and the seam are documented in
-  [`menu-ui-design.md`](menu-ui-design.md) §9 and
+* 16 строк данных x 3 слова, 48 слов на окно.  Шаг строки — 3 слова.
+* Адрес восьмеричный в ширине представления: 5 цифр для 15-битной основной
+  памяти, 6 цифр для 16/17-битной, 7 для 21-битного представления носителя.
+* Точечные ячейки в примере — восьмеричные заполнители групп для слова,
+  которое тест не инициализировал; реальная страница показывает
+  `0 000 000 000 000 000` для нуля.
+* Элементы управления и шов описаны в
+  [`menu-ui-design.md`](menu-ui-design.md) §9 и
   [`tang-video-ui.md`](tang-video-ui.md) §CDC.
 
-## Debug bundle
+## Отладочный bundle
 
-The core takes one flat 575-bit `dbg_i` bus.  `besm6_video_pkg.sv` provides the
-matching packed `besm6_video_dbg_t` for wrappers and tests.  The field order
-(both representations) is:
+Ядро принимает одну плоскую 575-битную шину `dbg_i`.  `besm6_video_pkg.sv`
+предоставляет соответствующий упакованный `besm6_video_dbg_t` для обёрток и
+тестов.  Порядок полей (в обоих представлениях):
 
-| Bits | Field |
+| Биты | Поле |
 | --- | --- |
 | `[574:527]` | `a` (48) |
 | `[526:479]` | `y` (48) |
@@ -347,107 +359,111 @@ matching packed `besm6_video_dbg_t` for wrappers and tests.  The field order
 | `[430:383]` | `h` (48) |
 | `[382:335]` | `opcode` / IR (48) |
 | `[334:287]` | `pte` (48) |
-| `[286:62]` | `m` (M1..M15, 15 bits each, M1 in `[76:62]`) |
+| `[286:62]` | `m` (M1..M15, по 15 бит каждый, M1 в `[76:62]`) |
 | `[61:47]` | `pc` (15) |
 | `[46:32]` | `ea` (15) |
 | `[31:26]` | `r` (6) |
 | `[25:20]` | `irq` (6) |
 | `[19:17]` | `stage` (3) |
-| `[16:2]` | `c_o` (15-bit change register C) |
-| `[1]` | `c_active` (apply-C flag; was the old 1-bit `c`) |
+| `[16:2]` | `c_o` (15-битный регистр изменений C) |
+| `[1]` | `c_active` (флаг применить-C; был старый 1-битный `c`) |
 | `[0]` | `mmu_fault` |
 
-The M field is M1..M15 (15 registers); M0 is the constant zero and is not
-carried.  This matches `besm6_arch_regs.sv`, which packs `m_q[1]..m_q[15]`.
-The Tang packing/CDC and the testbenches carry the same 575-bit bundle;
-`besm6_tang_video_ui` takes a 15-bit `c_i` plus `c_active_i`.
+Поле M — это M1..M15 (15 регистров); M0 — константа ноль и не
+передаётся.  Это соответствует `besm6_arch_regs.sv`, который упаковывает
+`m_q[1]..m_q[15]`.  Упаковка/CDC Tang и тестбенчи несут тот же 575-битный
+bundle; `besm6_tang_video_ui` принимает 15-битный `c_i` плюс `c_active_i`.
 
-## Font and attributes
+## Шрифт и атрибуты
 
-The font is an original 5x7 glyph table drawn for this project.  It covers
-printable ASCII `0x20..0x7E`; other codes display as blank.  No copyrighted or
-vendor font data is included.
+Шрифт — оригинальная таблица глифов 5x7, нарисованная для этого проекта.  Она
+покрывает печатный ASCII `0x20..0x7E`; другие коды отображаются как пустые.
+Никаких защищённых авторским правом или вендорских данных шрифта не включено.
 
-* `besm6_font8x16` (default): the 5x7 pattern is expanded vertically into a
-  true 8x16 cell (rows 1..14, columns 2..6, with one blank column on the
-  right).
-* `besm6_font5x10` (`WIDE128`): the same 5x7 pattern occupies rows 1..7 of a
-  full 5-column cell, with row 0 and rows 8..9 blank.  The 5-pixel width is
-  exact, so there is no horizontal padding and 128 cells fill 640 pixels.
+* `besm6_font8x16` (по умолчанию): узор 5x7 растягивается вертикально в
+  настоящую ячейку 8x16 (строки 1..14, столбцы 2..6, с одним пустым столбцом
+  справа).
+* `besm6_font5x10` (`WIDE128`): тот же узор 5x7 занимает строки 1..7 полной
+  5-столбцовой ячейки, причём строка 0 и строки 8..9 пустые.  Ширина 5 пикселей
+  точная, поэтому нет горизонтальных отступов и 128 ячеек заполняют 640
+  пикселей.
 
-Each framebuffer cell is `{attr[7:0], char[7:0]}`:
+Каждая ячейка фреймбуфера — `{attr[7:0], char[7:0]}`:
 
-* `attr[7]`: status-bar background;
-* `attr[6]`: reverse-video cursor;
-* `attr[1:0]`: palette index (0 light gray, 1 green, 2 cyan, 3 amber).
+* `attr[7]`: фон строки статуса;
+* `attr[6]`: курсор с инверсным видео;
+* `attr[1:0]`: индекс палитры (0 светло-серый, 1 зелёный, 2 голубой, 3 янтарный).
 
-ACPU text is green, TERM text cyan, DEBUG text amber, and the status bar is
-white on dark blue.  Full mode stores the 2-bit palette index with the
-character in the page rings; the bar/cursor flags live only in the
-framebuffer.  Compact mode stores `{generation, char}` and derives the
-attribute from the selected page and cursor position.
+Текст ACPU зелёный, текст TERM голубой, текст DEBUG янтарный, а строка статуса
+белая на тёмно-синем.  Полный режим хранит 2-битный индекс палитры вместе с
+символом в кольцах страниц; флаги строки/курсора живут только во фреймбуфере.
+Компактный режим хранит `{generation, char}` и выводит атрибут из выбранной
+страницы и позиции курсора.
 
-## Memory / block-RAM style
+## Память / стиль block-RAM
 
-The canonical framebuffer is `FB_COLS x FB_ROWS x 16 bits`.  `WIDE128` changes
-it from 80x30 = 2,400 cells to 128x48 = 6,144 cells.  The page rings are
-`PAGE_ROWS x PAGE_COLS x 18 bits` (`{generation, palette[1:0], char}`) in full
-mode and `24 x CPAGE_COLS x 16 bits` (`{generation, char}`) in compact mode.
-The framebuffer stores only the 12 bits the scan reads (`bar`, `cursor`,
-`palette[1:0]`, `char`); both memories expand to the legacy 16/24-bit scan
-word on read, so the renderer and pixel mapping are unchanged.
+Канонический фреймбуфер — `FB_COLS x FB_ROWS x 16 bits`.  `WIDE128` меняет
+его с 80x30 = 2,400 ячеек на 128x48 = 6,144 ячейки.  Кольца страниц —
+`PAGE_ROWS x PAGE_COLS x 18 bits` (`{generation, palette[1:0], char}`) в полном
+режиме и `24 x CPAGE_COLS x 16 bits` (`{generation, char}`) в компактном режиме.
+Фреймбуфер хранит только те 12 бит, которые читает развёртка (`bar`, `cursor`,
+`palette[1:0]`, `char`); обе памяти расширяются до устаревшего 16/24-битного
+слова развёртки при чтении, поэтому рендерер и отображение пикселей не меняются.
 
-| Storage | 80x30 default | 128x48 wide |
+| Хранилище | 80x30 по умолчанию | 128x48 wide |
 | --- | ---: | ---: |
-| Framebuffer cells | 2,400 | 6,144 |
-| Framebuffer bits (12 stored) | 28,800 (28.8 Kb) | 73,728 (73.7 Kb) |
-| Full ACPU ring cells (2 pages) | 56x80 = 4,480 | 92x128 = 11,776 |
-| Full ACPU ring bits (18 stored) | 80,640 (80.6 Kb) | 211,968 (212.0 Kb) |
-| Full TERM ring bits (18 stored) | 40,320 (40.3 Kb) | 105,984 (106.0 Kb) |
-| Full text total (2-page ACPU + TERM + fb) | 149,760 (149.8 Kb) | 391,680 (391.7 Kb) |
-| Compact page cells | 24x80 = 1,920 | 24x128 = 3,072 |
-| Compact page bits | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
-| Compact 1-page total | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
-| DEBUG/MENU page RAM bits | 30 x 80 x 16 = 38,400 | 48 x 128 x 16 = 98,304 |
+| Ячейки фреймбуфера | 2,400 | 6,144 |
+| Биты фреймбуфера (хранится 12) | 28,800 (28.8 Kb) | 73,728 (73.7 Kb) |
+| Ячейки полного кольца ACPU (2 страницы) | 56x80 = 4,480 | 92x128 = 11,776 |
+| Биты полного кольца ACPU (хранится 18) | 80,640 (80.6 Kb) | 211,968 (212.0 Kb) |
+| Биты полного кольца TERM (хранится 18) | 40,320 (40.3 Kb) | 105,984 (106.0 Kb) |
+| Полный итог текста (2-страничный ACPU + TERM + fb) | 149,760 (149.8 Kb) | 391,680 (391.7 Kb) |
+| Ячейки компактной страницы | 24x80 = 1,920 | 24x128 = 3,072 |
+| Биты компактной страницы | 30,720 (30.72 Kb) | 49,152 (49.15 Kb) |
+| Итог компактной 1-страничной | 69,120 (69.1 Kb) | 147,456 (147.5 Kb) |
+| Биты RAM страницы DEBUG/MENU | 30 x 80 x 16 = 38,400 | 48 x 128 x 16 = 98,304 |
 
-The DEBUG/MENU page RAM is one shared 16-bit array; 128x48 is
-98,304 bits (about 6 `DPX9B`), 80x30 is 38,400 bits (about 3 `DPX9B`).  This is
-an estimate; module mapping is deferred while the 8.33 MHz P&R owns the heavy
-lock.  With the gathered 222/340 baseline plus status (1), ACPU scrollback (6)
-and this page RAM (6), the arithmetic budget is **235/340**, 105 free.
+RAM страницы DEBUG/MENU — один общий 16-битный массив; 128x48 — это
+98,304 бита (около 6 `DPX9B`), 80x30 — 38,400 бит (около 3 `DPX9B`).  Это
+оценка; отображение модуля отложено, пока тяжёлую блокировку держит P&R на
+8.33 МГц.  С учётом собранной базовой линии 222/340 плюс статус (1), прокрутка
+ACPU (6) и эта RAM страницы (6), арифметический бюджет — **235/340**, свободно
+105.
 
-Full mode:
+Полный режим:
 
-* ACPU and TERM each have a private ring.  ACPU retains `ACPU_HIST_PAGES`
-  visible pages (2 by default); TERM keeps the original `PAGE_ROWS` ring.
-  Page text is written into the ring; scrolling advances the row top instead
-  of copying the page.  An 8-bit generation tag per physical row invalidates
-  the row that becomes the new bottom line, so no erase pass or write stall
-  is needed.
-* All storage processes are single-clock `always_ff @(posedge clk)` with no
-  asynchronous reset.  The arrays themselves are not reset; an `INIT_CELLS`
-  initialization writes spaces into both page rings after reset (`2240` in the
-  default geometry, `5888` in the wide geometry).
-* `128x48` full mode is a **138K** configuration: the stored framebuffer is
-  73.7 Kb, and three pages total 285.7 Kb.
+* ACPU и TERM имеют каждый своё приватное кольцо.  ACPU сохраняет
+  `ACPU_HIST_PAGES` видимых страниц (2 по умолчанию); TERM хранит исходное
+  кольцо `PAGE_ROWS`.  Текст страницы пишется в кольцо; прокрутка двигает
+  верхнюю строку вместо копирования страницы.  8-битный тег генерации на
+  физическую строку инвалидирует строку, которая становится новой нижней
+  строкой, поэтому не нужен проход стирания или остановка записи.
+* Все процессы хранения — однотактовые `always_ff @(posedge clk)` без
+  асинхронного сброса.  Сами массивы не сбрасываются; инициализация
+  `INIT_CELLS` записывает пробелы в оба кольца страниц после сброса (`2240` в
+  геометрии по умолчанию, `5888` в широкой геометрии).
+* `128x48` полный режим — конфигурация **138K**: сохраняемый фреймбуфер —
+  73.7 Kb, а три страницы в сумме 285.7 Kb.
 
-Compact mode:
+Компактный режим:
 
-* One shared text page (ACPU/TERM) plus the framebuffer.  The generation byte
-  invalidates the row that becomes the new bottom line, so scroll needs no
-  erase pass.
-* ACPU and TERM use the same page and cursor.  A switch between page 0 and
-  page 1 clears the shared page; a switch to/from DEBUG preserves it.
-* Text rows are 2..25.  Remaining text rows are blank for ACPU/TERM; the DEBUG
-  page still generates all text rows.
-* The **80-column** compact mode is the 5-BSRAM 60B profile.  The **128-column**
-  compact mode is 9 BSRAM and is a 138K option only; see the 60B/138K budget
-  below.
+* Одна общая текстовая страница (ACPU/TERM) плюс фреймбуфер.  Байт генерации
+  инвалидирует строку, которая становится новой нижней строкой, поэтому
+  прокрутка не требует прохода стирания.
+* ACPU и TERM используют одну и ту же страницу и курсор.  Переключение между
+  страницей 0 и страницей 1 очищает общую страницу; переключение на DEBUG и
+  обратно сохраняет её.
+* Текстовые строки — 2..25.  Остальные текстовые строки пусты для ACPU/TERM;
+  страница DEBUG по-прежнему генерирует все текстовые строки.
+* **80-столбцовый** компактный режим — профиль 5-BSRAM 60B.  **128-столбцовый**
+  компактный режим — это 9 BSRAM и только вариант 138K; см. бюджет 60B/138K
+  ниже.
 
-In both modes, the renderer rewrites every framebuffer cell (2,400 or 6,144)
-during vertical blanking, so the visible image is stable while it is scanned.
+В обоих режимах рендерер перезаписывает каждую ячейку фреймбуфера (2,400 или
+6,144) во время вертикального гашения, поэтому видимое изображение стабильно,
+пока оно сканируется.
 
-## Integration
+## Интеграция
 
 ### PHY
 
@@ -473,97 +489,100 @@ besm6_video_text #(
 );
 ```
 
-A VGA PHY can use `pclk`, `hsync`, `vsync`, `de`, `rgb` directly (including
-the usual resistor DAC or an RGB-to-HDMI encoder).  The core does not drive
-sync polarity inversion, analog levels, TMDS or board pins.
+PHY VGA может использовать `pclk`, `hsync`, `vsync`, `de`, `rgb` напрямую
+(включая обычный резистивный DAC или кодировщик RGB-в-HDMI).  Ядро не управляет
+инверсией полярности sync, аналоговыми уровнями, TMDS или выводами платы.
 
-### Keyboard / terminal
+### Клавиатура / терминал
 
-A keyboard controller should debounce and synchronize key events into the
-`pclk` domain, translate them to ASCII, and pulse `term_char_i` with
-`term_we_i`.  `page_sel_i` is a static or synchronized 2-bit page request; it
-is sampled at the start of each framebuffer redraw.  The ACPU stream is the
-`char_o`/`char_we_o` pair from `besm6_print` (GOST codes, `0xFE` end of record,
-`0xFD` form feed).
+Контроллер клавиатуры должен подавлять дребезг и синхронизировать события
+клавиш в домен `pclk`, переводить их в ASCII и выдавать импульс `term_char_i`
+вместе с `term_we_i`.  `page_sel_i` — статический или синхронизированный
+2-битный запрос страницы; он сэмплируется в начале каждой перерисовки
+фреймбуфера.  Поток ACPU — это пара `char_o`/`char_we_o` от `besm6_print` (коды
+ГОСТ, `0xFE` конец записи, `0xFD` перевод формата).
 
-### Status/debug
+### Статус/отладка
 
-Drive `retired_i`, `cycles_i`, the flags and the flat debug bundle from the
-CPU/pipeline.  These inputs are sampled directly on `pclk`; crossing from
-another clock domain requires synchronizers or an async FIFO.  The status text
-is refreshed every 1 Hz for uptime/CPI and every framebuffer redraw for the
-live RET/CYC and debug fields.  DEBUG/MENU are snapshotted by the page-RAM
-format pass before the vblank render; a very recent live-register change can
-therefore appear one frame later than in the old combinational scan.
+Подавайте `retired_i`, `cycles_i`, флаги и плоский отладочный bundle от
+CPU/конвейера.  Эти входы сэмплируются непосредственно на `pclk`; переход из
+другого тактового домена требует синхронизаторов или асинхронного FIFO.  Текст
+статуса обновляется каждые 1 Гц для uptime/CPI и при каждой перерисовке
+фреймбуфера для живых полей RET/CYC и отладки.  DEBUG/MENU снимаются снимком
+проходом форматирования page-RAM перед рендером vblank; поэтому очень свежее
+изменение живого регистра может появиться на кадр позже, чем в старой
+комбинационной развёртке.
 
-## BSRAM / timing note
+## Замечание по BSRAM / таймингам
 
-The DEBUG/MENU page RAM is **98,304 bits** at 128x48 (about **6 DPX9B**) and
-38,400 bits at 80x30 (about **3 DPX9B**).  This is an estimate, not a mapped
-result: module-level Yosys is deferred while the 8.33 MHz P&R owns the heavy
-lock.  The page formatter runs three clocks per cell (18,432 clocks for wide)
-and the framebuffer scan 6,144 clocks, fitting inside the ~36,000-clock
-vblank.  fmax is **not measured** until the next routed build.
+RAM страницы DEBUG/MENU — **98,304 бита** при 128x48 (около **6 DPX9B**) и
+38,400 бит при 80x30 (около **3 DPX9B**).  Это оценка, а не результат
+отображения: Yosys на уровне модуля отложен, пока тяжёлую блокировку держит
+P&R на 8.33 МГц.  Форматтер страницы выполняет три такта на ячейку (18,432
+такта для wide), а сканирование фреймбуфера — 6,144 такта, укладываясь в
+~36,000 тактов vblank.  fmax **не измерен** до следующей трассированной сборки.
 
-## Resource estimate
+## Оценка ресурсов
 
-Generic `synth_gowin -family gw5a -top besm6_video_text -noiopads` with the
-current OSS CAD Suite (Yosys/slang), 0 problems in all four modes.  These are
-core-only mapping counts, not wrapper or full-SoC counts:
+Общий `synth_gowin -family gw5a -top besm6_video_text -noiopads` с текущим
+OSS CAD Suite (Yosys/slang), 0 проблем во всех четырёх режимах.  Это счётчики
+отображения только ядра, а не обёртки или полной SoC:
 
-| Geometry | Mode | BSRAM | LUT4 | ALU | DFF/DFFRE/DFFSE |
+| Геометрия | Режим | BSRAM | LUT4 | ALU | DFF/DFFRE/DFFSE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 80x30, 8x16 | Full (`COMPACT_PAGES=0`, 2-page ACPU) | 11 `DPX9B` | 5,085 | 2,486 | 94 / 1,230 / 11 |
-| 80x30, 8x16 | Compact (`COMPACT_PAGES=1`) | 5 `DPX9B` | 3,967 | 1,070 | 61 / 689 / 8 |
-| 128x48, 5x10 | Full (`COMPACT_PAGES=0`, 2-page ACPU) | 12 `DPX9B` + 12 `DPB` | 6,468 | 3,259 | 96 / 1,669 / 11 |
-| 128x48, 5x10 | Compact (`COMPACT_PAGES=1`) | 9 `DPX9B` | 4,116 | 1,252 | 65 / 692 / 8 |
+| 80x30, 8x16 | Полный (`COMPACT_PAGES=0`, 2-страничный ACPU) | 11 `DPX9B` | 5,085 | 2,486 | 94 / 1,230 / 11 |
+| 80x30, 8x16 | Компактный (`COMPACT_PAGES=1`) | 5 `DPX9B` | 3,967 | 1,070 | 61 / 689 / 8 |
+| 128x48, 5x10 | Полный (`COMPACT_PAGES=0`, 2-страничный ACPU) | 12 `DPX9B` + 12 `DPB` | 6,468 | 3,259 | 96 / 1,669 / 11 |
+| 128x48, 5x10 | Компактный (`COMPACT_PAGES=1`) | 9 `DPX9B` | 4,116 | 1,252 | 65 / 692 / 8 |
 
-The earlier 80x30 full note recorded an 11-block split (3 `DPX9B` + 8
-`SDPX9B`).  The current flow packs the same arrays into 9 larger blocks for
-one page; adding the second ACPU page gives the 24-block full mapping
-(12 `DPX9B` + 12 `DPB`).  The wide framebuffer stores 73.7 Kb and the
-two-page ACPU ring stores 212.0 Kb; both are depth-limited (6 and 12 blocks),
-so narrowing the stored width changes the primitive mix but not the block
-total.  Block *counts* vary with the tool mapping, the storage capacity does
-not.
+Более ранняя заметка о полном режиме 80x30 фиксировала разбиение на 11 блоков
+(3 `DPX9B` + 8 `SDPX9B`).  Текущий поток упаковывает те же массивы в 9 более
+крупных блоков для одной страницы; добавление второй страницы ACPU даёт
+24-блочное полное отображение (12 `DPX9B` + 12 `DPB`).  Широкий фреймбуфер
+хранит 73.7 Kb, а 2-страничное кольцо ACPU — 212.0 Kb; оба ограничены глубиной
+(6 и 12 блоков), поэтому сужение сохраняемой ширины меняет смесь примитивов, но
+не общее число блоков.  Число блоков меняется с отображением инструмента,
+ёмкость хранения — нет.
 
-This is a block-RAM inference and cell-count estimate only; it is not
-placement, routing, fmax or a Gowin fit result.
+Это только вывод block-RAM и оценка числа ячеек; это не размещение,
+трассировка, fmax или результат fit Gowin.
 
-### 60B vs 138K
+### 60B против 138K
 
-The 60B default is the **80x30 compact** video core (5 BSRAM).  The 128x48
-geometry is materially larger:
+По умолчанию 60B — это **компактное** видеоядро **80x30** (5 BSRAM).  Геометрия
+128x48 существенно больше:
 
-| Configuration | Video BSRAM | 60B total (96 main + 3 SD + video) | Headroom |
+| Конфигурация | BSRAM видео | Итог 60B (96 основная + 3 SD + видео) | Запас |
 | --- | ---: | ---: | ---: |
-| 80x30 compact (60B default) | 5 | **104 / 118** | 14 |
-| 128x48 single shared page | 9 | **108 / 118** | 10 |
-| 128x48 full, 2-page ACPU + TERM | 24 | **123 / 118** | -5 |
+| 80x30 компактный (по умолчанию 60B) | 5 | **104 / 118** | 14 |
+| 128x48 одна общая страница | 9 | **108 / 118** | 10 |
+| 128x48 полный, 2-страничный ACPU + TERM | 24 | **123 / 118** | -5 |
 
-A 128x48 **three-page** history cannot fit the 5-BSRAM compact allocation and
-leaves only one BSRAM in the 60B arithmetic, so it is not a 60B build target.
-A 128x48 single-page/scroll variant technically fits the block count (9), but
-it gives up ACPU/TERM cross-page history and still quadruples the video
-allocation from 5 to 9.
+**Трёхстраничная** история 128x48 не помещается в компактное размещение
+5-BSRAM и оставляет только один BSRAM в арифметике 60B, поэтому это не цель
+сборки 60B.  Вариант 128x48 с одной страницей/прокруткой технически
+укладывается в число блоков (9), но он теряет историю ACPU/TERM между
+страницами и всё равно учетверяет отведённый видео ресурс с 5 до 9.
 
-Recommended split:
+Рекомендуемое разделение:
 
-* **60B:** stay on the existing 80x30 compact core (5 BSRAM, 14 blocks left).
-  For АЦПУ-128 on 60B, use the **80-column window** proposal: keep the
-  128-character line buffer in the print/wrapper path and show an 80-column
-  viewport on the 80x30 grid.  No character is lost; the line structure is
-  preserved; the framebuffer and font stay unchanged.  That window is a
-  wrapper/UI feature, not part of this video core.
-* **138K:** use `WIDE128=1` with `COMPACT_PAGES=0` (24 BSRAM with the default
-  two-page ACPU ring).  The 138K has ample block RAM (340 BSRAM); the full
-  128-column, two-page ACPU history is the intended wide build.
+* **60B:** оставаться на существующем компактном ядре 80x30 (5 BSRAM, остаётся
+  14 блоков).  Для АЦПУ-128 на 60B используйте предложение **окна на 80
+  столбцов**: храните буфер строки из 128 символов в пути печати/обёртки и
+  показывайте окно просмотра на 80 столбцов на сетке 80x30.  Ни один символ не
+  теряется; структура строки сохраняется; фреймбуфер и шрифт остаются
+  неизменными.  Это окно — функция обёртки/UI, а не часть этого видео ядра.
+* **138K:** используйте `WIDE128=1` с `COMPACT_PAGES=0` (24 BSRAM при
+  стандартном 2-страничном кольце ACPU).  У 138K достаточно block RAM
+  (340 BSRAM); полная 128-столбцовая 2-страничная история ACPU — это и есть
+  задуманная широкая сборка.
 
-The 128x48 compact mode (9 BSRAM) is available as a 138K single-page option,
-but it is deliberately **not** the 60B default.  These are BSRAM arithmetic
-counts from mapping, not a fit, placement, routing or board result.
+Компактный режим 128x48 (9 BSRAM) доступен как вариант 138K с одной страницей,
+но он намеренно **не** является по умолчанию для 60B.  Это арифметические
+счётчики BSRAM из отображения, а не результат fit, размещения, трассировки или
+платы.
 
-## Tests
+## Тесты
 
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
@@ -572,62 +591,65 @@ python -X utf8 -m pytest tests/test_besm6_video_text_wide.py -q
 python -X utf8 -m pytest tests/test_besm6_video_text_scroll.py -q
 ```
 
-The simulation covers ACPU transliteration, terminal write/wrap/scroll, page
-switching, status/CPI formatting, the one-register-per-line DEBUG page (and the
-80-column second-column fallback), decimal M0..M15 labels, the memory-dump
-page, the terminal cursor, 640x480 hsync/vsync/de timing, and a nonzero RGB
-stream with no non-black pixels outside `de`.  The compact testbench
-additionally covers the shared 24-row page, clear-on-text-page-switch,
-preserve-on-debug-switch, compact scroll, cursor and real-timing pixel stream.
-`tests/test_besm6_video_text_scroll.py` feeds 200 ACPU records and proves the
-two-page ring and PgUp/Home/End windows at both 128x48 and 80x30 full.
+Симуляция покрывает транслитерацию ACPU, запись/перенос/прокрутку терминала,
+переключение страниц, форматирование статуса/CPI, страницу DEBUG с одним
+регистром на строку (и запасной вариант со вторым столбцом при 80 столбцах),
+десятичные метки M0..M15, страницу дампа памяти, курсор терминала, тайминги
+hsync/vsync/de 640x480 и ненулевой поток RGB без нечёрных пикселей вне `de`.
+Тестбенч компактного режима дополнительно покрывает общую 24-строчную страницу, очистку
+при переключении текстовой страницы, сохранение при переключении на debug,
+компактную прокрутку, курсор и пиксельный поток с реальными таймингами.
+`tests/test_besm6_video_text_scroll.py` подаёт 200 записей ACPU и доказывает
+2-страничное кольцо и окна PgUp/Home/End как при 128x48, так и при 80x30 полный.
 
-The wide testbench (`tests/test_besm6_video_text_wide.py`) proves:
+Широкий тестбенч (`tests/test_besm6_video_text_wide.py`) доказывает:
 
-* a 128-character АЦПУ record exactly fills one 128-cell row and does not fold
-  at column 80; the next short record starts on the immediately following row
-  with no blank line;
-* TERM wraps at 128 columns, and the 46-row circular scroll works;
-* status, debug and cursor text fit the 128-column grid;
-* in the real 640x480 stream, all 128 cells of the first text row have lit
-  pixels (`WLINE`/`WLINE_LIT`), the 128th cell at x=635..639 is drawn,
-  `DE=307200`, no non-black pixels outside `de`, and no `X`;
-* the captured 5x10 glyph has rows 1..7 used and rows 0/8/9 blank.
+* запись АЦПУ из 128 символов ровно заполняет одну строку из 128 ячеек и не
+  складывается на столбце 80; следующая короткая запись начинается на
+  непосредственно следующей строке без пустой строки;
+* TERM переносится на 128 столбцах, и круглая прокрутка на 46 строк работает;
+* текст статуса, отладки и курсора укладывается в сетку из 128 столбцов;
+* в реальном потоке 640x480 все 128 ячеек первой текстовой строки имеют
+  зажжённые пиксели (`WLINE`/`WLINE_LIT`), 128-я ячейка на x=635..639
+  нарисована, `DE=307200`, нет нечёрных пикселей вне `de` и нет `X`;
+* у захваченного глифа 5x10 используются строки 1..7, а строки 0/8/9 пусты.
 
-Result (2026-12): **11 passed** for `tests/test_besm6_video_text.py` (including
-the page-RAM/scan-path source check); the
-testbenches print `TB_BESM6_VIDEO_TEXT DONE errors=0` and
+Результат (2026-12): **11 passed** для `tests/test_besm6_video_text.py` (включая
+проверку исходников page-RAM/пути развёртки); тестбенчи печатают
+`TB_BESM6_VIDEO_TEXT DONE errors=0` и
 `TB_BESM6_VIDEO_TEXT_COMPACT DONE`.  `tests/test_besm6_video_text_wide.py`
-passes the source, simulation and core-mapping checks and prints
-`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`; the scroll test (**2 passed**: 128x48
-and 80x30 full) prints `TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0`.  The separate
-MEMORY-page integration test is `tb_besm6_debug_mem`; its page/key contract
-lives in `docs/menu-ui-design.md`.  The VGA board suite
-(`tests/test_besm6_vga_board.py`) also passes.
+проходит проверки исходников, симуляции и отображения ядра и печатает
+`TB_BESM6_VIDEO_TEXT_WIDE DONE errors=0`; тест прокрутки (**2 passed**: 128x48
+и 80x30 полный) печатает `TB_BESM6_VIDEO_TEXT_SCROLL DONE errors=0`.  Отдельный
+тест интеграции страницы MEMORY — `tb_besm6_debug_mem`; его контракт
+страницы/клавиш описан в `docs/menu-ui-design.md`.  Набор для платы VGA
+(`tests/test_besm6_vga_board.py`) также проходит.
 
-## Limitations
+## Ограничения
 
-* No physical board, VGA/HDMI PHY, keyboard controller or PMOD test is part of
-  this change.  Only simulation and generic synthesis were run.
-* The ACPU stream uses GOST semantics; it is not a generic UTF-8 terminal.
-* Cyrillic is transliterated to Latin glyphs; there are no Cyrillic bitmaps.
-* There is no blinking, underline or hardware cursor overlay separate from the
-  terminal cell.
-* `CPI` is an integer average in hexadecimal, refreshed at 1 Hz.
-* The renderer runs once per frame; a page switch becomes visible at the next
-  vertical blanking interval.
-* Compact mode intentionally gives up cross-page ACPU/TERM history.  Switching
-  between ACPU and TERM clears the shared page; switching to/from DEBUG keeps
-  it.  Text depth is 24 rows (2..25); remaining text rows are blank for text
-  pages.
-* ACPU full mode retains 2 visible pages (92 rows at 128x48, 56 at 80x30);
-  PgUp/PgDn scroll half a screen, Home/End jump to oldest/newest.  Compact
-  mode retains only its 24-row page and ignores the scroll keys.  The extra
-  wide ring measures +6 BSRAM blocks at module level; this is not a
-  full-machine fit claim.
-* The 128-column compact mode is a 138K single-page option, not the 5-BSRAM
-  60B build.  The 60B АЦПУ-128 path is the 80-column window proposal above and
-  is not implemented in this video core.
-* The wide mode changes only the character grid.  The pixel clock, syncs and
-  DE are the same 640x480 timing; no board, monitor or timing closure is
-  claimed.
+* Ни физическая плата, ни PHY VGA/HDMI, ни контроллер клавиатуры, ни тест PMOD
+  не входят в это изменение.  Запускались только симуляция и общий синтез.
+* Поток ACPU использует семантику ГОСТ; это не универсальный терминал UTF-8.
+* Кириллица транслитерируется в латинские глифы; растров кириллицы нет.
+* Нет мигания, подчёркивания или аппаратного наложения курсора отдельно от
+  ячейки терминала.
+* `CPI` — целочисленное среднее в шестнадцатеричном виде, обновляемое с частотой
+  1 Гц.
+* Рендерер работает раз за кадр; переключение страницы становится видимым в
+  следующем интервале вертикального гашения.
+* Компактный режим намеренно отказывается от истории ACPU/TERM между
+  страницами.  Переключение между ACPU и TERM очищает общую страницу;
+  переключение на DEBUG и обратно сохраняет её.  Глубина текста — 24 строки
+  (2..25); остальные текстовые строки пусты для текстовых страниц.
+* Полный режим ACPU сохраняет 2 видимые страницы (92 строки при 128x48, 56 при
+  80x30); PgUp/PgDn прокручивают на полэкрана, Home/End переходят к
+  самому старому/новому.  Компактный режим хранит только свою 24-строчную
+  страницу и игнорирует клавиши прокрутки.  Дополнительное широкое кольцо
+  измеряется как +6 блоков BSRAM на уровне модуля; это не утверждение о fit
+  полной машины.
+* Компактный режим на 128 столбцов — вариант 138K с одной страницей, а не
+  сборка 60B на 5-BSRAM.  Путь АЦПУ-128 для 60B — это предложение окна на 80
+  столбцов выше, и оно не реализовано в этом видеоядре.
+* Широкий режим меняет только сетку символов.  Пиксельная частота, sync и
+  DE — те же тайминги 640x480; никакой платы, монитора или замыкания таймингов
+  не утверждается.

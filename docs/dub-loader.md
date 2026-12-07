@@ -1,167 +1,165 @@
-# Dub loader: FAT/menu flow for an arbitrary `.dub` on Tang
+# Загрузчик Dub: поток FAT/меню для произвольного `.dub` на Tang
 
-Status: **host-side prototype plus an integrated RTL loader wired into the Tang
-board path (`SD_MENU=1`)**.  This document describes the FAT16/FAT32 read-only
-menu, the exact SD/media layout, the implemented/tested RTL (including the
-two-client SD pin arbiter, UART menu, board wrapper and media-store handover),
-and the parts that remain blocked on hardware, on resource/P&R runs, or on the
-separate media page-cache fix.
+Статус: **прототип на стороне хоста плюс встроенный RTL-загрузчик, подключённый к
+пути платы Tang (`SD_MENU=1`)**.  Этот документ описывает меню
+FAT16/FAT32 только для чтения, точную раскладку SD/media, реализованный и
+протестированный RTL (включая арбитр выводов SD на двух клиентов, UART-меню,
+обёртку платы и передачу media-хранилищу),
+а также части, которые остаются заблокированы на железе, на прогонах
+ресурсов/P&R или на отдельном исправлении page-cache media.
 
-This is not a native MONSYS OS-boot claim.  The proven functional path is the
-hosted MONSYS job path (see [`monsys.md`](monsys.md)); the native C# reference
-still has no disk 24 / drum 17 / job-drum media path.
+Это не заявление о native OS-boot MONSYS.  Доказанный функциональный путь —
+hosted job-путь MONSYS (см. [`monsys.md`](monsys.md)); у native C#-эталона
+по-прежнему нет media-пути disk 24 / drum 17 / job-drum.
 
-## 1. What the user asked for and what is here
+## 1. Что просил пользователь и что здесь есть
 
-Goal: insert an SD card, pick an arbitrary `.dub` job card from a menu on the
-Tang, load it into media, and start the hosted MONSYS job flow.
+Цель: вставить SD-карту, выбрать произвольную job-карту `.dub` из меню на
+Tang, загрузить её в media и запустить hosted job-поток MONSYS.
 
-A `.dub` file is *text*, not a binary image.  The C# reference turns it into a
-COSY-encoded job script on drum 1 and mounts `monsys.9` as disk 24
-(`JobProgramLoader.WriteScriptToDrum` + `MonsysBootstrapper.Boot`).  The FPGA
-loader therefore has two possible contracts:
+Файл `.dub` — это *текст*, а не двоичный образ.  C#-эталон превращает его в
+COSY-кодированный job-скрипт на барабане 1 и монтирует `monsys.9` как диск 24
+(`JobProgramLoader.WriteScriptToDrum` + `MonsysBootstrapper.Boot`).  Поэтому у
+FPGA-загрузчика есть два возможных контракта:
 
-1. **Host-prepared package (implemented):** PC converts `.dub` -> `*.JOB`
-   (little-endian 6-byte words) and writes a FAT partition containing
-   `NAME.DUB`, `NAME.JOB` and a layout note.  RTL lists the FAT directory and
-   copies `NAME.JOB` bytes into media drum 1.
-2. **On-FPGA text encoder (not implemented):** RTL would need to implement
-   KOI-7/COSY line packing (and MONSYS still parses the job).  This is small in
-   principle but not done; the prototype deliberately keeps the well-tested
-   C#/Python COSY port on the host.
+1. **Пакет, подготовленный хостом (реализован):** ПК конвертирует `.dub` -> `*.JOB`
+   (6-байтные слова little-endian) и записывает FAT-раздел, содержащий
+   `NAME.DUB`, `NAME.JOB` и заметку о раскладке.  RTL перечисляет FAT-каталог и
+   копирует байты `NAME.JOB` в media-барабан 1.
+2. **Кодировщик текста на FPGA (не реализован):** RTL должен был бы реализовать
+   упаковку строк KOI-7/COSY (и MONSYS всё равно разбирал бы job).  В принципе
+   это немного, но не сделано; прототип сознательно держит хорошо проверенный
+   перенос COSY на C#/Python на хосте.
 
-So "arbitrary `.dub`" means arbitrary **on the host**; the SD menu selects a
-package that the host tool produced.  Dropping an unprocessed `.dub` straight
-onto the FAT partition is not enough for the current RTL prototype.
+Итак, «произвольный `.dub`» означает произвольный **на хосте**; SD-меню выбирает
+пакет, который изготовил хостовый инструмент.  Положить необработанный `.dub`
+прямо в FAT-раздел для текущего RTL-прототипа недостаточно.
 
-## 2. Card layout
+## 2. Раскладка карты
 
-The existing `besm6_media_sd_store` maps media word `W` to byte `W * 6` from a
-base sector.  Its default base is 0 (legacy media-only cards).  The FAT/menu
-layout adds `BASE_SECTOR = 24576` (12 MiB) so an MBR/FAT volume can live below
-the raw media map:
+Существующий `besm6_media_sd_store` отображает слово media `W` в байт `W * 6` от
+базового сектора.  Его база по умолчанию — 0 (legacy-карты только с media).  Раскладка
+FAT/меню добавляет `BASE_SECTOR = 24576` (12 MiB), чтобы том MBR/FAT мог жить ниже
+сырой карты media:
 
-| LBA range | Bytes | Content |
+| Диапазон LBA | Байты | Содержимое |
 |---|---:|---|
-| 0 | 512 | MBR; partition entry type `0x06` (FAT16) or `0x0C` (FAT32) |
-| 2048 .. 24575 | 11 MiB | FAT partition (read-only files) |
-| 24576 .. 47615 | 11.25 MiB | raw media map (`besm6_media_sd_store` words) |
-| tail | optional | zero padding; never accessed by the loader |
+| 0 | 512 | MBR; тип записи раздела `0x06` (FAT16) или `0x0C` (FAT32) |
+| 2048 .. 24575 | 11 MiB | FAT-раздел (файлы только для чтения) |
+| 24576 .. 47615 | 11.25 MiB | сырая карта media (слова `besm6_media_sd_store`) |
+| хвост | опционально | нулевое дополнение; загрузчик к нему никогда не обращается |
 
-The media map itself is the same address map as `besm6_media` with
-`VOLUME_SLOTS=3` (1,966,080 48-bit words):
+Сама карта media — та же адресная карта, что и `besm6_media` с
+`VOLUME_SLOTS=3` (1,966,080 48-битных слов):
 
-| Word base | Words | Content |
+| База слова | Слова | Содержимое |
 |---|---:|---|
-| `0x000000 + unit*32768` | 24 × 32768 | drums 0..23 |
-| `0x008000` | 32768 | **job drum 1** (selected `*.JOB`) |
-| `0x0C0000` | 294912 | dense disk slot 0 = **MONSYS disk 24** |
-| `0x0C0000 + 294912` | 294912 | dense disk slot 1 (optional extra volume) |
-| `0x0C0000 + 2*294912` | 294912 | dense disk slot 2 (optional extra volume) |
-| `0x198000` | 294912 | writable physIo clone of disk 24 (drum 17 mapping) |
+| `0x000000 + unit*32768` | 24 × 32768 | барабаны 0..23 |
+| `0x008000` | 32768 | **job-барабан 1** (выбранный `*.JOB`) |
+| `0x0C0000` | 294912 | dense-слот диска 0 = **диск MONSYS 24** |
+| `0x0C0000 + 294912` | 294912 | dense-слот диска 1 (опциональный дополнительный том) |
+| `0x0C0000 + 2*294912` | 294912 | dense-слот диска 2 (опциональный дополнительный том) |
+| `0x198000` | 294912 | записываемый physIo-клон диска 24 (отображение барабана 17) |
 
-Byte order matters: the media store's `ST_ACCESS` puts `page_buf[off]` into
-`rdata[7:0]`, so **the SD media map is little-endian 6-byte words**.  SIMH and
-TapeImage `.bin` files are big-endian; the host tool swaps every word.
+Порядок байтов важен: `ST_ACCESS` media-хранилища помещает `page_buf[off]` в
+`rdata[7:0]`, поэтому **карта media на SD — 6-байтные слова little-endian**.  Файлы
+SIMH и TapeImage `.bin` — big-endian; хостовый инструмент меняет местами каждое слово.
 
-The FAT partition only needs the job packages (a few hundred bytes); MONSYS and
-the physIo clone are placed directly in the raw media map, not read from FAT.
-This avoids reading/copying 3.5 MB at boot and avoids the circular problem of a
-media writer that writes through the same card holding the filesystem.
+FAT-разделу нужны только пакеты job (несколько сотен байт); MONSYS и
+physIo-клон размещаются прямо в сырой карте media, а не читаются из FAT.
+Это позволяет не читать/копировать 3.5 МБ при загрузке и избегает замкнутой проблемы
+писателя media, который пишет через ту же карту, где лежит файловая система.
 
-## 3. FAT read-only menu design
+## 3. Дизайн FAT-меню только для чтения
 
-### 3.1 MBR and BPB
+### 3.1 MBR и BPB
 
-1. Read LBA 0.  Require `0x55AA`.
-2. If the partition entry at offset 446 has type `0x04/0x06/0x0E` (FAT16) or
-   `0x0B/0x0C` (FAT32) and a non-zero LBA, use that as the partition base.
-3. Otherwise accept a superfloppy: LBA 0 must itself look like a BPB
-   (`0xEB`/`0xE9` jump, bytes-per-sector 512).  This path is used by the RTL
-   tests.
-4. Read the BPB and require 512-byte sectors, non-zero power-of-two
-   sectors/cluster, non-zero number of FATs and non-zero FAT size.
-5. Derive:
+1. Прочитать LBA 0.  Требовать `0x55AA`.
+2. Если запись раздела по смещению 446 имеет тип `0x04/0x06/0x0E` (FAT16) или
+   `0x0B/0x0C` (FAT32) и ненулевой LBA, использовать его как базу раздела.
+3. Иначе принять superfloppy: LBA 0 сам должен выглядеть как BPB
+   (переход `0xEB`/`0xE9`, байт на сектор 512).  Этот путь используется RTL-тестами.
+4. Прочитать BPB и требовать 512-байтные сектора, ненулевые сектора/кластер
+   степени двойки, ненулевое число FAT и ненулевой размер FAT.
+5. Вывести:
    - `fat_lba = part_lba + reserved_sectors`
    - `root_lba = fat_lba + num_fats * fat_size`
    - `root_sectors = ceil(root_entries * 32 / 512)` (FAT16)
    - `data_lba = root_lba + root_sectors`
-   - FAT32: `root_cluster` from BPB offset 44; root is a cluster chain, not a
-     fixed area.
+   - FAT32: `root_cluster` из BPB по смещению 44; корень — цепочка кластеров, а не
+     фиксированная область.
 
-### 3.2 Directory listing
+### 3.2 Перечисление каталога
 
-- Read root directory sectors (FAT16) or the root cluster chain (FAT32).
-- For each 32-byte entry:
-  - `0x00` first byte: end of directory.
-  - `0xE5`: deleted, skip.
-  - attr `0x0F`: LFN entry, skip (8.3 names only in this prototype).
-  - attr bit 3: volume label, skip.
-  - attr bit 4: directory, skip in the prototype menu.
-  - otherwise emit: 11 raw name bytes, attr, first cluster (high word in
-    FAT32), 32-bit size.
-- FAT32 root chain: read the 4-byte FAT entry for the current cluster; stop at
-  `>= 0x0FFFFFF8` or `0`.  FAT16 files use 2-byte entries.
+- Читать сектора корневого каталога (FAT16) или цепочку кластеров корня (FAT32).
+- Для каждой 32-байтной записи:
+  - `0x00` в первом байте: конец каталога.
+  - `0xE5`: удалена, пропустить.
+  - атрибут `0x0F`: запись LFN, пропустить (в этом прототипе только имена 8.3).
+  - бит 3 атрибута: метка тома, пропустить.
+  - бит 4 атрибута: каталог, в прототипе меню пропустить.
+  - иначе выдать: 11 сырых байт имени, атрибут, первый кластер (старшее слово в
+    FAT32), 32-битный размер.
+- Цепочка корня FAT32: читать 4-байтную запись FAT для текущего кластера; останавливаться на
+  `>= 0x0FFFFFF8` или `0`.  Файлы FAT16 используют 2-байтные записи.
 
-### 3.3 File streaming
+### 3.3 Потоковая передача файла
 
-For the selected file:
+Для выбранного файла:
 
-- Start at `first_cluster`, `remaining = size`.
-- Read `data_lba + (cluster - 2) * sectors_per_cluster + sector_in_cluster`.
-- Emit 512-byte beats; after the last sector of a cluster, read the FAT entry
-  for the next cluster.  Stop when `remaining <= 0`.
-- The final sector is still a full 512-byte beat; the consumer uses the file
-  size, not the beat length.
-- A premature end-of-chain, cluster `< 2`, or read error is an explicit error;
-  do not pad silently.
+- Начать с `first_cluster`, `remaining = size`.
+- Читать `data_lba + (cluster - 2) * sectors_per_cluster + sector_in_cluster`.
+- Выдавать порции по 512 байт; после последнего сектора кластера читать запись FAT
+  для следующего кластера.  Остановиться, когда `remaining <= 0`.
+- Последняя порция всё равно составляет полные 512 байт; потребитель использует
+  размер файла, а не длину порции.
+- Преждевременный конец цепочки, кластер `< 2` или ошибка чтения — явная ошибка;
+  не дополнять молча.
 
-### 3.4 UART menu (implemented)
+### 3.4 UART-меню (реализовано)
 
-`besm6_dub_menu` consumes the directory reader's entry stream and the
-`besm6_uart_key` special events:
+`besm6_dub_menu` принимает поток записей от читателя каталога и специальные
+события `besm6_uart_key`:
 
-- F1/F2/F3 select the first/second/third visible `*.JOB` (up to three are
-  retained);
-- Enter loads the selected package (slot 0 if none is selected);
-- R rescans the root directory.
+- F1/F2/F3 выбирают первый/второй/третий видимый `*.JOB` (сохраняются до трёх);
+- Enter загружает выбранный пакет (слот 0, если ничего не выбрано);
+- R пересканирует корневой каталог.
 
-It emits `MENU n`, `SEL  n`, `LOAD  `, `DONE  ` and `ERROR ` as short ASCII
-lines (CRLF terminated) on the UART TX pin.  The menu exposes the selected
-cluster, byte size and word
-count (computed by a 32-cycle divide by six) to the wrapper; it never invents
-file contents or silently substitutes a different file.  Out-of-range
-selections are ignored, and a missing package leaves the menu in the entry list.
+Он выдаёт `MENU n`, `SEL  n`, `LOAD  `, `DONE  ` и `ERROR ` короткими ASCII-строками
+(с окончанием CRLF) на выводе UART TX.  Меню передаёт обёртке выбранный
+кластер, размер в байтах и число слов (вычисляется 32-тактным делением на шесть); оно никогда не выдумывает
+содержимое файла и не подставляет молча другой файл.  Выбор вне
+диапазона игнорируется, а отсутствующий пакет оставляет меню в списке записей.
 
-Actual ports are in `sv/rtl/storage/besm6_dub_menu.sv`; the wrapper connections are in
+Фактические порты — в `sv/rtl/storage/besm6_dub_menu.sv`; соединения обёртки — в
 `sv/rtl/storage/besm6_sd_loader_top.sv`.
 
-## 4. Boot flow
+## 4. Поток загрузки
 
-1. Power on; `besm6_sd_spi` initializes the card (CMD0, CMD8, CMD55/ACMD41,
+1. Включение; `besm6_sd_spi` инициализирует карту (CMD0, CMD8, CMD55/ACMD41,
    CMD58, CMD16).
-2. Loader phase owns the SD pins.  `besm6_fat_dir_reader` scans the FAT root.
-3. UART menu prints entries; the user selects `NAME.JOB`.
-4. `besm6_fat_file_stream` walks the selected file's cluster chain.
-5. `besm6_job_image_loader` assembles little-endian 6-byte words and writes
-   them through the media word port at `dest_word_base = 0x008000` (drum 1).
-6. The loader flush-writes dirty media pages, then releases the card to
-   `besm6_media_sd_store` and re-initialises its engine (card handover).
-   Media reads now see MONSYS at disk 24 and the physIo clone.
-7. The boot ROM copies the 12 loader words/9 table words and resets to
+2. Фаза загрузчика владеет выводами SD.  `besm6_fat_dir_reader` сканирует корень FAT.
+3. UART-меню печатает записи; пользователь выбирает `NAME.JOB`.
+4. `besm6_fat_file_stream` проходит цепочку кластеров выбранного файла.
+5. `besm6_job_image_loader` собирает 6-байтные слова little-endian и пишет
+   их через порт слова media по адресу `dest_word_base = 0x008000` (барабан 1).
+6. Загрузчик сбрасывает (flush) грязные страницы media, затем передаёт карту
+   `besm6_media_sd_store` и переинициализирует его движок (передача карты).
+   Теперь чтения media видят MONSYS на диске 24 и physIo-клон.
+7. Boot ROM копирует 12 слов загрузчика / 9 слов таблицы и устанавливает сброс в
    `K = 1032`, `H = 0`.
-8. The hosted MONSYS job path runs.  This is the proven path; it is not a
+8. Запускается hosted job-путь MONSYS.  Это доказанный путь; это не
    native OS boot.
 
-The implemented RTL now covers steps 1-6: SD byte/sector engine, shared pin
-arbitration, directory scan, UART menu, file sector stream, word writer, page
-flush and handover re-init.  The standalone integration wrapper is
-`besm6_sd_loader_top`; see section 6.1.
+Реализованный RTL теперь покрывает шаги 1-6: байтовый/секторный движок SD, общий
+арбитраж выводов, сканирование каталога, UART-меню, поток секторов файла, писатель слов, сброс
+страниц и реинициализацию при передаче.  Отдельная интеграционная обёртка —
+`besm6_sd_loader_top`; см. раздел 6.1.
 
-## 5. Host tool
+## 5. Хостовый инструмент
 
-`tools/dub_loader_image.py` builds the card image.  It is self-contained except
-for the optional C# fixture comparison.
+`tools/dub_loader_image.py` собирает образ карты.  Он самодостаточен, за
+исключением опционального сравнения с C#-фикстурой.
 
 ```powershell
 python tools/dub_loader_image.py build `
@@ -170,221 +168,221 @@ python tools/dub_loader_image.py build `
   --out out/assem
 ```
 
-Outputs:
+Выходы:
 
-| File | Meaning |
+| Файл | Смысл |
 |---|---|
-| `job-drum1.be6` | big-endian SIMH-style job drum (32768-word drum content) |
-| `job-drum1.le6` | little-endian bytes for the RTL media writer |
-| `media.bin` | 11.25 MiB raw media map (little-endian words), no MBR/FAT |
-| `sd.img` | MBR + FAT partition at LBA 2048 + media at LBA 24576 |
-| `manifest.json` | geometry, hashes, FAT file chain, job metadata, warnings |
+| `job-drum1.be6` | big-endian job-барабан в стиле SIMH (содержимое барабана на 32768 слов) |
+| `job-drum1.le6` | байты little-endian для писателя media RTL |
+| `media.bin` | сырая карта media 11.25 MiB (слова little-endian), без MBR/FAT |
+| `sd.img` | MBR + FAT-раздел по LBA 2048 + media по LBA 24576 |
+| `manifest.json` | геометрия, хеши, цепочка файлов FAT, метаданные job, предупреждения |
 
-Options:
+Опции:
 
-- `--fixture DIR` reads a C# fixture (`fixture.json`, `media-*.bin`) instead of
-  recomputing the job from text.  If `media-drum-1.bin` exists it is used as the
-  exact job image; otherwise the Python COSY port is used.
-- `--layout raw` writes only the media map at LBA 0 (legacy `BASE_SECTOR=0`).
+- `--fixture DIR` читает C#-фикстуру (`fixture.json`, `media-*.bin`) вместо
+  пересчёта job из текста.  Если `media-drum-1.bin` существует, он используется как
+  точный образ job; иначе используется перенос COSY на Python.
+- `--layout raw` пишет только карту media по LBA 0 (legacy `BASE_SECTOR=0`).
 - `--fat-bits 16|32`, `--sectors-per-cluster N`, `--media-base-lba`,
   `--partition-lba`, `--partition-sectors`.
-- `verify --sd out/assem/sd.img` re-reads the MBR/BPB and root directory.
+- `verify --sd out/assem/sd.img` перечитывает MBR/BPB и корневой каталог.
 
-The COSY port is a direct port of `CosyEncoder.Encode`,
-`JobProgramLoader.WriteScriptToDrum` and the KOI-7 table.  It was checked
-byte-for-byte against a real C# fixture for `examples/assem.dub`: the first 40
-words are identical and the C# drum tail is zero padding.  The media map was
-also checked against the C# `media-disk-24.bin` after big-endian to
-little-endian conversion.
+Перенос COSY — прямой перенос `CosyEncoder.Encode`,
+`JobProgramLoader.WriteScriptToDrum` и таблицы KOI-7.  Он был проверен
+побайтно против реальной C#-фикстуры для `examples/assem.dub`: первые 40
+слов идентичны, а хвост барабана C# — нулевое дополнение.  Карта media
+также была проверена против C# `media-disk-24.bin` после преобразования big-endian в
+little-endian.
 
-### FAT builder details
+### Детали сборщика FAT
 
-- FAT16 default: cluster 2 KiB, 2 FATs, 512 root entries, volume label `BESM6`.
-- FAT32 option: 32 reserved sectors, FSInfo, backup boot at sector 6, root
-  cluster 2, files start at cluster 3.
-- 8.3 uppercase names only; long names are not written.
-- Files are allocated contiguously by the builder, but readers still walk the
-  FAT chain (the RTL streamer does).
-- No timestamps other than a fixed 2026-12-04 are written; this is deliberate
-  for reproducible images.
+- FAT16 по умолчанию: кластер 2 KiB, 2 FAT, 512 корневых записей, метка тома `BESM6`.
+- Опция FAT32: 32 зарезервированных сектора, FSInfo, резервная загрузочная запись в секторе 6, корневой
+  кластер 2, файлы начинаются с кластера 3.
+- Только имена 8.3 в верхнем регистре; длинные имена не пишутся.
+- Файлы размещаются сборщиком подряд, но читатели всё равно идут по
+  цепочке FAT (RTL-стример это делает).
+- Никаких меток времени, кроме фиксированной 2026-12-04, не пишется; это сделано намеренно
+  для воспроизводимых образов.
 
-## 6. RTL prototype
+## 6. RTL-прототип
 
-New modules in `sv/rtl/`:
+Новые модули в `sv/rtl/`:
 
-| Module | Role | Test |
+| Модуль | Роль | Тест |
 |---|---|---|
-| `besm6_fat_dir_reader.sv` | MBR/superfloppy + BPB + FAT16 root + FAT32 root chain; emits 8.3 entries | `tests/test_besm6_dub_loader.py::test_fat16_root_directory_scan`, `::test_fat32_root_directory_scan` |
-| `besm6_fat_file_stream.sv` | FAT16/FAT32 cluster-chain file -> 512-byte beats | `::test_fat16_file_stream_multi_cluster` |
-| `besm6_job_image_loader.sv` | beats -> little-endian 48-bit words -> media write port | `::test_job_image_writer` |
-| `besm6_sd_arbiter.sv` | exclusive two-client CS/SCLK/MOSI mux, request/grant, MISO broadcast, guarded idle switch | `tests/test_besm6_sd_loader.py::test_arbiter_request_grant_and_idle` |
-| `besm6_dub_menu.sv` | collects up to three `*.JOB` entries, F1/F2/F3 + Enter + R, 32-cycle divide-by-six, ASCII status | indirect (`test_fat_menu_job_load_and_media_handover`) |
-| `besm6_sd_loader_top.sv` | integration wrapper: two staged inits, scan/load, media-store write port, flush + handover re-init, external media port | `::test_fat_menu_job_load_and_media_handover` |
-| `besm6_tang_sd_menu.sv` | Tang board adapter around `besm6_sd_loader_top`: media word port, SD pins, menu UART, menu/owner/init status and the boot-release signal | `tests/test_besm6_tang_sd_menu.py::test_wrapper_fat_menu_job_and_handover` |
-| existing `besm6_sd_spi.sv` | SPI-mode init + CMD17/CMD24 sector engine | `::test_sd_spi_init_and_read`, integration |
-| existing `besm6_media_sd_store.sv` | media word map -> SD sectors; `BASE_SECTOR`; byte-stream sector port (`besm6_sd_spi_stream`); page cache is a 1024×48 single-write-port BSRAM (3 SPX9) | `tests/test_besm6_media_sd_store.py` (read/write/flush/evict + base sector + stream backpressure) + integration |
+| `besm6_fat_dir_reader.sv` | MBR/superfloppy + BPB + корень FAT16 + цепочка корня FAT32; выдаёт записи 8.3 | `tests/test_besm6_dub_loader.py::test_fat16_root_directory_scan`, `::test_fat32_root_directory_scan` |
+| `besm6_fat_file_stream.sv` | файл по цепочке кластеров FAT16/FAT32 -> порции по 512 байт | `::test_fat16_file_stream_multi_cluster` |
+| `besm6_job_image_loader.sv` | порции -> 48-битные слова little-endian -> порт записи media | `::test_job_image_writer` |
+| `besm6_sd_arbiter.sv` | эксклюзивный мультиплексор CS/SCLK/MOSI на двух клиентов, запрос/предоставление, широковещательный MISO, защищённое переключение в простое | `tests/test_besm6_sd_loader.py::test_arbiter_request_grant_and_idle` |
+| `besm6_dub_menu.sv` | собирает до трёх записей `*.JOB`, F1/F2/F3 + Enter + R, 32-тактное деление на шесть, ASCII-статус | косвенно (`test_fat_menu_job_load_and_media_handover`) |
+| `besm6_sd_loader_top.sv` | интеграционная обёртка: две поэтапные инициализации, сканирование/загрузка, порт записи media-хранилища, сброс + реинициализация при передаче, внешний порт media | `::test_fat_menu_job_load_and_media_handover` |
+| `besm6_tang_sd_menu.sv` | адаптер платы Tang вокруг `besm6_sd_loader_top`: порт слова media, выводы SD, UART меню, статус меню/владельца/инициализации и сигнал освобождения загрузки | `tests/test_besm6_tang_sd_menu.py::test_wrapper_fat_menu_job_and_handover` |
+| существующий `besm6_sd_spi.sv` | инициализация в режиме SPI + секторный движок CMD17/CMD24 | `::test_sd_spi_init_and_read`, интеграция |
+| существующий `besm6_media_sd_store.sv` | карта слов media -> сектора SD; `BASE_SECTOR`; байтово-потоковый секторный порт (`besm6_sd_spi_stream`); page cache — 1024×48 BSRAM с одним портом записи (3 SPX9) | `tests/test_besm6_media_sd_store.py` (чтение/запись/flush/вытеснение + базовый сектор + backpressure потока) + интеграция |
 
-`besm6_tang138k_top` and `fpga/tang60k/besm6_tang60k_top` gained a
-`MEDIA_SD_BASE_SECTOR` parameter (Tang 60K wrapper defaults to 24576; the
-138K top defaults to the legacy 0).  The store parameter default remains 0, so
-existing media-only images are unchanged.
+`besm6_tang138k_top` и `fpga/tang60k/besm6_tang60k_top` получили
+параметр `MEDIA_SD_BASE_SECTOR` (обёртка Tang 60K по умолчанию 24576; верхний уровень
+138K по умолчанию — legacy 0).  Значение параметра хранилища по умолчанию остаётся 0, поэтому
+существующие образы только с media не меняются.
 
-### 6.1 SD bus ownership and handover
+### 6.1 Владение шиной SD и передача
 
-`besm6_sd_arbiter` muxes the card's CS/SCLK/MOSI pins from one of two clients
-and broadcasts the card's MISO output to both:
+`besm6_sd_arbiter` мультиплексирует выводы CS/SCLK/MOSI карты от одного из двух клиентов
+и широковещательно передаёт выход MISO карты обоим:
 
-* client 0 is the loader (`besm6_sd_spi` + FAT/file blocks) and has fixed
-  priority;
-* client 1 is `besm6_media_sd_store` and is selected whenever the loader is not
-  requesting the bus;
-* only the granted client may start a card init or a sector transaction.  The
-  grant is the init-ownership token;
-* the arbiter never preempts a busy client.  It switches only after the current
-  owner drops its request, reports `!busy`, and holds CS high;
-* every switch passes through guarded idle cycles (CS high, SCLK low, MOSI
-  high).  With no request the same safe idle state is driven.
+* клиент 0 — загрузчик (`besm6_sd_spi` + блоки FAT/файла) и имеет фиксированный
+  приоритет;
+* клиент 1 — `besm6_media_sd_store` и выбирается всякий раз, когда загрузчик не
+  запрашивает шину;
+* только клиент с предоставлением может начать инициализацию карты или
+  секторную транзакцию.  Предоставление — это токен владения инициализацией;
+* арбитр никогда не вытесняет занятого клиента.  Он переключается только после того, как текущий
+  владелец снимает запрос, сообщает `!busy` и держит CS высоким;
+* каждое переключение проходит через защищённые такты простоя (CS высокий, SCLK низкий, MOSI
+  высокий).  При отсутствии запроса выдаётся то же безопасное состояние простоя.
 
-`besm6_sd_loader_top` sequences the two clients instead of letting both
-`besm6_sd_spi` instances auto-initialise at reset:
+`besm6_sd_loader_top` выстраивает последовательность двух клиентов вместо того, чтобы позволить обоим
+экземплярам `besm6_sd_spi` автоматически инициализироваться при сбросе:
 
-1. each client is held in reset until its first grant, so the first init runs
-   alone on a driven bus;
-2. the media store initialises first, then the loader.  Both remain
-   initialised across later pin-mux switches.  This assumes SDHC/SDXC block
-   addressing (`CCS=1`); on an SDSC card the loader's CMD0 would reset the
-   block length, so the media engine would need a re-init after the loader's
-   init and before its first CMD24.  That is a real-card bring-up item;
-3. the loader scans FAT and streams the selected `*.JOB`; media page loads and
-   write-backs are interleaved through the arbiter;
-4. after the word writer finishes, the loader stops requesting the bus, the
-   media store flushes dirty pages, and the wrapper pulses a media-store
-   re-init before asserting `menu_done_o`;
-5. from `menu_done_o` onward the external media word port is routed to
+1. каждый клиент удерживается в сбросе до своего первого предоставления, поэтому первая инициализация идёт
+   одна на управляемой шине;
+2. сначала инициализируется media-хранилище, затем загрузчик.  Оба остаются
+   инициализированными при последующих переключениях мультиплексора выводов.  Это предполагает блочную
+   адресацию SDHC/SDXC (`CCS=1`); на карте SDSC CMD0 загрузчика сбросил бы
+   длину блока, поэтому движку media потребовалась бы реинициализация после
+   инициализации загрузчика и до его первого CMD24.  Это пункт bring-up реальной карты;
+3. загрузчик сканирует FAT и передаёт выбранный `*.JOB`; загрузки страниц media и
+   обратные записи чередуются через арбитр;
+4. после завершения писателя слов загрузчик перестаёт запрашивать шину,
+   media-хранилище сбрасывает грязные страницы, а обёртка выдаёт импульс
+   реинициализации media-хранилища перед установкой `menu_done_o`;
+5. начиная с `menu_done_o` внешний порт слова media направляется в
    `besm6_media_sd_store`.
 
-The wrapper also masks a loader sector request on the cycle `rd_ready_o` is
-high (plus one holdoff cycle).  Without this, `besm6_sd_spi` could see the old
-level request for one cycle and launch a second CMD17 with the previous
-registered sector number.  The FAT blocks drop `rd_req` before the next
-request, so the mask is a harmless one-cycle bubble.
+Обёртка также маскирует секторный запрос загрузчика на такте, когда `rd_ready_o`
+высокий (плюс один такт задержки).  Без этого `besm6_sd_spi` мог бы увидеть старый
+уровневый запрос на один такт и запустить второй CMD17 с прежним
+зарегистрированным номером сектора.  Блоки FAT снимают `rd_req` до следующего
+запроса, так что маска — безвредный однотактовый пузырь.
 
-### 6.2 UART menu
+### 6.2 UART-меню
 
-`besm6_dub_menu` needs no video core.  It accepts the `besm6_uart_key` special
-events:
+`besm6_dub_menu` не нуждается в видеояре.  Он принимает специальные события
+`besm6_uart_key`:
 
-* F1/F2/F3 select the first/second/third visible `*.JOB`;
-* Enter loads the selected package (slot 0 if none selected);
-* R rescans the root directory in menu/done/error.
+* F1/F2/F3 выбирают первый/второй/третий видимый `*.JOB`;
+* Enter загружает выбранный пакет (слот 0, если ничего не выбрано);
+* R пересканирует корневой каталог в состояниях меню/готово/ошибка.
 
-It emits short ASCII messages on the same UART TX pin:
-`MENU n`, `SEL  n`, `LOAD  `, `DONE  `, `ERROR `.  The word count is computed by a
-32-cycle restoring divide by six, so no variable divider is inferred.  The
-selected cluster/size and the directory geometry feed `besm6_fat_file_stream`;
-`besm6_job_image_loader` writes at `DEST_WORD_BASE = 0x008000` (drum 1).
+Он выдаёт короткие ASCII-сообщения на том же выводе UART TX:
+`MENU n`, `SEL  n`, `LOAD  `, `DONE  `, `ERROR `.  Число слов вычисляется
+32-тактным восстанавливающим делением на шесть, поэтому переменный делитель не выводится.  Выбранные
+кластер/размер и геометрия каталога подаются в `besm6_fat_file_stream`;
+`besm6_job_image_loader` пишет по `DEST_WORD_BASE = 0x008000` (барабан 1).
 
-The status path uses a four-entry message FIFO and waits for `besm6_uart` to
-actually accept each byte before advancing.  An earlier version dropped every
-other byte (it advanced while `tx_ready` was still high for one cycle after
-`tx_valid`) and a fast host could overwrite an in-flight line; both defects are
-fixed and are decoded from the real UART TX pin by
+Путь статуса использует FIFO сообщений на четыре записи и ждёт, пока `besm6_uart`
+действительно примет каждый байт, прежде чем двигаться дальше.  Более ранняя версия теряла каждый
+второй байт (она продвигалась, пока `tx_ready` ещё был высоким один такт после
+`tx_valid`), и быстрый хост мог перезаписать передаваемую строку; оба дефекта
+исправлены и декодируются с реального вывода UART TX в
 [`menu-boot-proof.md`](menu-boot-proof.md).
 
-The RTL tests use:
-- a Python-generated reversed-byte sector hex image (byte 0 in
+RTL-тесты используют:
+- сгенерированный Python hex-образ сектора с обратным порядком байт (байт 0 в
   `rd_data_i[7:0]`),
-- a stale/latency sector model for backpressure,
-- a deterministic FNV-1a check on the streamed file bytes,
-- a media sink with backpressure for the job writer,
-- a strict behavioural SD card model for CMD0/CMD8/CMD55/ACMD41/CMD58/CMD16/
+- модель сектора с задержкой/устареванием для backpressure,
+- детерминированную проверку FNV-1a по переданным байтам файла,
+- media-приёмник с backpressure для писателя job,
+- строгую поведенческую модель SD-карты для CMD0/CMD8/CMD55/ACMD41/CMD58/CMD16/
   CMD17.
 
-One real protocol defect was found and fixed while writing the SD TB:
-`besm6_sd_spi` dropped CS too early after the 10th power-up byte, so a strict
-card saw the first CMD0 bit under CS high.  `S_POWER` now waits for the byte
-engine to become idle before descending CS.
+Один реальный дефект протокола был найден и исправлен при написании SD TB:
+`besm6_sd_spi` слишком рано снимал CS после 10-го байта включения, поэтому строгая
+карта видела первый бит CMD0 при высоком CS.  `S_POWER` теперь ждёт, пока
+байтовый движок станет простаивающим, прежде чем опустить CS.
 
-### 6.3 Tang board integration (`SD_MENU`)
+### 6.3 Интеграция в плату Tang (`SD_MENU`)
 
-The shared Tang top (`besm6_tang138k_top`) and the 60K board wrapper
-(`fpga/tang60k/besm6_tang60k_top`) now have a **`SD_MENU`** parameter:
+Общий верхний уровень Tang (`besm6_tang138k_top`) и обёртка платы 60K
+(`fpga/tang60k/besm6_tang60k_top`) теперь имеют параметр **`SD_MENU`**:
 
-* `SD_MENU=0` (the shared top default) keeps the legacy media-only path: one
-  `besm6_media_sd_store` (or the `BESM6_SIM` stub) drives the SD pins and the
-  disk word port.  Existing images and tests are unchanged.
-* `SD_MENU=1` replaces that store with `besm6_tang_sd_menu`, which owns the
-  loader + arbiter + media store.  The 60K wrapper **defaults to 1**; the 138K
-  top can be switched to 1 in its wrapper/instantiation.  Both filelists now
-  include the loader sources, so an `SD_MENU=1` build elaborates.
+* `SD_MENU=0` (по умолчанию общего верхнего уровня) сохраняет legacy-путь
+  только с media: один `besm6_media_sd_store` (или заглушка `BESM6_SIM`) управляет выводами SD и
+  портом слова диска.  Существующие образы и тесты не меняются.
+* `SD_MENU=1` заменяет это хранилище на `besm6_tang_sd_menu`, который владеет
+  загрузчиком + арбитром + media-хранилищем.  Обёртка 60K **по умолчанию равна 1**; верхний уровень
+  138K можно переключить на 1 в его обёртке/инстанцировании.  Оба filelist теперь
+  включают исходники загрузчика, поэтому сборка с `SD_MENU=1` элаборируется.
 
-Board flow with `SD_MENU=1`:
+Поток платы с `SD_MENU=1`:
 
-1. the loader initialises the media store, then the loader byte engine;
-2. the FAT root is scanned and the UART menu is printed;
-3. F1/F2/F3 select, Enter loads, R rescans;
-4. the selected `.JOB` is written into media drum 1 at
-   `DEST_WORD_BASE = 0x008000` through the same word port the router uses;
-5. the loader flushes, the arbiter hands the card to
-   `besm6_media_sd_store`, and the wrapper re-initialises the store engine;
-6. `menu_done_o` then releases the hosted SoC, reconnects the physical UART to
-   it and fires the one-cycle media attachment edge.
+1. загрузчик инициализирует media-хранилище, затем байтовый движок загрузчика;
+2. сканируется корень FAT и печатается UART-меню;
+3. F1/F2/F3 выбирают, Enter загружает, R пересканирует;
+4. выбранный `.JOB` записывается в media-барабан 1 по
+   `DEST_WORD_BASE = 0x008000` через тот же порт слова, что использует маршрутизатор;
+5. загрузчик выполняет сброс, арбитр передаёт карту
+   `besm6_media_sd_store`, а обёртка реинициализирует движок хранилища;
+6. затем `menu_done_o` освобождает hosted SoC, подключает к нему физический UART
+   и выдаёт однотактовый фронт подключения media.
 
-The shared UART and reset policy is implemented in `besm6_tang138k_top`:
+Общая политика UART и сброса реализована в `besm6_tang138k_top`:
 
-* while the menu is active the SoC is held in reset (`soc_rst`) and its
-  `uart_rx` is tied high; the loader owns `uart_rx_i`/`uart_tx_o`;
-* the startup UART-divider CSR writer is stalled until handover, so the SoC
-  boots with the correct baud setting;
-* at handover the UART returns to the SoC, `media_present` becomes true and
-  `media_config_we` pulses once.  This avoids the SoC missing an early
-  `sd_init_done` edge while it was held in reset;
-* `SD_MENU=1` assumes **`DRUM_ON_SD=1`** (the Tang 60K default) so drum-1
-  reads are served by the same SD store the loader wrote.  With
-  `DRUM_ON_SD=0` the drums live in `besm6_drum_store` and the menu job load is
-  not visible; that combination is documented but not supported.
+* пока меню активно, SoC удерживается в сбросе (`soc_rst`), а его
+  `uart_rx` подтянут высоко; загрузчик владеет `uart_rx_i`/`uart_tx_o`;
+* запись CSR делителя UART при старте приостановлена до передачи, поэтому SoC
+  загружается с правильной скоростью;
+* при передаче UART возвращается SoC, `media_present` становится истинным, а
+  `media_config_we` выдаёт один импульс.  Это позволяет избежать пропуска SoC
+  раннего фронта `sd_init_done`, пока он был в сбросе;
+* `SD_MENU=1` предполагает **`DRUM_ON_SD=1`** (по умолчанию Tang 60K), поэтому чтения
+  барабана 1 обслуживает то же SD-хранилище, в которое писал загрузчик.  При
+  `DRUM_ON_SD=0` барабаны живут в `besm6_drum_store`, и загрузка job из меню
+  не видна; эта комбинация документирована, но не поддерживается.
 
-No top-level pin or CST change is required: the menu reuses the existing SD
-SPI pins and the single USB-JTAG/UART.  LED semantics are unchanged except
-during the menu phase, where LED6 shows `menu_ready` and LED7 shows
-`menu_error`; they revert to the SoC halt/trap and MMU-fault flags at
-handover.  With `SD_MENU=0` the LEDs are exactly as before.
+Изменения выводов или CST верхнего уровня не требуются: меню использует существующие
+выводы SPI SD и единственный USB-JTAG/UART.  Семантика LED не меняется, кроме
+фазы меню, где LED6 показывает `menu_ready`, а LED7 — `menu_error`; при
+передаче они возвращаются к флагам halt/trap SoC и fault MMU.  При `SD_MENU=0`
+LED точно такие же, как раньше.
 
-The `BESM6_SIM` build always uses `besm6_media_stub`, even when `SD_MENU=1`,
-so the existing boot smoke and paging tests keep a deterministic no-card
-environment.  The loader/menu path is covered by the dedicated wrapper TB.
+Сборка `BESM6_SIM` всегда использует `besm6_media_stub`, даже при `SD_MENU=1`,
+поэтому существующие smoke-тесты загрузки и тесты paging сохраняют детерминированное
+окружение без карты.  Путь загрузчика/меню покрыт выделенным TB обёртки.
 
-## 7. Failure modes
+## 7. Режимы отказа
 
-| Failure | Detection | Behaviour |
+| Отказ | Обнаружение | Поведение |
 |---|---|---|
-| No card / MISO stuck | `besm6_sd_spi` byte timeout / CMD0 retry | `init_error_o`; no boot |
-| `SD_MENU=1` card/menu failure | loader `menu_error_o` | SoC stays in reset and the UART reports `ERROR`; power-cycle/reset after fixing the card |
-| Card removed after init | CMD17 timeout / error | sector `rd_error_o`; loader error |
-| No MBR signature | `besm6_fat_dir_reader` | `error_o` |
-| Unsupported partition type | MBR type check | `error_o`; no guess |
-| Corrupt BPB (bytes/sector, cluster size, FAT count) | BPB validation | `error_o` |
-| FAT32 root chain loop | not bounded in prototype | must add a loop/visit bound before release |
-| Empty directory | `0x00` entry | `done_o` with zero entries |
-| Selected file deleted/renamed between scan and load | cluster/size mismatch | error; menu rescans |
-| Invalid/free cluster in chain | `< 2`, `>= EOC`, FAT read error | `error_o`; no silent zero fill |
-| File larger than drum 1 | host tool refuses >32768 words; RTL `word_count` bounds | error |
-| Media write error | `wr_ready_i && wr_error_i` | `error_o`; no bogus done |
-| `.dub` dropped without `.JOB` | menu has no package | explicit "no package" message |
-| FAT volume is not read-only clean | not checked | prototype writes nothing; a read-only card is recommended |
-| Both clients drive SD pins | arbiter exclusive grant | non-granted client CS stays high |
-| Switch while a client is mid-byte | `busy_i` + CS-high check | arbiter waits, then inserts idle cycles |
-| Loader re-launches a stale CMD17 on the ready cycle | `rd_ready` mask + holdoff | one-cycle request bubble; next sector uses the updated LBA |
-| Card state left between loader and media store | flush + media-store re-init | `menu_done_o` only after re-init completes |
-| Multi-sector media page load | known `besm6_media_sd_store` page-cache handoff race | loader/handover test targets sector 0 of the page; slots 1..11 are shifted until the separate page-cache fix lands |
+| Нет карты / MISO залип | байтовый тайм-аут `besm6_sd_spi` / повтор CMD0 | `init_error_o`; загрузки нет |
+| Сбой карты/меню при `SD_MENU=1` | `menu_error_o` загрузчика | SoC остаётся в сбросе, UART сообщает `ERROR`; перезапуск по питанию/сброс после исправления карты |
+| Карта извлечена после инициализации | тайм-аут/ошибка CMD17 | `rd_error_o` сектора; ошибка загрузчика |
+| Нет сигнатуры MBR | `besm6_fat_dir_reader` | `error_o` |
+| Неподдерживаемый тип раздела | проверка типа в MBR | `error_o`; без догадок |
+| Повреждённый BPB (байт/сектор, размер кластера, число FAT) | валидация BPB | `error_o` |
+| Петля цепочки корня FAT32 | в прототипе не ограничена | нужно добавить ограничение циклов/посещений до релиза |
+| Пустой каталог | запись `0x00` | `done_o` с нулём записей |
+| Выбранный файл удалён/переименован между сканированием и загрузкой | несовпадение кластера/размера | ошибка; меню пересканирует |
+| Невалидный/свободный кластер в цепочке | `< 2`, `>= EOC`, ошибка чтения FAT | `error_o`; без молчаливого заполнения нулями |
+| Файл больше барабана 1 | хостовый инструмент отказывается при >32768 слов; границы `word_count` в RTL | ошибка |
+| Ошибка записи media | `wr_ready_i && wr_error_i` | `error_o`; без ложного done |
+| `.dub` положен без `.JOB` | в меню нет пакета | явное сообщение «нет пакета» |
+| Том FAT не в чистом read-only состоянии | не проверяется | прототип ничего не пишет; рекомендуется карта только для чтения |
+| Оба клиента управляют выводами SD | эксклюзивное предоставление арбитра | у клиента без предоставления CS остаётся высоким |
+| Переключение в середине байта клиента | проверка `busy_i` + высокого CS | арбитр ждёт, затем вставляет такты простоя |
+| Загрузчик повторно запускает устаревший CMD17 на такте готовности | маска `rd_ready` + задержка | однотактовый пузырь запроса; следующий сектор использует обновлённый LBA |
+| Состояние карты, оставшееся между загрузчиком и media-хранилищем | сброс + реинициализация media-хранилища | `menu_done_o` только после завершения реинициализации |
+| Загрузка страницы media из нескольких секторов | известная гонка передачи page-cache в `besm6_media_sd_store` | тест загрузчика/передачи нацелен на сектор 0 страницы; слоты 1..11 сдвинуты, пока не появится отдельное исправление page-cache |
 
-The FAT32 root-chain loop bound and the media-store page-cache handoff are the
-remaining robustness pieces before hardware use.  The SD pin arbiter and the
-loader/media handover are now implemented and simulated.
+Ограничение цикла цепочки корня FAT32 и передача page-cache media-хранилища — оставшиеся
+части надёжности перед использованием на железе.  Арбитр выводов SD и
+передача загрузчик/media теперь реализованы и смоделированы.
 
-## 8. Tests and evidence
+## 8. Тесты и свидетельства
 
-Run:
+Запуск:
 
 ```powershell
 python -m pytest tests/test_besm6_dub_loader.py -q
@@ -397,123 +395,121 @@ python -m pytest tests/test_besm6_tang_sd_menu.py -q
 python tools/prove_menu_boot.py all --out "$env:TEMP\opencode\menu-boot-proof"
 ```
 
-Current result in this worktree:
+Текущий результат в этом worktree:
 
-- `tests/test_besm6_dub_loader.py`: **8 passed** (optional C# fixture
-  comparison skipped when .NET is absent; FAT16/FAT32 scans; multi-cluster FNV
-  stream; job writer; strict-card CMD17);
-- `tests/test_besm6_media.py`: **2 passed** (directed media bench + extra
-  parameterized slots);
-- `tests/test_besm6_media_sd_store.py`: **3 passed** (read/write/flush/evict,
-  cross-sector writes, `BASE_SECTOR`, streaming-read backpressure);
-- `tests/test_besm6_sd_loader.py`: **2 passed**: the arbiter bench and the
-  end-to-end FAT-menu/job/handover bench;
-- `tests/test_besm6_tang_sd_menu.py`: **1 passed**: the same flow through the
-  new `besm6_tang_sd_menu` board wrapper, additionally checking the boot-busy
-  signal, the arbiter idle state before load and the post-handover owner;
-- `tools/prove_menu_boot.py all`: **5 passed** (F1/F2/F3 menu selection,
-  a bad-selection negative and a missing-job negative), decoding the real menu
-  UART TX and running the loaded words through the `besm6_machine` SoC stub;
-  see [`menu-boot-proof.md`](menu-boot-proof.md).  This bench found and fixed
-  the `besm6_dub_menu` dropped-byte / overwritten-line UART defects.
+- `tests/test_besm6_dub_loader.py`: **пройдено 8** (опциональное сравнение с C#-фикстурой
+  пропускается без .NET; сканирование FAT16/FAT32; многоскластерный поток FNV;
+  писатель job; CMD17 строгой карты);
+- `tests/test_besm6_media.py`: **пройдено 2** (направленный стенд media + дополнительные
+  параметризованные слоты);
+- `tests/test_besm6_media_sd_store.py`: **пройдено 3** (чтение/запись/flush/вытеснение,
+  записи через границу секторов, `BASE_SECTOR`, backpressure потокового чтения);
+- `tests/test_besm6_sd_loader.py`: **пройдено 2**: стенд арбитра и
+  сквозной стенд FAT-меню/job/передачи;
+- `tests/test_besm6_tang_sd_menu.py`: **пройдено 1**: тот же поток через
+  новую обёртку платы `besm6_tang_sd_menu`, дополнительно проверяются сигнал
+  boot-busy, состояние простоя арбитра до загрузки и владелец после передачи;
+- `tools/prove_menu_boot.py all`: **пройдено 5** (выбор меню F1/F2/F3,
+  негативный тест неверного выбора и негативный тест отсутствующего job), декодируя реальный
+  UART TX меню и прогоняя загруженные слова через заглушку SoC `besm6_machine`;
+  см. [`menu-boot-proof.md`](menu-boot-proof.md).  Этот стенд нашёл и исправил
+  дефекты UART `besm6_dub_menu` (потерянный байт / перезаписанная строка).
 
-The integration bench (`tb_besm6_sd_loader_integration`) uses a host image made
-by `tools/dub_loader_image.py --media-base-lba 256 --partition-lba 1
---partition-sectors 128 --fat-bits 16`.  The Python test zeroes the drum-1 media
-page in the image, so the RTL must write it.  The behavioural card implements
-SPI-mode CMD0/8/55/41/58/16/17/24.  Observed run (~1.18 M cycles):
+Интеграционный стенд (`tb_besm6_sd_loader_integration`) использует хостовый образ, сделанный
+`tools/dub_loader_image.py --media-base-lba 256 --partition-lba 1
+--partition-sectors 128 --fat-bits 16`.  Python-тест обнуляет страницу media
+барабана 1 в образе, поэтому RTL должен её записать.  Поведенческая карта реализует
+SPI-команды CMD0/8/55/41/58/16/17/24.  Наблюдавшийся прогон (~1.18 млн тактов):
 
-- FAT scan finds one `*.JOB`;
-- F1 + Enter over a real 115200 8N1 serial line selects and loads it;
-- the card's media word 0x008000 page (sector `BASE_SECTOR + 384` = 640) holds
-  the 40 little-endian job words;
-- reading the same words back through the media word port returns the same
-  values (the handover flush + re-init invalidated the cache, so these are real
-  SD loads);
-- a post-handover external write + flush + read returns a new value;
-- `owner=2` (media store owns the bus) and `cmd0>=3` (loader + media initial
-  init and a handover re-init).
+- сканирование FAT находит один `*.JOB`;
+- F1 + Enter по реальной последовательной линии 115200 8N1 выбирает и загружает его;
+- страница слова media 0x008000 (сектор `BASE_SECTOR + 384` = 640) на карте содержит
+  40 слов job little-endian;
+- чтение тех же слов обратно через порт слова media возвращает те же
+  значения (сброс при передаче + реинициализация инвалидировали кеш, так что это настоящие
+  загрузки с SD);
+- внешняя запись после передачи + сброс + чтение возвращает новое значение;
+- `owner=2` (шиной владеет media-хранилище) и `cmd0>=3` (инициализация загрузчика + media
+  и реинициализация при передаче).
 
-The board-wrapper bench (`tb_besm6_tang_sd_menu`) repeats the same flow through
-`besm6_tang_sd_menu` and adds checks that matter to the Tang integration: the
-wrapper's `busy_o` is high during the menu phase and low after handover, the SD
-arbiter's idle owner state is observed before the load, the menu state reaches
-`DONE`, and the post-handover media port is owned by the store.  It passes with
-the same ~1.14 M-cycle runtime.
+Стенд обёртки платы (`tb_besm6_tang_sd_menu`) повторяет тот же поток через
+`besm6_tang_sd_menu` и добавляет проверки, важные для интеграции Tang: `busy_o`
+обёртки высокий во время фазы меню и низкий после передачи, состояние простоя
+арбитра SD наблюдается до загрузки, состояние меню достигает
+`DONE`, а портом media после передачи владеет хранилище.  Он проходит с
+тем же временем прогона ~1.14 млн тактов.
 
-Tang board checks (Icarus elaboration/smoke/paging; no fit or timing claim):
+Проверки платы Tang (элаборация/smoke/paging в Icarus; без заявки на fit или timing):
 
 ```powershell
 pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
 pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 ```
 
-Both scripts pass.  The 60K script elaborates `SD_MENU=1` (non-sim) through the
-new wrapper; the `BESM6_SIM` smoke and paging runs still use the media stub.
+Оба скрипта проходят.  Скрипт 60K элаборирует `SD_MENU=1` (не-sim) через
+новую обёртку; прогоны smoke и paging `BESM6_SIM` по-прежнему используют заглушку media.
 
-Resource evidence (Yosys `synth_gowin -family gw5a`, `-noiopads`, module-level;
-**not** a fit, place-and-route or timing result):
+Свидетельства по ресурсам (Yosys `synth_gowin -family gw5a`, `-noiopads`, на уровне модуля;
+**не** результат fit, place-and-route или timing):
 
-| Block | Cells | LUTs | Wide mux | FF | BSRAM |
+| Блок | Ячейки | LUT | Широкий мультиплексор | FF | BSRAM |
 |---|---:|---:|---:|---:|---:|
 | `besm6_sd_arbiter` | 48 | 26 | 1 | 11 | 0 |
 | `besm6_dub_menu` | 1,132 | 501 | 150 | 434 | 0 |
 | `besm6_uart_key` | 280 | 136 | 13 | 71 | 0 |
-| existing `besm6_sd_spi` | 19,284 | 9,551 | 1,233 | 8,393 | 0 |
+| существующий `besm6_sd_spi` | 19,284 | 9,551 | 1,233 | 8,393 | 0 |
 
-The blackboxed wrapper (FAT reader/streamer, job writer and media store stubbed)
-mapped to 76,062 cells, 4,882 FF, 38,067 LUTs and ~33k wide muxes.  That number
-is a coarse mapping count dominated by the 4096-bit SD sector buffers and the
-flattened wiring; it is not an area sign-off.  A full wrapper synthesis with the
-real `besm6_media_sd_store` was **not** completed: Yosys expands its 6 KiB page
-cache into registers and exceeded the host RAM budget.  The store internals are
-unchanged by this work.
+Обёрнутая в blackbox обёртка (читатель/стример FAT, писатель job и media-хранилище заменены заглушками)
+отобразилась в 76,062 ячейки, 4,882 FF, 38,067 LUT и ~33k широких мультиплексоров.  Это число —
+грубая оценка отображения, в которой доминируют 4096-битные секторные буферы SD и
+уплощённая разводка; это не подпись по площади.  Полный синтез обёртки с
+реальным `besm6_media_sd_store` **не** был завершён: Yosys разворачивает её 6 KiB page
+cache в регистры и превысил бюджет RAM хоста.  Внутренности хранилища этим
+изменением не затронуты.
 
-The new board wrapper (`besm6_tang_sd_menu`) was **not** resource-synthesised in
-this worktree.  A module-level `synth_gowin -family gw5a -top
-besm6_tang_sd_menu -noiopads -noflatten` attempt reached the elaboration/`check`
-stage and was stopped to protect a concurrent full-SoC synthesis that owns most
-of the host RAM.  No LUT/DFF/BSRAM number is claimed for the wrapper here; that
-is the one remaining verification item.
+Новая обёртка платы (`besm6_tang_sd_menu`) **не** синтезировалась по ресурсам в
+этом worktree.  Попытка модульного `synth_gowin -family gw5a -top
+besm6_tang_sd_menu -noiopads -noflatten` дошла до стадии элаборации/`check`
+и была остановлена, чтобы не мешать параллельному полному синтезу SoC, занимающему большую часть
+RAM хоста.  Здесь для обёртки не заявляется никакое число LUT/DFF/BSRAM; это
+единственный оставшийся пункт верификации.
 
-Not run / not claimed:
-- no real SD card, Tang board, timing, place-and-route or bitstream;
-- no resource fit/P&R of the Tang top or of `besm6_tang_sd_menu` (the
-  module-level synth was stopped for host-RAM reasons; see above);
-- no SDSC-card block-length handover (the simulation models an SDHC card);
-- no native MONSYS OS boot;
-- the media-store page-cache handoff race is still present (separate fix); the
-  integration test is restricted to sector 0 of the loaded page, which is valid
-  for the chosen job size.
+Не запускалось / не заявляется:
+- ни реальной SD-карты, ни платы Tang, ни timing, ни place-and-route, ни битстрима;
+- нет fit/P&R ресурсов верхнего уровня Tang или `besm6_tang_sd_menu` (модульный
+  синтез был остановлен из-за RAM хоста; см. выше);
+- нет передачи длины блока для карты SDSC (симуляция моделирует карту SDHC);
+- нет native OS boot MONSYS;
+- гонка передачи page-cache media-хранилища всё ещё присутствует (отдельное исправление);
+  интеграционный тест ограничен сектором 0 загруженной страницы, что верно
+  для выбранного размера job.
 
-## 9. Non-claims
+## 9. Не-заявления
 
-- This is **not** a native MONSYS boot demonstration.  The hosted MONSYS job
-  path remains the only proven functional path.
-- The RTL prototype does **not** prove that an arbitrary `.dub` placed on a FAT
-  card works without host preprocessing.
-- The C# reference was not modified; no claim is made that its native media
-  gap is closed.
-- No claim is made about real SD card compatibility beyond the SPI command
-  subset already implemented in `besm6_sd_spi`.
-- The FAT implementation is read-only and 8.3-only; it is not a general FAT
-  driver.
+- Это **не** демонстрация native boot MONSYS.  Hosted job-путь MONSYS
+  остаётся единственным доказанным функциональным путём.
+- RTL-прототип **не** доказывает, что произвольный `.dub`, положенный на FAT-карту,
+  работает без предварительной обработки на хосте.
+- C#-эталон не изменялся; не заявляется, что его native media-
+  разрыв закрыт.
+- Не заявляется ничего о совместимости с реальными SD-картами сверх подмножества SPI-команд,
+  уже реализованного в `besm6_sd_spi`.
+- Реализация FAT — только для чтения и только 8.3; это не общий драйвер FAT.
 
-## 10. Next concrete steps
+## 10. Следующие конкретные шаги
 
-The pin arbiter, UART menu, job load, flush, handover re-init and the Tang
-board wrapper are implemented and simulated.  Remaining work:
+Арбитр выводов, UART-меню, загрузка job, сброс, реинициализация при передаче и обёртка
+платы Tang реализованы и смоделированы.  Оставшаяся работа:
 
-1. merge the separate media-store page-cache fix and extend the integration
-   bench to a page whose dirty word is not in sector 0 (the current job is
-   240 bytes, so sector 0 is sufficient);
-2. run the module-level `synth_gowin` of `besm6_tang_sd_menu` and the Tang
-   fit/P&R when host RAM allows (command in §8);
-3. real-card bring-up: verify the two staged inits, SDHC/SDSC block addressing,
-   and a re-init handover on physical hardware;
-4. after the loader reports done, run the existing `besm6_soc_monsys_top`
-   cold-boot harness for `examples/assem.dub` and compare the 880206-retire
-   hosted trace / memory / output.
+1. влить отдельное исправление page-cache media-хранилища и расширить интеграционный
+   стенд на страницу, у которой грязное слово не в секторе 0 (текущий job —
+   240 байт, поэтому сектора 0 достаточно);
+2. выполнить модульный `synth_gowin` для `besm6_tang_sd_menu` и fit/P&R Tang,
+   когда позволит RAM хоста (команда в §8);
+3. bring-up реальной карты: проверить две поэтапные инициализации, блочную адресацию SDHC/SDSC
+   и реинициализацию при передаче на физическом железе;
+4. после того как загрузчик сообщит о готовности, запустить существующую cold-boot-обвязку `besm6_soc_monsys_top`
+   для `examples/assem.dub` и сравнить hosted-trace на 880206 retire / память / вывод.
 
-Native MONSYS OS boot remains out of scope and blocked in the C# reference
-media/bootstrap path.
+Native OS boot MONSYS остаётся вне области и заблокирован в media/bootstrap-пути
+C#-эталона.

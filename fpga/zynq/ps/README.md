@@ -1,95 +1,96 @@
-# PS media service (ARM) — Zynq-7020 BESM-6 profile
+# Media-сервис PS (ARM) — профиль Zynq-7020 БЭСМ-6
 
-The ARM owns SD/FAT, the media image store, the file catalogue and the page
-swap policy. The PL exposes an AXI4-Lite control/catalog/mailbox register
-block (`besm6_zynq_axil_ctrl.sv`) and an AXI4-Lite media-store master
-(`besm6_zynq_media_axi.sv`). This directory contains the PS-side skeleton:
+ARM владеет SD/FAT, хранилищем образов media, файловым каталогом и политикой
+подкачки страниц.  PL выводит блок регистров AXI4-Lite control/catalog/mailbox
+(`besm6_zynq_axil_ctrl.sv`) и AXI4-Lite master media-store
+(`besm6_zynq_media_axi.sv`).  Этот каталог содержит скелет стороны PS:
 
-- `besm6_ps_media.c` — bring-up daemon skeleton (`/dev/mem` mmap, catalog,
-  file mailbox, page/sector swap helpers, SD/FAT file I/O placeholders);
-- this note — the contract, SD layout and non-claims.
+- `besm6_ps_media.c` — скелет демона bring-up (`/dev/mem` mmap, каталог,
+  файловый почтовый ящик, помощники swap страниц/секторов, placeholders
+  файлового ввода-вывода SD/FAT);
+- эта заметка — контракт, раскладка SD и отсутствие заявок.
 
-The C file is intentionally not a production daemon. It does not include a FAT
-library or cache-coherent DMA allocator; those are board/BSP dependencies.
+C-файл намеренно не является production-демоном.  В нём нет библиотеки FAT или
+аллокатора когерентного DMA; это зависимости платы/BSP.
 
-## PS/PL interface
+## Интерфейс PS/PL
 
-### Control plane (PS master → PL AXI4-Lite slave)
+### Плоскость управления (master PS → slave AXI4-Lite PL)
 
-Base address from the block design: `0x43C00000`, 4 KiB.
+Базовый адрес из block design: `0x43C00000`, 4 KiB.
 
-| Offset | Name | Access | Meaning |
+| Смещение | Имя | Доступ | Значение |
 |---|---|---|---|
 | 0x000 | SYS_CTRL | RW | [0] clear, [1] boot_enable, [2] privileged |
-| 0x008 | SYS_STATUS | RO | boot/halt/trap, file-pending, command doorbell, char FIFO state, heartbeat |
-| 0x010 | IRQ_MASK | RW | 8-bit SoC IRQ mask |
+| 0x008 | SYS_STATUS | RO | boot/halt/trap, file-pending, doorbell команд, состояние символьного FIFO, heartbeat |
+| 0x010 | IRQ_MASK | RW | 8-битная маска IRQ SoC |
 | 0x018 | IRQ_STATUS | RO | pending/index/valid |
-| 0x020 | RETIRED | RO | retired instruction counter |
+| 0x020 | RETIRED | RO | счётчик retired-инструкций |
 | 0x028 | CPU_KH | RO | `{H, K[14:0]}` |
-| 0x030 | CPU_A | RO | accumulator |
-| 0x038/0x040/0x048 | BOOT_K / BOOT_H / BOOT_LOAD | RW/W1P | direct-entry boot strap |
-| 0x050 | CHAR_DATA | RO | head of the 16-byte output FIFO; a read pops |
+| 0x030 | CPU_A | RO | аккумулятор |
+| 0x038/0x040/0x048 | BOOT_K / BOOT_H / BOOT_LOAD | RW/W1P | страп загрузки с прямым входом |
+| 0x050 | CHAR_DATA | RO | голова выходного FIFO на 16 байт; чтение выталкивает |
 | 0x058 | CHAR_STATUS | RO | count[4:0], empty, full, overflow |
-| 0x068 | CMD_DOORBELL | W1C | [0] clear, [1] test; set on E57/E70/E71 |
-| 0x070 | CMD_STATUS | RO | last `{vector,service,opcode,ea}` |
-| 0x0A0 | MMU_CTRL | RW | [0] bypass, [1] supervisor, [2] rom_en, ROM page window |
-| 0x0A8/0x0B0/0x0B8 | MEDIA_CFG / TAPE_ID / APPLY | RW | E57 media configuration |
-| 0x0C0/0x0C8/0x0D0 | MEDIA_ADDR / DATA / AUTOINC | RW | PS window into media DDR |
-| 0x0D8/0x0E0/0x0E8 | MEM_ADDR / DATA / AUTOINC | RW | PS window into PL main memory |
-| 0x0F0..0x118 | FILE_* | mixed | E57 file-catalog mailbox |
+| 0x068 | CMD_DOORBELL | W1C | [0] clear, [1] test; выставляется на E57/E70/E71 |
+| 0x070 | CMD_STATUS | RO | последний `{vector,service,opcode,ea}` |
+| 0x0A0 | MMU_CTRL | RW | [0] bypass, [1] supervisor, [2] rom_en, окно страниц ROM |
+| 0x0A8/0x0B0/0x0B8 | MEDIA_CFG / TAPE_ID / APPLY | RW | конфигурация media E57 |
+| 0x0C0/0x0C8/0x0D0 | MEDIA_ADDR / DATA / AUTOINC | RW | окно PS в media DDR |
+| 0x0D8/0x0E0/0x0E8 | MEM_ADDR / DATA / AUTOINC | RW | окно PS в основную память PL |
+| 0x0F0..0x118 | FILE_* | mixed | почтовый ящик файлового каталога E57 |
 | 0x140 | PAGED_CTRL | RW | paging_enable / assignment_blocked / protection_blocked |
-| 0x148..0x158 | PTE_ADDR / PTE_DATA / PTE_APPLY | RW | 16-bit PTE CSR |
-| 0x160..0x170 | RP_GROUP / RP_DATA / RP_APPLY | RW | RP0..RP7 import (4 PPN per group) |
-| 0x178..0x188 | RZ_GROUP / RZ_DATA / RZ_APPLY | RW | RZ0..RZ3 import (8 protection bits/group) |
-| 0x190 | SWAP_DOORBELL | W1C | fault/swap doorbell |
-| 0x198 | SWAP_STATUS | RO | fault cause/vaddr, PTE status, doorbell |
-| 0x1A0..0x1A8 | SWAP_CMD / SWAP_PAGE | RW | PS-owned swap command snapshot |
-| 0x200 + 0x20×slot | VOL_* | RW | catalog ID/present/writable/zones (slot 0..3) |
+| 0x148..0x158 | PTE_ADDR / PTE_DATA / PTE_APPLY | RW | 16-битный CSR PTE |
+| 0x160..0x170 | RP_GROUP / RP_DATA / RP_APPLY | RW | импорт RP0..RP7 (4 PPN на группу) |
+| 0x178..0x188 | RZ_GROUP / RZ_DATA / RZ_APPLY | RW | импорт RZ0..RZ3 (8 битов защиты/группу) |
+| 0x190 | SWAP_DOORBELL | W1C | doorbell fault/swap |
+| 0x198 | SWAP_STATUS | RO | причина/vaddr fault, статус PTE, doorbell |
+| 0x1A0..0x1A8 | SWAP_CMD / SWAP_PAGE | RW | снимок команды swap, принадлежащий PS |
+| 0x200 + 0x20×slot | VOL_* | RW | ID/present/writable/zones каталога (слот 0..3) |
 
-The full field-level map is in the header comment of
+Полная карта на уровне полей — в комментарии заголовка
 `../rtl/besm6_zynq_axil_ctrl.sv`.
 
-### Media plane (PL master → PS DDR)
+### Плоскость media (master PL → DDR PS)
 
-`m_axi_media` is an AXI4-Lite master, 64-bit data, 32-bit address. Each
-48-bit media word is one 64-bit beat:
+`m_axi_media` — AXI4-Lite master, данные 64 бита, адрес 32 бита.  Каждое
+48-битное слово media — один 64-битный beat:
 
 ```
 byte address = MEDIA_AXI_BASE + (word_addr << 3)
 wstrb        = 8'h3F
 ```
 
-`MEDIA_AXI_BASE` is a top parameter and must match the reserved DDR region
-(e.g. `0x1F000000`, 16 MiB). The block design inserts an AXI4-Lite→AXI3
-protocol converter into `S_AXI_HP0`; see `../bd/zynq7020_bd.tcl`.
+`MEDIA_AXI_BASE` — параметр топа и должен совпадать с зарезервированной
+областью DDR (например, `0x1F000000`, 16 MiB).  Block design вставляет
+конвертер протокола AXI4-Lite→AXI3 в `S_AXI_HP0`; см. `../bd/zynq7020_bd.tcl`.
 
-The PL media controller (`besm6_media`) keeps its E57/E70/E71 semantics; the
-PS supplies the backing words and the catalog. The PS can also preload/dump
-the store through `MEDIA_ADDR`/`MEDIA_DATA`.
+PL-контроллер media (`besm6_media`) сохраняет семантику E57/E70/E71; PS
+поставляет слова-подложку и каталог.  PS также может предзагружать/выгружать
+store через `MEDIA_ADDR`/`MEDIA_DATA`.
 
-## SD/FAT layout
+## Раскладка SD/FAT
 
-C#/media-compatible geometry (see `docs/paging-swap.md`):
+Геометрия, совместимая с C#/media (см. `docs/paging-swap.md`):
 
-| Unit | Size | Bytes |
+| Единица | Размер | Байты |
 |---|---|---|
-| word | 48 bit | 6 B packed on SD |
-| E70 sector | 256 words | 1536 B = 3 × 512-B SD sectors |
-| page | 1024 words | 6144 B = 12 × 512-B SD sectors |
-| disk zone | 1024 words | one page |
-| disk volume | 288 zones | 288 pages = 1 769 472 B |
+| слово | 48 бит | 6 B упаковано на SD |
+| сектор E70 | 256 слов | 1536 B = 3 × 512-B SD-сектора |
+| страница | 1024 слова | 6144 B = 12 × 512-B SD-секторов |
+| дисковая зона | 1024 слова | одна страница |
+| дисковый том | 288 зон | 288 страниц = 1 769 472 B |
 
-- SD/FAT images are **6 bytes/word**, big-endian word order (the C skeleton's
-  `sd_read_words`/`sd_write_words` show the conversion).
-- The PL DDR window uses **8 bytes/word** (one AXI beat) and little-endian
-  storage in the 64-bit slot; the low 48 bits are the BESM-6 word.
-- Drums: 24 × 32768 words. Disks: 3 catalog slots + one physIo clone, each
-  288 × 1024 words.
-- Media word map (matches `besm6_media`):
-  `drum_unit*32768 + word` for units 0..23; then
-  `0xC0000 + slot*294912 + zone*1024 + word`; then the physIo clone.
+- Образы SD/FAT — **6 байт/слово**, порядок слов big-endian (функции скелета
+  `sd_read_words`/`sd_write_words` показывают преобразование).
+- Окно DDR PL использует **8 байт/слово** (один beat AXI) и little-endian
+  хранение в 64-битном слоте; младшие 48 бит — слово БЭСМ-6.
+- Барабаны: 24 × 32768 слов.  Диски: 3 слота каталога + один клон physIo,
+  каждый 288 × 1024 слова.
+- Карта слов media (совпадает с `besm6_media`):
+  `drum_unit*32768 + word` для юнитов 0..23; затем
+  `0xC0000 + slot*294912 + zone*1024 + word`; затем клон physIo.
 
-Suggested FAT directory layout (the C skeleton leaves the names in a table):
+Предлагаемая раскладка каталогов FAT (скелет C оставляет имена в таблице):
 
 ```
 /besm6/
@@ -99,22 +100,23 @@ Suggested FAT directory layout (the C skeleton leaves the names in a table):
   swap/pageNNNN.bin           (optional swap file)
 ```
 
-## Page swap (E70)
+## Подкачка страниц (E70)
 
-- page = 1024 words = **12 SD sectors**; sector = 256 words = **3 SD sectors**.
-- On a page fault (`SWAP_STATUS[0]`, cause 1 = not-present, 2 = protection,
-  3 = supervisor, 4 = ROM write) the PS:
-  1. reads the PTE (present/modified/referenced);
-  2. if `modified` and write-back policy says so, writes the page to SD and
-     clears `modified` (PTE write);
-  3. loads the required page from SD and sets `present=1`;
-  4. clears `SWAP_DOORBELL`.
-- The PL never fabricates a page: a missing page remains a fault until the PS
-  updates the PTE.
-- `SWAP_CMD`/`SWAP_PAGE` are a *command snapshot* for a future PL swap engine
-  and for logging; the current policy is entirely PS-owned.
+- страница = 1024 слова = **12 SD-секторов**; сектор = 256 слов =
+  **3 SD-сектора**.
+- При page fault (`SWAP_STATUS[0]`, причина 1 = not-present, 2 = protection,
+  3 = supervisor, 4 = ROM write) PS:
+  1. читает PTE (present/modified/referenced);
+  2. если `modified` и политика write-back это предписывает, записывает
+     страницу на SD и очищает `modified` (запись PTE);
+  3. загружает нужную страницу с SD и устанавливает `present=1`;
+  4. очищает `SWAP_DOORBELL`.
+- PL никогда не выдумывает страницу: отсутствующая страница остаётся fault'ом,
+  пока PS не обновит PTE.
+- `SWAP_CMD`/`SWAP_PAGE` — *снимок команды* для будущего PL-движка swap и для
+  логирования; текущая политика полностью принадлежит PS.
 
-## PTE layout
+## Раскладка PTE
 
 ```
 PTE[15:0] = { present, modified, referenced, supervisor, x, w, r,
@@ -122,35 +124,40 @@ PTE[15:0] = { present, modified, referenced, supervisor, x, w, r,
 PPN_W = 5/6/7 for PHYS_PAGES = 32/64/128 (PHYS_ADDR_W = 15/16/17)
 ```
 
-Bit positions: `ppn` at [PPN_W-1:0], r/w/x at PPN_W..PPN_W+2, supervisor at
-PPN_W+3, referenced at PPN_W+4, modified at PPN_W+5, present at PPN_W+6.
-The PL paged MMU ORs the fetch/data `referenced`/`modified` copies on PTE
-readback, so software sees both status bits.
+Позиции битов: `ppn` в [PPN_W-1:0], r/w/x в PPN_W..PPN_W+2, supervisor в
+PPN_W+3, referenced в PPN_W+4, modified в PPN_W+5, present в PPN_W+6.  PL
+paged MMU OR-объединяет копии `referenced`/`modified` fetch/data при readback
+PTE, поэтому ПО видит оба статусных бита.
 
-## Boot flow (PS view)
+## Процесс загрузки (со стороны PS)
 
-1. PS configures the PL (bitstream load is a board flow, not provided here).
-2. PS writes volume catalog entries and `MEDIA_CFG`/`MEDIA_APPLY`.
-3. PS optionally loads drum/disk images from SD into the media DDR window.
-4. PS chooses paging:
-   - direct: leave `PAGED_CTRL[0]=0`, `MMU_CTRL[0]=1` (reset defaults);
-   - paged: program PTEs/RP/RZ, then clear `MMU_CTRL[0]`, set
-     `PAGED_CTRL[0]=1`.
-5. PS releases the PL CPU with `BOOT_K`/`BOOT_H`/`BOOT_LOAD` or lets the PL
-   cold-boot ROM run (`SYS_CTRL[1]=1`).
-6. PS polls `SYS_STATUS`/`pl_irq`, drains `CHAR_DATA`, services file requests
-   and swap doorbells.
+1. PS конфигурирует PL (загрузка bitstream — процесс на плате, здесь не
+   предоставлен).
+2. PS записывает записи каталога томов и `MEDIA_CFG`/`MEDIA_APPLY`.
+3. PS при необходимости загружает образы барабанов/дисков с SD в окно media
+   DDR.
+4. PS выбирает paging:
+   - direct: оставить `PAGED_CTRL[0]=0`, `MMU_CTRL[0]=1` (значения после
+     сброса);
+   - paged: запрограммировать PTE/RP/RZ, затем очистить `MMU_CTRL[0]`,
+     установить `PAGED_CTRL[0]=1`.
+5. PS освобождает CPU PL через `BOOT_K`/`BOOT_H`/`BOOT_LOAD` или даёт отработать
+   cold-boot ROM PL (`SYS_CTRL[1]=1`).
+6. PS опрашивает `SYS_STATUS`/`pl_irq`, вычитывает `CHAR_DATA`, обслуживает
+   файловые запросы и doorbell'ы swap.
 
-## Cache/coherency caveat
+## Оговорка о кэше/когерентности
 
-On a real Zynq the PL writes PS DDR through `S_AXI_HP0`. The ARM mapping must
-be uncached/coherent (UIO + `dma_alloc_coherent`, or a `memmap` region marked
-uncached), or the driver must perform explicit cache maintenance around every
-window transfer. The C skeleton's `/dev/mem` + `O_SYNC` mmap is a placeholder;
-it is not a coherency proof.
+На реальном Zynq PL пишет в DDR PS через `S_AXI_HP0`.  Отображение на ARM
+должно быть некэшируемым/когерентным (UIO + `dma_alloc_coherent` либо область
+`memmap`, помеченная как некэшируемая), или драйвер должен выполнять явное
+обслуживание кэша вокруг каждой передачи через окно.  mmap `/dev/mem` +
+`O_SYNC` в скелете C — placeholder; это не доказательство когерентности.
 
-## Non-claims
+## Отсутствие заявок
 
-- Not run on hardware; no Petalinux/Vivado build, no bitstream, no SD card.
-- No FAT library, cache-coherent allocator or production error handling.
-- No timing/fmax/utilization claim.
+- Не запускалось на железе; нет сборки Petalinux/Vivado, нет bitstream, нет
+  SD-карты.
+- Нет библиотеки FAT, когерентного аллокатора кэша или production-обработки
+  ошибок.
+- Нет заявок на тайминг/fmax/утилизацию.

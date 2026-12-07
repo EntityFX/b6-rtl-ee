@@ -1,59 +1,62 @@
-# BESM-6 on Artix-7 XC7A200T (pure FPGA profile)
+# БЭСМ-6 на Artix-7 XC7A200T (чистый FPGA-профиль)
 
-This directory is the board-facing A200T profile for the BESM-6 SoC.  It reuses
-the shared Tang/SoC layer landed on `master` at `e840e9b`:
+Этот каталог — board-facing профиль A200T для SoC БЭСМ-6.  Он использует
+общий слой Tang/SoC, вошедший в `master` на `e840e9b`:
 
-* `besm6_mem_bsram` for 32K/64K/128K x 48 block RAM;
-* `besm6_sd_spi` and `besm6_media_sd_store` for the SD card media backend;
-* the parameterised `besm6_soc_complete_top` (`MEM_WORDS`, `PHYS_ADDR_W`,
-  `PAGED_MMU`, paging bundle);
-* `besm6_mmu` / `besm6_mmu_paged`, `besm6_mem_controller` and the rest of the
-  complete SoC.
+* `besm6_mem_bsram` для блочной памяти 32K/64K/128K x 48;
+* `besm6_sd_spi` и `besm6_media_sd_store` для media-backend'а на SD-карте;
+* параметризуемый `besm6_soc_complete_top` (`MEM_WORDS`, `PHYS_ADDR_W`,
+  `PAGED_MMU`, набор портов paging);
+* `besm6_mmu` / `besm6_mmu_paged`, `besm6_mem_controller` и остальной полный
+  SoC.
 
-The A200T-specific files are the board wrapper, the static E57 catalog and the
-constraints/build flow listed below.  No Vivado, placement, routing, STA, fmax,
-utilization or bitstream result is available or claimed here.
+Специфичные для A200T файлы — board-обёртка, статический каталог E57 и
+перечисленные ниже ограничения/build-поток.  Никаких результатов Vivado,
+размещения, трассировки, STA, fmax, утилизации или bitstream здесь нет и не
+заявляется.
 
-## Files
+## Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `besm6_a200t_top.sv` | Board top: reset sync, shared SoC, BSRAM, SD store, catalog, console FIFO/UART, LEDs, paging bundle. |
-| `besm6_a200t.f` | Synthesizable A200T file list (shared RTL + board top). |
-| `besm6_a200t_paging_sim.f` | Full RTL + paged-MMU integration smoke test. |
-| `besm6_a200t_top.xdc` | Placeholder pin/clock constraints (33 MHz target). |
-| `synth_a200t.tcl` | Vivado batch script, not run here. |
-| `README.md` | This document. |
+| `besm6_a200t_top.sv` | Board-топ: синхронизация сброса, общий SoC, BSRAM, SD-store, каталог, консольный FIFO/UART, светодиоды, набор портов paging. |
+| `besm6_a200t.f` | Список файлов A200T для синтеза (общий RTL + board-топ). |
+| `besm6_a200t_paging_sim.f` | Полный RTL + smoke-тест интеграции paged-MMU. |
+| `besm6_a200t_top.xdc` | Placeholder-ограничения пинов/тактов (цель 33 MHz). |
+| `synth_a200t.tcl` | Batch-скрипт Vivado, здесь не запускался. |
+| `README.md` | Этот документ. |
 
-A200T-specific reusable RTL is only `sv/rtl/storage/besm6_sd_catalog.sv` (static
-three-slot E57 volume catalog and explicit file-catalog refusal).  The old
-A200T copies of the memory, SD SPI, zone store and paging CSR are removed;
-those functions now come from the shared layer.
+Единственный переиспользуемый RTL, специфичный для A200T, — `sv/rtl/storage/besm6_sd_catalog.sv`
+(статический каталог томов E57 на три слота и явный отказ файлового каталога).
+Старые копии памяти, SD SPI, zone store и paging CSR для A200T удалены; теперь
+эти функции берутся из общего слоя.
 
-## Main memory configurations
+## Конфигурации основной памяти
 
-`MEM_WORDS` and `PHYS_ADDR_W` must agree:
+`MEM_WORDS` и `PHYS_ADDR_W` должны согласовываться:
 
-| Build switch | `MEM_WORDS` | `PHYS_ADDR_W` | Capacity | 48-bit bits |
+| Сборочный переключатель | `MEM_WORDS` | `PHYS_ADDR_W` | Ёмкость | Биты при 48 битах |
 | --- | --- | --- | --- | --- |
-| 32K (default) | `32768` | `15` | 32K x 48 | 1.57 Mb |
+| 32K (по умолчанию) | `32768` | `15` | 32K x 48 | 1.57 Mb |
 | 64K | `65536` | `16` | 64K x 48 | 3.15 Mb |
 | 128K | `131072` | `17` | 128K x 48 | 6.29 Mb |
 
-The XC7A200T has 13.1 Mb of block RAM (365 x 36 Kb), so all three fit.  This is
-a capacity statement, not a placed result; 128K uses about half of the B-SRAM
-before any other storage.  `besm6_mem_bsram` is the selected backend.
+У XC7A200T 13.1 Mb блочной памяти (365 x 36 Kb), поэтому помещаются все три.
+Это утверждение о ёмкости, а не результат размещения; 128K занимает примерно
+половину B-SRAM до учёта любого другого хранилища.  Выбранный backend —
+`besm6_mem_bsram`.
 
-`PAGED_MMU` defaults to **0** (the historical direct/identity MMU pair) and is
-opt-in.  Set `PAGED_MMU=1` for the shared paged pair and its PTE/RP/RZ bundle.
+`PAGED_MMU` по умолчанию равен **0** (историческая пара direct/identity MMU) и
+включается опционально.  Установите `PAGED_MMU=1` для общей paged-пары и её
+набора PTE/RP/RZ.
 
-Build with the default 32K image:
+Сборка с образом 32K по умолчанию:
 
 ```text
 vivado -mode batch -source fpga/a200t/synth_a200t.tcl
 ```
 
-or select 64K / 128K and optionally paging:
+или выберите 64K / 128K и, опционально, paging:
 
 ```text
 vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 65536 16
@@ -61,69 +64,72 @@ vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 131072 17
 vivado -mode batch -source fpga/a200t/synth_a200t.tcl -tclargs 32768 15 1
 ```
 
-Environment variables `BESM6_MEM_WORDS`, `BESM6_PHYS_ADDR_W` and
-`BESM6_PAGED_MMU` are equivalent.  The Tcl rejects mismatched values.  If the
-installed Vivado does not accept `-generic` on `synth_design`, change the
-defaults in `besm6_a200t_top.sv` instead; do not silently use a different image.
+Переменные окружения `BESM6_MEM_WORDS`, `BESM6_PHYS_ADDR_W` и
+`BESM6_PAGED_MMU` эквивалентны.  Tcl отвергает несогласованные значения.  Если
+установленный Vivado не принимает `-generic` в `synth_design`, измените
+значения по умолчанию в `besm6_a200t_top.sv`; не используйте молча другой
+образ.
 
-## Clock and reset assumptions
+## Предположения о тактировании и сбросе
 
-* `clk` is assumed to be **33 MHz** directly (period 30.303 ns).  There is no
-  MMCM/PLL in this RTL.  A board with only a 100 MHz oscillator needs a clocking
-  primitive and a matching XDC/divider change.
-* `rst_n_i` is active low and asynchronous at the pin.  The top synchronizes it
-  with a two-flop chain before using the shared SoC's active-high `rst`.
-* `flush_i` requests a media write-back flush; the shared store finishes its
-  current operation and flushes dirty sectors.
-* `CONSOLE_BAUD_DIV` defaults to 286 (33 MHz / 115200).  The top also writes the
-  shared SoC UART divider (`0xFF0B00`) once at startup from `CLK_HZ/UART_BAUD`.
+* предполагается, что `clk` — это непосредственно **33 MHz** (период 30.303 нс).
+  В этом RTL нет MMCM/PLL.  Плате только со 100 MHz осциллятором нужен примитив
+  тактирования и соответствующее изменение XDC/делителя.
+* `rst_n_i` активен низким уровнем и асинхронен на пине.  Топ синхронизирует
+  его двухтриггерной цепочкой, прежде чем подать в активный высокий `rst`
+  общего SoC.
+* `flush_i` запрашивает write-back flush media; общий store завершает текущую
+  операцию и сбрасывает dirty-секторы.
+* `CONSOLE_BAUD_DIV` по умолчанию 286 (33 MHz / 115200).  Топ также один раз при
+  старте записывает делитель UART общего SoC (`0xFF0B00`) из `CLK_HZ/UART_BAUD`.
 
-## Pin assumptions (all placeholders)
+## Предположения о пинах (все — placeholders)
 
-`besm6_a200t_top.xdc` uses common Nexys A7-200T pin names as a starting point,
-but every `PACKAGE_PIN` is marked **PLACEHOLDER**.  Replace them with the actual
-board netlist and confirm I/O bank voltage before building.
+`besm6_a200t_top.xdc` использует распространённые имена пинов Nexys A7-200T как
+отправную точку, но каждый `PACKAGE_PIN` помечен **PLACEHOLDER**.  Замените их
+на реальный netlist платы и подтвердите напряжение I/O-банка перед сборкой.
 
-| Port | Placeholder | Notes |
+| Порт | Placeholder | Примечания |
 | --- | --- | --- |
-| `clk` | `E3` | Must actually be 33 MHz, or add a clock generator. |
-| `rst_n_i` | `C12` | Active-low CPU reset. |
-| `flush_i` | `D9` | Any button/switch; high requests flush. |
-| `console_tx_o` | `D4` | Hosted `*64`/`*71` character stream, 8N1. |
-| `uart_rx_i` | `C4` | Feeds the SoC CSR UART receiver. |
-| `uart_tx_o` | `J15` | SoC CSR UART transmitter on a spare/debug pin. |
-| `sd_cs_n_o` | `D2` | SD DAT3 / SPI CS (active low). |
+| `clk` | `E3` | В действительности должно быть 33 MHz, иначе добавьте генератор тактов. |
+| `rst_n_i` | `C12` | Сброс CPU активным низким уровнем. |
+| `flush_i` | `D9` | Любая кнопка/переключатель; высокий уровень запрашивает flush. |
+| `console_tx_o` | `D4` | Hosted-поток символов `*64`/`*71`, 8N1. |
+| `uart_rx_i` | `C4` | Подаётся в приёмник UART CSR SoC. |
+| `uart_tx_o` | `J15` | Передатчик UART CSR SoC на свободном/отладочном пине. |
+| `sd_cs_n_o` | `D2` | SD DAT3 / SPI CS (активный низкий). |
 | `sd_sclk_o` | `B1` | SD CLK. |
 | `sd_mosi_o` | `C1` | SD CMD / SPI MOSI. |
 | `sd_miso_i` | `C2` | SD DAT0 / SPI MISO. |
-| `sd_cd_i` | `A1` | Card detect, active high by default. |
-| `led_o[0]` | `H17` | SoC boot done. |
-| `led_o[1]` | `K15` | SD initialisation ready (and card present). |
-| `led_o[2]` | `J13` | SD/boot/page-fault error. |
-| `led_o[3]` | `N14` | SD media store busy. |
+| `sd_cd_i` | `A1` | Детект карты, по умолчанию активный высокий. |
+| `led_o[0]` | `H17` | Готовность загрузки SoC. |
+| `led_o[1]` | `K15` | Инициализация SD готова (и карта присутствует). |
+| `led_o[2]` | `J13` | Ошибка SD/загрузки/page-fault. |
+| `led_o[3]` | `N14` | SD media store занят. |
 
-Set `SD_CD_INVERT=1` if the board's card-detect switch is active low.
+Установите `SD_CD_INVERT=1`, если переключатель детекта карты на плате активен
+низким уровнем.
 
-`console_tx_o` and `uart_tx_o` are intentionally separate: the first is the
-hosted character stream, the second is the SoC's memory-mapped UART.  A board
-with one USB-UART normally wires `console_tx_o` to it and leaves `uart_tx_o` on
-a spare pin.  The character FIFO is 16 bytes deep and drops bytes if the console
-is slower than the guest; it is a debug console, not a flow-controlled terminal.
+`console_tx_o` и `uart_tx_o` намеренно разделены: первый — hosted-поток
+символов, второй — UART SoC с отображением в память.  Плата с одним USB-UART
+обычно подключает к нему `console_tx_o`, а `uart_tx_o` оставляет на свободном
+пине.  Символьный FIFO имеет глубину 16 байт и теряет байты, если консоль
+медленнее гостя; это отладочная консоль, а не терминал с управлением потоком.
 
-The paged-MMU bundle (`paging_enable_i`, `mmu_bypass_i`, `assignment_blocked_i`,
-`protection_blocked_i`, PTE/RP/RZ write/read ports and `mmu_page_fault_*`) is
-exposed at the board top for a future host/debug header.  The placeholder XDC
-deliberately does not assign those pins; they must be allocated (or tied) before
-a real implementation.  Defaults are direct mode (`paging_enable_i=0`,
-`mmu_bypass_i=1`).
+Набор портов paged-MMU (`paging_enable_i`, `mmu_bypass_i`, `assignment_blocked_i`,
+`protection_blocked_i`, порты записи/чтения PTE/RP/RZ и `mmu_page_fault_*`)
+выведен на board-топ для будущего host/debug-разъёма.  Placeholder-XDC
+намеренно не назначает эти пины; их нужно распределить (или связать) до
+реальной реализации.  Значения по умолчанию — direct-режим
+(`paging_enable_i=0`, `mmu_bypass_i=1`).
 
-## SD wiring and card image
+## Подключение SD и образ карты
 
-Only SPI mode is used: CS = DAT3, CLK = CLK, MOSI = CMD, MISO = DAT0.  The
-shared `besm6_sd_spi` initialises at roughly 400 kHz and moves data at roughly
-8 MHz for a 33 MHz clock (`DIV_INIT_HALF=41`, `DIV_FAST_HALF=2`).
+Используется только режим SPI: CS = DAT3, CLK = CLK, MOSI = CMD, MISO = DAT0.
+Общий `besm6_sd_spi` инициализируется примерно на 400 kHz и передаёт данные
+примерно на 8 MHz при такте 33 MHz (`DIV_INIT_HALF=41`, `DIV_FAST_HALF=2`).
 
-The media word map is exactly `besm6_media`'s external memory map:
+Карта слов media в точности совпадает с картой внешней памяти `besm6_media`:
 
 ```text
 drums 0..23       32768 words each            words 0x000000..0x0BFFFF
@@ -132,7 +138,7 @@ physIo clone      294912 words                words 0x198000..0x1FFFFF
 total             1,966,080 words             (3 volume slots)
 ```
 
-Storage geometry (shared `besm6_media_sd_store`):
+Геометрия хранилища (общий `besm6_media_sd_store`):
 
 ```text
 page          = 1024 words = 6144 bytes = 12 SD sectors
@@ -141,78 +147,82 @@ word packing  = 6 bytes per word, low byte first, packed continuously
 card sector   = page*12 + sector, page 0 at card sector 0 (LBA 0)
 ```
 
-A word can cross a 512-byte sector boundary; the shared store packs/unpacks the
-bytes exactly.  The required card span is about 11.8 MiB starting at LBA 0.  The
-physIo clone is another page range on the card; the image must contain the
-bootstrap disk copy there.  The RTL does not copy slot 0 to the clone at runtime.
-The shared store has one 12-sector page cache and writes back dirty sectors on
-a page change or `flush_i`.
+Слово может пересекать границу 512-байтного сектора; общий store
+упаковывает/распаковывает байты точно.  Требуемый диапазон карты — около
+11.8 MiB начиная с LBA 0.  Клон physIo — ещё один диапазон страниц на карте;
+образ должен содержать там копию bootstrap-диска.  RTL не копирует слот 0 в
+клон во время работы.  У общего store один кэш страницы на 12 секторов, и он
+записывает обратно dirty-секторы при смене страницы или по `flush_i`.
 
-The A200T catalog has three compile-time slots (`VOL0_*`, `VOL1_*`, `VOL2_*`).
-Slot 0 is present and writable by default and is attached as disk unit 24.
-Read-only slots are selected with `VOLn_WRITABLE=0`; `besm6_media` refuses guest
-writes before they reach the store.  The file catalog (E57 `0o77777` FILE_*)
-acknowledges "not found"/error 8 rather than inventing files.
+Каталог A200T имеет три слота, задаваемых при компиляции (`VOL0_*`, `VOL1_*`,
+`VOL2_*`).  Слот 0 по умолчанию присутствует и доступен для записи и
+подключается как дисковый юнит 24.  Слоты только для чтения выбираются через
+`VOLn_WRITABLE=0`; `besm6_media` отвергает гостевые записи до того, как они
+дойдут до store.  Файловый каталог (E57 `0o77777` FILE_*) отвечает «не
+найдено»/ошибкой 8, а не выдумывает файлы.
 
-## Paging and E70 swap integration
+## Интеграция paging и swap E70
 
-Paging reuses the shared `besm6_soc_complete_top` parameters and ports:
+Paging использует параметры и порты общего `besm6_soc_complete_top`:
 
-| `PHYS_ADDR_W` | physical pages | PPN width |
+| `PHYS_ADDR_W` | физические страницы | Ширина PPN |
 | --- | --- | --- |
 | 15 | 32 | 5 |
 | 16 | 64 | 6 |
 | 17 | 128 | 7 |
 
-* `PAGED_MMU=1` selects the shared `besm6_mmu_paged` pair.
-* `paging_enable_i` and `mmu_bypass_i` gate the shared assignment-blocked logic;
-  the default board mode is direct/identity.
-* `assignment_blocked_i` and `protection_blocked_i` are the M17 compatibility
-  bits.
-* `pte_*`, `rp_*` and `rz_*` are the shared PTE/RP/RZ write/read bundle.
-* The shared top OR-merges the fetch-copy referenced bit and data-copy modified
-  bit on `pte_rdata_o`; writes go to both copies.  A swap handler clears settled
-  status bits by writing the PTE back.
-* `mmu_page_fault_o`, `mmu_page_fault_cause_o` and `mmu_page_fault_addr_o` are
-  the sticky fault latch; the A200T top uses the valid bit on LED[2].
+* `PAGED_MMU=1` выбирает общую пару `besm6_mmu_paged`.
+* `paging_enable_i` и `mmu_bypass_i` управляют общей логикой
+  assignment-blocked; режим платы по умолчанию — direct/identity.
+* `assignment_blocked_i` и `protection_blocked_i` — биты совместимости M17.
+* `pte_*`, `rp_*` и `rz_*` — общий набор записи/чтения PTE/RP/RZ.
+* Общий топ OR-объединяет бит referenced fetch-копии и бит modified
+  data-копии на `pte_rdata_o`; записи идут в обе копии.  Обработчик swap
+  очищает устоявшиеся статусные биты, записывая PTE обратно.
+* `mmu_page_fault_o`, `mmu_page_fault_cause_o` и `mmu_page_fault_addr_o` —
+  sticky-защёлка fault; топ A200T использует её бит valid на LED[2].
 
-E70 page/sector geometry already matches the shared store: page = 12 sectors,
-sector = 3 sectors.  Dirty write-back is the store's normal page flush; the swap
-handler reads `modified`, writes the page, then clears `modified` through the
-PTE bundle.  This is mechanism integration only: no native OS swap handler,
-E70 end-to-end swap test or hardware boot is claimed.
+Геометрия страниц/секторов E70 уже совпадает с общим store: страница = 12
+секторов, сектор = 3 сектора.  Dirty write-back — обычный сброс страницы в
+store; обработчик swap читает `modified`, записывает страницу, затем очищает
+`modified` через набор PTE.  Это только интеграция механизма: native OS swap
+handler, end-to-end тест swap E70 или аппаратная загрузка не заявляются.
 
-## Boot flow
+## Процесс загрузки
 
-1. FPGA reset holds the CPU; the internal `besm6_boot_rom` copy engine writes
-   the bootstrap words into the shared BSRAM through the service bus.
-2. The CPU is released at K=1032/H=0 with the overlay off and starts MONSYS.
-3. In parallel, the shared SD store initialises the card after a short
-   power-on delay.  A missing/failed card raises the error LED and media
-   requests fail explicitly rather than returning zero data.
-4. The top issues one media-configuration write that attaches catalog slot 0 to
-   disk unit 24.  Later E57 ASSIGN queries use the static three-slot catalog.
-5. Guest `*70` drum/disk traffic is served by the shared SD store; dirty pages
-   are written back on page change or when `flush_i` is asserted.
+1. Сброс FPGA удерживает CPU; внутренний копирующий движок `besm6_boot_rom`
+   записывает bootstrap-слова в общую BSRAM через service-шину.
+2. CPU освобождается при K=1032/H=0 с выключенным overlay и запускает MONSYS.
+3. Параллельно общий SD store инициализирует карту после короткой задержки
+   включения.  Отсутствующая/неисправная карта поднимает LED ошибки, а
+   media-запросы явно завершаются ошибкой, а не возвращают нулевые данные.
+4. Топ выдаёт одну запись конфигурации media, подключающую слот каталога 0 к
+   дисковому юниту 24.  Последующие запросы E57 ASSIGN используют статический
+   каталог на три слота.
+5. Гостевой трафик барабанов/дисков `*70` обслуживается общим SD store;
+   dirty-страницы записываются обратно при смене страницы или при выставлении
+   `flush_i`.
 
-## Static checks performed in this repository
+## Статические проверки, выполненные в этом репозитории
 
-With `. C:\tools\b6-toolchain\env.ps1`:
+С `. C:\tools\b6-toolchain\env.ps1`:
 
-* Slang `--single-unit` elaboration of `besm6_a200t_top` (0 errors);
-* Yosys module-level check for `besm6_mem_bsram` (0 structural problems); the
-  shared SD-store `check` did not finish in the 3-minute local budget, so no
-  complete-store Yosys result is claimed.  The full flattened A200T
-  `check`/`stat` is likewise slow here and not claimed as complete;
-* Icarus elaboration of the A200T top and of 64K/128K parameter wrappers;
-* Icarus `tb_besm6_a200t_paging`: shared PTE read-back, direct mode, 32K
-  vpage→ppn remap, data-copy modified-bit OR, unmapped-page fault latch;
-* the existing complete-SoC, paged-MMU and repository test suites.
+* Slang `--single-unit` elaboration для `besm6_a200t_top` (0 ошибок);
+* модульная проверка Yosys для `besm6_mem_bsram` (0 структурных проблем);
+  `check` общего SD-store не успел за 3-минутный локальный бюджет, поэтому
+  полный результат Yosys по store не заявляется.  Полный flattened
+  `check`/`stat` для A200T здесь также медленный и не заявляется как
+  завершённый;
+* Icarus elaboration топа A200T и параметрических обёрток 64K/128K;
+* Icarus `tb_besm6_a200t_paging`: read-back общих PTE, direct-режим, remap
+  vpage→ppn для 32K, OR бита modified data-копии, защёлка fault для
+  несмэппированной страницы;
+* существующие наборы тестов complete-SoC, paged-MMU и репозитория.
 
-These are elaboration/functional checks only.  They do not test a physical SD
-card, electrical timing, pin assignment or a bitstream.
+Это только elaboration/функциональные проверки.  Они не проверяют физическую
+SD-карту, электрический тайминг, назначение пинов или bitstream.
 
-Reproduce the directed paging simulation:
+Воспроизведение directed-симуляции paging:
 
 ```powershell
 . C:\tools\b6-toolchain\env.ps1
@@ -225,34 +235,35 @@ python -X utf8 -m unittest tests.test_besm6_a200t tests.test_besm6_mmu_paged `
   tests.test_besm6_soc_complete -v
 ```
 
-The `python` tests use `IVERILOG_BIN` and skip when Icarus is unavailable.
+Тесты `python` используют `IVERILOG_BIN` и пропускаются, если Icarus недоступен.
 
-## Caveats / blockers
+## Оговорки / блокеры
 
-* No Vivado: no synthesis report, placement, routing, STA, fmax, utilization or
-  bitstream is available or claimed.
-* The XDC pins and 33 MHz clock are placeholders; no board definition exists.
-  The paged-MMU CSR bundle is deliberately left for a future header and must be
-  constrained before a real implementation.
-* SD SPI is compiled but not tested against a real card.  Card-specific timing,
-  CMD58/CCS behaviour and hot-plug are unverified.
-* A card image with the packed 6-byte layout is required.  The repository does
-  not ship a raw card image.
-* Main-memory sizes above 32K are electrically capacity-feasible but not
-  placed/timed; the 128K image uses about half of the A200T B-SRAM.  For
-  **Gowin GW5A**, `synth_gowin` now maps the shared `besm6_mem_bsram` to
-  BSRAM (32K = 96 SP, 64K = 192, 128K = 384; regression
-  `tests/test_besm6_bsram_gowin.py`).  A200T/Vivado inference is still
-  unverified; the `ram_style="block"` hint remains for Vivado.
-* The shared SD store is a single 12-sector page cache with sector write-back;
-  its page cache is also behavioral in this tree and its final BRAM/FF mapping
-  is unverified.
-* `besm6_media` still owns its documented simplified media model; this profile
-  replaces only its external memory backend, not the emulated device-controller
-  semantics.
-* Paging is opt-in and direct by default.  The fetch/data PTE copies are not a
-  single shared table; referenced/modified are ORed on PTE read.  A real swap
-  policy (when to evict, which disk page, clearing status after write-back) is
-  guest/host software and is not implemented or end-to-end simulated here.
-* This worktree merged `master` up to `e840e9b` (shared Tang layer) and does not
-  claim further merges.
+* Нет Vivado: отчёт синтеза, размещение, трассировка, STA, fmax, утилизация или
+  bitstream недоступны и не заявляются.
+* Пины XDC и такт 33 MHz — placeholders; определения платы нет.  Набор CSR
+  paged-MMU намеренно оставлен для будущего разъёма и должен быть ограничен до
+  реальной реализации.
+* SD SPI компилируется, но не тестировался с реальной картой.  Тайминги
+  конкретных карт, поведение CMD58/CCS и hot-plug не проверены.
+* Требуется образ карты с упакованной 6-байтной раскладкой.  Репозиторий не
+  поставляет raw-образ карты.
+* Размеры основной памяти выше 32K электрически ёмкостно возможны, но не
+  размещены/не рассчитаны по таймингу; образ 128K занимает примерно половину
+  B-SRAM A200T.  Для **Gowin GW5A** `synth_gowin` теперь отображает общий
+  `besm6_mem_bsram` в BSRAM (32K = 96 SP, 64K = 192, 128K = 384; регрессия
+  `tests/test_besm6_bsram_gowin.py`).  Вывод A200T/Vivado всё ещё не проверен;
+  подсказка `ram_style="block"` остаётся для Vivado.
+* Общий SD store — один кэш страницы на 12 секторов с write-back секторов; его
+  кэш страниц в этом дереве тоже поведенческий, а итоговое отображение в
+  BRAM/FF не проверено.
+* `besm6_media` по-прежнему владеет своей документированной упрощённой
+  media-моделью; этот профиль заменяет только её backend внешней памяти, а не
+  семантику эмулируемого контроллера устройств.
+* Paging включается опционально и по умолчанию direct.  Копии PTE fetch/data —
+  не единая общая таблица; referenced/modified OR-объединяются при чтении PTE.
+  Реальная политика swap (когда вытеснять, какая дисковая страница, очистка
+  статуса после write-back) — гостевое/хостовое ПО и здесь не реализована и не
+  симулирована end-to-end.
+* Это рабочее дерево слило `master` до `e840e9b` (общий слой Tang) и не
+  заявляет дальнейших слияний.

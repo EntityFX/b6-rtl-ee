@@ -26,7 +26,7 @@
 
 Официальный (единственный) top-level для интеграции — **`besm6_soc_complete_top`**
 (`sv/rtl/soc/besm6_soc_complete_top.sv`). Только `besm6_soc_complete_top` является
-official integration target: его source list, тестбенч
+официальной целью интеграции: его список источников, тестбенч
 `sv/tb/tb_besm6_soc_complete.sv` и `tests/test_besm6_soc_complete.py` задают
 контракт SoC.
 
@@ -39,16 +39,16 @@ official integration target: его source list, тестбенч
 - IRQ controller и supervisor;
 - peripheral bridge с реальными UART и timer.
 
-Остальные SoC top-ы ниже — **validation/legacy slices**. Они сохраняются для
+Остальные SoC top-ы ниже — **validation/legacy слайсы**. Они сохраняются для
 регрессии и изолированной отладки, но не являются официальной целью интеграции.
 Новые работы по SoC ведутся в `besm6_soc_complete_top` и его листовых блоках;
 slice-топы не должны получать новую функциональность «в обход» complete top.
 
-### Validation/legacy slices
+### Валидационные/legacy слайсы
 
-| Top | Тип | Назначение | Граница |
+| Топ | Тип | Назначение | Граница |
 |---|---|---|---|
-| `besm6_soc_top` | validation/legacy slice | Первый интеграционный срез: `besm6_cpu_top → besm6_bus → besm6_mem_controller → SRAM`, boot ROM read-overlay, IRQ/supervisor/MMU как статус/bypass. | Не содержит hosted-сервисов, реальной периферии и MMU в address path; не official target. |
+| `besm6_soc_top` | validation/legacy слайс | Первый интеграционный срез: `besm6_cpu_top → besm6_bus → besm6_mem_controller → SRAM`, boot ROM read-overlay, IRQ/supervisor/MMU как статус/bypass. | Не содержит hosted-сервисов, реальной периферии и MMU в address path; не official target. |
 | `besm6_soc_full_top` | validation/legacy slice | `besm6_soc_top` + `besm6_xc_wrapper` + внешняя media-memory: проверка hosted-сервисов через CPU xc-порт. | Нет boot copy, MMU path и реальной периферии; не official target. |
 | `besm6_soc_boot_top` | validation/legacy slice | Cold-start plumbing: ROM → `besm6_boot_copy` → service bus → RAM → CPU start `K=1032/H=0`, 21 слово. | Доказывает только 21-словный bootstrap, не MONSYS OS boot; не official target. |
 | `besm6_soc_mmu_top` | validation/legacy slice | MMU в реальном address path: две `besm6_mmu` (fetch/data) между CPU и bus, registered fault response, remap/protection. | Нет сервисов, периферии и boot copy; не official target. |
@@ -56,7 +56,7 @@ slice-топы не должны получать новую функциона�
 | `besm6_soc_dram_top` | validation/legacy slice | `besm6_soc_top` + `besm6_dram_ctrl` + DRAM pins/CSR: functional DRAM integration, refresh, arbitration. | Не JEDEC-complete, без ECC/electrical signoff; не official target. |
 | `besm6_soc_monsys_top` | validation wrapper | Оборачивает complete top и подключает конфигурацию MONSYS-диска для loader-теста. | Не отдельный official integration target и не доказательство полного OS boot. |
 
-Все перечисленные top-ы — **validation/legacy slices**, а не альтернативные
+Все перечисленные top-ы — **validation/legacy слайсы**, а не альтернативные
 официальные SoC-топы.
 
 ### Правила согласованности
@@ -69,11 +69,11 @@ slice-топы не должны получать новую функциона�
 - Разделение synthesizable RTL, hosted-моделей и simulation-only конструкций —
   в [`verification.md`](verification.md).
 
-### Provisional: service fabric
+### Provisional: сервисная фабрика
 
 Guest MMIO и внешний DMA добавлены в `besm6_soc_complete_top` через
 `besm6_service_arbiter.sv` и `besm6_guest_mmio.sv`, но этот ABI считается
-**provisional**: source of truth — `sv/rtl/soc/besm6_soc_complete_top.sv` (секции
+**provisional**: источник истины — `sv/rtl/soc/besm6_soc_complete_top.sv` (секции
 Service/DMA и Peripheral bridge), `sv/rtl/services/besm6_service_arbiter.sv`,
 `sv/rtl/soc/besm6_guest_mmio.sv` и `sv/rtl/services/besm6_xc_wrapper.sv` (`*77`
 MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
@@ -156,7 +156,7 @@ MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
   Три слота — явно заданная граница текущей модели; больший каталог требует
   расширения адресов/портов.
 
-### Peripheral bridge / MMIO
+### Периферийный мост / MMIO
 
 - База: **`0xFF0000`**, 24-битные word addresses.
 - Декодирование: `addr[23:12] == 12'hFF0`, окно — `addr[11:8]`.
@@ -186,7 +186,7 @@ MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
 - CPU не имеет 24-битного load/store: MMIO доступен только через
   service/extracode path (см. DMA ниже), не через 15-битный операнд.
 
-### Time-of-day clock (RTC)
+### Часы реального времени (RTC)
 
 `sv/rtl/soc/besm6_rtc.sv` — свободно идущие часы/календарь для `E50 067`
 (`DATE*`) и `CTIME/STIME`:
@@ -205,7 +205,7 @@ MMIO_SET_ADDR/MMIO_WRITE/MMIO_READ). `tests/test_besm6_service_fabric.py`
 - directed test: `tests/test_besm6_rtc.py` (нормальный день, 29.02.2024,
   01.03.2023, decisecond carry).
 
-### IRQ path
+### Путь IRQ
 
 Путь для реального timer:
 
@@ -314,23 +314,23 @@ Golden hosted `.dub`: **13/13 PASS** exact на двух независимых 
 | Группа | RTL | Что реализовано | Проверка | Статус |
 |---|---|---|---|---|
 | Функциональное ядро / базовый RTL | `besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_alu.sv`, `besm6_address_unit.sv`, `besm6_arch_regs.sv`, `besm6_memory_if.sv`, `besm6_control.sv`, `besm6_core.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`, `besm6_xc_wrapper.sv`, `besm6_machine.sv` | 50 архитектурных команд; 80 канонических кодов декодера, фазы RPK→PVR→SPOP→IZOP→RETIRE, 52-битное АЛУ/FPU, архитектурные регистры, store buffer, hosted service boundary; реальные `*67`/E67 watchpoints (arm, fetch/memory hit, abort redirect) в `besm6_core` + `besm6_xc_wrapper` | базовые RTL/ISA/smoke-тесты; 3 unit-теста E67 (`mode0 fetch`, `mode1 store/redirect`, `C/C-active`); исторически 65→80 unittest OK, 2 skipped | **Функциональный RTL** в hosted/diagnostic-стенде; не native boot, не синтезирован |
-| Шина + контроллер памяти | `besm6_bus.sv`, `besm6_mem_controller.sv` | arbiter fetch/data/service, refresh hook с наивысшим приоритетом и starvation promotion, один outstanding, 32K×48, 8-entry posted store queue, store-to-load forwarding, hook write-protect/refresh | directed `tb_besm6_bus`: **119 checks**; короткие фикстуры через `besm6_soc_top` | wired в первый SoC-срез (CPU fetch/data + SRAM); refresh/service/page hooks пока tie-off/наружу |
-| MMU / защита | `besm6_mmu.sv` | 64 записи page map (из 15-битного адреса доступны 0..31), read/write/execute/supervisor, ROM-window write fault, комбинационный lookup без TLB/page walk | directed `tb_besm6_mmu`: **40 checks**; MMU status/bypass в `besm6_soc_top` | интегрирован в SoC как статус/bypass; трансляция в fetch/data path — отдельный трек |
-| IRQ + supervisor | `besm6_irq_ctrl.sv`, `besm6_supervisor.sv` | 8 level-источников с синхронизацией, mask/pending/priority/vector; profile native/hosted, service-present bitmap, privilege save/restore, fault log; native IRQ entry/return в CPU | `tb_besm6_irq`: **18 cases**; `tb_besm6_irq_native` PASS; `tb_besm6_soc_irq` PASS; timer IRQ в complete top | IRQ controller wired в `besm6_soc_top` и `besm6_soc_complete_top`; supervisor — hosted/status; полный live privilege cycle ещё не замкнут |
-| DRAM | `besm6_dram_ctrl.sv` | closed-row RAS/CAS, CSR tRCD/tRAS/tRP/tCAS, CBR refresh по 4 банкам, арбитраж CPU/DMA со starvation promotion, wait-state интерфейс | directed `tb_besm6_dram`: **60 checks**; `tb_besm6_soc_dram` smoke+refresh PASS | wired в `besm6_soc_dram_top` (CPU→bus→MC→DRAM); не JEDEC-complete и не hardware timing; в complete top не включён |
-| UART + timer | `besm6_uart.sv`, `besm6_timer.sv` | 8N1 RX/TX с CSR-делителем и frame-error; 64-bit free-running counter, compare и sticky IRQ | directed `tb_besm6_periph`: **24 cases** | реальные UART/timer wired в `besm6_soc_periph_top` и `besm6_soc_complete_top` (окна `0xFF0B00`/`0xFF0C00`) |
-| Boot ROM + copy | `besm6_boot_rom.sv`, `besm6_boot_copy.sv` | 12 loader-слов (1032..1043) + 9 table-слов (1536..1544), reset vector `K=1032, H=0`, overlay read port, copy loader через service-шину | `tb_besm6_boot`: **271 checks**; `tb_besm6_boot_copy` PASS; `tb_besm6_soc_boot` PASS | overlay и copy wired в `besm6_soc_boot_top` и `besm6_soc_complete_top`; 21-словный cold-start, native MONSYS boot ещё не доказан |
-| CPU top | `besm6_cpu_top.sv` | frozen boundary вокруг `besm6_core`: fetch/data req-ready, xc-порт, debug E67, retire/halt/trap, native IRQ entry/return | unit + smoke; `tb_besm6_irq_native` PASS | Step 1: только полные 48-битные слова, упрощённый fetch error path; IRQ закрыт directed-тестом |
+| Шина + контроллер памяти | `besm6_bus.sv`, `besm6_mem_controller.sv` | арбитр fetch/data/service, refresh-hook с наивысшим приоритетом и starvation promotion, один outstanding, 32K×48, 8-записная posted store queue, store-to-load forwarding, hook write-protect/refresh | directed `tb_besm6_bus`: **119 проверок**; короткие фикстуры через `besm6_soc_top` | подключён в первый SoC-срез (CPU fetch/data + SRAM); хуки refresh/service/page пока tie-off/наружу |
+| MMU / защита | `besm6_mmu.sv` | 64 записи page map (из 15-битного адреса доступны 0..31), read/write/execute/supervisor, ROM-window write fault, комбинационный lookup без TLB/page walk | directed `tb_besm6_mmu`: **40 проверок**; MMU status/bypass в `besm6_soc_top` | интегрирован в SoC как статус/bypass; трансляция в fetch/data path — отдельный трек |
+| IRQ + supervisor | `besm6_irq_ctrl.sv`, `besm6_supervisor.sv` | 8 level-источников с синхронизацией, mask/pending/priority/vector; profile native/hosted, service-present bitmap, privilege save/restore, fault log; native IRQ entry/return в CPU | `tb_besm6_irq`: **18 cases**; `tb_besm6_irq_native` PASS; `tb_besm6_soc_irq` PASS; timer IRQ в complete top | IRQ controller подключён в `besm6_soc_top` и `besm6_soc_complete_top`; supervisor — hosted/status; полный live privilege cycle ещё не замкнут |
+| DRAM | `besm6_dram_ctrl.sv` | closed-row RAS/CAS, CSR tRCD/tRAS/tRP/tCAS, CBR refresh по 4 банкам, арбитраж CPU/DMA со starvation promotion, wait-state интерфейс | directed `tb_besm6_dram`: **60 проверок**; `tb_besm6_soc_dram` smoke+refresh PASS | подключён в `besm6_soc_dram_top` (CPU→bus→MC→DRAM); не JEDEC-complete и не hardware timing; в complete top не включён |
+| UART + timer | `besm6_uart.sv`, `besm6_timer.sv` | 8N1 RX/TX с CSR-делителем и frame-error; 64-bit free-running counter, compare и sticky IRQ | directed `tb_besm6_periph`: **24 случая** | реальные UART/timer подключены в `besm6_soc_periph_top` и `besm6_soc_complete_top` (окна `0xFF0B00`/`0xFF0C00`) |
+| Boot ROM + copy | `besm6_boot_rom.sv`, `besm6_boot_copy.sv` | 12 loader-слов (1032..1043) + 9 table-слов (1536..1544), reset vector `K=1032, H=0`, overlay read port, copy loader через service-шину | `tb_besm6_boot`: **271 проверка**; `tb_besm6_boot_copy` PASS; `tb_besm6_soc_boot` PASS | overlay и copy подключены в `besm6_soc_boot_top` и `besm6_soc_complete_top`; 21-словный cold-start, native MONSYS boot ещё не доказан |
+| CPU top | `besm6_cpu_top.sv` | замороженная граница вокруг `besm6_core`: fetch/data req-ready, xc-порт, debug E67, retire/halt/trap, native IRQ entry/return | unit + smoke; `tb_besm6_irq_native` PASS | Шаг 1: только полные 48-битные слова, упрощённый fetch error path; IRQ закрыт directed-тестом |
 | Pipeline CPU (экспериментальный) | `besm6_core_pipe.sv`, `besm6_cpu_top_pipe.sv`, `besm6_pipe_hazard.sv`, `besm6_pipe_if.sv`, `besm6_pipe_mem_if.sv` | IF/ID/EX/MEM-WB, fetch redirect на всё время extracode, operand store buffer, IRQ/debug/fault/STOP | **30** pipeline-тестов; **80/80** канонических кодов декодера; **13/13** pipeline `.dub` PASS exact (10 до retimed FPU, 3 Dhrystone после) | экспериментальный, не default (`-DBESM6_PIPE_CORE`); **13/13** real pipeline `.dub`; агрегатный CPI 2,776 |
-| SoC top | `besm6_soc_top.sv` | `besm6_cpu_top → besm6_bus → besm6_mem_controller → SRAM`; ROM overlay, IRQ controller, supervisor status, MMU bypass | `tb_besm6_soc`: short fixtures; `tb_besm6_soc_irq` PASS | validation/legacy slice; IRQ/supervisor/MMU-status интегрированы; hosted services, MMU path, полная периферия ещё не в топе |
-| SoC DRAM top | `besm6_soc_dram_top.sv` | `besm6_soc_top` + `besm6_dram_ctrl` + DRAM pins/CSR | `tb_besm6_soc_dram`: smoke через DRAM, refresh, 0 timing violations | validation/legacy slice; functional integration; нет JEDEC/ECC/electrical signoff |
-| Peripheral bridge | `besm6_periph_bridge.sv` | один system-bus slave, 6 CSR window, unmapped error, byte/half enables, request/done к math/print/media/UART/timer | directed `tb_besm6_periph_bridge`: **78 cases** | wired в `besm6_soc_periph_top` и `besm6_soc_complete_top`; guest MMIO — provisional service-fabric ABI |
-| Full SoC + hosted services | `besm6_soc_full_top.sv` | `besm6_soc_top` + `besm6_xc_wrapper` + внешняя media-memory; CPU xc → wrapper → service memory | `tb_besm6_soc_full`: hello `2D 42 FE`, smoke data | validation/legacy slice; сервисы wired в один top; boot copy/MMU path/peripherals пока отдельными топами |
-| Cold boot top | `besm6_soc_boot_top.sv` | boot ROM → `besm6_boot_copy` → service bus → RAM → CPU start `K=1032/H=0` | `tb_besm6_soc_boot`: 21 слово, первый fetch из RAM, 0 trap | validation/legacy slice; доказывает cold-start plumbing, не полный MONSYS OS boot |
-| MMU path top | `besm6_soc_mmu_top.sv` | две MMU (fetch/data) между CPU и bus, registered fault response, page remap/read/write protection | `tb_besm6_soc_mmu`: bypass, translation, remap, FC_READ/FC_WRITE | validation/legacy slice; MMU реально в address path; объединение с сервисами/периферией — в complete top |
-| Peripheral SoC top | `besm6_soc_periph_top.sv` | `besm6_soc_top` + bridge + real UART/timer + timer IRQ → CPU | `tb_besm6_soc_periph`: 52 cases, ack=1 vector=0x141 | validation/legacy slice; CSR-доступ через `sys_*`; guest MMIO — provisional |
+| SoC top | `besm6_soc_top.sv` | `besm6_cpu_top → besm6_bus → besm6_mem_controller → SRAM`; ROM overlay, IRQ controller, supervisor status, MMU bypass | `tb_besm6_soc`: short fixtures; `tb_besm6_soc_irq` PASS | validation/legacy слайс; IRQ/supervisor/MMU-status интегрированы; hosted-сервисы, MMU path и полная периферия ещё не в топе |
+| SoC DRAM top | `besm6_soc_dram_top.sv` | `besm6_soc_top` + `besm6_dram_ctrl` + DRAM pins/CSR | `tb_besm6_soc_dram`: smoke через DRAM, refresh, 0 нарушений timing | validation/legacy слайс; функциональная интеграция; нет JEDEC/ECC/electrical signoff |
+| Peripheral bridge | `besm6_periph_bridge.sv` | один system-bus slave, 6 CSR-окон, unmapped error, byte/half enables, request/done к math/print/media/UART/timer | directed `tb_besm6_periph_bridge`: **78 случаев** | подключён в `besm6_soc_periph_top` и `besm6_soc_complete_top`; guest MMIO — provisional ABI service-fabric |
+| Full SoC + hosted services | `besm6_soc_full_top.sv` | `besm6_soc_top` + `besm6_xc_wrapper` + внешняя media-memory; CPU xc → wrapper → service memory | `tb_besm6_soc_full`: hello `2D 42 FE`, smoke data | validation/legacy слайс; сервисы подключены в один top; boot copy/MMU path/периферия пока отдельными топами |
+| Cold boot top | `besm6_soc_boot_top.sv` | boot ROM → `besm6_boot_copy` → service bus → RAM → CPU start `K=1032/H=0` | `tb_besm6_soc_boot`: 21 слово, первый fetch из RAM, 0 trap | validation/legacy слайс; доказывает cold-start plumbing, а не полный MONSYS OS boot |
+| MMU path top | `besm6_soc_mmu_top.sv` | две MMU (fetch/data) между CPU и bus, регистровый ответ на fault, remap/защита чтения/записи страниц | `tb_besm6_soc_mmu`: bypass, translation, remap, FC_READ/FC_WRITE | validation/legacy слайс; MMU реально в address path; объединение с сервисами/периферией — в complete top |
+| Peripheral SoC top | `besm6_soc_periph_top.sv` | `besm6_soc_top` + bridge + real UART/timer + timer IRQ → CPU | `tb_besm6_soc_periph`: 52 cases, ack=1 vector=0x141 | validation/legacy слайс; CSR-доступ через `sys_*`; guest MMIO — provisional |
 | **Unified complete SoC** | `besm6_soc_complete_top.sv` | CPU + MMU fetch/data + bus/MC + boot ROM/copy + hosted wrapper/media + IRQ/supervisor + bridge/UART/timer в одном топе | `tb_besm6_soc_complete`: boot 21 слово, hello `2D 42 FE`, MMU remap, timer IRQ `ack=1 vector=0x141`; 10 тестов | **официальный top / official integration target**; guest MMIO и внешний DMA ABI — provisional, source of truth `besm6_soc_complete_top.sv` |
-| Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + deferred finish, `*57/*70/*71` disk/drum; media через внешний memory-port, parameterized E57 catalog, file catalog, units 24..55, lazy E70 mount, E57 floor, register-relative E71 | media TB PASS (dynamic catalog, file binding, lazy mount, units 24..55, physIo, E57 floor/E71 regs); print TB **58 checks**; wrapper/machine hello/smoke | media-массивы убраны; full/complete top с сервисами собран; это functional/hosted модель, не hardware peripheral |
+| Hosted сервисные тайлы | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64` line buffering + отложенный finish, `*57/*70/*71` disk/drum; media через внешний memory-port, параметризуемый каталог E57, file catalog, unit'ы 24..55, lazy E70 mount, E57 floor, register-relative E71 | media TB PASS (динамический каталог, привязка файлов, lazy mount, unit'ы 24..55, physIo, E57 floor/E71 regs); print TB **58 проверок**; wrapper/machine hello/smoke | media-массивы убраны; full/complete top с сервисами собран; это functional/hosted модель, а не hardware peripheral |
 
 ### Ключевые результаты
 
@@ -495,13 +495,13 @@ CPU trap/vector:
 
 Внешняя обёртка (не CPU):
 
-- `*50..*56` — math, exact `HostedMathService` table/parser/formatter;
-- `*64` — print/formatting;
-- `*57` — simplified tape/file assignment and read/write;
-- `*70` — drum/disk word transfer, units 0/1 drum и 24..39 disk;
-- `*71` — simplified terminal output;
-- `*61`, `*63`, `*65`, `*67`, `*72`, `*73`, `*75`, `*76` — external system
-  service or guest handler, not CPU-internal tables.
+- `*50..*56` — math, точные table/parser/formatter `HostedMathService`;
+- `*64` — print/форматирование;
+- `*57` — упрощённое назначение лент/файлов и чтение/запись;
+- `*70` — перенос слов барабан/диск, unit'ы 0/1 барабан и 24..39 диск;
+- `*71` — упрощённый вывод на терминал;
+- `*61`, `*63`, `*65`, `*67`, `*72`, `*73`, `*75`, `*76` — внешний системный
+  сервис или гостевой обработчик, а не CPU-внутренние таблицы.
 
 ### 4.5. `c_active` (историческое ApplyC)
 
@@ -607,12 +607,12 @@ appendix Б.4 (M17).
 - `*70` (also `TAPE`, `DRUM`) — extracode внешней памяти; политику paging
   владеет ОС («Дубна»/ДИСПАК).
 - Историческая `033` (`ОВУ`) с EA `0001..0007` несёт exchange control word
-  (`БЭСМ6-ТО-IX` §8.32): bit 18 — direction; **bit 19 — page exchange with
-  drums (1) vs sector exchange (0)**; bits 8–10 — drum number; bits 3–7 —
-  track; bits 1–2 — sector; bits 13–17 — main-memory page; bits 11–12 —
-  paragraph; bit 21 — service words only; bit 22 — block writes on error;
-  bit 23 — overlay read code.
-- Fortran-MADLEN: page array `P` — **1024-aligned**; sector array `S` —
+  (`БЭСМ6-ТО-IX` §8.32): bit 18 — направление; **bit 19 — обмен страницами с
+  барабанами (1) vs обмен секторами (0)**; bits 8–10 — номер барабана; bits
+  3–7 — дорожка; bits 1–2 — сектор; bits 13–17 — страница основной памяти;
+  bits 11–12 — параграф; bit 21 — только служебные слова; bit 22 — блочные
+  записи при ошибке; bit 23 — код overlay-чтения.
+- Fortran-MADLEN: массив страниц `P` — **1024-aligned**; массив секторов `S` —
   **256-aligned**.
 
 ### 5.2. Что реализует `besm6.net`
@@ -620,19 +620,20 @@ appendix Б.4 (M17).
 C# reference — **модель**, не историческое 32×1024 assignment hardware.
 
 - `PageAssignment.cs`: `PageSize = 1024`, `PageCount = 32` → 32 × 1024 = 32K
-  virtual; `PhysicalPageCount` = 32 (`Classical32K`) или **512**
-  (`Simh512K`). `SetPhysicalPage`, `ImportAssignmentGroup` (RP0..RP7, four
-  pages per group), `ImportProtectionGroup` (RZ0..RZ3). Translation:
+  виртуальных; `PhysicalPageCount` = 32 (`Classical32K`) или **512**
+  (`Simh512K`). `SetPhysicalPage`, `ImportAssignmentGroup` (RP0..RP7, четыре
+  страницы на группу), `ImportProtectionGroup` (RZ0..RZ3). Трансляция:
   `paddr = physical_page * 1024 + (vaddr % 1024)`. `AssignmentBlocked` → direct
-  physical; instruction page 0 closed for fetch; operand protection per page.
+  physical; страница инструкций 0 закрыта для выборки; защита операндов
+  постранично.
   **Нет present/modified/referenced и page-fault**: назначение задаёт host или
-  guest OS. `Simh512K` использует SIMH RP-кодирование (5 low bits +
-  interleaved high bits, mask 511) — compatibility contract, не историческое
-  wiring.
+  guest OS. `Simh512K` использует SIMH RP-кодирование (5 младших бит +
+  чередующиеся старшие биты, mask 511) — compatibility contract, не
+  историческая проводка.
 - `PhysicalMemory.cs`: 32K или 512K слов; 50-битное storage word (2 control +
   48 data); без timing/DRAM/automatic swap. `MemoryConfiguration.cs`:
-  `Classical32K` / `Simh512K`; 128K не named configuration, но выражается как
-  128 physical pages.
+  `Classical32K` / `Simh512K`; 128K не является named configuration, но
+  выражается как 128 physical pages.
 - E70 (`HostedStorageService.Transfers.cs`): disk units 24..55 —
   `zone = ctrl[11:0]`, `page = ctrl[34:30]`, `memAddr = page << 10`, transfer
   **1024 слова**; drum — `tract = ctrl[4:0]`, `sector = ctrl[7:6]`,
@@ -669,13 +670,13 @@ PTE = { present, modified, referenced, r, w, x, supervisor, ppn[6:0] }
 ```
 
 `ppn` width = `$clog2(PHYS_PAGES)` (5/6/7 бит); `present=0` → page fault;
-`modified` set on write; `referenced` set on read/write/fetch; protection
-проверяется, если не `protection_blocked` (M17 bit 1); `assignment_blocked`
-(M17 bit 0) → direct physical address.
+`modified` ставится при записи; `referenced` ставится при чтении/записи/
+выборке; защита проверяется, если не `protection_blocked` (M17 bit 1);
+`assignment_blocked` (M17 bit 0) → direct physical address.
 
 **Page-fault и swap:** новые выходы `page_fault_o`, `fault_addr_o[14:0]`,
-`fault_cause_o` (not-present/protection/supervisor/ROM-write). OS/host handler
-меняет страницу через E70: page = 12 SD sectors; write-back только при
+`fault_cause_o` (not-present/protection/supervisor/ROM-write). Обработчик
+OS/host меняет страницу через E70: page = 12 SD sectors; write-back только при
 `modified`; сброс `modified` после write-back; загрузка новой страницы и
 `present=1`. CPU-side MMU никогда не выдумывает service result: отсутствующая
 страница — fault.
@@ -726,59 +727,63 @@ Paged SoC top выбирает новый модуль и выводит fault.
 
 ### 5.6. FPGA-интеграция (32/64/128K + SD)
 
-| Profile | 32K | 64K | 128K | Paging |
+| Профиль | 32K | 64K | 128K | Paging |
 |---|---|---|---|---|
 | A200T | BSRAM | BSRAM | BSRAM | paged MMU + SD swap |
 | Zynq-7020 | BRAM | BRAM | external SRAM/PS DDR | paged MMU + PS SD |
 | Tang 138K | BSRAM | BSRAM | DDR3/external | paged MMU + RISC-V SD |
 
-Main memory 32/64/128 pages × 1024 слова. Media: `besm6_media` external
-`mem_rd_*`/`mem_wr_*` → SD backend (SPI or RISC-V/ARM service). Page swap: E70
-page (12 sectors) / sector (3 sectors). SD image: 6 байт/слово, 1024 слова/page.
+Основная память 32/64/128 страниц × 1024 слова. Media: `besm6_media` external
+`mem_rd_*`/`mem_wr_*` → SD backend (SPI или сервис RISC-V/ARM). Page swap: E70
+страница (12 секторов) / сектор (3 сектора). SD-образ: 6 байт/слово, 1024
+слова/страница.
 
-### 5.7. Verification plan
+### 5.7. План верификации
 
-- Directed: translation, present/modified/referenced, page-fault causes,
-  protection, supervisor bypass, assignment_blocked, ROM-window.
-- RP/RZ import: 8 RP groups, 4 RZ groups, round-trip.
-- 32/64/128 pages: identity and remap tests.
-- E70 swap: page read/write, dirty write-back, sector transfer, bounds.
-- Regression: default 32K 13/13 exact remains unchanged; новые paging-тесты
+- Directed: трансляция, present/modified/referenced, причины page-fault,
+  защита, supervisor bypass, assignment_blocked, ROM-window.
+- Импорт RP/RZ: 8 групп RP, 4 группы RZ, round-trip.
+- 32/64/128 страниц: тесты identity и remap.
+- E70 swap: чтение/запись страницы, dirty write-back, перенос сектора, границы.
+- Регресс: default 32K 13/13 exact остаётся неизменным; новые paging-тесты
   аддитивны.
-- No native OS boot claim; paging/swapping — functional mechanism.
+- Никаких заявлений о native OS boot; paging/swapping — функциональный
+  механизм.
 
 ### 5.8. Реализованный `besm6_mmu_paged`
 
 `sv/rtl/soc/besm6_mmu_paged.sv` реализует контракт как новый модуль; default
 `besm6_mmu` и `besm6_soc_complete_top` не изменены.
 
-- Parameters: `PAGE_SIZE=1024`, `VIRT_PAGES=32`, `PHYS_PAGES=32/64/128`,
+- Параметры: `PAGE_SIZE=1024`, `VIRT_PAGES=32`, `PHYS_PAGES=32/64/128`,
   `PHYS_ADDR_W=15/16/17`.
-- PTE (low bits 16-битного CSR): `{present, modified, referenced, supervisor,
+- PTE (младшие биты 16-битного CSR): `{present, modified, referenced, supervisor,
   x, w, r, ppn[PPN_W-1:0]}`, `PPN_W = $clog2(PHYS_PAGES)`.
-- Translation: `paddr = ppn*PAGE_SIZE + (vaddr % PAGE_SIZE)`.
-- Fault causes: none, not-present, protection, supervisor, ROM-write, bad
-  access. `paddr_o` = 0 on fault; `fault_addr_o` — virtual address.
-- `protection_blocked_i` skips r/w/x and RZ checks. `supervisor_i` satisfies
-  the PTE supervisor-only bit but does not by itself bypass r/w/x or RZ. ROM
-  window over virtual pages rejects writes regardless of supervisor mode and PTE
-  w bit.
-- `assignment_blocked_i` — compatibility mode (`paddr = vaddr`, no PTE lookup,
-  no faults). Reset default = 1; software инициализирует PTEs/RZ и затем
-  сбрасывает. PTEs reset to present=0 (all unmapped).
-- `referenced` set by any successful paged fetch/read/write, `modified` by a
-  successful paged write. Direct compatibility accesses do not change PTEs.
+- Трансляция: `paddr = ppn*PAGE_SIZE + (vaddr % PAGE_SIZE)`.
+- Причины fault: none, not-present, protection, supervisor, ROM-write, bad
+  access. `paddr_o` = 0 при fault; `fault_addr_o` — виртуальный адрес.
+- `protection_blocked_i` пропускает проверки r/w/x и RZ. `supervisor_i`
+  удовлетворяет supervisor-only бит PTE, но сам по себе не обходит r/w/x или
+  RZ. ROM-окно по виртуальным страницам отклоняет записи независимо от режима
+  супервизора и бита w в PTE.
+- `assignment_blocked_i` — режим совместимости (`paddr = vaddr`, без lookup
+  PTE, без fault). Reset default = 1; software инициализирует PTEs/RZ и затем
+  сбрасывает. PTEs сбрасываются в present=0 (все unmapped).
+- `referenced` ставится любой успешной paged-выборкой/чтением/записью,
+  `modified` — успешной paged-записью. Прямые обращения совместимости не меняют
+  PTEs.
 - PTE CSR: `pte_we_i`/`pte_index_i`/`pte_wdata_i`/`pte_rdata_o`.
-- RP0..RP7: group `g` covers virtual pages `4g..4g+3`; page `4g+j` takes
-  `rp_wdata_i[j*PPN_W +: PPN_W]` (5 bits for 32 pages, 7 for 128). RP writes
-  only PPN; present/permissions unchanged.
-- RZ0..RZ3: group `g` is `rz_wdata_i[7:0]`, one bit per virtual page; bit `n`
-  protects page `8g+n` for operand reads/writes (fetch unaffected).
+- RP0..RP7: группа `g` покрывает виртуальные страницы `4g..4g+3`; страница
+  `4g+j` берёт `rp_wdata_i[j*PPN_W +: PPN_W]` (5 бит для 32 страниц, 7 для
+  128). Записи RP меняют только PPN; present/permissions не меняются.
+- RZ0..RZ3: группа `g` — это `rz_wdata_i[7:0]`, один бит на виртуальную
+  страницу; бит `n` защищает страницу `8g+n` для чтения/записи операндов
+  (выборка не затрагивается).
 
-Checks: `tests/test_besm6_mmu_paged.py` (Icarus, 32/64/128), plus
-`synth/paging/besm6_paging.f` for standalone Slang/Yosys elaboration.
+Проверки: `tests/test_besm6_mmu_paged.py` (Icarus, 32/64/128), плюс
+`synth/paging/besm6_paging.f` для standalone-элаборации Slang/Yosys.
 
-SoC integration (**не сделана в этой ветке**):
+SoC-интеграция (**не сделана в этой ветке**):
 
 - Заменить две `besm6_mmu` в `besm6_soc_mmu_top`/`besm6_soc_complete_top` на
   `besm6_mmu_paged` с `PHYS_PAGES`/`PHYS_ADDR_W` выбранного профиля.
@@ -787,15 +792,15 @@ SoC integration (**не сделана в этой ветке**):
 - Вести оба instance одинаковыми PTE/RP/RZ write ports и SoC CSR
   `assignment_blocked`/`protection_blocked` (M17 bits 0/1). Reset
   assignment-blocked = 1.
-- Два instance — две копии PTE array. Data-side write ставит `modified`
-  только в data copy; fetch-side read — `referenced` только в fetch copy.
-  Нужно OR-merge ref/mod на PTE CSR reads (writes broadcast) либо одна общая
+- Два instance — две копии PTE array. Запись data-side ставит `modified`
+  только в data copy; чтение fetch-side — `referenced` только в fetch copy.
+  Нужно OR-merge ref/mod на чтениях PTE CSR (записи broadcast) либо одна общая
   PTE table с двумя lookup ports. Software не должен видеть половину status
   bits.
 - Latch `fault_o`/`fault_cause_o`/`fault_addr_o` на fetch/data request,
   отвечать ready+error (как текущий MMU top), выставлять cause/address
-  page-fault/swap handler.
-- `besm6_mmu` остаётся default для 13/13 regression.
+  обработчику page-fault/swap.
+- `besm6_mmu` остаётся default для регресса 13/13.
 
 ### 5.9. Non-claims
 

@@ -1,7 +1,6 @@
-# SoC slice elaboration baseline
+# Базовая линия элаборации среза SoC
 
-This directory is the first synthesis-facing source set for the integrated SoC
-slice:
+Этот каталог — первый набор исходников, ориентированный на синтез, для интегрированного среза SoC:
 
 ```text
 besm6_cpu_top
@@ -11,24 +10,24 @@ besm6_cpu_top
 besm6_boot_rom (read overlay)
 ```
 
-It does **not** include the hosted `math`/`print`/`media` tiles, the machine
-wrapper, MMU/IRQ/DRAM/peripheral integration, or a board-level top. Those are
-separate integration gates.
+Он **не** включает hosted-тайлы `math`/`print`/`media`, обёртку machine,
+интеграцию MMU/IRQ/DRAM/периферии или верхний уровень платы. Это
+отдельные этапы интеграции.
 
-## Source list
+## Список исходников
 
-`besm6_soc.f` is the authoritative source list. Paths are relative to the
-repository root. `besm6_fpu.sv` is pulled in by `besm6_pkg.sv`, so the include
-directory must be visible.
+`besm6_soc.f` — авторитетный список исходников. Пути относительны
+корня репозитория. `besm6_fpu.sv` подтягивается через `besm6_pkg.sv`, поэтому каталог include
+должен быть виден.
 
-## Checks
+## Проверки
 
-Icarus elaboration is the currently available baseline:
+Элаборация Icarus — доступная в настоящее время базовая линия:
 
 ```powershell
 $env:IVERILOG_BIN = Join-Path $env:TEMP 'iverilog-portable\app\bin'
 pwsh -NoProfile -File archive/synth/soc/run_iverilog_elab.ps1
 ```
 
-Yosys and Verilator are not installed in the current environment. Do not claim
-cell count, area, or fmax until one of them has actually run against this list.
+Yosys и Verilator не установлены в текущем окружении. Не заявляйте
+число ячеек, площадь или fmax, пока один из них действительно не запущен на этом списке.

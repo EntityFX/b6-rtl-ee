@@ -1,31 +1,32 @@
-# VGA video path on the Tang Mega 60K / 138K Dock
+# VGA-тракт видео на Tang Mega 60K / 138K Dock
 
-**Status: RTL, simulation and module-level mapping only.**  This branch adds an
-OSS-buildable VGA path around the existing BESM-6 text video/UI core.  It does
-**not** claim a board bitstream, a fit, timing closure, a working DAC, a monitor,
-a real keyboard or an HDMI link.  OSS HDMI remains blocked
-([`hdmi-oss-probe.md`](boardtop-readiness.md)); VGA on the 2x20P/camera header is
-the fallback.
+**Статус: только RTL, симуляция и маппинг на уровне модулей.**  Эта ветка
+добавляет собираемый на OSS VGA-тракт вокруг существующего текстового
+видео/UI-ядра BESM-6.  Она **не** заявляет битстрим для платы, fit, закрытие
+таймингов, работающий ЦАП, монитор, реальную клавиатуру или HDMI-линк.  OSS HDMI
+по-прежнему заблокирован
+([`hdmi-oss-probe.md`](boardtop-readiness.md)); VGA на заголовке 2x20P/камеры —
+запасной вариант.
 
-The pin map is a **placeholder**: the fifteen VGA balls are the OV5640
-*camera-net* balls published by Sipeed, not a verified physical map of the
-2x20P connector.  See §4 and §9.
+Карта выводов — **placeholder** (заглушка): пятнадцать VGA-шаров — это шары
+*камерных цепей* OV5640, опубликованные Sipeed, а не проверенная физическая
+карта разъёма 2x20P.  См. §4 и §9.
 
-## 1. What was delivered
+## 1. Что было сделано
 
-| Item | Result |
+| Пункт | Результат |
 | --- | --- |
-| VGA-only board wrapper | `besm6_tang_vga_board` exposes clock, reset, UART, SD, two keys, eight LEDs and 4-4-4 VGA only.  No TMDS/HPD, no `pclk_o`, no `page_sel_o`. |
-| VGA video path scope | `besm6_tang_vga_video` wraps the existing keyboard/UART receivers, character CDC, status/debug CDC and `besm6_video_text` core, with VGA-only video ports. |
-| 24 -> 12-bit adapter | `besm6_vga_444` takes `rgb_o[23:20]`, `[15:12]`, `[7:4]`, plus hsync/vsync/de. |
-| 60B profile | `MEM_PROFILE=0`, `VIDEO_COMPACT=1`, `VIDEO_WIDE128=0`: compact 80x30 text page, 5-BSRAM core + 2-block MEMORY window = 7 BSRAM. |
-| 138K profile | override `VIDEO_COMPACT=0`: full ACPU/TERM video core (11-block 80x30 core with the default two-page ACPU ring; the packed wrapper maps to 13 blocks = 11 core + 2 MEMORY-window, see §7). |
-| 128x48 / АЦПУ-128 | `VIDEO_WIDE128=1` selects 128x48 cells of 5x10 pixels; the АЦПУ page is 128 columns and a 128-character record fills exactly one row.  Pair with `VIDEO_COMPACT=0` on the 138K.  Not a 60B build. |
-| Placeholder CSTs | `fpga/common/tang_vga_60k.cst`, `fpga/common/tang_vga_138k.cst`.  The real `tang60k_dock.cst` / `tang138k_dock.cst` are untouched. |
-| Simulation | `tb_besm6_tang_vga_board` proves 12-bit pixels, hsync/vsync/de, nonzero text, no X, print/terminal writes and key/UART page switches. |
-| Tests | `tests/test_besm6_vga_board.py` (sources, CSTs, elaboration, simulation, compact/full mapping). |
+| Обёртка платы только для VGA | `besm6_tang_vga_board` выставляет только тактовый генератор, reset, UART, SD, две клавиши, восемь LED и 4-4-4 VGA.  Без TMDS/HPD, без `pclk_o`, без `page_sel_o`. |
+| Область VGA-видеотракта | `besm6_tang_vga_video` оборачивает существующие приёмники клавиатуры/UART, CDC символов, CDC статуса/отладки и ядро `besm6_video_text` с видеопортами только для VGA. |
+| Адаптер 24 -> 12 бит | `besm6_vga_444` берёт `rgb_o[23:20]`, `[15:12]`, `[7:4]` плюс hsync/vsync/de. |
+| Профиль 60B | `MEM_PROFILE=0`, `VIDEO_COMPACT=1`, `VIDEO_WIDE128=0`: компактная текстовая страница 80x30, ядро на 5 BSRAM + окно MEMORY на 2 блока = 7 BSRAM. |
+| Профиль 138K | переопределение `VIDEO_COMPACT=0`: полное видеоядро ACPU/TERM (ядро 80x30 на 11 блоков с кольцом ACPU по умолчанию на две страницы; упакованная обёртка маппится в 13 блоков = 11 ядро + 2 окно MEMORY, см. §7). |
+| 128x48 / АЦПУ-128 | `VIDEO_WIDE128=1` выбирает ячейки 128x48 по 5x10 пикселей; страница АЦПУ — 128 колонок, и запись из 128 символов заполняет ровно одну строку.  Сочетать с `VIDEO_COMPACT=0` на 138K.  Не сборка 60B. |
+| CST-заглушки | `fpga/common/tang_vga_60k.cst`, `fpga/common/tang_vga_138k.cst`.  Реальные `tang60k_dock.cst` / `tang138k_dock.cst` не тронуты. |
+| Симуляция | `tb_besm6_tang_vga_board` доказывает 12-битные пиксели, hsync/vsync/de, ненулевой текст, отсутствие X, записи print/терминала и переключение страниц клавишами/UART. |
+| Тесты | `tests/test_besm6_vga_board.py` (исходники, CST, elaboration, симуляция, компактный/полный маппинг). |
 
-Files added in this branch:
+Файлы, добавленные в этой ветке:
 
 ```text
 sv/rtl/video/besm6_font5x10.sv           5x7 glyphs in a 5x10 cell (128x48 mode)
@@ -41,38 +42,39 @@ tests/test_besm6_vga_board.py      pytest coverage
 docs/vga-board.md                  this document
 ```
 
-## 2. Board wrapper
+## 2. Обёртка платы
 
-`besm6_tang_vga_board` is a thin wrapper around the shared Tang SoC top
-(`besm6_tang138k_top`).  The shared top still contains the tied-low HDMI
-wrapper, but none of its pins reach the board boundary.
+`besm6_tang_vga_board` — тонкая обёртка вокруг общего Tang SoC top
+(`besm6_tang138k_top`).  Общий top по-прежнему содержит HDMI-обёртку с
+притянутыми к нулю выходами, но ни один из её выводов не доходит до границы
+платы.
 
-| Port | Direction | Notes |
+| Порт | Направление | Примечания |
 | --- | --- | --- |
-| `clk_50m_i` | in | Dock 50 MHz oscillator (V22). |
-| `dock_rst_n_i` | in | Active-low reset/user key (AA13). |
-| `uart_rx_i`, `uart_tx_o` | in/out | USB-UART console (V14/U15). |
-| `sd_sclk_o`, `sd_mosi_o`, `sd_miso_i`, `sd_cs_n_o` | out/in | SD card in SPI mode. |
-| `key_i[1:0]` | in | Two active-low Dock keys, next / previous.  AA13 is the reset key. |
-| `led_o[7:0]` | out | Eight PMOD LEDs. |
-| `vga_r_o[3:0]`, `vga_g_o[3:0]`, `vga_b_o[3:0]` | out | 4-4-4 colour. |
-| `vga_hsync_o`, `vga_vsync_o` | out | Active-low VGA syncs. |
-| `vga_de_o` | out | Active-high display enable. |
+| `clk_50m_i` | in | Генератор 50 MHz на Dock (V22). |
+| `dock_rst_n_i` | in | Сброс/пользовательская клавиша с активным низким уровнем (AA13). |
+| `uart_rx_i`, `uart_tx_o` | in/out | Консоль USB-UART (V14/U15). |
+| `sd_sclk_o`, `sd_mosi_o`, `sd_miso_i`, `sd_cs_n_o` | out/in | SD-карта в режиме SPI. |
+| `key_i[1:0]` | in | Две Dock-клавиши с активным низким уровнем, следующая / предыдущая.  AA13 — клавиша сброса. |
+| `led_o[7:0]` | out | Восемь PMOD LED. |
+| `vga_r_o[3:0]`, `vga_g_o[3:0]`, `vga_b_o[3:0]` | out | Цвет 4-4-4. |
+| `vga_hsync_o`, `vga_vsync_o` | out | VGA-синхросигналы с активным низким уровнем. |
+| `vga_de_o` | out | Разрешение вывода с активным высоким уровнем. |
 
-The following are deliberately **not** ports of this wrapper:
+Следующие сигналы намеренно **не** являются портами этой обёртки:
 
-* `pclk_o` -- a VGA monitor has no pixel-clock input.
-* `page_sel_o` -- a status/debug signal, not a video signal; the testbench
-  observes the page through the inner hierarchy instead.
+* `pclk_o` -- у VGA-монитора нет входа пиксельного клока.
+* `page_sel_o` -- сигнал статуса/отладки, а не видеосигнал; тестбенч
+  наблюдает страницу через внутреннюю иерархию.
 * `tmds_d_p_o`, `tmds_d_n_o`, `tmds_clk_p_o`, `tmds_clk_n_o`, `hpd_en_o` --
-  HDMI/DVI is not part of this path and OSS HDMI is blocked.
+  HDMI/DVI не входит в этот тракт, а OSS HDMI заблокирован.
 
-The shared top is instantiated with the VGA wrapper's parameters, including
-`VIDEO_ENABLE=1` and `VIDEO_COMPACT`.  The board wrapper's default is the 60B
-configuration.  A 138K build can instantiate it with `VIDEO_COMPACT=0` and
-optionally `MEM_PROFILE=1`.
+Общий top инстанцируется с параметрами VGA-обёртки, включая `VIDEO_ENABLE=1` и
+`VIDEO_COMPACT`.  По умолчанию обёртка платы использует конфигурацию 60B.
+Сборка 138K может инстанцировать её с `VIDEO_COMPACT=0` и, опционально,
+`MEM_PROFILE=1`.
 
-### 12-bit mapping
+### 12-битный маппинг
 
 ```systemverilog
 vga_r_o = rgb_o[23:20];
@@ -80,57 +82,59 @@ vga_g_o = rgb_o[15:12];
 vga_b_o = rgb_o[7:4];
 ```
 
-This is the same 4-4-4 convention as the existing template
-`fpga/common/tang_pmod_vga.cst`.  The text palette is green (ACPU), cyan
-(TERM), amber (DEBUG) and a white-on-dark-blue status bar, so the 4-bit
-channels retain enough colour to distinguish the pages.
+Это та же конвенция 4-4-4, что и в существующем шаблоне
+`fpga/common/tang_pmod_vga.cst`.  Текстовая палитра — зелёная (ACPU), голубая
+(TERM), янтарная (DEBUG) и строка статуса белым по тёмно-синему, поэтому
+4-битных каналов достаточно, чтобы различать страницы.
 
-## 3. Video core and status line
+## 3. Видеоядро и строка статуса
 
-The path reuses the platform-agnostic `besm6_video_text` core:
+Тракт переиспользует платформенно-независимое ядро `besm6_video_text`:
 
-* ACPU page: GOST print stream from `besm6_print`;
-* TERM page: UART/PS/2 terminal input;
-* DEBUG page: live BESM-6 registers one per line (A/Y/R/C/K/H/M0..M15 plus
-  PC/EA/STG/IRQ/MMU/IR/PTE/RET/CYC and halt/trap/page),
-  SD/FAT and retired/cycle/CPI counters.
+* Страница ACPU: поток печати ГОСТ из `besm6_print`;
+* Страница TERM: ввод терминала UART/PS/2;
+* Страница DEBUG: живые регистры BESM-6 по одному на строку (A/Y/R/C/K/H/M0..M15
+  плюс PC/EA/STG/IRQ/MMU/IR/PTE/RET/CYC и halt/trap/page),
+  SD/FAT и счётчики retired/cycle/CPI.
 
-`VIDEO_WIDE128=1` selects the 128x48 grid of 5x10 cells.  The АЦПУ page then
-stores 128-character rows; `0xFE` ends a record and a 128-character record
-fills exactly one 640-pixel row with no 80-column fold.  The status bar keeps
-its left-aligned fields; the DEBUG page switches from the 80-column
-second-column fallback to the 128-column one-register-per-line layout and
-simply has 48 extra blank columns.  The 60B default keeps `VIDEO_WIDE128=0`; the wide build is a
-138K configuration.
+`VIDEO_WIDE128=1` выбирает сетку 128x48 из ячеек 5x10.  Страница АЦПУ тогда
+хранит строки по 128 символов; `0xFE` завершает запись, и запись из 128 символов
+заполняет ровно одну строку в 640 пикселей без переноса по 80 колонкам.  Строка
+статуса сохраняет поля с выравниванием влево; страница DEBUG переключается с
+запасного варианта 80 колонок на вторую колонку на раскладку 128 колонок по
+одному регистру на строку и просто имеет 48 лишних пустых колонок.  Значение по
+умолчанию для 60B сохраняет `VIDEO_WIDE128=0`; широкая сборка — конфигурация
+138K.
 
-The two status rows already carry the requested status/menu information:
+Две строки статуса уже несут запрошенную информацию статуса/меню:
 
 ```text
 BESM-6  UP HH:MM:SS  RET ................  CYC ................  CPI ....
 CORE PIPE  SD OK  FAT NO  RUN   PAGE 0 ACPU
 ```
 
-SD/FAT state, page number/name, halt/trap and core mode are on row 1; PC is on
-the DEBUG page.  No new status overlay was added: the existing rows are the
-status line for this VGA path.
+Состояние SD/FAT, номер/имя страницы, halt/trap и режим ядра — в строке 1; PC —
+на странице DEBUG.  Новый оверлей статуса не добавлялся: существующие строки и
+есть строка статуса для этого VGA-тракта.
 
-**Gap: there is no on-screen SD `.JOB` menu.**  The SD/FAT loader
-`besm6_tang_sd_menu` is UART-only: it owns the UART during boot, prints its
-menu to the serial console and selects a `.JOB` there before handing the UART
-to the hosted SoC.  It does not export a menu state bundle to the video path.
-The VGA screen can therefore show SD/FAT *status*, but it cannot select a job
-or show the job list.  A future change would need to bring the loader state
-into the status CDC and add a video-side selection input; that is out of scope
-here.  The default board wrapper keeps `SD_MENU=0` (the buildable 60B path).
+**Пробел: экранного меню SD `.JOB` нет.**  Загрузчик SD/FAT
+`besm6_tang_sd_menu` работает только UART: во время загрузки он владеет UART,
+печатает меню в последовательную консоль и выбирает там `.JOB`, прежде чем
+передать UART hosted-SoC.  Он не экспортирует набор состояния меню в видеотракт.
+Поэтому VGA-экран может показывать *статус* SD/FAT, но не может выбрать job или
+показать список job.  Будущее изменение должно было бы завести состояние
+загрузчика в CDC статуса и добавить вход выбора на стороне видео; это вне рамок
+данной работы.  Обёртка платы по умолчанию сохраняет `SD_MENU=0` (собираемый путь
+60B).
 
-## 4. Pin provenance and placeholder CSTs
+## 4. Происхождение выводов и CST-заглушки
 
-The fifteen VGA balls come from the OV5640 camera-net table in
-[`vga-ps2-pinmap.md`](tangconsole-138k-pinout.md) §2.  They are **not** a verified
-physical 2x20P header map.  The official Sipeed CSTs list these as camera
-signals; the dockboard schematic / continuity test is still required.
+Пятнадцать VGA-шаров взяты из таблицы камерных цепей OV5640 в
+[`vga-ps2-pinmap.md`](tangconsole-138k-pinout.md) §2.  Это **не** проверенная
+физическая карта заголовка 2x20P.  Официальные CST от Sipeed перечисляют их как
+камерные сигналы; по-прежнему нужна схема dockboard и/или проверка целостности.
 
-| VGA signal | Ball | Camera net |
+| Сигнал VGA | Шар | Камерная цепь |
 | --- | --- | --- |
 | `vga_r_o[0]` | AA20 | `cmos_db[7]` |
 | `vga_r_o[1]` | AA19 | `cmos_db[6]` |
@@ -148,56 +152,57 @@ signals; the dockboard schematic / continuity test is still required.
 | `vga_vsync_o` | Y22 | `cmos_rst_n` |
 | `vga_de_o` | Y13 | `cmos_sda` |
 
-The 16th camera ball, `cmos_scl` = AA14, is intentionally unused.  `vga_de_o`
-is mapped even though VGA blanking is defined by the syncs; leaving a
-top-level port unconstrained is a fit error.
+16-й камерный шар, `cmos_scl` = AA14, намеренно не используется.  `vga_de_o`
+замаплен, хотя гашение VGA определяется синхросигналами; оставлять порт верхнего
+уровня без констрейнта — ошибка fit.
 
-Both CST files carry a **PLACEHOLDER / VERIFY-SCHEMATIC** banner.  Standard
-Dock pins (clock, reset, keys, UART, SD, LEDs) are copied from the real CSTs;
-the 60K file keeps the 1.5 V key bank (`LVCMOS15`), while the 138K file uses
-the 3.3 V key bank (`LVCMOS33`).  All camera/VGA pins are `LVCMOS33` / 3.3 V
-per the published files.  The real Dock CSTs are not edited.
+Оба CST-файла несут баннер **PLACEHOLDER / VERIFY-SCHEMATIC**.  Стандартные
+Dock-выводы (клок, reset, клавиши, UART, SD, LED) скопированы из реальных CST;
+файл 60K сохраняет банк клавиш 1.5 V (`LVCMOS15`), а файл 138K использует банк
+клавиш 3.3 V (`LVCMOS33`).  Все камерные/VGA-выводы — `LVCMOS33` / 3.3 V
+согласно опубликованным файлам.  Реальные Dock CST не редактируются.
 
-## 5. Electrical caveats (external hardware)
+## 5. Электрические оговорки (внешнее железо)
 
-The FPGA pins are 3.3 V CMOS.  VGA video is **0.7 Vpp into 75 ohm** per
-channel.  A bare 3.3 V R-2R ladder is out of spec; use one of:
+Выводы FPGA — 3.3 V CMOS.  Видео VGA — **0.7 Vpp на 75 ohm** на канал.  Голая
+R-2R-лестница на 3.3 V вне спецификации; используйте один из вариантов:
 
-* a buffered/attenuated 4-bit ladder (series resistors plus an emitter/source
-  follower or op-amp), or
-* a dedicated video DAC / analog front end.
+* буферизованная/аттенюированная 4-битная лестница (последовательные резисторы
+  плюс эмиттерный/истоковый повторитель или ОУ), или
+* выделенный видеоЦАП / аналоговый фронтенд.
 
-Also required on the adapter:
+Также требуется на адаптере:
 
-* at least one header ground per colour pair; the header GND pins are not FPGA
-  pins and are not in the CST;
-* series resistors / ESD protection on the connector side;
-* hsync/vsync are 3.3 V TTL-level in this RTL.  Check the monitor's sync input
-  tolerance; a series resistor or level shifter may be needed;
-* no pixel clock is sent to the monitor -- correct for VGA;
-* the default `PLL_IMPL=0` is a 50/2 = 25 MHz stub, not the exact 25.175 MHz
-  VGA clock.  Frame rate is therefore about 59.5 Hz, not exactly 60 Hz.  The
-  timing counters and pixel stream are correct for the configured clock, but
-  exact VGA timing needs a PLL or an external 25.175 MHz oscillator;
-* the 60K SOM key bank is 1.5 V; do not connect 3.3 V logic to those pins.
-  The camera/VGA bank is documented as 3.3 V.
+* как минимум один земляной вывод заголовка на каждую пару цветов; выводы GND
+  заголовка — не выводы FPGA и отсутствуют в CST;
+* последовательные резисторы / ESD-защита на стороне разъёма;
+* hsync/vsync в этом RTL — TTL-уровня 3.3 V.  Проверьте допуск входа
+  синхронизации монитора; может понадобиться последовательный резистор или сдвиг
+  уровня;
+* пиксельный клок в монитор не передаётся -- для VGA это правильно;
+* по умолчанию `PLL_IMPL=0` — это заглушка 50/2 = 25 MHz, а не точный клок VGA
+  25.175 MHz.  Поэтому частота кадров около 59.5 Hz, а не ровно 60 Hz.  Счётчики
+  тайминга и пиксельный поток корректны для сконфигурированного клока, но точный
+  тайминг VGA требует PLL или внешнего генератора 25.175 MHz;
+* банк клавиш 60K SOM — 1.5 V; не подключайте к этим выводам логику 3.3 V.
+  Камерный/VGA-банк документирован как 3.3 V.
 
-No DAC, adapter, monitor, cable, ground return or crosstalk measurement is part
-of this branch.
+Ни ЦАП, ни адаптер, ни монитор, ни кабель, ни земляной возврат, ни измерение
+перекрёстных помех не входят в эту ветку.
 
-## 6. Simulation evidence
+## 6. Доказательства симуляции
 
-Testbench: `sv/tb/tb_besm6_tang_vga_board.sv`, target
-`besm6_tang_vga_video` (the VGA-only version of the board video path).  It
-writes GOST `A B C` through the print path, sends UART F2 and `Hi` to the TERM
-page, uses the Dock keys for DEBUG/TERM and UART F1 to return to ACPU, then
-measures the actual 12-bit VGA port and prints a captured window.
+Тестбенч: `sv/tb/tb_besm6_tang_vga_board.sv`, цель
+`besm6_tang_vga_video` (версия видеотракта платы только для VGA).  Он пишет ГОСТ
+`A B C` через тракт печати, отправляет UART F2 и `Hi` на страницу TERM,
+использует Dock-клавиши для DEBUG/TERM и UART F1 для возврата на ACPU, затем
+измеряет фактический 12-битный VGA-порт и печатает захваченное окно.
 
-The committed default uses a reduced **160x120** visible area (hsync total 320)
-to keep Icarus fast.  `-DTB_VGA_FULL_FRAME` selects the real **640x480@60**
-timing.  Both runs pass.
+Закоммиченный вариант по умолчанию использует уменьшенную видимую область
+**160x120** (hsync всего 320), чтобы Icarus работал быстро.  `-DTB_VGA_FULL_FRAME`
+выбирает реальный тайминг **640x480@60**.  Оба прогона проходят.
 
-### Reduced-frame run (committed default)
+### Прогон с уменьшенным кадром (закоммиченный по умолчанию)
 
 ```text
 TB: VGA video ready
@@ -208,12 +213,14 @@ TB: hsync period=320 low=96; vsync period=52800 low=640
 TB_BESM6_TANG_VGA_BOARD PASS
 ```
 
-* DE is high for exactly 160x120 = 19,200 pixels.
-* hsync is 96 pixel clocks low; vsync is 2 lines (640 pixel clocks) low.
-* Each page produces its expected palette: ACPU green, TERM cyan, DEBUG amber.
-* `X=0`: no unknown bit on the pixel/sync stream.
+* DE высок ровно для 160x120 = 19,200 пикселей.
+* hsync низок 96 пиксельных клоков; vsync низок 2 строки (640 пиксельных
+  клоков).
+* Каждая страница даёт ожидаемую палитру: ACPU зелёная, TERM голубая, DEBUG
+  янтарная.
+* `X=0`: нет неизвестного бита в потоке пикселей/синхросигналов.
 
-### Full-frame run (`-DTB_VGA_FULL_FRAME`)
+### Полнокадровый прогон (`-DTB_VGA_FULL_FRAME`)
 
 ```text
 TB: ACPU page=0 de=307200 lit=20582 green=102 cyan=0 amber=0 white=3008 X=0
@@ -223,15 +230,15 @@ TB: hsync period=800 low=96; vsync period=420000 low=1600
 TB_BESM6_TANG_VGA_BOARD PASS
 ```
 
-800 x 525 = 420,000 pixel clocks per frame; vsync low = 2 lines = 1,600
-pixel clocks; DE = 640 x 480 = 307,200 pixels.  The full run takes about three
-minutes in Icarus on the development host, which is why the committed test uses
-the reduced frame.
+800 x 525 = 420,000 пиксельных клоков на кадр; vsync low = 2 строки = 1,600
+пиксельных клоков; DE = 640 x 480 = 307,200 пикселей.  Полный прогон занимает
+около трёх минут в Icarus на машине разработки, поэтому закоммиченный тест
+использует уменьшенный кадр.
 
-### Captured transcript
+### Захваченный транскрипт
 
-The testbench prints the 8x16 bitmap of the first text cell.  On the ACPU page
-(the first GOST character, `A`) it captures:
+Тестбенч печатает 8x16 битмап первой текстовой ячейки.  На странице ACPU
+(первый символ ГОСТ, `A`) он захватывает:
 
 ```text
 VGA_CAPTURE glyph row=2 col=0 (8x16):
@@ -253,7 +260,7 @@ VGA|..#...#.
 VGA|........
 ```
 
-On the TERM page after UART `Hi` it captures `H`:
+На странице TERM после UART `Hi` он захватывает `H`:
 
 ```text
 VGA_CAPTURE glyph row=2 col=0 (8x16):
@@ -275,19 +282,19 @@ VGA|..#...#.
 VGA|........
 ```
 
-It also prints a 160x48 top-left window (2x2 downsample) showing the live
-status line and the text row; the first status lines include the `BESM-6` and
-`CORE ... SD ... FAT ... PAGE ...` fields.  This is a frame/pixel proof, not a
-monitor test.
+Он также печатает окно 160x48 в левом верхнем углу (прореживание 2x2),
+показывающее живую строку статуса и текстовую строку; первые строки статуса
+включают поля `BESM-6` и `CORE ... SD ... FAT ... PAGE ...`.  Это доказательство
+кадра/пикселей, а не тест монитора.
 
-Reproduce:
+Воспроизведение:
 
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
 python -X utf8 -m pytest tests/test_besm6_vga_board.py -q
 ```
 
-Optional full 640x480 run (same TB, longer wall time):
+Опциональный полный прогон 640x480 (тот же TB, дольше по времени):
 
 ```powershell
 $bin = "$env:TEMP\iverilog-portable\app\bin"
@@ -303,46 +310,46 @@ $bin = "$env:TEMP\iverilog-portable\app\bin"
 & "$bin\vvp.exe" "$env:TEMP\vga_full.vvp"
 ```
 
-## 7. Module-level synthesis (mapping only)
+## 7. Синтез на уровне модулей (только маппинг)
 
-Scope: `besm6_tang_vga_video` (text core + keyboard/UART receivers + CDC +
-4-4-4 adapter) with `synth_gowin -family gw5a -noiopads`.  This is **mapping
-only**, not placement, routing, fmax, a fit or a bitstream.
+Область: `besm6_tang_vga_video` (текстовое ядро + приёмники клавиатуры/UART +
+CDC + адаптер 4-4-4) с `synth_gowin -family gw5a -noiopads`.  Это **только
+маппинг**, не размещение, трассировка, fmax, fit или битстрим.
 
-| Scope | Geometry / mode | BSRAM | LUT1..LUT4 | DFF family | ALU |
+| Область | Геометрия / режим | BSRAM | LUT1..LUT4 | Семейство DFF | ALU |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `besm6_tang_vga_video` | 80x30 compact (`COMPACT_PAGES=1`) | 7 (5 `DPX9B` + 2 `SDPX9B`) | 10,542 | 3,337 | 2,273 |
-| `besm6_tang_vga_video` | 80x30 full (`COMPACT_PAGES=0`) | 13 (11 `DPX9B` + 2 `SDPX9B`) | 11,119 | 3,666 | 2,628 |
-| `besm6_video_text` (core only) | 80x30 compact | 5 `DPX9B` | 3,967 | 758 | 1,070 |
-| `besm6_video_text` (core only) | 80x30 full | 11 `DPX9B` | 5,085 | 1,335 | 2,486 |
-| `besm6_video_text` (core only) | 128x48 compact (`WIDE128=1`) | 9 `DPX9B` | 4,116 | 765 | 1,252 |
-| `besm6_video_text` (core only) | 128x48 full (`WIDE128=1`) | 12 `DPX9B` + 12 `DPB` | 6,468 | 1,776 | 3,259 |
+| `besm6_tang_vga_video` | 80x30 компактный (`COMPACT_PAGES=1`) | 7 (5 `DPX9B` + 2 `SDPX9B`) | 10,542 | 3,337 | 2,273 |
+| `besm6_tang_vga_video` | 80x30 полный (`COMPACT_PAGES=0`) | 13 (11 `DPX9B` + 2 `SDPX9B`) | 11,119 | 3,666 | 2,628 |
+| `besm6_video_text` (только ядро) | 80x30 компактный | 5 `DPX9B` | 3,967 | 758 | 1,070 |
+| `besm6_video_text` (только ядро) | 80x30 полный | 11 `DPX9B` | 5,085 | 1,335 | 2,486 |
+| `besm6_video_text` (только ядро) | 128x48 компактный (`WIDE128=1`) | 9 `DPX9B` | 4,116 | 765 | 1,252 |
+| `besm6_video_text` (только ядро) | 128x48 полный (`WIDE128=1`) | 12 `DPX9B` + 12 `DPB` | 6,468 | 1,776 | 3,259 |
 
-**Why the full wrapper is 13 blocks.**  The wrapper adds 2 `SDPX9B` for the
-2 x 48 x 48-bit MEMORY-window RAM to the core mapping.  The current
-Yosys/slang flow packs the 80x30 two-page ACPU core arrays into 11 `DPX9B`
-blocks; an earlier one-page note recorded an 11-block split (3 `DPX9B` + 8
-`SDPX9B`).  The block *count* is tool-dependent, the storage capacity is not.
-Do not add the core and wrapper rows: the wrapper already contains the core.
+**Почему полная обёртка — 13 блоков.**  Обёртка добавляет 2 `SDPX9B` для RAM
+окна MEMORY 2 x 48 x 48 бит к маппингу ядра.  Текущий поток Yosys/slang
+упаковывает массивы ядра ACPU 80x30 на две страницы в 11 блоков `DPX9B`; более
+ранняя заметка для одной страницы фиксировала разбиение на 11 блоков
+(3 `DPX9B` + 8 `SDPX9B`).  *Количество* блоков зависит от инструмента, ёмкость
+хранения — нет.  Не складывайте строки ядра и обёртки: обёртка уже содержит ядро.
 
-60B BSRAM budget (arithmetic on measured mapping counts, not a fit):
+bsram-бюджет 60B (арифметика по измеренным числам маппинга, не fit):
 
-| Configuration | Main 32K | Video | SD cache | Total | Free |
+| Конфигурация | Основная 32K | Видео | Кэш SD | Итого | Свободно |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 80x30 compact (60B default) | 96 | 7 | 3 | **106 / 118** | 12 |
-| 128x48 single page (138K option) | 96 | 11 | 3 | **110 / 118** | 8 |
-| 128x48 full, 2-page ACPU (138K) | 96 | 26 | 3 | **125 / 118** | -7 |
+| 80x30 компактный (по умолчанию 60B) | 96 | 7 | 3 | **106 / 118** | 12 |
+| 128x48 одна страница (опция 138K) | 96 | 11 | 3 | **110 / 118** | 8 |
+| 128x48 полный, ACPU на 2 страницы (138K) | 96 | 26 | 3 | **125 / 118** | -7 |
 
-The 128x48 three-page history leaves one BSRAM and is not a 60B target.  For
-АЦПУ-128 on the 60B, keep the 80x30 compact video and use an 80-column window
-over a 128-character line buffer in the print/wrapper path (see
-[`video-text.md`](video-text.md) §Memory / block-RAM style).  The 128x48
-`WIDE128=1` core is intended for the 138K, which has a much larger BSRAM
-budget.  No full-SoC fit was run, so no 138K utilisation number is claimed.
-In particular, this branch does **not** run full-SoC/Tang synthesis or P&R;
-the host is shared.
+История 128x48 на три страницы оставляет один BSRAM и не является целью 60B.
+Для АЦПУ-128 на 60B держите компактное видео 80x30 и используйте окно в 80
+колонок поверх строчного буфера на 128 символов в тракте печати/обёртки (см.
+[`video-text.md`](video-text.md) §Memory / block-RAM style).  Ядро 128x48
+`WIDE128=1` предназначено для 138K, у которого бюджет BSRAM гораздо больше.
+Полный fit SoC не запускался, поэтому число утилизации для 138K не заявляется.
+В частности, эта ветка **не** запускает полный синтез SoC/Tang или P&R; хост
+общий.
 
-Reproduce the mapping:
+Воспроизвести маппинг:
 
 ```powershell
 $root = "$env:TEMP\opencode\oss-cad\oss-cad-suite"
@@ -353,47 +360,48 @@ yosys -Q -m slang -p "read_slang -j 1 --unroll-limit 16000 --single-unit --no-pr
 # tests/test_besm6_video_text_wide.py with -G WIDE128=1.
 ```
 
-## 8. What the simulation does and does not prove
+## 8. Что симуляция доказывает и что нет
 
-Proved by simulation:
+Доказано симуляцией:
 
-* the 12-bit VGA port carries nonzero text pixels and the expected page
-  colours;
-* hsync/vsync periods and low widths match the configured timing;
-* DE is high for exactly the visible area;
-* no `X` appears on the pixel/sync stream;
-* print-stream and terminal text reach the framebuffer through the CDC;
-* UART F1/F2/F3 and Dock next/previous keys change the page;
-* the board wrapper and both profiles elaborate; the VGA video path maps in
-  compact and full modes;
-* the wide text core (`WIDE128=1`) maps in single-page (9 BSRAM) and full
-  three-page (18 BSRAM) modes, and its own testbench proves a 128-character
-  АЦПУ record fills one 640-pixel row with no 80-column fold (this is a core
-  proof, not a board proof).
+* 12-битный VGA-порт несёт ненулевые текстовые пиксели и ожидаемые цвета
+  страниц;
+* периоды hsync/vsync и длительности низкого уровня соответствуют
+  сконфигурированному таймингу;
+* DE высок ровно для видимой области;
+* на потоке пикселей/синхросигналов не появляется `X`;
+* текст из потока печати и терминала доходит до фреймбуфера через CDC;
+* UART F1/F2/F3 и Dock-клавиши next/previous меняют страницу;
+* обёртка платы и оба профиля проходят elaboration; VGA-видеотракт маппится в
+  компактном и полном режимах;
+* широкое текстовое ядро (`WIDE128=1`) маппится в режимах одной страницы
+  (9 BSRAM) и полных трёх страниц (18 BSRAM), и его собственный тестбенч
+  доказывает, что запись АЦПУ из 128 символов заполняет одну строку в 640
+  пикселей без переноса по 80 колонкам (это доказательство ядра, а не платы).
 
-**Not proved:**
+**Не доказано:**
 
-* the physical 2x20P connector wiring or that the camera nets are usable as
-  general I/O;
-* the DAC, analog levels, termination, ESD, ground return or cable;
-* a monitor accepting the 25 MHz (≈59.5 Hz) stub timing;
-* a Gowin fit, placement, routing, fmax or bitstream;
-* HDMI/DVI (still blocked) or PS/2 on a real adapter;
-* the SD `.JOB` menu on screen (it is UART-only).
+* физическая разводка разъёма 2x20P или то, что камерные цепи можно использовать
+  как GPIO;
+* ЦАП, аналоговые уровни, терминация, ESD, земляной возврат или кабель;
+* что монитор примет тайминг заглушки 25 MHz (≈59.5 Hz);
+* Gowin fit, размещение, трассировка, fmax или битстрим;
+* HDMI/DVI (по-прежнему заблокирован) или PS/2 на реальном адаптере;
+* экранное меню SD `.JOB` (оно только UART).
 
-## 9. Exact next step
+## 9. Точный следующий шаг
 
-1. **Verify the 2x20P schematic.**  Obtain the dockboard schematic or perform
-   continuity from the 2x20P/camera header to the fifteen balls in §4.  Confirm
-   the connector type, the 3.3 V bank, ground pins and that the camera nets are
-   accessible as I/O.  Only then remove the PLACEHOLDER banner and mark the
-   pins verified.
-2. **Build the VGA DAC.**  Design the 4-4-4 network for 0.7 Vpp into 75 ohm
-   (buffered/attenuated ladder or video DAC), add sync series/level handling,
-   grounds and ESD.  Verify with a scope before connecting a monitor.
-3. **Then, and only then**, run a Tang P&R (60B compact first, then 138K full),
-   check timing, program the board and test a monitor.  All board/video claims
-   require that hardware step.
+1. **Проверьте схему 2x20P.**  Получите схему dockboard или выполните прозвонку
+   от заголовка 2x20P/камеры до пятнадцати шаров в §4.  Подтвердите тип разъёма,
+   банк 3.3 V, земляные выводы и то, что камерные цепи доступны как I/O.  Только
+   после этого снимайте баннер PLACEHOLDER и помечайте выводы проверенными.
+2. **Соберите VGA-ЦАП.**  Спроектируйте сеть 4-4-4 для 0.7 Vpp на 75 ohm
+   (буферизованная/аттенюированная лестница или видеоЦАП), добавьте
+   последовательную обработку/сдвиг уровня синхросигналов, земли и ESD.
+   Проверьте осциллографом перед подключением монитора.
+3. **Затем и только затем** запускайте Tang P&R (сначала 60B компактный, затем
+   138K полный), проверяйте тайминг, прошивайте плату и тестируйте монитор.  Все
+   заявления о плате/видео требуют этого шага с железом.
 
-Until step 1 and step 2 are complete, the pin map is a placeholder and the
-simulation is evidence about timing and pixels only -- not about a monitor.
+Пока шаги 1 и 2 не завершены, карта выводов — заглушка, а симуляция —
+доказательство только о тайминге и пикселях, а не про монитор.

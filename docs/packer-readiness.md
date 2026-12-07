@@ -1,119 +1,120 @@
-# Packer / bitstream readiness — Tang 138K full machine (8.33 MHz)
+# Готовность packer / битстрима — полная машина Tang 138K (8.33 MHz)
 
-**Status: static, read-only analysis. This is not a `.fs`, not a fit, not a
-route-completion or timing-closure claim.**  No Yosys, nextpnr or `gowin_pack`
-run was started for this audit; the 8.33 MHz route owned the heavy job at the
-time.  The purpose is to answer one question: *if the route completes, what in
-the mapped netlist could still stop or silently corrupt the `.fs` step?*
-**Post-route update (2026-12-06):** the route later completed and produced a
-routed JSON and a `.fs`; the new `tools/check_routed_primitives.py` passes on
-that routed JSON.  See §9.  The artifact is a measurement-top result with the
-manifest's `-NoSdc`/pixel-clock caveat; it is not a timing or board claim.
+**Статус: статический анализ только для чтения. Это не `.fs`, не fit, не
+заявление о завершении трассировки или закрытии таймингов.**  Для этого аудита не
+запускались Yosys, nextpnr или `gowin_pack`; в то время тяжёлую задачу занимала
+трассировка 8.33 MHz.  Цель — ответить на один вопрос: *если трассировка
+завершится, что в смапленном нетлисте ещё может остановить или молча испортить шаг
+`.fs`?*
+**Обновление после трассировки (2026-12-06):** позже трассировка завершилась и
+получила routed JSON и `.fs`; новый `tools/check_routed_primitives.py` проходит на
+этом routed JSON.  См. §9.  Артефакт — результат measurement-top с оговоркой
+manifest `-NoSdc`/пиксельного клока; это не заявление о тайминге или плате.
 
-## 1. Inputs and provenance
+## 1. Входные данные и происхождение
 
-| Item | Value |
+| Пункт | Значение |
 |---|---|
-| Mapped JSON | `C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33\besm6_tang138k_full_meas_8m33_x0.json` |
-| Size / SHA-256 | 266 030 097 B / `239850EA5A8DAC7E8F01F720FE837831B69700883841BBBB5A8E3A6510CEC301` |
-| Un-zeroed twin | `besm6_tang138k_full_meas_8m33.json`, SHA-256 `5491C8F2…F83D025D` (same cells; `_x0` is the `setundef -zero` copy) |
+| Смапленный JSON | `C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33\besm6_tang138k_full_meas_8m33_x0.json` |
+| Размер / SHA-256 | 266 030 097 B / `239850EA5A8DAC7E8F01F720FE837831B69700883841BBBB5A8E3A6510CEC301` |
+| Необнулённый двойник | `besm6_tang138k_full_meas_8m33.json`, SHA-256 `5491C8F2…F83D025D` (те же ячейки; `_x0` — копия `setundef -zero`) |
 | Stat JSON | `stat-8m33.json`, SHA-256 `1C4EA0A9…C95DD521` |
-| Packer log (current netlist) | `pnr-20261206-150349\besm6_tang138k_full_meas_8m33-pnr-b0.5-s1.log` |
-| Packer log (CLKDIV2 attempt) | `pnr-20261206-144612\besm6_tang138k_full_meas_8m33-pnr-b0.5-s1.log` |
-| Route log (in progress) | `138k-8m33-x0\pnr-20261206-152206\…-pnr-b0.5-s1.log` |
-| Device | GW5AST-LV138PG484AC1/I0 (`GW5AST-138C`) |
+| Лог packer (текущий нетлист) | `pnr-20261206-150349\besm6_tang138k_full_meas_8m33-pnr-b0.5-s1.log` |
+| Лог packer (попытка CLKDIV2) | `pnr-20261206-144612\besm6_tang138k_full_meas_8m33-pnr-b0.5-s1.log` |
+| Лог трассировки (в процессе) | `138k-8m33-x0\pnr-20261206-152206\…-pnr-b0.5-s1.log` |
+| Устройство | GW5AST-LV138PG484AC1/I0 (`GW5AST-138C`) |
 | Chipdb | `C:\tools\b6-toolchain\oss-cad-suite\share\nextpnr\himbaechel\gowin\chipdb-GW5AST-138C.bin` (30 794 553 B) |
 | `gowin_pack`/apycula | apycula **0.37.dev7+ge6dc4a6bc** (OSS CAD Suite) |
-| Bitstream tool class | `apycula.gowin_pack.GW5AST_138C` (inherits `GW5A`) |
+| Класс инструмента битстрима | `apycula.gowin_pack.GW5AST_138C` (наследует `GW5A`) |
 
-The `_x0` file is the same netlist after `setundef -zero` (`setundef.log`), so
-the cell-type counts below apply to both.
+Файл `_x0` — тот же нетлист после `setundef -zero` (`setundef.log`), поэтому
+подсчёты типов ячеек ниже применимы к обоим.
 
-## 2. Cell-type enumeration (mapped JSON)
+## 2. Перечисление типов ячеек (смапленный JSON)
 
-From `stat-8m33.json`.  The `stat` `num_cells` field is **68 933 top-level
-cells**; it excludes 28 984 submodule instances.  The flattened
-`num_cells_by_type` map sums to **97 917** (68 933 + 28 984).  The physical
-groups below sum to **97 916** plus one `$scopeinfo`; the extra `$buf` /
-`$specify*` cells found by scanning the JSON are non-physical and are not part
-of the `.fs` input.
+Из `stat-8m33.json`.  Поле `num_cells` в `stat` — **68 933 ячеек верхнего
+уровня**; оно исключает 28 984 экземпляра подмодулей.  Сглаженная карта
+`num_cells_by_type` суммируется в **97 917** (68 933 + 28 984).  Физические
+группы ниже суммируются в **97 916** плюс один `$scopeinfo`; дополнительные
+ячейки `$buf` / `$specify*`, найденные сканированием JSON, нефизичны и не входят
+во вход `.fs`.
 
-| Group | Types and counts | Total |
+| Группа | Типы и количества | Итого |
 |---|---|---:|
 | LUT | `LUT1` 4 177, `LUT2` 6 883, `LUT3` 19 988, `LUT4` 29 386 | **60 434** |
-| Wide mux | `MUX2_LUT5` 7 204, `MUX2_LUT6` 691, `MUX2_LUT7` 257, `MUX2_LUT8` 89 | **8 241** |
+| Широкий mux | `MUX2_LUT5` 7 204, `MUX2_LUT6` 691, `MUX2_LUT7` 257, `MUX2_LUT8` 89 | **8 241** |
 | ALU | `ALU` 11 233 | **11 233** |
 | DFF | `DFF` 3, `DFFCE` 15 252, `DFFE` 427, `DFFPE` 734, `DFFRE` 1 329, `DFFSE` 6 | **17 751** |
 | BSRAM | `SP` 192, `SPX9` 8, `DPX9B` 20, `SDPX9B` 2 | **222** |
 | I/O | `IBUF` 6, `OBUF` 27 | **33** |
-| Constants | `VCC` 1, `GND` 1 | **2** |
-| Non-physical | `$scopeinfo` 1 (stat); JSON scan also sees `$buf` 652, `$specify2` 60, `$specify3` 5, `$specrule` 33 | **1 stat / 751 JSON** (not `.fs` input) |
-| DSP / clock / PLL / SERDES / DDR | none instantiated (0) | **0** |
+| Константы | `VCC` 1, `GND` 1 | **2** |
+| Нефизические | `$scopeinfo` 1 (stat); сканирование JSON также видит `$buf` 652, `$specify2` 60, `$specify3` 5, `$specrule` 33 | **1 stat / 751 JSON** (не вход `.fs`) |
+| DSP / клок / PLL / SERDES / DDR | ничего не инстанцировано (0) | **0** |
 
-The `CLKDIV2`, `MULT12X12` and other names present in the JSON are **blackbox
-module definitions** imported from the Gowin model library
-(`cells_xtra_gw5a.v`), not instances.  The `stat` cell map and the scan of the
-top module show no `CLKDIV2`, no `MULT*`, no `PLL`, no `OSER`/`TLVDS`, no
-`IDDR`/`ODDR`, no DDR3 primitive.
+Имена `CLKDIV2`, `MULT12X12` и другие, присутствующие в JSON, — это
+**определения blackbox-модулей**, импортированные из библиотеки моделей Gowin
+(`cells_xtra_gw5a.v`), а не экземпляры.  Карта ячеек `stat` и сканирование
+верхнего модуля не показывают ни `CLKDIV2`, ни `MULT*`, ни `PLL`, ни `OSER`/
+`TLVDS`, ни `IDDR`/`ODDR`, ни примитива DDR3.
 
-## 3. Packer utilisation (nextpnr, current netlist)
+## 3. Утилизация packer (nextpnr, текущий нетлист)
 
-The current packer log completes without a packer error.  Its utilisation
-report (after packing) is:
+Текущий лог packer завершается без ошибки packer.  Его отчёт об утилизации (после
+упаковки):
 
-| BEL | Used / available | % | Note |
+| BEL | Использовано / доступно | % | Примечание |
 |---|---:|---:|---|
-| `LUT4` | 72 574 / 138 240 | 52 % | post-pack LUT4 tiles; **not** the 60 434 mapped LUT1–4 cells |
-| `ALU` | 12 140 / 103 680 | 11 % | packer expands some mapped ALU/carry logic |
-| `DFF` | 17 751 / 138 240 | 12 % | equals the mapped DFF sum exactly |
+| `LUT4` | 72 574 / 138 240 | 52 % | LUT4-тайлы после упаковки; **не** 60 434 смапленных ячеек LUT1–4 |
+| `ALU` | 12 140 / 103 680 | 11 % | packer разворачивает часть смапленной логики ALU/carry |
+| `DFF` | 17 751 / 138 240 | 12 % | точно равно сумме смапленных DFF |
 | `MUX2_LUT5` | 7 204 / 69 120 | 10 % | |
 | `MUX2_LUT6` | 691 / 34 560 | 1 % | |
 | `MUX2_LUT7` | 257 / 17 280 | 1 % | |
 | `MUX2_LUT8` | 89 / 17 280 | 0 % | |
-| `BSRAM` (generic) | **222 / 340** | **65 %** | 192 main + 20 video DP + 8 video SPX9 + 2 SD SDP |
-| `IOB` | 33 / 297 | 11 % | 6 IBUF + 27 OBUF, measurement-top CST only |
-| `BUFG` | **1 / 1** | **100 %** | single global clock buffer; see §5 |
+| `BSRAM` (общий) | **222 / 340** | **65 %** | 192 основные + 20 видео DP + 8 видео SPX9 + 2 SD SDP |
+| `IOB` | 33 / 297 | 11 % | 6 IBUF + 27 OBUF, только CST top измерения |
+| `BUFG` | **1 / 1** | **100 %** | единственный глобальный буфер клока; см. §5 |
 | `GSR` | 1 / 1 | 100 % | |
 | `PINCFG` | 1 / 1 | 100 % | |
-| `VCC` / `GND` | 1 / 1 each | 100 % | |
-| `MULT12X12` | 0 / 596 | 0 % | no DSP used |
-| `MULTALU27X18` | 0 / 298 | 0 % | no DSP used |
-| `MULTADDALU12X12` | 0 / 298 | 0 % | no DSP used |
-| `RAM16SDP4` | 0 / 17 280 | 0 % | no distributed RAM |
+| `VCC` / `GND` | по 1 / 1 | 100 % | |
+| `MULT12X12` | 0 / 596 | 0 % | DSP не используется |
+| `MULTALU27X18` | 0 / 298 | 0 % | DSP не используется |
+| `MULTADDALU12X12` | 0 / 298 | 0 % | DSP не используется |
+| `RAM16SDP4` | 0 / 17 280 | 0 % | распределённой RAM нет |
 
-## 4. Support / blocker table (mapped type → packer → `.fs`)
+## 4. Таблица поддержки / блокеров (смапленный тип → packer → `.fs`)
 
-Legend: **OK** = packer accepts and `GW5AST_138C` has a fuse path; **CAUTION** =
-accepted but needs a routed-JSON/init check; **BLOCKED** = no `.fs` fuse path
-or no placeable BEL in the current flow.
+Легенда: **OK** = packer принимает, и у `GW5AST_138C` есть путь фьюзов;
+**CAUTION** = принято, но нужна проверка routed-JSON/init; **BLOCKED** = нет пути
+фьюзов `.fs` или нет размещаемого BEL в текущем потоке.
 
-| Mapped type | Count | BEL / packer status | `.fs` (`gowin_pack`) status | Verdict |
+| Смапленный тип | Кол-во | Статус BEL / packer | Статус `.fs` (`gowin_pack`) | Вердикт |
 |---|---:|---|---|---|
-| `LUT1`–`LUT4` | 60 434 | packed into `LUT4`; 72 574/138 240 | `get_LUT1..4_fuses` present | **OK** |
-| `MUX2_LUT5..8` | 8 241 | packed as wide muxes; 8 241/… | `get_MUX2_LUT5..8_fuses` present | **OK** |
-| `ALU` | 11 233 | packed; 12 140/103 680 | `get_ALU_fuses` present | **OK** |
-| `DFF`, `DFFCE`, `DFFE`, `DFFPE`, `DFFRE`, `DFFSE` | 17 751 | packed; 17 751/138 240 | all six `get_DFF*_fuses` present | **OK** |
-| `SP` | 192 | generic BSRAM BEL; 222/340 total | `get_SP_fuses`; chipdb `BSRAM_SP` table | **OK** |
-| `SPX9` | 8 | generic BSRAM BEL; 222/340 | `get_SP_fuses` + `BSRAM_SUBTYPE=X9`; **no `get_SPX9_fuses`** | **CAUTION** |
-| `DPX9B` | 20 | generic BSRAM BEL; 222/340 | `get_DP_fuses` + subtype; **no `get_DPX9B_fuses`** | **CAUTION** |
-| `SDPX9B` | 2 | generic BSRAM BEL; 222/340 | `get_SDP_fuses` + subtype; **no `get_SDPX9B_fuses`** | **CAUTION** |
-| `DPB` (not instantiated) | 0 | generic DP BEL expected | `get_DP_fuses` | unused |
-| `IBUF` / `OBUF` | 33 | packed; 33/297 | `get_IBUF_fuses` / `get_OBUF_fuses` | **OK** |
-| `GND` / `VCC` | 2 | packed | constants | **OK** |
-| `BUFG` | 1 (packed) | **1/1 used** | `get_BUFG_fuses` | **CAUTION** (at limit) |
-| `GSR` / `PINCFG` | 1 / 1 | packed | `get_GSR_fuses` / `get_PINCFG_fuses` | **OK** |
-| `CLKDIV2` | **0 current** | **no BELs remaining** in the earlier netlist (`u_pix_clkdiv2`) | `get_CLKDIV2_fuses` present | **BLOCKED historically; current netlist avoids it** |
-| `MULT12X12` | 0 | 0/596 | **no `get_MULT12X12_fuses` on `GW5AST_138C`** (GW5A-25A only) | **BLOCKED if enabled** |
-| `MULTALU27X18` | 0 | 0/298 | **no `get_MULTALU27X18_fuses` on `GW5AST_138C`** | **BLOCKED if enabled** |
-| `MULTADDALU12X12` | 0 | 0/298 | **no `get_MULTADDALU12X12_fuses` on `GW5AST_138C`** | **BLOCKED if enabled** |
-| `PLLA`/`rPLL` | 0 | 0 used | `get_PLLA_fuses`, `get_rPLL_fuses` present | unused |
-| `OSER10`/`TLVDS` | 0 | 0 used | `get_OSER10_fuses` present; board HDMI not in this netlist | unused |
-| `$scopeinfo`, `$specify2/3`, `$specrule`, `$buf` | 751 | non-physical; nextpnr strips/ignores | must not reach `gowin_pack` | **OK after routing** |
+| `LUT1`–`LUT4` | 60 434 | упаковано в `LUT4`; 72 574/138 240 | `get_LUT1..4_fuses` присутствует | **OK** |
+| `MUX2_LUT5..8` | 8 241 | упаковано как широкие mux; 8 241/… | `get_MUX2_LUT5..8_fuses` присутствует | **OK** |
+| `ALU` | 11 233 | упаковано; 12 140/103 680 | `get_ALU_fuses` присутствует | **OK** |
+| `DFF`, `DFFCE`, `DFFE`, `DFFPE`, `DFFRE`, `DFFSE` | 17 751 | упаковано; 17 751/138 240 | присутствуют все шесть `get_DFF*_fuses` | **OK** |
+| `SP` | 192 | общий BEL BSRAM; 222/340 всего | `get_SP_fuses`; таблица `BSRAM_SP` в chipdb | **OK** |
+| `SPX9` | 8 | общий BEL BSRAM; 222/340 | `get_SP_fuses` + `BSRAM_SUBTYPE=X9`; **нет `get_SPX9_fuses`** | **CAUTION** |
+| `DPX9B` | 20 | общий BEL BSRAM; 222/340 | `get_DP_fuses` + subtype; **нет `get_DPX9B_fuses`** | **CAUTION** |
+| `SDPX9B` | 2 | общий BEL BSRAM; 222/340 | `get_SDP_fuses` + subtype; **нет `get_SDPX9B_fuses`** | **CAUTION** |
+| `DPB` (не инстанцирован) | 0 | ожидается общий BEL DP | `get_DP_fuses` | не используется |
+| `IBUF` / `OBUF` | 33 | упаковано; 33/297 | `get_IBUF_fuses` / `get_OBUF_fuses` | **OK** |
+| `GND` / `VCC` | 2 | упаковано | константы | **OK** |
+| `BUFG` | 1 (упаковано) | **1/1 использован** | `get_BUFG_fuses` | **CAUTION** (на пределе) |
+| `GSR` / `PINCFG` | 1 / 1 | упаковано | `get_GSR_fuses` / `get_PINCFG_fuses` | **OK** |
+| `CLKDIV2` | **0 сейчас** | **BEL не осталось** в более раннем нетлисте (`u_pix_clkdiv2`) | `get_CLKDIV2_fuses` присутствует | **BLOCKED исторически; текущий нетлист его избегает** |
+| `MULT12X12` | 0 | 0/596 | **нет `get_MULT12X12_fuses` на `GW5AST_138C`** (только GW5A-25A) | **BLOCKED при включении** |
+| `MULTALU27X18` | 0 | 0/298 | **нет `get_MULTALU27X18_fuses` на `GW5AST_138C`** | **BLOCKED при включении** |
+| `MULTADDALU12X12` | 0 | 0/298 | **нет `get_MULTADDALU12X12_fuses` на `GW5AST_138C`** | **BLOCKED при включении** |
+| `PLLA`/`rPLL` | 0 | 0 использовано | `get_PLLA_fuses`, `get_rPLL_fuses` присутствуют | не используется |
+| `OSER10`/`TLVDS` | 0 | 0 использовано | `get_OSER10_fuses` присутствует; HDMI платы не в этом нетлисте | не используется |
+| `$scopeinfo`, `$specify2/3`, `$specrule`, `$buf` | 751 | нефизические; nextpnr вырезает/игнорирует | не должны доходить до `gowin_pack` | **OK после трассировки** |
 
-### 4.1 The exact primitive list the `.fs` step must accept
+### 4.1 Точный список примитивов, который должен принять шаг `.fs`
 
-The **routed** JSON (the `gowin_pack` input) must contain the following
-physical cell types:
+**Трассированный** JSON (вход `gowin_pack`) должен содержать следующие физические
+типы ячеек:
 
 ```text
 IBUF OBUF GND VCC
@@ -125,135 +126,136 @@ SP SDP DP                 (plus BSRAM_SUBTYPE=X9 for the 9-bit modes)
 BUFG GSR PINCFG
 ```
 
-The **mapped** Yosys types `SPX9`, `DPX9B` and `SDPX9B` must be normalized by
-nextpnr to `SP`/`SDP`/`DP` with `BSRAM_SUBTYPE=X9`; `gowin_pack` has
-`get_SP_fuses`, `get_SDP_fuses`, `get_DP_fuses` but no `get_SPX9_fuses`,
-`get_DPX9B_fuses` or `get_SDPX9B_fuses`.  The BSRAM cells also carry
-`BLK_SEL`/`INIT_RAM_*` attributes that `gowin_pack` reads.
+**Смапленные** типы Yosys `SPX9`, `DPX9B` и `SDPX9B` должны быть нормализованы
+nextpnr в `SP`/`SDP`/`DP` с `BSRAM_SUBTYPE=X9`; у `gowin_pack` есть
+`get_SP_fuses`, `get_SDP_fuses`, `get_DP_fuses`, но нет `get_SPX9_fuses`,
+`get_DPX9B_fuses` или `get_SDPX9B_fuses`.  Ячейки BSRAM также несут атрибуты
+`BLK_SEL`/`INIT_RAM_*`, которые читает `gowin_pack`.
 
 `CLKDIV2`, `MULT12X12`, `MULTALU27X18`, `MULTADDALU12X12`, `PLLA`, `OSER10`,
-`TLVDS`, `IDDR`, `ODDR` and the DDR3 primitives are **not** part of the current
-routed netlist.
+`TLVDS`, `IDDR`, `ODDR` и примитивы DDR3 **не входят** в текущий трассированный
+нетлист.
 
-## 5. Risks and blockers
+## 5. Риски и блокеры
 
-1. **CLKDIV2 has no placeable BEL in the earlier netlist.**  The
-   `pnr-20261206-144612` run failed with
+1. **У CLKDIV2 нет размещаемого BEL в более раннем нетлисте.**  Прогон
+   `pnr-20261206-144612` упал с
    `ERROR: Unable to place cell 'dut.dut.u_clock.g_stub.u_pix_clkdiv2', no BELs
    remaining to implement cell type 'CLKDIV2'`.
-   `gowin_pack` does have `get_CLKDIV2_fuses`, so this is a **placer/BEL
-   resource** problem, not a fuse gap.  The current `stat-8m33` has no
-   `CLKDIV2` instance (the clock wrapper uses a DFF toggle for /2 and a counter
-   for /N).  A future synthesis that re-maps the divider to `CLKDIV2` can hit
-   the same wall.
-2. **GW5AST-138C `gowin_pack` has no 12×12/27×18 DSP fuse methods.**  The
-   `GW5AST_138C` class has `MULT9X9`, `MULT18X18`, `MULT36X36`,
-   `MULTALU18X18`, `MULTALU36X18`, `MULTADDALU18X18`, but **not**
-   `MULT12X12`, `MULTALU27X18` or `MULTADDALU12X12` (those are implemented only
-   on `GW5A_25A`).  The current netlist uses **0 DSP**, so this is not a
-   blocker now.  Enabling `BESM6_GOWIN_DSP` (9× `MULT12X12`) would make
-   `gowin_pack` fail with `AttributeError`.
-3. **BSRAM X9 type normalization is not proven end-to-end.**  Yosys emits
-   `SPX9`/`DPX9B`/`SDPX9B`; `gowin_pack` only has `get_SP_fuses`,
-   `get_SDP_fuses`, `get_DP_fuses` and looks up `BSRAM_<type>`.  The chipdb has
-   `BSRAM_SP`, `BSRAM_SDP`, `BSRAM_DP`, `BSRAM_ROM` (9-bit is a
-   `BSRAM_SUBTYPE` attribute), not `BSRAM_SPX9`/`BSRAM_DPX9B`.  If the routed
-   JSON keeps the Yosys type, `get_bsram_fuses` returns an empty set **without
-   an error** — a silently unconfigured BSRAM.  The nextpnr packer is expected
-   to normalize; the routed JSON must be checked.
-4. **BSRAM init data is in the netlist.**  The mapped JSON contains **15 488**
-   `INIT_RAM_*` occurrences (boot ROM, fonts, character pages) and 269
-   `BLK_SEL` attributes.  `gowin_pack` has an init path
-   (`add_bsram_to_init`/`get_bsram_init_map`), but the full 192-SP + video
-   BSRAM init has not been round-tripped through `gowin_pack` on this device.
-5. **Only one BUFG.**  The packer reports `BUFG 1/1 (100%)`; the design has
-   `clk_50m_i`, `clk_soc` and `clk_pix`, and the route log only shows
-   `clk_50m_i` routed as a global.  The derived clocks' global/HCLK assignment
-   must be checked in the routed JSON.  Any additional global clock (TMDS 5×, a
-   second PLL output) would exceed the single BUFG and need a different
-   clocking plan.
-6. **The mapped JSON is the trimmed measurement top, not the board top.**  It
-   has 16 ports / 33 bits and the placeholder VGA CST
-   (`tang138k_full_meas_vga.cst`).  A board `.fs` needs the full 138K CST,
-   24-bit RGB/pclk, TMDS, and the chosen DDR3/HDMI primitives; none of those are
-   in this netlist.
-7. **No routed JSON / `.fs` exists yet.**  The current netlist packs and places,
-   but the earlier attempt aborted after placement/timing at
-   `Assertion failure: d_net != nullptr` (`hwin/gowin.cc:1224`), and the X0
-   route log was still mid-route at the time of this audit (≈978 000 arcs,
-   ≈8 000 remaining).  Route completion is a prerequisite, not the finish line.
+   У `gowin_pack` есть `get_CLKDIV2_fuses`, поэтому это проблема **ресурса
+   размещателя/BEL**, а не пробел во фьюзах.  В текущем `stat-8m33` нет
+   экземпляра `CLKDIV2` (обёртка клока использует DFF-toggle для /2 и счётчик для
+   /N).  Будущий синтез, который снова замапит делитель на `CLKDIV2`, может
+   наткнуться на ту же стену.
+2. **У `gowin_pack` для GW5AST-138C нет методов фьюзов DSP 12×12/27×18.**  В
+   классе `GW5AST_138C` есть `MULT9X9`, `MULT18X18`, `MULT36X36`,
+   `MULTALU18X18`, `MULTALU36X18`, `MULTADDALU18X18`, но **нет** `MULT12X12`,
+   `MULTALU27X18` или `MULTADDALU12X12` (они реализованы только на `GW5A_25A`).
+   Текущий нетлист использует **0 DSP**, так что сейчас это не блокер.  Включение
+   `BESM6_GOWIN_DSP` (9× `MULT12X12`) приведёт к падению `gowin_pack` с
+   `AttributeError`.
+3. **Нормализация типов BSRAM X9 не доказана сквозным образом.**  Yosys выдаёт
+   `SPX9`/`DPX9B`/`SDPX9B`; у `gowin_pack` есть только `get_SP_fuses`,
+   `get_SDP_fuses`, `get_DP_fuses`, и он ищет `BSRAM_<type>`.  В chipdb есть
+   `BSRAM_SP`, `BSRAM_SDP`, `BSRAM_DP`, `BSRAM_ROM` (9-битный режим — атрибут
+   `BSRAM_SUBTYPE`), а не `BSRAM_SPX9`/`BSRAM_DPX9B`.  Если routed JSON сохранит
+   тип Yosys, `get_bsram_fuses` вернёт пустой набор **без ошибки** — молча
+   неконфигурированный BSRAM.  Ожидается, что packer nextpnr нормализует;
+   routed JSON нужно проверить.
+4. **Данные инициализации BSRAM находятся в нетлисте.**  Смапленный JSON
+   содержит **15 488** вхождений `INIT_RAM_*` (boot ROM, шрифты, страницы
+   символов) и 269 атрибутов `BLK_SEL`.  У `gowin_pack` есть путь инициализации
+   (`add_bsram_to_init`/`get_bsram_init_map`), но полная инициализация BSRAM
+   192-SP + video не прошла круговую проверку через `gowin_pack` на этом
+   устройстве.
+5. **Только один BUFG.**  Packer сообщает `BUFG 1/1 (100%)`; в дизайне есть
+   `clk_50m_i`, `clk_soc` и `clk_pix`, а лог трассировки показывает только
+   `clk_50m_i`, трассированный как глобальный.  Назначение производных клоков на
+   global/HCLK нужно проверить в routed JSON.  Любой дополнительный глобальный
+   клок (TMDS 5×, второй выход PLL) превысит единственный BUFG и потребует
+   другого плана тактирования.
+6. **Смапленный JSON — урезанный measurement top, а не board top.**  В нём
+   16 портов / 33 бита и placeholder VGA CST
+   (`tang138k_full_meas_vga.cst`).  Для `.fs` платы нужен полный CST 138K,
+   24-битный RGB/pclk, TMDS и выбранные примитивы DDR3/HDMI; ничего из этого нет
+   в данном нетлисте.
+7. **Routed JSON / `.fs` пока не существует.**  Текущий нетлист упаковывается и
+   размещается, но более ранняя попытка прервалась после размещения/тайминга на
+   `Assertion failure: d_net != nullptr` (`hwin/gowin.cc:1224`), а X0-лог
+   трассировки на момент этого аудита ещё был в середине трассировки (≈978 000
+   дуг, ≈8 000 осталось).  Завершение трассировки — предпосылка, а не финиш.
 
-## 6. Packer/run-log findings (already emitted)
+## 6. Находки packer/лога запуска (уже выведены)
 
-- **`pnr-20261206-150349` (current netlist):** all pack stages complete (`Pack
+- **`pnr-20261206-150349` (текущий нетлист):** все стадии pack завершены (`Pack
   IOBs`, `Pack FFs`, `Pack wide LUTs`, `Pack ALUs`, `Pack BSRAMs`, `Pack DSP`,
-  `Pack buffered nets`, `Pack GSR`, `Pack PINCFG`) with **no packer warning or
-  error**.  Utilisation in §3.  Placement and timing complete; the driver then
-  hits the `d_net != nullptr` assertion.
-- **`pnr-20261206-144612` (earlier CLKDIV2 netlist):** exact error
+  `Pack buffered nets`, `Pack GSR`, `Pack PINCFG`) **без предупреждений или
+  ошибок packer**.  Утилизация — в §3.  Размещение и тайминг завершены; затем
+  драйвер попадает в утверждение `d_net != nullptr`.
+- **`pnr-20261206-144612` (более ранний нетлист CLKDIV2):** точная ошибка
   `no BELs remaining to implement cell type 'CLKDIV2'`.
-- **`138k-8m33-x0` route:** globals routed (`clk_50m_i`), detailed routing in
-  progress.  No routed JSON yet.
-- **Synthesis warnings:** `brams_map_gw5a.v:114` reports
-  `PORT_A_WR_DATA` range selections out of bounds when mapping the 48-bit
-  memory.  This is a synthesis/mapping warning to review against the intended
-  48-bit word layout; it is not a packer error, but it is on the `.fs` checklist
-  for the main memory.
-- **`setundef.log`:** `_x0` is `read_json original; setundef -zero; write_json`;
-  no cell-type change.
+- **Трассировка `138k-8m33-x0`:** глобальные цепи трассированы (`clk_50m_i`),
+  детальная трассировка в процессе.  Routed JSON пока нет.
+- **Предупреждения синтеза:** `brams_map_gw5a.v:114` сообщает о выборе диапазонов
+  `PORT_A_WR_DATA` вне границ при маппинге 48-битной памяти.  Это предупреждение
+  синтеза/маппинга, которое нужно сверить с предполагаемой раскладкой 48-битного
+  слова; это не ошибка packer, но оно в чек-листе `.fs` для основной памяти.
+- **`setundef.log`:** `_x0` — это `read_json original; setundef -zero; write_json`;
+  изменения типа ячеек нет.
 
-## 7. Checklist before claiming a bitstream
+## 7. Чек-лист перед заявлением о битстриме
 
-Run only after the 8.33 MHz route is complete and the heavy-job lock is free.
+Запускайте только после завершения трассировки 8.33 MHz и освобождения
+блокировки тяжёлой задачи.
 
-1. **Route completes:** a `*-routed-*.json` exists, nextpnr exits 0, and the
-   log contains no `ERROR`, `no BELs remaining`, `unable to pack/place` or
+1. **Трассировка завершена:** существует `*-routed-*.json`, nextpnr завершился с
+   кодом 0, а в логе нет `ERROR`, `no BELs remaining`, `unable to pack/place` или
    `assertion_failure`.
-2. **Routed-JSON audit:** no `CLKDIV2` instance; no `MULT12X12` /
-   `MULTALU27X18` / `MULTADDALU12X12`; exactly one `BUFG`, `GSR`, `PINCFG`;
-   BSRAM cells are generic `SP`/`SDP`/`DP` with `BSRAM_SUBTYPE` for the X9
-   modes.  If the routed JSON still says `SPX9`/`DPX9B`/`SDPX9B`, stop and
-   either normalize or prove `gowin_pack` accepts them.
-3. **Run `gowin_pack`:** `gowin_pack -d GW5AST-138C -o <design>.fs
-   <routed>.json`; record exit code, tool version (apycula
-   `0.37.dev7+ge6dc4a6bc`), `.fs` size and SHA-256.
-4. **BSRAM-init round trip:** before the full design, pack/unpack a small
-   BSRAM with `INIT_RAM_*` data and compare; then confirm the full `.fs` has the
-   boot ROM/font/character init content (or that `gowin_pack`'s init path ran
-   with no empty-fuse result).
-5. **Clock/resource audit:** confirm the single `BUFG` is the intended global
-   clock and the derived `clk_soc`/`clk_pix` are on the intended HCLK/local
-   resources; do not add TMDS/5× or a second PLL to this profile.
-6. **I/O audit:** all top-level ports in the CST; the measurement top is not a
-   board bitstream.  For the board top, add the full Dock CST/TMDS and resolve
-   the DDR3/HDMI choices.
-7. **Only then** call it a produced bitstream.  Record fmax/WNS separately from
-   P&R; a `.fs` is not a timing, board or hardware claim.
-8. **Never** enable `BESM6_GOWIN_DSP` on GW5AST-138C until apycula implements
-   the 12×12/27×18 fuse methods; the current LUT FPU is the supported path.
-9. If a `CLKDIV2` reappears, treat it as a **clock-plan/BEL** issue first; do
-   not assume `gowin_pack` will save it.
+2. **Аудит routed JSON:** нет экземпляра `CLKDIV2`; нет `MULT12X12` /
+   `MULTALU27X18` / `MULTADDALU12X12`; ровно один `BUFG`, `GSR`, `PINCFG`;
+   ячейки BSRAM — общие `SP`/`SDP`/`DP` с `BSRAM_SUBTYPE` для режимов X9.  Если
+   routed JSON всё ещё говорит `SPX9`/`DPX9B`/`SDPX9B`, остановитесь и либо
+   нормализуйте, либо докажите, что `gowin_pack` их принимает.
+3. **Запустите `gowin_pack`:** `gowin_pack -d GW5AST-138C -o <design>.fs
+   <routed>.json`; зафиксируйте код выхода, версию инструмента (apycula
+   `0.37.dev7+ge6dc4a6bc`), размер `.fs` и SHA-256.
+4. **Круговая проверка инициализации BSRAM:** до полного дизайна упакуйте/распакуйте
+   небольшой BSRAM с данными `INIT_RAM_*` и сравните; затем подтвердите, что
+   полный `.fs` содержит содержимое инициализации boot ROM/шрифтов/символов (или
+   что путь инициализации `gowin_pack` отработал без пустого результата фьюзов).
+5. **Аудит клоков/ресурсов:** подтвердите, что единственный `BUFG` — нужный
+   глобальный клок, а производные `clk_soc`/`clk_pix` находятся на нужных
+   ресурсах HCLK/локальных; не добавляйте TMDS/5× или второй PLL в этот профиль.
+6. **Аудит I/O:** все порты верхнего уровня в CST; measurement top — не битстрим
+   платы.  Для board top добавьте полный Dock CST/TMDS и разрешите выбор
+   DDR3/HDMI.
+7. **Только затем** называйте это произведённым битстримом.  Фиксируйте fmax/WNS
+   отдельно от P&R; `.fs` — не заявление о тайминге, плате или железе.
+8. **Никогда** не включайте `BESM6_GOWIN_DSP` на GW5AST-138C, пока apycula не
+   реализует методы фьюзов 12×12/27×18; текущий LUT FPU — поддерживаемый путь.
+9. Если `CLKDIV2` появится снова, рассматривайте это сначала как проблему
+   **clock-plan/BEL**; не предполагайте, что `gowin_pack` её спасёт.
 
-## 8. Non-claims
+## 8. Отсутствие заявлений
 
-This document is static analysis of an existing mapped JSON, the installed
-chipdb and the `gowin_pack`/apycula source.  It does **not** claim a fit,
-routed design, fmax, WNS, timing closure, `.fs`, board bitstream, PLL lock,
-HDMI link or hardware behaviour.  The 8.33 MHz route was still running and no
-routed JSON or `.fs` existed when the original audit was taken.
+Этот документ — статический анализ существующего смапленного JSON, установленного
+chipdb и исходников `gowin_pack`/apycula.  Он **не** заявляет fit,
+трассированный дизайн, fmax, WNS, закрытие таймингов, `.fs`, битстрим платы,
+захват PLL, HDMI-линк или поведение железа.  Трассировка 8.33 MHz ещё шла, и на
+момент исходного аудита routed JSON или `.fs` не существовало.
 
-## 9. Post-route checker result (2026-12-06)
+## 9. Результат post-route проверки (2026-12-06)
 
-The constrained 8.33 MHz run later completed and wrote:
+Ограниченный прогон 8.33 MHz позже завершился и записал:
 
-| Item | Value |
+| Пункт | Значение |
 |---|---|
 | Routed JSON | `…\138k-8m33-x0\pnr-20261206-152206\besm6_tang138k_full_meas_8m33_x0-routed-b0.5-s1.json` |
-| Size / SHA-256 | 371 728 199 B / `C7659BA24590A2241EC7B0B5DFF529E3C2870DA43156F8E61372DB1894EBFC22` |
-| `.fs` artifact | `…\besm6_tang138k_full_meas_8m33_x0-b0.5-s1.fs`, 41 746 156 B / `F37118BF176530499080772930C881585E6DB25A3956EF51598474074967FC88` |
-| Manifest caveat | `-NoSdc`; all clocks compared to 8.333 MHz; pixel domain **FAIL vs 25 MHz**, not checked against 40 ns.  This is **not** timing closure. |
+| Размер / SHA-256 | 371 728 199 B / `C7659BA24590A2241EC7B0B5DFF529E3C2870DA43156F8E61372DB1894EBFC22` |
+| Артефакт `.fs` | `…\besm6_tang138k_full_meas_8m33_x0-b0.5-s1.fs`, 41 746 156 B / `F37118BF176530499080772930C881585E6DB25A3956EF51598474074967FC88` |
+| Оговорка manifest | `-NoSdc`; все клоки сравнивались с 8.333 MHz; пиксельный домен **FAIL против 25 MHz**, не проверялся против 40 ns.  Это **не** закрытие таймингов. |
 
-Checker command (read-only; no nextpnr/Yosys/`gowin_pack`):
+Команда проверки (только чтение; без nextpnr/Yosys/`gowin_pack`):
 
 ```powershell
 python -X utf8 tools/check_routed_primitives.py `
@@ -261,35 +263,35 @@ python -X utf8 tools/check_routed_primitives.py `
   --expected-stat C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33\stat-8m33.json
 ```
 
-Result: **PASS, exit 0**.
+Результат: **PASS, exit 0**.
 
-| Check | Result |
+| Проверка | Результат |
 |---|---|
 | `CLKDIV2` | 0 — OK |
-| DSP (`MULT*`/`PADD*`) | none — OK |
-| BSRAM types | `SP` 200, `DP` 20, `SDP` 2; total 222 — **normalized** |
-| Un-normalized X9 (`SPX9`/`DPX9B`/`SDPX9B`) | none |
-| `BSRAM_SUBTYPE` tokens | 222 / 222 — OK |
+| DSP (`MULT*`/`PADD*`) | нет — OK |
+| Типы BSRAM | `SP` 200, `DP` 20, `SDP` 2; всего 222 — **нормализовано** |
+| Ненормализованные X9 (`SPX9`/`DPX9B`/`SDPX9B`) | нет |
+| Токены `BSRAM_SUBTYPE` | 222 / 222 — OK |
 | `BUFG` / `GSR` / `PINCFG` | 1 / 1 / 1 — OK |
-| Constants / clock spine | `GOWIN_GND` 1, `GOWIN_VCC` 1, `SPINE_SELECT` 1 |
-| LUT bucket | 71 899 vs 60 434 mapped (**1.19x**) — OK |
-| DFF bucket | 17 752 vs 17 751 (**1.00x**) — OK |
-| ALU bucket | 12 140 vs 11 233 (**1.08x**) — OK |
-| BSRAM bucket | 222 vs 222 (**1.00x**) — OK |
+| Константы / клок-спайн | `GOWIN_GND` 1, `GOWIN_VCC` 1, `SPINE_SELECT` 1 |
+| Корзина LUT | 71 899 против 60 434 смапленных (**1.19x**) — OK |
+| Корзина DFF | 17 752 против 17 751 (**1.00x**) — OK |
+| Корзина ALU | 12 140 против 11 233 (**1.08x**) — OK |
+| Корзина BSRAM | 222 против 222 (**1.00x**) — OK |
 
-The routed JSON's cell types are `LUT4` 40 851, `LUT3` 19 988, `DFFCE` 15 253,
+Типы ячеек routed JSON — `LUT4` 40 851, `LUT3` 19 988, `DFFCE` 15 253,
 `ALU` 12 140, `MUX2_LUT5` 7 204, `LUT2` 6 883, `LUT1` 4 177, `DFFRE` 1 329,
 `DFFPE` 734, `MUX2_LUT6` 691, `DFFE` 427, `MUX2_LUT7` 257, `SP` 200,
 `MUX2_LUT8` 89, `OBUF` 27, `DP` 20, `DFFSE` 6, `IBUF` 6, `DFF` 3, `SDP` 2,
 `BUFG` 1, `SPINE_SELECT` 1, `PINCFG` 1, `GSR` 1, `GOWIN_GND` 1, `GOWIN_VCC` 1.
 
-A negative-control run on a synthetic routed JSON containing `CLKDIV2`,
-`MULT12X12` and `SPX9` exits **1** and lists the blockers; the checker is not a
-no-op.
+Негативный контрольный прогон на синтетическом routed JSON с `CLKDIV2`,
+`MULT12X12` и `SPX9` завершается с кодом **1** и перечисляет блокеры; проверка не
+является пустышкой.
 
-**Interpretation:** for this routed netlist, the primitive/BEL/fuse-type
-preconditions are satisfied: the BSRAM X9 types were normalized by nextpnr,
-there is no `CLKDIV2`/DSP, and the single `BUFG`/`GSR`/`PINCFG` are present.
-This does **not** validate the `.fs`, the `-NoSdc` timing, the pixel-clock
-constraint, the board pinout or the hardware.  The `.fs` exists as an artifact
-of the constrained run; no fit/bitstream/timing claim follows.
+**Интерпретация:** для этого трассированного нетлиста предпосылки по
+примитивам/BEL/типам фьюзов выполнены: типы BSRAM X9 нормализованы nextpnr, нет
+`CLKDIV2`/DSP, а единственные `BUFG`/`GSR`/`PINCFG` присутствуют.  Это **не**
+валидирует `.fs`, тайминг `-NoSdc`, констрейнт пиксельного клока, pinout платы
+или железо.  `.fs` существует как артефакт ограниченного прогона; никакого
+заявления о fit/битстриме/тайминге из этого не следует.

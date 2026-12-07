@@ -304,7 +304,7 @@ def test_docs_record_evidence_and_caveats() -> None:
     text = DOC.read_text(encoding="utf-8")
     for token in (
         "PLACEHOLDER", "VERIFY-SCHEMATIC", "0.7 Vpp", "75 ohm",
-        "UART-only", "not about a monitor", "schematic", "11",
+        "только uart", "не про монитор", "схем", "11",
         "5", "bsram", "tb_besm6_tang_vga_board", "tang_vga_60k.cst",
     ):
         assert token.lower() in text.lower(), token

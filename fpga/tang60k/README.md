@@ -1,41 +1,40 @@
-# BESM-6 on Sipeed Tang Mega 60K Dock
+# БЭСМ-6 на Sipeed Tang Mega 60K Dock
 
-Board: **Sipeed Tang Mega 60K Dock**, Gowin **GW5AT-LV60PG484A** (Arora V),
-partnumber in the OSS chipdb: `GW5AT-LV60PG484AC1/I0`, package `PBGA484A`.
+Плата: **Sipeed Tang Mega 60K Dock**, Gowin **GW5AT-LV60PG484A** (Arora V),
+номер детали в OSS chipdb: `GW5AT-LV60PG484AC1/I0`, корпус `PBGA484A`.
 
-This profile reuses the shared Tang BESM-6 SoC top and is deliberately a
-**32K-only** build.  It does not duplicate the RTL: `besm6_tang60k_top` is a
-thin board wrapper around `besm6_tang138k_top`.
+Этот профиль использует общий топ SoC БЭСМ-6 для Tang и намеренно собирается
+**только с 32K**.  Он не дублирует RTL: `besm6_tang60k_top` — тонкая
+board-обёртка вокруг `besm6_tang138k_top`.
 
-## 1. Device resources
+## 1. Ресурсы устройства
 
-| Resource | GW5AT-60B |
+| Ресурс | GW5AT-60B |
 |---|---:|
 | LUT4 | **59 904** |
 | DFF | **59 904** |
-| BSRAM | **118 blocks** (2,124 Kbit) |
-| DSP / 18x18 multiplier | **118** (vendor; OSS chipdb does not expose them) |
-| PLL | **8** (vendor; OSS chipdb shows 3 PLLA) |
+| BSRAM | **118 блоков** (2,124 Kbit) |
+| DSP / умножитель 18x18 | **118** (вендор; OSS chipdb их не показывает) |
+| PLL | **8** (вендор; OSS chipdb показывает 3 PLLA) |
 | IOB | **308** |
 | DDR3 | **512 MiB** |
 | HDMI/DVI | **1x TX/RX** |
-| USB3 | CH569 (device, not host) |
-| SD | 1x SDIO/MMC or SPI |
-| User keys | 3 + reconfig |
+| USB3 | CH569 (device, а не host) |
+| SD | 1x SDIO/MMC или SPI |
+| Пользовательские клавиши | 3 + reconfig |
 
-The LUT/BSRAM/IOB rows are OSS chipdb counts; the DSP/PLL/DDR3/HDMI rows are
-from the Sipeed wiki and are not fit results.  The 60K device is roughly 43 %
-of the 138K LUT/FF budget and about 35 % of its BSRAM.  The BSRAM word counts
-below (96 / 192 / 384) are `synth_gowin -family gw5a` mapping measurements for
-the current `besm6_mem_bsram`, not placement/fit results.
+Строки LUT/BSRAM/IOB — счётчики OSS chipdb; строки DSP/PLL/DDR3/HDMI — из вики
+Sipeed, и это не результаты fit.  Устройство 60K — примерно 43 % бюджета
+LUT/FF от 138K и около 35 % его BSRAM.  Приведённые ниже счётчики слов BSRAM
+(96 / 192 / 384) — измерения отображения `synth_gowin -family gw5a` для текущего
+`besm6_mem_bsram`, а не результаты размещения/fit.
 
-### 1.1. Monitor, HDMI and keyboard
+### 1.1. Монитор, HDMI и клавиатура
 
-The 60K and 138K Dock share the same dockboard (`TANG MEGA NEO`).  The
-**HDMI/DVI TX** TMDS pins from the Sipeed `cam_dvi` example (`NEO_DOCK.cst`)
-are:
+Dock 60K и 138K используют одну и ту же dockboard (`TANG MEGA NEO`).  TMDS-пины
+**HDMI/DVI TX** из примера Sipeed `cam_dvi` (`NEO_DOCK.cst`):
 
-| Signal | Pins |
+| Сигнал | Пины |
 |---|---|
 | `tmds_d_p_0[0]` | J14, H14 |
 | `tmds_d_p_0[1]` | J15, H15 |
@@ -43,174 +42,178 @@ are:
 | `tmds_clk_p_0` | G15, G16 |
 | `hpd_en` | K13 |
 
-The Sipeed `cam_dvi` demo drives 720p60/30 TMDS using the **Gowin DVI TX IP**
-(`DVI_TX_Top.v`) plus a TMDS PLL; it is a vendor-IP flow, not an OSS
-`nextpnr` drop-in.  The 60K demo also requires the Gowin `VCCX` setting to
-1.8 V.  The Sipeed example is CC BY-SA 4.0; the generated DVI TX/TMDS PLL
-sources may also carry Gowin IP terms, so check licensing before importing
-them into this MIT repo.
+Демо Sipeed `cam_dvi` выдаёт TMDS 720p60/30 с помощью **Gowin DVI TX IP**
+(`DVI_TX_Top.v`) и TMDS PLL; это поток с вендорским IP, а не drop-in для OSS
+`nextpnr`.  Демо 60K также требует установки Gowin `VCCX` в 1.8 V.  Пример
+Sipeed — CC BY-SA 4.0; сгенерированные источники DVI TX/TMDS PLL тоже могут
+содержать условия Gowin IP, поэтому проверьте лицензирование, прежде чем
+импортировать их в этот MIT-репозиторий.
 
-This repository now has an optional **640×480@60** HDMI/DVI TX wrapper
-(`sv/rtl/video/besm6_hdmi_tx.sv`, `sv/rtl/video/besm6_tmds_encoder.sv`) with a portable
-TMDS encoder and a Gowin `OSER10`/`ELVDS_OBUF` PHY behind `PHY_IMPL=1`.
-The default `PHY_IMPL=0` ties the TMDS outputs low.  The wrapper is
-**not board-tested**, and there is still no video timing controller: the
-caller supplies `pclk`, `rgb`, `hsync`, `vsync`, `de`.  See
-[`docs/hdmi-tx.md`](../../docs/boards.md) for the pin table, clocking,
-VCCX/HPD, licensing and the Gowin-EDA versus OSS integration path.  The
-Dock TMDS/HPD constraints are in `tang60k_hdmi.cst`.
+Теперь в этом репозитории есть опциональная обёртка **HDMI/DVI TX 640×480@60**
+(`sv/rtl/video/besm6_hdmi_tx.sv`, `sv/rtl/video/besm6_tmds_encoder.sv`) с
+переносимым TMDS-кодером и PHY Gowin `OSER10`/`ELVDS_OBUF` за `PHY_IMPL=1`.
+По умолчанию `PHY_IMPL=0` притягивает выходы TMDS к низкому уровню.  Обёртка
+**не проверена на плате**, и контроллера видеотайминга по-прежнему нет:
+вызывающий код подаёт `pclk`, `rgb`, `hsync`, `vsync`, `de`.  Таблицу пинов,
+тактирование, VCCX/HPD, лицензирование и путь интеграции Gowin-EDA против OSS
+см. в [`docs/hdmi-tx.md`](../../docs/boards.md).  Ограничения TMDS/HPD Dock — в
+`tang60k_hdmi.cst`.
 
-**Keyboard:** the Dock has no PS/2 and no USB host port.  The USB3 port is a
-CH569 device; the USB-C debug port is JTAG/UART.  Practical options:
+**Клавиатура:** на Dock нет PS/2 и нет порта USB host.  Порт USB3 — это CH569
+device; отладочный порт USB-C — JTAG/UART.  Практические варианты:
 
-1. **UART terminal** on a PC via the onboard USB-JTAG/UART (easiest).
-2. **PS/2 keyboard** on PMOD/2x20P with a level shifter or USB-to-PS/2
-   adapter; add a PS/2 receiver to the design.
-3. **USB keyboard** via a USB-to-PS/2 adapter; a native USB host controller
-   is not available on this Dock.
+1. **UART-терминал** на ПК через встроенный USB-JTAG/UART (проще всего).
+2. **Клавиатура PS/2** на PMOD/2x20P с преобразователем уровней или адаптером
+   USB-to-PS/2; добавьте в дизайн приёмник PS/2.
+3. **USB-клавиатура** через адаптер USB-to-PS/2; нативного контроллера USB host
+   на этом Dock нет.
 
-The three user keys can switch video pages (АЦПУ / терминал / debug) without
-a keyboard.
+Три пользовательские клавиши могут переключать видеостранцы (АЦПУ / терминал /
+debug) без клавиатуры.
 
-The merged text video/UI core (`besm6_video_text`) measures **5 312 LUT +
-11 BSRAM** in full mode and **3 849 LUT + 5 BSRAM** with
-`COMPACT_PAGES=1`.  On the 60K, compact video gives **96 main + 5 video + 3 SD
-= 104/118 BSRAM** (14 free); full mode is 110/118.  The full SoC fit still
-decides whether video fits; the 138K (340 BSRAM) is the safe target.
+Слитое ядро текстового видео/UI (`besm6_video_text`) занимает **5 312 LUT +
+11 BSRAM** в полном режиме и **3 849 LUT + 5 BSRAM** при `COMPACT_PAGES=1`.  На
+60K компактное видео даёт **96 main + 5 video + 3 SD = 104/118 BSRAM** (14
+свободны); полный режим — 110/118.  Помещается ли видео, всё равно решает fit
+полного SoC; безопасная цель — 138K (340 BSRAM).
 
-The 60K top now instantiates the video/UI glue with `VIDEO_COMPACT=1` and
-drives both the SoC and pixel domains from `besm6_tang_clock`.  The default
-`PLL_IMPL=0` stub divides the 50 MHz V22 oscillator by 2 to 25 MHz; it is not
-the exact 25.175 MHz VGA clock and the 5x HDMI clock is unavailable.  See
-[`docs/tang-video-ui.md`](../../docs/tang-video-ui.md) for the PLL seam, CDC
-policy and reset polarity.
+Топ 60K теперь инстанцирует связку видео/UI с `VIDEO_COMPACT=1` и тактирует и
+домен SoC, и пиксельный домен от `besm6_tang_clock`.  Stub по умолчанию
+`PLL_IMPL=0` делит осциллятор 50 MHz на V22 на 2, давая 25 MHz; это не точный
+такт VGA 25.175 MHz, а 5x-такт HDMI недоступен.  О PLL-seam, политике CDC и
+полярности сброса см. [`docs/tang-video-ui.md`](../../docs/tang-video-ui.md).
 
-The PS/2 receiver, page selector and UART terminal key mapper are described in
-[`docs/keyboard-input.md`](../../docs/keyboard-input.md) and are now wired into
-this board top through `besm6_tang_video_ui` / `besm6_tang_input`.  The real
-user-key locations are in [`tang60k_dock.cst`](tang60k_dock.cst):
-`key_i[0]`=AB13, `key_i[1]`=Y12, and AA13=`dock_rst_n_i` (active-low reset).
-`key_i[2]`/home is not separately mapped on the Dock; add a PMOD key if needed.
-The PS/2 pins are not assigned because the PMOD/2x20P map must come from the
-Dock schematic.  The board has no USB host, so a USB keyboard needs a
-USB-to-PS/2 adapter.  No on-board keyboard input is claimed.
+Приёмник PS/2, селектор страниц и маппер клавиш UART-терминала описаны в
+[`docs/keyboard-input.md`](../../docs/keyboard-input.md) и теперь подключены к
+этому board-топу через `besm6_tang_video_ui` / `besm6_tang_input`.  Реальные
+расположения пользовательских клавиш — в [`tang60k_dock.cst`](tang60k_dock.cst):
+`key_i[0]`=AB13, `key_i[1]`=Y12, AA13=`dock_rst_n_i` (сброс активным низким
+уровнем).  `key_i[2]`/home на Dock отдельно не отображена; при необходимости
+добавьте клавишу на PMOD.  Пины PS/2 не назначены, потому что карту PMOD/2x20P
+нужно брать из схемы Dock.  На плате нет USB host, поэтому USB-клавиатуре нужен
+адаптер USB-to-PS/2.  Ввод с встроенной клавиатуры не заявляется.
 
-## 2. Memory architecture
+## 2. Архитектура памяти
 
-| Region | Backend | Fits? |
+| Область | Backend | Помещается? |
 |---|---|---|
-| main 32K × 48 (1.5 Mbit) | on-chip BSRAM, **96 SP blocks** (measured mapping) | **yes, ~81 % of BSRAM** |
-| main 64K × 48 (3.0 Mbit) | on-chip BSRAM, **192 blocks** | **no** (118 blocks) |
-| main 128K × 48 (6.29 Mbit) | DDR3 / external SRAM | **no on-chip** (384 blocks) |
-| drums 0..23 (24 × 32K words, 4.72 MB) | **SD store by default** (`DRUM_ON_SD=1`); DDR3 seam optional | yes (SD capacity); no BSRAM fit |
-| tapes/disks (dense images) | SD SPI store | yes, SD capacity |
-| SD page cache (1024 × 48) | **3 SPX9** (single-write-port BSRAM; measured `synth_gowin`) | yes |
+| main 32K × 48 (1.5 Mbit) | on-chip BSRAM, **96 SP-блоков** (измеренное отображение) | **да, ~81 % BSRAM** |
+| main 64K × 48 (3.0 Mbit) | on-chip BSRAM, **192 блока** | **нет** (118 блоков) |
+| main 128K × 48 (6.29 Mbit) | DDR3 / внешняя SRAM | **не on-chip** (384 блока) |
+| барабаны 0..23 (24 × 32K слов, 4.72 MB) | **SD store по умолчанию** (`DRUM_ON_SD=1`); DDR3 seam опционален | да (ёмкость SD); в BSRAM не помещается |
+| ленты/диски (плотные образы) | SD SPI store | да, ёмкость SD |
+| кэш страницы SD (1024 × 48) | **3 SPX9** (BSRAM с одним портом записи; измерено `synth_gowin`) | да |
 
-`synth_gowin -family gw5a -top besm6_media_sd_store` maps the page cache to
-**3 SPX9** with exactly **one memory write port**.  That run includes the whole
-SD store plus `besm6_sd_spi` and the 4096-bit sector buffers, so its module
-totals are 19,481 LUT1–4 + 2,557 MUX2_LUT5–8, 12,720 DFFCE + 20 DFFPE, 249 ALU;
-these are mapping counts, not a fit or timing result.
+`synth_gowin -family gw5a -top besm6_media_sd_store` отображает кэш страниц в
+**3 SPX9** ровно с **одним портом записи памяти**.  Этот прогон включает весь SD
+store плюс `besm6_sd_spi` и 4096-битные буферы секторов, поэтому его модульные
+итоги — 19 481 LUT1–4 + 2 557 MUX2_LUT5–8, 12 720 DFFCE + 20 DFFPE, 249 ALU;
+это счётчики отображения, а не результат fit или тайминга.
 
-`besm6_tang60k_top` fixes `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0`,
-`DRUM_ON_SD=1` and `PIPE_CORE=1`:
+`besm6_tang60k_top` фиксирует `MEM_PROFILE=0`, `DRUM_BSRAM_BANKS=0`,
+`DRUM_ON_SD=1` и `PIPE_CORE=1`:
 
-- 32K main memory is on-chip BSRAM;
-- the **pipeline core** (`besm6_cpu_top_pipe`, CPI 2.9194) is selected;
-  `PIPE_CORE=0` restores the golden core (CPI 4.190) for comparison;
-- drums, tapes and disks all live on the SD-backed dense media store; the SD
-  image covers the 4.72 MB drum range, and the 1024-word page cache bounds the
-  12-sector page-change cost;
-- a drum bank is **not** mapped to BSRAM (one 32K-word bank would need another
-  96 blocks, which does not fit next to 32K main);
-- `DRUM_ON_SD=0` selects `besm6_drum_store` instead (no BSRAM bank fits on the
-  60K; the word interface is reserved for a future DDR3 controller).
+- основная память 32K — on-chip BSRAM;
+- выбрано **pipeline-ядро** (`besm6_cpu_top_pipe`, CPI 2.9194); `PIPE_CORE=0`
+  возвращает golden-ядро (CPI 4.190) для сравнения;
+- барабаны, ленты и диски живут в плотном media store на SD; образ SD покрывает
+  диапазон барабанов 4.72 MB, а кэш страниц на 1024 слова ограничивает цену
+  смены страницы в 12 секторов;
+- банк барабана **не** отображается в BSRAM (одному банку на 32K слов
+  потребовалось бы ещё 96 блоков, что не помещается рядом с 32K main);
+- `DRUM_ON_SD=0` вместо этого выбирает `besm6_drum_store` (на 60K не помещается
+  ни один банк BSRAM; word-интерфейс зарезервирован под будущий контроллер
+  DDR3).
 
-The media split is implemented by `besm6_media_router`: without `DRUM_ON_SD`,
-`addr < 0xC0000` goes to the drum backend and `addr >= 0xC0000` to the SD
-dense-disk store.  With the 60K default `DRUM_ON_SD=1`, the whole map
-(including drums) goes to SD.
+Разделение media реализует `besm6_media_router`: без `DRUM_ON_SD`
+`addr < 0xC0000` идёт в backend барабанов, а `addr >= 0xC0000` — в плотный
+дисковый store на SD.  При значении 60K по умолчанию `DRUM_ON_SD=1` вся карта
+(включая барабаны) идёт на SD.
 
-The 60K wrapper also defaults `MEDIA_SD_BASE_SECTOR = 24576` (12 MiB), which
-leaves LBA 0..24575 free for the FAT/menu image described in
-[`docs/dub-loader.md`](../../docs/dub-loader.md).  Set it to 0 for the legacy
-media-only card image.
+Обёртка 60K также задаёт по умолчанию `MEDIA_SD_BASE_SECTOR = 24576` (12 MiB),
+оставляя LBA 0..24575 свободными для образа FAT/меню, описанного в
+[`docs/dub-loader.md`](../../docs/dub-loader.md).  Установите 0 для прежнего
+образа карты только с media.
 
-`besm6_tang60k_top` also defaults **`SD_MENU = 1`**.  This wires the merged
-FAT/`.JOB` loader in through `besm6_tang_sd_menu`:
+`besm6_tang60k_top` также задаёт по умолчанию **`SD_MENU = 1`**.  Это
+подключает слитый загрузчик FAT/`.JOB` через `besm6_tang_sd_menu`:
 
-- SD init -> FAT scan -> UART terminal menu (`F1`/`F2`/`F3` select, `Enter`
-  load, `R` rescan) -> selected `.JOB` to media drum 1 (`0x008000`) -> flush ->
-  hand the card to `besm6_media_sd_store` -> re-init -> released SoC;
-- the physical USB-JTAG/UART is owned by the menu until handover; the hosted
-  SoC is held in reset and then takes the same UART;
-- while the menu is active LED6 shows `menu_ready` and LED7 shows
-  `menu_error`; after handover they return to halt/trap and MMU-fault;
-- no pin/CST change is required.  This mode assumes `DRUM_ON_SD=1` (the 60K
-  default); with `DRUM_ON_SD=0` the loaded drum image would live in the SD
-  store but drum reads would go to `besm6_drum_store` instead.
+- инициализация SD -> скан FAT -> меню UART-терминала (`F1`/`F2`/`F3` — выбор,
+  `Enter` — загрузка, `R` — повторный скан) -> выбранный `.JOB` в барабан media
+  1 (`0x008000`) -> flush -> карта передаётся `besm6_media_sd_store` -> повторная
+  инициализация -> освобождённый SoC;
+- физический USB-JTAG/UART принадлежит меню до передачи; hosted SoC удерживается
+  в сбросе, а затем забирает тот же UART;
+- пока меню активно, LED6 показывает `menu_ready`, а LED7 — `menu_error`; после
+  передачи они возвращаются к halt/trap и MMU-fault;
+- изменения пинов/CST не требуются.  Этот режим предполагает `DRUM_ON_SD=1`
+  (значение 60K по умолчанию); при `DRUM_ON_SD=0` загруженный образ барабана жил
+  бы в SD store, но чтения барабана шли бы в `besm6_drum_store`.
 
-Set `SD_MENU=0` to restore the legacy single-store media-only path.  The
-simulation smoke/paging runs still use `besm6_media_stub` regardless of this
-parameter.  The loader path is verified by
-`tests/test_besm6_tang_sd_menu.py`; it is **not** a real-card or fit result.
+Установите `SD_MENU=0`, чтобы вернуть прежний путь с единственным store только
+для media.  Smoke/paging в симуляции по-прежнему используют `besm6_media_stub`
+независимо от этого параметра.  Путь загрузчика проверен
+`tests/test_besm6_tang_sd_menu.py`; это **не** результат на реальной карте и не
+fit.
 
-## 3. What is verified
+## 3. Что проверено
 
-- Icarus elaboration of `besm6_tang60k_top` (32K wrapper) with `SD_MENU=1`;
-- the shared Tang boot smoke (`TB_BESM6_TANG138K PASS`) under the 60K filelist;
-- the paged-MMU integration test (`TB_BESM6_TANG138K_PAGING PASS`);
-- the SD-menu board-wrapper integration bench
-  (`tests/test_besm6_tang_sd_menu.py`: FAT scan, UART F1+Enter, drum-1 job
-  write, handover owner/idle state, post-handover media write/flush/read);
-- the media-router/drum-store directed TB
-  (`sv/tb/tb_besm6_media_router.sv`): drum bank 0 read/write, absent-bank error,
-  and drum/disk isolation;
-- OSS tooling accepts the device for P&R and bitstream packing:
-  `nextpnr-himbaechel --device GW5AT-LV60PG484AC1/I0` and
-  `gowin_pack -d GW5AT-60B` (validated on a tiny design).
-- **Core-only pipeline P&R** (`besm6_core_pipe_ooc`) on GW5AT-60B:
+- Icarus elaboration `besm6_tang60k_top` (обёртка 32K) с `SD_MENU=1`;
+- общий boot smoke Tang (`TB_BESM6_TANG138K PASS`) со списком файлов 60K;
+- тест интеграции paged-MMU (`TB_BESM6_TANG138K_PAGING PASS`);
+- стенд интеграции board-обёртки SD-меню
+  (`tests/test_besm6_tang_sd_menu.py`: скан FAT, UART F1+Enter, запись job в
+  барабан 1, состояние owner/idle при передаче, запись/flush/чтение media после
+  передачи);
+- directed TB media-router/drum-store (`sv/tb/tb_besm6_media_router.sv`):
+  чтение/запись банка барабана 0, ошибка отсутствующего банка и изоляция
+  барабан/диск;
+- OSS-инструменты принимают устройство для P&R и упаковки bitstream:
+  `nextpnr-himbaechel --device GW5AT-LV60PG484AC1/I0` и
+  `gowin_pack -d GW5AT-60B` (проверено на крошечном дизайне).
+- **P&R только ядра pipeline** (`besm6_core_pipe_ooc`) на GW5AT-60B:
   **21.37 MHz** (beta=0.8), 24 967 LUT4 (41.7 %), 4 484 FF, 0 BSRAM,
-  3 504 ALU; bitstream 17.3 MB.  The **default heap placer failed** to find
-  a legal placement; `--placer-heap-beta 0.8` was required.  175 hold/min
-  violations and 11 warnings; experimental CST, **not board sign-off**.
+  3 504 ALU; bitstream 17.3 MB.  **Плейсер heap по умолчанию не смог** найти
+  легальное размещение; потребовался `--placer-heap-beta 0.8`.  175 нарушений
+  hold/min и 11 предупреждений; экспериментальный CST, **не sign-off платы**.
 
-## 4. What is not claimed
+## 4. Что не заявляется
 
-- No Gowin fit/P&R, timing closure, board-level fmax or full-design bitstream
-  for this profile.
-- No module-level resource count yet for the new `besm6_tang_sd_menu` wrapper
-  (the `synth_gowin` run was postponed to protect a concurrent full-SoC job).
-- No working DDR3 drum controller: the default 60K build routes drums to SD;
-  `besm6_drum_store` is the optional BSRAM/behavioural/drum-controller seam.
-- No real SD card, SPI electrical timing or hot-plug test.
-- Pin locations in `tang60k_dock.cst` are the real Sipeed Dock locations, but
-  the file is not board-tested and the 60K UART RX IO standard, key polarity
-  inversion and CD/WP tie-offs still need review.  See
-  [`docs/boards.md`](../../docs/boards.md).  The old
-  `tang60k_placeholder.cst` is fake and is no longer used by the Gowin
-  template.
-- The OSS experiment file `tang60k_oss_experimental.cst` uses valid GW5AT-60B
-  I/O tokens but is **not** the Dock pinout; it also uses
-  `disable_gp_clock_routing`, so its timing would be an estimate, not a board
-  sign-off.
+- Ни Gowin fit/P&R, ни закрытия тайминга, ни board-level fmax, ни bitstream
+  полного дизайна для этого профиля.
+- Пока нет модульного счётчика ресурсов для новой обёртки `besm6_tang_sd_menu`
+  (прогон `synth_gowin` отложен, чтобы не мешать параллельной задаче полного
+  SoC).
+- Нет работающего контроллера барабанов DDR3: сборка 60K по умолчанию
+  маршрутизирует барабаны на SD; `besm6_drum_store` — опциональный seam
+  BSRAM/поведенческой модели/контроллера барабанов.
+- Нет теста на реальной SD-карте, электрического тайминга SPI или hot-plug.
+- Расположения пинов в `tang60k_dock.cst` — реальные расположения Dock от
+  Sipeed, но файл не проверен на плате; стандарт IO UART RX 60K, инверсия
+  полярности клавиш и привязки CD/WP всё ещё требуют проверки.  См.
+  [`docs/boards.md`](../../docs/boards.md).  Старый `tang60k_placeholder.cst`
+  фиктивен и больше не используется шаблоном Gowin.
+- Экспериментальный OSS-файл `tang60k_oss_experimental.cst` использует
+  допустимые I/O-токены GW5AT-60B, но это **не** pinout Dock; он также
+  использует `disable_gp_clock_routing`, поэтому его тайминг был бы оценкой, а
+  не sign-off платы.
 
-## 5. Files
+## 5. Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 |---|---|
-| `besm6_tang60k_top.sv` | 32K board wrapper around the shared Tang top |
-| `besm6_tang60k.f` | synthesis filelist (shared Tang RTL + wrapper) |
-| `tang60k_dock.cst` | **real Dock pin locations** from Sipeed (not board-tested) |
-| `tang60k_placeholder.cst` | legacy fake pins; not used by the template |
-| `tang60k_oss_experimental.cst` | valid OSS I/O tokens for a fit experiment (not board) |
-| `tang60k_hdmi.cst` | Dock TMDS/HPD pins for the optional HDMI wrapper |
-| `hdmi_tx.f` | optional file list for `besm6_hdmi_tx` |
-| `tang60k.sdc` | 50 MHz board clock constraint + 50->33 MHz PLL note |
-| `tang60k.gowin.tcl` | Gowin EDA project template (uses `tang60k_dock.cst`) |
-| `run_checks.ps1` | Icarus elaboration + boot smoke + paging (+ optional Yosys) |
+| `besm6_tang60k_top.sv` | board-обёртка 32K вокруг общего топа Tang |
+| `besm6_tang60k.f` | список файлов синтеза (общий RTL Tang + обёртка) |
+| `tang60k_dock.cst` | **реальные расположения пинов Dock** от Sipeed (не проверены на плате) |
+| `tang60k_placeholder.cst` | прежние фиктивные пины; шаблоном не используются |
+| `tang60k_oss_experimental.cst` | допустимые OSS I/O-токены для эксперимента с fit (не плата) |
+| `tang60k_hdmi.cst` | пины TMDS/HPD Dock для опциональной обёртки HDMI |
+| `hdmi_tx.f` | опциональный список файлов для `besm6_hdmi_tx` |
+| `tang60k.sdc` | ограничение такта платы 50 MHz + заметка о PLL 50->33 MHz |
+| `tang60k.gowin.tcl` | шаблон проекта Gowin EDA (использует `tang60k_dock.cst`) |
+| `run_checks.ps1` | Icarus elaboration + boot smoke + paging (+ опционально Yosys) |
 
-## 6. Checks
+## 6. Проверки
 
 ```powershell
 . C:\tools\b6-toolchain\env.ps1
@@ -219,6 +222,6 @@ pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
 pwsh -NoProfile -File fpga/tang60k/run_checks.ps1 -Yosys
 ```
 
-The Icarus path compiles the 32K wrapper and runs the shared Tang boot smoke
-and paged-MMU integration test.  The Yosys path is a hierarchy/stat check, not
-a fit and not an fmax claim.
+Путь Icarus компилирует обёртку 32K и запускает общий boot smoke Tang и тест
+интеграции paged-MMU.  Путь Yosys — проверка hierarchy/stat, а не fit и не
+заявка на fmax.

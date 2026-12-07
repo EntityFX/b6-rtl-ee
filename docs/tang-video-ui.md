@@ -1,226 +1,237 @@
-# Tang text video / UI integration
+# Интеграция текстового видео / UI для Tang
 
-**Status: merged RTL and simulation only.**  The Tang video/UI + keyboard work
-is on main: branch tip `0aca2c1`, merged at `9b134bd`, included in main
-`2760650`.  The post-merge group of **34 tests** passes, and the 60K/138K
-`run_checks.ps1` elaboration/boot-smoke/paging checks pass.  This document does
-not claim a board bitstream, a PLL lock, an HDMI link, monitor output, timing
-closure, a real keyboard, a full-SoC fit/fmax, or a native OS
-boot/multiprogramming.
+**Статус: RTL объединён; только симуляция.**  Работа по видео/UI + клавиатуре
+Tang находится в main: вершина ветки `0aca2c1`, объединена в `9b134bd`, входит
+в main `2760650`.  Группа из **34 тестов** после объединения проходит, а проверки
+элаборации/boot-smoke/paging `run_checks.ps1` для 60K/138K проходят.  Этот
+документ не утверждает наличие board bitstream, захвата PLL, канала HDMI,
+вывода на монитор, замыкания таймингов, реальной клавиатуры, fit/fmax полной
+SoC или нативной загрузки OS/мультипрограммирования.
 
-## Files
+## Файлы
 
-| File | Purpose |
+| Файл | Назначение |
 | --- | --- |
-| `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (independent SoC/pixel dividers, Gowin PLLA seam) |
-| `sv/rtl/input/besm6_tang_input.sv` | PS/2 ASCII/F-key decode, unified page register, terminal arbitration |
-| `sv/rtl/input/besm6_input_frontend.sv` | Keyboard/terminal front-end; `ENABLE_INPUT` gate around `ps2_rx`/`ui_keys`/`uart_key` + `tang_input` |
-| `sv/rtl/video/besm6_tang_video_ui.sv` | Board glue: input frontend, character CDC, status CDC, video core instance |
-| `sv/rtl/common/besm6_cdc_char_fifo.sv` | Source queue + two-phase bundled-data character handshake |
-| `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data CDC with a toggle handshake |
-| `sv/rtl/video/besm6_video_text.sv` | 80x30 text UI, 640x480 timing, status/debug pages (merged) |
-| `sv/rtl/input/besm6_ps2_rx.sv`, `besm6_ui_keys.sv`, `besm6_uart_key.sv` | Keyboard/terminal input blocks (merged) |
-| `sv/rtl/video/besm6_hdmi_tx.sv`, `besm6_tmds_encoder.sv` | Optional TMDS wrapper (merged) |
-| `sv/tb/tb_besm6_tang_video_ui.sv` | Integration smoke testbench |
-| `tests/test_besm6_tang_video_ui.py` | Source and simulation checks |
+| `sv/rtl/platform/besm6_tang_clock.sv` | Обёртка тактирования Dock 50 МГц (независимые делители SoC/пикселей, шов PLLA Gowin) |
+| `sv/rtl/input/besm6_tang_input.sv` | Декодирование PS/2 ASCII/F-клавиш, единый регистр страниц, арбитраж терминала |
+| `sv/rtl/input/besm6_input_frontend.sv` | Фронтенд клавиатуры/терминала; шлюз `ENABLE_INPUT` вокруг `ps2_rx`/`ui_keys`/`uart_key` + `tang_input` |
+| `sv/rtl/video/besm6_tang_video_ui.sv` | Связка платы: фронтенд ввода, CDC символов, CDC статуса, экземпляр видео ядра |
+| `sv/rtl/common/besm6_cdc_char_fifo.sv` | Исходная очередь + двухфазный bundled-data хендшейк символов |
+| `sv/rtl/common/besm6_cdc_bundle.sv` | Широкий bundled-data CDC с toggle-хендшейком |
+| `sv/rtl/video/besm6_video_text.sv` | Текстовый UI 80x30, тайминги 640x480, страницы статуса/отладки (объединено) |
+| `sv/rtl/input/besm6_ps2_rx.sv`, `besm6_ui_keys.sv`, `besm6_uart_key.sv` | Блоки ввода клавиатуры/терминала (объединено) |
+| `sv/rtl/video/besm6_hdmi_tx.sv`, `besm6_tmds_encoder.sv` | Необязательная обёртка TMDS (объединено) |
+| `sv/tb/tb_besm6_tang_video_ui.sv` | Тестбенч интеграционного smoke-теста |
+| `tests/test_besm6_tang_video_ui.py` | Проверки исходников и симуляции |
 
-The shared board RTL is `sv/rtl/platform/besm6_tang138k_top.sv`; the 60K profile is the
-thin wrapper `fpga/tang60k/besm6_tang60k_top.sv`.  Both tops expose the same
-video/keyboard ports.  The 60K wrapper selects `VIDEO_COMPACT=1`; the 138K
-profile defaults to full `COMPACT_PAGES=0` and can be overridden.
+Общий RTL платы — `sv/rtl/platform/besm6_tang138k_top.sv`; профиль 60K — тонкая
+обёртка `fpga/tang60k/besm6_tang60k_top.sv`.  Оба верхних уровня предоставляют
+одни и те же порты видео/клавиатуры.  Обёртка 60K выбирает `VIDEO_COMPACT=1`;
+профиль 138K по умолчанию использует полный `COMPACT_PAGES=0` и может быть
+переопределён.
 
-## Clocking and reset
+## Тактирование и сброс
 
-The Dock oscillator is **50 MHz on V22**, not 33 MHz.  The board top therefore
-takes `clk_50m_i` and instantiates `besm6_tang_clock`.
+Генератор Dock — **50 МГц на V22**, а не 33 МГц.  Поэтому верхний уровень платы
+принимает `clk_50m_i` и создаёт экземпляр `besm6_tang_clock`.
 
-* **`PLL_IMPL=0` (default, OSS-buildable):** two independent integer dividers
-  from the 50 MHz oscillator.  `clk_pix` is always 50/2 = 25 MHz (close to the
-  25.175 MHz VGA clock).  `clk_soc` is 50/`SOC_CLK_DIV`: 25, 16.67, 12.5, 10 or
-  8.33 MHz for `SOC_CLK_DIV=2/3/4/5/6`.  The pixel clock is never lowered with
-  the SoC clock.  It is **not** a PLL, the VGA period is not exact, and
-  `clk_pix_5x_o` is low so the TMDS PHY is not usable.  The clocks free-run
-  through reset, so the SoC reset synchronizer sees edges and initializes
-  correctly.  See [`tang138k-clocking.md`](tang138k-clocking.md) for the full
-  profile table and the recommended 8.33 MHz first-bitstream profile (the
-  order is 8.33 -> 16.67 -> 20 PLL -> 25/33).
-* **`PLL_IMPL=1` (Gowin EDA):** replace the stub branch with the generated PLLA
-  wrapper.  Suggested 50 -> 33.0 MHz settings (verify the VCO range in the
-  Gowin IP Core Generator):
+* **`PLL_IMPL=0` (по умолчанию, собираемо через OSS):** два независимых целочисленных
+  делителя от генератора 50 МГц.  `clk_pix` всегда 50/2 = 25 МГц (близко к
+  тактовой VGA 25.175 МГц).  `clk_soc` — 50/`SOC_CLK_DIV`: 25, 16.67, 12.5, 10
+  или 8.33 МГц для `SOC_CLK_DIV=2/3/4/5/6`.  Пиксельная частота никогда не
+  снижается вместе с частотой SoC.  Это **не** PLL, период VGA не точный, и
+  `clk_pix_5x_o` низкий, поэтому PHY TMDS непригоден.  Тактовые сигналы идут
+  свободно через сброс, поэтому синхронизатор сброса SoC видит фронты и
+  инициализируется корректно.  См. [`tang138k-clocking.md`](tang138k-clocking.md)
+  для полной таблицы профилей и рекомендованного профиля 8.33 МГц для первой
+  сборки (порядок: 8.33 -> 16.67 -> 20 PLL -> 25/33).
+* **`PLL_IMPL=1` (Gowin EDA):** замените заглушку на сгенерированную обёртку PLLA.
+  Предлагаемые настройки 50 -> 33.0 МГц (проверьте диапазон VCO в Gowin IP Core
+  Generator):
   `IDIV=2, MDIV=33, ODIV=25 -> 33.0 MHz`.
-  The optional 20 MHz performance profile uses
-  `IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz` (VCO 800 MHz); see
-  [`tang138k-clocking.md`](tang138k-clocking.md) §3.1.  A second output/PLLA is
-  needed for 25.175 MHz, and a 125.875 MHz output for the 5x TMDS bit clock.
-  The generated wrapper is vendor IP and is not committed here; without it the
-  PLL branch holds the clocks low.
+  Необязательный профиль производительности 20 МГц использует
+  `IDIV=2, MDIV=32, ODIV=40 -> 20.000 MHz` (VCO 800 МГц); см.
+  [`tang138k-clocking.md`](tang138k-clocking.md) §3.1.  Для 25.175 МГц нужен
+  второй выход/PLLA, а для тактовой 5x TMDS — выход 125.875 МГц.
+  Сгенерированная обёртка — вендорский IP и здесь не закоммичена; без неё ветка
+  PLL удерживает тактовые сигналы низкими.
 
-The Dock reset/user key on **AA13 is active-low**.  The board top takes
-`dock_rst_n_i` and inverts it internally to the active-high SoC reset.  It is
-not named `rst_btn_i` on the board boundary, to avoid the historical polarity
-trap.  The three user keys are active-low; AA13 is used as the reset key, so
-the two general keys are AB13/Y12.  The integration still accepts a third
-`key_i[2]` for a PMOD/home key, but the default CST leaves it unmapped.
+Сброс/пользовательская клавиша Dock на **AA13 активны низким уровнем**.  Верхний
+уровень платы принимает `dock_rst_n_i` и внутренне инвертирует его в активный
+высокий сброс SoC.  На границе платы он не называется `rst_btn_i`, чтобы
+избежать исторической ловушки полярности.  Три пользовательские клавиши активны
+низким уровнем; AA13 используется как клавиша сброса, поэтому две общие клавиши —
+AB13/Y12.  Интеграция всё ещё принимает третий `key_i[2]` для клавиши PMOD/home,
+но стандартный CST оставляет его несопоставленным.
 
-`sd_cd_n_i` and `sd_wp_i` are not routed to the FPGA; the top does not expose
-them and the media path uses the safe "card present / not protected" values.
+`sd_cd_n_i` и `sd_wp_i` не разведены на FPGA; верхний уровень их не
+предоставляет, а путь носителя использует безопасные значения "карта
+присутствует / не защищена".
 
-## Board-top ports
+## Порты верхнего уровня платы
 
-| Port | Direction | Notes |
+| Порт | Направление | Примечания |
 | --- | --- | --- |
-| `clk_50m_i` | in | 50 MHz Dock oscillator on V22. |
-| `dock_rst_n_i` | in | Active-low reset/user key on AA13. |
-| `key_i[2:0]` | in | Active-low user keys; AB13/Y12 are mapped, AA13 is the reset, `key_i[2]` may be a PMOD key. |
-| `ps2_clk_i`, `ps2_data_i` | in | Receive-only PS/2 pair on a PMOD/2x20P adapter; idle high, use pull-ups and a 3.3 V-compatible adapter. |
-| `pclk_o` | out | Pixel clock from `besm6_tang_clock`. |
-| `hsync_o`, `vsync_o`, `de_o` | out | VGA-style active-low syncs and display enable. |
-| `rgb_o[23:0]` | out | 8:8:8 RGB; zero while `de_o` is low. |
-| `page_sel_o[1:0]` | out | Current page (0 ACPU, 1 TERM, 2 DEBUG, 3 MENU), SoC domain.  MEMORY is a DEBUG sub-view (`mem_view_o`). |
-| `tmds_d_p_o[2:0]`, `tmds_d_n_o[2:0]`, `tmds_clk_p_o`, `tmds_clk_n_o`, `hpd_en_o` | out | Optional HDMI/DVI wrapper pins; tied low/inactive unless `HDMI_PHY_IMPL=1`. |
+| `clk_50m_i` | вход | Генератор Dock 50 МГц на V22. |
+| `dock_rst_n_i` | вход | Активный низкий сброс/пользовательская клавиша на AA13. |
+| `key_i[2:0]` | вход | Пользовательские клавиши с активным низким; AB13/Y12 сопоставлены, AA13 — сброс, `key_i[2]` может быть клавишей PMOD. |
+| `ps2_clk_i`, `ps2_data_i` | вход | Только приёмная пара PS/2 на адаптере PMOD/2x20P; простой высокий, используйте подтяжки и адаптер с совместимостью 3.3 В. |
+| `pclk_o` | выход | Пиксельная частота от `besm6_tang_clock`. |
+| `hsync_o`, `vsync_o`, `de_o` | выход | Активные низкие sync в стиле VGA и разрешение вывода. |
+| `rgb_o[23:0]` | выход | RGB 8:8:8; ноль, пока `de_o` низкий. |
+| `page_sel_o[1:0]` | выход | Текущая страница (0 ACPU, 1 TERM, 2 DEBUG, 3 MENU), домен SoC.  MEMORY — подпредставление DEBUG (`mem_view_o`). |
+| `tmds_d_p_o[2:0]`, `tmds_d_n_o[2:0]`, `tmds_clk_p_o`, `tmds_clk_n_o`, `hpd_en_o` | выход | Необязательные выводы обёртки HDMI/DVI; привязаны низко/неактивны, если `HDMI_PHY_IMPL=1` не задан. |
 
-The existing UART pins (`uart_rx_i`/`uart_tx_o`) are unchanged.  `uart_rx_i` is
-snooped by a second `besm6_uart` receiver inside `besm6_uart_key`; the SoC's own
-console UART keeps its normal receiver, divider and transmitter.  Both
-receivers use the same board line and the same `CLK_HZ/UART_BAUD` divider.
+Существующие выводы UART (`uart_rx_i`/`uart_tx_o`) не меняются.  `uart_rx_i`
+прослушивается вторым приёмником `besm6_uart` внутри `besm6_uart_key`;
+собственный консольный UART SoC сохраняет свой обычный приёмник, делитель и
+передатчик.  Оба приёмника используют одну и ту же линию платы и один и тот же
+делитель `CLK_HZ/UART_BAUD`.
 
-## Clock domains and CDC
+## Тактовые домены и CDC
 
-There are two clock domains: the SoC domain (`clk_soc`) and the pixel domain
-(`clk_pix`).  For `SOC_CLK_DIV=2` they are the same 25 MHz clock; for the lower
-SoC profiles they are asynchronous (both derived from the 50 MHz oscillator).
-All keyboard receivers, debounce counters, the PS/2 parser, the page register
-and the terminal arbitration live in the SoC domain.  Nothing from a PS/2 or
-UART pin is used directly in the pixel domain.
+Есть два тактовых домена: домен SoC (`clk_soc`) и пиксельный домен (`clk_pix`).
+Для `SOC_CLK_DIV=2` это одна и та же частота 25 МГц; для более низких профилей
+SoC они асинхронны (оба получены от генератора 50 МГц).  Все приёмники
+клавиатуры, счётчики подавления дребезга, парсер PS/2, регистр страниц и
+арбитраж терминала живут в домене SoC.  Ничто с вывода PS/2 или UART не
+используется напрямую в пиксельном домене.
 
-1. **Print stream (GOST, `besm6_print` `char_o`/`char_we_o`).**
-   `besm6_cdc_char_fifo` keeps a 16-character source-clock queue.  One word is
-   transferred at a time with a two-phase bundled-data handshake: the source
-   holds `send_data` and flips `send_toggle`; the destination synchronizes the
-   toggle with two flops, captures the stable word when `dst_ready` is high,
-   pulses `dst_valid` for one pixel clock and flips `ack_toggle`; the source
-   synchronizes the acknowledgement, pops the queue and starts the next word.
-   Only the toggle bits are metastability sources.  The source queue is a
-   packed shift register (128 flops), not a dual-clock RAM array.
+1. **Поток печати (ГОСТ, `besm6_print` `char_o`/`char_we_o`).**
+   `besm6_cdc_char_fifo` хранит очередь на 16 символов в тактовом домене
+   источника.  Одно слово переносится за раз через двухфазный bundled-data
+   хендшейк: источник удерживает `send_data` и переключает `send_toggle`;
+   приёмник синхронизирует toggle двумя триггерами, захватывает стабильное слово,
+   когда `dst_ready` высокий, выдаёт импульс `dst_valid` на один пиксельный такт
+   и переключает `ack_toggle`; источник синхронизирует подтверждение, снимает
+   очередь и начинает следующее слово.  Источниками метастабильности служат
+   только биты toggle.  Исходная очередь — упакованный сдвиговый регистр (128
+   триггеров), а не массив RAM с двумя частотами.
 
-2. **Terminal stream (UART printable bytes/special keys and PS/2 ASCII).**
-   A second `besm6_cdc_char_fifo`.  In compact mode its `dst_ready` is gated by
-   `page_vid == 1`, because the compact page storage is shared with ACPU; bytes
-   typed while another page is visible wait in the source queue instead of
-   being dropped.
+2. **Поток терминала (печатные байты/специальные клавиши UART и PS/2 ASCII).**
+   Второй `besm6_cdc_char_fifo`.  В компактном режиме его `dst_ready` стробируется
+   `page_vid == 1`, потому что хранилище компактной страницы общее с ACPU; байты,
+   набранные пока видна другая страница, ждут в исходной очереди, а не
+   отбрасываются.
 
-3. **Status/debug bundle and page selection.**
-   One wide bundled-data CDC (`besm6_cdc_bundle`).  The source registers a
-   1,443-bit bundle (575-bit `besm6_video_pkg::besm6_video_dbg_t`, retired and
-   cycle counters, page, core mode, halt/trap, SD/FAT, the menu snapshot and the
-   MEMORY sub-view bit) and toggles one control bit.  The destination
-   synchronizes that bit through two flops and captures the bundle when it
-   changes.  The source sends at most once per 4096 SoC clocks, or immediately
-   on a page change.  Only the toggle can be metastable; the wide bus is not
-   synchronized bit-by-bit.
+3. **Bundle статуса/отладки и выбор страницы.**
+   Один широкий bundled-data CDC (`besm6_cdc_bundle`).  Источник регистрирует
+   bundle из 1,443 бит (575-битный `besm6_video_pkg::besm6_video_dbg_t`,
+   счётчики retired и циклов, страница, режим ядра, halt/trap, SD/FAT, снимок
+   меню и бит подпредставления MEMORY) и переключает один управляющий бит.
+   Приёмник синхронизирует этот бит двумя триггерами и захватывает bundle при
+   его изменении.  Источник отправляет не чаще раза на 4096 тактов SoC или
+   немедленно при смене страницы.  Метастабильным может быть только toggle;
+   широкая шина не синхронизируется побитно.
 
-4. **MEMORY window (DEBUG sub-view).**
-   `besm6_debug_mem` scans a 48-word window through the idle-cycle main-memory
-   debug mux and sends an ordered HEADER/DATA/COMMIT stream through
-   `besm6_cdc_word_fifo`.  The pixel domain writes the inactive bank of a small
-   2 x 48 x 48-bit RAM and switches banks only on COMMIT.  The CPU port keeps
-   priority; a debug read only uses an idle memory cycle.  The `M` key on the
-   DEBUG page toggles registers/MEMORY.  The page/key contract is in
+4. **Окно MEMORY (подпредставление DEBUG).**
+   `besm6_debug_mem` сканирует окно из 48 слов через отладочный мультиплексор
+   основной памяти в циклах простоя и отправляет упорядоченный поток
+   HEADER/DATA/COMMIT через `besm6_cdc_word_fifo`.  Пиксельный домен пишет в
+   неактивный банк небольшой RAM 2 x 48 x 48 бит и переключает банки только по
+   COMMIT.  Порт CPU сохраняет приоритет; отладочное чтение использует только
+   цикл простоя памяти.  Клавиша `M` на странице DEBUG переключает
+   регистры/MEMORY.  Контракт страницы/клавиш — в
    [`menu-ui-design.md`](menu-ui-design.md) §9.
 
-Reset policy: `vid_rst_i` and the SoC reset are ORed to assert the pixel-domain
-reset asynchronously; it is released through a two-flop synchronizer and a
-short stretch counter.  A SoC reset therefore resets both sides of every CDC
-together.  The board top ties the pixel reset to the same board reset.
+Политика сброса: `vid_rst_i` и сброс SoC объединяются по ИЛИ, чтобы асинхронно
+выставить сброс пиксельного домена; он снимается через двухтриггерный
+синхронизатор и короткий счётчик выдержки.  Поэтому сброс SoC сбрасывает обе
+стороны каждого CDC вместе.  Верхний уровень платы привязывает пиксельный сброс
+к тому же сбросу платы.
 
-## Status/debug mapping
+## Отображение статуса/отладки
 
-| Video input | Source |
+| Вход видео | Источник |
 | --- | --- |
 | `retired_i` | `besm6_soc_complete_top.retired_o` |
-| `cycles_i` | 64-bit counter in the SoC clock domain |
+| `cycles_i` | 64-битный счётчик в тактовом домене SoC |
 | `dbg.a/y/r/c` | `a_o`, `y_o`, `r_o`, `c_active_o` |
-| `dbg.k`, `dbg.pc` | `k_o` (K is the BESM-6 instruction address/PC) |
-| `dbg.h` | zero-extended `h_o` (H is one bit; the UI field is 48 bits) |
-| `dbg.opcode` | zero-extended 7-bit `opcode_o` |
-| `dbg.pte` | zero-extended 16-bit `pte_rdata_o` |
-| `dbg.m` | `m_flat_o` (M1..M15; M0 is constant zero) |
-| `dbg.ea` | `effective_addr_o` (15-bit data effective address) |
-| `dbg.stage` | zero-extended 2-bit `stage_o` |
-| `dbg.irq` | low six bits of `irq_vector_o` |
+| `dbg.k`, `dbg.pc` | `k_o` (K — адрес команды/PC БЭСМ-6) |
+| `dbg.h` | `h_o` с расширением нулями (H — один бит; поле UI — 48 бит) |
+| `dbg.opcode` | 7-битный `opcode_o` с расширением нулями |
+| `dbg.pte` | 16-битный `pte_rdata_o` с расширением нулями |
+| `dbg.m` | `m_flat_o` (M1..M15; M0 — константа ноль) |
+| `dbg.ea` | `effective_addr_o` (15-битный эффективный адрес данных) |
+| `dbg.stage` | 2-битный `stage_o` с расширением нулями |
+| `dbg.irq` | младшие шесть бит `irq_vector_o` |
 | `dbg.mmu_fault` | `mmu_data_fault_o \| mmu_page_fault_o` |
 | `halt/trap` | `halt_o`, `trap_o` |
 | `sd_ok` | `sd_init_done` |
-| `fat_ok` | `sd_init_done & ~sd_init_error` (no FAT parser is instantiated in the PL; this is the SD-ready proxy) |
+| `fat_ok` | `sd_init_done & ~sd_init_error` (в PL не создаётся парсер FAT; это прокси готовности SD) |
 | `core_mode` | `PIPE_CORE` |
 
-## Page selection and keyboard
+## Выбор страницы и клавиатура
 
-All input paths drive one page register in `besm6_tang_input`:
+Все пути ввода управляют одним регистром страниц в `besm6_tang_input`:
 
-1. UART `F1..F4` (`ESC O P/Q/R/S` or `ESC [ 1 1..14 ~`) has priority.
-2. PS/2 set-2 `F1=0x05`, `F2=0x06`, `F3=0x04`, `F4=0x0B` (make only,
-   non-extended).
-3. Dock keys: `key_i[0]` next, `key_i[1]` previous, `key_i[2]` home.
+1. UART `F1..F4` (`ESC O P/Q/R/S` или `ESC [ 1 1..14 ~`) имеет приоритет.
+2. PS/2 set-2 `F1=0x05`, `F2=0x06`, `F3=0x04`, `F4=0x0B` (только make,
+   не расширенные).
+3. Клавиши Dock: `key_i[0]` следующая, `key_i[1]` предыдущая, `key_i[2]` home.
 
-Dock next/previous cycle all four pages: ACPU -> TERM -> DEBUG -> MENU ->
-ACPU.  On DEBUG, `M` toggles the register/MEMORY sub-view.  In the MEMORY
-sub-view, UART/PS/2 arrow keys and Page Up/Down navigate; `P`/`E`/`N` jump to
-PC/EA/the selected M register and `R` refreshes.  `N` cycles the decimal
-sequence M1..M15.  Page 3 remains the arrow-menu page.
+Клавиши следующей/предыдущей страницы на Dock проходят по всем четырём страницам: ACPU -> TERM ->
+DEBUG -> MENU -> ACPU.  На DEBUG клавиша `M` переключает подпредставление
+регистры/MEMORY.  В подпредставлении MEMORY стрелки UART/PS/2 и Page Up/Down
+навигируют; `P`/`E`/`N` переходят к PC/EA/выбранному регистру M, а `R`
+обновляет.  `N` перебирает десятичную последовательность M1..M15.  Страница 3
+остаётся страницей стрелочного меню.
 
-On the ACPU page, Page Up/Down scroll half a screen through retained history,
-and Home/End jump to the oldest/newest window (full mode only: 92 rows at
-128x48, 56 at 80x30; compact keeps its 24-row page).  The keys are stretched
-and synchronized into the pixel clock, then edge-detected, so the one SoC-clock
-UART/PS-2 pulses are not lost.  MENU/DEBUG/MEMORY keep their existing bindings.
+На странице ACPU Page Up/Down прокручивают на полэкрана по сохранённой истории,
+а Home/End переходят к самому старому/новому окну (только полный режим: 92
+строки при 128x48, 56 при 80x30; компактный хранит свою 24-строчную страницу).
+Клавиши растягиваются и синхронизируются в пиксельную частоту, затем
+детектируются по фронту, чтобы однотактовые импульсы UART/PS-2 в SoC не
+терялись.  MENU/DEBUG/MEMORY сохраняют свои существующие привязки.
 
-The page register is part of the bundled CDC, so the video core sees the new
-page on the next transfer.
+Регистр страниц входит в bundled CDC, поэтому видео ядро видит новую страницу
+при следующей передаче.
 
-The PS/2 ASCII table is a small US set-2 convenience map for letters, digits,
-space, Enter, Backspace, Tab and common punctuation, with Shift make/release
-tracking.  It is deliberately not a full keyboard layout engine.  UART terminal
-input is the complete text path.
+Таблица ASCII PS/2 — небольшая карта удобства US set-2 для букв, цифр,
+пробела, Enter, Backspace, Tab и обычной пунктуации, с отслеживанием
+нажатия и отпускания Shift.  Это намеренно не полноценный движок раскладки клавиатуры.
+Ввод терминала UART — полный текстовый путь.
 
-## Pin constraints
+## Ограничения выводов
 
-Use the real CSTs merged in this branch:
+Используйте реальные CST, объединённые в этой ветке:
 
 * `fpga/tang60k/tang60k_dock.cst`
 * `fpga/tang138k/tang138k_dock.cst`
 
-They map `clk_50m_i` to V22, `dock_rst_n_i` to AA13, `key_i[0]` to AB13,
-`key_i[1]` to Y12, UART to V14/U15, SD to V15/Y16/AA15/W15 and the LEDs to
-T18/R18/R17/P16/U21/T21/R19/P19.  The Dock TMDS/HPD pins are in
-`tang60k_hdmi.cst` (J14/H14, J15/H15, K17/J17, G15/G16, K13).  The PS/2 pins
-are not assigned because the PMOD/2x20P header map must come from the actual
-Dock schematic; add them only after verification.  The old
-`*_placeholder.cst` files are fake-pin templates and are not used by the Gowin
-projects.
+Они сопоставляют `clk_50m_i` с V22, `dock_rst_n_i` с AA13, `key_i[0]` с AB13,
+`key_i[1]` с Y12, UART с V14/U15, SD с V15/Y16/AA15/W15, а светодиоды — с
+T18/R18/R17/P16/U21/T21/R19/P19.  Выводы TMDS/HPD Dock находятся в
+`tang60k_hdmi.cst` (J14/H14, J15/H15, K17/J17, G15/G16, K13).  Выводы PS/2 не
+назначены, потому что карту разъёма PMOD/2x20P нужно брать из реальной схемы
+Dock; добавляйте их только после проверки.  Старые файлы
+`*_placeholder.cst` — шаблоны с фиктивными выводами, и проекты Gowin их не
+используют.
 
-## What still requires a PLL / board
+## Что всё ещё требует PLL / платы
 
-* **Pixel clock PLL.**  The default stub is 25 MHz, not the exact 25.175 MHz
-  VGA clock.  A Gowin PLLA (or an external oscillator) is required for exact
-  640x480@60 and for the 5x/10x TMDS clocks.
-* **HDMI/DVI PHY.**  `besm6_hdmi_tx` is instantiated with `HDMI_PHY_IMPL=0`, so
-  the TMDS pins are tied low.  A real HDMI build needs `HDMI_PHY_IMPL=1`, the
-  5x pixel clock, the Gowin `OSER10`/`ELVDS_OBUF` constraints, the Dock
-  TMDS/HPD pin constraints, and the vendor `VCCX` setting.  See
-  [`hdmi-tx.md`](boardtop-readiness.md).
-* **VGA DAC/connector.**  `rgb_o`/`hsync_o`/`vsync_o`/`de_o` are a digital
-  pixel stream.  A VGA connector needs a resistor DAC or an analog front end.
-* **PS/2 electrical layer and pins.**  PS/2 is open-drain and often 5 V; use
-  pull-ups and a 3.3 V-compatible adapter or level shifter.  The PMOD pins are
-  not assigned.
-* **Board validation.**  No monitor, PS/2 keyboard, USB-to-PS/2 adapter, user
-  key, SD card or audio/video timing has been tested on hardware.
-* **Native OS boot / multiprogramming.**  The proven functional path is the
-  hosted MONSYS job path.  Native OS boot and multiprogramming remain blocked,
-  and this document makes no OS claim.
+* **PLL пиксельной частоты.**  Стандартная заглушка — 25 МГц, а не точная
+  тактовая VGA 25.175 МГц.  Для точного 640x480@60 и для тактовых 5x/10x TMDS
+  требуется PLLA Gowin (или внешний генератор).
+* **PHY HDMI/DVI.**  `besm6_hdmi_tx` создаётся с `HDMI_PHY_IMPL=0`, поэтому
+  выводы TMDS привязаны низко.  Для реальной сборки HDMI нужны
+  `HDMI_PHY_IMPL=1`, 5x пиксельная частота, ограничения Gowin
+  `OSER10`/`ELVDS_OBUF`, ограничения выводов TMDS/HPD Dock и вендорская
+  настройка `VCCX`.  См. [`hdmi-tx.md`](boardtop-readiness.md).
+* **DAC/разъём VGA.**  `rgb_o`/`hsync_o`/`vsync_o`/`de_o` — цифровой пиксельный
+  поток.  Для разъёма VGA нужен резистивный DAC или аналоговый фронтенд.
+* **Электрический уровень и выводы PS/2.**  PS/2 — открытый сток и часто 5 В;
+  используйте подтяжки и адаптер с совместимостью 3.3 В или преобразователь
+  уровня.  Выводы PMOD не назначены.
+* **Проверка на плате.**  Ни монитор, ни клавиатура PS/2, ни адаптер USB-в-PS/2,
+  ни пользовательская клавиша, ни SD-карта, ни тайминги аудио/видео не
+  проверялись на оборудовании.
+* **Нативная загрузка OS / мультипрограммирование.**  Доказанный функциональный
+  путь — hosted-путь заданий MONSYS.  Нативная загрузка OS и
+  мультипрограммирование остаются заблокированными, и этот документ не делает
+  утверждений об OS.
 
-## Tests
+## Тесты
 
 ```powershell
 python -X utf8 -m pytest tests/test_besm6_tang_video_ui.py \
@@ -230,80 +241,82 @@ pwsh -NoProfile -File fpga/tang60k/run_checks.ps1
 pwsh -NoProfile -File fpga/tang138k/run_checks.ps1
 ```
 
-Post-merge observation (2026-12-05): **34 passed** for that five-file group
-(`tang_video_ui` 7, `video_text` 10, `keyboard` 10, `hdmi_tx` 3,
-`area_config` 4).  Tang 60K and 138K `run_checks.ps1` pass: 60K elaborates the
-32K wrapper; 138K elaborates 32K/64K/128K; both run the boot smoke and paging
-test.  These are simulation/elaboration checks, not board tests.
+Наблюдение после объединения (2026-12-05): **34 passed** для этой группы из пяти
+файлов (`tang_video_ui` 7, `video_text` 10, `keyboard` 10, `hdmi_tx` 3,
+`area_config` 4).  `run_checks.ps1` для Tang 60K и 138K проходит: 60K
+элаборирует обёртку 32K; 138K элаборирует 32K/64K/128K; оба запускают
+boot smoke и тест страниц.  Это проверки симуляции/элаборации, а не тесты
+платы.
 
-The integration smoke test writes print bytes, switches to TERM with UART `F2`,
-types terminal text, returns with a Dock key, switches to DEBUG with UART `F3`,
-wraps back with another key, and measures the VGA `hsync` period, `DE` width and
-absence of X on the pixel stream.  The Tang boot smoke also drives the new
-50 MHz board clock through the wrapper and checks that the video outputs are
-defined.
+Интеграционный smoke-тест записывает байты печати, переключается на TERM через
+UART `F2`, набирает текст терминала, возвращается клавишей Dock, переключается
+на DEBUG через UART `F3`, возвращается другой клавишей и измеряет период VGA
+`hsync`, ширину `DE` и отсутствие X в пиксельном потоке.  Smoke-тест загрузки Tang также
+прогоняет новую тактовую платы 50 МГц через обёртку и проверяет, что выходы
+видео определены.
 
-## Resource accounting (mapping only)
+## Учёт ресурсов (только отображение)
 
-These are `synth_gowin -family gw5a ... -noiopads` mapping counts (Yosys
-0.71+140), not placement, routing, fmax or a Gowin fit.  They are different
-integration scopes; do not add them together.
+Это счётчики отображения `synth_gowin -family gw5a ... -noiopads` (Yosys
+0.71+140), а не размещение, трассировка, fmax или fit Gowin.  Это разные
+области интеграции; не складывайте их вместе.
 
-### Integration module (`besm6_tang_video_ui`)
+### Модуль интеграции (`besm6_tang_video_ui`)
 
-This scope is the video core plus the keyboard receivers, character CDC, the
-696-bit status CDC and board glue, excluding the SoC and all memory.
+Эта область — видео ядро плюс приёмники клавиатуры, CDC символов, CDC статуса
+на 696 бит и связка платы, без SoC и всей памяти.
 
-| Mode | BSRAM | LUT1..LUT4 | DFF | ALU | MUX2_LUT5..8 |
+| Режим | BSRAM | LUT1..LUT4 | DFF | ALU | MUX2_LUT5..8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Compact (`COMPACT_PAGES=1`) | 5 DPX9B | 4,774 | 2,705 | 1,326 | 711 |
-| Full (`COMPACT_PAGES=0`) | 9 DPX9B | 5,994 | 3,034 | 1,664 | 940 |
+| Компактный (`COMPACT_PAGES=1`) | 5 DPX9B | 4,774 | 2,705 | 1,326 | 711 |
+| Полный (`COMPACT_PAGES=0`) | 9 DPX9B | 5,994 | 3,034 | 1,664 | 940 |
 
-### Video core only (`besm6_video_text`)
+### Только видео ядро (`besm6_video_text`)
 
-| Mode | BSRAM | LUT1..LUT4 | DFF |
+| Режим | BSRAM | LUT1..LUT4 | DFF |
 | --- | ---: | ---: | ---: |
-| Compact (`COMPACT_PAGES=1`) | 5 DPX9B | 3,849 | 760 |
-| Full (`COMPACT_PAGES=0`) | 11 (3 DPX9B + 8 SDPX9B) | 5,312* | 1,094 |
+| Компактный (`COMPACT_PAGES=1`) | 5 DPX9B | 3,849 | 760 |
+| Полный (`COMPACT_PAGES=0`) | 11 (3 DPX9B + 8 SDPX9B) | 5,312* | 1,094 |
 
-\* `docs/video-text.md` records 5,236 LUT after the compact refactor; the
-original mapping was 5,312.  Both are mapping counts; the difference does not
-change the BSRAM budget.
+\* `docs/video-text.md` фиксирует 5,236 LUT после рефакторинга компактного режима;
+исходное отображение было 5,312.  Оба — счётчики отображения; разница не меняет
+бюджет BSRAM.
 
-The core scope and the integration scope are alternatives, not components: the
-integration figure already contains a video core.  Adding 3,849 + 4,774 or
-5,312 + 5,994 double-counts the core.
+Область ядра и область интеграции — альтернативы, а не компоненты: цифра
+интеграции уже содержит видео ядро.  Сложение 3,849 + 4,774 или 5,312 + 5,994
+учитывает ядро дважды.
 
-### 60K BSRAM budget
+### Бюджет BSRAM 60K
 
-| Configuration | Main 32K | Video | SD page cache | Total | Free |
+| Конфигурация | Основная 32K | Видео | Кэш страниц SD | Итого | Свободно |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Compact video | 96 | 5 | 3 | **104 / 118** | 14 |
-| Full video | 96 | 11 | 3 | **110 / 118** | 8 |
+| Компактное видео | 96 | 5 | 3 | **104 / 118** | 14 |
+| Полное видео | 96 | 11 | 3 | **110 / 118** | 8 |
 
-This is arithmetic on measured mapping counts, not a fit.  It does not model
-BSRAM column placement, the rest of the SoC logic, I/O or timing.
+Это арифметика на измеренных счётчиках отображения, а не fit.  Она не
+моделирует размещение колонок BSRAM, остальную логику SoC, I/O или тайминги.
 
-### What is measured vs estimate vs not claimed
+### Что измерено, что оценено и что не утверждается
 
-| Item | Value | Class |
+| Пункт | Значение | Класс |
 | --- | --- | --- |
-| Core-only pipeline P&R, GW5AT-60B | 24,967 LUT4 / 4,484 FF / 0 BSRAM / **21.37 MHz** (beta=0.8) | **measured** (OOC; experimental CST; default placer failed; not board) |
-| SD store mapping | 10,907 LUT4 / 12,720 DFF / **3 SPX9** | **measured** (mapping only) |
-| Video/UI integration mapping | 4,774–5,994 LUT / 5–9 DPX9B | **measured** (mapping only) |
-| Text video core mapping | 3,849–5,312 LUT / 5–11 BSRAM | **measured** (mapping only) |
-| 60K BSRAM budget | 104/118 compact, 110/118 full | **estimate** (budget arithmetic) |
-| Full-SoC LUT/BSRAM/fmax | **not measured** | **not measured** (full-Tang synth stalls; SoC-datapath synth still running, no JSON) |
-| Board fmax, bitstream, PLL lock, HDMI link, monitor, real keyboard | — | **not claimed** |
-| Native OS boot, multiprogramming | — | **not claimed** |
+| P&R конвейера только ядра, GW5AT-60B | 24,967 LUT4 / 4,484 FF / 0 BSRAM / **21.37 MHz** (beta=0.8) | **измерено** (OOC; экспериментальный CST; стандартный placer не справился; не плата) |
+| Отображение хранилища SD | 10,907 LUT4 / 12,720 DFF / **3 SPX9** | **измерено** (только отображение) |
+| Отображение интеграции видео/UI | 4,774–5,994 LUT / 5–9 DPX9B | **измерено** (только отображение) |
+| Отображение текстового видео ядра | 3,849–5,312 LUT / 5–11 BSRAM | **измерено** (только отображение) |
+| Бюджет BSRAM 60K | 104/118 компактный, 110/118 полный | **оценка** (арифметика бюджета) |
+| LUT/BSRAM/fmax полной SoC | **не измерено** | **не измерено** (синтез полного Tang застревает; синтез datapath SoC всё ещё идёт, JSON нет) |
+| fmax платы, bitstream, захват PLL, канал HDMI, монитор, реальная клавиатура | — | **не утверждается** |
+| Нативная загрузка OS, мультипрограммирование | — | **не утверждается** |
 
-## Next gate
+## Следующий этап
 
-The merge is done.  Remaining work, in order:
+Объединение выполнено.  Оставшаяся работа по порядку:
 
-1. Wait for the SoC-datapath synthesis (32K, `PIPE_CORE=1`, `PAGED_MMU=0`) to
-   finish and record its JSON LUT/FF/BSRAM.  This is still **not a fit**.
-2. Place and route on **GW5AST-138C** first (340 BSRAM), then on **GW5AT-60B**
-   (118 BSRAM; compact video is the 60K default).
-3. Only after P&R: board bring-up (PLL/clock, reset/key polarity, UART, SD,
-   video/HDMI).  Board claims require hardware.
+1. Дождаться завершения синтеза datapath SoC (32K, `PIPE_CORE=1`,
+   `PAGED_MMU=0`) и записать его JSON LUT/FF/BSRAM.  Это всё ещё **не fit**.
+2. Сначала разместить и трассировать на **GW5AST-138C** (340 BSRAM), затем на
+   **GW5AT-60B** (118 BSRAM; компактное видео — выбор по умолчанию для 60K).
+3. Только после P&R: bring-up платы (PLL/тактирование, полярность
+   сброса/клавиш, UART, SD, видео/HDMI).  Утверждения о плате требуют
+   оборудования.

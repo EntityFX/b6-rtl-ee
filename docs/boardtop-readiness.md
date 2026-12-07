@@ -1,204 +1,206 @@
-# Board-top readiness — Tang 138K full machine
+# Готовность board top — полная машина Tang 138K
 
-**Status: static analysis only. This is not a fit, bitstream, timing or board
-claim.**
+**Статус: только статический анализ. Это не заявление о fit, битстриме,
+тайминге или плате.**
 
-**Status update (2026-12-06): the first board-top artifact candidate is now
-prepared.**  `besm6_tang138k_vga_board_top` exposes 40 bits and the merged
-`tang138k_dock_vga_rgb666.cst` assigns all 40 (18 standard Dock + 22
-RGB666/sync/clock).  The build recipe and harness path exist, but they have
-**not been run**: no synthesis, fit, bitstream or timing claim is made yet.
-See §7 for the exact command and §8 for the remaining hardware UNKNOWNs.
+**Обновление статуса (2026-12-06): первый кандидат артефакта board top теперь
+подготовлен.**  `besm6_tang138k_vga_board_top` выставляет 40 битов, а объединённый
+`tang138k_dock_vga_rgb666.cst` назначает все 40 (18 стандартных Dock + 22
+RGB666/синхронизация/клок).  Рецепт сборки и путь harness существуют, но **не
+запускались**: заявлений о синтезе, fit, битстриме или тайминге пока нет.
+См. §7 для точной команды и §8 для оставшихся аппаратных UNKNOWN.
 
-The original 60-bit full-top audit still applies to the non-VGA wrapper:  The current `.fs` is from the **measurement** top
-(`besm6_tang138k_full_meas_8m33_top`) with the placeholder VGA CST
-(`tang138k_full_meas_vga.cst`).  Its manifest records a `-NoSdc` run in which
-all clocks were compared to 8.333 MHz and the pixel domain **fails** the
-25 MHz target; it is not a validated timing/bitstream artifact.  The real board
-top (`besm6_tang138k_full_8m33_top` / `besm6_tang138k_full_top`) has **60
-top-level I/O bits**, of which the real Dock CST assigns **18**.  It cannot be
-fitted as written without a board wrapper/CST decision.
+Исходный аудит full-top на 60 битов по-прежнему применим к обёртке без VGA:
+текущий `.fs` получен с **measurement** top
+(`besm6_tang138k_full_meas_8m33_top`) с placeholder VGA CST
+(`tang138k_full_meas_vga.cst`).  Его manifest фиксирует прогон `-NoSdc`, в
+котором все клоки сравнивались с 8.333 MHz, а пиксельный домен **проваливает**
+цель 25 MHz; это не валидированный артефакт тайминга/битстрима.  Реальный board
+top (`besm6_tang138k_full_8m33_top` / `besm6_tang138k_full_top`) имеет **60 битов
+I/O верхнего уровня**, из которых реальный Dock CST назначает **18**.  Его нельзя
+уложить fit в текущем виде без решения по обёртке платы/CST.
 
-## 1. Inputs
+## 1. Входные данные
 
-| Item | Path | Notes |
+| Пункт | Путь | Примечания |
 |---|---|---|
-| Board top | `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | thin wrapper over `besm6_tang138k_full_top`; same ports |
-| Board top | `fpga/tang138k/besm6_tang138k_full_top.sv` | 60 top-level I/O bits |
-| Measurement top | `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | 33 bits; trimmed I/O; the existing `.fs` |
-| Real Dock CST | `fpga/tang138k/tang138k_dock.cst` | real Sipeed locations; no VGA/RGB/TMDS/PS-2 |
-| Measurement CST | `fpga/tang138k/tang138k_full_meas_vga.cst` | 33 bits; 15 placeholder camera-net VGA balls |
-| VGA wrapper CST | `fpga/common/tang_vga_138k.cst` | 4-4-4 names for `besm6_tang_vga_board`, not the full board top |
-| PS/2 template | `fpga/common/tang_pmod_ps2.cst` | **template tokens**, not real pins |
-| HDMI CST | `fpga/tang60k/tang60k_hdmi.cst` | not added by the 138K TCL; Dock CST HDMI block is commented |
+| Board top | `fpga/tang138k/besm6_tang138k_full_8m33_top.sv` | тонкая обёртка над `besm6_tang138k_full_top`; те же порты |
+| Board top | `fpga/tang138k/besm6_tang138k_full_top.sv` | 60 битов I/O верхнего уровня |
+| Top измерения | `fpga/tang138k/besm6_tang138k_full_meas_top.sv` | 33 бита; урезанный I/O; существующий `.fs` |
+| Реальный Dock CST | `fpga/tang138k/tang138k_dock.cst` | реальные позиции Sipeed; без VGA/RGB/TMDS/PS-2 |
+| CST измерения | `fpga/tang138k/tang138k_full_meas_vga.cst` | 33 бита; 15 placeholder-шаров VGA на камерных цепях |
+| CST VGA-обёртки | `fpga/common/tang_vga_138k.cst` | имена 4-4-4 для `besm6_tang_vga_board`, а не полного board top |
+| Шаблон PS/2 | `fpga/common/tang_pmod_ps2.cst` | **токены шаблона**, а не реальные выводы |
+| HDMI CST | `fpga/tang60k/tang60k_hdmi.cst` | не добавляется TCL 138K; блок HDMI в Dock CST закомментирован |
 
-## 2. Top-level port table (board top)
+## 2. Таблица портов верхнего уровня (board top)
 
-`CST` = assigned by `tang138k_dock.cst` (the file the Gowin TCL adds).
-`Other` = any optional/placeholder file that could assign it.
+`CST` = назначено `tang138k_dock.cst` (файл, который добавляет Gowin TCL).
+`Other` = любой опциональный/placeholder-файл, который мог бы это назначить.
 
-| Port | Bits | CST | Other | Status |
+| Порт | Биты | CST | Other | Статус |
 |---|---:|---|---|---|
-| `clk_50m_i` | 1 | **V22**, LVCMOS33, 3.3 V | same ball in VGA CSTs | assigned |
-| `dock_rst_n_i` | 1 | **AA13**, LVCMOS33, 3.3 V, pull-up | same in VGA CSTs | assigned |
-| `uart_rx_i` | 1 | **V14**, LVCMOS33, 3.3 V, pull-up | same in VGA CSTs | assigned; V14 is rev 31004+ (older 31002: Y14) |
-| `uart_tx_o` | 1 | **U15**, LVCMOS33, 3.3 V, drive 8 | same in VGA CSTs | assigned |
-| `sd_sclk_o` | 1 | **V15**, LVCMOS33, 3.3 V | same in VGA CSTs | assigned |
-| `sd_mosi_o` | 1 | **Y16**, LVCMOS33, 3.3 V | same in VGA CSTs | assigned |
-| `sd_miso_i` | 1 | **AA15**, LVCMOS33, 3.3 V | same in VGA CSTs | assigned |
-| `sd_cs_n_o` | 1 | **W15**, LVCMOS33, 3.3 V | same in VGA CSTs | assigned |
-| `key_i[0]` | 1 | **AB13**, LVCMOS33, 3.3 V, pull-up | same in VGA CSTs | assigned |
-| `key_i[1]` | 1 | **Y12**, LVCMOS33, 3.3 V, pull-up | same in VGA CSTs | assigned |
-| `key_i[2]` | 1 | **—** | PMOD template token only | **unassigned**; default 1, but a top-level port still needs an IO_LOC |
-| `ps2_clk_i` | 1 | **—** | `tang_pmod_ps2.cst` is a template | **unassigned**; no verified Dock/header pin |
-| `ps2_data_i` | 1 | **—** | template only | **unassigned** |
-| `pclk_o` | 1 | **—** | measurement top omits it | **unassigned** |
-| `hsync_o` | 1 | **—** | placeholder files use `vga_hsync_o` | **unassigned for this name** |
-| `vsync_o` | 1 | **—** | placeholder files use `vga_vsync_o` | **unassigned for this name** |
-| `de_o` | 1 | **—** | placeholder files use `vga_de_o` | **unassigned for this name** |
-| `rgb_o[23:0]` | 24 | **—** | placeholders are 4+4+4 `vga_r/g/b_o` | **unassigned**; 24 bits vs 12 placeholder balls |
-| `page_sel_o[1:0]` | 2 | **—** | none | **unassigned**; observability-only |
-| `tmds_d_p_o[2:0]` | 3 | **—** (Dock block commented) | `tang60k_hdmi.cst` not added | **unassigned** |
-| `tmds_d_n_o[2:0]` | 3 | **—** | same | **unassigned** |
-| `tmds_clk_p_o` | 1 | **—** | same | **unassigned** |
-| `tmds_clk_n_o` | 1 | **—** | same | **unassigned** |
-| `hpd_en_o` | 1 | **—** | same | **unassigned** |
-| `led_o[7:0]` | 8 | **T18 R18 R17 P16 U21 T21 R19 P19**, LVCMOS33, 3.3 V | same in VGA CSTs | assigned |
+| `clk_50m_i` | 1 | **V22**, LVCMOS33, 3.3 V | тот же шар в VGA CST | назначено |
+| `dock_rst_n_i` | 1 | **AA13**, LVCMOS33, 3.3 V, pull-up | то же в VGA CST | назначено |
+| `uart_rx_i` | 1 | **V14**, LVCMOS33, 3.3 V, pull-up | то же в VGA CST | назначено; V14 — rev 31004+ (старые 31002: Y14) |
+| `uart_tx_o` | 1 | **U15**, LVCMOS33, 3.3 V, drive 8 | то же в VGA CST | назначено |
+| `sd_sclk_o` | 1 | **V15**, LVCMOS33, 3.3 V | то же в VGA CST | назначено |
+| `sd_mosi_o` | 1 | **Y16**, LVCMOS33, 3.3 V | то же в VGA CST | назначено |
+| `sd_miso_i` | 1 | **AA15**, LVCMOS33, 3.3 V | то же в VGA CST | назначено |
+| `sd_cs_n_o` | 1 | **W15**, LVCMOS33, 3.3 V | то же в VGA CST | назначено |
+| `key_i[0]` | 1 | **AB13**, LVCMOS33, 3.3 V, pull-up | то же в VGA CST | назначено |
+| `key_i[1]` | 1 | **Y12**, LVCMOS33, 3.3 V, pull-up | то же в VGA CST | назначено |
+| `key_i[2]` | 1 | **—** | только токен шаблона PMOD | **не назначено**; по умолчанию 1, но порт верхнего уровня всё равно требует IO_LOC |
+| `ps2_clk_i` | 1 | **—** | `tang_pmod_ps2.cst` — шаблон | **не назначено**; проверенного вывода Dock/заголовка нет |
+| `ps2_data_i` | 1 | **—** | только шаблон | **не назначено** |
+| `pclk_o` | 1 | **—** | top измерения его опускает | **не назначено** |
+| `hsync_o` | 1 | **—** | placeholder-файлы используют `vga_hsync_o` | **не назначено для этого имени** |
+| `vsync_o` | 1 | **—** | placeholder-файлы используют `vga_vsync_o` | **не назначено для этого имени** |
+| `de_o` | 1 | **—** | placeholder-файлы используют `vga_de_o` | **не назначено для этого имени** |
+| `rgb_o[23:0]` | 24 | **—** | placeholder-файлы — 4+4+4 `vga_r/g/b_o` | **не назначено**; 24 бита против 12 placeholder-шаров |
+| `page_sel_o[1:0]` | 2 | **—** | нет | **не назначено**; только наблюдаемость |
+| `tmds_d_p_o[2:0]` | 3 | **—** (блок Dock закомментирован) | `tang60k_hdmi.cst` не добавлен | **не назначено** |
+| `tmds_d_n_o[2:0]` | 3 | **—** | то же | **не назначено** |
+| `tmds_clk_p_o` | 1 | **—** | то же | **не назначено** |
+| `tmds_clk_n_o` | 1 | **—** | то же | **не назначено** |
+| `hpd_en_o` | 1 | **—** | то же | **не назначено** |
+| `led_o[7:0]` | 8 | **T18 R18 R17 P16 U21 T21 R19 P19**, LVCMOS33, 3.3 V | то же в VGA CST | назначено |
 
-**Totals:** 60 I/O bits; **18 assigned** by `tang138k_dock.cst`; **42
-unassigned** (key2 1, PS/2 2, pclk 1, syncs+DE 3, RGB 24, page_sel 2, TMDS 8,
+**Итого:** 60 битов I/O; **18 назначено** через `tang138k_dock.cst`; **42 не
+назначено** (key2 1, PS/2 2, pclk 1, syncs+DE 3, RGB 24, page_sel 2, TMDS 8,
 HPD 1).
 
-## 3. Measurement top vs board top
+## 3. Top измерения против board top
 
-The measurement top (`besm6_tang138k_full_meas_8m33_top`) is deliberately
-trimmed: **33 bits**, all assigned by `tang138k_full_meas_vga.cst` (18 standard
-+ 15 placeholder VGA bits).  It uses **4-4-4** `vga_r_o[3:0]` /
-`vga_g_o[3:0]` / `vga_b_o[3:0]` / `vga_hsync_o` / `vga_vsync_o` / `vga_de_o`
-and **omits** `pclk_o`, `page_sel_o`, `ps2_*`, `key_i[2]` and all TMDS/HPD
-ports.
+Top измерения (`besm6_tang138k_full_meas_8m33_top`) намеренно урезан: **33 бита**,
+все назначены `tang138k_full_meas_vga.cst` (18 стандартных + 15 placeholder-битов
+VGA).  Он использует **4-4-4** `vga_r_o[3:0]` / `vga_g_o[3:0]` / `vga_b_o[3:0]` /
+`vga_hsync_o` / `vga_vsync_o` / `vga_de_o` и **опускает** `pclk_o`, `page_sel_o`,
+`ps2_*`, `key_i[2]` и все порты TMDS/HPD.
 
-Consequences for the board top:
+Последствия для board top:
 
-- The measurement CST cannot constrain the board top: the VGA port names and
-  widths differ (24-bit `rgb_o`/`hsync_o`/`vsync_o`/`de_o` vs 4-4-4
+- Measurement CST не может констрейнить board top: имена и ширины портов VGA
+  различаются (24-битные `rgb_o`/`hsync_o`/`vsync_o`/`de_o` против 4-4-4
   `vga_*_o`).
-- The 15 placeholder VGA balls are **camera-net** balls, not a verified
-  2×20P/header map.  The file headers say so; the camera FPC may not expose
-  them as general I/O.  They are acceptable for an OSS placement experiment,
-  not for a board claim.
-- The board top still needs `pclk_o`, `page_sel_o`, TMDS/HPD, PS/2 and
-  `key_i[2]` resolved; the measurement top avoided them by trimming.
+- 15 placeholder-шаров VGA — шары **камерных цепей**, а не проверенная карта
+  2×20P/заголовка.  Об этом говорят заголовки файлов; камерный FPC может не
+  выставлять их как общий I/O.  Они приемлемы для эксперимента размещения OSS,
+  но не для заявления о плате.
+- Board top всё ещё требует разрешения `pclk_o`, `page_sel_o`, TMDS/HPD, PS/2 и
+  `key_i[2]`; top измерения избежал их урезанием.
 
-## 4. Pin / voltage verification
+## 4. Проверка выводов / напряжений
 
-| Group | Pin names and bank | Verified source | Caveat |
+| Группа | Имена выводов и банк | Проверенный источник | Оговорка |
 |---|---|---|---|
-| Clock | `clk_50m_i` **V22**, LVCMOS33, 3.3 V | `tang138k_dock.cst` / Sipeed 138K | 50 MHz oscillator, not 33 MHz |
-| Reset / keys | `dock_rst_n_i` **AA13**; `key_i[0]` **AB13**; `key_i[1]` **Y12**; all LVCMOS33, 3.3 V, pull-up | `tang138k_dock.cst` | 138K keys are 3.3 V; the 60K 1.5 V key bank caveat does **not** apply |
-| UART | RX **V14**, TX **U15**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | rev 31002 used Y14 for RX; verify the board revision |
-| SD | CLK **V15**, CMD **Y16**, DAT0 **AA15**, DAT3/CS **W15**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | CD/WP not wired; tie safe values |
-| LEDs | **T18 R18 R17 P16 U21 T21 R19 P19**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | |
-| PS/2 | **no real pins** | `tang_pmod_ps2.cst` template only | use a 3.3 V bank, external pull-ups/level shifter; never 5 V into the FPGA |
-| VGA/RGB | board top names **unassigned**; 15 placeholder camera-net balls in `tang_vga_138k.cst` / `tang138k_full_meas_vga.cst` (LVCMOS33, 3.3 V) | placeholder files; not schematic-verified | camera FPC vs 2×20P header still must be confirmed |
-| TMDS/HPD | **unassigned** by default; commented block in `tang138k_dock.cst`: J14/H14, J15/H15, K17/J17, G15/G16, K13 | Dock CST comments / `tang60k_hdmi.cst` | `LVCMOS33D`, 3.3 V; VCCX (1.8 V for the 60K demo) is a separate supply, follow the 138K Sipeed project |
+| Клок | `clk_50m_i` **V22**, LVCMOS33, 3.3 V | `tang138k_dock.cst` / Sipeed 138K | генератор 50 MHz, не 33 MHz |
+| Reset / клавиши | `dock_rst_n_i` **AA13**; `key_i[0]` **AB13**; `key_i[1]` **Y12**; все LVCMOS33, 3.3 V, pull-up | `tang138k_dock.cst` | клавиши 138K — 3.3 V; оговорка про банк клавиш 1.5 V у 60K здесь **не** применима |
+| UART | RX **V14**, TX **U15**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | rev 31002 использовал Y14 для RX; проверьте ревизию платы |
+| SD | CLK **V15**, CMD **Y16**, DAT0 **AA15**, DAT3/CS **W15**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | CD/WP не разведены; притяните безопасные значения |
+| LED | **T18 R18 R17 P16 U21 T21 R19 P19**, LVCMOS33, 3.3 V | `tang138k_dock.cst` | |
+| PS/2 | **реальных выводов нет** | только шаблон `tang_pmod_ps2.cst` | используйте банк 3.3 V, внешние pull-up/сдвиг уровня; никогда не подавайте 5 V в FPGA |
+| VGA/RGB | имена board top **не назначены**; 15 placeholder-шаров камерных цепей в `tang_vga_138k.cst` / `tang138k_full_meas_vga.cst` (LVCMOS33, 3.3 V) | placeholder-файлы; не проверены по схеме | камерный FPC против заголовка 2×20P ещё нужно подтвердить |
+| TMDS/HPD | **не назначены** по умолчанию; закомментированный блок в `tang138k_dock.cst`: J14/H14, J15/H15, K17/J17, G15/G16, K13 | комментарии Dock CST / `tang60k_hdmi.cst` | `LVCMOS33D`, 3.3 V; VCCX (1.8 V для демо 60K) — отдельное питание, следуйте проекту Sipeed 138K |
 
-Note: the Dock CST's TMDS lines are **commented**, and they constrain only the
-P ball with `LVCMOS33D` (the N ball is the paired differential pin).  The board
-top exposes separate `tmds_*_p_o`/`tmds_*_n_o` ports; with `HDMI_PHY_IMPL=0` the
-N side is tied low and no active TMDS constraint exists.  A real HDMI build
-needs the vendor differential output/OSER10 path, not two independent LVCMOS
-pins.
-| `page_sel_o` / `pclk_o` | **no pin** | none | observability/debug only; omit or move to spare pins in a wrapper |
+Примечание: линии TMDS в Dock CST **закомментированы**, и они констрейнят только
+P-шар с `LVCMOS33D` (N-шар — спаренный дифференциальный вывод).  Board top
+выставляет отдельные порты `tmds_*_p_o`/`tmds_*_n_o`; при `HDMI_PHY_IMPL=0`
+N-сторона притянута низко, и активного констрейнта TMDS нет.  Настоящей
+HDMI-сборке нужен вендорный дифференциальный выход/путь OSER10, а не два
+независимых вывода LVCMOS.
+| `page_sel_o` / `pclk_o` | **нет вывода** | нет | только наблюдаемость/отладка; опустить или перенести на резервные выводы в обёртке |
 
-## 5. Duplicated / conflicting pins
+## 5. Дублированные / конфликтующие выводы
 
-- `tang138k_dock.cst`, `fpga/common/tang_vga_138k.cst` and
-  `tang138k_full_meas_vga.cst` all repeat the **same 18** standard pins
-  (clock, reset, key0/1, UART, SD, LEDs).  Add **exactly one** of them to a
-  project; adding two produces duplicate `IO_LOC`s for the same ball.
-- `tang_vga_138k.cst` and `tang138k_full_meas_vga.cst` define the **same 15**
-  placeholder VGA balls; do not add both.
-- `tang138k_dock_vga_rgb666.cst` is the single merged file for the VGA board
-  top (18 standard + 22 RGB666).  Do **not** add `tang138k_dock.cst` or
-  `tang138k_dock_rgb666_lcd.cst` together with it: the standard or RGB
-  `IO_LOC`s would be repeated.  `tools/check_board_cst.py` fails on any
-  duplicate ball or uncovered wrapper port.
-- The Dock CST's HDMI block is **commented**.  If it is uncommented, do not
-  also add `tang60k_hdmi.cst` (duplicate TMDS `IO_LOC`s).
-- `tang_pmod_ps2.cst` uses token names (`PMOD_PS2_CLK`, …), not real balls; it
-  must not be added as-is.
-- No active ball conflict was found between the Dock CST and the placeholder
-  VGA CSTs (the VGA balls are distinct from the standard pins), but the VGA
-  balls themselves are unverified camera nets.
+- `tang138k_dock.cst`, `fpga/common/tang_vga_138k.cst` и
+  `tang138k_full_meas_vga.cst` все повторяют **одни и те же 18** стандартных
+  выводов (clock, reset, key0/1, UART, SD, LED).  Добавляйте в проект **ровно
+  один** из них; добавление двух даёт дублирующиеся `IO_LOC` для одного шара.
+- `tang_vga_138k.cst` и `tang138k_full_meas_vga.cst` определяют **одни и те же
+  15** placeholder-шаров VGA; не добавляйте оба.
+- `tang138k_dock_vga_rgb666.cst` — единственный объединённый файл для VGA board
+  top (18 стандартных + 22 RGB666).  **Не** добавляйте `tang138k_dock.cst` или
+  `tang138k_dock_rgb666_lcd.cst` вместе с ним: стандартные или RGB `IO_LOC`
+  повторятся.  `tools/check_board_cst.py` падает на любом дублирующемся шаре или
+  непокрытом порте обёртки.
+- Блок HDMI в Dock CST **закомментирован**.  Если его раскомментировать, не
+  добавляйте также `tang60k_hdmi.cst` (дублирующиеся TMDS `IO_LOC`).
+- `tang_pmod_ps2.cst` использует имена-токены (`PMOD_PS2_CLK`, …), а не реальные
+  шары; его нельзя добавлять как есть.
+- Активного конфликта шаров между Dock CST и placeholder VGA CST не найдено
+  (шары VGA отличны от стандартных выводов), но сами шары VGA — непроверенные
+  камерные цепи.
 
-## 6. Board-top checklist
+## 6. Чек-лист board top
 
-1. **Choose the first board I/O set.**  For a minimal bring-up: clock, reset,
-   UART, SD, LEDs, two keys.  Add VGA only after the header map is verified.
-2. **Use one standard CST only:** `tang138k_dock.cst`.  Do not add a VGA CST
-   that repeats the standard pins.
-3. **Resolve the 42 unassigned bits** in a dedicated board wrapper/CST:
-   - remove/tie `key_i[2]`, `ps2_clk_i`, `ps2_data_i` for a no-keyboard build;
-   - remove/tie `pclk_o`, `page_sel_o` (not required for text VGA);
-   - map 12 of `rgb_o[23:0]` to the verified VGA header (or shrink the wrapper
-     to 4-4-4); do not leave the other 12 unconstrained;
-   - remove/tie `tmds_*`/`hpd_en_o` unless HDMI is explicitly in scope.
-4. **Verify the VGA/PS-2 header map** from the actual dockboard schematic or
-   continuity test.  The current balls are camera-net placeholders.
-5. **If HDMI is in scope:** use `HDMI_PHY_IMPL=1`, the 5× pixel clock, the
-   Gowin `OSER10`/`ELVDS` constraints, `tang60k_hdmi.cst`, and the correct
-   VCCX; do not combine with the commented Dock HDMI block.
-6. **Check the 138K bank VCCIO** for every assigned pin; the active Dock CST
-   uses 3.3 V.  The 60K 1.5 V key bank does not apply to the 138K.
-7. **Only then run a fit.**  The current measurement `.fs` is not a board
-   bitstream: it uses the trimmed top and placeholder VGA balls.
-8. **No board/hardware claim** until the fitted `.fs` is programmed and the
-   UART, SD, VGA and keys are exercised on the real Dock.
+1. **Выберите первый набор I/O платы.**  Для минимального bring-up: clock,
+   reset, UART, SD, LED, две клавиши.  Добавляйте VGA только после проверки
+   карты заголовка.
+2. **Используйте только один стандартный CST:** `tang138k_dock.cst`.  Не
+   добавляйте VGA CST, повторяющий стандартные выводы.
+3. **Разрешите 42 неназначенных бита** в выделенной обёртке платы/CST:
+   - удалить/притянуть `key_i[2]`, `ps2_clk_i`, `ps2_data_i` для сборки без
+     клавиатуры;
+   - удалить/притянуть `pclk_o`, `page_sel_o` (не требуются для текстового VGA);
+   - замапить 12 из `rgb_o[23:0]` на проверенный заголовок VGA (или урезать
+     обёртку до 4-4-4); не оставляйте другие 12 без констрейнта;
+   - удалить/притянуть `tmds_*`/`hpd_en_o`, если HDMI явно не входит в рамки.
+4. **Проверьте карту заголовка VGA/PS-2** по фактической схеме dockboard или
+   проверкой целостности.  Текущие шары — placeholder-шары камерных цепей.
+5. **Если HDMI входит в рамки:** используйте `HDMI_PHY_IMPL=1`, пиксельный клок
+   5×, констрейнты Gowin `OSER10`/`ELVDS`, `tang60k_hdmi.cst` и правильный VCCX;
+   не объединяйте с закомментированным блоком HDMI в Dock.
+6. **Проверьте VCCIO банка 138K** для каждого назначенного вывода; активный Dock
+   CST использует 3.3 V.  Банк клавиш 1.5 V у 60K к 138K не относится.
+7. **Только затем запускайте fit.**  Текущий measurement `.fs` — не битстрим
+   платы: он использует урезанный top и placeholder-шары VGA.
+8. **Никакого заявления о плате/железе**, пока уложенный `.fs` не прошит и UART,
+   SD, VGA и клавиши не проверены на реальном Dock.
 
-## 6.1 Public-source follow-up
+## 6.1 Продолжение по публичным источникам
 
-`docs/tangconsole-138k-pinout.md` records the public Sipeed balls found after
-this audit.  It resolves the Dock HDMI P/N pairs (J14/H14, J15/H15, K17/J17,
-G15/G16), the official `tmds_psv` **K14** (not the repo's commented K13), and
-the 40-pin RGB666 LCD balls (L14/L15/N20/L19 plus 18 colour bits).  With those,
-**45/60** board-top bits are assignable from public sources; **15/60** remain
-UNKNOWN or need a wrapper/tie (key2, PS/2, page_sel, TMDS N-side, lower RGB
-bits).  The proposed companion CST is
+`docs/tangconsole-138k-pinout.md` фиксирует публичные шары Sipeed, найденные
+после этого аудита.  Он разрешает пары HDMI P/N на Dock (J14/H14, J15/H15,
+K17/J17, G15/G16), официальный `tmds_psv` **K14** (а не закомментированный в
+репозитории K13) и шары 40-контактного LCD RGB666 (L14/L15/N20/L19 плюс 18
+цветовых битов).  С ними **45/60** битов board top назначаемы из публичных
+источников; **15/60** остаются UNKNOWN или требуют обёртки/tie (key2, PS/2,
+page_sel, N-сторона TMDS, младшие биты RGB).  Предлагаемый сопутствующий CST —
 `fpga/tang138k/tang138k_dock_rgb666_lcd.cst` (PROPOSAL / VERIFY-SCHEMATIC).
-The corresponding board top is
-`fpga/tang138k/besm6_tang138k_vga_board_top.sv`: the full-machine profile with
-a 6:6:6 RGB output, exposing **40/60** bits (18 standard + 22 RGB666/sync).
-The five omitted bits are the HDMI P/PSV signals; HDMI needs the vendor TMDS
-PHY and is a separate wrapper.  The wrapper ties `key_i[2]`, `ps2_clk_i` and
-`ps2_data_i` high and leaves `page_sel_o`/TMDS/HPD unconnected.
-No PMOD VGA CST is proposed: the documented RGB path is the 40-pin RGB666 LCD,
-not the PMOD headers, and the PMOD header ball map is not public.
+Соответствующий board top —
+`fpga/tang138k/besm6_tang138k_vga_board_top.sv`: профиль полной машины с
+выходом RGB 6:6:6, выставляющий **40/60** битов (18 стандартных + 22
+RGB666/синхронизация).  Пять опущенных битов — сигналы HDMI P/PSV; HDMI требует
+вендорного PHY TMDS и является отдельной обёрткой.  Обёртка притягивает
+`key_i[2]`, `ps2_clk_i` и `ps2_data_i` высоко и оставляет `page_sel_o`/TMDS/HPD
+неподключёнными.  PMOD VGA CST не предлагается: документированный путь RGB — это
+40-контактный LCD RGB666, а не заголовки PMOD, и карта шаров заголовка PMOD не
+публична.
 
-The merged build artifact is now `tang138k_dock_vga_rgb666.cst` (18 + 22 = 40
-pins) plus the recipe `besm6_tang138k_vga_board_8m33.ys`; see §7.
+Объединённый артефакт сборки теперь — `tang138k_dock_vga_rgb666.cst` (18 + 22 = 40
+выводов) плюс рецепт `besm6_tang138k_vga_board_8m33.ys`; см. §7.
 
-## 7. First board-top artifact candidate (VGA/RGB666)
+## 7. Первый кандидат артефакта board top (VGA/RGB666)
 
-This is the **first board-top artifact candidate**, not a fitted artifact.
+Это **первый кандидат артефакта board top**, а не уложенный артефакт.
 
-| Item | Path |
+| Пункт | Путь |
 |---|---|
 | Board top | `fpga/tang138k/besm6_tang138k_vga_board_top.sv` |
-| Merged CST | `fpga/tang138k/tang138k_dock_vga_rgb666.cst` |
-| Synth recipe | `fpga/tang138k/besm6_tang138k_vga_board_8m33.ys` |
+| Объединённый CST | `fpga/tang138k/tang138k_dock_vga_rgb666.cst` |
+| Рецепт синтеза | `fpga/tang138k/besm6_tang138k_vga_board_8m33.ys` |
 | Harness | `fpga/tang138k/run_138k_full.ps1` |
 | SDC | `fpga/tang138k/tang138k_8m33.sdc` |
-| CST checker | `tools/check_board_cst.py` |
-| Source test | `tests/test_tang138k_board_cst.py` |
+| Проверка CST | `tools/check_board_cst.py` |
+| Тест исходников | `tests/test_tang138k_board_cst.py` |
 
-The wrapper exposes **40 bits**: 18 standard Dock (clock, reset, key0/1, UART,
-SD, eight LEDs) + 22 RGB666 (pclk, DE, HS, VS, 6:6:6 RGB).  The merged CST
-assigns all 40, with **40 distinct balls**.  `key_i[2]`, PS/2, `page_sel_o`,
-TMDS/HPD and the lower two bits of each RGB channel are deliberately not
-exposed.
+Обёртка выставляет **40 битов**: 18 стандартных Dock (clock, reset, key0/1, UART,
+SD, восемь LED) + 22 RGB666 (pclk, DE, HS, VS, 6:6:6 RGB).  Объединённый CST
+назначает все 40, с **40 различными шарами**.  `key_i[2]`, PS/2, `page_sel_o`,
+TMDS/HPD и младшие два бита каждого канала RGB намеренно не выставляются.
 
-Exact build command (**not run in this change**):
+Точная команда сборки (**не запускалась в этом изменении**):
 
 ```pwsh
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
@@ -206,59 +208,61 @@ pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
   -RequireTimingGate -KeepRoutedJson
 ```
 
-`-Top vga_board` is an alias for `-Profile 8m33_vga`.  The path selects:
+`-Top vga_board` — псевдоним для `-Profile 8m33_vga`.  Путь выбирает:
 
-- recipe `besm6_tang138k_vga_board_8m33.ys`: full `besm6_tang138k.f`, top
-  `besm6_tang138k_vga_board_top`, `BESM6_NO_HOSTED_MATH=1`, the Gowin GW5A
-  BRAM map, ABC9 `-maxlut 8 -W 500`, and `setundef -zero`;
-- merged CST `tang138k_dock_vga_rgb666.cst`;
-- SDC `tang138k_8m33.sdc` (50 MHz input, 8.333 MHz SoC, 25 MHz pixel), applied
-  with `-Sdc` (not `-NoSdc`); `tools/check_sdc_pins.py` must bind every exact
-  clock pin before P&R;
-- `-RequireTimingGate` (fatal on a missing/ambiguous domain, a wrong applied
-  period, or a silent `--freq` fallback) and `-KeepRoutedJson`.
+- рецепт `besm6_tang138k_vga_board_8m33.ys`: полный `besm6_tang138k.f`, top
+  `besm6_tang138k_vga_board_top`, `BESM6_NO_HOSTED_MATH=1`, карту BRAM Gowin
+  GW5A, ABC9 `-maxlut 8 -W 500` и `setundef -zero`;
+- объединённый CST `tang138k_dock_vga_rgb666.cst`;
+- SDC `tang138k_8m33.sdc` (вход 50 MHz, SoC 8.333 MHz, пиксели 25 MHz),
+  применяемый с `-Sdc` (не `-NoSdc`); `tools/check_sdc_pins.py` должен
+  привязать каждый точный вывод клока до P&R;
+- `-RequireTimingGate` (фатально при отсутствующем/неоднозначном домене,
+  неверном применённом периоде или молчаливом откате `--freq`) и
+  `-KeepRoutedJson`.
 
-Outputs are distinct from the measurement build:
+Выходы отличаются от измерительной сборки:
 
 - `fpga/tang138k/logs/138k-8m33-vga-board/besm6_tang138k_vga_board_8m33.json`
 - `fpga/tang138k/logs/138k-8m33-vga-board/stat-8m33-vga-board.json`
-- `fpga/tang138k/logs/138k-8m33-vga-board/pnr-<stamp>/...` summaries/reports.
+- `fpga/tang138k/logs/138k-8m33-vga-board/pnr-<stamp>/...` — сводки/отчёты.
 
-Preparation checks that **were** run (no Yosys/P&R/fit):
+Подготовительные проверки, которые **были** запущены (без Yosys/P&R/fit):
 
-- `python tools/check_board_cst.py` -> **PASS**: 40 pins = 18 + 22, 40
-  distinct balls, 40 wrapper bits covered, no duplicate port.
-- Icarus elaboration of `besm6_tang138k_vga_board_top` and
-  `besm6_tang138k_vga_board_check` from the full 68-file list -> **pass**.
-- `tests/test_tang138k_board_cst.py`, `tests/test_tangconsole_pinout.py` and
+- `python tools/check_board_cst.py` -> **PASS**: 40 выводов = 18 + 22, 40
+  различных шаров, 40 битов обёртки покрыты, нет дублирующегося порта.
+- Icarus elaboration `besm6_tang138k_vga_board_top` и
+  `besm6_tang138k_vga_board_check` из полного списка 68 файлов -> **pass**.
+- `tests/test_tang138k_board_cst.py`, `tests/test_tangconsole_pinout.py` и
   `tests/test_pnr_harness.py` -> **17 passed**.
 
-## 8. Remaining hardware UNKNOWNs
+## 8. Оставшиеся аппаратные UNKNOWN
 
-1. **RGB666 adapter/FPC schematic and continuity.**  The 22 balls are the
-   Sipeed example balls, not a VGA-connector map.  Confirm the 40-pin
-   FPC/header order, the 3.3 V bank, the panel reset/backlight/ground pins and
-   the external RGB-to-VGA adapter before connecting a monitor or panel.
-2. **PMOD header map.**  It is not part of the public all-pin CST, so no PMOD
-   VGA or PS/2 pins are assigned.  Do not guess header balls.
-3. **PS/2.**  No physical Dock PS/2 pins are documented;
-   `ps2_clk_i`/`ps2_data_i` are tied high in this wrapper.
-4. **True RGB888.**  The Dock wiki calls the interface "RGB888", but the
-   public example uses RGB666.  The lower two bits per channel
-   (`rgb_o[17:16]`, `rgb_o[9:8]`, `rgb_o[1:0]`) have no documented balls.  A
-   true RGB888 build needs a verified 24-bit map and is not this wrapper.
-5. **UART RX board revision.**  V14 is for the 31004+ Dock; older 31002 boards
-   used Y14.  Confirm the revision before relying on the UART.
-6. **HDMI / PSV.**  The five HDMI P/PSV bits (including the K14 `tmds_psv`
-   correction) are omitted.  HDMI needs the vendor TMDS PHY/OSER10 path and a
-   separate wrapper; it is not this VGA board top.
-7. **No board test.**  There is no fitted `.fs` for this wrapper, no
-   programming, and no monitor/SD/UART/key exercise on hardware.
+1. **Схема и целостность адаптера/FPC RGB666.**  22 шара — это шары примера
+   Sipeed, а не карта разъёма VGA.  Подтвердите порядок 40-контактного
+   FPC/заголовка, банк 3.3 V, выводы reset/подсветки/земли панели и внешний
+   конвертер RGB-to-VGA перед подключением монитора или панели.
+2. **Карта заголовка PMOD.**  Она не входит в публичный all-pin CST, поэтому
+   выводы PMOD VGA или PS/2 не назначены.  Не угадывайте шары заголовка.
+3. **PS/2.**  Физические выводы PS/2 Dock не документированы;
+   `ps2_clk_i`/`ps2_data_i` притянуты высоко в этой обёртке.
+4. **Настоящий RGB888.**  Dock wiki называет интерфейс «RGB888», но публичный
+   пример использует RGB666.  Младшие два бита на канал
+   (`rgb_o[17:16]`, `rgb_o[9:8]`, `rgb_o[1:0]`) не имеют документированных шаров.
+   Настоящей сборке RGB888 нужна проверенная 24-битная карта, и это не данная
+   обёртка.
+5. **Ревизия платы для UART RX.**  V14 — для Dock 31004+; более старые платы
+   31002 использовали Y14.  Подтвердите ревизию, прежде чем полагаться на UART.
+6. **HDMI / PSV.**  Пять битов HDMI P/PSV (включая исправление K14 `tmds_psv`)
+   опущены.  HDMI требует вендорного пути PHY/OSER10 TMDS и отдельной обёртки;
+   это не данный VGA board top.
+7. **Нет теста платы.**  Для этой обёртки нет уложенного `.fs`, нет
+   программирования и нет проверки монитора/SD/UART/клавиш на железе.
 
-## 9. Non-claims
+## 9. Отсутствие заявлений
 
-This is a static comparison of RTL port names, CST files and the existing
-measurement-top artifacts.  It does not claim a board fit, `.fs`, pinout
-correctness, voltage-bank correctness, timing, monitor output, SD operation or
-PS/2 operation.  The VGA and PS/2 ball names remain placeholders until checked
-against the dockboard schematic.
+Это статическое сравнение имён портов RTL, файлов CST и существующих артефактов
+measurement-top.  Оно не заявляет fit платы, `.fs`, правильность pinout,
+правильность банков напряжений, тайминг, вывод на монитор, работу SD или работу
+PS/2.  Имена шаров VGA и PS/2 остаются placeholder, пока не проверены по схеме
+dockboard.

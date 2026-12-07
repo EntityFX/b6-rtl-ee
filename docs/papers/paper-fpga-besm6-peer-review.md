@@ -1,356 +1,361 @@
-# Peer review: «Проектирование БЭСМ-6 на ПЛИС»
+# Рецензия: «Проектирование БЭСМ-6 на ПЛИС»
 
-**Manuscript:** `docs/paper-fpga-besm6.md` (preprint/project report, 03.12.2026,
-~10.4k words, 7 figures, 7 tables, 35 refs).
-**Review date:** 03.12.2026.
-**Reviewers:** R1 — компьютерная архитектура и FPGA; R2 — верификация и
+**Рукопись:** `docs/paper-fpga-besm6.md` (препринт/проектный отчёт, 03.12.2026,
+~10.4k слов, 7 рисунков, 7 таблиц, 35 ссылок).
+**Дата рецензии:** 03.12.2026.
+**Рецензенты:** R1 — компьютерная архитектура и FPGA; R2 — верификация и
 формальные методы; R3 — экспериментальная методология и измерения; R4 —
 научное письмо, воспроизводимость и научная этика.
-**Recommendation (meta):** **Major revision** before submission to a
-journal/conference. The engineering content and honesty are strong; the main
-problems are scope/title overreach, a composite performance claim, a
-single-seed timing result, missing author metadata, and non-durable artifacts.
+**Рекомендация (мета):** **существенная доработка (Major revision)** перед
+подачей в журнал/конференцию. Инженерное содержание и честность сильны;
+главные проблемы — выход за рамки в названии/области, композитное утверждение
+о производительности, результат тайминга на одном seed, отсутствие метаданных
+автора и недолговечные артефакты.
 
-## 0. Summary of the submission
+## 0. Краткое содержание рукописи
 
-The paper describes a BESM-6 RTL implementation and three FPGA-oriented
-profiles (A200T, Zynq-7020, Tang 138K), a paged MMU with SD-backed swapping,
-a verification methodology (13/13 golden `.dub`, pipeline 13/13 on the
-pre-FPU-split baseline, 7/13 on the 21.65 MHz branch, 359 tests, 36 formal
-tasks), and two physical measurements: ECP5-85F post-route (7.65/18.37/21.65
-MHz) and Sky130 HD mapped area (88,609 cells, 2,960 FF, 0.507 mm²). It also
-compares per-operation latencies with two BESM-6 timing sources from
-`besm6.net`.
+Статья описывает RTL-реализацию БЭСМ-6 и три FPGA-ориентированных профиля
+(A200T, Zynq-7020, Tang 138K), страничную MMU с подкачкой на SD, методологию
+верификации (13/13 golden `.dub`, pipeline 13/13 на pre-FPU-split baseline,
+7/13 на ветке 21.65 MHz, 359 тестов, 36 формальных задач) и два физических
+измерения: ECP5-85F post-route (7.65/18.37/21.65 MHz) и Sky130 HD mapped area
+(88 609 ячеек, 2 960 FF, 0,507 мм²). Она также сравнивает пооперационные
+задержки с двумя источниками таймингов БЭСМ-6 из `besm6.net`.
 
-**Strengths (all reviewers).**
-- Explicit evidence labels (`verified` / `measured` / `estimate` /
-  `not claimed`) and unusually candid non-claims.
-- Clear separation of golden, pre-FPU-split pipeline, and the 21.65 MHz
-  branch; the 7/13 caveat is stated repeatedly and correctly.
-- Reproducible command lines, run roots, tool versions, and figure sources.
-- The ECP5 and Sky130 measurements are real tool output, not fabricated.
-- The pipeline and board figures are readable and consistent.
+**Сильные стороны (все рецензенты).**
+- Явные метки свидетельств (`verified` / `measured` / `estimate` /
+  `not claimed`) и необычно откровенные формулировки того, что не заявляется.
+- Чёткое разделение golden, pre-FPU-split pipeline и ветки 21.65 MHz;
+  оговорка 7/13 повторена неоднократно и корректно.
+- Воспроизводимые командные строки, run roots, версии инструментов и
+  источники рисунков.
+- Измерения ECP5 и Sky130 — реальный вывод инструментов, а не выдумка.
+- Рисунки конвейера и плат читаемы и согласованы.
 
-The review below is organized by reviewer; the meta-review lists required and
-suggested revisions.
+Рецензия ниже организована по рецензентам; мета-рецензия перечисляет
+обязательные и предложенные доработки.
 
 ---
 
 ## R1 — Архитектура и FPGA
 
-**Assessment.** The RTL/FPGA architecture is described competently, and the
-three-profile strategy (all-in-BRAM, external SRAM, DDR3 seam) is sensible.
-However, the manuscript’s framing and several architectural claims need
-tightening.
+**Оценка.** RTL/FPGA-архитектура описана грамотно, а стратегия трёх профилей
+(всё в BRAM, внешняя SRAM, DDR3 seam) разумна. Однако подача рукописи и ряд
+архитектурных утверждений требуют уточнения.
 
-**Major.**
-1. **Title and scope overreach.** “Проектирование БЭСМ-6 на ПЛИС” and
-   “Designing a BESM-6 on FPGA” imply an implemented FPGA design with fit
-   and/or a board. The paper itself says fit/bitstream/board fmax are not
-   claimed. Retitle to “RTL-архитектура и FPGA-профили БЭСМ-6” (or
-   “FPGA-oriented RTL and measured ECP5 timing”) and state the scope in the
-   first sentence of the abstract. A “what is implemented / what is measured /
-   what is not” table should appear in §1 or §3.
-2. **Related work is insufficient for a novelty claim.** §4.2 mentions
-   MESM-6, SIMH and `besm6.net`, but there is no feature/performance
-   comparison table (ISA coverage, supervisor/MMU/IRQ/debug, verification
-   method, FPGA targets, frequency/area, license). The “combination is the
-   contribution” claim (§4.3) is plausible but not demonstrated. Add a
-   comparison table and, if possible, a short quantitative comparison with
-   MESM-6 (features and available frequency/utilization), with a clear
-   “data from the cited project, not independently measured” note.
-3. **16 vs 15 index registers.** §4.1 says “16 индексных регистров M0..M15,
-   из которых M0 — константа нуль”. If M0 is hardwired zero, the machine has
-   15 usable index registers; the historical sources usually say 15. Rewrite
-   as “16-регистровое поле, M0=0, 15 используемых” and align with
-   `docs/isa.md`.
-4. **Paged-MMU virtual address space.** The paged MMU uses 1024-word pages
-   and 32 virtual pages (32K VA), while the historical table had 512 entries
-   over 64-word pages. The paper justifies the granularity, but does not
-   discuss the reduction from 512 to 32 virtual pages or the absence of a
-   512K virtual extension. Add a short “historical vs chosen” table
-   (page size, entries, VA space, PA space, TLB/walk, protection) and state
-   explicitly that this is a functional mechanism, not a compatible OS MMU.
-5. **“Verified” in the FPGA profile table is ambiguous.** Table 1 says
-   “verified (RTL/smoke); fit not claimed”. A reader can read “verified” as
-   “placed”. Replace with “elaborated + directed smoke” and add a separate
-   “fit/utilization: not claimed” column. The capacity arithmetic (6.29 Mb
-   vs 13.1/4.9/6.12 Mb) should be labelled “arithmetic, not fit” in the
-   table itself, not only in the caption.
-6. **128K on Zynq/Tang is a seam, not a working memory.** The paper says
-   external SRAM/DDR3 seam, but the DDR3 bridge is a placeholder and the
-   external SRAM requires a daughterboard. Add a per-profile “what is
-   actually exercised in simulation” column (e.g., 128K external SRAM
-   adapter elaborated, DDR3 seam never ready).
-7. **Cost/benefit of the two optimizations is scattered.** 2-stage FPU and
-   index-order FIFO are described well, but there is no single table
-   comparing fmax, CPI delta, LUT/FF, and the accepted trade-off. Add a
-   “optimization ledger” table (baseline → 2-stage FPU → FIFO retime) with
-   measured/estimated labels.
+**Существенное.**
+1. **Выход за рамки в названии и области.** «Проектирование БЭСМ-6 на ПЛИС» и
+   «Designing a BESM-6 on FPGA» подразумевают реализованный FPGA-дизайн с fit
+   и/или платой. Сама статья говорит, что fit/bitstream/board fmax не
+   заявляются. Переименуйте в «RTL-архитектура и FPGA-профили БЭСМ-6» (или
+   «FPGA-ориентированный RTL и измеренный тайминг ECP5») и заявите область в
+   первом предложении аннотации. Таблица «что реализовано / что измерено /
+   что нет» должна появиться в §1 или §3.
+2. **Смежные работы недостаточны для заявления о новизне.** §4.2 упоминает
+   MESM-6, SIMH и `besm6.net`, но нет таблицы сравнения возможностей и
+   производительности (покрытие ISA, supervisor/MMU/IRQ/debug, метод
+   верификации, FPGA-цели, частота/площадь, лицензия). Утверждение «сочетание —
+   это вклад» (§4.3) правдоподобно, но не продемонстрировано. Добавьте таблицу
+   сравнения и, если возможно, краткое количественное сравнение с MESM-6
+   (возможности и доступные частота/утилизация) с явной пометкой «данные из
+   цитируемого проекта, независимо не измерялись».
+3. **16 против 15 индексных регистров.** §4.1 говорит «16 индексных регистров
+   M0..M15, из которых M0 — константа нуль». Если M0 жёстко занулён, у машины
+   15 используемых индексных регистров; исторические источники обычно говорят
+   о 15. Перепишите как «16-регистровое поле, M0=0, 15 используемых» и
+   согласуйте с `docs/isa.md`.
+4. **Виртуальное адресное пространство paged-MMU.** Paged MMU использует
+   страницы по 1024 слова и 32 виртуальные страницы (32K VA), тогда как
+   историческая таблица имела 512 записей при страницах по 64 слова. Статья
+   обосновывает гранулярность, но не обсуждает сокращение с 512 до 32
+   виртуальных страниц или отсутствие виртуального расширения до 512K.
+   Добавьте короткую таблицу «историческая vs выбранная» (размер страницы,
+   записи, пространство VA, пространство PA, TLB/walk, защита) и явно скажите,
+   что это функциональный механизм, а не совместимая OS-MMU.
+5. **«Verified» в таблице FPGA-профилей неоднозначно.** Таблица 1 говорит
+   «verified (RTL/smoke); fit not claimed». Читатель может прочесть «verified»
+   как «размещено». Замените на «elaborated + directed smoke» и добавьте
+   отдельную колонку «fit/utilization: not claimed». Ёмкостную арифметику
+   (6.29 Mb против 13.1/4.9/6.12 Mb) следует помечать «арифметика, не fit» в
+   самой таблице, а не только в подписи.
+6. **128K на Zynq/Tang — это seam, а не работающая память.** Статья говорит о
+   внешней SRAM/DDR3 seam, но мост DDR3 — placeholder, а внешней SRAM нужна
+   дочерняя плата. Добавьте колонку «что действительно упражняется в
+   симуляции» для каждого профиля (например, адаптер внешней SRAM для 128K
+   проходит elaboration, DDR3 seam никогда не был ready).
+7. **Цена/выгода двух оптимизаций разбросаны.** 2-stage FPU и index-order FIFO
+   описаны хорошо, но нет единой таблицы, сравнивающей fmax, Δ CPI, LUT/FF и
+   принятый компромисс. Добавьте таблицу «реестр оптимизаций» (baseline →
+   2-stage FPU → FIFO retime) с метками measured/estimated.
 
-**Minor.**
-- §5.3 says the FIFO entry is 65 bits; the current index-order FIFO stores
-  data in fixed slots and compacts indices. Explain the 65-bit logical entry
-  vs physical storage, otherwise the figure and text look inconsistent.
-- §5.5: `besm6_mmu` has 64 entries but only 0..31 are addressable; state
-  whether this is intentional or a historical artefact.
-- §6.3: “inferred 48-bit B-SRAM/BRAM” — on ECP5/Artix the inference is not
-  proven; the paper says “inferred”, but add “no mapped BRAM inference
-  verified” to avoid overreading.
-- §9.7: “77 МГц не реалистичны” is categorical; soften to “not demonstrated;
-  would require a different microarchitecture/device”.
+**Мелкое.**
+- §5.3 говорит, что запись FIFO — 65 бит; текущий index-order FIFO хранит
+  данные в фиксированных слотах и компактит индексы. Объясните 65-битную
+  логическую запись против физического хранения, иначе рисунок и текст
+  выглядят несогласованными.
+- §5.5: у `besm6_mmu` 64 записи, но адресуемы только 0..31; укажите, намеренно
+  ли это или исторический артефакт.
+- §6.3: «inferred 48-bit B-SRAM/BRAM» — на ECP5/Artix вывод не доказан; статья
+  говорит «inferred», но добавьте «mapped BRAM inference не проверялся», чтобы
+  избежать перечитывания.
+- §9.7: «77 МГц не реалистичны» категорично; смягчите до «не
+  продемонстрированы; потребовались бы другая микроархитектура/устройство».
 
 ---
 
 ## R2 — Верификация и формальные методы
 
-**Assessment.** The verification section is the strongest part of the paper:
-the golden differential gate, the distinction between the pre-FPU-split and
-21.65 MHz branches, lockstep, formal tasks and negative controls are all
-clearly presented. The main issue is that the headline frequency is not
-backed by the full functional gate, and the independence of the oracle is
-asserted rather than analyzed.
+**Оценка.** Раздел верификации — самая сильная часть статьи: golden-дифференциальный
+гейт, различие между pre-FPU-split и веткой 21.65 MHz, lockstep, формальные
+задачи и negative controls изложены ясно. Главная проблема: заявленная частота
+не подкреплена полным функциональным гейтом, а независимость оракула
+утверждается, а не анализируется.
 
-**Major.**
-1. **The 21.65 MHz result has only 7/13 hosted `.dub`.** The paper is honest,
-   but the abstract still pairs 21.65 MHz with “≈7.7 MIPS” and the title says
-   “measured results”. Either (a) complete the five missing jobs and report
-   13/13 on the branch, or (b) demote 21.65 MHz to “experimental, partially
-   verified” and remove the composite MIPS from the abstract. Do not combine
-   a frequency from one branch with a CPI from another as a headline result.
-2. **Oracle independence.** The C# `besm6.net` reference is the same
-   implementation lineage used to design the RTL; a common-mode error is
-   possible. The paper mentions this in §7.1, but a scientific reader needs
-   more: a comparison with a second oracle (SIMH or historical test suites),
-   or a mutation/negative-control analysis that quantifies what the
-   differential test would miss. Add a “verification independence” paragraph
-   and, if possible, a small SIMH cross-check.
-3. **M1..M15 are not in the PASS criteria.** §7.1 says M1..M15 differences
-   produce a warning but are not mandatory. This is a significant gap for a
-   machine whose index registers are architectural. Justify why (e.g.,
-   known C# vs RTL representation) and add a sensitivity: how many `.dub`
-   would fail if M1..M15 were mandatory? If the answer is “none”, say so.
-4. **Formal 2 UNKNOWN and no coverage closure.** The paper says this, but the
-   formal section needs a table of assumptions, bounds, and “what is not
-   proven” (already partly in §7.4). Add a “formal evidence matrix” with
-   property, bound, result, and assumption. The 36-task count is not a
-   coverage metric; state this explicitly.
-5. **Paged MMU is directed-only.** 147 checks are good, but no formal
-   properties and no end-to-end swap with a real handler. The paper says
-   “mechanism without policy”; make this a separate contribution/limitation
-   and add a test that exercises E70 swap with a synthetic handler (even in
-   simulation), or state clearly that only PTE/fault mechanics are tested.
-6. **359 tests are not 359 equivalence tests.** Separate “equivalence
-   (differential/lockstep)” from “elaboration/smoke/unit” counts. A reader
-   can overread “359 tests” as coverage. Add a table with test categories.
+**Существенное.**
+1. **Результат 21.65 MHz имеет только 7/13 hosted `.dub`.** Статья честна, но
+   аннотация всё равно связывает 21.65 MHz с «≈7.7 MIPS», а название говорит
+   «измеренные результаты». Либо (a) завершите пять недостающих job'ов и
+   сообщите 13/13 на ветке, либо (b) понизьте 21.65 MHz до «экспериментальный,
+   частично проверенный» и уберите композитную MIPS из аннотации. Не
+   объединяйте частоту одной ветки с CPI другой как headline-результат.
+2. **Независимость оракула.** Эталон C# `besm6.net` — та же линия реализации,
+   что использовалась для проектирования RTL; возможна common-mode ошибка.
+   Статья упоминает это в §7.1, но научному читателю нужно больше: сравнение
+   со вторым оракулом (SIMH или исторические тест-сьюты) либо анализ
+   mutation/negative-control, показывающий, что пропустил бы дифференциальный
+   тест. Добавьте абзац «независимость верификации» и, если возможно,
+   небольшую кросс-проверку с SIMH.
+3. **M1..M15 не входят в критерии PASS.** §7.1 говорит, что различия M1..M15
+   дают предупреждение, но не обязательны. Это значимый пробел для машины, у
+   которой индексные регистры архитектурны. Обоснуйте почему (например,
+   известное различие представления C# и RTL) и добавьте проверку
+   чувствительности: сколько `.dub` упало бы, если бы M1..M15 были
+   обязательны? Если ответ «ни один», скажите это.
+4. **2 UNKNOWN в формальном контуре и отсутствие coverage closure.** Статья
+   говорит это, но формальному разделу нужна таблица допущений, границ и «что
+   не доказано» (частично уже есть в §7.4). Добавьте «матрицу формальных
+   свидетельств» со свойством, границей, результатом и допущением. Число 36
+   задач не является метрикой покрытия; скажите это явно.
+5. **Paged MMU проверена только directed-тестами.** 147 проверок хороши, но нет
+   формальных свойств и нет end-to-end swap с реальным handler'ом. Статья
+   говорит «механизм без политики»; сделайте это отдельным
+   вкладом/ограничением и добавьте тест, упражняющий swap E70 с синтетическим
+   handler'ом (хотя бы в симуляции), либо явно скажите, что проверена только
+   механика PTE/fault.
+6. **359 тестов — это не 359 тестов эквивалентности.** Отделите счётчики
+   «эквивалентность (differential/lockstep)» от «elaboration/smoke/unit».
+   Читатель может перечитать «359 тестов» как покрытие. Добавьте таблицу
+   категорий тестов.
 
-**Minor.**
-- The `.dub` PASS criteria mention “state, memory, output”; specify whether
-  `c_active`, `M23/M26/M27`, and supervisor state are included.
-- `b/hello` is reported on the previous 2-stage FPU + old FIFO; clarify
-  whether it is part of the 7/13 or an extra data point.
-- The negative controls are good; add a mutation kill rate or a coverage
-  metric if available.
+**Мелкое.**
+- Критерии PASS `.dub` упоминают «state, memory, output»; укажите, входят ли
+  `c_active`, `M23/M26/M27` и состояние супервизора.
+- `b/hello` сообщён на прежнем 2-stage FPU + старом FIFO; уточните, входит ли
+  он в 7/13 или это дополнительная точка данных.
+- Negative controls хороши; добавьте mutation kill rate или метрику покрытия,
+  если она доступна.
 
 ---
 
 ## R3 — Экспериментальная методология и измерения
 
-**Assessment.** The measurement protocol is described in unusual detail
-(tool versions, OOC harness, Liberty SHA, run roots), which is commendable.
-The main methodological weaknesses are the single-seed 21.65 MHz result, the
-composite MIPS, and the lack of durable artifacts.
+**Оценка.** Протокол измерения описан необычно подробно (версии инструментов,
+OOC-обвязка, SHA Liberty, run roots), что похвально. Главные методологические
+слабости — результат 21.65 MHz на одном seed, композитная MIPS и отсутствие
+долговечных артефактов.
 
-**Major.**
-1. **Single seed for 21.65 MHz.** The baseline has seed 2; the 2-stage FPU
-   and index-order FIFO results are seed 1 only. P&R fmax is seed-sensitive.
-   Report seed 2 (and ideally seed 3) for 18.37 and 21.65 MHz, or state
-   explicitly “single seed; not a distribution” in the abstract/table. The
-   claim “2.83×” should be accompanied by the seed spread.
-2. **Legacy ABC / OOC harness.** The result is a lower-bound/flow-specific
-   number, not a system fmax. The paper says this, but the title/abstract
-   should not say “fmax” without the qualifier. Add a “measurement protocol”
-   box: device, package, tool, ABC mode, harness, clock constraint, seed,
-   I/O, and what is not modeled.
-3. **Sky130 area is one ABC pass without area recovery.** The number is
-   conservative but not a PPA. Add a sensitivity (default ABC vs reduced
-   script) or explicitly call it “upper bound on area” / “conservative
-   mapping”. Clarify that SRAM, I/O, power and timing are excluded; the
-   discussion compares 0.507 mm² to “full machine” — keep that comparison
-   explicitly “logic only”.
-4. **Composite MIPS.** `21.65 MHz × CPI 2.776` mixes the new branch’s
-   frequency with the old baseline’s CPI. The paper labels it “composite”,
-   but the abstract and conclusion still present ≈7.7 MIPS as a result. Move
-   it to a clearly marked “illustrative” table and state: “no single
-   configuration has both measured fmax and measured CPI on all 13
-   programs”. The headline result should be “frequency measured; CPI on the
-   branch not measured”.
-5. **Historical latency comparison.** Two sources (`Besm6Timing.cs` and the
-   historical table) give different cycles; the paper separates them, but
-   the ratios (13–21×, 2.5–2.8×) are sensitive to min/avg/max and to
-   whether one uses УУ or АУ. Use a single primary source for the main
-   claim, present the other as sensitivity, and avoid a single “×” headline.
-   Also, our “cycles” are RTL/FSM latencies, not STA; the table says so, but
-   the abstract should not imply a hardware latency comparison.
-6. **No uncertainty/confidence intervals.** CPI is deterministic on a given
-   trace, but fmax and area have flow/seed variation. Add a short
-   “uncertainty” paragraph: what is deterministic, what is seed-dependent,
-   what is a lower/upper bound.
-7. **Run roots are in `%TEMP%`.** A scientific paper needs durable artifacts:
-   repository commit, artifact bundle with SHA-256, and a DOI/Zenodo/OSF
-   deposit. `%TEMP%` paths are ephemeral and cannot be reproduced after a
-   reboot. Replace or supplement run roots with archived artifacts and
-   checksums.
+**Существенное.**
+1. **Один seed для 21.65 MHz.** У baseline есть seed 2; результаты 2-stage FPU и
+   index-order FIFO — только seed 1. P&R fmax чувствителен к seed. Сообщите
+   seed 2 (и в идеале seed 3) для 18.37 и 21.65 MHz либо явно скажите «один
+   seed; не распределение» в аннотации/таблице. Утверждение «2.83×» должно
+   сопровождаться разбросом по seed.
+2. **Legacy ABC / OOC-обвязка.** Результат — число, специфичное для
+   потока/нижней границы, а не system fmax. Статья говорит это, но
+   название/аннотация не должны говорить «fmax» без оговорки. Добавьте врезку
+   «протокол измерения»: устройство, корпус, инструмент, режим ABC, обвязка,
+   ограничение такта, seed, I/O и что не моделируется.
+3. **Площадь Sky130 — один проход ABC без area recovery.** Число консервативно,
+   но это не PPA. Добавьте проверку чувствительности (default ABC против
+   сокращённого скрипта) либо явно назовите его «верхняя граница площади» /
+   «консервативное отображение». Уточните, что SRAM, I/O, power и timing
+   исключены; обсуждение сравнивает 0,507 мм² с «полной машиной» — оставьте
+   это сравнение явно «только логика».
+4. **Композитная MIPS.** `21.65 MHz × CPI 2.776` смешивает частоту новой ветки с
+   CPI старого baseline. Статья помечает это как «composite», но аннотация и
+   заключение всё равно подают ≈7.7 MIPS как результат. Перенесите это в явно
+   помеченную «иллюстративную» таблицу и скажите: «ни одна конфигурация не
+   имеет одновременно измеренных fmax и CPI на всех 13 программах».
+   Headline-результат должен быть «частота измерена; CPI на ветке не измерен».
+5. **Историческое сравнение задержек.** Два источника (`Besm6Timing.cs` и
+   историческая таблица) дают разные такты; статья разделяет их, но отношения
+   (13–21×, 2.5–2.8×) чувствительны к min/avg/max и к тому, используется ли УУ
+   или АУ. Используйте один основной источник для главного утверждения, второй
+   подайте как sensitivity, и избегайте единого «×» в headline. Кроме того,
+   наши «такты» — это латентности RTL/FSM, а не STA; таблица это говорит, но
+   аннотация не должна подразумевать сравнение аппаратных задержек.
+6. **Нет неопределённости/доверительных интервалов.** CPI детерминирован на
+   данной трассе, но fmax и площадь зависят от потока/seed. Добавьте короткий
+   абзац «неопределённость»: что детерминировано, что зависит от seed, что
+   является нижней/верхней границей.
+7. **Run roots лежат в `%TEMP%`.** Научной статье нужны долговечные артефакты:
+   коммит репозитория, bundle артефактов с SHA-256 и депозит DOI/Zenodo/OSF.
+   Пути `%TEMP%` эфемерны и не воспроизводимы после перезагрузки. Замените или
+   дополните run roots архивированными артефактами и контрольными суммами.
 
-**Minor.**
-- Table 4 mixes baseline core-only LUT with harness LUT; keep the footnote,
-  but consider a separate core-only vs harness table.
-- State whether `nextpnr` timing includes clock tree/routing and whether
-  `--freq 25` is a constraint or a report.
-- Clarify the Liberty corner (`tt_025C_1v80`) and that no other corners were
-  run.
+**Мелкое.**
+- Таблица 4 смешивает core-only LUT baseline с LUT обвязки; сохраните сноску,
+  но рассмотрите отдельную таблицу core-only против harness.
+- Укажите, включает ли тайминг `nextpnr` clock tree/трассировку и является ли
+  `--freq 25` ограничением или отчётом.
+- Уточните корнер Liberty (`tt_025C_1v80`) и что другие корнеры не запускались.
 
 ---
 
 ## R4 — Научное письмо, воспроизводимость, этика
 
-**Assessment.** The paper is well structured and unusually honest, but it is
-not yet in a submittable scientific form: no named author/affiliation, a
-very long abstract, internal references dominating the bibliography, and
-non-durable artifacts.
+**Оценка.** Статья хорошо структурирована и необычно честна, но пока не в
+подаваемой научной форме: нет названного автора/аффилиации, очень длинная
+аннотация, библиографию доминируют внутренние ссылки, а артефакты
+недолговечны.
 
-**Major.**
-1. **Author metadata.** “Проект b6-rtl-ee” is not an author. Add a named
-   author (or an explicit placeholder `<ФИО>`), affiliation, contact email,
-   and ORCID if available. For a preprint, at least a corresponding author
-   and a note that the work is a project report. Do not invent a journal or
-   DOI.
-2. **Abstract length/structure.** The abstract is two very long paragraphs
-   (~450 words) and mixes architecture, verification, frequency, area and
-   latency. Restructure into background (1–2 sentences), methods, results
-   (with labels), and limitations; target 250–300 words. Remove the
-   composite MIPS from the abstract or label it “illustrative only”.
-3. **Title/scope.** As R1: the title implies a physical FPGA design. Retitle
-   to “RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные
-   результаты” or similar, and state “RTL-прототип, не fit/bitstream” in the
-   first sentence.
-4. **Figures are not referenced in the text.** The paper has 7 figures but
-   the body rarely says “рис. N”; add explicit references and a short
-   paragraph per figure. Check table references and numbering.
-5. **Internal references dominate.** References [14]–[33] are repository
-   files/self-citations; a journal reviewer will object. Move internal
-   artifacts to a “Data availability” section, keep primary literature in
-   the bibliography, and consolidate `besm6.net` [13]/[34]/[35] into one or
-   two entries.
-6. **Negative claim and novelty.** “Прямых публикаций … авторам неизвестно”
-   should be “to the best of our knowledge, as of <date>, using <search
-   strategy>”; the novelty claim needs the related-work table (R1).
-7. **“77 МГц не реалистичны”.** Soften to “not demonstrated; would require a
-   different microarchitecture and/or device”.
-8. **Data availability.** Add a “Data and artifacts” section: repository
-   commit, artifact bundle, SHA-256 of logs/netlists/Liberty, and a
-   DOI/Zenodo/OSF deposit. State what cannot be reproduced (Vivado/Gowin,
-   ASIC STA, real SD, native boot).
-9. **English abstract.** Proofread for consistency (British vs American
-   spelling, “parameterised/parameterized”, “flip-flops”, “0.507 mm²”).
-   The Russian text uses “мм²”; ensure the encoding is correct in the
-   published PDF.
-10. **Claims vs evidence.** Add a compact table “claim → evidence → level →
-    what would falsify it”. This is the best way to make the honesty of the
-    paper visible to a reviewer.
+**Существенное.**
+1. **Метаданные автора.** «Проект b6-rtl-ee» — не автор. Добавьте названного
+   автора (или явный placeholder `<ФИО>`), аффилиацию, контактный e-mail и
+   ORCID, если есть. Для препринта нужен хотя бы соответствующий автор и
+   пометка, что работа — проектный отчёт. Не выдумывайте журнал или DOI.
+2. **Длина/структура аннотации.** Аннотация — два очень длинных абзаца (~450
+   слов), смешивающих архитектуру, верификацию, частоту, площадь и задержки.
+   Перестройте на контекст (1–2 предложения), методы, результаты (с метками) и
+   ограничения; цель — 250–300 слов. Уберите композитную MIPS из аннотации или
+   пометьте «только иллюстративно».
+3. **Название/область.** Как в R1: название подразумевает физический
+   FPGA-дизайн. Переименуйте в «RTL-архитектура и FPGA-профили БЭСМ-6:
+   верификация и измеренные результаты» или похоже и заявите «RTL-прототип, не
+   fit/bitstream» в первом предложении.
+4. **Рисунки не упоминаются в тексте.** В статье 7 рисунков, но текст редко
+   говорит «рис. N»; добавьте явные ссылки и короткий абзац на каждый рисунок.
+   Проверьте ссылки на таблицы и нумерацию.
+5. **Внутренние ссылки доминируют.** Ссылки [14]–[33] — файлы
+   репозитория/самоцитирования; рецензент журнала будет возражать. Перенесите
+   внутренние артефакты в раздел «Доступность данных», оставьте в библиографии
+   первичную литературу и объедините `besm6.net` [13]/[34]/[35] в одну-две
+   записи.
+6. **Отрицательное утверждение и новизна.** «Прямых публикаций … авторам
+   неизвестно» следует заменить на «насколько нам известно, по состоянию на
+   <дату>, с использованием <стратегии поиска>»; заявлению о новизне нужна
+   таблица смежных работ (R1).
+7. **«77 МГц не реалистичны».** Смягчите до «не продемонстрированы;
+   потребовались бы другая микроархитектура и/или устройство».
+8. **Доступность данных.** Добавьте раздел «Данные и артефакты»: коммит
+   репозитория, bundle артефактов, SHA-256 логов/netlist'ов/Liberty и депозит
+   DOI/Zenodo/OSF. Укажите, что нельзя воспроизвести (Vivado/Gowin, ASIC STA,
+   реальная SD, native boot).
+9. **Английская аннотация.** Вычитайте на согласованность (британское или
+   американское написание, «parameterised/parameterized», «flip-flops»,
+   «0.507 mm²»). В русском тексте используется «мм²»; убедитесь, что кодировка
+   корректна в опубликованном PDF.
+10. **Утверждения против свидетельств.** Добавьте компактную таблицу
+    «утверждение → свидетельство → уровень → что бы его опровергло». Это лучший
+    способ сделать честность статьи видимой рецензенту.
 
-**Minor.**
-- The title says “измеренные результаты”, but the only measured targets are
-  ECP5 and Sky130; say so in the subtitle.
-- The paper uses “SoC” for an RTL top without a chip; define “SoC” as
-  “RTL system-on-chip top” once.
-- Check the “16 index registers” vs “15” (R1) and the “80 codes / 50
-  instructions” wording; both are correct but easy to misread.
-- Add a one-paragraph “Reproducibility statement” at the end of §11.
-
----
-
-## Meta-review
-
-**Decision: Major revision.** The manuscript has a solid engineering core,
-real measurements, and an exemplary honesty about limits. It is not yet a
-scientific article: the title/abstract overclaim, the headline performance is
-a composite of two branches, the 21.65 MHz result is single-seed and 7/13
-verified, and the artifact/author metadata are incomplete.
-
-### Required revisions (must fix before submission)
-
-- **M1. Scope/title.** Retitle to RTL/FPGA profiles and state “no fit,
-  bitstream, board-level fmax” in the first sentence. Add a “what is
-  implemented / measured / not claimed” table.
-- **M2. Author metadata.** Named author/placeholder, affiliation, contact,
-  ORCID; no invented journal/DOI.
-- **M3. Structured abstract** (≤300 words), no composite MIPS headline.
-- **M4. Related-work comparison table** (MESM-6, SIMH, besm6.net, other
-  BESM-6 FPGA work) and a precise novelty statement.
-- **M5. 15 vs 16 index registers** and a “historical vs chosen MMU” table.
-- **M6. 21.65 MHz status.** Either complete 13/13 on the branch or demote it
-  to “experimental, 7/13”; do not combine its frequency with the old CPI.
-- **M7. ECP5 seed/flow sensitivity.** Seed 2 (and ideally 3) for 18.37/21.65,
-  or an explicit single-seed limitation; measurement-protocol box.
-- **M8. Sky130 area protocol.** Area-only, no PPA; sensitivity or explicit
-  conservative bound; SRAM/I/O/power/timing excluded.
-- **M9. Historical comparison.** One primary source for the main claim, the
-  other as sensitivity; avoid single “×” headlines; separate УУ/АУ.
-- **M10. Durable artifacts.** Commit + artifact bundle + SHA-256 +
-  DOI/Zenodo/OSF; replace `%TEMP%` run roots.
-- **M11. Figures/tables in text.** Add “рис. N” references and a paragraph
-  per figure; check numbering.
-- **M12. Claims vs evidence table** and a “what would falsify” paragraph.
-
-### Suggested revisions
-
-- S1. Related work: add a short quantitative comparison with MESM-6 if data
-  are available.
-- S2. Add a verification-independence paragraph and, if possible, a SIMH
-  cross-check.
-- S3. Separate test categories (equivalence vs elaboration/smoke).
-- S4. Add a paged-MMU end-to-end swap test with a synthetic handler or state
-  the gap more prominently.
-- S5. Consolidate internal references; move artifacts to Data Availability.
-- S6. Soften “77 МГц не реалистичны”.
-- S7. Add an optimization-ledger table (fmax/CPI/LUT/FF).
-- S8. Add a cost/benefit note for 6 B/word SD and page cache.
-- S9. Proofread English abstract and unify spelling.
-- S10. Add a “reproducibility statement” at the end of §11.
-
-### Questions to the authors
-
-1. Can seed 2/3 for the 21.65 MHz result be provided? If not, what is the
-   expected seed spread?
-2. Will the five missing pipeline `.dub` jobs be completed? If yes, when?
-3. Is a second oracle (SIMH/historical tests) feasible for a subset?
-4. What is the area with the default ABC area-recovery script, and why was
-   the reduced script chosen?
-5. Who is the author/affiliation/contact for the preprint?
-6. Where will the artifact bundle and logs be deposited (DOI/Zenodo/OSF)?
-7. Which historical timing source should be primary for the comparison?
-8. Is the 32-entry virtual page table a deliberate limitation or a bug?
-9. Are there plans for Vivado/Gowin fit and board-level STA?
-10. What exactly is claimed as “new” relative to MESM-6 and other BESM-6
-    FPGA work?
+**Мелкое.**
+- В названии сказано «измеренные результаты», но единственные измеренные цели —
+  ECP5 и Sky130; скажите это в подзаголовке.
+- Статья использует «SoC» для RTL-топа без кристалла; один раз определите «SoC»
+  как «RTL system-on-chip top».
+- Проверьте формулировки «16 индексных регистров» против «15» (R1) и «80 кодов /
+  50 команд»; обе корректны, но легко перечитываются.
+- Добавьте абзац «Заявление о воспроизводимости» в конце §11.
 
 ---
 
-## Review checklist for the revision
+## Мета-рецензия
 
-- [ ] Title/abstract match the evidence (RTL/FPGA profiles, no chip claim).
-- [ ] Author metadata and preprint note are present.
-- [ ] Abstract ≤300 words, structured, no composite MIPS headline.
-- [ ] Related-work table and precise novelty statement.
-- [ ] 15/16 index-register wording fixed.
-- [ ] Historical vs chosen MMU table.
-- [ ] 21.65 MHz branch status (13/13 or 7/13) is unambiguous.
-- [ ] ECP5 seed/flow sensitivity or explicit limitation.
-- [ ] Sky130 area-only protocol and no PPA claim.
-- [ ] Historical comparison uses one primary source + sensitivity.
-- [ ] Durable artifacts with checksums/DOI.
-- [ ] Figures/tables referenced in the text.
-- [ ] Claims/evidence table and falsifiability paragraph.
-- [ ] Internal refs moved to data availability; primary refs consolidate.
-- [ ] English abstract proofread.
+**Решение: существенная доработка.** Рукопись имеет прочное инженерное ядро,
+реальные измерения и образцовую честность относительно ограничений. Это ещё не
+научная статья: название/аннотация переобещают, headline-производительность —
+композит двух веток, результат 21.65 MHz получен на одном seed и подтверждён на
+7/13, а метаданные артефактов/автора неполны.
+
+### Обязательные доработки (исправить до подачи)
+
+- **M1. Область/название.** Переименуйте в RTL/FPGA-профили и заявите «нет fit,
+  bitstream, board-level fmax» в первом предложении. Добавьте таблицу «что
+  реализовано / измерено / не заявляется».
+- **M2. Метаданные автора.** Названный автор/placeholder, аффилиация, контакт,
+  ORCID; без выдуманного журнала/DOI.
+- **M3. Структурированная аннотация** (≤300 слов), без композитной MIPS в
+  headline.
+- **M4. Таблица сравнения смежных работ** (MESM-6, SIMH, besm6.net, другие
+  FPGA-работы по БЭСМ-6) и точное заявление о новизне.
+- **M5. 15 против 16 индексных регистров** и таблица «историческая vs выбранная
+  MMU».
+- **M6. Статус 21.65 MHz.** Либо завершите 13/13 на ветке, либо понизьте до
+  «экспериментальный, 7/13»; не объединяйте его частоту со старым CPI.
+- **M7. Чувствительность ECP5 к seed/потоку.** Seed 2 (и в идеале 3) для
+  18.37/21.65 либо явное ограничение «один seed»; врезка протокола измерения.
+- **M8. Протокол площади Sky130.** Только площадь, без PPA; чувствительность
+  или явная консервативная граница; SRAM/I/O/power/timing исключены.
+- **M9. Историческое сравнение.** Один основной источник для главного
+  утверждения, второй как sensitivity; избегайте единого «×» в headline;
+  разделяйте УУ/АУ.
+- **M10. Долговечные артефакты.** Коммит + bundle артефактов + SHA-256 +
+  DOI/Zenodo/OSF; замените run roots из `%TEMP%`.
+- **M11. Рисунки/таблицы в тексте.** Добавьте ссылки «рис. N» и абзац на каждый
+  рисунок; проверьте нумерацию.
+- **M12. Таблица утверждений против свидетельств** и абзац «что бы это
+  опровергло».
+
+### Предложенные доработки
+
+- S1. Смежные работы: добавьте краткое количественное сравнение с MESM-6, если
+  данные доступны.
+- S2. Добавьте абзац о независимости верификации и, если возможно,
+  кросс-проверку с SIMH.
+- S3. Разделите категории тестов (эквивалентность против elaboration/smoke).
+- S4. Добавьте end-to-end тест swap paged-MMU с синтетическим handler'ом или
+  заметнее обозначьте пробел.
+- S5. Объедините внутренние ссылки; перенесите артефакты в «Доступность
+  данных».
+- S6. Смягчите «77 МГц не реалистичны».
+- S7. Добавьте таблицу реестра оптимизаций (fmax/CPI/LUT/FF).
+- S8. Добавьте заметку о цене/выгоде 6 B/слово на SD и кэша страниц.
+- S9. Вычитайте английскую аннотацию и унифицируйте написание.
+- S10. Добавьте «заявление о воспроизводимости» в конце §11.
+
+### Вопросы к авторам
+
+1. Можно ли предоставить seed 2/3 для результата 21.65 MHz? Если нет, каков
+   ожидаемый разброс по seed?
+2. Будут ли завершены пять недостающих pipeline `.dub` job'ов? Если да, когда?
+3. Возможен ли второй оракул (SIMH/исторические тесты) на подмножестве?
+4. Какова площадь с default-скриптом ABC с area recovery и почему выбран
+   сокращённый скрипт?
+5. Кто автор/аффилиация/контакт препринта?
+6. Куда будут помещены bundle артефактов и логи (DOI/Zenodo/OSF)?
+7. Какой исторический источник таймингов должен быть основным для сравнения?
+8. Таблица из 32 виртуальных страниц — намеренное ограничение или баг?
+9. Есть ли планы на Vivado/Gowin fit и board-level STA?
+10. Что именно заявляется как «новое» относительно MESM-6 и других FPGA-работ
+    по БЭСМ-6?
+
+---
+
+## Чек-лист рецензии для доработки
+
+- [ ] Название/аннотация соответствуют свидетельствам (RTL/FPGA-профили, без заявки на кристалл).
+- [ ] Метаданные автора и пометка о препринте присутствуют.
+- [ ] Аннотация ≤300 слов, структурированная, без композитной MIPS в headline.
+- [ ] Таблица смежных работ и точное заявление о новизне.
+- [ ] Формулировка 15/16 индексных регистров исправлена.
+- [ ] Таблица «историческая vs выбранная MMU».
+- [ ] Статус ветки 21.65 MHz (13/13 или 7/13) однозначен.
+- [ ] Чувствительность ECP5 к seed/потоку или явное ограничение.
+- [ ] Протокол «только площадь» для Sky130 и отсутствие заявки на PPA.
+- [ ] Историческое сравнение использует один основной источник + sensitivity.
+- [ ] Долговечные артефакты с контрольными суммами/DOI.
+- [ ] Рисунки/таблицы упоминаются в тексте.
+- [ ] Таблица утверждений/свидетельств и абзац о фальсифицируемости.
+- [ ] Внутренние ссылки перенесены в «Доступность данных»; основные ссылки объединены.
+- [ ] Английская аннотация вычитана.
