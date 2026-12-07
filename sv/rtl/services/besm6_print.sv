@@ -157,8 +157,8 @@ module besm6_print (
   localparam logic [5:0] S_REAL_MUL   = 6'd33;
   localparam logic [5:0] S_REAL_BCD   = 6'd34;
   localparam logic [5:0] S_REAL_FIN   = 6'd35;
-  localparam logic [5:0] S_REAL_M10L  = 6'd36;
-  localparam logic [5:0] S_REAL_M10H  = 6'd37;
+  localparam logic [5:0] S_REAL_M10C0 = 6'd36;
+  localparam logic [5:0] S_REAL_M10C1 = 6'd37;
   // Four-chunk BCD round-up: each 5-digit chunk registers its carry and the
   // next chunk consumes it one cycle later.  Print is not latency-critical, so
   // the extra cycles are free; the emitted bytes are unchanged.
@@ -170,6 +170,12 @@ module besm6_print (
   // results are registered in S_REAL_EXP and combined here, exactly like the
   // BCD round-up chunks.  This keeps the compare cone at 40 bits.
   localparam logic [5:0] S_REAL_EXP2  = 6'd42;
+  // Remaining two 40-bit chunks of the four-chunk multiply-by-10.
+  localparam logic [5:0] S_REAL_M10C2 = 6'd43;
+  localparam logic [5:0] S_REAL_M10C3 = 6'd44;
+  // Two-cycle 64-bit q = round(p / 2^96) (low 32 bits + carry, then high 32).
+  localparam logic [5:0] S_REAL_Q0    = 6'd45;
+  localparam logic [5:0] S_REAL_Q1    = 6'd46;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -298,17 +304,14 @@ module besm6_print (
   //   5. apply the "carry one extra digit" correction and emit the digits.
   //
   // No 192-bit multiplier, divider or modulo remains.  The wide operators are a
-  // two-cycle 160-bit multiply-by-10 (80-bit low + 4-bit carry, then 80-bit
-  // high) and a two-cycle compare (four parallel 40-bit chunk compares, then a
-  // registered lexicographic combine); both are reused across the exponent
-  // search and the k multiplications.  The extra cycles are free because this
-  // engine is sequential and not latency-critical.
+  // four-cycle 160-bit multiply-by-10 (four registered 40-bit chunks with a
+  // carry between them) and a two-cycle compare (four parallel 40-bit chunk
+  // compares, then a registered lexicographic combine); both are reused across
+  // the exponent search and the k multiplications.  The extra cycles are free
+  // because this engine is sequential and not latency-critical.
   // The pow10_192/dec_scale functions stay for the legacy testbench reference
   // but are not instantiated in this path.
   localparam logic [159:0] P20_160 = 160'h2f394219; // round(2^96/10^20)
-
-  // 160-bit x10 is now a two-cycle operation (S_REAL_M10L/S_REAL_M10H); the
-  // old single-cycle helper is intentionally gone.
 
   `include "services/print/besm6_print_bcd_functions.svh"
 
@@ -349,13 +352,19 @@ module besm6_print (
   logic [79:0]  bcd_in;
   logic [63:0]  bcd_shift;
   logic [5:0]   bcd_cnt;
-  logic [64:0]  real_q_c;
   logic [5:0]   bcd_hi;
+  // q = round(p / 2^96) = calc_a[159:96] + calc_a[95], of which only the low
+  // 64 bits are used.  It is staged as two 32-bit halves (S_REAL_Q0/S_REAL_Q1)
+  // so the adder chain is 32 bits instead of 65.
+  logic [31:0]  real_q_lo_q;
+  logic         real_q_carry_q;
   // The rounded word is assembled in real_bcd one 5-digit chunk per cycle
   // (S_REAL_RND0..S_REAL_RND3); bcd_carry_q carries between chunks.  bcd_high()
   // then reads the finished real_bcd in S_REAL_FIN.
   logic         bcd_carry_q;
-  assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
+  wire  [32:0]  real_q_lo33_c = {1'b0, calc_a[127:96]} + {32'd0, calc_a[95]};
+  wire  [32:0]  real_q_hi33_c = {1'b0, calc_a[159:128]} +
+                                {32'd0, real_q_carry_q};
 
   // Split 160-bit compare.  The old single-cycle lexicographic compare put
   // the high 80-bit half (plus the real_v_c negate/shift) on one 131-cell
@@ -384,21 +393,34 @@ module besm6_print (
       (real_ge_eq_q[2] && (real_ge_gt_q[1] ||
       (real_ge_eq_q[1] && (real_ge_gt_q[0] || real_ge_eq_q[0]))))));
 
-  // 160-bit x10 is a two-cycle operation: low 80 bits + 4-bit carry, then the
-  // high 80 bits.  The caller states return through mul_return_mul_q.  The
-  // decimal engine is sequential and not latency-critical.
-  logic [79:0]  mul_lo_q;
-  logic [3:0]   mul_carry_q;
+  // 160-bit x10 is four registered 40-bit chunks (S_REAL_M10C0..M10C3).  Each
+  // chunk computes 10*a[40c+39:40c] (+ the carry from the chunk below), saves
+  // its 40 result bits and registers the 4-bit carry for the next chunk.  The
+  // completed word is written to calc_a in the last chunk; the chunk being
+  // multiplied is still unmodified in calc_a.  The caller states return
+  // through mul_return_mul_q.  The decimal engine is sequential and not
+  // latency-critical.
+  logic [39:0]  mul_r0_q;      // x10 result bits 39:0
+  logic [39:0]  mul_r1_q;      // x10 result bits 79:40
+  logic [39:0]  mul_r2_q;      // x10 result bits 119:80
+  logic [3:0]   mul_carry_q;   // carry between 40-bit x10 chunks (0..9)
   logic         mul_return_mul_q;   // 0 = S_REAL_EXP, 1 = S_REAL_MUL
-  logic [83:0]  mul_lo84_c;
-  logic [83:0]  mul_hi84_c;
-  logic [80:0]  mul_hi_sum_c;
+  logic [43:0]  mul_c0_44_c;
+  logic [43:0]  mul_c1_44_c;
+  logic [43:0]  mul_c2_44_c;
+  logic [43:0]  mul_c3_44_c;
   always_comb begin
-    mul_lo84_c = ({4'd0, calc_a[79:0]} << 3) +
-                 ({4'd0, calc_a[79:0]} << 1);
-    mul_hi84_c = ({4'd0, calc_a[159:80]} << 3) +
-                 ({4'd0, calc_a[159:80]} << 1);
-    mul_hi_sum_c = {1'b0, mul_hi84_c[79:0]} + {77'd0, mul_carry_q};
+    mul_c0_44_c = ({4'd0, calc_a[39:0]} << 3) +
+                  ({4'd0, calc_a[39:0]} << 1);
+    mul_c1_44_c = ({4'd0, calc_a[79:40]} << 3) +
+                  ({4'd0, calc_a[79:40]} << 1) +
+                  {40'd0, mul_carry_q};
+    mul_c2_44_c = ({4'd0, calc_a[119:80]} << 3) +
+                  ({4'd0, calc_a[119:80]} << 1) +
+                  {40'd0, mul_carry_q};
+    mul_c3_44_c = ({4'd0, calc_a[159:120]} << 3) +
+                  ({4'd0, calc_a[159:120]} << 1) +
+                  {40'd0, mul_carry_q};
   end
   wire [4:0] real_emit_idx = real_base + real_dcount + 5'd1
                            - real_idx[4:0];
@@ -522,7 +544,9 @@ module besm6_print (
       real_v_q    <= 160'd0;
       real_ge_gt_q <= 4'd0;
       real_ge_eq_q <= 4'd0;
-      mul_lo_q    <= 80'd0;
+      mul_r0_q    <= 40'd0;
+      mul_r1_q    <= 40'd0;
+      mul_r2_q    <= 40'd0;
       mul_carry_q <= 4'd0;
       mul_return_mul_q <= 1'b0;
       calc_i      <= 8'sd0;
@@ -534,6 +558,8 @@ module besm6_print (
       bcd_shift   <= 64'd0;
       bcd_cnt     <= 6'd0;
       bcd_carry_q <= 1'b0;
+      real_q_lo_q <= 32'd0;
+      real_q_carry_q <= 1'b0;
     end else begin
       done_o        <= 1'b0;
       finished_o    <= 1'b0;
