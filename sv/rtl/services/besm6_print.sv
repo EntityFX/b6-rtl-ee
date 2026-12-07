@@ -159,6 +159,11 @@ module besm6_print (
   localparam logic [5:0] S_REAL_FIN   = 6'd35;
   localparam logic [5:0] S_REAL_M10L  = 6'd36;
   localparam logic [5:0] S_REAL_M10H  = 6'd37;
+  // Two-half BCD round-up: the low 10 digits register their carry, the high
+  // 10 digits consume it one cycle later.  Print is not latency-critical, so
+  // the extra cycles are free; the emitted bytes are unchanged.
+  localparam logic [5:0] S_REAL_RNDL  = 6'd38;
+  localparam logic [5:0] S_REAL_RNDH  = 6'd39;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -333,7 +338,11 @@ module besm6_print (
   logic [5:0]   bcd_cnt;
   logic [64:0]  real_q_c;
   logic [5:0]   bcd_hi;
-  logic [79:0]  bcd_fin;
+  // bcd_fin is no longer a single combinational 80-bit value: the two halves
+  // are rounded in S_REAL_RNDL/S_REAL_RNDH and the finished result is written
+  // straight into real_bcd, where bcd_high() reads it in S_REAL_FIN.
+  logic [39:0]  bcd_lo_q;
+  logic         bcd_carry_q;
   assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
 
   // Split 160-bit compare: two 80-bit compares instead of a 160-deep carry
@@ -367,14 +376,22 @@ module besm6_print (
                            - real_idx[4:0];
   wire [5:0] real_thresh = calc_base + {1'b0, (num_digits[4:0] - 5'd4)};
   wire [5:0] real_abs_c = (real_exp < 0) ? 6'(-real_exp) : 6'(real_exp);
-  always_comb begin
-    if (calc_neg_k)
-      bcd_fin = bcd_round(bcd_in, calc_base[4:0],
-                          bcd_digit(bcd_in, calc_base[4:0] - 5'd1) >= 4'd5);
-    else
-      bcd_fin = bcd_in;
-  end
-  always_comb bcd_hi = bcd_high(bcd_fin);
+  // Round-up control for the split BCD halves.  calc_base is 1..20 whenever
+  // calc_neg_k is set, so the bcd_digit() index below is valid; when round-up
+  // is disabled both halves pass through (m = 10 means "no digit rounded").
+  // The low half's carry is registered and fed to the high half next cycle.
+  wire         bcd_rnd_en = calc_neg_k;
+  wire [4:0]   bcd_m_lo   = bcd_rnd_en ? calc_base[4:0] : 5'd10;
+  wire [4:0]   bcd_m_hi   = !bcd_rnd_en ? 5'd10
+                          : (calc_base[4:0] > 5'd10)
+                            ? (calc_base[4:0] - 5'd10) : 5'd0;
+  wire         bcd_rup_c  = bcd_rnd_en &&
+                            (bcd_digit(bcd_in, calc_base[4:0] - 5'd1) >= 4'd5);
+  wire [40:0]  bcd_lo_round_c =
+      bcd_round10(bcd_in[39:0], bcd_m_lo, bcd_rup_c);
+  wire [40:0]  bcd_hi_round_c =
+      bcd_round10(bcd_in[79:40], bcd_m_hi, bcd_carry_q);
+  always_comb bcd_hi = bcd_high(real_bcd);
 `ifdef BESM6_PRINT_NO_REAL
   // Reduced build: the whole sequential engine is removed with the rest of
   // the real formatter.  Formats 3/11 trap in S_INFO_DEC.
@@ -475,6 +492,8 @@ module besm6_print (
       bcd_in      <= 64'd0;
       bcd_shift   <= 64'd0;
       bcd_cnt     <= 6'd0;
+      bcd_lo_q    <= 40'd0;
+      bcd_carry_q <= 1'b0;
     end else begin
       done_o        <= 1'b0;
       finished_o    <= 1'b0;
