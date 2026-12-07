@@ -249,6 +249,7 @@ package besm6_fpu_pkg;
   function automatic logic [127:0] me_multiply_finish(
       input fpu_mul_pre_t s);
     logic signed [63:0] man, mr;
+    logic zero;
     begin
       man = s.hi;
       mr  = s.lo;
@@ -257,11 +258,13 @@ package besm6_fpu_pkg;
       man = man + (mr >>> 40);
       mr = mr & B40;
       if (s.neg) begin
+        // Two's-complement the {man, mr} magnitude.  The carry out of the
+        // 40-bit remainder negation is one exactly when mr == 0, so the man
+        // increment does not have to wait for mr+1: compute both in parallel.
+        zero = (mr == 64'd0);
         man = ~man;
-        mr = mr ^ B40;
-        mr = mr + 64'd1;
-        man = man + (mr >>> 40);
-        mr = mr & B40;
+        mr  = (~mr + 64'd1) & B40;
+        man = man + (zero ? 64'd1 : 64'd0);
       end
       me_multiply_finish = {man, mr};
     end

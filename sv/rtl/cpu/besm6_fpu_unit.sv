@@ -596,49 +596,47 @@ module besm6_fpu_unit (
     // ------------------------------------------------------------------
     // Combinational initial values and final result.
     // ------------------------------------------------------------------
-    logic signed [63:0] div_n_init;
-    logic signed [63:0] div_d_init;
-    logic [31:0] div_ne_init;
-    logic        div_short;
+    // DIV initialization is split over the two cycles after issue.  The
+    // first busy cycle computes and registers the operand magnitudes and the
+    // exact-divisor test; the second cycle compares the registered
+    // magnitudes, forms the quotient exponent, and loads the initial
+    // remainder/divisor/quotient state.  This breaks the old
+    // negate+compare+increment+exponent chain that ran in the issue cycle.
+    logic signed [40:0] div_n41_s, div_d41_s;
+    logic [40:0]        div_n_mag_c, div_d_mag_c;
+    logic               div_short_c;
 
-    logic signed [DIV_W-1:0] div_n;
-    logic signed [DIV_W-1:0] div_d;
-    logic [31:0] div_ne;
-    logic [31:0] div_qe;
-    logic signed [DIV_W-1:0] div_rem;
-    logic signed [DIV_W-1:0] div_div;
-    logic [63:0] div_bitmask;
+    logic [40:0]        div_n_mag_q, div_d_mag_q;
+    logic               div_short_q;
+
+    logic               div_inc_c;
+    logic [31:0]        div_qe_base_c, div_qe_plus1_c, div_qe_c;
+    logic signed [63:0] div_rem_c, div_div_c;
+    logic [39:0]        div_bitmask_c;
+    logic [1:0]         div_init_q;
 
     always_comb begin
-        div_n_init  = me_man(acc_i);
-        div_d_init  = me_man(val_i);
-        div_ne_init = me_exp(acc_i);
-        div_n       = div_n_init;
-        div_d       = div_d_init;
-        div_ne      = div_ne_init;
-        div_qe      = 32'd0;
-        div_rem     = 64'sd0;
-        div_div     = 64'sd0;
-        div_bitmask = 64'd0;
-        div_short   = 1'b0;
+        // Phase A: 41-bit magnitudes of the signed mantissas.
+        div_n41_s   = acc_q[40:0];
+        div_d41_s   = val_q[40:0];
+        div_n_mag_c = div_n41_s[40] ? -div_n41_s : div_n41_s;
+        div_d_mag_c = div_d41_s[40] ? -div_d41_s : div_d41_s;
+        div_short_c = (val_q[40:0] == 41'h8000000000);
 
-        if (div_d == $signed(BIT40)) begin
-            // nr_div's exact-divisor shortcut.
-            div_short = 1'b1;
-            div_qe    = div_ne - me_exp(val_i) + 32'd64 + 32'd1;
-            div_rem   = div_n;
-        end else begin
-            div_n = div_n << 1;
-            div_d = div_d << 1;
-            if (abs64(div_n) >= abs64(div_d)) begin
-                div_n  = div_n >>> 1;
-                div_ne = div_ne + 32'd1;
-            end
-            div_qe      = div_ne - me_exp(val_i) + 32'd64;
-            div_rem     = div_n;
-            div_div     = div_d;
-            div_bitmask = BIT40;
-        end
+        // Phase B: compare the registered magnitudes and form the exponent
+        // in parallel.  base and base+1 are both computed unconditionally so
+        // the conditional increment only selects a mux; it must not be added
+        // into the 32-bit carry chain that follows the compare.
+        div_inc_c     = (div_n_mag_q >= div_d_mag_q);
+        div_qe_base_c = me_exp(acc_q) - me_exp(val_q) + 32'd64;
+        div_qe_plus1_c = div_qe_base_c + 32'd1;
+        div_qe_c      = (div_short_q || div_inc_c)
+                        ? div_qe_plus1_c : div_qe_base_c;
+        div_rem_c = (div_short_q || div_inc_c)
+                    ? me_man(acc_q)
+                    : (me_man(acc_q) << 1);
+        div_div_c = div_short_q ? 64'sd0 : (me_man(val_q) << 1);
+        div_bitmask_c = div_short_q ? 40'd0 : 40'h8000000000;
     end
 
     // Registered slow-path next state.  The grouped DIV step and the
@@ -918,6 +916,10 @@ module besm6_fpu_unit (
             qe_q      <= 32'd0;
             bitmask_q <= 40'd0;
             stop_q    <= 1'b0;
+            div_init_q  <= 2'd0;
+            div_n_mag_q <= 41'd0;
+            div_d_mag_q <= 41'd0;
+            div_short_q <= 1'b0;
             result_q  <= {1'b0, 48'd0, 48'd0};
         end else if (clear_i) begin
             busy_q      <= 1'b0;
@@ -925,19 +927,42 @@ module besm6_fpu_unit (
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
             add_fast_q  <= 1'b0;
+            div_init_q  <= 2'd0;
         end else if (ack_i) begin
             busy_q      <= 1'b0;
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
             add_fast_q  <= 1'b0;
+            div_init_q  <= 2'd0;
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
-                    // Apply DIV_STEPS_PER_CYCLE non-restoring iterations per
-                    // clock.  Once the early `stop` fires every remaining
-                    // quotient bit is zero, so finalize on the next edge.
-                    if (step_q < DIV_ITERATIONS_Q) begin
+                    if (div_init_q == 2'd1) begin
+                        // Init phase A: capture the operand magnitudes and
+                        // the exact-divisor test.
+                        div_n_mag_q <= div_n_mag_c;
+                        div_d_mag_q <= div_d_mag_c;
+                        div_short_q <= div_short_c;
+                        div_init_q  <= 2'd2;
+                    end else if (div_init_q == 2'd2) begin
+                        // Init phase B: compare magnitudes, form qe, and load
+                        // the divider's initial state.  For the 2^39 exact
+                        // divisor, jump straight to the finalize step.
+                        qe_q        <= div_qe_c;
+                        quot_q      <= div_short_q ? div_rem_c : 64'sd0;
+                        rem_q       <= div_rem_c;
+                        div_q       <= div_div_c;
+                        bitmask_q   <= div_bitmask_c;
+                        stop_q      <= 1'b0;
+                        step_q      <= div_short_q
+                                       ? DIV_ITERATIONS_Q : 6'd0;
+                        div_init_q  <= 2'd0;
+                    end else if (step_q < DIV_ITERATIONS_Q) begin
+                        // Apply DIV_STEPS_PER_CYCLE non-restoring iterations
+                        // per clock.  Once the early `stop` fires every
+                        // remaining quotient bit is zero, so finalize on the
+                        // next edge.
                         rem_q     <= div_next_c.rem;
                         quot_q    <= div_next_c.quot;
                         bitmask_q <= div_next_c.bitmask;
@@ -1024,21 +1049,18 @@ module besm6_fpu_unit (
             step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= acc_i;
-            qe_q      <= div_qe;
-            quot_q    <= div_short ? div_rem : 64'sd0;
-            rem_q     <= div_rem;
-            div_q     <= div_div;
-            bitmask_q <= div_bitmask[39:0];
             stop_q    <= 1'b0;
+            div_init_q <= 2'd0;
 
             if (fpu_is_slow(op_i)) begin
                 busy_q      <= 1'b1;
                 done_q      <= 1'b0;
                 fast_pend_q <= 1'b0;
                 fast_mid_q  <= 1'b0;
-                // Exact-divisor DIV is already finished: finalize next cycle.
-                if ((op_i == FPU_DIV) && div_short)
-                    step_q <= DIV_ITERATIONS_Q;
+                // DIV runs two initialization cycles before the first
+                // non-restoring step: operands -> magnitudes -> compare/qe.
+                if (op_i == FPU_DIV)
+                    div_init_q <= 2'd1;
             end else begin
                 // Stage 1: operands and the raw partial products are
                 // registered; the prologue runs in the next state, fpu_norm
