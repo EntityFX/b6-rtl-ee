@@ -158,6 +158,8 @@ module besm6_media_dpi #(
   import "DPI-C" function int besm6_media_dpi_plan_len(input int index);
   import "DPI-C" function int besm6_media_dpi_take_char();
   import "DPI-C" function int besm6_media_dpi_e71_flags(input int ea);
+  import "DPI-C" function int besm6_media_dpi_input_enabled();
+  import "DPI-C" function int besm6_media_dpi_input_ready();
 
   localparam int STATUS_DONE        = 0;
   localparam int STATUS_TRAP        = 1;
@@ -174,6 +176,7 @@ module besm6_media_dpi #(
   localparam logic [3:0] S_RESULT      = 4'd8;
   localparam logic [3:0] S_DONE        = 4'd9;
   localparam logic [3:0] S_FLUSH_CHECK = 4'd10;
+  localparam logic [3:0] S_IN_WAIT     = 4'd11;
 
   logic [3:0]  state_q;
   logic        busy_q;
@@ -208,6 +211,7 @@ module besm6_media_dpi #(
   logic        res_a_we_q;
   logic        res_halt_q;
   logic [15:0] flush_timeout_q;
+  logic        flush_input_q;  // S_FLUSH is for an E71 flags==6 input, not flags==4 output
 
   assign busy_o        = busy_q;
   assign done_o        = done_q;
@@ -327,6 +331,7 @@ module besm6_media_dpi #(
       res_a_we_q    <= 1'b0;
       res_halt_q    <= 1'b0;
       flush_timeout_q <= 16'd0;
+      flush_input_q <= 1'b0;
       besm6_media_dpi_reset();
     end else if (clear_i) begin
       state_q       <= S_IDLE;
@@ -359,6 +364,7 @@ module besm6_media_dpi #(
       res_a_we_q    <= 1'b0;
       res_halt_q    <= 1'b0;
       flush_timeout_q <= 16'd0;
+      flush_input_q <= 1'b0;
       besm6_media_dpi_reset();
     end else begin
       done_q    <= 1'b0;
@@ -456,19 +462,33 @@ module besm6_media_dpi #(
         S_FLUSH_CHECK: begin
           if (op_q == 7'd57) begin
             if (besm6_media_dpi_e71_flags(int'(ea_q)) == 4) begin
+              flush_input_q  <= 1'b0;
+              flush_timeout_q <= 16'd0;
+              state_q <= S_FLUSH;
+            end else if (besm6_media_dpi_e71_flags(int'(ea_q)) == 6 &&
+                         besm6_media_dpi_input_enabled() != 0) begin
+              // C# also calls _finishPrint() for flags==6.  Flush first, then
+              // wait for a host line without ever blocking eval().
+              flush_input_q  <= 1'b1;
               flush_timeout_q <= 16'd0;
               state_q <= S_FLUSH;
             end else begin
+              flush_input_q <= 1'b0;
               state_q <= S_SERVICE;
             end
           end else begin
+            flush_input_q <= 1'b0;
             state_q <= S_SERVICE;
           end
         end
 
         S_FLUSH: begin
           if (print_flush_ack_i) begin
-            state_q <= S_SERVICE;
+            if (flush_input_q)
+              state_q <= S_IN_WAIT;
+            else
+              state_q <= S_SERVICE;
+            flush_input_q <= 1'b0;
           end else if (flush_timeout_q == 16'hFFFF) begin
             // Bounded wait: never hang on a missing E64Finish.
             res_done_q  <= 1'b0;
@@ -476,10 +496,18 @@ module besm6_media_dpi #(
             res_unsup_q <= 1'b0;
             res_a_we_q  <= 1'b0;
             res_halt_q  <= 1'b0;
+            flush_input_q <= 1'b0;
             state_q     <= S_RESULT;
           end else begin
             flush_timeout_q <= flush_timeout_q + 16'd1;
           end
+        end
+
+        S_IN_WAIT: begin
+          // Non-blocking: busy_o stays high and eval() continues; the host
+          // queues a whole line and input_ready() then releases the service.
+          if (besm6_media_dpi_input_ready() != 0)
+            state_q <= S_SERVICE;
         end
 
         S_SERVICE: begin

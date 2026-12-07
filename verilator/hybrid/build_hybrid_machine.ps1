@@ -51,7 +51,12 @@ param(
     # stable build root.  Does not affect the default/signoff invocation.
     [switch]$Fast,
     # Opt-in Verilator --trace model.  Never enabled by -Fast.
-    [switch]$Trace
+    [switch]$Trace,
+    # Build the Win32 keyboard front-end (sim_hybrid_main.cpp).  This is a
+    # separate custom-main build; the default --binary --main path is unchanged.
+    # -Interactive is an alias for convenience.
+    [Alias("Interactive")]
+    [switch]$Keyboard
 )
 
 $ErrorActionPreference = "Stop"
@@ -221,10 +226,14 @@ $cpp = @(
     "hybrid/vendor/media_model.cpp",
     "hybrid/vendor/media_capi.cpp"
 ) | ForEach-Object { "$RepoFwd/$_" }
+if ($Keyboard) {
+    $cpp += "$RepoFwd/verilator/hybrid/sim_hybrid_main.cpp"
+}
 
 $defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
 if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
 if ($NoHostedMath) { $defines += "-DBESM6_NO_HOSTED_MATH" }
+if ($Keyboard) { $defines += "-DBESM6_HYBRID_KEYBOARD" }
 
 # DEV-only code-generation levers.  Empty on the default/signoff path, so the
 # Verilator command line and the fingerprint are unchanged there.
@@ -267,7 +276,8 @@ $makeVersion = (& $Make --version 2>&1 | Select-Object -First 1)
 $devFlags = ""
 if ($Fast) { $devFlags += " devsplit=1000/100" }
 if ($Trace) { $devFlags += " trace=1" }
-$configLine = "pipe=$Pipe verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' }) " +
+$keyboardConfig = if ($Keyboard) { " keyboard=1" } else { "" }
+$configLine = "pipe=$Pipe$keyboardConfig verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' }) " +
     "defines=$($defines -join ',') " +
     "cflags=-D_GLIBCXX_USE_CXX11_ABI=0 ldflags=-static$devFlags"
 $buildInfo = @(
@@ -433,13 +443,17 @@ if (-not $buildNeeded) {
     "config:     $configLine"
 
     $buildStart = [Diagnostics.Stopwatch]::StartNew()
-    if ($CxxOpt) {
-        # Verilator's generated makefile hard-assigns OPT_FAST/OPT_SLOW/
-        # OPT_GLOBAL, so -CFLAGS cannot override them (it appears earlier on the
-        # compile line).  Generate only, then drive make ourselves with the
-        # optimization flags as command-line variable overrides.
-        $genArgs = @(
-            "--cc", "--exe", "--main", "--timing",
+    if ($Keyboard -or $CxxOpt) {
+        # A custom main (Keyboard) cannot use --main, and Verilator's generated
+        # makefile hard-assigns OPT_FAST/OPT_SLOW/OPT_GLOBAL, so generate only
+        # and drive make ourselves.  The default --binary --main path below is
+        # untouched.
+        $manualHead = if ($Keyboard) {
+            @("--cc", "--exe", "--timing")
+        } else {
+            @("--cc", "--exe", "--main", "--timing")
+        }
+        $genArgs = $manualHead + @(
             "-Wno-fatal", "-I$RepoFwd/sv/rtl",
             "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
             "-LDFLAGS", "-static"
@@ -452,8 +466,11 @@ if (-not $buildNeeded) {
             throw "hybrid generation failed; see $Out\build.log"
         }
         $mkArgs = @("-C", $Out, "-f", "Vbesm6_machine_tb.mk",
-            "-j", "$Jobs",
-            "OPT_FAST=$CxxOpt", "OPT_SLOW=$CxxOpt", "OPT_GLOBAL=$CxxOpt")
+            "-j", "$Jobs")
+        if ($CxxOpt) {
+            $mkArgs += @("OPT_FAST=$CxxOpt", "OPT_SLOW=$CxxOpt",
+                         "OPT_GLOBAL=$CxxOpt")
+        }
         $m = Invoke-Watched $Make $mkArgs (Join-Path $Out "make.log")
         "make:       exit=$($m.Exit) sec=$($m.Sec) peakMB=$($m.PeakMB)"
         $r = [pscustomobject]@{

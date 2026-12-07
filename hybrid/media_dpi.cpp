@@ -37,6 +37,8 @@ std::vector<uint64_t> g_shadow(kGuestWords, 0);
 std::vector<int> g_dirty_addr;
 std::vector<uint64_t> g_dirty_word;
 bool g_guest_active = false;
+bool g_input_enabled = false;
+bool g_input_taken = false;
 
 struct PlanRange {
     uint32_t addr;
@@ -150,6 +152,7 @@ void besm6_media_dpi_reset(void) {
     g_dirty_addr.clear();
     g_dirty_word.clear();
     g_guest_active = false;
+    g_input_taken = false;
 }
 
 void besm6_media_dpi_set_m(int reg, int value) {
@@ -192,9 +195,15 @@ int besm6_media_dpi_service(int opcode, int ea, int64_t a, int r,
     int out_a_we = 0;
     int out_halt = 0;
     char message[256] = {0};
+    const int pending_before = besm6_media_terminal_input_pending(g_model);
     const int status = besm6_media_service(
         g_model, opcode, ea, static_cast<uint64_t>(a) & kWordMask, r, &out_a,
         &out_a_we, &out_halt, message, static_cast<int>(sizeof(message)));
+    const int pending_after = besm6_media_terminal_input_pending(g_model);
+    if (status == BESM6_MEDIA_DONE && pending_before > 0 &&
+        pending_after < pending_before) {
+        g_input_taken = true;
+    }
 
     if (a_out) *a_out = static_cast<int64_t>(out_a);
     if (a_we) *a_we = out_a_we;
@@ -324,6 +333,35 @@ int besm6_media_dpi_e71_flags(int ea) {
     const uint64_t word =
         besm6_media_read_mem(g_model, static_cast<uint32_t>(ea) & 0x7FFF);
     return static_cast<int>((word >> 39) & 0x1F);
+}
+
+void besm6_media_dpi_push_line(const char* utf8) {
+    ensure_model();
+    if (g_model == nullptr) return;
+    besm6_media_push_terminal_line(g_model, utf8 == nullptr ? "" : utf8);
+}
+
+int besm6_media_dpi_input_ready(void) {
+    ensure_model();
+    if (!g_input_enabled || g_model == nullptr) return 0;
+    return besm6_media_terminal_input_ready(g_model);
+}
+
+int besm6_media_dpi_input_enabled(void) {
+    return g_input_enabled ? 1 : 0;
+}
+
+void besm6_media_dpi_set_input_enabled(int on) {
+    g_input_enabled = (on != 0);
+    ensure_model();
+    if (g_model != nullptr)
+        besm6_media_set_terminal_input_enabled(g_model, g_input_enabled ? 1 : 0);
+}
+
+int besm6_media_dpi_input_taken(void) {
+    const int taken = g_input_taken ? 1 : 0;
+    g_input_taken = false;
+    return taken;
 }
 
 // ---------------------------------------------------------------------------

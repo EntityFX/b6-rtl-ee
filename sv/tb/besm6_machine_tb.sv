@@ -20,6 +20,12 @@
 `define BESM6_MACHINE_TB_SV
 
 module besm6_machine_tb;
+`ifdef BESM6_HYBRID_KEYBOARD
+  // Optional live-window character sink.  Only the -Keyboard hybrid build
+  // defines this; the batch build has no extra DPI dependency.
+  import "DPI-C" function void sim_char_out(input int ch);
+`endif
+
   logic clk = 1'b0;
   logic rst = 1'b1;
   always #5 clk = ~clk;
@@ -124,6 +130,8 @@ module besm6_machine_tb;
   integer print_deferred_arg;
   integer e71diag_arg;
   integer print_guard;
+  integer interactive_arg;
+  integer maxc_given;
   integer nchars;
   integer char_fd;
   string  char_path;
@@ -277,6 +285,9 @@ module besm6_machine_tb;
       nchars <= nchars + 1;
       if (char_fd != 0)
         $fwrite(char_fd, "%c", char_o);
+`ifdef BESM6_HYBRID_KEYBOARD
+      sim_char_out(int'(char_o));
+`endif
     end
   end
 
@@ -584,9 +595,18 @@ module besm6_machine_tb;
     if ($value$plusargs("DEBUGCONT=%d", debug_cont_arg))
       debug_cont = debug_cont_arg[14:0];
 
+    interactive_arg = 0;
+    if (!$value$plusargs("INTERACTIVE=%d", interactive_arg))
+      interactive_arg = 0;
+
     boot_max = 20000;
-    if (!$value$plusargs("MAXC=%d", boot_max))
+    maxc_given = $value$plusargs("MAXC=%d", boot_max);
+    if (maxc_given == 0)
       boot_max = (expect_mode == 3) ? 500000 : 20000;
+    // An interactive game session must not stop at the short batch default.
+    // +MAXC=0 means unlimited; the C++ window loop ends the run on close.
+    if (interactive_arg != 0 && maxc_given == 0)
+      boot_max = 2_000_000_000;
     maxret_arg = 0;
     if (!$value$plusargs("MAXRET=%d", maxret_arg))
       maxret_arg = 0;
@@ -632,7 +652,8 @@ module besm6_machine_tb;
     boot_load = 1'b0;
     fetch_valid = 1'b1;
 
-    while (!halted && !trap && !unsupported && cycles < boot_max &&
+    while (!halted && !trap && !unsupported &&
+           (boot_max == 0 || cycles < boot_max) &&
            (maxret_arg == 0 || retired < maxret_arg)) begin
       @(posedge clk);
       cycles = cycles + 1;

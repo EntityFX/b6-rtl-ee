@@ -113,6 +113,14 @@ void besm6_media_set_scratch_slot(besm6_media_model* model, int slot);
 int besm6_media_take_char(besm6_media_model* model);
 void besm6_media_clear_output(besm6_media_model* model);
 
+/* Terminal input.  The host queues complete UTF-8 lines (without a trailing
+   newline); E71 flags==6 consumes one and writes KOI-7 + NUL into guest
+   memory.  An empty queue is an immediate failure, never a blocking wait. */
+void besm6_media_push_terminal_line(besm6_media_model* model, const char* line);
+int besm6_media_terminal_input_pending(besm6_media_model* model);
+int besm6_media_terminal_input_ready(besm6_media_model* model);
+void besm6_media_set_terminal_input_enabled(besm6_media_model* model, int on);
+
 #ifdef __cplusplus
 }
 #endif

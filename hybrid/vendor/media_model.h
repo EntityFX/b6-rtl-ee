@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -87,9 +88,10 @@ class MediaModel {
   explicit MediaModel(int volume_slots = 3);
 
   // Mirrors the media block reset: FSM/unit table/registers/output are
-  // cleared.  Media images, the volume catalog, the file catalog and the
-  // guest service memory buffer are environment-owned and are preserved
-  // (the RTL also keeps all of them external).
+  // cleared.  Media images, the volume catalog, the file catalog, the guest
+  // service memory buffer and the host terminal-input queue are
+  // environment-owned and are preserved (the RTL also keeps all of them
+  // external).
   void reset();
 
   // ---- guest service memory (15-bit word addresses) ----------------------
@@ -170,6 +172,22 @@ class MediaModel {
   std::string take_output();
   int take_char();
   void clear_output() { output_.clear(); }
+
+  // ---- terminal input ----------------------------------------------------
+  // The host (hybrid/main.cpp or a unit test) queues complete lines.  The
+  // model never blocks: E71 flags==6 fails immediately when the queue is empty.
+  // The queue is bounded so a stuck host cannot grow it without limit.
+  void push_terminal_line(const std::string& line);
+  bool terminal_input_ready() const {
+    return terminal_input_enabled_ && !terminal_input_.empty();
+  }
+  std::size_t terminal_input_pending() const { return terminal_input_.size(); }
+  // Disabled by default, preserving the old E71 flags==6 unsupported refusal
+  // for batch/standalone users that never wire a host line source.
+  void set_terminal_input_enabled(bool enabled) {
+    terminal_input_enabled_ = enabled;
+  }
+  bool terminal_input_enabled() const { return terminal_input_enabled_; }
 
  private:
   struct UnitState {
@@ -265,6 +283,8 @@ class MediaModel {
   int scratch_slot_ = -1;
 
   std::string output_;
+  std::deque<std::string> terminal_input_;  // bounded host line queue
+  bool terminal_input_enabled_ = false;
   AttachInfo last_attach_;
 };
 

@@ -238,7 +238,11 @@ module besm6_media #(
   // Width of the external media-memory word address.  21 bits is exactly the
   // default 24-drums + 4-volume map.  The address map above is unchanged for
   // the default; only the port width follows this parameter.
-  parameter int MEDIA_ADDR_W = 21
+  parameter int MEDIA_ADDR_W = 21,
+  // E71 flags==6 terminal input.  Disabled by default so existing instances
+  // keep the historical explicit refusal.  A testbench/SoC that wires the
+  // input handshake sets this to 1.
+  parameter bit E71_INPUT_ENABLE = 1'b0
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -272,6 +276,14 @@ module besm6_media #(
 
   output logic [7:0]  char_o,
   output logic        char_we_o,
+
+  // E71 flags==6 terminal input byte handshake.  The provider presents one
+  // KOI-7 byte at a time (including the terminating NUL) and advances when
+  // ready is high.  valid stays low to mean "no line yet"; the service then
+  // remains busy without blocking simulation.
+  input  logic        e71_in_valid = 1'b0,
+  input  logic [7:0]  e71_in_data = 8'd0,
+  output logic        e71_in_ready,
 
   // E71 terminal-output print flush handshake.  Raised while the *71 flags == 4
   // path waits for the pending E64 line to be emitted, matching the C#
@@ -502,6 +514,9 @@ module besm6_media #(
   localparam logic [5:0] ST_E57_FIND_SCAN = 6'd38;
   localparam logic [5:0] ST_E57_RB_WAIT  = 6'd39;
   localparam logic [5:0] ST_E70_RB_WAIT  = 6'd40;
+  localparam logic [5:0] ST_E71_IN_MSG   = 6'd41; // C# "-\r" prompt
+  localparam logic [5:0] ST_E71_IN       = 6'd42; // accept one KOI-7 byte
+  localparam logic [5:0] ST_E71_IN_WR    = 6'd43; // commit the accumulated word
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -1113,6 +1128,28 @@ module besm6_media #(
   wire [14:0] e71_start_abs  = (e71_start_off + e71_start_base) & 15'h7FFF;
   wire [14:0] e71_end_abs    = (e71_end_off + e71_end_base) & 15'h7FFF;
 
+  // Terminal-input buffer length in bytes, matching C#:
+  //   endOrMax = end != 0 ? end : 0x7FFF;
+  //   buflen   = (endOrMax - start + 1) * 6;
+  // A wrapped (end < start) window has no room, like the C# negative length.
+  wire [31:0] e71_in_end_eff =
+      (e71_end_abs == 15'd0) ? 32'd32767 : {17'd0, e71_end_abs};
+  wire signed [31:0] e71_in_span =
+      $signed(e71_in_end_eff) - $signed({17'd0, e71_start_abs}) + 32'sd1;
+  wire [31:0] e71_in_buflen =
+      (e71_in_span > 0) ? (32'(e71_in_span) * 32'd6) : 32'd0;
+
+  // Input byte/word accumulator.  The provider sends the terminating NUL as a
+  // data byte, so no separate last flag is needed.
+  logic [14:0] e71_in_addr_q;
+  logic [47:0] e71_in_word_q;
+  logic [2:0]  e71_in_idx_q;
+  logic [31:0] e71_in_bytes_q;
+  logic [31:0] e71_in_limit_q;
+  logic        e71_in_overflow_q;
+  logic        e71_in_final_q;
+  logic        e71_msg_idx_q;
+
   // -- E57 file-operation reply construction ---------------------------------
   // FILE_SEARCH: reply bits [28:0] = catalog index, bits [47:42] = error.
   // A zero index means not found; C# reports 16 in read mode and 8 in write
@@ -1146,6 +1183,7 @@ module besm6_media #(
     mem_wr_wdata_o = 48'd0;
     char_o         = 8'd0;
     char_we_o      = 1'b0;
+    e71_in_ready   = 1'b0;
     print_flush_req_o = 1'b0;
     volume_query_req_o   = 1'b0;
     volume_query_index_o = '0;
@@ -1233,6 +1271,21 @@ module besm6_media #(
         // record marker.
         char_o    = 8'h0A;
         char_we_o = 1'b1;
+      end
+      ST_E71_IN_MSG: begin
+        // C# HostedTerminalService.E71 flags==6 calls _output("-\r") before
+        // reading the host line.
+        char_o    = e71_msg_idx_q ? 8'h0D : 8'h2D;
+        char_we_o = 1'b1;
+      end
+      ST_E71_IN: begin
+        e71_in_ready = 1'b1;
+      end
+      ST_E71_IN_WR: begin
+        mem_req_o   = 1'b1;
+        mem_write_o = 1'b1;
+        mem_addr_o  = e71_in_addr_q;
+        mem_wdata_o = e71_in_word_q;
       end
       ST_E57_VOL: begin
         mem_req_o  = 1'b1;
@@ -1426,6 +1479,14 @@ module besm6_media #(
       byte_q       <= 3'd0;
       e71_words_q  <= 13'd0;
       e71_flush_timeout_q <= 16'd0;
+      e71_in_addr_q <= 15'd0;
+      e71_in_word_q <= 48'd0;
+      e71_in_idx_q  <= 3'd0;
+      e71_in_bytes_q <= 32'd0;
+      e71_in_limit_q <= 32'd0;
+      e71_in_overflow_q <= 1'b0;
+      e71_in_final_q <= 1'b0;
+      e71_msg_idx_q <= 1'b0;
       word_q       <= 48'd0;
       look_index_q   <= '0;
       look_timeout_q <= 8'd0;
@@ -1468,6 +1529,14 @@ module besm6_media #(
       file_count_q   <= 7'd0;
       file_timeout_q <= 8'd0;
       e71_flush_timeout_q <= 16'd0;
+      e71_in_addr_q <= 15'd0;
+      e71_in_word_q <= 48'd0;
+      e71_in_idx_q  <= 3'd0;
+      e71_in_bytes_q <= 32'd0;
+      e71_in_limit_q <= 32'd0;
+      e71_in_overflow_q <= 1'b0;
+      e71_in_final_q <= 1'b0;
+      e71_msg_idx_q <= 1'b0;
     end else begin
       done_q  <= 1'b0;
       trap_q  <= 1'b0;
