@@ -77,10 +77,15 @@ def format_performance(result: dict, clk_hz: int) -> str:
     if (isinstance(retired, int) and isinstance(rtl_s, (int, float))
             and rtl_s > 0):
         lines.append(
-            f"{'retired instructions/s':26s} {retired / rtl_s:>18,.0f}")
+            f"{'hybrid IPS (retired/s)':26s} {retired / rtl_s:>18,.0f}")
         if isinstance(cycles, int) and retired:
+            cpi = cycles / retired
             lines.append(
-                f"{'CPI (cycles/retired)':26s} {cycles / retired:>18.3f}")
+                f"{'CPI (cycles/retired)':26s} {cpi:>18.3f}")
+            lines.append(
+                f"{'real-machine IPS':26s} {clk_hz / cpi:>18,.0f}")
+            lines.append(
+                f"{'real-machine MIPS':26s} {clk_hz / cpi / 1e6:>18.3f}")
     lines += [
         "",
         "speed = (cycles / real_clk) / rtl_wall * 100%.",
