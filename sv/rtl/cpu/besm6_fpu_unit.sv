@@ -212,8 +212,6 @@ module besm6_fpu_unit (
 `else
     localparam int DIV_W = 64;
 `endif
-    localparam logic signed [DIV_W-1:0] DIV_BIT40 = BIT40;
-    localparam logic        [DIV_W-1:0] DIV_2BIT40_M1 = 64'd2 * BIT40 - 64'd1;
     localparam int DIV_ITERATIONS =
         (40 + DIV_STEPS_PER_CYCLE - 1) / DIV_STEPS_PER_CYCLE;
     localparam logic [5:0] DIV_ITERATIONS_Q = DIV_ITERATIONS;
@@ -232,22 +230,28 @@ module besm6_fpu_unit (
     } unpack_state_t;
 
     // One `nr_div` loop body.  This is a literal copy of the body in
-    // besm6_fpu_pkg::nr_div (same unsigned tmp compare, same signed xor
-    // sign test, same quotient/remainder updates).
+    // besm6_fpu_pkg::nr_div (same range test, same signed xor sign test,
+    // same quotient/remainder updates).
     function automatic div_state_t fpu_div_one_step(
         input div_state_t s,
         input logic signed [DIV_W-1:0] d
     );
         div_state_t n;
-        logic [DIV_W-1:0] tmp;
         begin
             n = s;
             if (!n.stop) begin
                 if (n.rem == 64'sd0) begin
                     n.stop = 1'b1;
                 end else begin
-                    tmp = n.rem + DIV_BIT40 - 1;
-                    if (tmp < DIV_2BIT40_M1) begin
+                    // nr_div's range test is
+                    //     unsigned(rem + 2^39 - 1) < 2^40 - 1,
+                    // which is exactly -(2^39-1) <= rem <= 2^39-1.  Coding it
+                    // as a bit test removes a full DIV_W-bit add/compare carry
+                    // chain from the divide step (measured Gowin OOC chain
+                    // 134 -> 117 cells) without changing the predicate for any
+                    // 2's-complement rem; see tests/test_besm6_fpu_unit.py.
+                    if ((n.rem[DIV_W-1:39] == '0) ||
+                        ((&n.rem[DIV_W-1:39]) && (|n.rem[38:0]))) begin
                         n.rem = n.rem * 2;
                     end else if ($signed(n.rem ^ d) >= 0) begin
                         n.quot = n.quot + n.bitmask;

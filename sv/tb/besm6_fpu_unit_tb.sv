@@ -306,6 +306,18 @@ module besm6_fpu_unit_tb;
             end
         end
 
+        // Divider range-test boundaries.  The operands are chosen (equal
+        // magnitudes, so the pre-scale keeps the original mantissa) to make
+        // the first non-restoring step start at rem = +/-2^39 and
+        // +/- (2^39 +/- 1), the exact edge of nr_div's
+        // `rem + 2^39 - 1 < 2^40 - 1` range test.
+        run_one(FPU_DIV, 48'h807FFFFFFFFF, 48'h807FFFFFFFFF, py_vec[1], 6'd0, 15'd0);
+        run_one(FPU_DIV, 48'h808000000000, 48'h807FFFFFFFFF, py_vec[1], 6'd0, 15'd0);
+        run_one(FPU_DIV, 48'h808000000001, 48'h808000000001, py_vec[1], 6'd0, 15'd0);
+        run_one(FPU_DIV, 48'h818000000001, 48'h818000000001, py_vec[1], 6'd0, 15'd0);
+        run_one(FPU_DIV, 48'h818000000000, 48'h818000000000, py_vec[1], 6'd0, 15'd0);
+        run_one(FPU_DIV, 48'h817FFFFFFFFF, 48'h817FFFFFFFFF, py_vec[1], 6'd0, 15'd0);
+
         // Default / FPU_NONE branch.
         run_one(FPU_NONE, acc_vec[1], val_vec[1], py_vec[1], 6'd0, 15'd0);
 
