@@ -229,8 +229,10 @@ module tb_besm6_fetch_stream;
   // ---------------------------------------------------------------------
   int          push_count = 0;
   int          pop_count  = 0;
+  int          bus_fetch_count = 0;
   int          errors     = 0;
   int          cycle_count = 0;
+  logic        reuse_ok   = 1'b0;
   logic [14:0] exp_k;
   logic        exp_h;
 
@@ -238,11 +240,14 @@ module tb_besm6_fetch_stream;
     if (rst) begin
       push_count <= 0;
       pop_count  <= 0;
+      bus_fetch_count <= 0;
       cycle_count <= 0;
     end else begin
       cycle_count <= cycle_count + 1;
       if (fifo_push)
         push_count <= push_count + 1;
+      if (if_req && if_ready)
+        bus_fetch_count <= bus_fetch_count + 1;
       if (fifo_pop)
         pop_count <= pop_count + 1;
     end
@@ -294,15 +299,22 @@ module tb_besm6_fetch_stream;
     repeat (RUN_CYCLES) @(posedge clk);
     #1;
 
-    if ((errors == 0) && (push_count >= MIN_FETCHES)) begin
-      $display("TB_BESM6_FETCH_STREAM PASS pushes=%0d pops=%0d cycles=%0d",
-               push_count, pop_count, cycle_count);
+    // Half-word reuse: every accepted bus fetch must yield two FIFO pushes
+    // (both halves of one word), so a straight-line stream shows
+    // push_count == 2*bus_fetch_count (or one push short if the run ends
+    // between the two halves).
+    reuse_ok = (bus_fetch_count >= (MIN_FETCHES / 2)) &&
+               (push_count >= (2 * bus_fetch_count - 1)) &&
+               (push_count <= (2 * bus_fetch_count));
+    if ((errors == 0) && (push_count >= MIN_FETCHES) && reuse_ok) begin
+      $display("TB_BESM6_FETCH_STREAM PASS pushes=%0d pops=%0d bus_fetches=%0d cycles=%0d",
+               push_count, pop_count, bus_fetch_count, cycle_count);
     end else begin
-      $display("TB_BESM6_FETCH_STREAM FAIL pushes=%0d pops=%0d cycles=%0d",
-               push_count, pop_count, cycle_count);
+      $display("TB_BESM6_FETCH_STREAM FAIL pushes=%0d pops=%0d bus_fetches=%0d cycles=%0d",
+               push_count, pop_count, bus_fetch_count, cycle_count);
       $display("  stuck: if_req=%b f_ready=%b fifo_full=%b fifo_count=%0d bus_state=%0d",
                if_req, if_ready, fifo_full, fifo_count, u_bus.state);
-      $display("  required >= %0d accepted fetches, sequence/data errors=%0d",
+      $display("  required >= %0d halves and 2 pushes/fetch, sequence/data errors=%0d",
                MIN_FETCHES, errors);
     end
     $finish;

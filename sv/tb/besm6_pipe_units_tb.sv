@@ -3,10 +3,11 @@
 // Covered units:
 //   * besm6_fetch_fifo: fill/drain, full/empty/count, simultaneous push+pop,
 //     flush, invalidation by word address, depth 8.
-//   * besm6_pipe_if: sequential H=0/H=1 fetch, the bus-compatible one-cycle
-//     request re-arm after each accepted fetch, ext_skip_half, branch redirect,
-//     FIFO-full stall, memory-not-ready stall, fetch fault, flush, and the
-//     self-modifying invalidation pass-through.
+//   * besm6_pipe_if: half-word reuse (one bus fetch fills both H=0 and H=1),
+//     the bus-compatible one-cycle request re-arm after each accepted fetch,
+//     ext_skip_half, branch redirect, FIFO-full stall, memory-not-ready stall,
+//     fetch fault (inherited by the reused half), flush, and the self-modifying
+//     invalidation pass-through.
 //   * besm6_pipe_hazard: EX/WB RAW forwarding, EX priority, load-use stall,
 //     M-index forwarding on both M ports, C commit-time stall, branch/commit
 //     flush, extracode freeze, and no false stalls.
@@ -152,6 +153,7 @@ module besm6_pipe_units_tb;
     logic        if_pc_h;
     logic        if_stalled;
     int          if_push_count;
+    int          if_bus_fetch_count;
 
     logic [47:0] imem [0:32767];
 
@@ -160,6 +162,16 @@ module besm6_pipe_units_tb;
     always_ff @(posedge clk) begin
         if (if_push) begin
             if_push_count <= if_push_count + 1;
+        end
+    end
+
+    // Counts accepted bus fetches (not FIFO pushes).  Half-word reuse must
+    // make this advance once per word while if_push advances twice.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            if_bus_fetch_count <= 0;
+        end else if (if_fetch_req && if_fetch_ready) begin
+            if_bus_fetch_count <= if_bus_fetch_count + 1;
         end
     end
 
@@ -190,14 +202,6 @@ module besm6_pipe_units_tb;
         .if_pc_h_o(if_pc_h),
         .stalled_o(if_stalled)
     );
-
-    // Capture the fetch currently presented and step through the mandatory
-    // one-cycle request re-arm that lets besm6_bus clear its no-reissue latch.
-    // On return the next fetch is already presented (req high, ready high).
-    task automatic if_accept();
-        tick();   // capture the presented fetch and advance the PC
-        tick();   // re-arm cycle: req is low, PC holds
-    endtask
 
     // ------------------------------------------------------------------
     // Hazard unit.
@@ -342,6 +346,7 @@ module besm6_pipe_units_tb;
         if_ext_skip = 0; if_fifo_full = 0; if_fetch_ready = 1;
         if_fetch_fault = 0; if_inv_valid = 0; if_inv_addr = 0;
         if_push_count = 0;
+        if_bus_fetch_count = 0;
         haz_clear();
 
         // ==============================================================
@@ -420,6 +425,17 @@ module besm6_pipe_units_tb;
               (ent_word(f_entry_o) == w1),
               "FIFO invalidate then append");
 
+        // Both halves of one word share an address; invalidating the word
+        // must drop both of them.
+        f_flush = 1; tick(); f_flush = 0;
+        f_push = 1; f_entry_i = mk_entry(w0, 15'd50, 0, 0); tick();
+        f_entry_i = mk_entry(w0, 15'd50, 1, 0); tick();
+        f_push = 0;
+        check(f_count == 2, "FIFO both halves queued");
+        f_inv_valid = 1; f_inv_addr = 15'd50; tick();
+        f_inv_valid = 0;
+        check(f_empty && (f_count == 0), "FIFO invalidate drops both halves");
+
         f_flush = 1; tick(); f_flush = 0;
         check(f_empty && (f_count == 0), "FIFO drain after flush");
 
@@ -442,33 +458,72 @@ module besm6_pipe_units_tb;
               "FIFO depth 8 pop");
 
         // ==============================================================
-        // IF stage.
+        // IF stage: half-word reuse.
         // ==============================================================
         do_reset();
+        if_push_count = 0; if_bus_fetch_count = 0;
+        if_boot_load = 1; if_boot_k = 15'd300; if_boot_h = 1'b0; tick();
+        if_boot_load = 0; #1;
+        check((if_pc_k == 15'd300) && (if_pc_h == 1'b0) && if_fetch_req,
+              "IF reuse boot PC");
+
+        // Four words: each must cost exactly one bus fetch and produce both
+        // halves in order.  The left half is pushed on the fetch cycle; the
+        // right half comes from the holding register on the re-arm cycle with
+        // the bus idle.
+        for (int i = 0; i < 4; i++) begin
+            logic [14:0] k;
+            k = 15'd300 + 15'(i);
+
+            expected = mk_entry(imem[k], k, 1'b0, 1'b0);
+            check(if_push && (if_entry == expected),
+                  "IF reuse left half presented");
+            tick(); // bus fetch accepted, left half pushed, word held
+            check((if_pc_k == k) && (if_pc_h == 1'b1) && !if_fetch_req,
+                  "IF reuse H=0 advances, bus idle");
+
+            expected = mk_entry(imem[k], k, 1'b1, 1'b0);
+            check(if_push && !if_fetch_req && (if_entry == expected),
+                  "IF reuse right half from held word");
+            tick(); // held right half pushed, PC to next word
+            check((if_pc_k == k + 15'd1) && (if_pc_h == 1'b0) && if_fetch_req,
+                  "IF reuse advances to next word");
+        end
+        #1;
+        check((if_bus_fetch_count == 4) && (if_push_count == 8),
+              "IF reuse one request per word, two halves pushed");
+
+        // --------------------------------------------------------------
+        // IF stage: redirects, stalls, fault, flush.
+        // --------------------------------------------------------------
+        do_reset();
         if_boot_load = 1; if_boot_k = 15'd100; if_boot_h = 1'b0; tick();
-        if_boot_load = 0;
-        tick(); // let the boot-cycle accept re-arm before checking the request
+        if_boot_load = 0; #1;
         check((if_pc_k == 15'd100) && (if_pc_h == 1'b0) && if_fetch_req,
               "IF boot PC");
 
         expected = mk_entry(imem[100], 15'd100, 1'b0, 1'b0);
         check(if_push && (if_entry == expected), "IF fetch left half entry");
-        if_accept();
-        check((if_pc_k == 15'd100) && (if_pc_h == 1'b1),
+        tick(); #1;
+        check((if_pc_k == 15'd100) && (if_pc_h == 1'b1) && !if_fetch_req,
               "IF left half advances H");
 
         expected = mk_entry(imem[100], 15'd100, 1'b1, 1'b0);
         check(if_push && (if_entry == expected), "IF fetch right half entry");
-        if_accept();
-        check((if_pc_k == 15'd101) && (if_pc_h == 1'b0),
+        tick(); #1;
+        check((if_pc_k == 15'd101) && (if_pc_h == 1'b0) && if_fetch_req,
               "IF right half advances K");
 
         expected = mk_entry(imem[101], 15'd101, 1'b0, 1'b0);
         check(if_push && (if_entry == expected), "IF next word left half");
-        if_accept();
-        check((if_pc_k == 15'd101) && (if_pc_h == 1'b1), "IF next word H=1");
+        tick(); // left half of 101, hold right half
+        tick(); // held right half, PC 102/H=0
+        #1;
+        check((if_pc_k == 15'd102) && (if_pc_h == 1'b0),
+              "IF next word right half reused");
 
-        // Branch redirect: no fetch this cycle, PC loads target.
+        // Branch redirect: no fetch this cycle, PC loads target.  Targeting
+        // H=1 directly means only the right half is fetched for that word.
         if_redirect = 1; if_redirect_k = 15'd200; if_redirect_h = 1'b1;
         #1;
         check(!if_fetch_req, "IF redirect suppresses fetch");
@@ -477,40 +532,40 @@ module besm6_pipe_units_tb;
               "IF branch redirect target");
 
         expected = mk_entry(imem[200], 15'd200, 1'b1, 1'b0);
-        #1;
         check(if_push && (if_entry == expected), "IF fetch redirected half");
-        if_accept();
+        tick(); #1;
         check((if_pc_k == 15'd201) && (if_pc_h == 1'b0),
               "IF redirected fetch advances");
+        tick(); #1; // clear the post-accept re-arm before the next word
 
-        // ext_skip_half with H=1 drops the right half.
-        if_accept(); // 201 H=0 -> 201 H=1
+        // ext_skip_half while the right half is held: drop it and skip the
+        // whole word.
+        expected = mk_entry(imem[201], 15'd201, 1'b0, 1'b0);
+        check(if_push && (if_entry == expected), "IF setup H=1 for ext_skip");
+        tick(); #1; // fetch 201/H=0, hold H=1
         check((if_pc_k == 15'd201) && (if_pc_h == 1'b1),
-              "IF setup H=1 for ext_skip");
+              "IF held right half pending");
         pcnt = if_push_count;
         if_ext_skip = 1;
         #1;
-        check(!if_fetch_req, "IF ext_skip suppresses fetch");
-        tick(); if_ext_skip = 0;
+        check(!if_fetch_req && !if_push,
+              "IF ext_skip suppresses fetch and held push");
+        tick(); if_ext_skip = 0; #1;
         check((if_pc_k == 15'd202) && (if_pc_h == 1'b0) &&
               (if_push_count == pcnt),
-              "IF ext_skip to K+1,H=0");
+              "IF ext_skip drops held right half");
 
         // ext_skip_half with H=0 is a no-op for the next word.
-        if_accept(); // -> 202 H=1
-        if_accept(); // -> 203 H=0
-        check((if_pc_k == 15'd203) && (if_pc_h == 1'b0),
-              "IF setup H=0 for ext_skip");
         pcnt = if_push_count;
-        if_ext_skip = 1; tick(); if_ext_skip = 0;
-        check((if_pc_k == 15'd203) && (if_pc_h == 1'b0) &&
+        if_ext_skip = 1; tick(); if_ext_skip = 0; #1;
+        check((if_pc_k == 15'd202) && (if_pc_h == 1'b0) &&
               (if_push_count == pcnt),
               "IF ext_skip at H=0 holds PC");
 
         // Redirect wins over ext_skip in the same cycle.
         if_redirect = 1; if_redirect_k = 15'd500; if_redirect_h = 1'b1;
         if_ext_skip = 1;
-        tick(); if_redirect = 0; if_ext_skip = 0;
+        tick(); if_redirect = 0; if_ext_skip = 0; #1;
         check((if_pc_k == 15'd500) && (if_pc_h == 1'b1),
               "IF redirect priority over ext_skip");
 
@@ -535,25 +590,32 @@ module besm6_pipe_units_tb;
         if_fetch_ready = 1;
         #1;
         check(!if_stalled, "IF ready clears stall");
-        tick();
-        check((if_pc_k == 15'd501) && (if_push_count == pcnt + 1),
-              "IF ready accepts fetch");
-        tick(); // clear the post-accept re-arm before the next presentation
+        tick(); #1;
+        check((if_pc_k == 15'd501) && (if_push_count == pcnt + 1) &&
+              !if_fetch_req,
+              "IF ready accepts fetch and re-arms");
+        tick(); #1; // clear the post-accept re-arm before the next word
 
-        // Fetch fault is attached to the pushed entry.
+        // Fetch fault is attached to the pushed entry and inherited by the
+        // reused half from the same word.
         if_fetch_fault = 1;
         #1;
-        expected = mk_entry(imem[if_pc_k], if_pc_k, if_pc_h, 1'b1);
+        expected = mk_entry(imem[501], 15'd501, 1'b0, 1'b1);
         check(if_push && (if_entry == expected), "IF fetch fault tagged");
-        tick(); if_fetch_fault = 0;
-        tick(); // clear the post-accept re-arm
+        tick(); #1; // left half with fault, hold right half with fault
+        expected = mk_entry(imem[501], 15'd501, 1'b1, 1'b1);
+        check(if_push && (if_entry == expected),
+              "IF reused half inherits fault");
+        tick(); if_fetch_fault = 0; #1;
+        check((if_pc_k == 15'd502) && (if_pc_h == 1'b0),
+              "IF faulted word advances");
 
         // Flush holds PC and suppresses fetch.
         pcnt = if_push_count;
         if_flush = 1;
         #1;
         check(!if_fetch_req, "IF flush suppresses request");
-        tick(); if_flush = 0;
+        tick(); if_flush = 0; #1;
         check(if_push_count == pcnt, "IF flush does not push");
 
         // Self-modifying invalidation pass-through.
