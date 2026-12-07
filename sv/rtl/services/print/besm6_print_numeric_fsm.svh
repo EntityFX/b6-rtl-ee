@@ -87,6 +87,9 @@
                 state     <= S_NUM_EMIT;
               end else begin
                 real_neg <= num_word[40];
+                // v depends only on num_word, so register it once here.  The
+                // exponent search below compares the registered value.
+                real_v_q <= real_v_c;
                 calc_a   <= P20_160;
                 calc_i   <= -8'sd20;
                 calc_de  <= -8'sd20;
@@ -97,7 +100,17 @@
 
           // ---- sequential real-number engine --------------------------------
           S_REAL_EXP: begin
-            // de = largest i in [-20,19] with v >= P20*10^(i+20).
+            // Stage 1: compare v and calc_a in four 40-bit chunks, in
+            // parallel.  The registered gt/eq pairs are combined next cycle.
+            real_ge_gt_q <= real_ge_gt_c;
+            real_ge_eq_q <= real_ge_eq_c;
+            state        <= S_REAL_EXP2;
+          end
+
+          S_REAL_EXP2: begin
+            // Stage 2: de = largest i in [-20,19] with v >= P20*10^(i+20).
+            // real_v_ge_c is the lexicographic combine of the registered
+            // chunk compares (high chunk first, lower chunks only on equal).
             if (real_v_ge_c)
               calc_de <= calc_i;
             if (calc_i == 8'sd19) begin
@@ -132,14 +145,14 @@
               calc_neg_k <= 1'b0;
               calc_m     <= 7'($signed({1'b0, num_digits}) - 8'sd5 - calc_de);
               calc_base  <= 6'd0;
-              calc_a     <= real_v_c;
+              calc_a     <= real_v_q;
               state      <= S_REAL_MUL;
             end else begin
               // k < 0: w = v>>96; drop m=-k low decimal digits of w.
               calc_neg_k <= 1'b1;
               calc_base  <= 6'(8'sd5 - $signed({1'b0, num_digits}) + calc_de);
               bcd_in     <= 80'd0;
-              bcd_shift  <= real_v_c[159:96];
+              bcd_shift  <= real_v_q[159:96];
               bcd_cnt    <= 6'd0;
               state      <= S_REAL_BCD;
             end
