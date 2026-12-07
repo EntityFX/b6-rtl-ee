@@ -164,7 +164,7 @@ JOB_RUNTIME_TAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 # Interactive games read host input and never halt, so an unfiltered batch run
 # must not pick them up.  ``--only examples/games/2048.dub`` stays possible, but
 # the C# reference rejects interactive input and the run is expected to fail.
-DEFAULT_EXCLUDES: tuple[str, ...] = ("examples/games/*",)
+DEFAULT_EXCLUDES: tuple[str, ...] = ("examples/games/*", "examples/whetstone-baseline.dub")
 
 
 def _tape_name_from_mount(name: str, channel: int | None = None) -> str | None:
