@@ -190,6 +190,23 @@ ODIV   = 40     -> CLKOUT0 20.000 MHz   (exact)
 25.175 MHz.  Обёртка профиля —
 `fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv`.
 
+### 3.2 Профиль 33.333 MHz (нативная частота, только PLLA)
+
+33.333 MHz — нативная частота БЭСМ-6.  `50 / 33.333 = 1.5` входных цикла,
+поэтому целочисленная заглушка его не даёт; нужен вендорный PLLA
+(`PLL_IMPL=1`):
+
+| Выход | IDIV | MDIV | ODIV | Частота |
+|---|---:|---:|---:|---:|
+| `clk_soc` | 2 | 32 | 24 | **33.333 MHz** |
+| `clk_pix` | 2 | 32 | 32 | **25.000 MHz** |
+
+Обёртка — `fpga/tang138k/besm6_tang138k_full_33m_pll_top.sv`; constraints —
+`fpga/tang138k/tang138k_33m.sdc`.  `apycula`/`gowin_pack` не реализует fuse-карту
+PLLA для GW5AST-138C, поэтому профиль существует только в vendor Gowin EDA.
+Это **цель программы** [`roadmap-33mhz.md`](roadmap-33mhz.md), а не текущий
+результат: routed 8.79 MHz, core-only OOC 20.31 MHz, FPU-цепочка 134 ячейки.
+
 ## 4. Параметры сборки
 
 `sv/rtl/platform/besm6_tang138k_top.sv`:

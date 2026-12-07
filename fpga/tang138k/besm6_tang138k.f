@@ -87,3 +87,5 @@ fpga/tang138k/besm6_tang138k_full_8m33_32k_top.sv
 fpga/tang138k/besm6_tang138k_full_16m67_top.sv
 // Optional 20 MHz performance profile (vendor PLLA required).
 fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv
+// 33.333 MHz native BESM-6 target (vendor PLLA required; see docs/roadmap-33mhz.md).
+fpga/tang138k/besm6_tang138k_full_33m_pll_top.sv
