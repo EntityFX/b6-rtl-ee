@@ -17,12 +17,24 @@ var positional = new List<string>();
 bool nativeHardware =
     string.Equals(Environment.GetEnvironmentVariable("BESM6_EXECUTION_MODEL"),
         "hardware", StringComparison.OrdinalIgnoreCase);
+string? keysValue = null;
+string? keysFile = null;
+string keysEof = "throw";
 for (int index = 0; index < args.Length; index++)
 {
     switch (args[index])
     {
         case "--native-hardware":
             nativeHardware = true;
+            break;
+        case "--keys":
+            keysValue = RequireOptionValue(args, ref index, "--keys");
+            break;
+        case "--keys-file":
+            keysFile = RequireOptionValue(args, ref index, "--keys-file");
+            break;
+        case "--keys-eof":
+            keysEof = RequireOptionValue(args, ref index, "--keys-eof");
             break;
         case "--machine-json":
             throw new ArgumentException(
@@ -36,8 +48,67 @@ for (int index = 0; index < args.Length; index++)
 }
 if (positional.Count is < 3 or > 11)
 {
-    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma] [trace-stride] [trace-hashes] [memory-dump-step] [memory-dump-file] [--native-hardware]");
+    Console.Error.WriteLine("CSharpBridge <besm6.net directory> <job.dub> <new-output-directory> [reference-instruction-limit] [trace-file] [trace-start-step] [mem-watch-addresses-octal-comma] [trace-stride] [trace-hashes] [memory-dump-step] [memory-dump-file] [--native-hardware] [--keys <csv-or-string>] [--keys-file <path>] [--keys-eof <throw|eof>]");
     return 2;
+}
+if (keysEof is not ("throw" or "eof"))
+    throw new ArgumentException("--keys-eof must be 'throw' (default refusal) or 'eof' (empty line).");
+var scriptedKeys = new List<string>();
+if (keysValue is not null)
+    scriptedKeys.AddRange(SplitKeys(keysValue));
+if (keysFile is not null)
+{
+    string fullKeysFile = Path.GetFullPath(keysFile);
+    if (!File.Exists(fullKeysFile))
+        throw new IOException($"Scripted keys file is missing: {fullKeysFile}");
+    scriptedKeys.AddRange(File.ReadAllLines(fullKeysFile));
+}
+bool scriptedInputEnabled = keysValue is not null || keysFile is not null || keysEof != "throw";
+
+// Parse --keys.  Comma separates input lines; "\," and "\\" escape a literal
+// comma/backslash, and "\n"/"\r"/"\t" expand to control characters.  A value
+// without commas is one line, so `--keys W` and `--keys W,A,S` both work.
+static IEnumerable<string> SplitKeys(string text)
+{
+    if (text.Length == 0)
+    {
+        yield return string.Empty;
+        yield break;
+    }
+    var element = new StringBuilder();
+    bool sawSeparator = false;
+    for (int i = 0; i < text.Length; i++)
+    {
+        char current = text[i];
+        if (current == '\\' && i + 1 < text.Length)
+        {
+            char escaped = text[++i];
+            element.Append(escaped switch
+            {
+                'n' => '\n', 'r' => '\r', 't' => '\t',
+                '\\' => '\\', ',' => ',',
+                _ => escaped,
+            });
+            continue;
+        }
+        if (current == ',')
+        {
+            sawSeparator = true;
+            yield return element.ToString();
+            element.Clear();
+            continue;
+        }
+        element.Append(current);
+    }
+    if (sawSeparator || element.Length > 0)
+        yield return element.ToString();
+}
+
+static string RequireOptionValue(string[] arguments, ref int index, string option)
+{
+    if (++index >= arguments.Length)
+        throw new ArgumentException($"{option} requires a value.");
+    return arguments[index];
 }
 string repo = Path.GetFullPath(positional[0]);
 string jobPath = Path.GetFullPath(positional[1]);
@@ -88,11 +159,23 @@ else
 foreach (int address in memWatch)
     if (address < 0 || address >= machine.Memory.Size)
         throw new ArgumentException($"Memory watch address {address} is outside memory.");
+int scriptedKeysConsumed = 0;
 var loader = new DubnaLoader(machine, Path.Combine(repo, "tapes"))
 {
     UseWallClock = false,
     Output = text => output.Append(text),
-    Input = _ => throw new InvalidOperationException("Interactive host input is not allowed in a reference fixture."),
+    Input = scriptedInputEnabled
+        ? _ =>
+        {
+            if (scriptedKeysConsumed < scriptedKeys.Count)
+                return scriptedKeys[scriptedKeysConsumed++];
+            if (keysEof == "eof")
+                return string.Empty;
+            throw new InvalidOperationException(
+                "Scripted input is exhausted; interactive host input is not allowed in a reference fixture " +
+                "(use --keys, --keys-file, or --keys-eof eof).");
+        }
+        : _ => throw new InvalidOperationException("Interactive host input is not allowed in a reference fixture."),
 };
 if (monsysBootOnly)
 {
@@ -519,11 +602,28 @@ if (steps > 0)
         finalMedia.Add(new { mount.Kind, mount.Unit, mount.VolumeId, file,
             sha256 = Hash(image.Data), words = image.NumWords });
     }
-    var reference = new { mode = "csharp-functional-hosted-reference", requestedInstructionLimit = steps,
-        result, cpu = CpuState(), memory = SaveMemory("reference-memory.bin"),
-        output = output.ToString(), finalMedia, hardwareOsBootProven = false };
-    File.WriteAllText(Path.Combine(destination, "reference.json"), JsonSerializer.Serialize(reference, json));
-    Console.WriteLine(JsonSerializer.Serialize(reference, json));
+    var reference = new Dictionary<string, object?>
+    {
+        ["mode"] = "csharp-functional-hosted-reference",
+        ["requestedInstructionLimit"] = steps,
+        ["result"] = result,
+        ["cpu"] = CpuState(),
+        ["memory"] = SaveMemory("reference-memory.bin"),
+        ["output"] = output.ToString(),
+        ["finalMedia"] = finalMedia,
+        ["hardwareOsBootProven"] = false,
+    };
+    if (scriptedInputEnabled)
+        reference["scriptedInput"] = new
+        {
+            lines = scriptedKeys,
+            linesConsumed = scriptedKeysConsumed,
+            eof = keysEof,
+            source = keysFile is null ? "argument" : Path.GetFullPath(keysFile),
+        };
+    string referenceJson = JsonSerializer.Serialize(reference, json);
+    File.WriteAllText(Path.Combine(destination, "reference.json"), referenceJson);
+    Console.WriteLine(referenceJson);
     if (result.ErrorMessage is not null) return 1;
 }
 Console.WriteLine($"Exported {loadKind}: {destination}");
