@@ -907,6 +907,9 @@ module besm6_media #(
   // the release state waits in ST_E57_REIDX and commits in ST_E57_REL.
   `include "services/media/besm6_media_reidx.svh"
 
+  // The attach fragment reads the decoded E70 bank index, so declare it first.
+  logic [4:0] c_disk_idx;       // unit - 24 for unit 24..55
+
   `include "services/media/besm6_media_attach.svh"
 
   // External media memory port.  Only the E70 transfer engine uses it; the
@@ -936,7 +939,6 @@ module besm6_media #(
   logic [11:0] c_zone;
   logic        c_valid;
   logic        c_unsup;
-  logic [4:0]  c_disk_idx;       // unit - 24 for unit 24..55
   logic [SLOT_W-1:0] c_disk_slot; // catalog slot of the addressed unit
   logic [8:0]  c_disk_zones;     // valid zones of the addressed unit
   logic        c_disk_unit_valid;

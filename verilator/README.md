@@ -73,6 +73,13 @@
 Обе программы заканчиваются переходом на самих себя, поэтому счётчик retired
 ограничивает прогон. По умолчанию `RETIRES=48`.
 
+## Menu/job TB
+
+Полный menu/job-тестбенч (`tb_besm6_menu_job_run`) собирается под Verilator
+`--binary --timing` скриптом [`menu/build_menu_job.ps1`](menu/build_menu_job.ps1);
+запуск — через `tools/prove_menu_job_run.py --verilator-exe`. Подробности,
+измерения и текущий блокер — в [`menu/README.md`](menu/README.md).
+
 ## Требования и версии
 
 Проверено на этой машине:

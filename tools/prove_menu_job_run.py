@@ -319,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sim-timeout", type=float, default=7200.0,
                         help="host timeout for the vvp run (seconds)")
     parser.add_argument("--iverilog-bin", default=None)
+    parser.add_argument("--verilator-exe", default=None,
+                        help="prebuilt Verilator --binary executable for "
+                             "tb_besm6_menu_job_run; skips the Icarus compile")
     parser.add_argument("--no-hosted-math", action="store_true",
                         help="compile with -DBESM6_NO_HOSTED_MATH")
     parser.add_argument("--trace", action="store_true",
@@ -340,23 +343,40 @@ def main(argv: list[str] | None = None) -> int:
     job = args.job.resolve()
     tapes = args.tapes.resolve()
 
-    sim = rtl_sim.locate_simulator(args.iverilog_bin)
-    if sim is None:
-        print("iverilog/vvp not found; set IVERILOG_BIN", file=sys.stderr)
-        return 2
+    verilator_exe = None
+    if args.verilator_exe:
+        verilator_exe = Path(args.verilator_exe).resolve()
+        if not verilator_exe.is_file():
+            print(f"verilator executable not found: {verilator_exe}",
+                  file=sys.stderr)
+            return 2
+        if args.no_hosted_math:
+            print("warning: --verilator-exe must already be built with "
+                  "-DBESM6_NO_HOSTED_MATH; the runtime flag cannot change the "
+                  "compiled model", file=sys.stderr)
+        sim = None
+    else:
+        sim = rtl_sim.locate_simulator(args.iverilog_bin)
+        if sim is None:
+            print("iverilog/vvp not found; set IVERILOG_BIN", file=sys.stderr)
+            return 2
 
     started = time.monotonic()
     card = build_card(job, tapes, out)
     print(f"card: {card['cardHex']} sha256={card['cardSha256']}")
 
-    vvp = compile_tb(out, sim, args.no_hosted_math)
-    print(f"compiled: {vvp}")
+    if verilator_exe is not None:
+        vvp = verilator_exe
+        print(f"verilator: {vvp}")
+    else:
+        vvp = compile_tb(out, sim, args.no_hosted_math)
+        print(f"compiled: {vvp}")
 
     chars = out / "rtl-output.chr"
     dump = out / "rtl-memory.hex"
     transcript = out / "transcript.txt"
     run_cmd = [
-        str(sim[1]), str(vvp),
+        *([str(sim[1]), str(vvp)] if sim is not None else [str(vvp)]),
         f"+IMAGE={card['cardHex']}",
         f"+SECTORS={CARD_SECTORS}",
         f"+EXPECT={out / 'expect.hex'}",
