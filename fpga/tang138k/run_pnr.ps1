@@ -71,6 +71,11 @@ param(
   [switch]$NoRoute,
   [switch]$NoBitstream,
 
+  # Do not let nextpnr auto-promote the input clock to a BUFG.  Needed when the
+  # RTL already instantiates an explicit BUFG (BESM6_GOWIN_BUFG) and the chipdb
+  # exposes only one placeable global buffer.
+  [switch]$DisableGpClockRouting,
+
   # Diagnostic logging for dense-placement/assertion investigations.  --debug
   # dumps the final placement and the create_passthrough_luts() decisions.
   [switch]$PnrDebug,
@@ -333,6 +338,7 @@ foreach ($betaValue in $Beta) {
     }
   }
   if ($useSdc) { $pnrArgs += @('--sdc', $Sdc) }
+  if ($DisableGpClockRouting) { $pnrArgs += @('--vopt', 'disable_gp_clock_routing') }
   if ($PackOnly) { $pnrArgs += '--pack-only' }
   elseif ($NoRoute) { $pnrArgs += '--no-route' }
   if ($PnrDebug) { $pnrArgs += '--debug' }

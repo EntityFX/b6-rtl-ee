@@ -58,6 +58,37 @@ RTC/media/video оставляют ~52 % упакованных LUT4 — дос�
 параметров: загрузчик Yosys `-lib` не сохраняет именованные параметры, а
 счётчику SoC они не нужны.
 
+### Глобальный буфер (BUFG) для такта SoC
+
+После первого board-top P&R (`138k-8m33-vga-board/pnr-20261207-100334`) выяснилось,
+что один лишь фабричный делитель не проходит hold: `clk_soc` шёл по общей
+матрице, `clk-skew` достигал **−14 нс**, и было **2110 нарушений hold/min**.
+Причина — chipdb OSS-флоу для GW5AST-138C предоставляет ровно **один**
+размещаемый `BUFG`, и nextpnr по умолчанию отдаёт его входному клоку
+50 МГц (`Routing globals... 'dut.dut.clk_50m_i' net was routed`).
+
+Исправление: разделённый такт SoC заводится в явный примитив `BUFG`
+(`BESM6_GOWIN_BUFG` в `besm6_tang_clock.sv`), а nextpnr запускается с
+`--vopt disable_gp_clock_routing`, чтобы единственный глобальный буфер не
+забрал входной клок.  Рецепт `besm6_tang138k_vga_board_8m33.ys` добавляет
+`-D BESM6_GOWIN_BUFG=1` и blackbox `fpga/tang138k/gowin_clkdiv_blackbox.sv`;
+`run_138k_full.ps1` передаёт `-DisableGpClockRouting` для профиля `8m33_vga`.
+
+SDC профиля — `fpga/tang138k/tang138k_8m33_vga.sdc` — привязывает `clk_soc` к
+выходу `BUFG` (`...g_soc_div.u_soc_bufg/O`), `clk_pix` — к Q пиксельного
+триггера, а `clk_50m` — к выходу входного буфера
+(`dut.dut.clk_50m_i_IBUF_O/O`), потому что `create_clock` на верхнем порту не
+переходит через IBUF и домен молча оставался на `--freq`.
+
+Результат второго board-top P&R (`pnr-20261207-180959`): setup **PASS** по всем
+трём доменам (`clk_50m` 520.291 MHz при 20 нс, `clk_pix` 35.963 при 25,
+`clk_soc` 8.790 при 8.333); hold **2110 → 80**, все показанные худшие пути — на
+фабричном `clk_pix` (skew до −6.36 нс), домен `clk_soc` чист.  Второй `BUFG`
+разместить нельзя: две ячейки дают `Unable to place cell ... no BELs remaining
+to implement cell type 'BUFG'`.  Поэтому финальный closure для двух больших
+доменов в этом OSS-флоу недостижим: нужен vendor Gowin EDA (полные HCLK/global)
+или один такт (clock-enable), что является отдельной переработкой.
+
 ## 2. Почему клоки независимы
 
 Полная машина 138K не закрывается на 25 MHz.  Совместный синтез после маппинга и

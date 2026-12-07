@@ -265,7 +265,21 @@ module besm6_tang_clock #(
           end
         end
 
+`ifdef BESM6_GOWIN_BUFG
+        // OSS nextpnr routes a bare fabric clock on the general array: on the
+        // dense 138K board build that produced up to -14 ns clk_soc skew and
+        // 2110 hold violations.  The GW5AST-138C chipdb exposes exactly one
+        // placeable global buffer, so the SoC clock (the large domain) takes
+        // it; the 50 MHz reference stays on general routing.  nextpnr must be
+        // run with `--vopt disable_gp_clock_routing` so it does not give the
+        // single BUFG to the input clock first.
+        BUFG u_soc_bufg (
+          .I (soc_clk_q),
+          .O (clk_soc_o)
+        );
+`else
         assign clk_soc_o = soc_clk_q;
+`endif
       end
 `endif
     end

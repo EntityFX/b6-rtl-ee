@@ -1701,3 +1701,37 @@ Native MONSYS OS boot не включается в этот план и не с�
 | bitstream | 41,447,670 B; SHA-256 FBF1E926C7791621965D155857A9C4CB0225CD4EA82FDD8256CD0212FC7BD823 |
 
 **Итог:** setup для SoC/pixel проходит, но hold на clk_soc не закрыт; .fs есть, timing closure нет. --timing-allow-fail не является closure.
+
+### 2026-12-07: BUFG для clk_soc, второй board-top P&R 8m33_vga
+
+Причина первого hold-провала: chipdb OSS для GW5AST-138C даёт **ровно один**
+размещаемый `BUFG`, и nextpnr отдавал его входному клоку 50 МГц.  `clk_soc`
+шёл по общей матрице (skew до −14 нс, 2110 hold).  Исправление: явный `BUFG`
+на `clk_soc` (`BESM6_GOWIN_BUFG`) + `--vopt disable_gp_clock_routing`; SDC
+профиля `tang138k_8m33_vga.sdc` привязан к выходу `BUFG`, а `clk_50m` — к
+выходу IBUF (на верхнем порту `create_clock` не проходил через буфер).
+
+| Параметр | Значение |
+|---|---:|
+| LUT4 | 69,228 / 138,240 (50.1%) |
+| DFF | 18,875 / 138,240 (13.7%) |
+| BSRAM | 235 / 340 (69.1%) |
+| ALU | 12,488 / 103,680 (12.0%) |
+| IOB | 40 / 297 |
+| BUFG | 1 / 1 (явный, `clk_soc`) |
+| fmax clk_50m | **520.291 MHz** (PASS at 50; ограничение 20 нс применилось) |
+| fmax clk_pix | **35.963 MHz** (PASS at 25.000; +12.194 нс) |
+| fmax clk_soc | **8.790 MHz** (PASS at 8.333; +6.230 нс) |
+| hold | **80 нарушений, все показанные — на фабричном `clk_pix`** (skew до −6.36 нс); `clk_soc` чист |
+| bitstream | 40,937,718 B; SHA-256 33C26483E056BE41E5F4941050BC8C74339D30EAF7E7781A886AB3D7885002D6 |
+| P&R | `logs/138k-8m33-vga-board/pnr-20261207-180959` |
+
+**Почему 80 не закрываются в OSS-флоу:** два больших домена (`clk_soc` и
+`clk_pix`) требуют двух глобальных тактовых буферов, а chipdb предоставляет
+один.  Проверено пробником: две ячейки `BUFG` → `Unable to place cell ... no
+BELs remaining to implement cell type 'BUFG'`.  `CLKDIV/CLKDIV2` тоже
+недоступны (`has_5A_HCLK()` ложен).  Поэтому один из доменов неизбежно
+остаётся на фабричном такте.  Для настоящего closure нужен vendor Gowin EDA
+(полноценные HCLK/global) или переход на один такт (clock-enable), что
+является отдельной крупной переработкой.
+

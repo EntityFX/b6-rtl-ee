@@ -124,7 +124,7 @@ if (-not $Sdc) {
   $Sdc = switch ($Profile) {
     '8m33'     { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
-    '8m33_vga' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
+    '8m33_vga' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
     '6m25'     { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
     '5m'       { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
     default    { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
@@ -480,6 +480,10 @@ try {
       '-Freq', "$Freq",
       '-Placer', $Placer
     )
+    # The board-top recipe instantiates an explicit BUFG for clk_soc; the
+    # GW5AST-138C chipdb has only one placeable global buffer, so stop nextpnr
+    # from auto-promoting the 50 MHz input into it.
+    if ($Profile -eq '8m33_vga') { $pnrArgs += '-DisableGpClockRouting' }
     if ($Threads -gt 0) { $pnrArgs += @('-Threads', "$Threads") }
     if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
     if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }

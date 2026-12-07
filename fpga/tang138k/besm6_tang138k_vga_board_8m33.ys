@@ -16,6 +16,13 @@
 #   clk_soc = 50 MHz / 6 = 8_333_333 Hz
 #   clk_pix = 50 MHz / 2 = 25_000_000 Hz
 #
+# The divided SoC clock is driven through an explicit BUFG (define
+# BESM6_GOWIN_BUFG): the GW5AST-138C OSS chipdb exposes only one placeable
+# global buffer, so nextpnr must run with `--vopt disable_gp_clock_routing`
+# (the harness passes it for this profile) and the large SoC domain gets the
+# buffer instead of the 50 MHz input.  Without it the fabric clk_soc net had
+# up to -14 ns skew and 2110 hold violations.
+#
 # Hosted math is tied off with BESM6_NO_HOSTED_MATH (real besm6_math still
 # OOMs in Gowin techmap).  Print, media, SD/FAT menu and the full 128x48
 # three-page video stay real.  The filelist is the full 138K board list,
@@ -40,7 +47,9 @@
 
 read_slang --single-unit --unroll-limit 16000 \
   -D BESM6_NO_HOSTED_MATH=1 \
+  -D BESM6_GOWIN_BUFG=1 \
   -f fpga/tang138k/besm6_tang138k.f \
+  fpga/tang138k/gowin_clkdiv_blackbox.sv \
   --top besm6_tang138k_vga_board_top
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
 read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v

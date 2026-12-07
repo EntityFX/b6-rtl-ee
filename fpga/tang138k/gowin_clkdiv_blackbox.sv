@@ -24,4 +24,16 @@ module CLKDIV2 (
 
 endmodule
 
+// Global clock buffer.  GW5AST-138C exposes exactly one placeable BUFG in the
+// OSS chipdb; nextpnr normally creates one implicitly for the input clock, so
+// the board recipe defines BESM6_GOWIN_BUFG and drives the divided SoC clock
+// through this explicit cell with `--vopt disable_gp_clock_routing`.
+(* blackbox *)
+module BUFG (
+  input  wire I,
+  output wire O
+);
+
+endmodule
+
 `endif  // BESM6_GOWIN_CLKDIV_BLACKBOX_SV
