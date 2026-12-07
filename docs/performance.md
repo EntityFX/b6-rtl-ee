@@ -1762,3 +1762,25 @@ BELs remaining to implement cell type 'BUFG'`.  `CLKDIV/CLKDIV2` тоже
 Hold **109** на fabric `clk_pix` — структурный блокер OSS (1 BUFG / 0 PLL);
 для closure нужен vendor Gowin EDA.
 
+### 2026-12-07: P&R после print-BCD split
+
+| Параметр | Значение |
+|---|---:|
+| LUT4 | 67,263 / 138,240 (48.7%) |
+| DFF | 19,263 / 138,240 (13.9%) |
+| BSRAM | 235 / 340 (69.1%) |
+| ALU | 11,578 / 103,680 (11.2%) |
+| BUFG | 1 / 1 |
+| fmax clk_50m | 446.229 MHz (PASS at 50; 20 ns) |
+| fmax clk_pix | 36.302 MHz (PASS at 25; +12.453 ns) |
+| fmax clk_soc | **17.596 MHz** (PASS at 8.333; +63.169 ns) |
+| hold | **35** на фабричном `clk_pix` |
+| .fs | 40,937,718 B; SHA AE3B8B475798696E5AA6C31288943B3E0AF85FBBBE7DDD1D581A46473BB0145D |
+| P&R | `logs/138k-8m33-vga-board/pnr-20261207-224939` |
+
+Рост `clk_soc` **11.494 → 17.596 MHz (+53 %)** после split print BCD round-up
+(BCD conus 159 → 82). LUT4 65,697 → 67,263 (+2.4 %, добавленные регистры/логика).
+Hold 109 → 35 (изменилось размещение). Новый лимитер — print `real_v_c`
+(131 ячейка); фикс `real_v_q` + split 160-bit compare (print OOC 131 → 82) уже
+влит, P&R идёт. 16.67 MHz OSS теперь достижимы по setup; hold 35 — vendor EDA.
+
