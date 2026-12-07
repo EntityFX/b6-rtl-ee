@@ -50,6 +50,10 @@ class ArrowMenuSourceTests(unittest.TestCase):
                       "menu_page_up_o", "menu_end_o"):
             self.assertIn(token, ui)
         video = (RTL / "besm6_video_text.sv").read_text(encoding="utf-8")
+        video += "\n" + "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((RTL / "video").glob("*.svh"))
+        )
         for token in ("menu_page_i", "PGUP/PGDN page",
                       "HOME/END first/last", "dec_at3", "menu_attr"):
             self.assertIn(token, video)

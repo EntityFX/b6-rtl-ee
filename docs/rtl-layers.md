@@ -116,6 +116,9 @@ guest-visible выходы переводятся в idle. `besm6_tang_video_ui`
 `besm6_tang_clock.sv`, `besm6_tang138k_top.sv`, `besm6_tang_vga_board.sv`,
 `besm6_tang_sd_menu.sv`. Board-обёртки для A200T/Zynq живут в
 `fpga/a200t/`, `fpga/zynq/`.
+`besm6_tang138k_top.sv` разбит на секции
+`platform/besm6_tang138k_{clock,reset,menu,soc,memory,media,sd,video,led}.svh`;
+`besm6_periph_bridge.sv` — на `soc/besm6_periph_{decode,bus,requests,timer,uart,irq,fsm}.svh`.
 
 ### tb/system (не RTL-слой)
 `besm6_machine.sv` — simulation-обёртка полной машины для Verilator; в

@@ -211,6 +211,10 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         if not re.search(r"\bmodule\s+besm6_core_pipe_lockstep_tb\b", tb):
             raise ProfileError("core lockstep testbench top is missing")
         core = _source("sv/rtl/cpu/besm6_core_pipe.sv")
+        core += "\n" + "\n".join(
+            _source(path.relative_to(ROOT).as_posix())
+            for path in sorted((ROOT / "sv/rtl/cpu").glob("besm6_core_pipe_*.svh"))
+        )
         if not re.search(r"\bbesm6_fpu_unit\s+u_fpu\b", core):
             raise ProfileError("core pipeline FPU boundary changed")
         return
@@ -289,6 +293,10 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         if machine is not boundary:
             _expect_parameter_forward(machine_instance, name, target)
     shared = _sv_code(_source("sv/rtl/platform/besm6_tang138k_top.sv"))
+    shared += "\n" + "\n".join(
+        _sv_code(_source(path.relative_to(ROOT).as_posix()))
+        for path in sorted((ROOT / "sv/rtl/platform").glob("besm6_tang138k_*.svh"))
+    )
     _expect_int_parameter(_module_parameters(shared, "besm6_tang138k_top", target), "BOARD_CLK_HZ", binding["clock_hz"]["board"], target)
     clock = _sv_code(_source("sv/rtl/platform/besm6_tang_clock.sv"))
     if not re.search(r"pix_clk_q\s*<=\s*~pix_clk_q", clock):
@@ -300,7 +308,15 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
     if not re.search(r"mmu_bypass_i\s*=\s*1'b1", shared):
         raise ProfileError(f"{target}: default MMU bypass changed")
     soc = _sv_code(_source("sv/rtl/soc/besm6_soc_complete_top.sv"))
+    soc += "\n" + "\n".join(
+        _sv_code(_source(path.relative_to(ROOT).as_posix()))
+        for path in sorted((ROOT / "sv/rtl/soc").glob("*.svh"))
+    )
     wrapper = _sv_code(_source("sv/rtl/services/besm6_xc_wrapper.sv"))
+    wrapper += "\n" + "\n".join(
+        _sv_code(_source(path.relative_to(ROOT).as_posix()))
+        for path in sorted((ROOT / "sv/rtl/services").glob("besm6_xc_*.svh"))
+    )
     modules = [(boundary, binding["top"])]
     instances = [boundary_instance]
     if target == "tang138k-vga-8m33":
