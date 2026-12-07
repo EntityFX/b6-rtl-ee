@@ -17,6 +17,8 @@
 //   * PLL_IMPL=0:    integer-divider stub; clk_pix = 25 MHz and
 //                    clk_soc = 50/SOC_CLK_DIV (25/16.67/12.5/10/8.33 MHz)
 //   * VIDEO_ENABLE selectable; VIDEO_COMPACT selects the smaller page store
+//   * ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD selectable (all default 1); 0 omits
+//     the input front-end, the TMDS encoder, or the SD backend respectively
 //
 // The recommended first-bitstream clock profile is SOC_CLK_DIV=6 (8.33 MHz
 // SoC / 25 MHz pixel); see fpga/tang138k/besm6_tang138k_full_8m33_top.sv and
@@ -67,6 +69,12 @@ module besm6_tang138k_full_top #(
   parameter bit          ENABLE_MATH    = 1'b1,
   parameter bit          ENABLE_PRINT   = 1'b1,
   parameter bit          ENABLE_MEDIA   = 1'b1,
+  // Block switches passed through to besm6_tang138k_top.  Defaults keep the
+  // existing full board behaviour; set 0 for area/compile-time experiments.
+  // ENABLE_HDMI only removes the TMDS encoder (HDMI_PHY_IMPL stays 0 here).
+  parameter bit          ENABLE_INPUT   = 1'b1,
+  parameter bit          ENABLE_HDMI    = 1'b1,
+  parameter bit          ENABLE_SD      = 1'b1,
   parameter int          PLL_IMPL       = 0
 ) (
   input  logic        clk_50m_i,
@@ -115,6 +123,9 @@ module besm6_tang138k_full_top #(
     .ENABLE_MATH(ENABLE_MATH),
     .ENABLE_PRINT(ENABLE_PRINT),
     .ENABLE_MEDIA(ENABLE_MEDIA),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
     .SD_MENU(1'b1),
     .VIDEO_ENABLE(VIDEO_ENABLE),

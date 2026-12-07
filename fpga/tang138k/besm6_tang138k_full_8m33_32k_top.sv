@@ -37,10 +37,19 @@
 // The only difference from the 64K recipe is `chparam MEM_PROFILE=0`; the
 // 8.333 MHz SoC / 25 MHz pixel clocks and the `tang138k_8m33.sdc` timing
 // constraints are unchanged.  No fit, timing, fmax or hardware claim.
+//
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD default to 1 and can be cleared for a
+// smaller 32K compile; the video and clock profiles stay fixed here.
 `ifndef BESM6_TANG138K_FULL_8M33_32K_TOP_SV
 `define BESM6_TANG138K_FULL_8M33_32K_TOP_SV
 
-module besm6_tang138k_full_8m33_32k_top (
+module besm6_tang138k_full_8m33_32k_top #(
+  // Block switches only; the video/memory profile stays the fixed full 32K
+  // configuration so the 8m33_32k experiment remains comparable.
+  parameter bit ENABLE_INPUT = 1'b1,
+  parameter bit ENABLE_HDMI  = 1'b1,
+  parameter bit ENABLE_SD    = 1'b1
+) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
 
@@ -81,6 +90,9 @@ module besm6_tang138k_full_8m33_32k_top (
     .VIDEO_ENABLE(1'b1),
     .VIDEO_COMPACT(1'b0),
     .VIDEO_WIDE128(1'b1),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .PLL_IMPL    (0)
   ) dut (
     .clk_50m_i(clk_50m_i),

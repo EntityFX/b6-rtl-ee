@@ -14,11 +14,22 @@
 #
 # Environment overrides: OSS_CAD_SUITE, MINGW_BIN, VERILATOR_JOBS,
 # VERILATOR_OPT (default 1).
+#
+# FAST/DEV mode (opt-in; the default/signoff path is unchanged):
+#   -Fast   -O1, --output-split 1000/100, memory-aware make -j, no trace, and
+#           stable build_full_fast / build_short_fast directories.
+#   -Jobs N / -Opt LEVEL override the dev defaults.
+# The default invocation still writes build_full and build_short.
+# Verilator --trace is deliberately not offered here: the harness writes PPM
+# frames, not VCD/FST, so a tracing model would only cost build time.
 
 param(
     [ValidateSet("all", "full", "short")]
     [string]$Variant = "all",
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Fast,
+    [int]$Jobs = 0,
+    [string]$Opt = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,6 +37,10 @@ $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent (Split-Path -Parent $Here)
 $BuildRoot = Join-Path $Here "build"
+
+. (Join-Path $Repo "verilator\dev_mode.ps1")
+
+if ($Fast) { Write-Besm6HeavyLockNotice }
 
 $Suite = if ($env:OSS_CAD_SUITE) { $env:OSS_CAD_SUITE } else {
     Join-Path $env:TEMP "opencode\oss-cad\oss-cad-suite"
@@ -52,8 +67,18 @@ if (-not $Sh) { throw "POSIX sh.exe not found; install Git for Windows or MSYS2"
 $ShShort = (& cmd /c "for %A in (`"$Sh`") do @echo %~sA").Trim()
 if (-not $ShShort) { $ShShort = $Sh.Replace("\", "/") }
 
-$Jobs = if ($env:VERILATOR_JOBS) { [int]$env:VERILATOR_JOBS } else { 4 }
-$OptLevel = if ($env:VERILATOR_OPT) { $env:VERILATOR_OPT } else { "1" }
+if ($Jobs -le 0) {
+    if ($env:VERILATOR_JOBS) {
+        $Jobs = [int]$env:VERILATOR_JOBS
+    } elseif ($Fast) {
+        $Jobs = Get-Besm6DevJobs -GBPerJob 1.5
+    } else {
+        $Jobs = 4
+    }
+}
+$OptLevel = if ($Opt) { $Opt } elseif ($env:VERILATOR_OPT) { $env:VERILATOR_OPT } else { "1" }
+$SplitArgs = if ($Fast) { Get-Besm6DevSplitArgs } else { @() }
+$BuildSuffix = if ($Fast) { "_fast" } else { "" }
 
 $env:PATH = "$MingwBin;$(Split-Path -Parent $Sh);$Suite\bin;$Suite\lib;$Suite\libexec;$env:PATH"
 $env:VERILATOR_ROOT = (Join-Path $Suite "share\verilator").Replace("\", "/")
@@ -110,10 +135,14 @@ try {
     Write-Host "c++:       $(& $Cxx --version | Select-Object -First 1)"
 
     foreach ($cfg in $Configs) {
-        $Build = Join-Path $Here $cfg.Build
+        $Build = Join-Path $Here ($cfg.Build + $BuildSuffix)
         if ($Clean -and (Test-Path $Build)) { Remove-Item -Recurse -Force $Build }
         New-Item -ItemType Directory -Force $Build | Out-Null
         $BuildFwd = $Build.Replace("\", "/")
+        if ($Fast) {
+            Write-Host ("mode: dev (opt=-O{0}, jobs={1}, split=1000/100, mdir={2})" -f
+                $OptLevel, $Jobs, $Build)
+        }
 
         $Defs = @(
             "-DVIDEO_H_VISIBLE=$($cfg.HVisible)",
@@ -149,6 +178,7 @@ try {
             -I$RtlInc -I$VideoInc `
             --top-module video_capture_top --Mdir $BuildFwd `
             -CFLAGS "$Defs" -LDFLAGS "-lpsapi" `
+            @SplitArgs `
             @GOverrides `
             $MainCpp @Sources
         if ($LASTEXITCODE -ne 0) { throw "verilator generation failed for $($cfg.Name)" }

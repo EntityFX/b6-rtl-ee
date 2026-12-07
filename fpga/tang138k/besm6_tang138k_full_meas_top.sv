@@ -10,9 +10,12 @@
 //   * SD_MENU=1            FAT/.JOB loader + media handover (existing path)
 //   * PIPE_CORE=1          pipelined core
 //   * DRUM_ON_SD=1         drums/disks/tapes on the SD store
-//   * VIDEO_ENABLE=1       text video live
-//   * VIDEO_COMPACT=0      full three-page ACPU/TERM history
-//   * VIDEO_WIDE128=1      128x48 cells of 5x10 pixels (18 BSRAM)
+//   * ENABLE_INPUT=1         board keys/PS-2/UART input front-end live
+//   * ENABLE_HDMI=1          TMDS encoder instantiated (PHY_IMPL=0 ties low)
+//   * ENABLE_SD=1            SD backend + FAT/.JOB menu live
+//   * VIDEO_ENABLE=1        text video live
+//   * VIDEO_COMPACT=0       full three-page ACPU/TERM history
+//   * VIDEO_WIDE128=1       128x48 cells of 5x10 pixels (18 BSRAM)
 //   * HDMI_PHY_IMPL=0      TMDS tied low (OSS flow has no vendor PHY)
 //   * PLL_IMPL=0           integer-divider stub: clk_pix = 25 MHz and
 //                          clk_soc = 50/SOC_CLK_DIV (default 25 MHz; set
@@ -54,7 +57,17 @@ module besm6_tang138k_full_meas_top #(
   parameter int          PLL_IMPL       = 0,
   parameter bit          ENABLE_MATH    = 1'b1,
   parameter bit          ENABLE_PRINT   = 1'b1,
-  parameter bit          ENABLE_MEDIA   = 1'b1
+  parameter bit          ENABLE_MEDIA   = 1'b1,
+  // Block switches passed through to besm6_tang138k_top.  Defaults preserve
+  // the full measurement configuration; set 0 for area/compile-time studies.
+  parameter bit          ENABLE_INPUT   = 1'b1,
+  parameter bit          ENABLE_HDMI    = 1'b1,
+  parameter bit          ENABLE_SD      = 1'b1,
+  // Text-video selection.  Defaults are the full 128x48 three-page profile;
+  // VIDEO_COMPACT=1 saves page history and VIDEO_ENABLE=0 removes the UI.
+  parameter bit          VIDEO_ENABLE   = 1'b1,
+  parameter bit          VIDEO_COMPACT  = 1'b0,
+  parameter bit          VIDEO_WIDE128  = 1'b1
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -103,11 +116,14 @@ module besm6_tang138k_full_meas_top #(
     .ENABLE_MATH(ENABLE_MATH),
     .ENABLE_PRINT(ENABLE_PRINT),
     .ENABLE_MEDIA(ENABLE_MEDIA),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
     .SD_MENU(1'b1),
-    .VIDEO_ENABLE(1'b1),
-    .VIDEO_COMPACT(1'b0),     // full three-page history
-    .VIDEO_WIDE128(1'b1),     // 128x48 / 5x10 cells
+    .VIDEO_ENABLE(VIDEO_ENABLE),
+    .VIDEO_COMPACT(VIDEO_COMPACT),  // full three-page history by default
+    .VIDEO_WIDE128(VIDEO_WIDE128),  // 128x48 / 5x10 cells by default
     .HDMI_PHY_IMPL(0),
     .PLL_IMPL(PLL_IMPL)
   ) dut (

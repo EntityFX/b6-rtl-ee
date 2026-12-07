@@ -18,17 +18,17 @@
 
 - **Core-harness** используется для CPU/FPU/CPI. Сборка по умолчанию:
   `OPT_FAST=OPT_GLOBAL=OPT_SLOW=-O1`.
-- **Full-machine Verilator:** работает через hierarchical Verilation
-  (`../verilator/hier/`), exact на `smoke`/`hello`/`assem`, но на O0 медленнее
+- **Verilator полной машины:** работает через иерархическую компиляцию Verilator
+  (`../verilator/hier/`), точно совпадает на `smoke`/`hello`/`assem`, но на O0 медленнее
   Icarus (`assem` 333 с против 243 с) и требует ~7,5 мин / 14,2 ГБ на сборку.
   Это эквивалентностный путь, не ускоритель регрессии; полные `.dub` для
   скорости остаются на Icarus. Детали — `../docs/verilator.md`.
 - Полные 13 на Verilator **не заявлены**; `assem` на O0 не уложился в 120 с,
   `hello` требует отдельного print-scheduling фикса.
 
-### A/B core-harness
+### A/B стенда ядра
 
-| Уровень | Build | Peak RAM | ALU cycles/s | FPU cycles/s |
+| Уровень | Сборка | Пиковая RAM | Циклов ALU/с | Циклов FPU/с |
 |---|---:|---:|---:|---:|
 | `-Os` | 25,1 с | 1922 МБ | 448 482 | 425 169 |
 | `-O1` | **15,4 с** | **1896 МБ** | 508 399 | 511 738 |
@@ -39,7 +39,7 @@
 
 ## Что проверено
 
-### 1. Feasibility
+### 1. Осуществимость
 
 | Цель | Команда | Результат |
 | --- | --- | --- |
@@ -66,11 +66,11 @@
 `enc()`/`poke()`:
 
 * `prog_mem.mem` — `program_memory()` (`+PROG=2`): загрузки, сохранения,
-  нулевой адрес, forward из store buffer;
+  нулевой адрес, продвижение из store buffer;
 * `prog_alu.mem` — `program_alu_chain()` (`+PROG=1`): ALU-цепочка,
   RAW/WAW-зависимости, M-индексы.
 
-Обе программы заканчиваются self-branch, поэтому счётчик retired
+Обе программы заканчиваются переходом на самих себя, поэтому счётчик retired
 ограничивает прогон. По умолчанию `RETIRES=48`.
 
 ## Требования и версии
@@ -105,6 +105,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1
 
 `build.ps1 -Clean` удаляет `verilator\build` и пересобирает всё.
 
+### FAST/DEV режим (опционально)
+
+Путь по умолчанию и его артефакты не меняются. Для цикла разработки можно
+включить `-Fast`: `-O1`, `--output-split 1000 --output-split-cfuncs 100`,
+параллелизм make с учётом свободной RAM, отсутствие трассировки и отдельный
+стабильный каталог `verilator\build_fast`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1 -Fast
+powershell -NoProfile -ExecutionPolicy Bypass -File verilator\verify.ps1 -Fast
+# самый быстрый C++ (медленнее симуляция):
+powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1 -Fast -Opt 0
+```
+
+Полные команды, ожидаемый эффект и риски — в
+[`FAST_DEV.md`](FAST_DEV.md). Тот же режим есть у `verilator\hybrid`,
+`verilator\hier` и `verilator\video`.
+
 ## Запуск
 
 ```powershell
@@ -119,7 +137,7 @@ $env:PATH = "C:\mingw64\bin;$env:PATH"
 * `--retires N` — остановиться после N архитектурных retired;
 * `--max-cycles N` — страховочный предел тактов (по умолчанию 100000).
 
-Harness печатает в stdout детерминированный дамп:
+Стенд печатает в stdout детерминированный дамп:
 
 ```
 STATE retired=... cycles=... K=... H=... A=... Y=... R=... C=... AC=...
@@ -134,7 +152,7 @@ MEM <addr> <word>
 В stderr — только диагностика замера (`WALL_S`, `CYCLES_PER_S`), поэтому
 stdout можно сравнивать с эталоном побайтно.
 
-## Сравнение с Icarus/golden
+## Сравнение с Icarus/эталоном
 
 ```powershell
 cd C:\projects\b6-rtl-ee
@@ -146,7 +164,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verilator\verify.ps1 -Timing
 1. собирает `verilator\ref_tb.sv` (Icarus) с тем же `besm6_core_pipe`;
 2. запускает Icarus и Verilator на одном и том же `.mem`;
 3. сравнивает вывод построчно (с фильтрацией служебной строки `$finish`);
-4. по желанию меряет wall-clock на большем числе retired.
+4. по желанию меряет реальное время (wall-clock) на большем числе retired.
 
 Фактический результат при `RETIRES=48`:
 
@@ -181,12 +199,12 @@ PIPE_LOCKSTEP PASS prog=2 retired=48 memory_writes=3
 
 То есть цепочка такая: Verilator-состояние = Icarus-состояние
 `besm6_core_pipe`, а lockstep-TB подтверждает, что `besm6_core_pipe`
-совпадает с golden на этих же программах.
+совпадает с эталоном на этих же программах.
 
-## Замеры wall-clock
+## Замеры реального времени (wall-clock)
 
 Нагрузка: `prog_mem.mem`, `--retires 50000` (100000 тактов; после
-начальной цепочки крутится self-branch, 2 такта на retire). Замер — полное
+начальной цепочки крутится переход на себя, 2 такта на retire). Замер — полное
 время процесса, один прогон на точку:
 
 | прогон | Icarus | Verilator | отношение |
@@ -243,4 +261,4 @@ PIPE_LOCKSTEP PASS prog=2 retired=48 memory_writes=3
   `MACHINE_CHARS`/`MACHINE_HALT` с Icarus. После этого — измерить
   `examples/b/hello.dub` и только затем говорить о полной машине.
 * Для CI: кэшировать `verilator\build` и добавить `verify.ps1` как
-  отдельный bounded job, не заменяя полный Icarus-регресс.
+  отдельную ограниченную задачу, не заменяя полный Icarus-регресс.

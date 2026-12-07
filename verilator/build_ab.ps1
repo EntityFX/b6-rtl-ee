@@ -6,6 +6,10 @@
 # Builds besm6_core_pipe with different C++ OPT_FAST/OPT_GLOBAL/OPT_SLOW
 # levels and reports build time, peak g++/cc1plus RAM and cycles/s.
 # This is a local measurement helper, not a CI gate.
+#
+# The recipe here is intentionally fixed so the table in README.md stays
+# comparable; the dev profile (output splitting, auto jobs, separate Mdir)
+# lives in build.ps1 -Fast.  See FAST_DEV.md.
 
 param(
     [string[]]$Levels = @("s", "1", "2", "3"),

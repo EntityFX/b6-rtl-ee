@@ -218,11 +218,13 @@ def run_process(cmd: list[str], cwd: Path, timeout: float,
     }
 
 
-def build_verilator(clean: bool = False) -> None:
+def build_verilator(clean: bool = False, fast: bool = False) -> None:
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
            "-File", str(VIDEO / "build_video.ps1"), "-Variant", "all"]
     if clean:
         cmd.append("-Clean")
+    if fast:
+        cmd.append("-Fast")
     print("$ " + subprocess.list2cmdline(cmd))
     subprocess.run(cmd, cwd=str(ROOT), check=True)
 
@@ -423,12 +425,16 @@ def main() -> int:
                              "measurement (do not build or run Verilator)")
     parser.add_argument("--timeout", type=float, default=900.0,
                         help="per-process wall timeout (s)")
+    parser.add_argument("--fast", action="store_true",
+                        help="use the FAST/DEV build (build_*_fast dirs)")
     args = parser.parse_args()
 
     want = set(args.only)
     runs = [r for r in RUNS if not want or r["name"] in want]
     if not runs:
         raise SystemExit(f"no runs selected (known: {[r['name'] for r in RUNS]})")
+
+    suffix = "_fast" if args.fast else ""
 
     BUILD.mkdir(parents=True, exist_ok=True)
     iverilog, vvp = locate_iverilog()
@@ -437,10 +443,10 @@ def main() -> int:
         return run_icarus_reference(runs, iverilog, vvp, args.timeout)
 
     if not args.no_build or args.build or args.clean:
-        build_verilator(clean=args.clean)
+        build_verilator(clean=args.clean, fast=args.fast)
     else:
         for variant in {r["variant"] for r in runs}:
-            exe = VIDEO / f"build_{variant}" / "Vvideo_capture_top.exe"
+            exe = VIDEO / f"build_{variant}{suffix}" / "Vvideo_capture_top.exe"
             if not exe.exists():
                 raise SystemExit(f"missing {exe}; run without --no-build")
 
@@ -458,7 +464,7 @@ def main() -> int:
         if out_i.exists():
             out_i.unlink()
 
-        exe = VIDEO / f"build_{variant}" / "Vvideo_capture_top.exe"
+        exe = VIDEO / f"build_{variant}{suffix}" / "Vvideo_capture_top.exe"
         cmd_v = [str(exe), "--scene", str(run["scene"]), "--out", str(out_v)]
         print(f"\n=== {name} ({variant}) ===")
         rv = run_process(cmd_v, ROOT, args.timeout, f"{name}/verilator")

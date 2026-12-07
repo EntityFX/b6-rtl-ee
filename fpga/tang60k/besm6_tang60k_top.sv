@@ -19,6 +19,10 @@
 // The DDR3 / external-SRAM / MMU-CSR observability ports of the shared top are
 // intentionally left unconnected: this is a 32K board wrapper, and those
 // blocks are not part of the 60K build.
+//
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD default to 1 (existing behaviour).  Set
+// one to 0 for a smaller compile: input pins/chars idle, TMDS encoder removed,
+// or SD pins idle plus disk accesses reporting an error.
 `ifndef BESM6_TANG60K_TOP_SV
 `define BESM6_TANG60K_TOP_SV
 
@@ -45,7 +49,15 @@ module besm6_tang60k_top #(
   parameter int          PLL_IMPL = 0,
   parameter bit          ENABLE_MATH  = 1'b1,
   parameter bit          ENABLE_PRINT = 1'b1,
-  parameter bit          ENABLE_MEDIA = 1'b1
+  parameter bit          ENABLE_MEDIA = 1'b1,
+  // Block switches passed through to besm6_tang138k_top.  Defaults preserve
+  // the existing 32K board build; 0 removes input, TMDS encoder or SD.
+  parameter bit          ENABLE_INPUT = 1'b1,
+  parameter bit          ENABLE_HDMI  = 1'b1,
+  parameter bit          ENABLE_SD    = 1'b1,
+  // 0 is the compact 80x30 page used by this profile; 1 selects the wide
+  // 128x48 grid for a larger area experiment.
+  parameter bit          VIDEO_WIDE128 = 1'b0
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -92,10 +104,14 @@ module besm6_tang60k_top #(
     .ENABLE_MATH(ENABLE_MATH),
     .ENABLE_PRINT(ENABLE_PRINT),
     .ENABLE_MEDIA(ENABLE_MEDIA),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .MEDIA_SD_BASE_SECTOR(MEDIA_SD_BASE_SECTOR),
     .SD_MENU(SD_MENU),
     .VIDEO_ENABLE(1'b1),
     .VIDEO_COMPACT(1'b1),
+    .VIDEO_WIDE128(VIDEO_WIDE128),
     .PLL_IMPL(PLL_IMPL)
   ) dut (
     .clk_50m_i(clk_50m_i),

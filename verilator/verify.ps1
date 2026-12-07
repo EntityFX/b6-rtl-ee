@@ -3,22 +3,34 @@
 #
 #   powershell -ExecutionPolicy Bypass -File verilator/verify.ps1
 #   powershell -ExecutionPolicy Bypass -File verilator/verify.ps1 -TimingRetires 100000
+#   powershell -ExecutionPolicy Bypass -File verilator/verify.ps1 -Fast
 #
 # This is a functional/differential check for a bounded workload.  It does not
 # run the full 13-example pipeline regression.
+#
+# -Fast builds/uses the dev model in verilator/build_fast (see build.ps1); the
+# default path still uses verilator/build.
 
 param(
     [int]$Retires = 48,
     [int]$TimingRetires = 0,
     [switch]$SkipBuild,
-    [switch]$SkipTiming
+    [switch]$SkipTiming,
+    [switch]$Fast,
+    [string]$BuildDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
-$Build = Join-Path $Here "build"
+if ($BuildDir) {
+    $Build = $BuildDir
+} elseif ($Fast) {
+    $Build = Join-Path $Here "build_fast"
+} else {
+    $Build = Join-Path $Here "build"
+}
 
 $Suite = if ($env:OSS_CAD_SUITE) { $env:OSS_CAD_SUITE } else {
     Join-Path $env:TEMP "opencode\oss-cad\oss-cad-suite"
@@ -27,7 +39,10 @@ $MingwBin = if ($env:MINGW_BIN) { $env:MINGW_BIN } else { "C:\mingw64\bin" }
 $env:PATH = "$MingwBin;$Suite\bin;$Suite\lib;$Suite\libexec;$env:PATH"
 
 if (-not $SkipBuild) {
-    & (Join-Path $Here "build.ps1")
+    $buildArgs = @()
+    if ($Fast) { $buildArgs += "-Fast" }
+    if ($Fast -or $BuildDir) { $buildArgs += @("-Mdir", $Build) }
+    & (Join-Path $Here "build.ps1") @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed" }
 }
 

@@ -10,6 +10,16 @@
 # The build uses Verilator --binary --timing.  On Windows the generated make
 # recipes need a `make` on PATH and a POSIX sh; we provide both here.
 #
+# FAST/DEV mode (opt-in; default/signoff behaviour unchanged):
+#
+#   powershell ... -Fast
+#
+# uses -Opt 1, C++ -O1 (only when -CxxOpt was not given), memory-aware
+# --build-jobs, --output-split 1000/100, a separate stable build root
+# (%TEMP%\opencode\vlmachine\hybrid_fast\build) and no --trace.  The shared
+# fingerprint cache still applies, so an unchanged tree reuses the executable.
+# -Trace enables a Verilator tracing model only when explicitly requested.
+#
 # Builds are content-addressed.  A SHA-256 over every RTL/TB/C++ input, the
 # filelist, the defines, the build flags and the tool versions decides whether
 # the existing executable can be reused, whether a copy can be taken from the
@@ -34,7 +44,12 @@ param(
     [string]$CacheRoot = "",
     [switch]$NoCache,
     # Compute and print the input fingerprint, then exit without building.
-    [switch]$PrintFingerprint
+    [switch]$PrintFingerprint,
+    # FAST/DEV mode: lower C++ opt, output splitting, auto jobs, separate
+    # stable build root.  Does not affect the default/signoff invocation.
+    [switch]$Fast,
+    # Opt-in Verilator --trace model.  Never enabled by -Fast.
+    [switch]$Trace
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +68,22 @@ $Pipe = $PipeCore -or ($env:BESM6_PIPE_CORE -in @("1", "true", "yes", "on"))
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent (Split-Path -Parent $Here)
+. (Join-Path $Here "..\dev_mode.ps1")
+
+if ($Fast) {
+    Write-Besm6HeavyLockNotice
+    if (-not $PSBoundParameters.ContainsKey("BuildRoot")) {
+        $BuildRoot = Join-Path $env:TEMP "opencode\vlmachine\hybrid_fast"
+    }
+    if (-not $PSBoundParameters.ContainsKey("Jobs") -or $Jobs -le 0) {
+        $Jobs = Get-Besm6DevJobs -GBPerJob 1.5
+    }
+    # -O1 is both a faster build and (per the core A/B table) slightly faster
+    # at run time than Verilator's default OPT_FAST=-Os.  An explicit -CxxOpt
+    # or BESM6_CXX_OPT always wins.
+    if (-not $CxxOpt) { $CxxOpt = "-O1" }
+}
+
 $Suite = if ($env:OSS_CAD_SUITE) { $env:OSS_CAD_SUITE } else {
     Join-Path $env:TEMP "opencode\oss-cad\oss-cad-suite"
 }
@@ -190,6 +221,11 @@ $cpp = @(
 $defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
 if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
 
+# DEV-only code-generation levers.  Empty on the default/signoff path, so the
+# Verilator command line and the fingerprint are unchanged there.
+$splitArgs = if ($Fast) { Get-Besm6DevSplitArgs } else { @() }
+$traceArgs = if ($Trace) { @("--trace") } else { @() }
+
 $allFiles = New-Object System.Collections.Generic.List[string]
 $seenFiles = New-Object System.Collections.Generic.HashSet[string]
 foreach ($file in @($rtl) + @($tb) + @($cpp)) {
@@ -223,9 +259,12 @@ $verilatorVersion = (& $Verilator --version 2>&1 | Out-String).Trim()
 $cxxVersion = (& $Cxx --version 2>&1 | Select-Object -First 1)
 $makeVersion = (& $Make --version 2>&1 | Select-Object -First 1)
 
+$devFlags = ""
+if ($Fast) { $devFlags += " devsplit=1000/100" }
+if ($Trace) { $devFlags += " trace=1" }
 $configLine = "pipe=$Pipe verilator=-O$Opt cxx=$(if ($CxxOpt) { $CxxOpt } else { 'default' }) " +
     "defines=$($defines -join ',') " +
-    "cflags=-D_GLIBCXX_USE_CXX11_ABI=0 ldflags=-static"
+    "cflags=-D_GLIBCXX_USE_CXX11_ABI=0 ldflags=-static$devFlags"
 $buildInfo = @(
     "source fingerprint inputs",
     "config:    $configLine",
@@ -399,7 +438,7 @@ if (-not $buildNeeded) {
             "-Wno-fatal", "-I$RepoFwd/sv/rtl",
             "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
             "-LDFLAGS", "-static"
-        ) + $defines + @(
+        ) + $defines + $splitArgs + $traceArgs + @(
             "-O$Opt", "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
         ) + $rtl + $tb + $cpp
         $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")
@@ -423,7 +462,7 @@ if (-not $buildNeeded) {
             "-Wno-fatal", "-I$RepoFwd/sv/rtl",
             "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
             "-LDFLAGS", "-static"
-        ) + $defines + @(
+        ) + $defines + $splitArgs + $traceArgs + @(
             "-O$Opt", "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
         ) + $rtl + $tb + $cpp
         $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")

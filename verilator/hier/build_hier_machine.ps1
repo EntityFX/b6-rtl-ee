@@ -15,6 +15,13 @@
 # peak is ~4-5 GB; with -Jobs 4 it was measured near 14 GB and will thrash swap
 # on a 24 GB machine.  Use the hybrid path for the normal dev loop; run this
 # full-RTL build only for exact-equivalence checks, with nothing else running.
+#
+# FAST/DEV mode (opt-in; default/signoff behaviour unchanged):
+#   -Fast   stable build root %TEMP%\opencode\vlmachine\hier_fast, finer
+#           output splitting (500/100), and a memory-aware -Jobs default
+#           (capped by free RAM because each cc1plus can need ~3.5 GB).
+#           -O0 stays the default; -Trace is never enabled by -Fast.
+# The default invocation remains one top job, split 1000/200, in hier/build.
 
 param(
     [string]$BuildRoot = "$env:TEMP\opencode\vlmachine\hier",
@@ -23,10 +30,35 @@ param(
     [switch]$Force,
     [switch]$SkipGenerate,
     [switch]$SkipMedia,
-    [switch]$SkipTop
+    [switch]$SkipTop,
+    [switch]$Fast,
+    [switch]$Trace
 )
 
 $ErrorActionPreference = "Stop"
+
+$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Repo = Split-Path -Parent (Split-Path -Parent $Here)
+. (Join-Path $Here "..\dev_mode.ps1")
+
+# DEV defaults only; the default/signoff invocation keeps -Jobs 1 and
+# %TEMP%\opencode\vlmachine\hier.
+$SplitLines = 1000
+$SplitCfuncs = 200
+if ($Fast) {
+    Write-Besm6HeavyLockNotice
+    if (-not $PSBoundParameters.ContainsKey("BuildRoot")) {
+        $BuildRoot = Join-Path $env:TEMP "opencode\vlmachine\hier_fast"
+    }
+    if (-not $PSBoundParameters.ContainsKey("Jobs") -or $Jobs -le 0) {
+        # The hierarchical top is memory-hungry: use the same ~3.5 GB/job
+        # estimate as the guard below so the automatic default is safe.
+        $Jobs = Get-Besm6DevJobs -GBPerJob 3.5 -ReserveGB 4.0
+    }
+    $SplitLines = 500
+    $SplitCfuncs = 100
+}
+$TraceArgs = if ($Trace) { @("--trace") } else { @() }
 
 # Memory guard: the generated top is huge.  ~2 GB base + ~3.5 GB per parallel
 # cc1plus; on a 24 GB machine -Jobs 4 was measured near 14 GB and thrashes.
@@ -37,8 +69,6 @@ if ($freeGB -lt $needGB) {
                     "close other heavy jobs or use -Jobs 1 (hybrid path is the normal dev loop)") -f $freeGB, $needGB, $Jobs)
 }
 
-$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Repo = Split-Path -Parent (Split-Path -Parent $Here)
 $Suite = if ($env:OSS_CAD_SUITE) { $env:OSS_CAD_SUITE } else {
     Join-Path $env:TEMP "opencode\oss-cad\oss-cad-suite"
 }
@@ -72,6 +102,10 @@ $env:VERILATOR_ROOT = (Join-Path $Suite "share\verilator").Replace("\", "/")
 $Out = Join-Path $BuildRoot "build"
 if ($Force -and (Test-Path $Out)) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force $Out | Out-Null
+if ($Fast -or $Trace) {
+    "mode:       dev fast=$Fast trace=$Trace jobs=$Jobs opt=-O$Opt split=$SplitLines/$SplitCfuncs"
+    "mdir:       $Out"
+}
 $OutFwd = $Out.Replace('\', '/')
 $RepoFwd = $Repo.Replace('\', '/')
 
@@ -122,8 +156,9 @@ if (-not $SkipGenerate) {
         "-DBESM6_SIM_PRELOAD", "-DBESM6_TB_NO_MEDIA_PROBES",
         "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
         "-O$Opt",
-        "--output-split", "1000",
-        "--output-split-cfuncs", "200",
+        "--output-split", "$SplitLines",
+        "--output-split-cfuncs", "$SplitCfuncs"
+    ) + $TraceArgs + @(
         "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
     ) + $rtl + $tb
     $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "generate.log")

@@ -1,56 +1,56 @@
-# Verilator video-capture path
+# Путь захвата видео на Verilator
 
-A fast, additive Verilator path for the 640x480 BESM-6 video/UI capture.
-Icarus remains the independent control.
+Быстрый дополнительный путь Verilator для захвата видео/UI БЭСМ-6 640x480.
+Icarus остаётся независимым контролем.
 
-**Simulation only.** A Verilator image is still a simulation image.  No board,
-VGA connector, monitor, PLL or timing sign-off is claimed.
+**Только симуляция.** Образ Verilator — всё ещё образ симуляции.  Ни плата,
+ни разъём VGA, ни монитор, ни PLL, ни sign-off тайминга не заявляются.
 
-## What is here
+## Что здесь есть
 
-| file | purpose |
+| файл | назначение |
 | --- | --- |
-| `video_capture_top.sv` | additive wrapper: real `besm6_tang_video_ui`, shared scene, simulated debug-memory model |
-| `video_scene.sv` | cycle-level stimulus player (print CDC, UART keys, MENU snapshot, frame waits) |
-| `video_scene_rom.svh` | generated command ROM used by **both** simulators |
-| `gen_scene.py` | regenerates the ROM from the directed scenes |
-| `sim_video_main.cpp` | Verilator C++ harness: binary RGB buffer, one PPM after a complete frame, wall/RSS metrics |
-| `tb_video_capture_icarus.sv` | independent Icarus control with the same wrapper and scene |
-| `build_video.ps1` | builds the `full` (640x480) and `short` (350x250) Verilator models |
-| `compare_capture.py` | builds/runs both paths, compares PPMs byte-for-byte, writes `report.md`/`compare.json` |
+| `video_capture_top.sv` | дополнительная обёртка: реальный `besm6_tang_video_ui`, общая сцена, модель отладочной памяти симуляции |
+| `video_scene.sv` | проигрыватель стимулов уровня тактов (print CDC, клавиши UART, снимок MENU, ожидания кадров) |
+| `video_scene_rom.svh` | сгенерированный ROM команд, используемый **обоими** симуляторами |
+| `gen_scene.py` | пересоздаёт ROM из направленных сцен |
+| `sim_video_main.cpp` | C++-стенд Verilator: бинарный буфер RGB, один PPM после полного кадра, метрики wall/RSS |
+| `tb_video_capture_icarus.sv` | независимый контроль Icarus с той же обёрткой и сценой |
+| `build_video.ps1` | собирает модели Verilator `full` (640x480) и `short` (350x250) |
+| `compare_capture.py` | собирает/запускает оба пути, сравнивает PPM побайтно, пишет `report.md`/`compare.json` |
 
-The existing `sv/tb/tb_besm6_sim_capture.sv`, `tools/capture_sim_screens.py`
-and `docs/images/sim/` are not modified.  The Verilator path is new files only.
+Существующие `sv/tb/tb_besm6_sim_capture.sv`, `tools/capture_sim_screens.py`
+и `docs/images/sim/` не изменены.  Путь Verilator — только новые файлы.
 
-## Directed scenes
+## Направленные сцены
 
-The scene ROM is played by the **same** `video_scene` module in Verilator and
-Icarus, so the input sequence is identical by construction.
+ROM сцены проигрывается **одним и тем же** модулем `video_scene` в Verilator и
+Icarus, поэтому входная последовательность идентична по построению.
 
-| scene | id | geometry | contents |
+| сцена | id | геометрия | содержимое |
 | --- | ---: | --- | --- |
-| `acpu_early` | 0 | full 640x480 | 30 ACPU records, real full-frame sync/DE acceptance capture |
-| `menu` | 1 | short 350x250 | MENU page, simulated 194-entry FAT-OK snapshot, UART F4 |
-| `debug_mem` | 2 | short 350x250 | DEBUG > MEMORY, UART F3 + M, dump scan/CDC |
-| `scroll_new` | 3 | short 350x250 | ACPU newest window after 60 records |
-| `scroll_home` | 4 | short 350x250 | same 60 records, then UART Home into retained history |
-| `term` | 5 | short 350x250 | TERM page fed through the UART key/terminal path |
-| `debug_regs` | 6 | short 350x250 | DEBUG register page via UART F3 |
+| `acpu_early` | 0 | полный 640x480 | 30 записей ACPU, реальный захват приёма полного кадра sync/DE |
+| `menu` | 1 | short 350x250 | страница MENU, смоделированный снимок FAT-OK на 194 записи, UART F4 |
+| `debug_mem` | 2 | short 350x250 | DEBUG > MEMORY, UART F3 + M, сканирование дампа/CDC |
+| `scroll_new` | 3 | short 350x250 | самое новое окно ACPU после 60 записей |
+| `scroll_home` | 4 | short 350x250 | те же 60 записей, затем UART Home в сохранённую историю |
+| `term` | 5 | short 350x250 | страница TERM, подаваемая через путь клавиши/терминала UART |
+| `debug_regs` | 6 | short 350x250 | страница регистров DEBUG через UART F3 |
 
-The short model keeps the real pixel counters and real sync/DE timing; only the
-visible window is smaller (`800x525` -> `510x295` total).  It is not a
-software-rendered substitute and it does not skip DUT cycles.  The acceptance
-scene always runs the full `640x480` visible / `800x525` total frame.
+Короткая модель сохраняет реальные счётчики пикселей и реальный тайминг sync/DE; меньше
+только видимое окно (`800x525` -> `510x295` всего).  Это не
+программно отрендеренная замена, и она не пропускает такты DUT.  Сцена приёма
+всегда прогоняет полный кадр `640x480` видимых / `800x525` всего.
 
-As in the reference bench, the SoC runs at 10 MHz, the pixel clock at 100 MHz,
-and `VID_CLK_HZ` is set to 1 MHz purely as the video core's time-base
-parameter.  These are simulation-speed settings, not hardware frequency
-claims; the sync/DE pixel counters are the real 640x480 timing.
+Как и в эталонном стенде, SoC работает на 10 MHz, пиксельный такт на 100 MHz,
+а `VID_CLK_HZ` установлен в 1 MHz чисто как параметр временной базы видеоядра.  Это
+настройки скорости симуляции, а не заявления о частоте аппаратуры; счётчики пикселей sync/DE — реальный
+тайминг 640x480.
 
-## Build
+## Сборка
 
-The heavy Verilator/g++ build must not run while the 8.33 MHz P&R
-(`nextpnr`/`yosys`) is running.  Builds use `-Jobs 4` by default.
+Тяжёлая сборка Verilator/g++ не должна запускаться, пока работает P&R 8.33 MHz
+(`nextpnr`/`yosys`).  Сборки используют `-Jobs 4` по умолчанию.
 
 ```powershell
 cd C:\projects\b6-rtl-ee
@@ -59,21 +59,33 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verilator\video\build_video.
 powershell -NoProfile -ExecutionPolicy Bypass -File verilator\video\build_video.ps1 -Variant full
 ```
 
-Environment overrides match `verilator/build.ps1`: `OSS_CAD_SUITE`,
-`MINGW_BIN`, `VERILATOR_JOBS`, `VERILATOR_OPT` (default `1`).
+Переопределения окружения совпадают с `verilator/build.ps1`: `OSS_CAD_SUITE`,
+`MINGW_BIN`, `VERILATOR_JOBS`, `VERILATOR_OPT` (по умолчанию `1`).
 
-Outputs:
+Для цикла разработки `-Fast` использует `-O1`, `--output-split 1000/100`,
+учитывающий память `make -j`, без трассировки и отдельные стабильные каталоги
+`build_full_fast` / `build_short_fast`.  Выходы по умолчанию ниже
+не изменены.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File verilator\video\build_video.ps1 -Fast
+python -X utf8 verilator\video\compare_capture.py --fast
+```
+
+См. [`../FAST_DEV.md`](../FAST_DEV.md).
+
+Выходы (путь по умолчанию):
 
 * `verilator/video/build_full/Vvideo_capture_top.exe`
 * `verilator/video/build_short/Vvideo_capture_top.exe`
 
-Regenerate the scene ROM after editing `gen_scene.py`:
+Пересоздайте ROM сцены после редактирования `gen_scene.py`:
 
 ```powershell
 python -X utf8 verilator\video\gen_scene.py
 ```
 
-## Run and compare
+## Запуск и сравнение
 
 ```powershell
 cd C:\projects\b6-rtl-ee
@@ -86,17 +98,17 @@ python -X utf8 verilator\video\compare_capture.py --no-build --only acpu_early
 python -X utf8 verilator\video\compare_capture.py --icarus-only
 ```
 
-The comparison script:
+Скрипт сравнения:
 
-1. runs the Verilator executable for each scene;
-2. compiles and runs the Icarus control with the same parameters;
-3. compares the P6 files byte-for-byte and reports the first differing byte
-   (x, y, channel) and the number of differing bytes;
-4. records Verilator per-frame wall time, total wall time and peak RSS, and
-   Icarus wall time and peak RSS;
-5. writes `artifacts/video_verilator/report.md` and `compare.json`.
+1. запускает исполняемый файл Verilator для каждой сцены;
+2. компилирует и запускает контроль Icarus с теми же параметрами;
+3. сравнивает файлы P6 побайтно и сообщает первый различающийся байт
+   (x, y, канал) и число различающихся байт;
+4. записывает wall time каждого кадра Verilator, общий wall time и пиковый RSS, а
+   также wall time и пиковый RSS Icarus;
+5. пишет `artifacts/video_verilator/report.md` и `compare.json`.
 
-Manual Verilator run:
+Ручной запуск Verilator:
 
 ```powershell
 .\verilator\video\build_full\Vvideo_capture_top.exe `
@@ -104,67 +116,67 @@ Manual Verilator run:
   --out artifacts\video_verilator\acpu_early.verilator.ppm
 ```
 
-Manual Icarus control:
+Ручной контроль Icarus:
 
 ```powershell
 $env:IVERILOG_BIN = "$env:TEMP\iverilog-portable\app\bin"
 python -X utf8 verilator\video\compare_capture.py --no-build --only acpu_early
 ```
 
-## Equivalence statement
+## Утверждение об эквивалентности
 
-* Both paths run the **same RTL** (`besm6_tang_video_ui` and its real
-  submodules), the same simulated debug-memory model, and the same shared
-  `video_scene` stimulus.
-* Both paths clock every real SoC and pixel edge.  The Verilator harness
-  schedules the 10 MHz SoC posedge between pixel posedges 5 and 6 of each
-  10-pixel group, matching the free-running Icarus clocks.
-* The directed frames are compared **bit-exactly**.  Any difference is
-  reported with the exact byte, pixel and channel.
-* Verilator is a two-state simulator.  It cannot represent `X`/`Z`, so the
-  Verilator path cannot detect an X in the pixel stream.  The Icarus control
-  counts X and fails on any X; the comparison report includes the Icarus X
-  count.
-* Verilator's manual clocking is cycle-equivalent for this design as exercised
-  by the directed scenes.  It is not a claim that every possible RTL construct
-  or every possible CDC phase is equivalent; the Icarus control remains the
-  independent check.
-* No DUT cycle is skipped, and no picture is rendered in software.  The only
-  acceleration is the simulator itself (and the smaller visible window for
-  the MENU/scroll directed tests).
+* Оба пути запускают **один и тот же RTL** (`besm6_tang_video_ui` и его реальные
+  подмодули), одну и ту же модель отладочной памяти симуляции и одну и ту же общую
+  стимуляцию `video_scene`.
+* Оба пути тактируют каждый реальный фронт SoC и пикселя.  Стенд Verilator
+  планирует posedge SoC 10 MHz между posedge пикселя 5 и 6 каждой
+  группы из 10 пикселей, что соответствует свободно бегущим тактам Icarus.
+* Направленные кадры сравниваются **побитно**.  Любое различие сообщается
+  с точным байтом, пикселем и каналом.
+* Verilator — симулятор с двумя состояниями.  Он не может представлять `X`/`Z`, поэтому путь
+  Verilator не может обнаружить X в потоке пикселей.  Контроль Icarus
+  считает X и падает при любом X; отчёт сравнения включает число X
+  Icarus.
+* Ручное тактирование Verilator цикло-эквивалентно для этого проекта в том виде, как его
+  задействуют направленные сцены.  Это не заявление, что каждая возможная конструкция RTL
+  или каждая возможная фаза CDC эквивалентна; контроль Icarus остаётся
+  независимой проверкой.
+* Ни один такт DUT не пропускается, и ни одно изображение не рендерится программно.  Единственное
+  ускорение — сам симулятор (и меньшее видимое окно для
+  направленных тестов MENU/scroll).
 
-## Resource policy
+## Политика ресурсов
 
-* One heavy build at a time; do not start `build_video.ps1` while
-  `nextpnr`/`yosys` is running.
-* Also respect `%TEMP%\opencode\heavy-job.lock`: if a live holder exists, the
-  P&R queue is still active even when no `nextpnr` is momentarily visible.
-* In this repository's workflow, wait for a sustained quiet window (>= 10
-  minutes with no `nextpnr`/`yosys` and no live lock holder), announce the
-  build, and then start it.  During P&R only light Icarus tests are allowed.
-* `-Jobs 4` by default.
-* No VCD/FST dump; frames are kept in a binary buffer and only completed
-  frames are written.
-* The full acceptance run is one frame; short scenes use fewer frame waits and
-  a reduced visible window.
+* Одна тяжёлая сборка за раз; не запускайте `build_video.ps1`, пока
+  работает `nextpnr`/`yosys`.
+* Также учитывайте `%TEMP%\opencode\heavy-job.lock`: если есть живой держатель,
+  очередь P&R всё ещё активна, даже когда `nextpnr` временно не виден.
+* В workflow этого репозитория дождитесь устойчивого тихого окна (>= 10
+  минут без `nextpnr`/`yosys` и без живого держателя блокировки), объявите
+  сборку и затем запустите её.  Во время P&R разрешены только лёгкие тесты Icarus.
+* `-Jobs 4` по умолчанию.
+* Без дампа VCD/FST; кадры хранятся в бинарном буфере, и записываются только завершённые
+  кадры.
+* Полный прогон приёма — один кадр; короткие сцены используют меньше ожиданий кадров и
+  уменьшенное видимое окно.
 
-## Measured results
+## Измеренные результаты
 
-### Icarus control reference (recorded without Verilator)
+### Эталон контроля Icarus (записан без Verilator)
 
-These are the final `--icarus-only` numbers for the seven directed scenes,
-measured on this host while the 8.33 MHz P&R was active (so wall times are
-load-sensitive).  The full acceptance scene is `acpu_early` at 640x480:
+Это финальные числа `--icarus-only` для семи направленных сцен,
+измеренные на этом хосте, пока был активен P&R 8.33 MHz (поэтому wall time
+чувствительны к нагрузке).  Сцена полного приёма — `acpu_early` 640x480:
 
-* `DE=307200` (exactly 640x480), `blank_nz=0`, `X=0`
-* hsync `800` period / `96` low, vsync `420000` period / `1600` low
-* wall `75.27 s` for the whole process; frame capture `11.29 s`
-* peak RSS `15.9 MiB`
-* the frame is buffered and written once, not streamed per pixel
-* an earlier run under lighter load measured `68.9 s` wall for the same
-  full-frame control; both runs have identical DE/sync/X/blank counts
+* `DE=307200` (ровно 640x480), `blank_nz=0`, `X=0`
+* hsync период `800` / `96` низкого, vsync период `420000` / `1600` низкого
+* wall `75.27 s` для всего процесса; захват кадра `11.29 s`
+* пиковый RSS `15.9 MiB`
+* кадр буферизуется и записывается один раз, а не потоково по пикселям
+* более ранний прогон при меньшей нагрузке измерил `68.9 s` wall для того же
+  контроля полного кадра; оба прогона имеют идентичные счётчики DE/sync/X/blank
 
-| scene | geometry | Icarus wall | frame wall | peak RSS | DE | X | sync |
+| сцена | геометрия | Icarus wall | wall time кадра | пиковый RSS | DE | X | sync |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |
 | `acpu_early` | 640x480 | 75.27 s | 11.29 s | 15.9 MiB | 307200 | 0 | 800/96 420000/1600 |
 | `menu` | 350x250 | 34.64 s | 4.24 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
@@ -174,32 +186,32 @@ load-sensitive).  The full acceptance scene is `acpu_early` at 640x480:
 | `term` | 350x250 | 27.10 s | 4.27 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
 | `debug_regs` | 350x250 | 27.85 s | 4.27 s | 12.6 MiB | 87500 | 0 | 510/96 150450/1020 |
 
-The `scroll_new` and `scroll_home` frames differ by 11549 bytes, so Home
-really moved the retained-history window.
+Кадры `scroll_new` и `scroll_home` различаются на 11549 байт, поэтому Home
+действительно сдвинул окно сохранённой истории.
 
-The existing Icarus gallery baseline (from `docs/images/sim/manifest.txt`) is
-quoted for scale only: wide run 435.1 s / 8 frames / 10.6 MiB peak RSS,
-narrow run 129.6 s / 2 frames / 10.4 MiB peak RSS, compile peak RSS 18.1 MiB.
-The new control buffers the frame and writes it once; the old gallery path
-streamed one `$fwrite` per pixel.
+Существующая базовая линия галереи Icarus (из `docs/images/sim/manifest.txt`)
+приводится только для масштаба: широкий прогон 435.1 s / 8 кадров / пиковый RSS 10.6 MiB,
+узкий прогон 129.6 s / 2 кадра / пиковый RSS 10.4 MiB, пиковый RSS компиляции 18.1 MiB.
+Новый контроль буферизует кадр и записывает его один раз; старый путь галереи
+потоково делал один `$fwrite` на пиксель.
 
-### Verilator vs Icarus
+### Verilator против Icarus
 
-Filled by `compare_capture.py` after the Verilator build runs; see
+Заполняется `compare_capture.py` после запуска сборки Verilator; см.
 `artifacts/video_verilator/report.md`.
 
-| scene | geometry | Verilator wall | Verilator frame | Verilator peak RSS | Icarus wall | Icarus frame | Icarus peak RSS | bit-exact |
+| сцена | геометрия | Verilator wall | кадр Verilator | пиковый RSS Verilator | Icarus wall | кадр Icarus | пиковый RSS Icarus | побитно точно |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| _filled by the comparison run_ | | | | | | | | |
+| _заполняется прогоном сравнения_ | | | | | | | | |
 
-## Known limits
+## Известные ограничения
 
-* Simulation only; no hardware claim.
-* The wide `128x48` MENU still has the known bug documented in
-  `tools/capture_sim_screens.py` (file list repeated below the footer).  The
-  short MENU window shows rows 0..24, i.e. through the footer, and clips the
-  rows below it.  The comparison verifies bit-exactness, not a bug fix.
-* The Verilator model is built at `-O1` by default; build time and RAM scale
-  with `VERILATOR_OPT`.
-* Peak RSS is the process peak working set on Windows (`GetProcessMemoryInfo`);
-  Icarus peak RSS is sampled with `psutil`.
+* Только симуляция; без заявлений об аппаратуре.
+* У широкого MENU `128x48` всё ещё есть известная ошибка, задокументированная в
+  `tools/capture_sim_screens.py` (список файлов повторяется под футером).  Короткое
+  окно MENU показывает строки 0..24, т.е. до футера, и обрезает
+  строки ниже него.  Сравнение проверяет побитную точность, а не исправление ошибки.
+* Модель Verilator по умолчанию собирается с `-O1`; время сборки и RAM масштабируются
+  с `VERILATOR_OPT`.
+* Пиковый RSS — пиковый рабочий набор процесса в Windows (`GetProcessMemoryInfo`);
+  пиковый RSS Icarus сэмплируется через `psutil`.

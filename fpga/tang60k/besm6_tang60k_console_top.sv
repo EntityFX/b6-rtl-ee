@@ -9,6 +9,10 @@
 // later layer.
 //
 // The same synthesis JSON can be P&R'd on GW5AT-60B or GW5AST-138C.
+//
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD default to 1.  For this no-video console
+// ENABLE_HDMI=0 is the usual trim (the TMDS encoder has no board pins anyway);
+// ENABLE_INPUT/ENABLE_SD=0 make a no-keyboard or no-card variant.
 `ifndef BESM6_TANG60K_CONSOLE_TOP_SV
 `define BESM6_TANG60K_CONSOLE_TOP_SV
 
@@ -25,7 +29,12 @@ module besm6_tang60k_console_top #(
   // 0 = legacy raw SD media store (fits 60B with print-only).
   // 1 = FAT/`.JOB` menu + loader (needs the extra ~20K LUT; 138K profile).
   parameter bit          SD_MENU = 1'b0,
-  parameter int          PLL_IMPL = 0
+  parameter int          PLL_IMPL = 0,
+  // Block switches passed through to the shared top.  Defaults preserve the
+  // existing console build; 0 trims input, TMDS encoder or SD.
+  parameter bit          ENABLE_INPUT = 1'b1,
+  parameter bit          ENABLE_HDMI  = 1'b1,
+  parameter bit          ENABLE_SD    = 1'b1
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -58,6 +67,9 @@ module besm6_tang60k_console_top #(
     .SD_MENU(SD_MENU),
     .VIDEO_ENABLE(1'b0),
     .VIDEO_COMPACT(1'b1),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .PLL_IMPL(PLL_IMPL)
   ) dut (
     .clk_50m_i(clk_50m_i),

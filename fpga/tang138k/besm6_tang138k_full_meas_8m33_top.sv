@@ -30,7 +30,15 @@ module besm6_tang138k_full_meas_8m33_top #(
   // CLK_HZ must always equal BOARD_CLK_HZ / SOC_CLK_DIV.
   parameter int CLK_HZ      = 8_333_333,
   parameter int SOC_CLK_DIV = 6,
-  parameter int UART_BAUD   = 115200
+  parameter int UART_BAUD   = 115200,
+  // Block/video switches are pass-throughs so 8m33 area experiments do not
+  // need a new wrapper.  Defaults preserve the full measurement build.
+  parameter bit ENABLE_INPUT  = 1'b1,
+  parameter bit ENABLE_HDMI   = 1'b1,
+  parameter bit ENABLE_SD     = 1'b1,
+  parameter bit VIDEO_ENABLE  = 1'b1,
+  parameter bit VIDEO_COMPACT = 1'b0,
+  parameter bit VIDEO_WIDE128 = 1'b1
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -62,7 +70,13 @@ module besm6_tang138k_full_meas_8m33_top #(
     // CLK_HZ == BOARD_CLK_HZ / SOC_CLK_DIV.
     .CLK_HZ      (CLK_HZ),
     .SOC_CLK_DIV (SOC_CLK_DIV),
-    .UART_BAUD   (UART_BAUD)
+    .UART_BAUD   (UART_BAUD),
+    .ENABLE_INPUT  (ENABLE_INPUT),
+    .ENABLE_HDMI   (ENABLE_HDMI),
+    .ENABLE_SD     (ENABLE_SD),
+    .VIDEO_ENABLE  (VIDEO_ENABLE),
+    .VIDEO_COMPACT (VIDEO_COMPACT),
+    .VIDEO_WIDE128 (VIDEO_WIDE128)
   ) dut (
     .clk_50m_i  (clk_50m_i),
     .dock_rst_n_i(dock_rst_n_i),

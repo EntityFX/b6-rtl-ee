@@ -36,10 +36,21 @@
 // elaborates without the vendor IP but holds the clocks low (the PLL_IMPL=1
 // seam in besm6_tang_clock), so it cannot run in simulation until the generated
 // wrapper is supplied.
+//
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD and VIDEO_ENABLE/VIDEO_COMPACT/
+// VIDEO_WIDE128 are pass-throughs; defaults keep the full 20 MHz build.
 `ifndef BESM6_TANG138K_FULL_20M_PLL_TOP_SV
 `define BESM6_TANG138K_FULL_20M_PLL_TOP_SV
 
-module besm6_tang138k_full_20m_pll_top (
+module besm6_tang138k_full_20m_pll_top #(
+  // Block/video switches.  Defaults are the optional full 20 MHz PLL profile.
+  parameter bit ENABLE_INPUT  = 1'b1,
+  parameter bit ENABLE_HDMI   = 1'b1,
+  parameter bit ENABLE_SD     = 1'b1,
+  parameter bit VIDEO_ENABLE  = 1'b1,
+  parameter bit VIDEO_COMPACT = 1'b0,
+  parameter bit VIDEO_WIDE128 = 1'b1
+) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
 
@@ -73,9 +84,12 @@ module besm6_tang138k_full_20m_pll_top (
     .SOC_CLK_DIV    (2),            // ignored for the PLL path
     .VIDEO_CLK_HZ   (25_175_000),   // nominal VGA pixel clock
     .UART_BAUD      (115200),
-    .VIDEO_ENABLE   (1'b1),
-    .VIDEO_COMPACT  (1'b0),
-    .VIDEO_WIDE128  (1'b1),
+    .VIDEO_ENABLE   (VIDEO_ENABLE),
+    .VIDEO_COMPACT  (VIDEO_COMPACT),
+    .VIDEO_WIDE128  (VIDEO_WIDE128),
+    .ENABLE_INPUT   (ENABLE_INPUT),
+    .ENABLE_HDMI    (ENABLE_HDMI),
+    .ENABLE_SD      (ENABLE_SD),
     .PLL_IMPL       (1)
   ) dut (
     .clk_50m_i(clk_50m_i),

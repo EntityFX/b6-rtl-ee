@@ -148,16 +148,35 @@ def _expect_int_parameter(source: str, name: str, expected: int, target: str) ->
         raise ProfileError(f"{target}: {name} default changed; update profile")
 
 
+def _expect_bit_parameter(source: str, name: str, expected: str, target: str) -> None:
+    matches = re.findall(rf"\bparameter\s+bit\s+{name}\s*=\s*([^,\n]+)", source)
+    if len(matches) != 1 or matches[0].strip() != expected:
+        raise ProfileError(f"{target}: {name} default changed; update profile")
+
+
 def _expect_bit_connection(source: str, name: str, value: int, target: str) -> None:
     matches = re.findall(rf"\.{name}\s*\(([^()]*)\)", source)
     if len(matches) != 1 or matches[0].strip() != f"1'b{value}":
         raise ProfileError(f"{target}: {name} connection changed; update profile")
 
 
+def _expect_bit_connection_or_parameter(
+    source: str, name: str, value: int, parameters: str, target: str
+) -> None:
+    """Accept the literal value or a same-named bit parameter with that default."""
+    matches = re.findall(rf"\.{name}\s*\(([^()]*)\)", source)
+    if len(matches) != 1:
+        raise ProfileError(f"{target}: {name} connection changed; update profile")
+    actual = matches[0].strip()
+    if actual == f"1'b{value}":
+        return
+    if actual != name:
+        raise ProfileError(f"{target}: {name} connection changed; update profile")
+    _expect_bit_parameter(parameters, name, f"1'b{value}", target)
+
+
 def _expect_enabled_parameter(source: str, name: str, target: str) -> None:
-    matches = re.findall(rf"\bparameter\s+bit\s+{name}\s*=\s*([^,\n]+)", source)
-    if len(matches) != 1 or matches[0].strip() != "1'b1":
-        raise ProfileError(f"{target}: {name} default changed; update profile")
+    _expect_bit_parameter(source, name, "1'b1", target)
 
 
 def _expect_parameter_forward(source: str, name: str, target: str) -> None:
@@ -280,14 +299,26 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
     _expect_int_parameter(boundary_params, "PLL_IMPL", 0, target)
     child = "besm6_tang138k_full_top" if target == "tang138k-vga-8m33" else "besm6_tang138k_top"
     boundary_instance = _instance_parameters(boundary, child, target)
-    _expect_bit_connection(boundary_instance, "VIDEO_ENABLE", 1, target)
-    _expect_bit_connection(boundary_instance, "VIDEO_WIDE128", 1, target)
+    # The video group may be literal (fixed board/compact wrappers) or a
+    # forward of a same-named parameter whose default preserves the profile.
+    for name, value in (("VIDEO_ENABLE", 1), ("VIDEO_COMPACT", 0),
+                        ("VIDEO_WIDE128", 1)):
+        _expect_bit_connection_or_parameter(
+            boundary_instance, name, value, boundary_params, target
+        )
 
     machine = (boundary if target == "tang138k-full-measurement" else
                _source("fpga/tang138k/besm6_tang138k_full_top.sv"))
     machine_instance = _instance_parameters(machine, "besm6_tang138k_top", target)
+    machine_params = (_module_parameters(machine, "besm6_tang138k_full_top", target)
+                      if machine is not boundary else "")
     for name in ("PIPE_CORE", "DRUM_ON_SD", "SD_MENU"):
         _expect_bit_connection(machine_instance, name, 1, target)
+    if machine is not boundary:
+        for name, value in (("VIDEO_ENABLE", 1), ("VIDEO_COMPACT", 0),
+                            ("VIDEO_WIDE128", 1)):
+            _expect_bit_parameter(machine_params, name, f"1'b{value}", target)
+            _expect_parameter_forward(machine_instance, name, target)
     for name in ("MEM_PROFILE", "CLK_HZ", "SOC_CLK_DIV", "PLL_IMPL"):
         _expect_parameter_forward(boundary_instance, name, target)
         if machine is not boundary:
@@ -297,6 +328,17 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
         _sv_code(_source(path.relative_to(ROOT).as_posix()))
         for path in sorted((ROOT / "sv/rtl/platform").glob("besm6_tang138k_*.svh"))
     )
+    # The board wrappers must expose the block switches and pass them down;
+    # the shared top keeps their existing enabled defaults.
+    for name in ("ENABLE_INPUT", "ENABLE_HDMI", "ENABLE_SD"):
+        _expect_enabled_parameter(boundary_params, name, target)
+        _expect_parameter_forward(boundary_instance, name, target)
+        if machine is not boundary:
+            _expect_enabled_parameter(machine_params, name, target)
+            _expect_parameter_forward(machine_instance, name, target)
+        _expect_enabled_parameter(
+            _module_parameters(shared, "besm6_tang138k_top", target), name, target
+        )
     _expect_int_parameter(_module_parameters(shared, "besm6_tang138k_top", target), "BOARD_CLK_HZ", binding["clock_hz"]["board"], target)
     clock = _sv_code(_source("sv/rtl/platform/besm6_tang_clock.sv"))
     if not re.search(r"pix_clk_q\s*<=\s*~pix_clk_q", clock):

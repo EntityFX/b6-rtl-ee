@@ -10,6 +10,8 @@
 //   * 64K main (MEM_PROFILE=1), SD_MENU=1, DRUM_ON_SD=1
 //   * PIPE_CORE=1, real print/media/math
 //   * full 128x48 three-page text video, UART, two Dock keys, timer, RTC
+//   * ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD selectable (default 1); 0 removes
+//     the input front-end, TMDS encoder or SD backend for area experiments
 //   * portable clock wrapper; default SOC_CLK_DIV=6 (8.333 MHz SoC) and
 //     50/2 = 25.000 MHz pixel clock (the existing 640x480@60 timing)
 //
@@ -55,6 +57,13 @@ module besm6_tang138k_vga_board_top #(
   parameter bit ENABLE_MATH  = 1'b1,
   parameter bit ENABLE_PRINT = 1'b1,
   parameter bit ENABLE_MEDIA = 1'b1,
+  // Block switches passed through to the full board top.  Defaults preserve
+  // the full RGB666 behaviour; 0 omits the input front-end, TMDS encoder or
+  // SD backend.  VIDEO_COMPACT/VIDEO_WIDE128 remain fixed to the full
+  // 128x48 three-page profile for this board artifact.
+  parameter bit ENABLE_INPUT = 1'b1,
+  parameter bit ENABLE_HDMI  = 1'b1,
+  parameter bit ENABLE_SD    = 1'b1,
   // 0 = integer-divider stub; 1 = generated Gowin PLLA (supplied separately).
   parameter int PLL_IMPL    = 0
 ) (
@@ -98,6 +107,9 @@ module besm6_tang138k_vga_board_top #(
     .ENABLE_MATH (ENABLE_MATH),
     .ENABLE_PRINT(ENABLE_PRINT),
     .ENABLE_MEDIA(ENABLE_MEDIA),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI (ENABLE_HDMI),
+    .ENABLE_SD   (ENABLE_SD),
     .PLL_IMPL    (PLL_IMPL)
   ) dut (
     .clk_50m_i   (clk_50m_i),

@@ -10,6 +10,9 @@
 //                               BESM6_PRINT_NO_REAL; media/math tied off)
 //   * drums/disks on the SD store (DRUM_ON_SD=1)
 //
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD (default 1) allow further area trims:
+// no input front-end, no TMDS encoder, or no SD backend (disks then error).
+//
 // It is deliberately a *thin* board wrapper like
 // besm6_tang60k_console_top: only the ports that are constrained by the real
 // Dock CST are exposed, plus a 4-4-4 VGA port group.  The VGA pins are the
@@ -41,7 +44,12 @@ module besm6_tang60k_min_top #(
   parameter bit          MEDIA_WRITABLE = 1'b1,
   // FAT/.JOB image lives at 12 MiB on the card, as in the SD_MENU path.
   parameter int          MEDIA_SD_BASE_SECTOR = 24576,
-  parameter int          PLL_IMPL       = 0
+  parameter int          PLL_IMPL       = 0,
+  // Block switches passed through to the shared top.  Defaults preserve the
+  // existing MIN build; 0 omits the input front-end, TMDS encoder or SD.
+  parameter bit          ENABLE_INPUT   = 1'b1,
+  parameter bit          ENABLE_HDMI    = 1'b1,
+  parameter bit          ENABLE_SD      = 1'b1
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -89,6 +97,9 @@ module besm6_tang60k_min_top #(
     .SD_MENU(1'b1),           // existing FAT/.JOB menu + loader
     .VIDEO_ENABLE(1'b1),
     .VIDEO_COMPACT(1'b1),     // 5 BSRAM video history
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .HDMI_PHY_IMPL(0),
     .PLL_IMPL(PLL_IMPL)
   ) dut (

@@ -7,16 +7,50 @@
 #   OSS_CAD_SUITE  path to the oss-cad-suite directory
 #   MINGW_BIN      directory containing g++.exe (default C:\mingw64\bin)
 #   VERILATOR_JOBS make parallelism (default 4)
+#   VERILATOR_OPT  C++ optimization level (default 1)
+#
+# FAST/DEV mode (opt-in; the default/signoff path is unchanged):
+#   -Fast          -O1, --output-split 1000/100, memory-aware make -j,
+#                  stable --Mdir verilator/build_fast, no trace.
+#   -Opt 0         quickest C++ compile for a throwaway dev model.
+#   -Jobs N        override the FAST/DEV parallelism.
+#   -Trace         build a --trace model (not enabled by FAST/DEV).
+#   -Mdir DIR      explicit stable cache directory.
+#
+# Without -Fast the script emits the same Verilator/make command line and
+# writes verilator/build exactly as before.
 
 param(
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Fast,
+    [string]$Opt = "",
+    [int]$Jobs = 0,
+    [switch]$Trace,
+    [string]$Mdir = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
-$Build = Join-Path $Here "build"
+
+# Shared FAST/DEV helpers (job sizing, output-split args, lock notice).
+. (Join-Path $Here "dev_mode.ps1")
+
+# Stable, per-mode --Mdir.  Signoff keeps "build"; FAST uses a sibling so an
+# experiment never invalidates the signoff objects.  A trace build gets its
+# own directory because VM_TRACE changes the generated model.
+if ($Mdir) {
+    $Build = $Mdir
+} elseif ($Trace -and $Fast) {
+    $Build = Join-Path $Here "build_fast_trace"
+} elseif ($Trace) {
+    $Build = Join-Path $Here "build_trace"
+} elseif ($Fast) {
+    $Build = Join-Path $Here "build_fast"
+} else {
+    $Build = Join-Path $Here "build"
+}
 
 $Suite = if ($env:OSS_CAD_SUITE) { $env:OSS_CAD_SUITE } else {
     Join-Path $env:TEMP "opencode\oss-cad\oss-cad-suite"
@@ -51,11 +85,19 @@ if (-not $Sh) {
 $ShShort = (& cmd /c "for %A in (`"$Sh`") do @echo %~sA").Trim()
 if (-not $ShShort) { $ShShort = $Sh.Replace("\", "/") }
 
-$Jobs = if ($env:VERILATOR_JOBS) { [int]$env:VERILATOR_JOBS } else { 4 }
+if ($Jobs -le 0) {
+    if ($env:VERILATOR_JOBS) {
+        $Jobs = [int]$env:VERILATOR_JOBS
+    } elseif ($Fast) {
+        $Jobs = Get-Besm6DevJobs -GBPerJob 1.5
+    } else {
+        $Jobs = 4
+    }
+}
 # C++ optimization level for the generated model.  O1 is the best measured
 # build-time/RAM compromise (build ~15 s vs ~25 s at Os/O2; runtime within a
-# few percent of O2).  Override with VERILATOR_OPT=2 or VERILATOR_OPT=s.
-$OptLevel = if ($env:VERILATOR_OPT) { $env:VERILATOR_OPT } else { "1" }
+# few percent of O2).  Override with -Opt 0/2/3/s or VERILATOR_OPT.
+$OptLevel = if ($Opt) { $Opt } elseif ($env:VERILATOR_OPT) { $env:VERILATOR_OPT } else { "1" }
 
 # verilator_bin.exe needs DLLs from <suite>\lib; make needs sh/coreutils.
 $env:PATH = "$MingwBin;$(Split-Path -Parent $Sh);$Suite\bin;$Suite\lib;$Suite\libexec;$env:PATH"
@@ -77,11 +119,23 @@ try {
     $SimFwd = (Join-Path $Here "sim_main.cpp").Replace('\', '/')
     $CoreFwd = (Join-Path $Repo "sv\rtl\cpu\besm6_core_pipe.sv").Replace('\', '/')
 
-    & $Verilator --cc --exe -Wno-fatal -Isv/rtl `
-        --top-module besm6_core_pipe --Mdir $BuildFwd `
-        -CFLAGS "-D_GLIBCXX_USE_CXX11_ABI=0" `
-        $SimFwd $CoreFwd
+    # Signoff argument order is preserved when -Fast/-Trace are absent.
+    $GenArgs = @(
+        "--cc", "--exe", "-Wno-fatal", "-Isv/rtl",
+        "--top-module", "besm6_core_pipe", "--Mdir", $BuildFwd,
+        "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0"
+    )
+    if ($Fast) { $GenArgs += Get-Besm6DevSplitArgs }
+    if ($Trace) { $GenArgs += @("--trace") }
+    $GenArgs += @($SimFwd, $CoreFwd)
+    if ($Fast) { Write-Besm6HeavyLockNotice }
+    & $Verilator @GenArgs
     if ($LASTEXITCODE -ne 0) { throw "verilator generation failed" }
+
+    if ($Fast) {
+        Write-Host ("mode:       dev (opt=-O{0}, jobs={1}, split={2}/{3}, mdir={4})" -f
+            $OptLevel, $Jobs, $Besm6DevSplitLines, $Besm6DevSplitCfuncs, $Build)
+    }
 
     $MakeArgs = @(
         "-C", $BuildFwd,

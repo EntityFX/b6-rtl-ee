@@ -16,12 +16,24 @@
 // The SoC and pixel clocks are separate dividers of V22; the toggle-handshake
 // CDC in besm6_tang_video_ui is valid for the resulting asynchronous domains.
 //
+// ENABLE_INPUT/ENABLE_HDMI/ENABLE_SD and VIDEO_ENABLE/VIDEO_COMPACT/
+// VIDEO_WIDE128 are elaboration-time pass-throughs; their defaults reproduce
+// the full machine.  Override them with chparam for area experiments.
+//
 // Build/measure with this module as the top (the Gowin tcl template can also
 // select it).  See docs/tang138k-clocking.md for the profile table.
 `ifndef BESM6_TANG138K_FULL_8M33_TOP_SV
 `define BESM6_TANG138K_FULL_8M33_TOP_SV
 
-module besm6_tang138k_full_8m33_top (
+module besm6_tang138k_full_8m33_top #(
+  // Block/video switches.  Defaults are the recommended full 8.33 MHz build.
+  parameter bit ENABLE_INPUT  = 1'b1,
+  parameter bit ENABLE_HDMI   = 1'b1,
+  parameter bit ENABLE_SD     = 1'b1,
+  parameter bit VIDEO_ENABLE  = 1'b1,
+  parameter bit VIDEO_COMPACT = 1'b0,
+  parameter bit VIDEO_WIDE128 = 1'b1
+) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
 
@@ -56,9 +68,12 @@ module besm6_tang138k_full_8m33_top (
     .CLK_HZ      (8_333_333),
     .SOC_CLK_DIV (6),
     .UART_BAUD   (115200),
-    .VIDEO_ENABLE(1'b1),
-    .VIDEO_COMPACT(1'b0),
-    .VIDEO_WIDE128(1'b1),
+    .VIDEO_ENABLE(VIDEO_ENABLE),
+    .VIDEO_COMPACT(VIDEO_COMPACT),
+    .VIDEO_WIDE128(VIDEO_WIDE128),
+    .ENABLE_INPUT(ENABLE_INPUT),
+    .ENABLE_HDMI(ENABLE_HDMI),
+    .ENABLE_SD(ENABLE_SD),
     .PLL_IMPL    (0)
   ) dut (
     .clk_50m_i(clk_50m_i),
