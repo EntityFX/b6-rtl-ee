@@ -6,7 +6,8 @@ Tabs:
   * Регистры     -- final RTL/C# state (A,Y,K,H,R,C,M14, M0..M14, diffs);
   * Дампы        -- memory compare summary + rtl-memory.hex + artifact list;
   * АЦПУ         -- RTL *64 printer stream, decoded and code-rendered;
-  * Терминал     -- csharp-output.txt / rtl-output.txt / rtl.log.
+  * Терминал     -- csharp-output.txt / rtl-output.txt / rtl.log;
+  * Производительность -- cycles/s and % of the real-machine SoC clock.
 
 The CPU stays on the fast hybrid model; no pixel RTL is simulated.  The SD/FAT
 menu RTL remains the signoff path (tools/prove_menu_job_run.py).
@@ -31,7 +32,52 @@ HYBRID_DIR = ROOT / "verilator" / "hybrid"
 sys.path.insert(0, str(HYBRID_DIR))
 import menu_runner as mr  # noqa: E402
 
-TABS = ("Запуск/Лог", "Регистры", "Дампы", "АЦПУ", "Терминал")
+TABS = ("Запуск/Лог", "Регистры", "Дампы", "АЦПУ", "Терминал", "Производительность")
+DEFAULT_CLK_HZ = 8_333_333  # reference "real machine" SoC clock
+
+
+def format_performance(result: dict, clk_hz: int) -> str:
+    """Emulation-speed counter: cycles/s and % of the selected real clock."""
+    timings = result.get("timings") or {}
+    rtl_s = timings.get("rtl")
+    cycles = result.get("cycles")
+    retired = result.get("retired")
+    lines = [
+        f"status       {result.get('status')}",
+        f"cycles       {cycles}",
+        f"retired      {retired}",
+        f"rtl wall     {rtl_s} s" if isinstance(rtl_s, (int, float))
+        else "rtl wall     ?",
+        f"reference    {clk_hz / 1e6:.3f} MHz (real machine SoC clock)",
+        "",
+        f"{'metric':26s} {'value':>18s}",
+    ]
+    if isinstance(cycles, int) and isinstance(rtl_s, (int, float)) and rtl_s > 0:
+        emu = cycles / rtl_s
+        real_s = cycles / clk_hz
+        pct = 100.0 * real_s / rtl_s
+        slow = rtl_s / real_s if real_s else 0.0
+        lines += [
+            f"{'emulated cycles/s':26s} {emu:>18,.0f}",
+            f"{'emulated MHz':26s} {emu / 1e6:>18.3f}",
+            f"{'real-machine seconds':26s} {real_s:>18.6f}",
+            f"{'speed vs real':26s} {pct:>17.3f}%",
+            f"{'slowdown':26s} {slow:>17.1f}x",
+        ]
+    if (isinstance(retired, int) and isinstance(rtl_s, (int, float))
+            and rtl_s > 0):
+        lines.append(
+            f"{'retired instructions/s':26s} {retired / rtl_s:>18,.0f}")
+        if isinstance(cycles, int) and retired:
+            lines.append(
+                f"{'CPI (cycles/retired)':26s} {cycles / retired:>18.3f}")
+    lines += [
+        "",
+        "speed = (cycles / real_clk) / rtl_wall * 100%.",
+        "The hybrid machine model runs at its own clock; this compares the",
+        "same cycle count against the selected real-machine SoC clock.",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def _fmt_num(key: str, value) -> str:
@@ -115,9 +161,11 @@ def format_terminal(job_dir: Path) -> str:
 
 
 class App:
-    def __init__(self, root: tk.Tk, hybrid: Path) -> None:
+    def __init__(self, root: tk.Tk, hybrid: Path,
+                 clk_hz: int = DEFAULT_CLK_HZ) -> None:
         self.root = root
         self.hybrid = hybrid
+        self.clk_hz = clk_hz
         self.jobs = list(mr.DEFAULT_JOBS)
         self.q: queue.Queue = queue.Queue()
 
@@ -248,9 +296,10 @@ class App:
         registers = format_registers(result)
         dumps = format_dumps(result, job_dir)
         terminal = format_terminal(job_dir)
+        performance = format_performance(result, self.clk_hz)
         log = (proc.stdout or "") + "\n" + (proc.stderr or "")
         self.q.put(("done", result, printer, registers, dumps, terminal,
-                    log, png))
+                    log, png, performance))
 
     def poll(self) -> None:
         try:
@@ -264,27 +313,44 @@ class App:
             messagebox.showerror("fast harness", item[1])
             self.root.after(100, self.poll)
             return
-        _, result, printer, registers, dumps, terminal, log, png = item
+        _, result, printer, registers, dumps, terminal, log, png, performance = item
         status = result.get("status", "?")
+        timings = result.get("timings") or {}
+        rtl_s = timings.get("rtl")
+        cycles = result.get("cycles")
+        speed = ""
+        if (isinstance(cycles, int) and isinstance(rtl_s, (int, float))
+                and rtl_s > 0):
+            emu = cycles / rtl_s
+            pct = 100.0 * (cycles / self.clk_hz) / rtl_s
+            speed = f"  emu={emu / 1e3:,.1f}k/s  real={pct:.2f}%"
         self.status.set(
-            f"{status}  cycles={result.get('cycles')}  "
-            f"retired={result.get('retired')}  rtl_s={result.get('rtl_s')}"
+            f"{status}  cycles={cycles}  "
+            f"retired={result.get('retired')}  rtl_s={rtl_s}"
+            + speed
             + (f"  АЦПУ={png}" if png else ""))
         self.set_tab(TABS[0], log)
         self.set_tab(TABS[1], registers)
         self.set_tab(TABS[2], dumps)
         self.set_tab(TABS[3], printer if printer else "(no printer output)")
         self.set_tab(TABS[4], terminal)
+        self.set_tab(TABS[5], performance)
         self.root.after(100, self.poll)
 
 
 def main() -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--clk-hz", type=float, default=DEFAULT_CLK_HZ,
+                    help="reference real-machine SoC clock for the speed counter")
+    args = ap.parse_args()
     hybrid = mr.default_hybrid()
     if not hybrid.is_file():
         print(f"hybrid exe not found: {hybrid}", file=sys.stderr)
         return 2
     root = tk.Tk()
-    App(root, hybrid)
+    App(root, hybrid, int(args.clk_hz))
     root.mainloop()
     return 0
 
