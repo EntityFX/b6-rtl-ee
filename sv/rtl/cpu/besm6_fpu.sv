@@ -201,47 +201,77 @@ package besm6_fpu_pkg;
   endfunction
 
   // ME.multiply: returns {new mantissa, 40-bit remainder}.
-  function automatic logic [127:0] me_multiply(
+  // Split of me_multiply for the FPU unit's pipelined multiplier.  The
+  // pre/finish pair is exactly the original function cut after the two
+  // magnitude products; me_multiply below is their composition, so the
+  // architectural result is unchanged.  The FPU unit registers the pre state
+  // at issue and evaluates finish in the next pipeline stage, which keeps the
+  // magnitude multiplier out of the same cycle as the carry-propagate tail.
+  typedef struct packed {
+    logic signed [63:0] hi;   // |man| * x[40:20]
+    logic signed [63:0] lo;   // |man| * x[19:0]
+    logic               neg;  // sign of the original operands
+  } fpu_mul_pre_t;
+
+  function automatic fpu_mul_pre_t me_multiply_pre(
       input logic signed [63:0] man_in,
       input logic signed [63:0] x_in);
-    logic signed [63:0] man, x, mr;
+    logic signed [63:0] man, x;
     logic [20:0] a;
     logic [19:0] b;
-    logic neg;
+    fpu_mul_pre_t s;
     begin
       man = man_in;
       x = x_in;
-      neg = 1'b0;
+      s.neg = 1'b0;
       if (man < 0) begin
         man = -man;
-        neg = ~neg;
+        s.neg = ~s.neg;
       end
       if (x < 0) begin
         x = -x;
-        neg = ~neg;
+        s.neg = ~s.neg;
       end
       // me_man() hands in a sign-extended 41-bit mantissa, so |man| and |x|
       // fit in 41 bits (the extreme is |-2^40| = 2^40).  Masking the
       // sign-extension makes the upper operand bits constant zero for the two
-      // multipliers below, without changing the numeric value or the tail.
+      // multipliers, without changing the numeric value or the tail.
       man = man & B41;
       x   = x   & B41;
       a = x[40:20];
       b = x[19:0];
-      mr = man * $signed({44'd0, b});
-      man = man * $signed({43'd0, a});
+      s.lo = man * $signed({44'd0, b});
+      s.hi = man * $signed({43'd0, a});
+      me_multiply_pre = s;
+    end
+  endfunction
+
+  function automatic logic [127:0] me_multiply_finish(
+      input fpu_mul_pre_t s);
+    logic signed [63:0] man, mr;
+    begin
+      man = s.hi;
+      mr  = s.lo;
       mr = mr + ((man & 64'hFFFFF) << 20);
       man = man >>> 20;
       man = man + (mr >>> 40);
       mr = mr & B40;
-      if (neg) begin
+      if (s.neg) begin
         man = ~man;
         mr = mr ^ B40;
         mr = mr + 64'd1;
         man = man + (mr >>> 40);
         mr = mr & B40;
       end
-      me_multiply = {man, mr};
+      me_multiply_finish = {man, mr};
+    end
+  endfunction
+
+  function automatic logic [127:0] me_multiply(
+      input logic signed [63:0] man_in,
+      input logic signed [63:0] x_in);
+    begin
+      me_multiply = me_multiply_finish(me_multiply_pre(man_in, x_in));
     end
   endfunction
 

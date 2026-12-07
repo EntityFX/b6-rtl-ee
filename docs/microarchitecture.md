@@ -158,12 +158,15 @@ Flush/stall:
 
 ### 5.1. Быстрый путь
 
-Два регистровых каскада (было — один комбинационный такт):
+Три регистровых каскада (исходно один комбинационный такт, затем два
+регистровых каскада):
 
 ```text
-S1: fpu_add / fpu_multiply / fpu_add_exponent / fpu_change_sign prologue
+S1: защёлкиваются операнды и сырые модуль-произведения {hi, lo} + знак
+    (me_multiply_pre; tail — me_multiply_finish)
+S2: fpu_add / fpu_multiply / fpu_add_exponent / fpu_change_sign prologue
     -> защёлкиваются {ex, man, y, rflag} либо готовый bypass-результат
-S2: неизменённый fpu_norm + round / overflow / SAT
+S3: неизменённый fpu_norm + round / overflow / SAT
 ```
 
 Покрытие: `ADD, SUB, REVSUB, AMX, MUL, E+X, E-X, E+N, E-N,
@@ -196,9 +199,10 @@ Multi-cycle, `busy_o`/`result_valid_o`/`ack_i`:
 DIV, PACK, UNPACK, COUNT, ANX
 ```
 
-- DIV — 40 итераций non-restoring, **2 итерации за такт** (radix-4
-  группировка), тот же early `stop` и 2^39 shortcut; early `stop` завершает
-  FSM сразу, поэтому result-valid 1..21 такт (обычно 21), commit +1;
+- DIV — 40 итераций non-restoring, **1 итерация за такт**
+  (`DIV_STEPS_PER_CYCLE=1`; раньше 2 — это была самая длинная цепочка ядра,
+  134 ячейки), тот же early `stop` и 2^39 shortcut; early `stop` завершает
+  FSM сразу, поэтому result-valid 1..41 такт (обычно 41), commit +1;
 - PACK/UNPACK — 48-битные циклы по **8 бит за такт** (6 групп), один общий
   group-datapath на операцию; result-valid 7, commit 8;
 - COUNT — параллельный popcount (дерево), ANX — параллельный leading-one

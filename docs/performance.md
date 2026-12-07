@@ -936,7 +936,7 @@ GW5AT-60B/GW5AST-138C, поэтому макрос площади остаётс
 | Путь | Источник | Реализация |
 |---|---|---|
 | Умножение | `besm6_fpu_pkg::me_multiply` | **два поведенческих знаковых `*`**: `man*a` (41×21) и `man*b` (41×20), плюс 64-битное сложение/сдвиг; без FSM |
-| Деление | `besm6_fpu_pkg::nr_div` / `besm6_fpu_unit::fpu_div_group_step` | 40-итерационное non-restoring **shift-add**; конвейер выполняет 2 итерации/такт; без `*` |
+| Деление | `besm6_fpu_pkg::nr_div` / `besm6_fpu_unit::fpu_div_group_step` | 40-итерационное non-restoring **shift-add**; конвейер выполняет **1 итерацию/такт** (`DIV_STEPS_PER_CYCLE=1`; раньше 2 — цепочка 134→112 ячеек); без `*` |
 | Нормализация | `besm6_fpu_pkg::fpu_norm` | развёрнутое сканирование старшего бита (`hb64`), переменные сдвиги, round/overflow/SAT; без `*` |
 
 Отдельные блочные измерения `synth_gowin -family gw5a` (счётчики примитивов
@@ -1049,7 +1049,7 @@ OOC только ядра (`besm6_core_pipe_ooc`):
 - `tests/test_besm6_fpu_unit.py` — исходный путь, 23 844 проверки, PASS.
 - `tests/test_besm6_fpu_dsp.py` — `-DBESM6_GOWIN_DSP` + поведенческая модель
   `MULT12X12`: те же 23 844 проверки (включая 45-битный делитель и его границу
-  DIV в 1..21 такт), плюс прямое сравнение `besm6_fpu_mul` против `me_multiply`
+  DIV в 1..41 такт), плюс прямое сравнение `besm6_fpu_mul` против `me_multiply`
   на наборе граничных случаев и 300 000 детерминированно-случайных пар
   операндов, PASS.
 - `test_besm6_core_pipe_isa_sweep`, `test_besm6_core_pipe_lockstep`,
