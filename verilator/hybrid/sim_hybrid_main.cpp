@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "verilated.h"
-#include "Vtb_besm6_machine_tb.h"
+#include "Vbesm6_machine_tb.h"
 
 #include "../../hybrid/media_dpi.h"
 
@@ -254,12 +254,14 @@ int main(int argc, char** argv) {
     g_ctx = &ctx;
 
     const char* keys = nullptr;
+    const char* text_out = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "+KEYS=", 6) == 0) keys = argv[i] + 6;
+        if (std::strncmp(argv[i], "+TEXT_OUT=", 10) == 0) text_out = argv[i] + 10;
         if (std::strcmp(argv[i], "+HEADLESS=1") == 0) g_headless = true;
     }
 
-    Vtb_besm6_machine_tb top{&ctx, ""};
+    Vbesm6_machine_tb top{&ctx, ""};
     besm6_media_dpi_set_input_enabled(1);
     push_scripted_lines(keys);
 
@@ -297,6 +299,17 @@ int main(int argc, char** argv) {
     const double sim_s = static_cast<double>(ctx.time()) / 1e9;
     std::printf("HYBRID_KEYBOARD_PERF wall_s=%.3f sim_s=%.3f speed=%.4f\n",
                 wall_s, sim_s, wall_s > 0.0 ? sim_s / wall_s : 0.0);
+    if (text_out != nullptr) {
+        const std::string utf8 = wide_to_utf8(g_text);
+        if (FILE* f = std::fopen(text_out, "wb")) {
+            std::fwrite(utf8.data(), 1, utf8.size(), f);
+            std::fclose(f);
+            std::printf("HYBRID_KEYBOARD_TEXT chars=%zu path=%s\n",
+                        utf8.size(), text_out);
+        } else {
+            std::fprintf(stderr, "cannot write text: %s\n", text_out);
+        }
+    }
     std::fflush(stdout);
     return 0;
 }

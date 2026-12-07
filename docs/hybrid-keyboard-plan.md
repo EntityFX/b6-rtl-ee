@@ -882,3 +882,49 @@ g++ -std=c++17 -I hybrid/vendor \
 
 Всё выше — source-level план; эскизы кода помечены как эскизы и требуют
 компиляции/направленных тестов перед включением в default-путь.
+
+---
+
+## 10. Статус скриптованного ввода (2026-12-08)
+
+Пункт 4 из §0 закрыт: интерактивные игры можно прогонять **детерминированно**,
+без ручного ввода, и в C#-референсе, и в hybrid.
+
+Инструменты:
+
+- `tools/CSharpBridge --keys <csv>` — очередь строк для E71 (по умолчанию
+  поведение прежнее: интерактивный ввод запрещён). Есть `--keys-file` и
+  `--keys-eof throw|eof`; `reference.json` получает `scriptedInput`.
+- `dub_regression.py --keys <csv>` — тот же сценарий уходит в C#
+  (`--keys`) и в keyboard-hybrid (`+KEYS=`); `--plusarg` добавляет
+  произвольный plusarg (например, `+HEADLESS=1`).
+- `verilator/hybrid/sim_hybrid_main.cpp` — `+KEYS=W,A,S,D,Q`,
+  `+HEADLESS=1`, `+TEXT_OUT=<file>` (дамп экрана в UTF-8 после STOP).
+  Исправлен устаревший Verilator-префикс (`Vbesm6_machine_tb`).
+
+Команды:
+
+```powershell
+# 1. C#-референс для 2048 (STOP, 10 088 621 инструкций, SCORE 8 / MOVES 4)
+tools\CSharpBridge\bin\Release\net8.0\CSharpBridge.exe `
+  C:\projects\besm6.net C:\projects\besm6.net\examples\games\2048.dub `
+  $env:TEMP\opencode\cskeys-2048 30000000 --keys "W,A,S,D,Q"
+
+# 2. Сборка keyboard-hybrid
+pwsh -File verilator/hybrid/build_hybrid_machine.ps1 -Keyboard -Opt 2 -CxxOpt -O2
+
+# 3. Тот же сценарий на RTL, сравнение штатное
+python -X utf8 tools\dub_regression.py --out-root $env:TEMP\opencode\2048-kb `
+  --hybrid-exe $env:TEMP\opencode\vlmachine\hybrid-kb\build\Vbesm6_machine_tb.exe `
+  --only games/2048 --keys "W,A,S,D,Q" --plusarg +HEADLESS=1 `
+  --instr-limit 30000000 --maxc 80000000
+```
+
+Ограничения (не «баги машины»):
+
+- E71 линейный: пустая строка — не EOF; 2048 завершается только `Q`.
+- `--keys` работает для hosted-референса; `--native-hardware` путь к очереди
+  не подключён.
+- Клавиши не валидируются: неверная/исчерпанная последовательность при
+  `--keys-eof throw` падает так же, как обычный интерактив.
+

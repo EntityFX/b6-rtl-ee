@@ -443,13 +443,15 @@ CSHARP_ENV_FLAGS = (
 
 def csharp_reference_key(job: Path, instr_limit: int,
                          reference_identity: str,
-                         tapes_identity: str) -> str:
+                         tapes_identity: str,
+                         keys: str | None = None) -> str:
     payload = {
         "schema": CSHARP_CACHE_SCHEMA,
         "jobSha256": sha256_file(job),
         "instrLimit": int(instr_limit),
         "reference": reference_identity,
         "tapes": tapes_identity,
+        "keys": keys,
         "env": {name: os.environ.get(name) for name in CSHARP_ENV_FLAGS},
     }
     return hashlib.sha256(
@@ -1148,6 +1150,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         # fixture directory for a later run with the same inputs.
         csharp_cmd = csharp_prefix + [
             str(repo), str(job), str(csharp_dir), str(config["instr_limit"])]
+        if config.get("keys"):
+            csharp_cmd += ["--keys", str(config["keys"])]
         record["commands"]["csharp"] = csharp_cmd
         csharp_key = None
         cache_hit = False
@@ -1155,7 +1159,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             csharp_key = csharp_reference_key(
                 job, int(config["instr_limit"]),
                 config["csharp_reference_identity"],
-                config["tapes_identity"])
+                config["tapes_identity"],
+                config.get("keys"))
             cache_hit = csharp_cache.load(csharp_key, csharp_dir)
         if cache_hit:
             record["timings"]["csharp"] = 0.0
@@ -1265,6 +1270,13 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         if int(cpu.get("h", 0)):
             plusargs.append("+BOOTH=1")
         plusargs.extend(media_plusargs)
+        if config.get("keys"):
+            if hybrid_exe is None:
+                raise UnsupportedError(
+                    "--keys needs a keyboard hybrid build (--hybrid-exe); "
+                    "the Icarus media model cannot inject terminal lines")
+            plusargs.append("+KEYS=" + str(config["keys"]))
+        plusargs.extend(config.get("extra_plusargs") or [])
 
         # 4. One compiled harness is reused for every job in the run.  With a
         # hybrid executable, skip Icarus entirely and run the same plusargs
@@ -1639,6 +1651,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="run this prebuilt hybrid Verilator executable "
                              "instead of compiling and running Icarus; the "
                              "plusargs, parser and comparisons are unchanged")
+    parser.add_argument("--keys", default=None, metavar="LINES",
+                        help="scripted terminal input lines, comma-separated "
+                             "(e.g. 'W,A,S,D,Q'); passed to CSharpBridge as "
+                             "--keys and to a keyboard hybrid build as +KEYS=")
+    parser.add_argument("--plusarg", action="append", default=[],
+                        metavar="ARG",
+                        help="extra simulator plusarg (repeatable), e.g. "
+                             "--plusarg +HEADLESS=1")
     parser.add_argument("--pipe-core", action="store_true",
                         help="compile the machine with -DBESM6_PIPE_CORE "
                              "(pipeline CPU; default: golden besm6_core)")
@@ -1796,6 +1816,8 @@ def main(argv: list[str] | None = None) -> int:
         "hybridExe": str(hybrid_exe) if hybrid_exe is not None else None,
         "runner": "hybrid" if hybrid_exe is not None else "icarus",
         "defines": defines,
+        "keys": args.keys,
+        "extra_plusargs": list(args.plusarg),
         "csharpTimeout": args.csharp_timeout,
         "exportTimeout": args.export_timeout,
         "simTimeout": args.sim_timeout,
@@ -1858,6 +1880,7 @@ def main(argv: list[str] | None = None) -> int:
         "export_timeout": args.export_timeout,
         "sim_timeout": args.sim_timeout,
         "max_report": args.max_report,
+        "keys": args.keys,
         "csharp_reference_identity": csharp_identity,
         "tapes_identity": tapes_identity,
         "trace_on_fail": args.trace_on_fail,
