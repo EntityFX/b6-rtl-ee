@@ -125,7 +125,8 @@ module besm6_font5x10 (
   logic [4:0]  row_bits;
 
   always_comb begin
-    g = (code >= 8'h20 && code <= 8'h7e) ? glyph5x7(code) : 35'd0;
+    // The table's default entry is blank, so the range test is redundant.
+    g = glyph5x7(code);
     bitmap = 8'h00;
     src_row = 3'd0;
     row_bits = 5'd0;

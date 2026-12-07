@@ -75,12 +75,16 @@
     b6_to_q60 = v;
   endfunction
 
-  function automatic logic [47:0] b6_sin(input logic [47:0] w);
+  // Shared sin/cos.  The range reduction and 60-step CORDIC are identical for
+  // both functions; only the quadrant select differs.  Returning {sin, cos}
+  // keeps one range-reduction/CORDIC copy instead of two fully inlined chains.
+  function automatic logic [95:0] b6_sincos(input logic [47:0] w);
     logic signed [191:0] x, r, rem;
     logic signed [127:0] cs;
     logic signed [63:0] z60, c62, s62;
     logic [1:0] k;
-    logic [47:0] sb, cb;
+    logic [47:0] sb, cb, nsb, ncb;
+    logic [47:0] s_out, c_out;
     logic [191:0] ar;
     x = b6_to_fp(w);
     if (x < 0) begin r = -((-x) % TWO_PI); r = r + TWO_PI; end
@@ -98,43 +102,15 @@
       c62 = cs[127:64]; s62 = cs[63:0];
       sb = fp60_to_b6(s62); cb = fp60_to_b6(c62);
     end
+    nsb = b6_neg(sb);
+    ncb = b6_neg(cb);
     case (k)
-      2'd0: b6_sin = sb;
-      2'd1: b6_sin = cb;
-      2'd2: b6_sin = b6_neg(sb);
-      default: b6_sin = b6_neg(cb);
+      2'd0: begin s_out = sb;  c_out = cb;  end
+      2'd1: begin s_out = cb;  c_out = nsb; end
+      2'd2: begin s_out = nsb; c_out = ncb; end
+      default: begin s_out = ncb; c_out = sb; end
     endcase
-  endfunction
-
-  function automatic logic [47:0] b6_cos(input logic [47:0] w);
-    logic signed [191:0] x, r, rem;
-    logic signed [127:0] cs;
-    logic signed [63:0] z60, c62, s62;
-    logic [1:0] k;
-    logic [47:0] sb, cb;
-    logic [191:0] ar;
-    x = b6_to_fp(w);
-    if (x < 0) begin r = -((-x) % TWO_PI); r = r + TWO_PI; end
-    else r = x % TWO_PI;
-    if (r < QUARTER) begin k = 2'd0; rem = r; end
-    else if (r < THREEQ) begin k = 2'd1; rem = r - HALFPI; end
-    else if (r < FIVEQ) begin k = 2'd2; rem = r - PI; end
-    else if (r < SEVENQ) begin k = 2'd3; rem = r - THREEH; end
-    else begin k = 2'd0; rem = r - TWO_PI; end
-    ar = rem[191] ? (-rem) : rem;
-    if (ar < (192'd1 << 108)) begin
-      sb = fp192_to_b6(rem, 128); cb = ONE_B;
-    end else begin
-      z60 = 64'(rem >>> 68); cs = cordic_rot(z60);
-      c62 = cs[127:64]; s62 = cs[63:0];
-      sb = fp60_to_b6(s62); cb = fp60_to_b6(c62);
-    end
-    case (k)
-      2'd0: b6_cos = cb;
-      2'd1: b6_cos = b6_neg(sb);
-      2'd2: b6_cos = b6_neg(cb);
-      default: b6_cos = sb;
-    endcase
+    b6_sincos = {s_out, c_out};
   endfunction
 
   function automatic logic [47:0] b6_atan(input logic [47:0] w);

@@ -220,6 +220,12 @@ package besm6_fpu_pkg;
         x = -x;
         neg = ~neg;
       end
+      // me_man() hands in a sign-extended 41-bit mantissa, so |man| and |x|
+      // fit in 41 bits (the extreme is |-2^40| = 2^40).  Masking the
+      // sign-extension makes the upper operand bits constant zero for the two
+      // multipliers below, without changing the numeric value or the tail.
+      man = man & B41;
+      x   = x   & B41;
       a = x[40:20];
       b = x[19:0];
       mr = man * $signed({44'd0, b});

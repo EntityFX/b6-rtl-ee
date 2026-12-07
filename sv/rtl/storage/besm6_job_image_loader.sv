@@ -133,14 +133,17 @@ module besm6_job_image_loader (
 
         ST_FETCH: begin
           if (beat_valid_i && !end_seen_q) begin
-            // Consume one byte.
+            // Consume one byte.  Bytes arrive little-endian, so each new byte
+            // is shifted in at the top while the accumulator shifts right:
+            // after six bytes acc_q is exactly the 48-bit media word, with
+            // byte 0 in [7:0].  Fixed shifts, no lane-indexed shifter.
             if (acc_count_q == 3'd5) begin
-              wdata_q     <= acc_q | ({40'd0, beat_byte_data_i} << 40);
+              wdata_q     <= {beat_byte_data_i, acc_q[47:8]};
               acc_q       <= 48'd0;
               acc_count_q <= 3'd0;
               state       <= ST_WRITE;
             end else begin
-              acc_q <= acc_q | ({40'd0, beat_byte_data_i} << (acc_count_q * 8));
+              acc_q       <= {beat_byte_data_i, acc_q[47:8]};
               acc_count_q <= acc_count_q + 3'd1;
               state       <= ST_RD;
             end

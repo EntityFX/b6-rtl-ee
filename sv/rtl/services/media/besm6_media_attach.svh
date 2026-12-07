@@ -59,9 +59,9 @@
       // mount below raises it for exactly one cycle.
       attach_pulse_q <= 1'b0;
       if (e70_unit_write_commit)
-        // unit 24..55 is already range-checked by e70_unit_write_commit; the
-        // low five bits minus 24 give the 32-entry bank index.
-        unit_dirty_q[ctrl_q[16:12] - DISK_BASE[4:0]] <= 1'b1;
+        // c_disk_idx is the decoded in-range bank index (unit - 24); the
+        // commit condition guarantees the disk branch populated it.
+        unit_dirty_q[c_disk_idx] <= 1'b1;
       if (mount_ev) begin
         // Generic commit for a host configuration write, E57 ASSIGN and the
         // E70 lazy mount.  Slot/attach state commits in this cycle; the

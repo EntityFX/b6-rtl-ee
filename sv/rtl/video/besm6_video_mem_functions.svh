@@ -1,3 +1,20 @@
+  // True when `col` falls inside the repeated word-field columns.
+  function automatic logic mem_word_col(input logic [COL_W-1:0] col);
+    mem_word_col = (col >= COL_W'(MEM_WORD0)) &&
+                   (col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE));
+  endfunction
+
+  // Index of the word field that starts at or before `col`.  This replaces the
+  // per-column compare-and-select loop with one small selector.
+  function automatic logic [2:0] mem_word_sel(input logic [COL_W-1:0] col);
+    automatic int k, sel;
+    sel = 0;
+    for (k = 0; k < MEM_WPR; k = k + 1)
+      if (int'(col) >= (MEM_WORD0 + k * MEM_WORD_STRIDE))
+        sel = k;
+    mem_word_sel = 3'(sel);
+  endfunction
+
   function automatic logic [7:0] mem_char(input logic [ROW_W-1:0] row,
                                            input logic [COL_W-1:0] col,
                                            input logic [47:0] word,
@@ -5,8 +22,9 @@
                                            input logic valid);
     automatic logic [7:0] c;
     automatic logic [16:0] row_addr;
+    automatic int k;
     c = SPACE;
-    row_addr = base + 17'((row - 5'(TEXT_TOP)) * MEM_WPR);
+    row_addr = base + 17'((row - ROW_W'(TEXT_TOP)) * MEM_WPR);
 
     if (row == 5'd0) begin
       // BESM-6 MEMORY DUMP  BASE <5/6>  PC <5>  EA <5>
@@ -33,7 +51,8 @@
       case (col)
         7'd0: c = "A"; 7'd1: c = "D"; 7'd2: c = "D"; 7'd3: c = "R";
         default: begin
-          for (int k = 0; k < MEM_WPR; k = k + 1) begin
+          if (mem_word_col(col)) begin
+            k = int'(mem_word_sel(col));
             if (col == 7'(MEM_WORD0 + k * MEM_WORD_STRIDE))
               c = "+";
             else if (col == 7'(MEM_WORD0 + k * MEM_WORD_STRIDE + 1))
@@ -44,13 +63,11 @@
     end else if (row >= ROW_W'(TEXT_TOP) && row < ROW_W'(TEXT_TOP + MEM_ROWS)) begin
       if (col < 7'(MEM_ADDR_DIGITS)) begin
         c = oct_addr_char(row_addr, MEM_ADDR_DIGITS, 0, col);
-      end else if (valid) begin
-        for (int k = 0; k < MEM_WPR; k = k + 1) begin
-          if ((col >= 7'(MEM_WORD0 + k * MEM_WORD_STRIDE)) &&
-              (col <= 7'(MEM_WORD0 + k * MEM_WORD_STRIDE + 20)))
-            c = oct_field_char({16'd0, word}, 16,
-                               MEM_WORD0 + k * MEM_WORD_STRIDE, col);
-        end
+      end else if (valid && mem_word_col(col)) begin
+        k = int'(mem_word_sel(col));
+        if (col <= 7'(MEM_WORD0 + k * MEM_WORD_STRIDE + 20))
+          c = oct_field_char({16'd0, word}, 16,
+                             MEM_WORD0 + k * MEM_WORD_STRIDE, col);
       end
     end else if (row == ROW_W'(MEM_LEGEND_ROW)) begin
       // Key legend below the data rows.

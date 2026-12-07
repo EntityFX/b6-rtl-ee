@@ -626,31 +626,21 @@ module besm6_video_text
   // the matching word in the following data cycle.
   always_comb begin
     int wc;
-    int ci;
     dump_idx_o = 7'd0;
     // The title and column header occupy logical rows 0 and 1, so data rows
     // start at framebuffer row 2*TEXT_TOP.  dump_idx_o is the word index for
     // the cell in the *next* data cycle, exactly like the page-ring read.
-    // Word select is a small compare tree, not a division by MEM_WORD_STRIDE.
     if (page_pre_busy && (page_sel_i == 2'd2) && mem_view_i &&
         (page_pre_row >= ROW_W'(2 * TEXT_TOP)) &&
         (page_pre_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
-        (page_pre_col >= COL_W'(MEM_WORD0)) &&
-        (page_pre_col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE))) begin
-      wc = 0;
-      for (ci = 0; ci < MEM_WPR; ci = ci + 1)
-        if (int'(page_pre_col) >= (MEM_WORD0 + ci * MEM_WORD_STRIDE))
-          wc = ci;
+        mem_word_col(page_pre_col)) begin
+      wc = int'(mem_word_sel(page_pre_col));
       dump_idx_o = 7'((page_pre_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
     end else if (rnd_active && (rnd_page == 2'd2) && mem_view_i &&
         (rnd_row >= ROW_W'(2 * TEXT_TOP)) &&
         (rnd_row < ROW_W'(2 * TEXT_TOP + MEM_ROWS)) &&
-        (rnd_col >= COL_W'(MEM_WORD0)) &&
-        (rnd_col < COL_W'(MEM_WORD0 + MEM_WPR * MEM_WORD_STRIDE))) begin
-      wc = 0;
-      for (ci = 0; ci < MEM_WPR; ci = ci + 1)
-        if (int'(rnd_col) >= (MEM_WORD0 + ci * MEM_WORD_STRIDE))
-          wc = ci;
+        mem_word_col(rnd_col)) begin
+      wc = int'(mem_word_sel(rnd_col));
       dump_idx_o = 7'((rnd_row - ROW_W'(2 * TEXT_TOP)) * MEM_WPR + wc);
     end
   end

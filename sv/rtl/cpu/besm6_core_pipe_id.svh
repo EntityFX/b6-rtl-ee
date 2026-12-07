@@ -116,23 +116,14 @@
         endcase
     end
 
+    // The decoder raises d_fp_active only for the floating group, so it already
+    // encodes the 20-opcode FPU set.  Reusing that output avoids a second
+    // 20-way opcode compare in ID.
     logic id_is_fpu;
-    always_comb begin
-        id_is_fpu = 1'b0;
-        unique case (id_opcode)
-            OP_A_PLUS_X, OP_A_MINUS_X, OP_X_MINUS_A, OP_AMX,
-            OP_A_MUL_X, OP_A_DIV_X,
-            OP_E_PLUS_X, OP_E_MINUS_X, OP_E_PLUS_N, OP_E_MINUS_N,
-            OP_AVX, OP_ARX, OP_APX, OP_AUX, OP_ACX, OP_ANX,
-            OP_ASX, OP_ASN, OP_RTE, OP_YTA:
-                id_is_fpu = 1'b1;
-            default:
-                id_is_fpu = 1'b0;
-        endcase
-    end
+    assign id_is_fpu = d_fp_active;
 
     logic id_is_ext;
-    assign id_is_ext = d_extracode && !id_is_fpu;
+    assign id_is_ext = d_extracode && !d_fp_active;
 
     // ReturnFromInterrupt: IJ executed while SupervisorMode != Mathematical is
     // the C# return operation, not a new extracode vector.  It forms no EA and

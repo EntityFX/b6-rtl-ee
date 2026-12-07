@@ -708,18 +708,14 @@ module besm6_fpu_unit (
 
     logic [96:0] slow_final;
     logic [63:0] div_zero_test;
-    logic [95:0] anx_shift;
     logic [5:0]  anx_hb;
     logic [5:0]  anx_msb;
-    int          anx_nbits;
 
     always_comb begin
         slow_final    = {1'b0, prev_y_q, 48'd0};
         div_zero_test = {16'd0, val_q} ^ ({16'd0, val_q} << 1);
-        anx_shift     = 96'd0;
         anx_hb        = 6'd48;
         anx_msb       = 6'd48;
-        anx_nbits     = 0;
 
         case (op_q)
             FPU_PACK: begin
@@ -738,9 +734,13 @@ module besm6_fpu_unit (
                 if (acc_q != 48'd0) begin
                     anx_msb   = fpu_msb48(acc_q);        // msb index 0..47
                     anx_hb    = 6'd48 - anx_msb;         // fpu_highest_bit
-                    anx_nbits = anx_msb;                 // nbits = 48 - hb
-                    anx_shift = fpu_shift(acc_q, prev_y_q, anx_nbits);
-                    slow_final = {1'b0, anx_shift[47:0],
+                    // fpu_exec keeps only sh[47:0] from fpu_shift for ANX.
+                    // That is y4 = acc << (48 - anx_msb), i.e. a pure left
+                    // shift; for anx_msb = 0 the amount is 48 and the result
+                    // is zero, matching fpu_shift's nbits == 0 branch.  Using
+                    // only the left half removes the unused right-shift path
+                    // of the bidirectional barrel shifter from the slow path.
+                    slow_final = {1'b0, (acc_q << (6'd48 - anx_msb)),
                                   fpu_cyclic_add({42'd0, anx_hb}, val_q)};
                 end else begin
                     slow_final = {1'b0, 48'd0,

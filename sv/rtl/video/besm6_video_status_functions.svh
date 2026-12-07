@@ -1,3 +1,38 @@
+  // Shared status words.  Each word is selected once per formatter call and
+  // then sliced, instead of duplicating a per-letter ternary at every column.
+  function automatic logic [31:0] status_core_text(input logic mode);
+    status_core_text = mode ? "PIPE" : "GOLD";
+  endfunction
+
+  function automatic logic [31:0] status_state_text(input logic halt,
+                                                    input logic trap);
+    if (trap)
+      status_state_text = "TRAP";
+    else if (halt)
+      status_state_text = "HALT";
+    else
+      status_state_text = "RUN ";
+  endfunction
+
+  function automatic logic [31:0] status_page_text(input logic [1:0] p);
+    case (p)
+      2'd0: status_page_text = "ACPU";
+      2'd1: status_page_text = "TERM";
+      2'd2: status_page_text = "DBG ";
+      default: status_page_text = "MENU";
+    endcase
+  endfunction
+
+  function automatic logic [15:0] status_ok_text(input logic ok);
+    status_ok_text = ok ? "OK" : "NO";
+  endfunction
+
+  // CPI hex field, shared by the status bar and the DEBUG page.
+  function automatic logic [7:0] cpi_hex_char(input int start,
+                                              input logic [6:0] col);
+    cpi_hex_char = hex_at({48'd0, cpi_value}, start, 4, col);
+  endfunction
+
   function automatic logic [7:0] status_oct_field(input logic which,
                                                    input int start,
                                                    input logic [6:0] col);
@@ -29,33 +64,19 @@
 
   function automatic logic [7:0] status_char(input logic [ROW_W-1:0] row,
                                              input logic [COL_W-1:0] col);
-    automatic logic [7:0] c;
-    automatic logic [7:0] core_0, core_1, core_2, core_3;
-    automatic logic [7:0] st_0, st_1, st_2, st_3;
-    automatic logic [7:0] pn_0, pn_1, pn_2, pn_3;
+    automatic logic [7:0]  c;
+    automatic logic [31:0] core_w, state_w;
+    automatic logic [31:0] page_w;
+    automatic logic [15:0] sd_w, fat_w;
     c = SPACE;
 
-    core_0 = core_mode_i ? "P" : "G";
-    core_1 = core_mode_i ? "I" : "O";
-    core_2 = core_mode_i ? "P" : "L";
-    core_3 = core_mode_i ? "E" : "D";
+    core_w  = status_core_text(core_mode_i);
+    state_w = status_state_text(halt_i, trap_i);
+    page_w  = status_page_text(page_sel_i);
+    sd_w    = status_ok_text(sd_ok_i);
+    fat_w   = status_ok_text(fat_ok_i);
 
-    if (trap_i) begin
-      st_0 = "T"; st_1 = "R"; st_2 = "A"; st_3 = "P";
-    end else if (halt_i) begin
-      st_0 = "H"; st_1 = "A"; st_2 = "L"; st_3 = "T";
-    end else begin
-      st_0 = "R"; st_1 = "U"; st_2 = "N"; st_3 = " ";
-    end
-
-    case (page_sel_i)
-      2'd0: begin pn_0 = "A"; pn_1 = "C"; pn_2 = "P"; pn_3 = "U"; end
-      2'd1: begin pn_0 = "T"; pn_1 = "E"; pn_2 = "R"; pn_3 = "M"; end
-      2'd2: begin pn_0 = "D"; pn_1 = "B"; pn_2 = "G"; pn_3 = " "; end
-      default: begin pn_0 = "M"; pn_1 = "E"; pn_2 = "N"; pn_3 = "U"; end
-    endcase
-
-    if (row == 5'd0) begin
+    if (row == ROW_W'(0)) begin
       // BESM-6  UP HH:MM:SS  RET <22 octal>  CPI(h) <4 hex>
       case (col)
         7'd0:  c = "B";
@@ -87,42 +108,42 @@
           if (col >= 7'd23 && col <= 7'd51)
             c = status_oct_field(1'b0, 23, col);
           else if (col >= 7'd60 && col <= 7'd63)
-            c = hex_at({48'd0, cpi_value}, 60, 4, col);
+            c = cpi_hex_char(60, col);
         end
       endcase
-    end else if (row == 5'd1) begin
+    end else if (row == ROW_W'(1)) begin
       // CORE PIPE  SD OK  FAT OK  RUN   PAGE 0 ACPU  CYC <22 octal>
       case (col)
         7'd0: c = "C";
         7'd1: c = "O";
         7'd2: c = "R";
         7'd3: c = "E";
-        7'd5: c = core_0;
-        7'd6: c = core_1;
-        7'd7: c = core_2;
-        7'd8: c = core_3;
+        7'd5: c = core_w[31:24];
+        7'd6: c = core_w[23:16];
+        7'd7: c = core_w[15:8];
+        7'd8: c = core_w[7:0];
         7'd10: c = "S";
         7'd11: c = "D";
-        7'd13: c = sd_ok_i ? "O" : "N";
-        7'd14: c = sd_ok_i ? "K" : "O";
+        7'd13: c = sd_w[15:8];
+        7'd14: c = sd_w[7:0];
         7'd16: c = "F";
         7'd17: c = "A";
         7'd18: c = "T";
-        7'd20: c = fat_ok_i ? "O" : "N";
-        7'd21: c = fat_ok_i ? "K" : "O";
-        7'd23: c = st_0;
-        7'd24: c = st_1;
-        7'd25: c = st_2;
-        7'd26: c = st_3;
+        7'd20: c = fat_w[15:8];
+        7'd21: c = fat_w[7:0];
+        7'd23: c = state_w[31:24];
+        7'd24: c = state_w[23:16];
+        7'd25: c = state_w[15:8];
+        7'd26: c = state_w[7:0];
         7'd28: c = "P";
         7'd29: c = "A";
         7'd30: c = "G";
         7'd31: c = "E";
         7'd33: c = 8'h30 + {6'd0, page_sel_i};
-        7'd35: c = pn_0;
-        7'd36: c = pn_1;
-        7'd37: c = pn_2;
-        7'd38: c = pn_3;
+        7'd35: c = page_w[31:24];
+        7'd36: c = page_w[23:16];
+        7'd37: c = page_w[15:8];
+        7'd38: c = page_w[7:0];
         7'd40: c = "C";
         7'd41: c = "Y";
         7'd42: c = "C";

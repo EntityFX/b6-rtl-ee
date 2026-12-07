@@ -7,7 +7,7 @@
 // M3a closes the ordinary-instruction subset described in
 // docs/pipeline.md:
 //
-//   * ID  : besm6_decoder, besm6_address_unit, A/Y/R/C/M reads, forwarding;
+//   * ID  : besm6_decoder, direct M/EA select, A/Y/R/C/M reads, forwarding;
 //   * EX  : besm6_alu, load issue by effective address, store-data capture,
 //           branch resolve and IF redirect;
 //   * WB  : memory wait/ready, load capture, store commit, the *only*

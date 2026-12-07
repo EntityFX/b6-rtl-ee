@@ -37,7 +37,7 @@
         if (state_q == W_MEMREQ) begin
           mem_req_o   = 1'b1;
           mem_write_o = (op_q == C_S75);
-          mem_addr_o  = ea_q & 15'h7FFF;
+          mem_addr_o  = sys_ea;
           mem_wdata_o = a_q;
         end
       end

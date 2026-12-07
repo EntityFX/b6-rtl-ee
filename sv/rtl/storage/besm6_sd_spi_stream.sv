@@ -197,7 +197,6 @@ module besm6_sd_spi_stream #(
   logic [15:0]  retry_cnt;
   logic [15:0]  byte_wait;
   logic [12:0]  data_idx;
-  logic [31:0]  sector_arg;
   logic         high_capacity_q;
 
   // Streaming read side: one staged data byte, start/done pulses, error pulse.
@@ -247,7 +246,6 @@ module besm6_sd_spi_stream #(
       retry_cnt        <= 16'd0;
       byte_wait        <= 16'd0;
       data_idx         <= 13'd0;
-      sector_arg       <= 32'd0;
       high_capacity_q  <= 1'b0;
       rd_start_q       <= 1'b0;
       rd_done_q        <= 1'b0;
@@ -483,7 +481,6 @@ module besm6_sd_spi_stream #(
           S_IDLE: begin
             sd_cs_n_o <= 1'b1;
             if (rd_req_i && init_done_q) begin
-              sector_arg <= rd_sector_i;
               cmd_buf    <= make_cmd(6'd17, block_arg(rd_sector_i), 8'h01);
               cmd_next   <= S_READ_CMD;
               extra_cnt  <= 3'd0;
@@ -491,7 +488,6 @@ module besm6_sd_spi_stream #(
               byte_wait  <= 16'd0;
               state      <= S_CMD_SEND;
             end else if (wr_req_i && init_done_q) begin
-              sector_arg <= wr_sector_i;
               cmd_buf    <= make_cmd(6'd24, block_arg(wr_sector_i), 8'h01);
               cmd_next   <= S_WRITE_CMD;
               extra_cnt  <= 3'd0;
@@ -714,9 +710,6 @@ module besm6_sd_spi_stream #(
 
   assign status_o = {2'b00, init_done_q, init_error_q,
                      high_capacity_q, busy_o, 2'b00};
-
-  logic unused_sector;
-  assign unused_sector = ^sector_arg;
 endmodule
 
 `endif  // BESM6_SD_SPI_STREAM_SV

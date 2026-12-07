@@ -71,9 +71,10 @@ module besm6_fat_file_stream (
   logic [31:0] fat_lba_q;
   logic [31:0] data_lba_q;
   logic        fat32_q;
-  logic [31:0] fat_off_q;
+  logic [8:0]  fat_off_q;
   logic [31:0] rd_lba_q;
   logic [31:0] next_cluster_c;
+  logic [31:0] start_lba_c;
 
   // Held beat.
   logic        beat_valid_q;
@@ -119,7 +120,7 @@ module besm6_fat_file_stream (
 
   // The buffer byte port is shared: FAT-entry reads while parsing, otherwise
   // the consumer's data-sector window.
-  assign fat_byte_addr = fat_off_q[8:0] + {6'd0, ld_idx_q};
+  assign fat_byte_addr = fat_off_q + {6'd0, ld_idx_q};
   assign buf_byte_addr = (state == ST_FAT_LD) ? fat_byte_addr
                                               : beat_byte_addr_i;
   assign beat_byte_data_o = buf_byte_data;
@@ -149,6 +150,10 @@ module besm6_fat_file_stream (
                   {24'd0, sec};
   endfunction
 
+  // Start-cluster LBA: one shared network for the begin and restart paths.
+  assign start_lba_c = cluster_lba(first_cluster_i, sectors_per_cluster_i,
+                                   data_lba_i, 8'd0);
+
   assign next_cluster_c = fat32_q
       ? {fat_q[3], fat_q[2], fat_q[1], fat_q[0]}
       : {16'd0, fat_q[1], fat_q[0]};
@@ -165,7 +170,7 @@ module besm6_fat_file_stream (
       fat_lba_q        <= 32'd0;
       data_lba_q       <= 32'd0;
       fat32_q          <= 1'b0;
-      fat_off_q        <= 32'd0;
+      fat_off_q        <= 9'd0;
       rd_lba_q         <= 32'd0;
       beat_valid_q     <= 1'b0;
       beat_last_q      <= 1'b0;
@@ -190,8 +195,7 @@ module besm6_fat_file_stream (
               error_q <= 1'b1;
               state   <= ST_ERROR;
             end else begin
-              rd_lba_q <= cluster_lba(first_cluster_i, sectors_per_cluster_i,
-                                      data_lba_i, 8'd0);
+              rd_lba_q <= start_lba_c;
               state    <= ST_SEC_REQ;
             end
           end
@@ -224,14 +228,16 @@ module besm6_fat_file_stream (
               remaining_q <= remaining_q - 32'd512;
               if (sec_in_cluster_q + 8'd1 < spc_q) begin
                 sec_in_cluster_q <= sec_in_cluster_q + 8'd1;
-                rd_lba_q <= cluster_lba(cur_cluster_q, spc_q, data_lba_q,
-                                        sec_in_cluster_q + 8'd1);
+                // Sectors inside a cluster are contiguous.
+                rd_lba_q <= rd_lba_q + 32'd1;
                 state    <= ST_SEC_REQ;
               end else begin
-                fat_off_q <= fat32_q ? ((cur_cluster_q * 4) & 32'h1FF)
-                                     : ((cur_cluster_q * 2) & 32'h1FF);
-                rd_lba_q  <= fat_lba_q + (fat32_q ? ((cur_cluster_q * 4) >> 9)
-                                                  : ((cur_cluster_q * 2) >> 9));
+                // 2/4-byte FAT entry: LBA byte offset>>9, in-sector offset
+                // is its low 9 bits.
+                fat_off_q <= fat32_q ? {cur_cluster_q[6:0], 2'b00}
+                                     : {cur_cluster_q[7:0], 1'b0};
+                rd_lba_q  <= fat_lba_q + (fat32_q ? (cur_cluster_q >> 7)
+                                                  : (cur_cluster_q >> 8));
                 state     <= ST_FAT_REQ;
               end
             end
@@ -294,8 +300,7 @@ module besm6_fat_file_stream (
             fat_lba_q        <= fat_lba_i;
             data_lba_q       <= data_lba_i;
             fat32_q          <= fat32_i;
-            rd_lba_q <= cluster_lba(first_cluster_i, sectors_per_cluster_i,
-                                    data_lba_i, 8'd0);
+            rd_lba_q         <= start_lba_c;
           end
         end
 

@@ -403,6 +403,7 @@ module besm6_sd_loader_top #(
   // ---------------------------------------------------------------------
   // FAT directory reader and file streamer.
   // ---------------------------------------------------------------------
+  logic        entry_valid;
   logic [87:0] entry_name;
   logic [31:0] entry_cluster;
   logic [31:0] entry_size;

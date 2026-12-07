@@ -265,11 +265,13 @@ module besm6_tang_video_ui #(
   logic [3:0]  acpu_scr_prev_q;
   logic [3:0]  acpu_key_pulse;
 
+  logic        acpu_key_en;
+  assign acpu_key_en = (page_q == 2'd0) && !menu_active_i;
   assign acpu_key_src = {
-    menu_end_o     && (page_q == 2'd0) && !menu_active_i,
-    menu_home_o    && (page_q == 2'd0) && !menu_active_i,
-    menu_page_down_o && (page_q == 2'd0) && !menu_active_i,
-    menu_page_up_o && (page_q == 2'd0) && !menu_active_i
+    menu_end_o       && acpu_key_en,
+    menu_home_o      && acpu_key_en,
+    menu_page_down_o && acpu_key_en,
+    menu_page_up_o   && acpu_key_en
   };
 
   always_ff @(posedge clk or posedge rst) begin

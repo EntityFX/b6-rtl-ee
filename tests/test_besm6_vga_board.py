@@ -386,8 +386,9 @@ def test_vga_video_wrapper_synth_compact_is_4_bsram(tmp_path: Path) -> None:
     # Measured baseline on the current compact text core.  This is a mapping
     # regression guard, not a device fit: update it together with any video
     # memory-layout change and re-run the full profile build.
+    # 2026-12-07: the shared video formatters reduced this from >=9000 to 8702.
     assert blocks == 4, (blocks, counts)
-    assert 9000 <= lut <= 13000, (lut, counts)
+    assert 8000 <= lut <= 13000, (lut, counts)
     assert "DPX9B" in output
 
 

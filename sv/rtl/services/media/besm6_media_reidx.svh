@@ -12,11 +12,11 @@
       reidx_done <= 1'b0;
       if (state_q == ST_E57 && !media_config_we_i &&
           ea_q[11] && !ea_q[5]) begin
-        reidx_mask_q <= release_mask(a_in_q);
-        reidx_acc_q  <= unit_indexed_q & ~release_mask(a_in_q);
-        reidx_rel_q  <= unit_indexed_q & release_mask(a_in_q);
+        reidx_mask_q <= reidx_rel_mask;
+        reidx_acc_q  <= unit_indexed_q & ~reidx_rel_mask;
+        reidx_rel_q  <= unit_indexed_q & reidx_rel_mask;
         reidx_busy   <= 1'b1;
-        reidx_scan_go_q <= (unit_indexed_q & release_mask(a_in_q)) != 32'd0;
+        reidx_scan_go_q <= (unit_indexed_q & reidx_rel_mask) != 32'd0;
         reidx_scan_active_q <= 1'b0;
       end else if (reidx_busy) begin
         if (reidx_rel_q == 32'd0) begin

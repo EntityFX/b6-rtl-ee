@@ -165,16 +165,13 @@ module besm6_fat_dir_reader (
   logic [31:0] part_lba_q;
   logic [31:0] fat_lba_q;
   logic [31:0] data_lba_q;
-  logic [31:0] fat_size_q;
   logic [31:0] root_sectors_q;
   logic [31:0] root_cluster_q;
   logic [31:0] cur_cluster_q;
   logic [31:0] root_sec_q;
-  logic [31:0] fat_sec_q;
-  logic [31:0] fat_off_q;
+  logic [8:0]  fat_off_q;
   logic [31:0] rd_lba_q;
   logic [7:0]  spc_q;
-  logic [7:0]  num_fats_q;
   logic [15:0] root_entries_q;
   logic        fat32_q;
   logic [4:0]  ent_idx_q;
@@ -213,7 +210,7 @@ module besm6_fat_dir_reader (
       ST_MBR_REQ, ST_BOOT_REQ, ST_ROOT_REQ, ST_FAT_REQ: sec_req = 1'b1;
       ST_MBR_LD, ST_BOOT_LD: byte_addr = fld_addr(ld_idx_q);
       ST_ROOT_LD:           byte_addr = {ent_idx_q[3:0], 5'd0} + {4'd0, ld_idx_q};
-      ST_FAT_LD:            byte_addr = fat_off_q[8:0] + {7'd0, ld_idx_q[1:0]};
+      ST_FAT_LD:            byte_addr = fat_off_q + {7'd0, ld_idx_q[1:0]};
       default: ;
     endcase
   end
@@ -231,6 +228,7 @@ module besm6_fat_dir_reader (
   logic [15:0] fatsz16_c;
   logic [31:0] fatsz32_c;
   logic [31:0] fat_size_c;
+  logic [31:0] fat_bytes_c;
   logic [31:0] root_secs_c;
   logic [31:0] data_lba_c;
   logic [4:0]  ld_last_c;
@@ -242,9 +240,13 @@ module besm6_fat_dir_reader (
   assign fatsz32_c      = {fld_q[21], fld_q[20], fld_q[19], fld_q[18]};
   assign fat_size_c     = (fatsz16_c != 16'd0) ? {16'd0, fatsz16_c}
                                                : fatsz32_c;
+  // num_fats (BPB byte 16) is stable after the boot-sector parse.  One shared
+  // num_fats*fat_size network feeds both the data and root LBAs, instead of a
+  // second wide multiply in data_lba_c.
+  assign fat_bytes_c    = mul_u8_u32(fld_q[11], fat_size_c);
   assign root_secs_c    = (({16'd0, root_entries_c} * 32) + 511) >> 9;
-  assign data_lba_c     = part_lba_q + {16'd0, reserved_c} +
-                          (fld_q[11] * fat_size_c) + root_secs_c;
+  assign data_lba_c     = part_lba_q + {16'd0, reserved_c} + fat_bytes_c +
+                          root_secs_c;
   // num_fats is an 8-bit BPB field, normally 1 or 2.  The generic 32x8
   // multiplier mapped to a very wide mux/ALU cone in the Gowin flow; a
   // shift-add over the eight bits is smaller and is evaluated only during
@@ -261,7 +263,7 @@ module besm6_fat_dir_reader (
     end
   endfunction
 
-  assign root_lba_c     = fat_lba_q + mul_u8_u32(num_fats_q, fat_size_q);
+  assign root_lba_c     = fat_lba_q + fat_bytes_c;
 
   assign mbr_ok = (fld_q[2] == 8'h04) || (fld_q[2] == 8'h06) ||
                   (fld_q[2] == 8'h0E) || (fld_q[2] == 8'h0B) ||
@@ -315,16 +317,13 @@ module besm6_fat_dir_reader (
       part_lba_q      <= 32'd0;
       fat_lba_q       <= 32'd0;
       data_lba_q      <= 32'd0;
-      fat_size_q      <= 32'd0;
       root_sectors_q  <= 32'd0;
       root_cluster_q  <= 32'd0;
       cur_cluster_q   <= 32'd0;
       root_sec_q      <= 32'd0;
-      fat_sec_q       <= 32'd0;
-      fat_off_q       <= 32'd0;
+      fat_off_q       <= 9'd0;
       rd_lba_q        <= 32'd0;
       spc_q           <= 8'd0;
-      num_fats_q      <= 8'd0;
       root_entries_q  <= 16'd0;
       fat32_q         <= 1'b0;
       ent_idx_q       <= 5'd0;
@@ -429,10 +428,8 @@ module besm6_fat_dir_reader (
             state <= ST_ERROR;
           end else begin
             spc_q          <= fld_q[10];
-            num_fats_q     <= fld_q[11];
             root_entries_q <= root_entries_c;
             fat_lba_q      <= part_lba_q + {16'd0, reserved_c};
-            fat_size_q     <= fat_size_c;
             data_lba_q     <= data_lba_c;
             if (fatsz16_c != 16'd0) begin
               fat32_q     <= 1'b0;
@@ -553,9 +550,10 @@ module besm6_fat_dir_reader (
               state      <= ST_ROOT_REQ;
             end else begin
               // Read this cluster's FAT entry to find the next root cluster.
-              fat_sec_q <= fat_lba_q + ((cur_cluster_q * 4) >> 9);
-              fat_off_q <= (cur_cluster_q * 4) & 32'h1FF;
-              rd_lba_q  <= fat_lba_q + ((cur_cluster_q * 4) >> 9);
+              // FAT32 entries are 4 bytes at cluster*4; the LBA is the byte
+              // offset >> 9 and the in-sector offset is its low 9 bits.
+              fat_off_q <= {cur_cluster_q[6:0], 2'b00};
+              rd_lba_q  <= fat_lba_q + (cur_cluster_q >> 7);
               state     <= ST_FAT_REQ;
             end
           end

@@ -3,9 +3,8 @@
           // the mounted image or zone.  This is not a physical seek model.
           if ((ctrl_unit >= 6'd24) && (ctrl_unit < 6'd56) && ctrl_seek) begin
             state_q <= ST_DONE;
-          end else if (c_disk && (c_unit >= DISK_BASE) &&
-                       (c_unit <= DISK_LAST) &&
-                       !unit_valid_q[c_unit[4:0] - DISK_BASE[4:0]]) begin
+          end else if (c_disk && (ctrl_unit >= DISK_BASE) &&
+                       (ctrl_unit <= DISK_LAST) && !c_disk_unit_valid) begin
             // C# HostedStorageService.Transfers: an unmounted disk is lazily
             // mounted with MountTape(0, unit), which creates an empty
             // read-only 288-zone image.  Bind it to the lowest free catalog

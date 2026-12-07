@@ -166,7 +166,6 @@ module besm6_dub_menu (
   logic        detail_pending_q;
   logic        snap_pending_q;
   logic        snap_start;
-  logic [7:0]  page_seen_q;
 
   logic [31:0] div_dividend_q;
   logic [31:0] div_quot_q;
@@ -180,10 +179,13 @@ module besm6_dub_menu (
   logic [7:0]  sel_eff;
   logic [7:0]  sel_up;
   logic [7:0]  sel_down;
+  logic [7:0]  sel_move;
+  logic [7:0]  page_move;
   logic [7:0]  page_up;
   logic [7:0]  page_down;
   logic [7:0]  last_page;
   logic [7:0]  total_pages;
+  logic        rescan_req;
 
   logic        msg_req;
   logic [2:0]  msg_kind_q;
@@ -245,27 +247,13 @@ module besm6_dub_menu (
       p = 0;
 
       case (kind)
-        MSG_MENU: begin
-          line[p*8 +: 8] = "M"; p = p + 1;
+        MSG_MENU, MSG_SEL: begin
+          // MENU and SEL share the 5-char prefix layout and the decimal-count
+          // conversion; only four prefix letters differ.  One digit network.
+          line[p*8 +: 8] = (kind == MSG_MENU) ? "M" : "S"; p = p + 1;
           line[p*8 +: 8] = "E"; p = p + 1;
-          line[p*8 +: 8] = "N"; p = p + 1;
-          line[p*8 +: 8] = "U"; p = p + 1;
-          line[p*8 +: 8] = " "; p = p + 1;
-          if (v >= 8'd100) begin
-            line[p*8 +: 8] = 8'h30 + (v / 8'd100); p = p + 1;
-            line[p*8 +: 8] = 8'h30 + ((v / 8'd10) % 8'd10); p = p + 1;
-          end else if (v >= 8'd10) begin
-            line[p*8 +: 8] = 8'h30 + (v / 8'd10); p = p + 1;
-          end
-          line[p*8 +: 8] = 8'h30 + (v % 8'd10); p = p + 1;
-          line[p*8 +: 8] = 8'h0D; p = p + 1;
-          line[p*8 +: 8] = 8'h0A;
-        end
-        MSG_SEL: begin
-          line[p*8 +: 8] = "S"; p = p + 1;
-          line[p*8 +: 8] = "E"; p = p + 1;
-          line[p*8 +: 8] = "L"; p = p + 1;
-          line[p*8 +: 8] = " "; p = p + 1;
+          line[p*8 +: 8] = (kind == MSG_MENU) ? "N" : "L"; p = p + 1;
+          line[p*8 +: 8] = (kind == MSG_MENU) ? "U" : " "; p = p + 1;
           line[p*8 +: 8] = " "; p = p + 1;
           if (v >= 8'd100) begin
             line[p*8 +: 8] = 8'h30 + (v / 8'd100); p = p + 1;
@@ -368,6 +356,12 @@ module besm6_dub_menu (
                      : ((page_q + 8'(PAGE_ROWS)) & PAGE_MASK);
     total_pages = (job_count_q == 8'd0) ? 8'd1
                      : (((job_count_q - 8'd1) >> 3) + 8'd1);
+    // Up/down share one move cone; up wins if both pulses coincide.
+    sel_move  = menu_up_i ? sel_up : sel_down;
+    page_move = sel_move & PAGE_MASK;
+    rescan_req = menu_rescan_i ||
+                 (key_char_valid_i &&
+                  ((key_char_i == 8'h52) || (key_char_i == 8'h72)));
   end
 
   // ---------------------------------------------------------------------
@@ -475,36 +469,20 @@ module besm6_dub_menu (
             msg_arg_q  <= 16'd0;
             cancel_o   <= 1'b1;
             state_q    <= ST_CANCEL;
-          end else if (menu_up_i) begin
+          end else if (menu_up_i || menu_down_i) begin
             if (job_count_q != 8'd0) begin
-              selected_q    <= sel_up;
-              detail_start  <= 1'b1;
-              if ((sel_up & PAGE_MASK) != page_q) begin
-                page_q    <= (sel_up & PAGE_MASK);
+              selected_q   <= sel_move;
+              detail_start <= 1'b1;
+              if (page_move != page_q) begin
+                page_q     <= page_move;
                 snap_start <= 1'b1;
                 msg_req    <= 1'b1;
                 msg_kind_q <= MSG_PAGE;
-                msg_arg_q  <= {total_pages, ((sel_up & PAGE_MASK) >> 3) + 8'd1};
+                msg_arg_q  <= {total_pages, (page_move >> 3) + 8'd1};
               end else begin
                 msg_req    <= 1'b1;
                 msg_kind_q <= MSG_SEL;
-                msg_arg_q  <= {8'd0, sel_up} + 16'd1;
-              end
-            end
-          end else if (menu_down_i) begin
-            if (job_count_q != 8'd0) begin
-              selected_q    <= sel_down;
-              detail_start  <= 1'b1;
-              if ((sel_down & PAGE_MASK) != page_q) begin
-                page_q    <= (sel_down & PAGE_MASK);
-                snap_start <= 1'b1;
-                msg_req    <= 1'b1;
-                msg_kind_q <= MSG_PAGE;
-                msg_arg_q  <= {total_pages, ((sel_down & PAGE_MASK) >> 3) + 8'd1};
-              end else begin
-                msg_req    <= 1'b1;
-                msg_kind_q <= MSG_SEL;
-                msg_arg_q  <= {8'd0, sel_down} + 16'd1;
+                msg_arg_q  <= {8'd0, sel_move} + 16'd1;
               end
             end
           end else if (menu_page_up_i || menu_page_down_i ||
@@ -530,9 +508,7 @@ module besm6_dub_menu (
               msg_arg_q  <= {total_pages,
                              ((menu_page_up_i ? page_up : page_down) >> 3) + 8'd1};
             end
-          end else if (menu_rescan_i ||
-                       (key_char_valid_i &&
-                        ((key_char_i == 8'h52) || (key_char_i == 8'h72)))) begin
+          end else if (rescan_req) begin
             job_count_q <= 8'd0;
             selected_q  <= 8'd0;
             page_q      <= 8'd0;
@@ -551,36 +527,25 @@ module besm6_dub_menu (
               div_started_q  <= 1'b0;
               state_q        <= ST_DIV;
             end
-          end else if (key_special_valid_i) begin
-            if ((key_special_i == KEY_F1) && (job_count_q >= 8'd1)) begin
-              selected_q <= 8'd0;
+          end else if (key_special_valid_i &&
+                       ((key_special_i == KEY_F1) ||
+                        (key_special_i == KEY_F2) ||
+                        (key_special_i == KEY_F3))) begin
+            // F1/F2/F3 select slot 0/1/2 when the list is long enough; one
+            // shared page/message path instead of three copies.
+            if (job_count_q > {5'd0, (key_special_i - KEY_F1)}) begin
+              selected_q   <= {5'd0, (key_special_i - KEY_F1)};
               detail_start <= 1'b1;
               if (page_q != 8'd0) begin
-                page_q <= 8'd0; snap_start <= 1'b1;
-                msg_req <= 1'b1; msg_kind_q <= MSG_PAGE;
-                msg_arg_q <= {total_pages, 8'd1};
+                page_q     <= 8'd0;
+                snap_start <= 1'b1;
+                msg_req    <= 1'b1;
+                msg_kind_q <= MSG_PAGE;
+                msg_arg_q  <= {total_pages, 8'd1};
               end else begin
-                msg_req <= 1'b1; msg_kind_q <= MSG_SEL; msg_arg_q <= 16'd1;
-              end
-            end else if ((key_special_i == KEY_F2) && (job_count_q >= 8'd2)) begin
-              selected_q <= 8'd1;
-              detail_start <= 1'b1;
-              if (page_q != 8'd0) begin
-                page_q <= 8'd0; snap_start <= 1'b1;
-                msg_req <= 1'b1; msg_kind_q <= MSG_PAGE;
-                msg_arg_q <= {total_pages, 8'd1};
-              end else begin
-                msg_req <= 1'b1; msg_kind_q <= MSG_SEL; msg_arg_q <= 16'd2;
-              end
-            end else if ((key_special_i == KEY_F3) && (job_count_q >= 8'd3)) begin
-              selected_q <= 8'd2;
-              detail_start <= 1'b1;
-              if (page_q != 8'd0) begin
-                page_q <= 8'd0; snap_start <= 1'b1;
-                msg_req <= 1'b1; msg_kind_q <= MSG_PAGE;
-                msg_arg_q <= {total_pages, 8'd1};
-              end else begin
-                msg_req <= 1'b1; msg_kind_q <= MSG_SEL; msg_arg_q <= 16'd3;
+                msg_req    <= 1'b1;
+                msg_kind_q <= MSG_SEL;
+                msg_arg_q  <= {8'd0, (key_special_i - KEY_F1)} + 16'd1;
               end
             end
           end
@@ -633,30 +598,16 @@ module besm6_dub_menu (
           end
         end
 
-        ST_DONE: begin
-          if (menu_rescan_i ||
-              (key_char_valid_i &&
-               ((key_char_i == 8'h52) || (key_char_i == 8'h72)))) begin
-            job_count_q <= 8'd0;
-            selected_q  <= 8'd0;
-            page_q      <= 8'd0;
+        ST_DONE, ST_ERROR: begin
+          // Both terminal states re-arm the scan; ST_ERROR also leaves the
+          // error state.  error_q is already clear in ST_DONE.
+          if (rescan_req) begin
+            error_q      <= 1'b0;
+            job_count_q  <= 8'd0;
+            selected_q   <= 8'd0;
+            page_q       <= 8'd0;
             detail_start <= 1'b0;
-            snap_start  <= 1'b0;
-            scan_begin_o <= 1'b1;
-            state_q      <= ST_SCAN;
-          end
-        end
-
-        ST_ERROR: begin
-          if (menu_rescan_i ||
-              (key_char_valid_i &&
-               ((key_char_i == 8'h52) || (key_char_i == 8'h72)))) begin
-            error_q     <= 1'b0;
-            job_count_q <= 8'd0;
-            selected_q  <= 8'd0;
-            page_q      <= 8'd0;
-            detail_start <= 1'b0;
-            snap_start  <= 1'b0;
+            snap_start   <= 1'b0;
             scan_begin_o <= 1'b1;
             state_q      <= ST_SCAN;
           end
@@ -689,7 +640,6 @@ module besm6_dub_menu (
       detail_valid_q <= 1'b0;
       detail_pending_q <= 1'b0;
       snap_pending_q <= 1'b0;
-      page_seen_q  <= 8'd0;
       vis_names_q  <= {8*88{1'b0}};
     end else begin
       list_rd_en <= 1'b0;
@@ -740,7 +690,6 @@ module besm6_dub_menu (
           if (list_rd_valid) begin
             vis_names_q[rd_cnt_q*88 +: 88] <= list_rd_data[87:0];
             if (rd_cnt_q == 4'(PAGE_ROWS - 1)) begin
-              page_seen_q <= rd_page_q;
               // If the page moved during the snapshot, re-run it.
               if (page_q != rd_page_q)
                 snap_pending_q <= 1'b1;

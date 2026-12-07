@@ -199,7 +199,6 @@ module besm6_media_sd_store #(
   logic [47:0]             pend_wdata_q;
   logic [PAGE_W-1:0]       pend_page_q;
 
-  logic [PAGE_W-1:0]       req_page;
   logic [13:0]             req_byte_off;
   logic [PAGE_SECTORS-1:0] word_sector_mask;
 
@@ -297,7 +296,6 @@ module besm6_media_sd_store #(
     endcase
   endfunction
 
-  assign req_page      = pend_addr_q[MEDIA_ADDR_W-1:10];
   assign req_byte_off  = word_byte_off(pend_addr_q[9:0]);
   // Sectors touched by six bytes starting at req_byte_off.  A 6-byte word can
   // touch at most two sectors.

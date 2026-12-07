@@ -13,18 +13,24 @@
       text6 = SPACE;
   endfunction
 
+  // Select the six-byte state word once, then extract the requested column.
+  // This is one 48-bit 8:1 mux instead of eight separate byte muxes.
+  function automatic logic [47:0] menu_state_text(input logic [2:0] st);
+    case (st)
+      3'd0: menu_state_text = TXT_IDLE6;
+      3'd1: menu_state_text = TXT_SCAN6;
+      3'd2: menu_state_text = TXT_MENU6;
+      3'd3: menu_state_text = TXT_CALC6;
+      3'd4: menu_state_text = TXT_LOAD6;
+      3'd5: menu_state_text = TXT_DONE6;
+      3'd6: menu_state_text = TXT_ERROR6;
+      default: menu_state_text = TXT_CANCEL6;
+    endcase
+  endfunction
+
   function automatic logic [7:0] menu_state_char(input logic [2:0] st,
                                                  input int idx);
-    case (st)
-      3'd0: menu_state_char = text6(TXT_IDLE6, idx);
-      3'd1: menu_state_char = text6(TXT_SCAN6, idx);
-      3'd2: menu_state_char = text6(TXT_MENU6, idx);
-      3'd3: menu_state_char = text6(TXT_CALC6, idx);
-      3'd4: menu_state_char = text6(TXT_LOAD6, idx);
-      3'd5: menu_state_char = text6(TXT_DONE6, idx);
-      3'd6: menu_state_char = text6(TXT_ERROR6, idx);
-      default: menu_state_char = text6(TXT_CANCEL6, idx);
-    endcase
+    menu_state_char = text6(menu_state_text(st), idx);
   endfunction
 
   function automatic logic [87:0] menu_slot_name(input logic [8*88-1:0] names,

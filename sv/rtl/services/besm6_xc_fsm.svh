@@ -19,8 +19,8 @@
 
   // Pure combinational table lookups for the latched system subcommand.
   logic [49:0] s63_val, s65_val;
-  assign s63_val = sys63(ea_q & 15'h7FFF);
-  assign s65_val = sys65(ea_q & 15'h7FFF);
+  assign s63_val = sys63(sys_ea);
+  assign s65_val = sys65(sys_ea);
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -176,7 +176,7 @@
           case (op_q)
             C_S61: begin
               // C# HostedTerminalService.E61: non-077777 forms reset A.
-              if ((ea_q & 15'h7FFF) == 15'h7FFF) begin
+              if (sys_ea == 15'h7FFF) begin
                 d_trap_q  <= 1'b1;
                 d_unsup_q <= 1'b1;  // plotter output is not ported
               end else begin
@@ -204,8 +204,7 @@
             end
             C_S72: begin
               // C# HostedSystemService.E72: subcommand 4 and >= 8 are no-ops.
-              if (!((ea_q & 15'h7FFF) == 15'd4 ||
-                    (ea_q & 15'h7FFF) >= 15'd8)) begin
+              if (!(sys_ea == 15'd4 || sys_ea >= 15'd8)) begin
                 d_trap_q  <= 1'b1;
                 d_unsup_q <= 1'b1;
               end
@@ -215,9 +214,8 @@
             end
             C_S76: begin
               // C# HostedSystemService.E76: 0, 1 and >= 10 are no-ops.
-              if (!((ea_q & 15'h7FFF) == 15'd0 ||
-                    (ea_q & 15'h7FFF) == 15'd1 ||
-                    (ea_q & 15'h7FFF) >= 15'd10)) begin
+              if (!(sys_ea == 15'd0 || sys_ea == 15'd1 ||
+                    sys_ea >= 15'd10)) begin
                 d_trap_q  <= 1'b1;
                 d_unsup_q <= 1'b1;
               end

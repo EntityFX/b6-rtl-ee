@@ -735,14 +735,12 @@ module besm6_media #(
   genvar gslot;
   generate
     for (gslot = 0; gslot < VOLUME_SLOTS; gslot = gslot + 1) begin : g_slot_owner
-      assign slot_owned_comb[gslot] =
-          slot_owned_by_any(unit_valid_q, unit_slots_q, gslot);
-      assign slot_writable_owned_comb[gslot] =
-          slot_writable_by_any(unit_valid_q, unit_writable_q,
-                               unit_slots_q, gslot);
-      assign slot_dirty_comb[gslot] =
-          slot_dirty_by_any(unit_valid_q, unit_writable_q, unit_dirty_q,
-                            unit_slots_q, gslot);
+      // One shared 32-entry owner walk feeds all three masks.
+      wire [2:0] slot_flags = slot_owner_flags(
+          unit_valid_q, unit_writable_q, unit_dirty_q, unit_slots_q, gslot);
+      assign slot_owned_comb[gslot]          = slot_flags[0];
+      assign slot_writable_owned_comb[gslot] = slot_flags[1];
+      assign slot_dirty_comb[gslot]          = slot_flags[2];
     end
   endgenerate
 
@@ -829,6 +827,9 @@ module besm6_media #(
   logic [31:0] reidx_rel_q;
   logic [31:0] reidx_acc_q;
   wire  [4:0]  reidx_unit_i = lowest_set(reidx_rel_q);
+  // One bit-reverse of the E57 release word feeds the mask, the accumulator
+  // and the scan-start test instead of three inlined release_mask() calls.
+  wire  [31:0] reidx_rel_mask = release_mask(a_in_q);
 
   // Mount commits in the event cycle.  The indexed mask is rebuilt by the
   // sequential scan engine after the commit; the service is stalled while the
@@ -912,6 +913,9 @@ module besm6_media #(
   // simulation maintenance port lives in besm6_media_mem_sim.sv.
   logic [MEDIA_ADDR_W-1:0] e70_cur_addr;
   assign e70_cur_addr = media_off_q + MEDIA_ADDR_W'(index_q);
+  // Service-memory word for the current E70 iteration.  Shared by the
+  // zero-fill publish, the media->memory publish and the memory->media read.
+  wire [14:0] e70_mem_addr = (mem_base_q + 15'(index_q)) & 15'h7FFF;
 
   // -- E70 combinational decode of ctrl_q (source-backed fields) -------------
   logic [5:0]  c_unit;
@@ -940,6 +944,7 @@ module besm6_media #(
   logic        c_disk_unit_zero; // logically-zero lazy image
   logic        c_e70_zero;       // read zero-fills without media access
   logic        c_e70_drop;       // write is silently dropped (C# parity)
+  logic        c_e70_store;      // write reaches the dense backing store
 
   // Constant part-selects live in continuous assigns: Icarus 12 emits a
   // "constant selects in always_*" warning for them inside processes.
@@ -989,6 +994,7 @@ module besm6_media #(
     c_disk_unit_zero = 1'b0;
     c_e70_zero = 1'b0;
     c_e70_drop = 1'b0;
+    c_e70_store = 1'b0;
 
     if (!c_disk) begin
       // Drum path.  C# ignores physIo unless the controller index reaches
@@ -1070,6 +1076,9 @@ module besm6_media #(
           c_media_base = DISK_BASE_W +
                          MEDIA_ADDR_W'(c_disk_slot) * MEDIA_ADDR_W'(DISK_WORDS) +
                          (MEDIA_ADDR_W'(ctrl_zone) << 10);
+          // The only write that reaches the dense image: in range, not lazy
+          // zero and on a writable unit.
+          c_e70_store = !c_is_read;
         end
       end
     end
@@ -1077,12 +1086,11 @@ module besm6_media #(
 
   // Only a word that actually reaches the backing store makes the writable
   // image dirty; dropped/read-only/lazy-zero and physIo-clone writes do not.
+  // c_e70_store already encodes the decoded in-range, writable, non-zero disk
+  // write, so the range/zone/writable comparators are not repeated here.
   assign e70_unit_write_commit =
       (state_q == ST_E70) && !e70_is_read_q && e70_phase_q &&
-      mem_wr_ready_i && !mem_wr_error_i && c_disk && !c_is_mapped &&
-      (c_unit >= DISK_BASE) && (c_unit <= DISK_LAST) &&
-      c_disk_unit_valid && c_disk_unit_writable && !c_disk_unit_zero &&
-      (ctrl_zone < 12'(c_disk_zones)) && (ctrl_zone < DISK_ZONES_12);
+      mem_wr_ready_i && !mem_wr_error_i && c_e70_store;
 
   // Byte selected in the *71 text word.
   logic [7:0] e71_char;
@@ -1161,7 +1169,7 @@ module besm6_media #(
             // publish zero words without touching the backing store.
             mem_req_o   = 1'b1;
             mem_write_o = 1'b1;
-            mem_addr_o  = (mem_base_q + 15'(index_q)) & 15'h7FFF;
+            mem_addr_o  = e70_mem_addr;
             mem_wdata_o = 48'd0;
           end else if (!e70_phase_q) begin
             // media -> memory: fetch the external media word first.
@@ -1171,14 +1179,14 @@ module besm6_media #(
             // Publish the captured media word to service memory.
             mem_req_o   = 1'b1;
             mem_write_o = 1'b1;
-            mem_addr_o  = (mem_base_q + 15'(index_q)) & 15'h7FFF;
+            mem_addr_o  = e70_mem_addr;
             mem_wdata_o = media_rd_word_q;
           end
         end else begin
           if (!e70_phase_q) begin
             // memory -> media: capture the service memory word first.
             mem_req_o  = 1'b1;
-            mem_addr_o = (mem_base_q + 15'(index_q)) & 15'h7FFF;
+            mem_addr_o = e70_mem_addr;
           end else begin
             // Register the captured word into external media memory.
             mem_wr_req_o   = 1'b1;
@@ -1613,12 +1621,11 @@ module besm6_media #(
               // old configured unit is not silently reused.
               fail_unsup_q <= 1'b0;
               state_q      <= ST_FAIL;
-            end else if (unit_valid_q[e57_m13_unit[4:0] - DISK_BASE[4:0]]) begin
+            end else if (unit_valid_q[e57_unit_idx]) begin
               // C# MountTape: if the unit is already mounted, return true
               // only for the same volume id.  There is no rebind; a different
               // id makes E57 ASSIGN throw.
-              if (id_of(unit_tape_ids_q,
-                        e57_m13_unit[4:0] - DISK_BASE[4:0]) == a_in_q) begin
+              if (id_of(unit_tape_ids_q, e57_unit_idx) == a_in_q) begin
                 a_q         <= {41'd0, e57_m13_unit};
                 result_we_q <= 1'b1;
                 state_q     <= ST_DONE;
@@ -1759,7 +1766,7 @@ module besm6_media #(
           // overwriting a live image or copying non-pristine bytes.
           if (mask_bit(slot_owned_comb, copy_dst_q) ||
               mask_bit(slot_dirty_comb, copy_src_q) ||
-              unit_valid_q[e57_m13_unit[4:0] - DISK_BASE[4:0]]) begin
+              unit_valid_q[e57_unit_idx]) begin
             fail_unsup_q <= 1'b0;
             state_q      <= ST_FAIL;
           end else begin

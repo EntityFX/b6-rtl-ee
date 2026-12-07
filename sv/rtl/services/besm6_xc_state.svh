@@ -5,6 +5,9 @@
   logic [2:0]  sel_q;
   logic [6:0]  op_q;
   logic [14:0] ea_q;
+  // EA masked to 15 bits.  Shared by the *63/*65 table lookups, the *67/*75
+  // memory request and the E61/E72/E76 range checks.
+  wire  [14:0] sys_ea = ea_q & 15'h7FFF;
   logic [14:0] m14_q;
   logic [47:0] a_q;
   logic [5:0]  r_q;

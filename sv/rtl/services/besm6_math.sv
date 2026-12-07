@@ -219,8 +219,12 @@ module besm6_math (
   // duplicating it in both arms; the functions are pure and a_lat is stable
   // for the whole M_EXEC request.
   logic [47:0] b6_sin_r, b6_cos_r, b6_atan_r, b6_asin_r, b6_log_r, b6_exp_r;
-  assign b6_sin_r  = b6_sin(a_lat);
-  assign b6_cos_r  = b6_cos(a_lat);
+  // sin and cos share one range-reduction/CORDIC chain; only the quadrant
+  // select differs, so the combined result costs one chain instead of two.
+  logic [95:0] b6_sincos_r;
+  assign b6_sincos_r = b6_sincos(a_lat);
+  assign b6_sin_r  = b6_sincos_r[95:48];
+  assign b6_cos_r  = b6_sincos_r[47:0];
   assign b6_atan_r = b6_atan(a_lat);
   assign b6_asin_r = b6_asin(a_lat);
   assign b6_log_r  = b6_log(a_lat);
@@ -578,76 +582,30 @@ module besm6_math (
 
           P_HAVE: begin
             if (p_char_mode) begin
-              if (cur_byte == 8'h00 || cur_byte == 8'h0A) begin
-                m14_o  <= 15'd0;
-                do_m14 <= 1'b1;
-                y_o    <= (parse_index << 24) | {40'd0, cur_byte};
-                do_y   <= 1'b1;
-                a_o    <= {cur_byte, 40'h2020202020};
-                do_a   <= 1'b1;
-                saved_word  <= bp_word;
-                saved_idx   <= bp_idx;
-                saved_index <= parse_index;
-                state <= M_DONE;
-              end else if (is_digit(cur_byte)) begin
-                m14_o  <= 15'd1;
-                do_m14 <= 1'b1;
-                y_o    <= (parse_index << 24) | {40'd0, cur_byte};
-                do_y   <= 1'b1;
-                a_o    <= {cur_byte, 40'h2020202020};
-                do_a   <= 1'b1;
-                saved_word  <= bp_word;
-                saved_idx   <= bp_idx;
-                saved_index <= parse_index;
-                state <= M_DONE;
-              end else if (((cur_byte == 8'h2A) || (cur_byte == 8'h2F)) &&
-                           p_star_slash) begin
-                m14_o  <= 15'd2;
-                do_m14 <= 1'b1;
-                y_o    <= (parse_index << 24) | {40'd0, cur_byte};
-                do_y   <= 1'b1;
-                a_o    <= {cur_byte, 40'h2020202020};
-                do_a   <= 1'b1;
-                saved_word  <= bp_word;
-                saved_idx   <= bp_idx;
-                saved_index <= parse_index;
-                state <= M_DONE;
-              end else if (is_char(cur_byte)) begin
-                m14_o  <= 15'd2;
-                do_m14 <= 1'b1;
-                y_o    <= (parse_index << 24) | {40'd0, cur_byte};
-                do_y   <= 1'b1;
-                a_o    <= {cur_byte, 40'h2020202020};
-                do_a   <= 1'b1;
-                saved_word  <= bp_word;
-                saved_idx   <= bp_idx;
-                saved_index <= parse_index;
-                state <= M_DONE;
-              end else begin
-                m14_o  <= 15'd3;
-                do_m14 <= 1'b1;
-                y_o    <= (parse_index << 24) | {40'd0, cur_byte};
-                do_y   <= 1'b1;
-                a_o    <= {cur_byte, 40'h2020202020};
-                do_a   <= 1'b1;
-                saved_word  <= bp_word;
-                saved_idx   <= bp_idx;
-                saved_index <= parse_index;
-                state <= M_DONE;
-              end
+              // One common result path; only the returned class differs.
+              // C# class codes: 0 = NUL/EOL, 1 = number, 2 = identifier/char,
+              // 3 = other delimiter.
+              m14_o  <= (cur_byte == 8'h00 || cur_byte == 8'h0A) ? 15'd0
+                      : is_digit(cur_byte) ? 15'd1
+                      : (((cur_byte == 8'h2A) || (cur_byte == 8'h2F)) &&
+                         p_star_slash) ? 15'd2
+                      : is_char(cur_byte) ? 15'd2
+                      : 15'd3;
+              do_m14 <= 1'b1;
+              y_o    <= (parse_index << 24) | {40'd0, cur_byte};
+              do_y   <= 1'b1;
+              a_o    <= {cur_byte, 40'h2020202020};
+              do_a   <= 1'b1;
+              saved_word  <= bp_word;
+              saved_idx   <= bp_idx;
+              saved_index <= parse_index;
+              state <= M_DONE;
             end else begin
               case (p_stage)
                 PS_CLASS: begin
-                  if (cur_byte == 8'h00 || cur_byte == 8'h0A) begin
-                    m14_o  <= 15'd6;
-                    do_m14 <= 1'b1;
-                    a_o    <= {40'd0, cur_byte};
-                    do_a   <= 1'b1;
-                    saved_word  <= bp_word;
-                    saved_idx   <= bp_idx;
-                    saved_index <= parse_index;
-                    state <= M_DONE;
-                  end else if (cur_byte == 8'h20) begin
+                  // NUL/EOL, other delimiters and non-identifier bytes all
+                  // fall through to the final m14=6 return below.
+                  if (cur_byte == 8'h20) begin
                     state <= P_TOP;
                   end else if (is_digit(cur_byte)) begin
                     p_value <= {56'd0, cur_byte} - 64'd48;
@@ -655,24 +613,14 @@ module besm6_math (
                     state   <= P_FETCH;
                   end else if (cur_byte == 8'h2D) begin
                     state <= P_PEEK;
-                  end else if ((cur_byte == 8'h2A) || (cur_byte == 8'h2F)) begin
-                    if (p_star_slash) begin
-                      p_ident     <= {cur_byte,
-                                      120'h202020202020202020202020202020};
-                      p_ident_len <= 5'd1;
-                      p_stage     <= PS_IDENT;
-                      state       <= P_FETCH;
-                    end else begin
-                      m14_o  <= 15'd6;
-                      do_m14 <= 1'b1;
-                      a_o    <= {40'd0, cur_byte};
-                      do_a   <= 1'b1;
-                      saved_word  <= bp_word;
-                      saved_idx   <= bp_idx;
-                      saved_index <= parse_index;
-                      state <= M_DONE;
-                    end
-                  end else if (!is_char(cur_byte)) begin
+                  end else if ((((cur_byte == 8'h2A) || (cur_byte == 8'h2F)) &&
+                                p_star_slash) || is_char(cur_byte)) begin
+                    p_ident     <= {cur_byte,
+                                    120'h202020202020202020202020202020};
+                    p_ident_len <= 5'd1;
+                    p_stage     <= PS_IDENT;
+                    state       <= P_FETCH;
+                  end else begin
                     m14_o  <= 15'd6;
                     do_m14 <= 1'b1;
                     a_o    <= {40'd0, cur_byte};
@@ -681,12 +629,6 @@ module besm6_math (
                     saved_idx   <= bp_idx;
                     saved_index <= parse_index;
                     state <= M_DONE;
-                  end else begin
-                    p_ident     <= {cur_byte,
-                                    120'h202020202020202020202020202020};
-                    p_ident_len <= 5'd1;
-                    p_stage     <= PS_IDENT;
-                    state       <= P_FETCH;
                   end
                 end
                 PS_NUM: begin

@@ -59,33 +59,26 @@
             id_m15_au = id_m15_base;
     end
 
-    logic [ADDR_W-1:0] m_addr [0:15];
-    always_comb begin
-        for (int i = 0; i <= 15; i++) begin
-            m_addr[i] = m_arch[i];
-        end
-        m_addr[15] = id_m15_au;
-        if ((id_reg != 4'd0) && (id_reg != 4'd15)) begin
-            m_addr[id_reg] = id_m_reg_val;
-        end
-    end
-
+    // besm6_address_unit would present M[reg] with M15 replaced by its
+    // increment/decrement image and then select that same index.  Building
+    // the 16-entry m_addr image and a 16:1 mux for a value that is already
+    // available as id_m_reg_val/id_m15_au only adds a crossbar to the ID
+    // stage; the direct select below is the same equation:
+    //   reg = 0  -> 0 (M0)
+    //   reg = 15 -> M15 +/- 1 (id_m15_au)
+    //   else     -> forwarded M[reg] (id_m_reg_val)
     logic [ADDR_W-1:0] id_selected_m;
     logic [ADDR_W-1:0] id_ea;
 
-    besm6_address_unit u_address (
-        .ea_field_i(id_ea_field),
-        .reg_i(id_reg),
-        .m1_i(m_addr[1]),   .m2_i(m_addr[2]),   .m3_i(m_addr[3]),
-        .m4_i(m_addr[4]),   .m5_i(m_addr[5]),   .m6_i(m_addr[6]),
-        .m7_i(m_addr[7]),   .m8_i(m_addr[8]),   .m9_i(m_addr[9]),
-        .m10_i(m_addr[10]), .m11_i(m_addr[11]), .m12_i(m_addr[12]),
-        .m13_i(m_addr[13]), .m14_i(m_addr[14]), .m15_i(m_addr[15]),
-        .c_i(id_c_val),
-        .c_active_i(id_c_active),
-        .effective_addr_o(id_ea),
-        .selected_m_o(id_selected_m)
-    );
+    always_comb begin
+        id_selected_m = id_m_reg_val;
+        if (id_reg == 4'd0)
+            id_selected_m = {ADDR_W{1'b0}};
+        else if (id_reg == 4'd15)
+            id_selected_m = id_m15_au;
+        id_ea = id_ea_field + id_selected_m +
+                (id_c_active ? id_c_val : {ADDR_W{1'b0}});
+    end
 
     // Forwarded non-M sources.
     logic [WORD_W-1:0] id_a;
