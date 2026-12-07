@@ -97,10 +97,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--freq", type=float, default=None, help="nextpnr --freq fallback (MHz)")
     args = ap.parse_args(argv)
 
+    log_text = ""
+    if args.log and args.log.is_file():
+        log_text = args.log.read_text(encoding="utf-8", errors="replace")
     report = json.loads(args.report.read_text(encoding="utf-8"))
     clocks = _report_clocks(report)
-    if args.log and args.log.is_file():
-        clocks += _log_clocks(args.log.read_text(encoding="utf-8", errors="replace"))
+    if log_text:
+        clocks += _log_clocks(log_text)
     if not clocks:
         print("ERROR: no clocks in report/log", file=sys.stderr)
         return 1
@@ -111,10 +114,21 @@ def main(argv: list[str] | None = None) -> int:
     rows = []
     for domain, period, matches in table:
         hits = [c for c in clocks if any(s in c["name"] for s in matches)]
-        # Deduplicate report/log duplicates by (name, constraint).
-        uniq = {}
+        # Merge report/log duplicates by name.  The report stores
+        # 8.333333 and the log prints 8.33, so exact (name, constraint)
+        # dedup would mark the same clock "ambiguous".  Prefer the entry
+        # with a numeric constraint, and the report over the log.
+        uniq: dict[str, dict] = {}
         for c in hits:
-            uniq[(c["name"], c["constraint"])] = c
+            prev = uniq.get(c["name"])
+            if prev is None:
+                uniq[c["name"]] = c
+                continue
+            def _score(x: dict) -> tuple[bool, bool]:
+                return (isinstance(x.get("constraint"), (int, float)),
+                        x.get("source") == "report")
+            if _score(c) > _score(prev):
+                uniq[c["name"]] = c
         hits = list(uniq.values())
         for c in hits:
             used.add(id(c))
@@ -174,7 +188,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {c['name']}: achieved={_fmt(c['achieved'])} constraint={_fmt(c['constraint'])} MHz")
     else:
         print("  - none")
+    hold_count = 0
+    if log_text:
+        m = re.search(r"Info:\s+(\d+)\s+Hold/min time violations", log_text)
+        if m:
+            hold_count = int(m.group(1))
     print()
+    print(f"hold/min violations: {hold_count}")
+    if hold_count:
+        failures += 1
     print(f"gate: {'FAIL' if failures else 'PASS'} ({failures} failure(s))")
     return 1 if failures else 0
 

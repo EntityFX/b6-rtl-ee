@@ -1684,3 +1684,20 @@ Native MONSYS OS boot не включается в этот план и не с�
   опции сборки и подмножество print-only.
 - `docs/chip-economics.md` — выбор плат, ASIC/MPW, бюджет транзисторов,
   таблица MIPS.
+
+### 2026-12-07: первый board-top P&R 8m33_vga
+
+| Параметр | Значение |
+|---|---:|
+| LUT4 | 70,541 / 138,240 (51.0%) |
+| DFF | 18,915 / 138,240 (13.7%) |
+| BSRAM | 235 / 340 (69.1%) |
+| ALU | 12,926 / 103,680 (12.5%) |
+| IOB | 40 / 297 |
+| fmax clk_pix | 29.688 MHz (PASS at 25.000; +6.316 ns) |
+| fmax clk_soc | 9.224 MHz (PASS at 8.333; +11.593 ns) |
+| fmax clk_50m | 495.049 MHz, но SDC create_clock не применился (120 ns --freq fallback) |
+| hold | **2110 нарушений на clk_soc** (clk-skew до -14 ns) |
+| bitstream | 41,447,670 B; SHA-256 FBF1E926C7791621965D155857A9C4CB0225CD4EA82FDD8256CD0212FC7BD823 |
+
+**Итог:** setup для SoC/pixel проходит, но hold на clk_soc не закрыт; .fs есть, timing closure нет. --timing-allow-fail не является closure.
