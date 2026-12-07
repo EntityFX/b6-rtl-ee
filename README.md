@@ -115,7 +115,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 | `sv/tb/` | тестбенчи, RAM, media-memory sim, фикстуры |
 | `tests/` | unit/directed/lockstep/formal-обвязка |
 | `tools/` | Icarus-обвязка, C#-мост, regression-runner, компараторы |
-| `examples/` | Dhrystone, Fortran, Pascal, Algol, BESM-shell, FOREX |
+| `examples/` | Dhrystone, Fortran, Pascal, Algol, BESM-shell, FOREX; `examples/games/` — 2048, guess, wumpus, hamurabi, startrek, oregon, delmar, quinio, adventure1 |
 | `tapes/` | образы MONSYS и библиотек + `manifest.json`; локальные `*.bin` — в `tapes/local/` |
 | `docs/` | архитектура, статус, верификация, платы, статья |
 | `synth/` | generic synthesis, formal, ECP5, Sky130, readiness |

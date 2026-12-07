@@ -603,6 +603,11 @@ def media_from_tapes(tapes: Path, media: MediaMap) -> dict:
 # ---------------------------------------------------------------------------
 # Commands.
 # ---------------------------------------------------------------------------
+def job_fat_name(stem: str) -> str:
+    """Return the 8.3 FAT base name for a .dub job stem."""
+    return "".join(ch for ch in stem.upper() if ch.isalnum())[:8] or "JOB"
+
+
 def build_command(args: argparse.Namespace) -> int:
     dub = Path(args.dub)
     out = Path(args.out)
@@ -703,8 +708,7 @@ def build_command(args: argparse.Namespace) -> int:
         file_specs: list[FatFile] = []
         used_names: set[str] = set()
         for job, words in job_specs:
-            base = "".join(ch for ch in job.stem.upper()
-                           if ch.isalnum())[:8] or "JOB"
+            base = job_fat_name(job.stem)
             name = base
             suffix = 1
             while name in used_names:

@@ -15,6 +15,14 @@ Examples::
     python -X utf8 verilator/hybrid/menu_runner.py
     python -X utf8 verilator/hybrid/menu_runner.py --job assem
     python -X utf8 verilator/hybrid/menu_runner.py --list
+    python -X utf8 verilator/hybrid/menu_runner.py --job assem --decode auto
+
+The interactive games in ``examples/games`` (``2048`` and friends) read
+keyboard input and never halt, so they are deliberately not part of
+``DEFAULT_JOBS``.  When the hybrid keyboard path lands they run through the
+same ``--job`` option; their text (E71/unit 54, KOI-7) needs ``--decode koi7``
+(or ``auto``).  The board-top SD/FAT card is built with
+``verilator/fpga_like/make_card.py``.
 """
 from __future__ import annotations
 
@@ -30,6 +38,13 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 import gost_decode  # noqa: E402
+import koi7_decode  # noqa: E402
+
+# Text-stream decoders for the .chr / АЦПУ stream.  ``gost`` is the *64
+# printer default; ``koi7`` is the E71/unit-54 terminal path used by the
+# interactive games in examples/games (2048 and friends); ``auto`` picks one
+# per stream (see koi7_decode.detect_encoding).
+DECODE_CHOICES = ("gost", "koi7", "auto")
 
 DEFAULT_JOBS = [
     "examples/assem.dub",
@@ -56,10 +71,29 @@ def default_hybrid() -> Path:
         "build" / "Vbesm6_machine_tb.exe"
 
 
-def render_chr(chr_path: Path, png_path: Path) -> tuple[Path, str]:
+def decode_chr_text(data: bytes, decode: str = "gost") -> tuple[str, str]:
+    """Decode a raw ``char_o`` stream; return ``(text, resolved_mode)``.
+
+    *decode* is ``gost`` (default, ``*64`` printer), ``koi7`` (E71/unit 54
+    terminal, used by ``examples/games/2048.dub``) or ``auto`` (per-stream
+    heuristic).  Invalid modes raise ``ValueError``.
+    """
+    mode = (decode or "gost").strip().lower()
+    if mode not in DECODE_CHOICES:
+        raise ValueError(f"unknown decode mode {decode!r}; "
+                         f"expected one of {', '.join(DECODE_CHOICES)}")
+    if mode == "auto":
+        mode = koi7_decode.detect_encoding(data)
+    if mode == "koi7":
+        return koi7_decode.decode_bytes(data), mode
+    return gost_decode.decode_bytes(data), "gost"
+
+
+def render_chr(chr_path: Path, png_path: Path,
+               decode: str = "gost") -> tuple[Path, str]:
     from PIL import Image, ImageDraw, ImageFont
 
-    text = gost_decode.decode_bytes(chr_path.read_bytes())
+    text, mode = decode_chr_text(chr_path.read_bytes(), decode)
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
     for old, new in {"\u2260": "!=", "\u2019": "'", "\u2032": "'",
                      "\u25c7": "?", "\ufeff": "", "\u00a0": " "}.items():
@@ -90,7 +124,8 @@ def render_chr(chr_path: Path, png_path: Path) -> tuple[Path, str]:
         draw.text((margin, y), line, font=font, fill=(10, 10, 10))
         y += lh
     draw.text((margin, height - margin + 2),
-              f"{chr_path.name} · {len(lines)} строк · {len(text)} символов",
+              f"{chr_path.name} · {len(lines)} строк · {len(text)} символов"
+              f" · {mode.upper()}",
               font=footer_font, fill=(110, 110, 110))
     png_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(png_path)
@@ -111,7 +146,7 @@ def find_results(run_root: Path, stem: str) -> tuple[Path | None, Path | None]:
     return None, None
 
 
-def run_job(job: str, hybrid: Path, maxc: int) -> int:
+def run_job(job: str, hybrid: Path, maxc: int, decode: str = "gost") -> int:
     stem = Path(job).stem
     out_root = Path(tempfile.gettempdir()) / "opencode" / (
         f"fast-menu-{time.strftime('%Y%m%d-%H%M%S')}-{stem}")
@@ -144,7 +179,7 @@ def run_job(job: str, hybrid: Path, maxc: int) -> int:
 
     if chr_path is not None and chr_path.is_file():
         png = ROOT / "reports" / f"fast-menu-{stem}.png"
-        render_chr(chr_path, png)
+        render_chr(chr_path, png, decode=decode)
         print(f"АЦПУ       {png}")
     return 0
 
@@ -155,6 +190,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job", default=None,
                         help="run one job (stem or path) and exit")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--decode", choices=DECODE_CHOICES, default="gost",
+                        help="АЦПУ text decoder: gost (default, *64 printer), "
+                             "koi7 (E71/unit 54, e.g. 2048) or auto")
     parser.add_argument("--maxc", type=int, default=40_000_000)
     args = parser.parse_args(argv)
 
@@ -167,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{i:2d}  {job}")
         return 0
     if args.job:
-        return run_job(args.job, hybrid, args.maxc)
+        return run_job(args.job, hybrid, args.maxc, decode=args.decode)
 
     while True:
         print("\n=== BESM-6 fast test menu (hybrid Verilator, CPU-only) ===")
@@ -185,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         if not 0 <= index < len(DEFAULT_JOBS):
             print("out of range")
             continue
-        run_job(DEFAULT_JOBS[index], hybrid, args.maxc)
+        run_job(DEFAULT_JOBS[index], hybrid, args.maxc, decode=args.decode)
 
 
 if __name__ == "__main__":
