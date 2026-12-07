@@ -268,12 +268,15 @@ _MC = {
     "fp_misc": (3.0, 3.0),
 }
 
-# Partial retiming / registered sub-blocks: keep one-cycle add/sub/mul but
+# Partial retiming / registered sub-blocks: keep one-cycle add/sub but
 # register the long divider and pack/unpack loops.  The fast path still has a
-# two-cycle result visibility like today.
+# two-cycle result visibility for add/exp/misc.  MUL keeps one extra stage:
+# the operand magnitudes (41-bit abs/negate), the magnitude partial products,
+# the fpu_multiply prologue and fpu_norm each own a cycle, so its result
+# latency is 3.  This matches besm6_fpu_unit and its TB contract.
 _RETIMED = {
     "fp_add": (2.0, 1.0),
-    "fp_mul": (2.0, 1.0),
+    "fp_mul": (3.0, 1.0),
     "fp_exp": (2.0, 1.0),
     "fp_div": (24.0, 24.0),
     "fp_pack": (8.0, 8.0),
@@ -371,8 +374,9 @@ OPTIONS: Mapping[str, FpuOption] = {
         ff_delta=150,
         fmax_note=(
             "removes the divider and pack/unpack loops from the critical "
-            "path; add/mul/normalise must still be split for a larger gain "
-            "(estimate 1.15-1.40x, STA-gated)."
+            "path; the multiplier pre-cone is split into magnitude and "
+            "partial-product stages (MUL latency 3), add/normalise are still "
+            "one stage each (estimate 1.15-1.40x, STA-gated)."
         ),
         verification_note=(
             "smallest RTL delta: a ready/stall wrapper around the long "
@@ -380,9 +384,11 @@ OPTIONS: Mapping[str, FpuOption] = {
             "stall tests."
         ),
         description=(
-            "Keep one-cycle add/sub/mul/exp/misc; register the 40-iteration "
-            "divider and 48-iteration pack/unpack loops behind a multi-cycle "
-            "stall.  Lowest risk if STA shows divide/pack dominate."
+            "Keep one-cycle add/sub/exp/misc and a two-stage MUL (operand "
+            "magnitudes, then partial products) behind the fast-path "
+            "registers; register the 40-iteration divider and 48-iteration "
+            "pack/unpack loops behind a multi-cycle stall.  Lowest risk if "
+            "STA shows divide/pack dominate."
         ),
     ),
     "pipe2": FpuOption(

@@ -116,6 +116,18 @@ class TestOptionTables(unittest.TestCase):
                 self.assertEqual(option.interval[cls], 1.0)
                 self.assertEqual(option.latency[cls], 2.0)
 
+    def test_retimed_mul_has_its_own_product_stage(self):
+        # The implemented besm6_fpu_unit split: operand magnitudes, partial
+        # products, fpu_multiply prologue, fpu_norm.  MUL is one cycle longer
+        # than the other fast ops; the FPU unit TB pins the same contract.
+        option = model.OPTIONS["retimed"]
+        self.assertEqual(option.latency["fp_mul"], 3.0)
+        self.assertEqual(option.interval["fp_mul"], 1.0)
+        for cls in ("fp_add", "fp_exp", "fp_misc"):
+            with self.subTest(cls=cls):
+                self.assertEqual(option.latency[cls], 2.0)
+                self.assertEqual(option.interval[cls], 1.0)
+
     def test_multicycle_option_is_fully_serialised(self):
         option = model.OPTIONS["mc"]
         for cls in model.FPU_CLASSES:
@@ -179,7 +191,7 @@ class TestModelBounds(unittest.TestCase):
         expected = {
             "comb": 1.45125,
             "mc": 1.482,
-            "retimed": 1.466,
+            "retimed": 1.46625,
             "pipe2": 1.464,
             "pipe3": 1.462,
         }
@@ -194,7 +206,7 @@ class TestModelBounds(unittest.TestCase):
         expected = {
             "comb": 2.6925,
             "mc": 3.000,
-            "retimed": 2.840,
+            "retimed": 2.8425,
             "pipe2": 2.820,
             "pipe3": 2.800,
         }
@@ -209,7 +221,7 @@ class TestModelBounds(unittest.TestCase):
         expected = {
             "comb": 1.3575,
             "mc": 4.520,
-            "retimed": 2.765,
+            "retimed": 2.8025,
             "pipe2": 2.600,
             "pipe3": 2.435,
         }
