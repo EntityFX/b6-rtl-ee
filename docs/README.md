@@ -58,6 +58,7 @@
 | Debug | `debug.md` [planned] → [`menu-ui-design.md`](menu-ui-design.md) | E67 watch/E75 intercept + DEBUG/МЕМ UI; in-flight |
 | Boards | [`boards.md`](boards.md) | Tang 60K/138K, A200T, Zynq: матрица, пины, MIN/FULL, VGA/HDMI/PS-2, bring-up |
 | Verification | [`verification.md`](verification.md) | регресс, CDC, P&R, Verilator, multi-job, RTL/export |
+| C#-покрытие | [csharp-coverage.md](csharp-coverage.md) | какие .dub исполняет C#-референс: 162/194 OK при 100M, причины TOOL_ERROR/LIMIT |
 | Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
 | Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog; ADR/audit/cleanup/deferred dispatcher (§15–§17) |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |
