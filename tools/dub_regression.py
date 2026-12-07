@@ -34,9 +34,19 @@ Statuses are deliberately strict:
     RTL reached STOP and K/H/A/Y/R/C, every final-memory word and the decoded
     output all equal the C# reference.  M1..M15 are reported but do not by
     themselves decide PASS (they are still listed as a warning on mismatch).
+``WITHIN_TOLERANCE``
+    Only reachable with opt-in ``--fp-tolerance REL``: at STOP the CPU state
+    is exact and every difference is a normalised BESM-6 floating-point memory
+    word or a floating numeric output token within the relative tolerance.
+    Zero/NUL, integer and other non-normalised words, non-numeric text and
+    integer tokens must still match exactly.  The report lists the tolerated
+    words/tokens and the maximum relative error.  This is a distinct status,
+    never PASS, so a tolerated FP drift cannot be mistaken for bit-exactness;
+    it still counts as success for the process exit code.
 ``BLOCKED``
     RTL reached a trap or a non-halting blocker, or it stopped but one of the
-    required comparisons failed.
+    required comparisons failed (including a difference outside the tolerance
+    when ``--fp-tolerance`` is set).
 ``UNSUPPORTED``
     RTL reported an unsupported CPU/wrapper opcode or the fixture needs a media
     mount the current simulation memory model cannot represent.
@@ -76,6 +86,13 @@ Run the fast hybrid regression with two bounded workers::
         --hybrid-exe "%TEMP%\\opencode\\vlmachine\\hybrid\\build\\Vbesm6_machine_tb.exe" ^
         --jobs 2
 
+Accept the known ``besm6_math`` ulp drift of a floating-point benchmark
+(``WITHIN_TOLERANCE`` instead of ``BLOCKED``; bit-exact by default)::
+
+    python -X utf8 tools/dub_regression.py --out-root "%TEMP%\\dub-hybrid" ^
+        --hybrid-exe verilator\\hybrid\\dist\\Vbesm6_machine_tb.exe ^
+        --only whetstone-baseline --fp-tolerance 1e-8
+
 The C# bridge is built once before the workers start.  The bridge result is
 cached under ``--cache-dir`` keyed by the job, the reference assemblies, the
 tape images, the instruction limit and reference-affecting environment flags;
@@ -91,6 +108,7 @@ import datetime as _dt
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -106,6 +124,7 @@ ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
 import gost_decode  # noqa: E402  (legacy GOST-only helper)
+import fp_tolerance as fpt  # noqa: E402
 import mixed_output_compare  # noqa: E402
 import rtl_sim  # noqa: E402
 
@@ -119,6 +138,7 @@ CSHARP_CACHE_SCHEMA = "besm6-csharp-reference-cache-v1"
 
 
 STATUS_PASS = "PASS"
+STATUS_WITHIN_TOLERANCE = "WITHIN_TOLERANCE"
 STATUS_BLOCKED = "BLOCKED"
 STATUS_UNSUPPORTED = "UNSUPPORTED"
 STATUS_TIMEOUT = "TIMEOUT"
@@ -667,14 +687,52 @@ def compare_state(rtl: dict, csharp: dict) -> tuple[dict, list[dict], list[dict]
 
 
 def compare_memory(rtl_words: list[int], cs_words: list[int],
-                   max_report: int) -> dict:
+                   max_report: int, *, fp_tolerance: float = 0.0) -> dict:
+    """Compare final memory, optionally tolerating normalised FP word drift.
+
+    With ``fp_tolerance == 0`` this is the original bit-exact comparison.  A
+    positive tolerance accepts a differing word only when both words decode as
+    normalised BESM-6 floating point and ``math.isclose`` holds; zero/NUL and
+    non-normalised (integer/instruction/text/saturation) words stay exact.
+    Tolerated words are reported separately and never counted as mismatches.
+    """
     count = min(len(rtl_words), len(cs_words))
-    diffs = [{"address": index,
-              "addressOctal": f"0{index:o}",
-              "rtl": rtl_words[index],
-              "csharp": cs_words[index]}
-             for index in range(count)
-             if rtl_words[index] != cs_words[index]]
+    diffs: list[dict] = []
+    tolerated: list[dict] = []
+    tolerated_count = 0
+    max_relative_error = 0.0
+    for index in range(count):
+        if rtl_words[index] == cs_words[index]:
+            continue
+        outcome = None
+        if fp_tolerance > 0.0:
+            outcome = fpt.compare_words(
+                rtl_words[index], cs_words[index], fp_tolerance)
+        if outcome is not None and outcome["tolerated"]:
+            tolerated_count += 1
+            max_relative_error = max(
+                max_relative_error, outcome["relativeError"] or 0.0)
+            if len(tolerated) < max_report:
+                tolerated.append({
+                    "address": index,
+                    "addressOctal": f"0{index:o}",
+                    "rtl": rtl_words[index],
+                    "csharp": cs_words[index],
+                    "rtlFloat": outcome["rtlFloat"],
+                    "csharpFloat": outcome["csharpFloat"],
+                    "relativeError": outcome["relativeError"],
+                })
+            continue
+        item = {"address": index,
+                "addressOctal": f"0{index:o}",
+                "rtl": rtl_words[index],
+                "csharp": cs_words[index]}
+        if outcome is not None:
+            item["rtlClass"] = outcome["rtlClass"]
+            item["csharpClass"] = outcome["csharpClass"]
+            if outcome["relativeError"] is not None:
+                item["relativeError"] = outcome["relativeError"]
+        diffs.append(item)
     return {
         "rtlWords": len(rtl_words),
         "csharpWords": len(cs_words),
@@ -682,6 +740,11 @@ def compare_memory(rtl_words: list[int], cs_words: list[int],
         "sizeMatch": len(rtl_words) == len(cs_words),
         "mismatches": len(diffs) + abs(len(rtl_words) - len(cs_words)),
         "first": diffs[:max_report],
+        "fpTolerance": fp_tolerance,
+        "toleratedCount": tolerated_count,
+        "tolerated": tolerated,
+        "maxRelativeError": (max_relative_error
+                             if tolerated_count else None),
     }
 
 
@@ -1136,6 +1199,9 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         "timings": {},
         "media": [],
     }
+    fp_tolerance_value = float(config.get("fp_tolerance") or 0.0)
+    tolerated_output_tokens = 0
+    output_tolerance: dict | None = None
     try:
         csharp_dir = job_dir / "csharp-fixture"
         rtl_dir = job_dir / "rtl-fixture"
@@ -1339,7 +1405,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             rtl_words = parse_rtl_hex(dump_path)
             cs_words = words_from_bin(csharp_dir / "reference-memory.bin")
             memory_report = compare_memory(
-                rtl_words, cs_words, config["max_report"])
+                rtl_words, cs_words, config["max_report"],
+                fp_tolerance=fp_tolerance_value)
             memory_ok = memory_report["mismatches"] == 0
         elif evidence["halt"] is not None:
             memory_ok = False
@@ -1378,6 +1445,20 @@ def execute_job(job: Path, job_dir: Path, config: dict,
             record["warnings"].append(
                 f"decoder rendered {output_report['rtlReplacementChars']} "
                 "unknown byte(s)")
+
+        # Opt-in numeric tolerance for the decoded output.  Only a MISMATCH
+        # with matching non-numeric text and close floating tokens is
+        # tolerated; an ambiguous decode (UNKNOWN) or unknown bytes never are.
+        if (fp_tolerance_value > 0.0 and not output_ok
+                and output_report.get("classification") != "UNKNOWN"
+                and not output_report["rtlReplacementChars"]):
+            output_tolerance = fpt.compare_output_text(
+                rtl_text, csharp_text, fp_tolerance_value,
+                config["max_report"])
+            output_report["tolerance"] = output_tolerance
+            if output_tolerance["withinTolerance"]:
+                output_ok = True
+                tolerated_output_tokens = output_tolerance["toleratedCount"]
 
         required_state = bool(state_checks) and all(
             state_checks[name] for name in ("k", "h", "a", "y", "r", "c"))
@@ -1442,6 +1523,31 @@ def execute_job(job: Path, job_dir: Path, config: dict,
         # tool error: the harness ran but did not provide evidence.
         if evidence["halt"] is not None and not dump_path.is_file():
             status, reason = STATUS_BLOCKED, "STOP without memory evidence"
+        tolerated_words = int((memory_report or {}).get("toleratedCount", 0))
+        tolerance_errors = [
+            value for value in (
+                (memory_report or {}).get("maxRelativeError"),
+                (output_tolerance or {}).get("maxRelativeError"))
+            if value is not None
+        ]
+        tolerance_max = max(tolerance_errors) if tolerance_errors else None
+        tolerated_total = tolerated_words + tolerated_output_tokens
+        if status == STATUS_PASS and tolerated_total:
+            status = STATUS_WITHIN_TOLERANCE
+            reason = (
+                f"STOP; state exact; {tolerated_words} memory word(s) and "
+                f"{tolerated_output_tokens} output token(s) within relative "
+                f"tolerance {fp_tolerance_value:g}")
+            if tolerance_max is not None:
+                reason += f" (max relative error {tolerance_max:.3g})"
+        record["fpTolerance"] = {
+            "relativeTolerance": fp_tolerance_value,
+            "enabled": fp_tolerance_value > 0.0,
+            "memoryWordsTolerated": tolerated_words,
+            "outputTokensTolerated": tolerated_output_tokens,
+            "maxRelativeError": tolerance_max,
+            "withinTolerance": status == STATUS_WITHIN_TOLERANCE,
+        }
         record["status"] = status
         record["reason"] = reason
         if evidence["blocker"] is not None:
@@ -1467,7 +1573,8 @@ def execute_job(job: Path, job_dir: Path, config: dict,
                 f"K=0{record['blocker']['k']:o}/H={record['blocker']['h']}")
         # Cheap by default: no trace unless the job failed and the caller
         # explicitly asked for a bounded diagnostic rerun.
-        if (status != STATUS_PASS and config.get("trace_on_fail")
+        if (status not in (STATUS_PASS, STATUS_WITHIN_TOLERANCE)
+                and config.get("trace_on_fail")
                 and record["commands"].get("rtl") is not None):
             trace = run_bounded_trace(
                 job_dir=job_dir, rtl_dir=rtl_dir, cpu=cpu,
@@ -1503,13 +1610,20 @@ def markdown_table(records: list[dict]) -> str:
         memory = record.get("memory") or {}
         if memory.get("mismatches") is not None:
             mem = str(memory["mismatches"])
+            tolerated_words = memory.get("toleratedCount", 0)
+            if tolerated_words:
+                mem += f" (+{tolerated_words} tol)"
         else:
             mem = "n/a"
         output = record.get("output") or {}
         if output.get("match") is True:
             out = "ok"
         elif output.get("match") is False:
-            out = f"FAIL({output.get('rtlChars')}/{output.get('csharpChars')})"
+            output_tolerance = output.get("tolerance") or {}
+            if output_tolerance.get("withinTolerance"):
+                out = f"tol({output_tolerance.get('toleratedCount', 0)})"
+            else:
+                out = f"FAIL({output.get('rtlChars')}/{output.get('csharpChars')})"
         else:
             out = "n/a"
         timings = record.get("timings") or {}
@@ -1534,6 +1648,16 @@ def print_table(records: list[dict]) -> None:
         timings = record.get("timings") or {}
         peak = timings.get("rtlPeakRssMB")
         reason = record.get("reason") or ""
+        mem_text = str(memory.get("mismatches", "n/a"))
+        if memory.get("toleratedCount"):
+            mem_text += f"(+{memory['toleratedCount']}tol)"
+        output_tolerance = output.get("tolerance") or {}
+        if output.get("match"):
+            output_text = "ok"
+        elif output_tolerance.get("withinTolerance"):
+            output_text = f"tol({output_tolerance.get('toleratedCount', 0)})"
+        else:
+            output_text = "FAIL"
         print("\t".join([
             record.get("dub", ""),
             str(record.get("status", "")),
@@ -1542,8 +1666,8 @@ def print_table(records: list[dict]) -> None:
             str(timings.get("rtl", "")),
             "" if peak is None else str(peak),
             "ok" if checks.get("state") else "FAIL",
-            str(memory.get("mismatches", "n/a")),
-            "ok" if output.get("match") else "FAIL",
+            mem_text,
+            output_text,
             reason,
         ]))
 
@@ -1585,8 +1709,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Statuses: PASS only when RTL STOPs and K/H/A/Y/R/C, all final "
-            "memory words and decoded output match C#.  BLOCKED = trap, "
-            "stalled blocker, or STOP with a failed comparison.  "
+            "memory words and decoded output match C#.  WITHIN_TOLERANCE "
+            "(opt-in --fp-tolerance) means the state is exact and every "
+            "difference is a normalised floating-point memory word or "
+            "floating numeric output token inside the tolerance.  BLOCKED = "
+            "trap, stalled blocker, or STOP with a failed comparison.  "
             "UNSUPPORTED = unsupported opcode or media mount.  TIMEOUT = "
             "+MAXC or C# instruction limit.  TOOL_ERROR = build/export/"
             "parse/missing-input failure.\n\n"
@@ -1647,6 +1774,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "--define BESM6_PIPE_CORE")
     parser.add_argument("--max-report", type=int, default=10,
                         help="maximum diffs kept per comparison (default: 10)")
+    parser.add_argument("--fp-tolerance", type=float, default=0.0,
+                        metavar="REL",
+                        help="opt-in relative tolerance for BESM-6 floating "
+                             "point memory words and floating numeric output "
+                             "tokens (default: 0 = bit-exact). Zero/NUL, "
+                             "integer and other non-normalised memory words, "
+                             "non-numeric text and integer tokens stay exact; "
+                             "a tolerated job is reported WITHIN_TOLERANCE, "
+                             "never PASS")
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
                         help="run up to N independent jobs concurrently "
                              "(default: 1; use 2 for the hybrid runner on a "
@@ -1689,6 +1825,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             parser.error(f"--{name.replace('_', '-')} must be positive")
     if args.max_report <= 0:
         parser.error("--max-report must be positive")
+    if not math.isfinite(args.fp_tolerance) or not (
+            0.0 <= args.fp_tolerance < 1.0):
+        parser.error("--fp-tolerance must be finite and in the range "
+                     "[0, 1)")
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     if args.jobs > 16:
@@ -1805,6 +1945,7 @@ def main(argv: list[str] | None = None) -> int:
         "cacheDir": None if args.no_cache else str(cache_dir),
         "csharpBuild": str(run_dir / "csharp-build.log"),
         "parallelism": args.jobs,
+        "fpTolerance": args.fp_tolerance,
         "traceOnFail": bool(args.trace_on_fail),
         "traceWindow": args.trace_window,
         "traceMaxLines": args.trace_max_lines,
@@ -1858,6 +1999,7 @@ def main(argv: list[str] | None = None) -> int:
         "export_timeout": args.export_timeout,
         "sim_timeout": args.sim_timeout,
         "max_report": args.max_report,
+        "fp_tolerance": args.fp_tolerance,
         "csharp_reference_identity": csharp_identity,
         "tapes_identity": tapes_identity,
         "trace_on_fail": args.trace_on_fail,
@@ -1934,7 +2076,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"markdown: {run_dir / 'summary.md'}")
     if error is not None:
         return 2
-    return 0 if summary["counts"].get(STATUS_PASS, 0) == len(records) else 1
+    accepted = {STATUS_PASS, STATUS_WITHIN_TOLERANCE}
+    return 0 if all(record["status"] in accepted for record in records) else 1
 
 
 if __name__ == "__main__":
