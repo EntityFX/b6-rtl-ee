@@ -14,6 +14,90 @@
     end
   endfunction
 
+  // ---------------------------------------------------------------------
+  // Ranked catalog searches.
+  //
+  // These scans used to be serial 32-unit loops: every unit's compare
+  // depended on the running winner, i.e. a 32-stage compare/select chain.
+  // They are now 5-level balanced reductions over packed
+  // {found, seq, unit} records, which selects the same unit.
+  //
+  // A record is {found, seq[SEQ_W-1:0], unit[4:0]}.  Combining two records
+  // keeps the wanted sequence extreme; on a sequence tie it keeps the record
+  // from the lower-index subtree.  The serial loops only replaced the winner
+  // on a strict </> compare, so the first (lowest-index) unit at the extreme
+  // sequence won; the tree reproduces that tie-break exactly.
+  // ---------------------------------------------------------------------
+  function automatic logic [SEQ_W+5:0] older_of(
+      input logic [SEQ_W+5:0] a,
+      input logic [SEQ_W+5:0] b);
+    begin
+      if (!a[SEQ_W+5])
+        older_of = b;
+      else if (!b[SEQ_W+5])
+        older_of = a;
+      else if (b[SEQ_W+4:5] < a[SEQ_W+4:5])
+        older_of = b;
+      else
+        older_of = a;
+    end
+  endfunction
+
+  function automatic logic [SEQ_W+5:0] newer_of(
+      input logic [SEQ_W+5:0] a,
+      input logic [SEQ_W+5:0] b);
+    begin
+      if (!a[SEQ_W+5])
+        newer_of = b;
+      else if (!b[SEQ_W+5])
+        newer_of = a;
+      else if (b[SEQ_W+4:5] > a[SEQ_W+4:5])
+        newer_of = b;
+      else
+        newer_of = a;
+    end
+  endfunction
+
+  // Highest mount sequence among `cand`; ties keep the lowest unit index.
+  // Returns -1 when no candidate is set.
+  function automatic integer newest_match_index(
+      input logic [31:0] cand,
+      input logic [32*SEQ_W-1:0] seqs);
+    logic [32*(SEQ_W+6)-1:0] l0;
+    logic [16*(SEQ_W+6)-1:0] l1;
+    logic [ 8*(SEQ_W+6)-1:0] l2;
+    logic [ 4*(SEQ_W+6)-1:0] l3;
+    logic [ 2*(SEQ_W+6)-1:0] l4;
+    logic [   (SEQ_W+6)-1:0] l5;
+    integer i;
+    begin
+      for (i = 0; i < 32; i = i + 1)
+        l0[i*(SEQ_W+6) +: (SEQ_W+6)] =
+            {cand[i], seqs[i*SEQ_W +: SEQ_W], 5'(i)};
+      for (i = 0; i < 16; i = i + 1)
+        l1[i*(SEQ_W+6) +: (SEQ_W+6)] =
+            newer_of(l0[(2*i)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l0[(2*i+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (i = 0; i < 8; i = i + 1)
+        l2[i*(SEQ_W+6) +: (SEQ_W+6)] =
+            newer_of(l1[(2*i)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l1[(2*i+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (i = 0; i < 4; i = i + 1)
+        l3[i*(SEQ_W+6) +: (SEQ_W+6)] =
+            newer_of(l2[(2*i)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l2[(2*i+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (i = 0; i < 2; i = i + 1)
+        l4[i*(SEQ_W+6) +: (SEQ_W+6)] =
+            newer_of(l3[(2*i)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l3[(2*i+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      l5 = newer_of(l4[0 +: (SEQ_W+6)],
+                    l4[(SEQ_W+6) +: (SEQ_W+6)]);
+      newest_match_index = -1;
+      if (l5[SEQ_W+5])
+        newest_match_index = l5[4:0];
+    end
+  endfunction
+
   // E57 FIND: prefer the per-id _disksByTapeId entry (unit_indexed_q).  The
   // fallback scan by highest mount sequence keeps the pre-index behaviour for
   // defensive/initial states.  A zero id only matches a stored zero; it is
@@ -26,41 +110,19 @@
                                                 input logic [32*SEQ_W-1:0] seqs,
                                                 input logic [31:0] indexed,
                                                 input logic [31:0] match_mask);
-    integer i;
-    logic   found_i;   // an indexed match wins outright
-    logic   found_a;   // any findable match (fallback)
-    logic [SEQ_W-1:0] best_i, best_a;
-    logic [4:0] idx_i, idx_a;
+    integer idx_i;
+    integer idx_a;
     begin
       find_unit_mask = 6'd0;
-      found_i   = 1'b0;
-      found_a   = 1'b0;
-      best_i    = '0;
-      best_a    = '0;
-      idx_i     = 5'd0;
-      idx_a     = 5'd0;
-      // One pass computes both classes; the indexed class has priority and
-      // the fallback is only consulted when no indexed match exists.  This
-      // preserves the two-pass C# order while sharing the id comparison.
-      for (i = 0; i < DISK_UNITS; i = i + 1) begin
-        if (valid[i] && findable[i] && match_mask[i]) begin
-          if (indexed[i] &&
-              (!found_i || (seq_of(seqs, i[4:0]) > best_i))) begin
-            idx_i  = i[4:0];
-            best_i = seq_of(seqs, i[4:0]);
-            found_i = 1'b1;
-          end
-          if (!found_a || (seq_of(seqs, i[4:0]) > best_a)) begin
-            idx_a  = i[4:0];
-            best_a = seq_of(seqs, i[4:0]);
-            found_a = 1'b1;
-          end
-        end
-      end
-      if (found_i)
-        find_unit_mask = 6'd24 + {1'b0, idx_i};
-      else if (found_a)
-        find_unit_mask = 6'd24 + {1'b0, idx_a};
+      // The indexed class has priority and the fallback is only consulted
+      // when no indexed match exists.  This preserves the two-pass C# order
+      // while sharing the id comparison; both reductions are independent.
+      idx_i = newest_match_index(valid & findable & match_mask & indexed, seqs);
+      idx_a = newest_match_index(valid & findable & match_mask, seqs);
+      if (idx_i >= 0)
+        find_unit_mask = 6'd24 + 6'(idx_i);
+      else if (idx_a >= 0)
+        find_unit_mask = 6'd24 + 6'(idx_a);
     end
   endfunction
 
@@ -73,32 +135,81 @@
       input logic [32*SEQ_W-1:0] seqs,
       input logic [31:0] exclude,
       input logic [31:0] match_mask);
+    logic [31:0] cand;
+    logic [32*(SEQ_W+6)-1:0] l0;
+    logic [16*(SEQ_W+6)-1:0] l1;
+    logic [ 8*(SEQ_W+6)-1:0] l2;
+    logic [ 4*(SEQ_W+6)-1:0] l3;
+    logic [ 2*(SEQ_W+6)-1:0] l4;
+    logic [   (SEQ_W+6)-1:0] l5;
     integer j;
-    integer best;
-    logic   found;
-    logic [SEQ_W-1:0] best_seq;
     begin
-      best     = -1;
-      best_seq = '1;
-      found    = 1'b0;
-      for (j = 0; j < DISK_UNITS; j = j + 1) begin
-        if (!exclude[j] && valid[j] && findable[j] && match_mask[j] &&
-            (!found || (seq_of(seqs, j[4:0]) < best_seq))) begin
-          best     = j;
-          best_seq = seq_of(seqs, j[4:0]);
-          found    = 1'b1;
-        end
-      end
-      oldest_match_index_mask = best;
+      cand = ~exclude & valid & findable & match_mask;
+      for (j = 0; j < 32; j = j + 1)
+        l0[j*(SEQ_W+6) +: (SEQ_W+6)] =
+            {cand[j], seqs[j*SEQ_W +: SEQ_W], 5'(j)};
+      for (j = 0; j < 16; j = j + 1)
+        l1[j*(SEQ_W+6) +: (SEQ_W+6)] =
+            older_of(l0[(2*j)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l0[(2*j+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (j = 0; j < 8; j = j + 1)
+        l2[j*(SEQ_W+6) +: (SEQ_W+6)] =
+            older_of(l1[(2*j)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l1[(2*j+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (j = 0; j < 4; j = j + 1)
+        l3[j*(SEQ_W+6) +: (SEQ_W+6)] =
+            older_of(l2[(2*j)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l2[(2*j+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      for (j = 0; j < 2; j = j + 1)
+        l4[j*(SEQ_W+6) +: (SEQ_W+6)] =
+            older_of(l3[(2*j)*(SEQ_W+6) +: (SEQ_W+6)],
+                     l3[(2*j+1)*(SEQ_W+6) +: (SEQ_W+6)]);
+      l5 = older_of(l4[0 +: (SEQ_W+6)],
+                    l4[(SEQ_W+6) +: (SEQ_W+6)]);
+      oldest_match_index_mask = -1;
+      if (l5[SEQ_W+5])
+        oldest_match_index_mask = l5[4:0];
+    end
+  endfunction
+
+  // Balanced priority pick: `a` wins when it holds a set bit, so combining
+  // lower-index subtrees on the left keeps the lowest index.
+  function automatic logic [5:0] lower_of(
+      input logic [5:0] a,
+      input logic [5:0] b);
+    begin
+      if (a[5])
+        lower_of = a;
+      else
+        lower_of = b;
     end
   endfunction
 
   // Lowest set bit index of a non-zero mask (priority encoder).  Used by the
-  // sequential release engine to walk the released+indexed unit set.
+  // sequential release engine to walk the released+indexed unit set.  A zero
+  // mask returns 0, matching the previous scan's default.
   function automatic logic [4:0] lowest_set(input logic [31:0] v);
-    lowest_set = 5'd0;
-    for (int i = 31; i >= 0; i = i - 1)
-      if (v[i]) lowest_set = 5'(i);
+    logic [32*6-1:0] l0;
+    logic [16*6-1:0] l1;
+    logic [ 8*6-1:0] l2;
+    logic [ 4*6-1:0] l3;
+    logic [ 2*6-1:0] l4;
+    logic [     5:0] l5;
+    integer i;
+    begin
+      for (i = 0; i < 32; i = i + 1)
+        l0[i*6 +: 6] = {v[i], 5'(i)};
+      for (i = 0; i < 16; i = i + 1)
+        l1[i*6 +: 6] = lower_of(l0[(2*i)*6 +: 6], l0[(2*i+1)*6 +: 6]);
+      for (i = 0; i < 8; i = i + 1)
+        l2[i*6 +: 6] = lower_of(l1[(2*i)*6 +: 6], l1[(2*i+1)*6 +: 6]);
+      for (i = 0; i < 4; i = i + 1)
+        l3[i*6 +: 6] = lower_of(l2[(2*i)*6 +: 6], l2[(2*i+1)*6 +: 6]);
+      for (i = 0; i < 2; i = i + 1)
+        l4[i*6 +: 6] = lower_of(l3[(2*i)*6 +: 6], l3[(2*i+1)*6 +: 6]);
+      l5 = lower_of(l4[0 +: 6], l4[6 +: 6]);
+      lowest_set = l5[5] ? l5[4:0] : 5'd0;
+    end
   endfunction
 
   // Bounded read of a small one-bit-per-slot mask.  A size cast keeps the
