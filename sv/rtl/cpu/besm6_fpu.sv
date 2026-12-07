@@ -202,35 +202,41 @@ package besm6_fpu_pkg;
 
   // ME.multiply: returns {new mantissa, 40-bit remainder}.
   // Split of me_multiply for the FPU unit's pipelined multiplier.  The
-  // pre/finish pair is exactly the original function cut after the two
-  // magnitude products; me_multiply below is their composition, so the
-  // architectural result is unchanged.  The FPU unit registers the pre state
-  // at issue and evaluates finish in the next pipeline stage, which keeps the
-  // magnitude multiplier out of the same cycle as the carry-propagate tail.
+  // mag/prod/finish split is exactly the original function cut after operand
+  // magnitude formation and after the two magnitude products; me_multiply
+  // below is their composition, so the architectural result is unchanged.
+  // The FPU unit registers the magnitudes at issue and the partial products
+  // in the next fast-path stage, which keeps both the 41-bit abs/negate chain
+  // and the multiplier array out of the issue cycle and splits them from each
+  // other.  finish (the carry-propagate tail) runs one stage later.
+  typedef struct packed {
+    logic [40:0] man;  // |me_man(acc)| & B41
+    logic [40:0] x;    // |me_man(val)| & B41
+    logic        neg;  // sign of the original operands
+  } fpu_mul_mag_t;
+
   typedef struct packed {
     logic signed [63:0] hi;   // |man| * x[40:20]
     logic signed [63:0] lo;   // |man| * x[19:0]
     logic               neg;  // sign of the original operands
   } fpu_mul_pre_t;
 
-  function automatic fpu_mul_pre_t me_multiply_pre(
+  function automatic fpu_mul_mag_t me_multiply_mag(
       input logic signed [63:0] man_in,
       input logic signed [63:0] x_in);
     logic signed [63:0] man, x;
-    logic [20:0] a;
-    logic [19:0] b;
-    fpu_mul_pre_t s;
+    fpu_mul_mag_t m;
     begin
       man = man_in;
       x = x_in;
-      s.neg = 1'b0;
+      m.neg = 1'b0;
       if (man < 0) begin
         man = -man;
-        s.neg = ~s.neg;
+        m.neg = ~m.neg;
       end
       if (x < 0) begin
         x = -x;
-        s.neg = ~s.neg;
+        m.neg = ~m.neg;
       end
       // me_man() hands in a sign-extended 41-bit mantissa, so |man| and |x|
       // fit in 41 bits (the extreme is |-2^40| = 2^40).  Masking the
@@ -238,11 +244,32 @@ package besm6_fpu_pkg;
       // multipliers, without changing the numeric value or the tail.
       man = man & B41;
       x   = x   & B41;
-      a = x[40:20];
-      b = x[19:0];
-      s.lo = man * $signed({44'd0, b});
-      s.hi = man * $signed({43'd0, a});
-      me_multiply_pre = s;
+      m.man = man[40:0];
+      m.x   = x[40:0];
+      me_multiply_mag = m;
+    end
+  endfunction
+
+  // Partial products of one magnitude pair.  This is the second cut point:
+  // both operands are already positive 41-bit values, so the two products are
+  // pure unsigned multiplier arrays with no sign/negate logic in front.
+  function automatic fpu_mul_pre_t me_multiply_prod(input fpu_mul_mag_t m);
+    logic signed [63:0] man;
+    fpu_mul_pre_t s;
+    begin
+      man = {23'd0, m.man};   // zero-extend the 41-bit magnitude
+      s.neg = m.neg;
+      s.lo = man * $signed({44'd0, m.x[19:0]});
+      s.hi = man * $signed({43'd0, m.x[40:20]});
+      me_multiply_prod = s;
+    end
+  endfunction
+
+  function automatic fpu_mul_pre_t me_multiply_pre(
+      input logic signed [63:0] man_in,
+      input logic signed [63:0] x_in);
+    begin
+      me_multiply_pre = me_multiply_prod(me_multiply_mag(man_in, x_in));
     end
   endfunction
 

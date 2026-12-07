@@ -655,7 +655,7 @@ retimed-версии fast-операция стоит **+1 такт** до `resu
 | Класс | Операции | Result-valid | Commit |
 |---|---|---:|---:|
 | `fp_add` | ADD/SUB/REVSUB/AMX | +1 | +1 |
-| `fp_mul` | MUL | +1 | +1 |
+| `fp_mul` | MUL | +2 | +2 |
 | `fp_exp` | EXP_*, YTA | +1 | +1 |
 | `fp_misc` | CHSIGN/SHIFT_*/CYCLIC/RTE | +1 | +1 |
 | `fp_div` | DIV | 41 | 42 |
@@ -663,6 +663,11 @@ retimed-версии fast-операция стоит **+1 такт** до `resu
 
 (`fp_div`/`fp_pack` — значения до группового slow path §13.3; после него
 DIV 21/22, PACK 7/8, COUNT/ANX 1/2.)
+
+MUL has one extra fast stage: issue registers the operand magnitudes
+(41-bit abs/negate), the next stage the magnitude partial products, then the
+`fpu_multiply` prologue and `fpu_norm`.  The multiplier pre-cone is therefore
+split from the issue operand muxes and from the prologue carry chain.
 
 ### 13.5. ECP5 и критический путь
 

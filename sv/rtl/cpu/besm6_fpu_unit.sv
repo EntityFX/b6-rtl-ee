@@ -4,16 +4,22 @@
 // unconditional combinational `fpu_exec` call in besm6_core_pipe.sv.
 //
 // Structure:
-//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a three-stage
-//     registered fast path.  Stage 1 registers the operands, the raw
-//     magnitude partial products {hi, lo} + sign, and (for the add family)
-//     the negated/swapped/aligned operands; stage 2 reproduces the
-//     fpu_add/fpu_multiply/fpu_add_exponent/fpu_change_sign prologue and
-//     registers the exact (exponent, mantissa, remainder, rounding flag)
-//     tuple handed to fpu_norm; stage 3 runs the unchanged
-//     fpu_norm/round/overflow/SAT tail.  This is still one outstanding
-//     operation; the cost is one additional result-ready cycle, and it removes
-//     the multiplier and add prologue carry chains from the stage-2 cycle.
+//   * add/sub/exponent/sign/shift/cyclic/YTA/RTE use a three-stage
+//     registered fast path.  Stage 1 registers the operands and (for the add
+//     family) the negated/swapped/aligned operands; stage 2 reproduces the
+//     fpu_add/fpu_add_exponent/fpu_change_sign prologue and registers the
+//     exact (exponent, mantissa, remainder, rounding flag) tuple handed to
+//     fpu_norm; stage 3 runs the unchanged fpu_norm/round/overflow/SAT tail.
+//   * MUL uses one extra stage on top of that path.  Stage 1 registers the
+//     absolute-value magnitudes |me_man(acc)| and |me_man(val)| plus the
+//     product sign; stage 2 computes the raw magnitude partial products
+//     {hi, lo}; stage 3 reproduces the fpu_multiply prologue; stage 4 runs
+//     fpu_norm.  The abs/negate carry chain and the multiplier array are
+//     therefore in different cycles, and neither is in the issue cycle.
+//     This costs one extra result-ready cycle for MUL only (fast latency
+//     2 -> 3, counted from the issue edge; the TB pins it).
+//     This is still one outstanding operation; for the other fast ops the
+//     cost remains one additional result-ready cycle over fpu_exec.
 //   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
 //     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
 //     runs one iteration per clock (DIV_STEPS_PER_CYCLE; same `stop`/2^39
@@ -570,6 +576,9 @@ module besm6_fpu_unit (
     // Fast-path stage-2 valid: stage 1 was captured on the issue edge and its
     // normalize/round/pack result lands in result_q one cycle later.
     logic        fast_pend_q;
+    // MUL product stage valid: the magnitudes were captured on the issue edge
+    // and mul_pre_q is computed in this cycle; the prologue/norm stages follow.
+    logic        fast_mulp_q;
     fpu_fast_pre_t fast_pre_q;
 
     logic [4:0]  op_q;
@@ -811,13 +820,18 @@ module besm6_fpu_unit (
         add_align_c.rflag = add_rflag_c;
     end
 
-    // Stage-1 registers of the fast path.  Capturing the raw magnitude
-    // partial products at issue separates the me_multiply cone (the longest
-    // combinational chain in the core, ~112 cells on GW5AST) from the
-    // stage-2 carry-propagate tail and fpu_add/fpu_multiply prologue.  The
-    // cost is one extra result-ready cycle for fast FPU operations; the slow
-    // DIV/PACK/UNPACK state machines are unchanged.
+    // Stage-1/2 registers of the fast path.  The multiplier pre-cone is split
+    // twice: the issue edge registers the absolute-value magnitudes (the
+    // 41-bit conditional negate), and the next edge registers the raw
+    // magnitude partial products (the multiplier array).  The carry-propagate
+    // finish and the fpu_multiply prologue then run in their own cycle, and
+    // fpu_norm in the last one.  The cost is one extra result-ready cycle for
+    // MUL only; the slow DIV/PACK/UNPACK state machines are unchanged.
     fpu_mul_pre_t mul_pre_q;
+    // Issue-stage operand magnitudes for MUL.  Registering |me_man(acc)| and
+    // |me_man(val)| moves the 41-bit conditional negate out of the multiplier
+    // cycle; the partial products then start from a clean register output.
+    fpu_mul_mag_t mul_mag_q;
 `ifdef BESM6_GOWIN_DSP
     logic [127:0] mul_p;
     logic [127:0] mul_p_q;
@@ -874,19 +888,23 @@ module besm6_fpu_unit (
                                      imm_q, mul_p_c);
     assign fast_res   = fpu_fast_finish(fast_pre_q);
 
-    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q && !fast_mid_q;
+    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q &&
+                            !fast_mid_q && !fast_mulp_q;
     assign result_valid_o = done_q;
     assign busy_o         = busy_q;
     assign result_o       = result_q;
 
     // ------------------------------------------------------------------
-    // One operation at a time.  The fast path takes three cycles: the issue
-    // edge captures the operands and the raw magnitude partial products, the
-    // next edge captures the stage-2 tuple, and the third edge captures the
-    // stage-3 result and raises result_valid_o.  fast_mid_q/fast_pend_q hold
-    // issue_ready_o low so a second operation cannot overwrite either stage.
-    // busy_o stays low here; the core waits on result_valid_o/fpu_pending for
-    // the fast-path latency.
+    // One operation at a time.  The non-MUL fast path takes three cycles: the
+    // issue edge captures the operands (and the ADD alignment), the next edge
+    // captures the stage-2 tuple, and the third edge captures the stage-3
+    // result and raises result_valid_o.  MUL takes one more cycle: the issue
+    // edge captures the operand magnitudes, the next edge captures the raw
+    // magnitude partial products, the third edge captures the prologue tuple,
+    // and the fourth edge captures the result.  fast_mid_q/fast_mulp_q/
+    // fast_pend_q hold issue_ready_o low so a second operation cannot
+    // overwrite a stage.  busy_o stays low here; the core waits on
+    // result_valid_o/fpu_pending for the fast-path latency.
     // ------------------------------------------------------------------
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -894,8 +912,10 @@ module besm6_fpu_unit (
             done_q    <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
+            fast_mulp_q <= 1'b0;
             fast_pre_q <= '0;
             mul_pre_q  <= '0;
+            mul_mag_q  <= '0;
 `ifdef BESM6_GOWIN_DSP
             mul_p_q    <= '0;
 `endif
@@ -926,6 +946,7 @@ module besm6_fpu_unit (
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
+            fast_mulp_q <= 1'b0;
             add_fast_q  <= 1'b0;
             div_init_q  <= 2'd0;
         end else if (ack_i) begin
@@ -933,6 +954,7 @@ module besm6_fpu_unit (
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
+            fast_mulp_q <= 1'b0;
             add_fast_q  <= 1'b0;
             div_init_q  <= 2'd0;
         end else if (busy_q) begin
@@ -1014,24 +1036,43 @@ module besm6_fpu_unit (
                 end
             endcase
         end else if (fast_pend_q) begin
-            // Stage 3 completes: normalize/round/pack the registered tuple.
+            // Final fast stage: normalize/round/pack the registered tuple.
             result_q    <= fast_res;
             done_q      <= 1'b1;
             fast_pend_q <= 1'b0;
             busy_q      <= 1'b0;
+        end else if (fast_mulp_q) begin
+            // MUL stage 3: turn the registered {hi, lo, neg} partial products
+            // into the fpu_multiply prologue tuple.  The DSP build registered
+            // the finished product at issue instead, but runs this stage too
+            // so the fast-path latency contract is identical in both builds.
+            fast_pre_q  <= fast_pre_c;
+            fast_mulp_q <= 1'b0;
+            fast_pend_q <= 1'b1;
         end else if (fast_mid_q) begin
-            // Stage 2: turn the registered operand/product tuple into the
-            // exact (ex, man, y, rflag) image that fpu_norm consumes.  For
-            // ADD/SUB/REVSUB/AMX the alignment was captured at issue, so this
-            // state contains only the 41-bit add and its post-shift.
+            // Stage 2.  For MUL this forms the raw magnitude partial products
+            // from the magnitudes registered at issue, so the multiplier array
+            // starts at a register output instead of the issue operand muxes.
+            // For every other fast op it turns the registered operand tuple
+            // into the exact (ex, man, y, rflag) image that fpu_norm consumes;
+            // for ADD/SUB/REVSUB/AMX the alignment was captured at issue, so
+            // this state contains only the 41-bit add and its post-shift.
             if (add_fast_q) begin
                 fast_pre_q <= add_finish_c;
+                fast_mid_q  <= 1'b0;
+                fast_pend_q <= 1'b1;
+            end else if (op_q == FPU_MUL) begin
+`ifndef BESM6_GOWIN_DSP
+                mul_pre_q   <= me_multiply_prod(mul_mag_q);
+`endif
+                fast_mid_q  <= 1'b0;
+                fast_mulp_q <= 1'b1;
             end else begin
                 fast_pre_q <= fast_pre_c;
+                fast_mid_q  <= 1'b0;
+                fast_pend_q <= 1'b1;
             end
             add_fast_q  <= 1'b0;
-            fast_mid_q  <= 1'b0;
-            fast_pend_q <= 1'b1;
         end else if (issue_valid_i) begin
             op_q      <= op_i;
             acc_q     <= acc_i;
@@ -1039,7 +1080,11 @@ module besm6_fpu_unit (
             prev_y_q  <= prev_y_i;
             r_q       <= r_i;
             imm_q     <= imm_i;
-            mul_pre_q <= me_multiply_pre(me_man(acc_i), me_man(val_i));
+            // MUL stage 1: only the absolute-value magnitudes and the product
+            // sign are registered here.  Both carry chains (the 41-bit
+            // conditional negate and the multiplier array) are therefore in
+            // later cycles; the issue cone ends at this register.
+            mul_mag_q <= me_multiply_mag(me_man(acc_i), me_man(val_i));
 `ifdef BESM6_GOWIN_DSP
             mul_p_q   <= mul_p;
 `endif
@@ -1062,12 +1107,13 @@ module besm6_fpu_unit (
                 if (op_i == FPU_DIV)
                     div_init_q <= 2'd1;
             end else begin
-                // Stage 1: operands and the raw partial products are
-                // registered; the prologue runs in the next state, fpu_norm
-                // one state later.
+                // Stage 1: operands (and, for MUL, the operand magnitudes)
+                // are registered; the prologue/partial products follow in the
+                // next state and fpu_norm in the last one.
                 fast_pre_q  <= '0;
                 fast_mid_q  <= 1'b1;
                 fast_pend_q <= 1'b0;
+                fast_mulp_q <= 1'b0;
                 busy_q      <= 1'b0;
                 done_q      <= 1'b0;
             end

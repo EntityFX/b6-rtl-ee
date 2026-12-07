@@ -40,11 +40,14 @@ module besm6_fpu_unit_tb;
 
     // Result-valid latency in clocks from the issue edge.  lat_max[op] tracks
     // the worst case seen, so a regression of the pipelined fast/slow paths
-    // (DIV > 43, PACK/UNPACK > 7, COUNT/ANX > 1, fast > 2) fails the TB.
+    // (DIV > 43, PACK/UNPACK > 7, COUNT/ANX > 1, other fast > 2, MUL > 3)
+    // fails the TB.
     // DIV runs one non-restoring step per clock (DIV_STEPS_PER_CYCLE=1):
     // two initialization cycles + DIV_ITERATIONS=40 grouped steps + the
     // finalize edge = 43 clocks.
-    // Fast ops are a three-stage registered path: product, prologue, norm.
+    // Fast ops are a three-stage registered path (operands, prologue, norm).
+    // MUL adds one stage (magnitudes, partial products, prologue, norm), so
+    // its result-valid latency is one clock longer than the other fast ops.
     int lat = 0;
     int lat_max [0:19];
     int lat_last [0:19];
@@ -54,6 +57,7 @@ module besm6_fpu_unit_tb;
             FPU_PACK, FPU_UNPACK: expected_lat = 7;
             FPU_COUNT, FPU_ANX:   expected_lat = 1;
             FPU_DIV:              expected_lat = -1;  // 1..43 (early stop)
+            FPU_MUL:              expected_lat = 3;
             default:              expected_lat = 2;
         endcase
     endfunction
