@@ -5,14 +5,15 @@
 //
 // Structure:
 //   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a three-stage
-//     registered fast path.  Stage 1 registers the operands and the raw
-//     magnitude partial products {hi, lo} + sign; stage 2 reproduces the
+//     registered fast path.  Stage 1 registers the operands, the raw
+//     magnitude partial products {hi, lo} + sign, and (for the add family)
+//     the negated/swapped/aligned operands; stage 2 reproduces the
 //     fpu_add/fpu_multiply/fpu_add_exponent/fpu_change_sign prologue and
 //     registers the exact (exponent, mantissa, remainder, rounding flag)
 //     tuple handed to fpu_norm; stage 3 runs the unchanged
 //     fpu_norm/round/overflow/SAT tail.  This is still one outstanding
 //     operation; the cost is one additional result-ready cycle, and it removes
-//     the multiplier cone from every fast-path cycle.
+//     the multiplier and add prologue carry chains from the stage-2 cycle.
 //   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
 //     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
 //     runs one iteration per clock (DIV_STEPS_PER_CYCLE; same `stop`/2^39
@@ -399,7 +400,10 @@ module besm6_fpu_unit (
     // and applies the YTA/SAT fixups.  Registering this tuple is equivalent to
     // cutting fpu_add/fpu_multiply immediately before their fpu_norm call; the
     // arithmetic below is a line-for-line copy of those prologues, so the
-    // stage-3 result is bit-identical to the one-cycle fpu_exec path.
+    // stage-3 result is bit-identical to the one-cycle fpu_exec path.  The
+    // ADD family is split at its long carry boundary: fpu_add_align (issue)
+    // computes the negated/swapped/aligned operands, and the stage-2 add
+    // finish below computes `m1 + m2` plus the post-shift.
     typedef struct packed {
         logic               use_norm;
         logic               yta;
@@ -412,6 +416,21 @@ module besm6_fpu_unit (
         logic [96:0]        bypass;
     } fpu_fast_pre_t;
 
+    // Intermediate image of the ADD/SUB/REVSUB/AMX prologue after operand
+    // negation, exponent comparison, swap and alignment, but *before* the
+    // 41-bit mantissa add.  Registering this at the issue edge (instead of the
+    // raw operands) splits the two long carry chains of the old prologue:
+    // the issue cone contains the negate + swap/align muxes, stage 2 contains
+    // a single 41-bit add + post-shift.  The external fast-path latency is
+    // unchanged (three cycles); only the register boundary moves.
+    typedef struct packed {
+        logic signed [63:0] m1;
+        logic signed [63:0] m2;
+        logic [31:0]        ex;
+        logic [47:0]        y;
+        logic               rflag;
+    } fpu_add_align_t;
+
     function automatic fpu_fast_pre_t fpu_fast_pre(
         input logic [4:0]  op,
         input logic [47:0] acc,
@@ -422,15 +441,15 @@ module besm6_fpu_unit (
         input logic [127:0] mul_p
     );
         fpu_fast_pre_t s;
-        logic signed [63:0] m1, m2, tm;
+        logic signed [63:0] m1;
         logic signed [63:0] mm;
-        logic [31:0] e1, e2, te, ee;
-        int diff, d2, nbits, delta;
-        logic [47:0] y, a0;
-        logic [63:0] yy, a64;
+        logic [63:0] yy;
+        logic [31:0] ee;
+        int nbits, delta;
+        logic [47:0] a0;
+        logic [63:0] a64;
         logic [95:0] sh;
         logic [127:0] p;
-        logic rflag, neg;
         logic [6:0] src;
         begin
             s.use_norm = 1'b0;
@@ -444,73 +463,6 @@ module besm6_fpu_unit (
             s.bypass   = {1'b0, prev_y, acc};
 
             case (op)
-                FPU_ADD, FPU_SUB, FPU_REVSUB, FPU_AMX: begin
-                    // fpu_add prologue up to (but excluding) fpu_norm.
-                    m1 = me_man(acc);
-                    e1 = me_exp(acc);
-                    m2 = me_man(val);
-                    e2 = me_exp(val);
-                    if (!((op == FPU_REVSUB) || (op == FPU_AMX))) begin
-                        if ((op == FPU_SUB) || (op == FPU_AMX))
-                            m2 = -m2;
-                    end else begin
-                        if (!((op == FPU_SUB) || (op == FPU_AMX))) begin
-                            m1 = -m1;
-                        end else begin
-                            if (m1[41])
-                                m1 = -m1;
-                            if (!m2[41])
-                                m2 = -m2;
-                        end
-                    end
-                    diff = 32'($signed({1'b0, e1}) - $signed({1'b0, e2}));
-                    if (diff < 0) begin
-                        diff = -diff;
-                    end else begin
-                        tm = m1; m1 = m2; m2 = tm;
-                        te = e1; e1 = e2; e2 = te;
-                    end
-                    y = 48'd0;
-                    rflag = 1'b0;
-                    neg = m1[41];
-                    if (diff == 0) begin
-                        // No alignment or remainder.
-                    end else if (diff <= 40) begin
-                        yy = (m1 << (40 - diff)) & B40;
-                        y = yy[47:0];
-                        rflag = (y != 48'd0);
-                        m1 = ((m1 >>> diff) |
-                              (neg ? (-64'sd1 << (40 - diff)) : 64'sd0)) & B42;
-                    end else if (diff <= 80) begin
-                        d2 = diff - 40;
-                        rflag = (m1 != 0);
-                        yy = ((m1 >>> d2) |
-                              (neg ? (-64'sd1 << (40 - d2)) : 64'sd0)) & B40;
-                        y = yy[47:0];
-                        m1 = neg ? $signed(B42) : 64'sd0;
-                    end else begin
-                        rflag = (m1 != 0);
-                        if (neg) begin
-                            y = 48'hFFFFFFFFFF;
-                            m1 = $signed(B42);
-                        end else begin
-                            y = 48'd0;
-                            m1 = 64'sd0;
-                        end
-                    end
-                    m1 = m1 + m2;
-                    if (m1[40] ^ m1[41]) begin
-                        rflag = rflag | m1[0];
-                        y = (y >> 1) | (m1[0] ? 48'h8000000000 : 48'd0);
-                        m1 = m1 >>> 1;
-                        e2 = e2 + 32'd1;
-                    end
-                    s.use_norm = 1'b1;
-                    s.ex       = e2;
-                    s.man      = m1;
-                    s.y        = y;
-                    s.rflag    = rflag;
-                end
                 FPU_MUL: begin
                     // fpu_multiply prologue up to (but excluding) fpu_norm.
                     if ((acc == 48'd0) || (val == 48'd0)) begin
@@ -785,6 +737,82 @@ module besm6_fpu_unit (
     fpu_fast_pre_t fast_pre_c;
     logic [127:0] mul_p_c;
 
+    // Issue-stage ADD-family prologue: operand negation, exponent compare,
+    // swap and alignment.  This is the *first* half of the old fpu_add
+    // prologue, evaluated from the issue inputs so the 41-bit negate and the
+    // 41-bit mantissa add land in different clock cycles without adding a
+    // fast-path cycle.
+    fpu_add_align_t add_align_c;
+    logic signed [63:0] add_m1_c, add_m2_c, add_tm_c;
+    logic [31:0] add_e1_c, add_e2_c, add_te_c;
+    logic [31:0] add_diff_c, add_d2_c;
+    logic [47:0] add_y_c;
+    logic [63:0] add_yy_c;
+    logic        add_rflag_c, add_neg_c;
+
+    always @(op_i or acc_i or val_i) begin
+        add_m1_c = me_man(acc_i);
+        add_e1_c = me_exp(acc_i);
+        add_m2_c = me_man(val_i);
+        add_e2_c = me_exp(val_i);
+        if (!((op_i == FPU_REVSUB) || (op_i == FPU_AMX))) begin
+            if ((op_i == FPU_SUB) || (op_i == FPU_AMX))
+                add_m2_c = -add_m2_c;
+        end else begin
+            if (!((op_i == FPU_SUB) || (op_i == FPU_AMX))) begin
+                add_m1_c = -add_m1_c;
+            end else begin
+                if (add_m1_c[41])
+                    add_m1_c = -add_m1_c;
+                if (!add_m2_c[41])
+                    add_m2_c = -add_m2_c;
+            end
+        end
+        add_diff_c = 32'($signed({1'b0, add_e1_c}) -
+                         $signed({1'b0, add_e2_c}));
+        if (add_diff_c[31]) begin
+            add_diff_c = -add_diff_c;
+        end else begin
+            add_tm_c = add_m1_c; add_m1_c = add_m2_c; add_m2_c = add_tm_c;
+            add_te_c = add_e1_c; add_e1_c = add_e2_c; add_e2_c = add_te_c;
+        end
+        add_y_c = 48'd0;
+        add_rflag_c = 1'b0;
+        add_neg_c = add_m1_c[41];
+        if (add_diff_c == 32'd0) begin
+            // No alignment or remainder.
+        end else if (add_diff_c <= 32'd40) begin
+            add_yy_c = (add_m1_c << (40 - add_diff_c)) & B40;
+            add_y_c = add_yy_c[47:0];
+            add_rflag_c = (add_y_c != 48'd0);
+            add_m1_c = ((add_m1_c >>> add_diff_c) |
+                        (add_neg_c ? (-64'sd1 << (40 - add_diff_c))
+                                   : 64'sd0)) & B42;
+        end else if (add_diff_c <= 32'd80) begin
+            add_d2_c = add_diff_c - 32'd40;
+            add_rflag_c = (add_m1_c != 0);
+            add_yy_c = ((add_m1_c >>> add_d2_c) |
+                        (add_neg_c ? (-64'sd1 << (40 - add_d2_c))
+                                   : 64'sd0)) & B40;
+            add_y_c = add_yy_c[47:0];
+            add_m1_c = add_neg_c ? $signed(B42) : 64'sd0;
+        end else begin
+            add_rflag_c = (add_m1_c != 0);
+            if (add_neg_c) begin
+                add_y_c = 48'hFFFFFFFFFF;
+                add_m1_c = $signed(B42);
+            end else begin
+                add_y_c = 48'd0;
+                add_m1_c = 64'sd0;
+            end
+        end
+        add_align_c.m1    = add_m1_c;
+        add_align_c.m2    = add_m2_c;
+        add_align_c.ex    = add_e2_c;
+        add_align_c.y     = add_y_c;
+        add_align_c.rflag = add_rflag_c;
+    end
+
     // Stage-1 registers of the fast path.  Capturing the raw magnitude
     // partial products at issue separates the me_multiply cone (the longest
     // combinational chain in the core, ~112 cells on GW5AST) from the
@@ -798,6 +826,36 @@ module besm6_fpu_unit (
 `endif
     logic [14:0]  imm_q;
     logic         fast_mid_q;
+    // Issue-stage image of the ADD-family prologue.  Capturing the
+    // negated/swapped/aligned operands here (rather than re-deriving them in
+    // stage 2) keeps each of the two 41-bit carry chains in its own cycle.
+    fpu_add_align_t add_align_q;
+    logic           add_fast_q;
+
+    // Second half of the ADD-family prologue: the single 41-bit add and
+    // post-shift from the issue-stage alignment register.
+    fpu_fast_pre_t add_finish_c;
+    logic signed [63:0] add_sum_c;
+    logic               add_shift_c;
+
+    always @(add_align_q.m1 or add_align_q.m2 or add_align_q.ex or
+             add_align_q.y or add_align_q.rflag or r_q or prev_y_q) begin
+        add_sum_c   = add_align_q.m1 + add_align_q.m2;
+        add_shift_c = add_sum_c[40] ^ add_sum_c[41];
+        add_finish_c.use_norm = 1'b1;
+        add_finish_c.yta      = 1'b0;
+        add_finish_c.ex       = add_align_q.ex + (add_shift_c ? 32'd1 : 32'd0);
+        add_finish_c.man      = add_shift_c ? (add_sum_c >>> 1) : add_sum_c;
+        add_finish_c.y        = add_shift_c
+            ? ((add_align_q.y >> 1) |
+               (add_sum_c[0] ? 48'h8000000000 : 48'd0))
+            : add_align_q.y;
+        add_finish_c.rflag    = add_shift_c
+            ? (add_align_q.rflag | add_sum_c[0]) : add_align_q.rflag;
+        add_finish_c.r        = r_q;
+        add_finish_c.prev_y   = prev_y_q;
+        add_finish_c.bypass   = {1'b0, prev_y_q, 48'd0};
+    end
 
 `ifdef BESM6_GOWIN_DSP
     // Gowin area build: the MULT12X12 array is combinational but is not the
@@ -843,6 +901,8 @@ module besm6_fpu_unit (
 `ifdef BESM6_GOWIN_DSP
             mul_p_q    <= '0;
 `endif
+            add_align_q <= '0;
+            add_fast_q  <= 1'b0;
             imm_q      <= 15'd0;
             op_q      <= FPU_NONE;
             acc_q     <= 48'd0;
@@ -864,11 +924,13 @@ module besm6_fpu_unit (
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
+            add_fast_q  <= 1'b0;
         end else if (ack_i) begin
             busy_q      <= 1'b0;
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
             fast_mid_q  <= 1'b0;
+            add_fast_q  <= 1'b0;
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
@@ -934,8 +996,15 @@ module besm6_fpu_unit (
             busy_q      <= 1'b0;
         end else if (fast_mid_q) begin
             // Stage 2: turn the registered operand/product tuple into the
-            // exact (ex, man, y, rflag) image that fpu_norm consumes.
-            fast_pre_q  <= fast_pre_c;
+            // exact (ex, man, y, rflag) image that fpu_norm consumes.  For
+            // ADD/SUB/REVSUB/AMX the alignment was captured at issue, so this
+            // state contains only the 41-bit add and its post-shift.
+            if (add_fast_q) begin
+                fast_pre_q <= add_finish_c;
+            end else begin
+                fast_pre_q <= fast_pre_c;
+            end
+            add_fast_q  <= 1'b0;
             fast_mid_q  <= 1'b0;
             fast_pend_q <= 1'b1;
         end else if (issue_valid_i) begin
@@ -949,6 +1018,9 @@ module besm6_fpu_unit (
 `ifdef BESM6_GOWIN_DSP
             mul_p_q   <= mul_p;
 `endif
+            add_fast_q  <= (op_i == FPU_ADD) || (op_i == FPU_SUB) ||
+                           (op_i == FPU_REVSUB) || (op_i == FPU_AMX);
+            add_align_q <= add_align_c;
             step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= acc_i;
