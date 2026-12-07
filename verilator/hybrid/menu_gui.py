@@ -33,7 +33,17 @@ sys.path.insert(0, str(HYBRID_DIR))
 import menu_runner as mr  # noqa: E402
 
 TABS = ("Запуск/Лог", "Регистры", "Дампы", "АЦПУ", "Терминал", "Производительность")
-DEFAULT_CLK_HZ = 8_333_333  # reference "real machine" SoC clock
+PROFILES = {
+    "8.333 MHz (8m33)": 8_333_333,
+    "10 MHz (10m)": 10_000_000,
+    "12.5 MHz (12m5)": 12_500_000,
+    "16.667 MHz (16m67)": 16_666_667,
+    "25 MHz (25m)": 25_000_000,
+    "33.333 MHz (PLLA)": 33_333_333,
+    "66.667 MHz (PLLA)": 66_666_667,
+}
+DEFAULT_PROFILE = "8.333 MHz (8m33)"
+DEFAULT_CLK_HZ = PROFILES[DEFAULT_PROFILE]  # reference "real machine" SoC clock
 
 
 def format_performance(result: dict, clk_hz: int) -> str:
@@ -162,10 +172,13 @@ def format_terminal(job_dir: Path) -> str:
 
 class App:
     def __init__(self, root: tk.Tk, hybrid: Path,
-                 clk_hz: int = DEFAULT_CLK_HZ) -> None:
+                 clk_hz: int = DEFAULT_CLK_HZ,
+                 profile: str = DEFAULT_PROFILE) -> None:
         self.root = root
         self.hybrid = hybrid
         self.clk_hz = clk_hz
+        self.profile = profile
+        self.last_result: dict | None = None
         self.jobs = list(mr.DEFAULT_JOBS)
         self.q: queue.Queue = queue.Queue()
 
@@ -203,6 +216,13 @@ class App:
             side=tk.LEFT, padx=6)
         self.status = tk.StringVar(value="select a job and press Enter")
         ttk.Label(bar, textvariable=self.status).pack(side=tk.LEFT, padx=10)
+        ttk.Label(bar, text="профиль:").pack(side=tk.RIGHT, padx=(6, 0))
+        self.profile_var = tk.StringVar(value=profile)
+        self.profile_box = ttk.Combobox(
+            bar, textvariable=self.profile_var, values=list(PROFILES),
+            state="readonly", width=20)
+        self.profile_box.pack(side=tk.RIGHT)
+        self.profile_box.bind("<<ComboboxSelected>>", self.on_profile)
 
         self.notebook = ttk.Notebook(right)
         self.notebook.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -252,6 +272,29 @@ class App:
             self.listbox.selection_set(index)
             self.listbox.see(index)
             self.run_selected()
+
+    def _speed_text(self, result: dict) -> str:
+        timings = result.get("timings") or {}
+        rtl_s = timings.get("rtl")
+        cycles = result.get("cycles")
+        if (isinstance(cycles, int) and isinstance(rtl_s, (int, float))
+                and rtl_s > 0):
+            emu = cycles / rtl_s
+            pct = 100.0 * (cycles / self.clk_hz) / rtl_s
+            return f"  emu={emu / 1e3:,.1f}k/s  real={pct:.2f}%"
+        return ""
+
+    def on_profile(self, _event=None) -> None:
+        self.clk_hz = PROFILES.get(self.profile_var.get(), self.clk_hz)
+        if self.last_result is not None:
+            self.set_tab(TABS[5],
+                         format_performance(self.last_result, self.clk_hz))
+            rtl_s = (self.last_result.get("timings") or {}).get("rtl")
+            self.status.set(
+                f"{self.last_result.get('status', '?')}  "
+                f"cycles={self.last_result.get('cycles')}  "
+                f"retired={self.last_result.get('retired')}  rtl_s={rtl_s}"
+                + self._speed_text(self.last_result))
 
     def run_selected(self) -> None:
         sel = self.listbox.curselection()
@@ -313,19 +356,15 @@ class App:
             messagebox.showerror("fast harness", item[1])
             self.root.after(100, self.poll)
             return
-        _, result, printer, registers, dumps, terminal, log, png, performance = item
+        (_, result, printer, registers, dumps, terminal, log, png,
+         performance) = item
+        self.last_result = result
         status = result.get("status", "?")
         timings = result.get("timings") or {}
         rtl_s = timings.get("rtl")
-        cycles = result.get("cycles")
-        speed = ""
-        if (isinstance(cycles, int) and isinstance(rtl_s, (int, float))
-                and rtl_s > 0):
-            emu = cycles / rtl_s
-            pct = 100.0 * (cycles / self.clk_hz) / rtl_s
-            speed = f"  emu={emu / 1e3:,.1f}k/s  real={pct:.2f}%"
+        speed = self._speed_text(result)
         self.status.set(
-            f"{status}  cycles={cycles}  "
+            f"{status}  cycles={result.get('cycles')}  "
             f"retired={result.get('retired')}  rtl_s={rtl_s}"
             + speed
             + (f"  АЦПУ={png}" if png else ""))
@@ -342,15 +381,19 @@ def main() -> int:
     import argparse
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--clk-hz", type=float, default=DEFAULT_CLK_HZ,
-                    help="reference real-machine SoC clock for the speed counter")
+    ap.add_argument("--profile", choices=list(PROFILES),
+                    default=DEFAULT_PROFILE,
+                    help="reference real-machine profile for the speed counter")
+    ap.add_argument("--clk-hz", type=float, default=None,
+                    help="override the reference clock (Hz)")
     args = ap.parse_args()
+    clk_hz = int(args.clk_hz) if args.clk_hz else PROFILES[args.profile]
     hybrid = mr.default_hybrid()
     if not hybrid.is_file():
         print(f"hybrid exe not found: {hybrid}", file=sys.stderr)
         return 2
     root = tk.Tk()
-    App(root, hybrid, int(args.clk_hz))
+    App(root, hybrid, clk_hz, args.profile)
     root.mainloop()
     return 0
 
