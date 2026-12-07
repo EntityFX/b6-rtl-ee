@@ -120,21 +120,33 @@
             end else begin
               calc_i <= calc_i + 8'sd1;
               mul_return_mul_q <= 1'b0;
-              state <= S_REAL_M10L;
+              state <= S_REAL_M10C0;
             end
           end
 
-          S_REAL_M10L: begin
-            // Low 80 bits of a*10 and the 4-bit carry into the high half.
-            mul_lo_q    <= mul_lo84_c[79:0];
-            mul_carry_q <= mul_lo84_c[83:80];
-            state       <= S_REAL_M10H;
+          S_REAL_M10C0: begin
+            // Low 40 bits of a*10; register the 4-bit carry upward.
+            mul_r0_q    <= mul_c0_44_c[39:0];
+            mul_carry_q <= mul_c0_44_c[43:40];
+            state       <= S_REAL_M10C1;
           end
 
-          S_REAL_M10H: begin
-            // High 80 bits of a*10 plus the carry; 160-bit overflow is
-            // discarded exactly like the original 160-bit add.
-            calc_a <= {mul_hi_sum_c[79:0], mul_lo_q};
+          S_REAL_M10C1: begin
+            mul_r1_q    <= mul_c1_44_c[39:0];
+            mul_carry_q <= mul_c1_44_c[43:40];
+            state       <= S_REAL_M10C2;
+          end
+
+          S_REAL_M10C2: begin
+            mul_r2_q    <= mul_c2_44_c[39:0];
+            mul_carry_q <= mul_c2_44_c[43:40];
+            state       <= S_REAL_M10C3;
+          end
+
+          S_REAL_M10C3: begin
+            // Top 40 bits; 160-bit overflow is discarded exactly like the
+            // original 160-bit add.
+            calc_a <= {mul_c3_44_c[39:0], mul_r2_q, mul_r1_q, mul_r0_q};
             state  <= mul_return_mul_q ? S_REAL_MUL : S_REAL_EXP;
           end
 
@@ -161,15 +173,28 @@
           S_REAL_MUL: begin
             if (calc_m == 7'd0) begin
               // q = round(p / 2^96); p < 2^160 so q fits in 64 bits.
-              bcd_in    <= 80'd0;
-              bcd_shift <= real_q_c[63:0];
-              bcd_cnt   <= 6'd0;
-              state     <= S_REAL_BCD;
+              state <= S_REAL_Q0;
             end else begin
               calc_m <= calc_m - 7'd1;
               mul_return_mul_q <= 1'b1;
-              state <= S_REAL_M10L;
+              state <= S_REAL_M10C0;
             end
+          end
+
+          S_REAL_Q0: begin
+            // Low 32 bits of q and the carry into the high half.
+            real_q_lo_q    <= real_q_lo33_c[31:0];
+            real_q_carry_q <= real_q_lo33_c[32];
+            state          <= S_REAL_Q1;
+          end
+
+          S_REAL_Q1: begin
+            // High 32 bits of q; the 65th bit (carry out) is discarded, as in
+            // the original 64-bit truncation.
+            bcd_in    <= 80'd0;
+            bcd_shift <= {real_q_hi33_c[31:0], real_q_lo_q};
+            bcd_cnt   <= 6'd0;
+            state     <= S_REAL_BCD;
           end
 
           S_REAL_BCD: begin
