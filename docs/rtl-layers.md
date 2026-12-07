@@ -1,15 +1,15 @@
-# Слои RTL и план миграции
+# Слои RTL и миграция
 
-**Дата: 2026-12-07. Статус: перенос исходников выполнен; ядровой filelist
-переведён на слоистые пути, board/synth filelist'ы осознанно остаются на
-совместимых фасадах. Цель — слои и профили, а не удаление фасадов.**
+**Дата: 2026-12-07. Статус: миграция завершена. Реализации лежат в восьми
+слоях, корневые совместимые фасады удалены, а рабочие `besm6_rtl.f`,
+board/synth filelist'ы, include, тесты и скрипты используют прямые слоистые
+пути.**
 
 Реализации распределены по восьми слоям, `besm6_machine.sv` — в
-`sv/tb/system/`. Все 87 файлов в корне `sv/rtl/` — совместимые фасады:
-каждый содержит только `include` канонической реализации. `besm6_rtl.f`
-использует прямые слоистые пути; board/synth filelist'ы продолжают ссылаться
-на корневые имена и требуют include-каталог `sv/rtl`. Фасады не являются
-второй независимой реализацией и сохраняются для внешних consumers.
+`sv/tb/system/`. Дерево содержит 89 `.sv`-файлов и 94 `.svh`-фрагмента;
+фрагменты включаются из своих владельцев и не являются самостоятельными
+модулями. Include-каталог `sv/rtl` остаётся обязательным, потому что
+`include`-пути внутри RTL заданы относительно него.
 
 Перенос проверен directed-тестами слоёв, relocation, machine-pipe,
 SoC-сервисов и профилей. Board/synth сборки по-прежнему требуют собственного
@@ -80,8 +80,11 @@ standalone-сборку при `-I sv/rtl`. Это структурное раз
 Функции media вынесены в `services/media/*.svh`, print — в
 `services/print/*.svh`, xc-wrapper — в `services/besm6_xc_sys_functions.svh`;
 они включаются внутри своих прежних владельцев. Крупные FSM также разрезаны:
-media — `besm6_media_{scan,rebuild,reidx,attach,e70,e71,file,scratch,find,mount}_fsm.svh`/state-фрагменты,
-print — `besm6_print_{decode,stream,numeric,finish,line}_fsm.svh`,
+media — `besm6_media_{scan,rebuild,reidx,attach}.svh` и
+`besm6_media_{e70,e71,file,scratch,find,mount}_fsm.svh`, функции —
+`besm6_media_{addr,catalog,floor,lookup,slot}_functions.svh`;
+print — `besm6_print_{decode,stream,numeric,finish,line}_fsm.svh` и
+`besm6_print_{bcd,code,decimal}_functions.svh`;
 xc-wrapper — `besm6_xc_{service_decls,state,supervisor,sys_tables,start_mux,mem_mux,mmio,fsm}.svh`.
 Periph-bridge merge helpers лежат в `soc/besm6_periph_merge_functions.svh`.
 `besm6_media_dpi.sv` — только simulation blackbox (hybrid), остаётся рядом с
@@ -101,16 +104,19 @@ media и явно помечается как sim-only.
 `besm6_video_pkg.sv`, `besm6_video_text.sv`, `besm6_font5x10.sv`,
 `besm6_font8x16.sv`, `besm6_vga_444.sv`, `besm6_tmds_encoder.sv`,
 `besm6_hdmi_tx.sv`, `besm6_tang_vga_video.sv`, `besm6_tang_video_ui.sv`.
-Числовые функции renderer выделены в `video/besm6_video_number_functions.svh`,
-но по-прежнему принадлежат `besm6_video_text`.
+Секции `besm6_video_text` вынесены в `video/besm6_video_*.svh`:
+`render_src`, `text_functions`,
+`{row,status,menu,menu_text,debug,mem,fb,palette,pg,number}_functions`,
+`cell_counters` и `{font,storage,write}_generate`; они включаются в прежнем
+порядке и по-прежнему принадлежат `besm6_video_text`.
 
 ### input
 `besm6_ps2_rx.sv`, `besm6_uart_key.sv`, `besm6_ui_keys.sv`,
 `besm6_tang_input.sv`.
 `besm6_input_frontend.sv` — единый блок клавиатуры/PS-2/UART с параметром
-`ENABLE_INPUT`; при `0` входные модули не инстанцируются, а все
-guest-visible выходы переводятся в idle. `besm6_tang_video_ui` только
-подключает этот блок.
+`ENABLE` (у `besm6_tang_video_ui` — `ENABLE_INPUT`); при `0` входные модули
+не инстанцируются, а все guest-visible выходы переводятся в idle.
+`besm6_tang_video_ui` только подключает этот блок.
 
 ### platform
 `besm6_tang_clock.sv`, `besm6_tang138k_top.sv`, `besm6_tang_vga_board.sv`,
@@ -121,8 +127,8 @@ guest-visible выходы переводятся в idle. `besm6_tang_video_ui`
 `besm6_periph_bridge.sv` — на `soc/besm6_periph_{decode,bus,requests,timer,uart,irq,fsm}.svh`.
 
 ### tb/system (не RTL-слой)
-`besm6_machine.sv` — simulation-обёртка полной машины для Verilator; в
-целевом дереве переезжает в `sv/tb/system/`, не в `sv/rtl/`.
+`besm6_machine.sv` — simulation-обёртка полной машины для Verilator; лежит
+в `sv/tb/system/`, не в `sv/rtl/`.
 
 ## Решения по спорным местам
 
@@ -162,22 +168,22 @@ common  ←  cpu  ←  soc  ←  services  ←  storage
 | F | `cpu` | foundation, но максимально связан | lockstep/ISA/random/.dub |
 | G | `platform` + `fpga/*` | board glue последним | elaboration всех профилей |
 
-Текущий перенос выполнен в рабочем дереве с совместимыми фасадами, без заявок
-на изменение логики. Каждая волна всё ещё требует соответствующий гейт из
-таблицы. После перевода `.f`, include, тестов и скриптов на прямые пути
-фасады можно удалить отдельным согласованным изменением. Сравнение
-площади/путей — после разблокировки synth.
+Перенос выполнен: рабочие `.f`, include, тесты и скрипты используют прямые
+слоистые пути, корневые совместимые фасады удалены. Логика не менялась.
+Каждая волна по-прежнему требует соответствующий гейт из таблицы; документ
+не заменяет прогон инструментов. Сравнение площади/путей — после
+разблокировки synth.
 
 ## Известные ловушки миграции
 
 - **Standalone-компиляция.** Многие тесты компилируют `besm6_media.sv` (и
   другие крупные файлы) отдельно. После разбиения новые leaf-файлы нужно либо
-  `include`-ить из фасада с include-guard, либо обновлять все `SOURCES`-списки
+  `include`-ить из родителя с include-guard, либо обновлять все `SOURCES`-списки
   в тестах. Иначе elaboration падает.
 - **Тесты, проверяющие литералы.** `tests/test_besm6_rtl.py` ищет конкретные
   строки в `besm6_media.sv` (`m_at`, `DISK_BASE_ADDR`, `MEDIA_WORDS`, формы
-  ASSIGN M[13]). При переносе нужно осознанно обновить тест или оставить
-  совместимый фасад.
+  ASSIGN M[13]). Тесты уже переведены на актуальные источники; при следующем
+  split обновлять их вместе с RTL.
 - **Порядок в `.f`.** Пакет должен компилироваться раньше пользователей;
   строгий алфавитный порядок придётся нарушить одним исключением и
   задокументировать его.
@@ -187,8 +193,8 @@ common  ←  cpu  ←  soc  ←  services  ←  storage
 
 ## Чего не делать сейчас
 
-- Не удалять совместимые фасады, пока `.f`, include, тесты и скрипты
-  используют старые пути и пока не проверены все поддерживаемые инструменты.
+- Не возвращать корневые совместимые фасады: рабочие `.f`, include, тесты и
+  скрипты уже используют прямые слоистые пути.
 - Не переписывать `core_pipe`/`media`/`soc_complete_top` одновременно с
   переносом.
 - Не удалять worktree/ветки «для чистоты».

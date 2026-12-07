@@ -51,7 +51,7 @@ foreach ($f in $Fixtures) {
 
     # Icarus full-RTL compile + run.
     $icarArgs = @(
-        "-X", "utf8", "tools/rtl_sim.py", "--top", "besm6_machine",
+        "-X", "utf8", (Join-Path $Repo "tools\rtl_sim.py"), "--top", "besm6_machine",
         "--mem", $f.Mem, "--expect", "$($f.Expect)", "--out", $vvp
     )
     # rtl_sim's --plusarg values must be separate argv entries.

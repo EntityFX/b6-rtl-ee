@@ -28,10 +28,12 @@ read_verilog -sv -I sv/rtl \
   sv/rtl/services/besm6_math.sv \
   sv/rtl/services/besm6_print.sv \
   sv/rtl/services/besm6_media.sv \
+  sv/rtl/soc/besm6_rtc.sv \
   sv/rtl/services/besm6_xc_wrapper.sv \
   sv/rtl/soc/besm6_periph_bridge.sv \
   sv/rtl/soc/besm6_uart.sv \
   sv/rtl/soc/besm6_timer.sv \
+  sv/rtl/cpu/besm6_cpu_top_pipe.sv \
   sv/rtl/soc/besm6_soc_complete_top.sv
 
 hierarchy -check -top besm6_soc_complete_top

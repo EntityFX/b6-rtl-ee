@@ -564,6 +564,7 @@ Scope: clock-domain crossing and reset logic from the Tang video/UI integration
 | `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data status/page/debug CDC with a toggle handshake |
 | `sv/rtl/video/besm6_tang_video_ui.sv` | The only place the SoC and pixel domains meet; owns both CDC instances and the pixel reset synchroniser |
 | `sv/rtl/input/besm6_tang_input.sv` | Keyboard/page/terminal combiner, entirely in the SoC domain |
+| `sv/rtl/input/besm6_input_frontend.sv` | `ENABLE_INPUT` front-end; instantiates the keyboard/PS-2/UART blocks and the SoC-domain combiner |
 | `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (divide-by-2 stub by default) |
 
 Test artefacts: `sv/tb/tb_besm6_cdc_stress.sv` (randomised two-clock stress,

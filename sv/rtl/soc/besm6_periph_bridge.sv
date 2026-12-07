@@ -135,7 +135,14 @@
 `ifndef BESM6_PERIPH_BRIDGE_SV
 `define BESM6_PERIPH_BRIDGE_SV
 
-module besm6_periph_bridge (
+module besm6_periph_bridge #(
+  // Service request windows are only decodable when the integrator actually
+  // attaches that external port.  Leaving them unset makes 0x8/0x9/0xA an
+  // explicit unmapped-window error instead of a request that never completes.
+  parameter bit ATTACH_MATH  = 1'b0,
+  parameter bit ATTACH_PRINT = 1'b0,
+  parameter bit ATTACH_MEDIA = 1'b0
+) (
   input  logic        clk,
   input  logic        rst,
 

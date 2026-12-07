@@ -76,7 +76,8 @@ class TestPeriphBridgeSource(unittest.TestCase):
         cls.tb = (TB / "tb_besm6_periph_bridge.sv").read_text(encoding="utf-8")
 
     def test_module_and_system_bus_ports(self):
-        self.assertIn("module besm6_periph_bridge (", self.bridge)
+        self.assertRegex(self.bridge,
+                         r"module\s+besm6_periph_bridge\s*(#\s*\(|\()")
         for port in ("clk", "rst", "req_i", "write_i", "addr_i", "wdata_i",
                      "be_i", "size_i", "ready_o", "rdata_o", "error_o"):
             self.assertRegex(self.bridge, rf"\b{port}\b",

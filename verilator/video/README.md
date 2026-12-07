@@ -53,7 +53,7 @@ The heavy Verilator/g++ build must not run while the 8.33 MHz P&R
 (`nextpnr`/`yosys`) is running.  Builds use `-Jobs 4` by default.
 
 ```powershell
-cd C:\projects\b6-rtl-ee-vidfast
+cd C:\projects\b6-rtl-ee
 powershell -NoProfile -ExecutionPolicy Bypass -File verilator\video\build_video.ps1
 # or one variant:
 powershell -NoProfile -ExecutionPolicy Bypass -File verilator\video\build_video.ps1 -Variant full
@@ -76,7 +76,7 @@ python -X utf8 verilator\video\gen_scene.py
 ## Run and compare
 
 ```powershell
-cd C:\projects\b6-rtl-ee-vidfast
+cd C:\projects\b6-rtl-ee
 python -X utf8 verilator\video\compare_capture.py
 # use prebuilt models:
 python -X utf8 verilator\video\compare_capture.py --no-build

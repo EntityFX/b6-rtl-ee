@@ -11,11 +11,12 @@ and terminal:
 - a UART terminal key mapper for the onboard USB-JTAG/UART.
 
 The blocks are now wired into the Tang board tops by
-[`tang-video-ui.md`](tang-video-ui.md): `besm6_tang_video_ui` instantiates
-`besm6_ps2_rx`, `besm6_ui_keys` and `besm6_uart_key`, and `besm6_tang_input`
-combines their page/terminal events.  The board tops expose `key_i`, the PS/2
-pair and the snooped UART receiver.  See that document for the CDC and clock
-policy; the blocks themselves are unchanged.
+[`tang-video-ui.md`](tang-video-ui.md): `besm6_input_frontend` instantiates
+`besm6_ps2_rx`, `besm6_ui_keys`, `besm6_uart_key` and `besm6_tang_input`, which
+combines their page/terminal events; `besm6_tang_video_ui` instantiates the
+frontend with its `ENABLE_INPUT` parameter.  The board tops expose `key_i`, the
+PS/2 pair and the snooped UART receiver.  See that document for the CDC and
+clock policy; the blocks themselves are unchanged.
 
 ## 1. Board reality on the Tang Mega 60K/138K Dock
 

@@ -37,4 +37,4 @@
 Статус: `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
 Единой процентной готовности нет; текущая оценка — в
 [`docs/roadmap.md`](../docs/roadmap.md), фактические прогоны —
-в [`docs/regression.md`](../docs/regression.md).
+в [`docs/regression.md`](../docs/verification.md).

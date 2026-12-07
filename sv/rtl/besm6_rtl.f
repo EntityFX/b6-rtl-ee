@@ -1,10 +1,12 @@
-// Compile order for hand-written RTL. Paths are relative to sv/rtl; consumers
-// must resolve them against that directory, regardless of their working dir.
+// CPU + services/machine simulation list. Paths are relative to sv/rtl;
+// consumers must resolve them against that directory, regardless of their
+// working dir. This is not an aggregate board filelist: video/platform/input
+// board glue has its own filelists under fpga/ and synth/.
 // No simulator/synthesizer is bundled.
 //
-// besm6_core.sv `include`s besm6_extracode.sv for backward compatibility with
-// older component harnesses; listing it here is safe because the file has an
-// include guard.
+// cpu/besm6_core.sv `include`s services/besm6_extracode.sv for backward
+// compatibility with older component harnesses; listing it here is safe
+// because the file has an include guard.
 common/besm6_pkg.sv
 cpu/besm6_decoder.sv
 cpu/besm6_alu.sv

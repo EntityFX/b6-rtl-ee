@@ -8,7 +8,7 @@ Target resources: 138 240 LUT4 / 138 240 FF, 6 120 Kb B-SRAM (340 blocks),
 There is **no PS/2 and no USB host**; the HDMI/DVI TMDS pins and keyboard
 options are listed in [`../tang60k/README.md`](../tang60k/README.md) §1.1.
 The optional 640×480 TMDS wrapper and Dock pin constraint file are shared
-with the 60K profile; see [`../../docs/hdmi-tx.md`](../../docs/hdmi-tx.md).
+with the 60K profile; see [`../../docs/boards.md`](../../docs/boards.md).
 The text video/UI and keyboard inputs are integrated here too: the 138K top
 defaults to full three-page video history (`VIDEO_COMPACT=0`), takes the 50 MHz
 V22 oscillator through `besm6_tang_clock`, and uses the active-low AA13 reset
@@ -311,7 +311,7 @@ the historical `besm6_mmu` pair and 13/13 direct path are unchanged.
 - The dock CST has real Sipeed pin locations but is not board-tested; the
   active-low keys need inversion for `rst_btn_i`, card-detect/write-protect
   are not routed, and the 50 MHz board clock needs the `CLK_HZ`/PLL decision.
-  See [`docs/dock-pinout.md`](../../docs/dock-pinout.md).
+  See [`docs/boards.md`](../../docs/boards.md).
 - A real SD card is not available to the simulator; the smoke/regression use
   the stub.  SPI electrical timing, card compatibility and hot-plug are not
   verified.

@@ -56,7 +56,7 @@ TMDS encoder and a Gowin `OSER10`/`ELVDS_OBUF` PHY behind `PHY_IMPL=1`.
 The default `PHY_IMPL=0` ties the TMDS outputs low.  The wrapper is
 **not board-tested**, and there is still no video timing controller: the
 caller supplies `pclk`, `rgb`, `hsync`, `vsync`, `de`.  See
-[`docs/hdmi-tx.md`](../../docs/hdmi-tx.md) for the pin table, clocking,
+[`docs/hdmi-tx.md`](../../docs/boards.md) for the pin table, clocking,
 VCCX/HPD, licensing and the Gowin-EDA versus OSS integration path.  The
 Dock TMDS/HPD constraints are in `tang60k_hdmi.cst`.
 
@@ -187,7 +187,7 @@ parameter.  The loader path is verified by
 - Pin locations in `tang60k_dock.cst` are the real Sipeed Dock locations, but
   the file is not board-tested and the 60K UART RX IO standard, key polarity
   inversion and CD/WP tie-offs still need review.  See
-  [`docs/dock-pinout.md`](../../docs/dock-pinout.md).  The old
+  [`docs/boards.md`](../../docs/boards.md).  The old
   `tang60k_placeholder.cst` is fake and is no longer used by the Gowin
   template.
 - The OSS experiment file `tang60k_oss_experimental.cst` uses valid GW5AT-60B

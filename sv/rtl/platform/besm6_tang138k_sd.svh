@@ -150,13 +150,17 @@
       );
 `endif
       end else begin : g_no_sd
-        assign sd_init_done    = 1'b1;
-        assign sd_init_error   = 1'b0;
+        // No card backend: report init failure so media never attaches a
+        // disk, but acknowledge every transfer with an explicit error.  A
+        // ready=0/error=1 tie-off would hang the media FSM, which samples
+        // the error only on the ready cycle.
+        assign sd_init_done    = 1'b0;
+        assign sd_init_error   = 1'b1;
         assign disk_busy       = 1'b0;
-        assign disk_rd_ready   = 1'b0;
+        assign disk_rd_ready   = 1'b1;
         assign disk_rd_rdata   = 48'd0;
         assign disk_rd_error   = 1'b1;
-        assign disk_wr_ready   = 1'b0;
+        assign disk_wr_ready   = 1'b1;
         assign disk_wr_error   = 1'b1;
         assign disk_flush_done = 1'b1;
         assign sd_sclk_o       = 1'b0;

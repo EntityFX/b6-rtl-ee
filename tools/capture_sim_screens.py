@@ -43,22 +43,22 @@ BUILD = ROOT / "artifacts" / "sim_capture"
 OUT = ROOT / "docs" / "images" / "sim"
 
 SOURCES = [
-    RTL / "besm6_pkg.sv",
-    RTL / "besm6_video_pkg.sv",
-    RTL / "besm6_uart.sv",
-    RTL / "besm6_font8x16.sv",
-    RTL / "besm6_font5x10.sv",
-    RTL / "besm6_video_text.sv",
-    RTL / "besm6_debug_mem.sv",
-    RTL / "besm6_cdc_word_fifo.sv",
-    RTL / "besm6_ps2_rx.sv",
-    RTL / "besm6_ui_keys.sv",
-    RTL / "besm6_uart_key.sv",
-    RTL / "besm6_cdc_char_fifo.sv",
-    RTL / "besm6_cdc_bundle.sv",
-    RTL / "besm6_tang_input.sv",
-    RTL / "besm6_input_frontend.sv",
-    RTL / "besm6_tang_video_ui.sv",
+    RTL / "common" / "besm6_pkg.sv",
+    RTL / "video" / "besm6_video_pkg.sv",
+    RTL / "soc" / "besm6_uart.sv",
+    RTL / "video" / "besm6_font8x16.sv",
+    RTL / "video" / "besm6_font5x10.sv",
+    RTL / "video" / "besm6_video_text.sv",
+    RTL / "soc" / "besm6_debug_mem.sv",
+    RTL / "common" / "besm6_cdc_word_fifo.sv",
+    RTL / "input" / "besm6_ps2_rx.sv",
+    RTL / "input" / "besm6_ui_keys.sv",
+    RTL / "input" / "besm6_uart_key.sv",
+    RTL / "common" / "besm6_cdc_char_fifo.sv",
+    RTL / "common" / "besm6_cdc_bundle.sv",
+    RTL / "input" / "besm6_tang_input.sv",
+    RTL / "input" / "besm6_input_frontend.sv",
+    RTL / "video" / "besm6_tang_video_ui.sv",
     TB / "tb_besm6_sim_capture.sv",
 ]
 
@@ -475,7 +475,7 @@ def main() -> int:
     # Resolve and fingerprint the exact video RTL source used by the compile.
     # All compile/run paths below are absolute so a relative path or a stale
     # .f file can never resolve to the dirty main worktree.
-    video_src = (RTL / "besm6_video_text.sv").resolve()
+    video_src = (RTL / "video" / "besm6_video_text.sv").resolve()
     video_bytes = video_src.read_bytes()
     video_sha = hashlib.sha256(video_bytes).hexdigest()
     video_text = video_bytes.decode("utf-8", errors="replace")

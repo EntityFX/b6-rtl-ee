@@ -55,7 +55,7 @@ $plusargs = @(
 
 if (-not $NoIcarus) {
     $icarArgs = @(
-        "-X", "utf8", "tools/rtl_sim.py", "--top", "besm6_machine",
+        "-X", "utf8", (Join-Path $Repo "tools\rtl_sim.py"), "--top", "besm6_machine",
         "--mem", $mem, "--expect", "3", "--out", $vvp
     )
     foreach ($p in $plusargs) { $icarArgs += @("--plusarg", $p) }

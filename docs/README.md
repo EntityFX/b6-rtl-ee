@@ -84,9 +84,10 @@ in-flight документ. После его слияния `[planned]` зам�
 - [`repo-inventory.md`](repo-inventory.md) — датированный снимок worktree,
   веток, незакоммиченных файлов и артефактов вне Git; правила, что нельзя
   удалять автоматически.
-- [`rtl-layers.md`](rtl-layers.md) — карта 87 RTL-файлов по 8 слоям
+- [`rtl-layers.md`](rtl-layers.md) — карта RTL по 8 слоям
   (common/cpu/soc/services/storage/video/input/platform), правила зависимостей
-  и волны миграции A–G; перенос — после стабилизации R0.
+  и волны миграции A–G; перенос выполнен, корневые фасады удалены
+  (89 `.sv` и 94 `.svh`-фрагмента).
 - [`verification.md`](verification.md) §5.2 — hybrid C++ media через DPI
   (бывший `hybrid-media-dpi.md`).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →

@@ -52,7 +52,7 @@ pwsh -NoProfile -File synth/experimental/flow_opt.ps1 -Block wrapper_print_norea
 (`DFFCE/DFFPE/DFFRE/DFFSE` only), which is what `synth_gowin -family gw5a`
 does.  `-Coarse current` keeps the board flow's generic `dfflegalize` set.
 Results and the recommendation are in
-[`docs/flow-optimization.md`](../../docs/flow-optimization.md).
+[`docs/flow-optimization.md`](../../docs/performance.md).
 
 ## Scope
 

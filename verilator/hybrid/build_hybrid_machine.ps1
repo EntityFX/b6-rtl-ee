@@ -113,7 +113,7 @@ function Get-FileSha256([string]$Path) {
 # Resolve Verilog `include and C/C++ #include "..." closure from the files
 # actually compiled. Hash every existing candidate, since Verilator and C++
 # can search source and include directories in different orders. This also
-# captures compatibility facades and their transitive includes. Missing includes
+# captures the include closure of the compiled sources. Missing includes
 # are ignored: Verilator will report them if they matter.
 function Add-IncludeClosure {
     param(

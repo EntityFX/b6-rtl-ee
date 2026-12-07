@@ -37,7 +37,7 @@ EOF
 YS="$WORK/run_$TOP.ys"
 cat > "$YS" <<EOF
 plugin -i slang
-read_slang --single-unit -I sv/rtl --top $TOP sv/rtl/$TOP.sv
+read_slang --single-unit -I sv/rtl --top $TOP sv/rtl/cpu/$TOP.sv
 synth -noabc -noshare -top $TOP
 dfflibmap -liberty $LIBERTY
 abc -liberty $LIBERTY -script $ABC

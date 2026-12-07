@@ -111,7 +111,7 @@ CPU core (golden 4-фазный или 4-stage pipeline)
 
 | Каталог | Что внутри |
 |---|---|
-| `sv/rtl/` | RTL по слоям `common/`, `cpu/`, `soc/`, `services/`, `storage/`, `video/`, `input/`, `platform/`; корневые пути — переходные совместимые фасады |
+| `sv/rtl/` | RTL по слоям `common/`, `cpu/`, `soc/`, `services/`, `storage/`, `video/`, `input/`, `platform/`; прямые слоистые пути, корневые фасады удалены |
 | `sv/tb/` | тестбенчи, RAM, media-memory sim, фикстуры |
 | `tests/` | unit/directed/lockstep/formal-обвязка |
 | `tools/` | Icarus-обвязка, C#-мост, regression-runner, компараторы |

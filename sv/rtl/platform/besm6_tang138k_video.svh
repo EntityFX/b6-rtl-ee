@@ -96,7 +96,7 @@
       assign video_print_idle = 1'b1;
       assign video_term_idle  = 1'b1;
       assign video_ready      = 1'b0;
-      assign dbg_mem_en       = 1'b0;
+      assign dbg_mem_req      = 1'b0;
       assign dbg_mem_addr     = 17'd0;
     end
   endgenerate

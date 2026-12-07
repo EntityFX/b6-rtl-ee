@@ -82,9 +82,10 @@ foreach ($level in $Levels) {
     $buildFwd = $dir.Replace('\', '/')
     $simFwd = (Join-Path $Here "sim_main.cpp").Replace('\', '/')
     $coreFwd = (Join-Path $Repo "sv\rtl\cpu\besm6_core_pipe.sv").Replace('\', '/')
+    $rtlFwd = (Join-Path $Repo "sv\rtl").Replace('\', '/')
 
     $genWatch = [Diagnostics.Stopwatch]::StartNew()
-    & $Verilator --cc --exe -Wno-fatal -Isv/rtl `
+    & $Verilator --cc --exe -Wno-fatal "-I$rtlFwd" `
         --top-module besm6_core_pipe --Mdir $buildFwd `
         -CFLAGS "-D_GLIBCXX_USE_CXX11_ABI=0" `
         $simFwd $coreFwd `

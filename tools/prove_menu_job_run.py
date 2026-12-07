@@ -146,26 +146,26 @@ def complete_sources() -> list[Path]:
 
 def loader_sources() -> list[Path]:
     return [
-        RTL / "besm6_uart.sv",
-        RTL / "besm6_uart_key.sv",
-        RTL / "besm6_sd_spi.sv",
-        RTL / "besm6_sd_sector_buf.sv",
-        RTL / "besm6_sd_arbiter.sv",
-        RTL / "besm6_fat_dir_reader.sv",
-        RTL / "besm6_fat_file_stream.sv",
-        RTL / "besm6_job_image_loader.sv",
-        RTL / "besm6_media_sd_store.sv",
-        RTL / "besm6_file_list.sv",
-        RTL / "besm6_dub_menu.sv",
-        RTL / "besm6_sd_loader_top.sv",
-        RTL / "besm6_tang_sd_menu.sv",
+        RTL / "soc" / "besm6_uart.sv",
+        RTL / "input" / "besm6_uart_key.sv",
+        RTL / "storage" / "besm6_sd_spi.sv",
+        RTL / "storage" / "besm6_sd_sector_buf.sv",
+        RTL / "storage" / "besm6_sd_arbiter.sv",
+        RTL / "storage" / "besm6_fat_dir_reader.sv",
+        RTL / "storage" / "besm6_fat_file_stream.sv",
+        RTL / "storage" / "besm6_job_image_loader.sv",
+        RTL / "storage" / "besm6_media_sd_store.sv",
+        RTL / "storage" / "besm6_file_list.sv",
+        RTL / "storage" / "besm6_dub_menu.sv",
+        RTL / "storage" / "besm6_sd_loader_top.sv",
+        RTL / "platform" / "besm6_tang_sd_menu.sv",
     ]
 
 
 def compile_tb(out: Path, sim: tuple[Path, Path], no_hosted_math: bool) -> Path:
     iverilog = sim[0]
     sources = (complete_sources() + loader_sources() +
-               [RTL / "besm6_soc_monsys_top.sv",
+               [RTL / "soc" / "besm6_soc_monsys_top.sv",
                 TB / "besm6_media_mem_sim.sv",
                 TB / "tb_besm6_menu_job_run.sv"])
     vvp = out / "tb_besm6_menu_job_run.vvp"

@@ -1,8 +1,8 @@
 # Hybrid machine: full RTL + C++ media model
 
 Builds `besm6_machine_tb` with the **full RTL CPU/bus/MMU/print/math** and the
-media service replaced by the C++ model from the standalone
-`b6-rtl-ee-media-cpp` worktree. The RTL `besm6_media` on Icarus remains the
+media service replaced by the C++ model copied into `hybrid/vendor/` from the
+former standalone `b6-rtl-ee-media-cpp` worktree. The RTL `besm6_media` on Icarus remains the
 signoff reference; this path is a speed harness, not media signoff.
 
 This is the **fast functional loop**. The four simulation loops, the

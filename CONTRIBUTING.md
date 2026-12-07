@@ -73,5 +73,5 @@ archive/       закрытые пилоты (microcode)
 
 ## Evidence
 
-Любое изменение статуса фиксируется в [`docs/status.md`](docs/status.md):
+Любое изменение статуса фиксируется в [`docs/rtl-status.md`](docs/rtl-status.md):
 уровень (verified / measured / estimate / not claimed), инструмент, цель.

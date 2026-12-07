@@ -96,7 +96,7 @@
 ## Сборка
 
 ```powershell
-cd C:\projects\b6-rtl-ee-verilator
+cd C:\projects\b6-rtl-ee
 powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1
 ```
 
@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1
 ## Запуск
 
 ```powershell
-cd C:\projects\b6-rtl-ee-verilator\verilator
+cd C:\projects\b6-rtl-ee\verilator
 $env:PATH = "C:\mingw64\bin;$env:PATH"
 .\build\Vbesm6_core_pipe.exe --mem prog_mem.mem --retires 48
 ```
@@ -137,7 +137,7 @@ stdout можно сравнивать с эталоном побайтно.
 ## Сравнение с Icarus/golden
 
 ```powershell
-cd C:\projects\b6-rtl-ee-verilator
+cd C:\projects\b6-rtl-ee
 powershell -NoProfile -ExecutionPolicy Bypass -File verilator\verify.ps1 -TimingRetires 50000
 ```
 

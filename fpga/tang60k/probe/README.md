@@ -1,7 +1,7 @@
 # HDMI/TMDS OSS-flow probe — throw-away files
 
 Status: **probe only. No working HDMI output is claimed.**  These files exist
-to reproduce the result in [`docs/hdmi-oss-probe.md`](../../../docs/hdmi-oss-probe.md):
+to reproduce the result in [`docs/boards.md`](../../../docs/boards.md) §4.2:
 the OSS flow synthesizes and packs a Gowin `PLLA` + `OSER10` + true-LVDS
 output, but cannot route the 5× clock into the `OSER10` `FCLK` input on the
 Tang Mega 60K Dock TMDS pins.

@@ -14,7 +14,8 @@ boot/multiprogramming.
 | --- | --- |
 | `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (independent SoC/pixel dividers, Gowin PLLA seam) |
 | `sv/rtl/input/besm6_tang_input.sv` | PS/2 ASCII/F-key decode, unified page register, terminal arbitration |
-| `sv/rtl/video/besm6_tang_video_ui.sv` | Board glue: keyboard receivers, character CDC, status CDC, video core instance |
+| `sv/rtl/input/besm6_input_frontend.sv` | Keyboard/terminal front-end; `ENABLE_INPUT` gate around `ps2_rx`/`ui_keys`/`uart_key` + `tang_input` |
+| `sv/rtl/video/besm6_tang_video_ui.sv` | Board glue: input frontend, character CDC, status CDC, video core instance |
 | `sv/rtl/common/besm6_cdc_char_fifo.sv` | Source queue + two-phase bundled-data character handshake |
 | `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data CDC with a toggle handshake |
 | `sv/rtl/video/besm6_video_text.sv` | 80x30 text UI, 640x480 timing, status/debug pages (merged) |

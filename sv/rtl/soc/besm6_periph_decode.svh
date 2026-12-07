@@ -263,15 +263,15 @@
 
         4'h8: begin
           sel_c = SEL_MATH;
-          hit_c = 1'b1;  // every offset in the window is forwarded
+          hit_c = ATTACH_MATH;  // every offset in an attached window is forwarded
         end
         4'h9: begin
           sel_c = SEL_PRINT;
-          hit_c = 1'b1;
+          hit_c = ATTACH_PRINT;
         end
         4'hA: begin
           sel_c = SEL_MEDIA;
-          hit_c = 1'b1;
+          hit_c = ATTACH_MEDIA;
         end
         4'hB: begin
           sel_c = SEL_UPORT;

@@ -84,7 +84,7 @@ besm6_soc_complete_top #(
 | `ENABLE_MATH` | `besm6_xc_wrapper`, `besm6_soc_complete_top`, Tang top | 1 | math не инстанцируется; запрос → trap/unsupported |
 | `ENABLE_PRINT` | то же | 1 | print не инстанцируется; `print_finished_o=1` |
 | `ENABLE_MEDIA` | то же | 1 | media не инстанцируется; media-boundary quiescent |
-| `ENABLE_INPUT` | Tang top, `besm6_tang_video_ui` | 1 | клавиши/PS/2/UART-ввод не инстанцируются, входы idle |
+| `ENABLE_INPUT` | Tang top, `besm6_tang_video_ui` → `besm6_input_frontend` (`ENABLE`) | 1 | клавиши/PS/2/UART-ввод не инстанцируются, входы idle |
 | `ENABLE_HDMI` | Tang top | 1 | TMDS/HDMI wrapper не инстанцируется; VGA остаётся |
 | `ENABLE_SD` | Tang top | 1 | SD pins idle, disk-доступ → error; drums идут в on-chip store |
 | `VIDEO_ENABLE` | Tang top | 1 | text video/UI не инстанцируется; VGA-выходы idle |

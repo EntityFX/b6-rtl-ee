@@ -125,10 +125,10 @@ Logs: `synth/complete/logs/head75864fb_*`.
 ```
 1. Executing Verilog-2005 frontend: sv/rtl/common/besm6_pkg.sv
 Parsing SystemVerilog input from `sv/rtl/common/besm6_pkg.sv' to AST representation.
-sv/rtl\besm6_fpu.sv:67: ERROR: syntax error, unexpected TOK_ID
+sv/rtl/cpu/besm6_fpu.sv:67: ERROR: syntax error, unexpected TOK_ID
 ```
 
-`besm6_pkg.sv` line 11 does `` `include "besm6_fpu.sv" ``, so the failure is at
+`besm6_pkg.sv` line 11 does `` `include "cpu/besm6_fpu.sv" ``, so the failure is at
 `sv/rtl/cpu/besm6_fpu.sv:67`:
 
 ```systemverilog
@@ -207,7 +207,7 @@ lookup. This affects the hosted math/print service, not the CPU core.
 Default run stops at `besm6_periph_bridge.sv:329-330`:
 
 ```
-%Error-USEBEFOREDECL: sv/rtl\besm6_periph_bridge.sv:329:29: Reference to signal 'sup_service_q' before its declaration
+%Error-USEBEFOREDECL: sv/rtl/soc/besm6_periph_bridge.sv:329:29: Reference to signal 'sup_service_q' before its declaration
   329 |   assign sup_service_lo_c = sup_service_q[47:0];
   335 |   logic [79:0] sup_service_q;
 %Error-USEBEFOREDECL: ... 'sup_service_hi_c' ...

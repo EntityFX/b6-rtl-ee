@@ -67,7 +67,7 @@ if (-not (Test-Path -LiteralPath $Liberty -PathType Leaf)) {
 }
 $Liberty = (Resolve-Path -LiteralPath $Liberty).Path
 
-$topFile = Join-Path $root "sv\rtl\$Top.sv"
+$topFile = Join-Path $root "sv\rtl\cpu\$Top.sv"
 if (-not (Test-Path -LiteralPath $topFile -PathType Leaf)) {
   Write-Host "BLOCKED: top source not found: $topFile"
   exit 127
@@ -100,7 +100,7 @@ map
 Set-Content -LiteralPath $abcScript -Value $abcText -Encoding ascii
 
 $scriptText = @"
-read_slang --single-unit -I sv/rtl --top $Top sv/rtl/$Top.sv
+read_slang --single-unit -I sv/rtl --top $Top sv/rtl/cpu/$Top.sv
 synth -noabc -noshare -top $Top
 dfflibmap -liberty $libFwd
 abc -liberty $libFwd -script $abcScriptFwd

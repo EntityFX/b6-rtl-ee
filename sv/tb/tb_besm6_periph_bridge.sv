@@ -99,7 +99,11 @@ module tb_besm6_periph_bridge;
   logic [3:0]  periph_sel;
   logic        periph_busy;
 
-  besm6_periph_bridge u_dut (
+  besm6_periph_bridge #(
+    .ATTACH_MATH (1'b1),
+    .ATTACH_PRINT(1'b1),
+    .ATTACH_MEDIA(1'b1)
+  ) u_dut (
     .clk(clk),
     .rst(rst),
     .req_i(req),
