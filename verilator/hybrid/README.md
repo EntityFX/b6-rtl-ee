@@ -163,6 +163,16 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 У трёх fixture разные `drum-1.hex`, но trap происходит в прологе MONSYS до чтения job. Полный Icarus menu-путь для `algol`/`forex` даёт тот же `retired=70,748`, `K=1526` за ~7–9 мин. Гибрид ускоряет проверку в ~250–330 раз, но не заменяет signoff-путь и не покрывает SD/FAT/меню.
 
+## GUI-харнесс (graphics + keyboard)
+
+Двойной клик по `verilator/hybrid/dist/run_menu.cmd` (или
+`python -X utf8 verilator/hybrid/menu_gui.py`). Окно: список 13 `.dub`,
+`Up/Down`, `Enter`/двойной клик, `F1..F3` — быстрый запуск; CPU hybrid идёт в
+фоне, правый pane — RTL `*64`/АЦПУ, отрендеренный кодом (без pixel RTL).
+`run_menu.cmd` держит консоль при ошибке (`pause`); сам
+`Vbesm6_machine_tb.exe` — batch-модель и без `+MEM`-фикстуры завершается
+сразу, его нужно запускать через GUI/меню/раннер.
+
 ## Быстрый выбор теста (menu_runner)
 
 ```powershell
