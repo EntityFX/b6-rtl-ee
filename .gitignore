@@ -26,6 +26,9 @@ punch.out
 stdarray.out
 *.egg-info/
 
+# Fast P&R synthesis-JSON cache (reproducible, not source).
+tools/.cache/
+
 # Node helpers for diagram rendering.
 docs/diagrams/node_modules/
 docs/diagrams/*.pdf
