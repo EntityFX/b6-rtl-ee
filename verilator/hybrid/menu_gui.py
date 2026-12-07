@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Fast GUI harness: hybrid Verilator CPU + code-rendered АЦПУ + keyboard.
+"""Fast GUI harness: hybrid Verilator CPU + tabbed registers/dumps/АЦПУ/terminal.
 
-The full 640x480 pixel RTL is a screenshot path.  This window keeps the CPU on
-the fast hybrid model and renders the RTL *64 printer stream as text/graphics
-(code, not pixel RTL).  Select a .dub with the keyboard, press Enter, and the
-hybrid run is executed in a background thread; the printer output is decoded
-and shown in the right pane.
+Tabs:
+  * Запуск/Лог  -- dub_regression output and status;
+  * Регистры     -- final RTL/C# state (A,Y,K,H,R,C,M14, M0..M14, diffs);
+  * Дампы        -- memory compare summary + rtl-memory.hex + artifact list;
+  * АЦПУ         -- RTL *64 printer stream, decoded and code-rendered;
+  * Терминал     -- csharp-output.txt / rtl-output.txt / rtl.log.
 
-The SD/FAT/menu RTL remains the signoff path (tools/prove_menu_job_run.py).
+The CPU stays on the fast hybrid model; no pixel RTL is simulated.  The SD/FAT
+menu RTL remains the signoff path (tools/prove_menu_job_run.py).
 
 Run:  python -X utf8 verilator/hybrid/menu_gui.py
 """
@@ -29,6 +31,88 @@ HYBRID_DIR = ROOT / "verilator" / "hybrid"
 sys.path.insert(0, str(HYBRID_DIR))
 import menu_runner as mr  # noqa: E402
 
+TABS = ("Запуск/Лог", "Регистры", "Дампы", "АЦПУ", "Терминал")
+
+
+def _fmt_num(key: str, value) -> str:
+    if not isinstance(value, int):
+        return str(value)
+    if key in ("k", "c", "r"):
+        return f"{value} (0o{value:o})"
+    return f"0x{value:x}"
+
+
+def format_registers(result: dict) -> str:
+    st = result.get("state") or {}
+    rtl = st.get("rtl") or {}
+    cs = st.get("csharp") or {}
+    lines = [
+        f"status   {result.get('status')}",
+        f"retired  {result.get('retired')}   cycles {result.get('cycles')}   "
+        f"rtl_s {result.get('rtl_s')}",
+        f"reason   {result.get('reason')}",
+        "",
+        f"{'field':6s} {'RTL':>26s} {'C#':>26s}",
+    ]
+    for key in ("a", "y", "k", "h", "r", "c", "m14"):
+        lines.append(
+            f"{key:6s} {_fmt_num(key, rtl.get(key)):>26s} "
+            f"{_fmt_num(key, cs.get(key)):>26s}")
+    mflat = rtl.get("mFlat")
+    if mflat:
+        lines += ["", f"mFlat {mflat}"]
+        try:
+            value = int(str(mflat).replace("0x", ""), 16)
+            for i in range(15):
+                word = (value >> (15 * (14 - i))) & 0x7FFF
+                lines.append(f"M{i:<2d}   {word:05o}  (0x{word:04x})")
+        except ValueError:
+            pass
+    diffs = st.get("diffs") or []
+    mdiffs = st.get("mDiffs") or []
+    lines += [
+        "",
+        f"diffs  {diffs if diffs else 'none'}",
+        f"mDiffs {mdiffs if mdiffs else 'none'}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def format_dumps(result: dict, job_dir: Path) -> str:
+    lines = []
+    mem = result.get("memory") or {}
+    lines.append(
+        f"memory: csharpWords={mem.get('csharpWords')} "
+        f"rtlWords={mem.get('rtlWords')} "
+        f"mismatches={mem.get('mismatches')} "
+        f"stateExact={mem.get('stateExact')}")
+    for diff in (mem.get("first") or [])[:32]:
+        lines.append(f"  addr {diff.get('address')}: "
+                     f"csharp={diff.get('csharp')} rtl={diff.get('rtl')}")
+    lines.append("")
+    memory_hex = job_dir / "rtl-memory.hex"
+    if memory_hex.is_file():
+        lines.append(f"--- {memory_hex.name} ({memory_hex.stat().st_size} B) ---")
+        lines.append(memory_hex.read_text(encoding="utf-8", errors="replace"))
+    else:
+        lines.append("rtl-memory.hex not found")
+    lines.append("")
+    lines.append("--- artifacts ---")
+    for path in sorted(job_dir.iterdir()):
+        if path.is_file():
+            lines.append(f"{path.name:28s} {path.stat().st_size:>10d} B")
+    return "\n".join(lines) + "\n"
+
+
+def format_terminal(job_dir: Path) -> str:
+    parts = []
+    for name in ("csharp-output.txt", "rtl-output.txt", "rtl.log"):
+        path = job_dir / name
+        if path.is_file():
+            parts.append(f"--- {name} ({path.stat().st_size} B) ---\n"
+                         + path.read_text(encoding="utf-8", errors="replace"))
+    return "\n\n".join(parts) + "\n" if parts else "no terminal/log artifacts\n"
+
 
 class App:
     def __init__(self, root: tk.Tk, hybrid: Path) -> None:
@@ -37,16 +121,16 @@ class App:
         self.jobs = list(mr.DEFAULT_JOBS)
         self.q: queue.Queue = queue.Queue()
 
-        root.title("BESM-6 fast harness — hybrid CPU, code-rendered АЦПУ")
-        root.geometry("1180x760")
-        root.minsize(900, 560)
+        root.title("BESM-6 fast harness — hybrid CPU, tabs: registers/dumps/АЦПУ/terminal")
+        root.geometry("1320x820")
+        root.minsize(980, 560)
 
         outer = ttk.Frame(root, padding=8)
         outer.pack(fill=tk.BOTH, expand=True)
 
         left = ttk.LabelFrame(outer, text=".dub (Up/Down, Enter)", padding=6)
         left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
-        self.listbox = tk.Listbox(left, width=42, font=("Consolas", 11),
+        self.listbox = tk.Listbox(left, width=40, font=("Consolas", 11),
                                   exportselection=False, activestyle="dotbox")
         self.listbox.pack(side=tk.LEFT, fill=tk.Y, expand=True)
         scroll = ttk.Scrollbar(left, orient=tk.VERTICAL,
@@ -72,29 +156,47 @@ class App:
         self.status = tk.StringVar(value="select a job and press Enter")
         ttk.Label(bar, textvariable=self.status).pack(side=tk.LEFT, padx=10)
 
-        self.text = tk.Text(right, wrap=tk.NONE, font=("Consolas", 12),
-                            background="#101010", foreground="#e8e8e8",
-                            insertbackground="#e8e8e8")
-        self.text.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
-        tx = ttk.Scrollbar(right, orient=tk.HORIZONTAL,
-                           command=self.text.xview)
-        tx.pack(fill=tk.X)
-        ty = ttk.Scrollbar(right, orient=tk.VERTICAL,
-                           command=self.text.yview)
-        ty.pack(side=tk.RIGHT, fill=tk.Y)
-        self.text.config(xscrollcommand=tx.set, yscrollcommand=ty.set)
-        self.text.insert("1.0",
-                         "Fast harness: hybrid Verilator CPU, no pixel RTL.\n"
-                         "The RTL *64 printer stream is decoded and rendered "
-                         "here as code graphics.\n\n"
-                         "Up/Down select, Enter/Double-click run.  "
-                         "F1..F3 quick-run first three jobs.\n")
-        self.text.config(state=tk.DISABLED)
+        self.notebook = ttk.Notebook(right)
+        self.notebook.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        self.texts: dict[str, tk.Text] = {}
+        for name in TABS:
+            frame = ttk.Frame(self.notebook)
+            text = tk.Text(frame, wrap=tk.NONE, font=("Consolas", 11),
+                           background="#101010", foreground="#e8e8e8",
+                           insertbackground="#e8e8e8", undo=False)
+            scroll_y = ttk.Scrollbar(frame, orient=tk.VERTICAL,
+                                     command=text.yview)
+            scroll_x = ttk.Scrollbar(frame, orient=tk.HORIZONTAL,
+                                     command=text.xview)
+            text.config(yscrollcommand=scroll_y.set,
+                        xscrollcommand=scroll_x.set)
+            text.grid(row=0, column=0, sticky="nsew")
+            scroll_y.grid(row=0, column=1, sticky="ns")
+            scroll_x.grid(row=1, column=0, sticky="ew")
+            frame.rowconfigure(0, weight=1)
+            frame.columnconfigure(0, weight=1)
+            self.texts[name] = text
+            self.notebook.add(frame, text=name)
+
+        self.set_tab(TABS[0],
+                     "Fast harness: hybrid Verilator CPU, no pixel RTL.\n"
+                     "Up/Down select, Enter/Double-click run.  "
+                     "F1..F3 quick-run first three jobs.\n\n"
+                     "Tables are populated after the run.\n")
+        for name in TABS[1:]:
+            self.set_tab(name, "")
 
         root.bind("<F1>", lambda _e: self.quick(0))
         root.bind("<F2>", lambda _e: self.quick(1))
         root.bind("<F3>", lambda _e: self.quick(2))
         root.after(100, self.poll)
+
+    def set_tab(self, name: str, text: str) -> None:
+        widget = self.texts[name]
+        widget.config(state=tk.NORMAL)
+        widget.delete("1.0", tk.END)
+        widget.insert("1.0", text)
+        widget.config(state=tk.DISABLED)
 
     def quick(self, index: int) -> None:
         if index < len(self.jobs):
@@ -103,12 +205,6 @@ class App:
             self.listbox.see(index)
             self.run_selected()
 
-    def set_text(self, text: str) -> None:
-        self.text.config(state=tk.NORMAL)
-        self.text.delete("1.0", tk.END)
-        self.text.insert("1.0", text)
-        self.text.config(state=tk.DISABLED)
-
     def run_selected(self) -> None:
         sel = self.listbox.curselection()
         if not sel:
@@ -116,6 +212,7 @@ class App:
         job = self.jobs[sel[0]]
         self.run_button.config(state=tk.DISABLED)
         self.status.set(f"running {job} ...")
+        self.set_tab(TABS[0], f"running {job} ...\n")
         threading.Thread(target=self.worker, args=(job,), daemon=True).start()
 
     def worker(self, job: str) -> None:
@@ -132,24 +229,28 @@ class App:
             "--maxc", "40000000",
         ]
         try:
-            proc = subprocess.run(cmd, cwd=ROOT, capture_output=True,
-                                  text=True)
+            proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         except OSError as exc:
             self.q.put(("error", str(exc)))
             return
         result_path, chr_path = mr.find_results(out_root, stem)
         if result_path is None or not result_path.is_file():
-            self.q.put(("error",
-                        "result.json not found\n" + proc.stdout[-2000:] +
-                        proc.stderr[-2000:]))
+            self.q.put(("error", "result.json not found\n"
+                        + proc.stdout[-3000:] + proc.stderr[-3000:]))
             return
         result = json.loads(result_path.read_text(encoding="utf-8"))
-        text = ""
+        job_dir = result_path.parent
+        printer = ""
         png = None
         if chr_path is not None and chr_path.is_file():
-            png, text = mr.render_chr(
+            png, printer = mr.render_chr(
                 chr_path, ROOT / "reports" / f"gui-{stem}.png")
-        self.q.put(("done", result, text, png))
+        registers = format_registers(result)
+        dumps = format_dumps(result, job_dir)
+        terminal = format_terminal(job_dir)
+        log = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        self.q.put(("done", result, printer, registers, dumps, terminal,
+                    log, png))
 
     def poll(self) -> None:
         try:
@@ -163,15 +264,17 @@ class App:
             messagebox.showerror("fast harness", item[1])
             self.root.after(100, self.poll)
             return
-        _, result, text, png = item
+        _, result, printer, registers, dumps, terminal, log, png = item
         status = result.get("status", "?")
-        cycles = result.get("cycles", "?")
-        retired = result.get("retired", "?")
-        rtl_s = result.get("rtl_s", "?")
         self.status.set(
-            f"{status}  cycles={cycles}  retired={retired}  rtl_s={rtl_s}"
+            f"{status}  cycles={result.get('cycles')}  "
+            f"retired={result.get('retired')}  rtl_s={result.get('rtl_s')}"
             + (f"  АЦПУ={png}" if png else ""))
-        self.set_text(text if text else "(no printer output)")
+        self.set_tab(TABS[0], log)
+        self.set_tab(TABS[1], registers)
+        self.set_tab(TABS[2], dumps)
+        self.set_tab(TABS[3], printer if printer else "(no printer output)")
+        self.set_tab(TABS[4], terminal)
         self.root.after(100, self.poll)
 
 
