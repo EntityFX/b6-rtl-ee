@@ -177,28 +177,40 @@
             bcd_in    <= (bcd_add3(bcd_in) << 1) | {79'd0, bcd_shift[63]};
             bcd_shift <= {bcd_shift[62:0], 1'b0};
             if (bcd_cnt == 6'd63)
-              state <= S_REAL_RNDL;
+              state <= S_REAL_RND0;
             else
               bcd_cnt <= bcd_cnt + 6'd1;
           end
 
-          S_REAL_RNDL: begin
-            // Low 10 decimal digits of the round-up; register their carry.
-            bcd_lo_q    <= bcd_lo_round_c[39:0];
-            bcd_carry_q <= bcd_lo_round_c[40];
-            state       <= S_REAL_RNDH;
+          S_REAL_RND0: begin
+            // Low 5 decimal digits of the round-up; register their carry.
+            real_bcd[19:0] <= bcd_r0_round_c[19:0];
+            bcd_carry_q    <= bcd_r0_round_c[20];
+            state          <= S_REAL_RND1;
           end
 
-          S_REAL_RNDH: begin
-            // High 10 digits plus the carry from the low half.  The finished
-            // BCD word goes straight to real_bcd, which bcd_high() reads.
-            real_bcd <= {bcd_hi_round_c[39:0], bcd_lo_q};
-            state    <= S_REAL_FIN;
+          S_REAL_RND1: begin
+            real_bcd[39:20] <= bcd_r1_round_c[19:0];
+            bcd_carry_q     <= bcd_r1_round_c[20];
+            state           <= S_REAL_RND2;
+          end
+
+          S_REAL_RND2: begin
+            real_bcd[59:40] <= bcd_r2_round_c[19:0];
+            bcd_carry_q     <= bcd_r2_round_c[20];
+            state           <= S_REAL_RND3;
+          end
+
+          S_REAL_RND3: begin
+            // Top 5 digits; real_bcd is now the finished BCD word read by
+            // bcd_high() in S_REAL_FIN.
+            real_bcd[79:60] <= bcd_r3_round_c[19:0];
+            state           <= S_REAL_FIN;
           end
 
           S_REAL_FIN: begin
             // bcd_hi is the combinational leading-digit result of real_bcd
-            // (the registered round-up result from S_REAL_RNDH).
+            // (the registered round-up result from S_REAL_RND3).
             if (bcd_hi[5] && ({1'b0, bcd_hi[4:0]} >= real_thresh)) begin
               // d >= 10^(digits-4): drop the lowest digit, bump exponent.
               real_base <= calc_base[4:0] + 5'd1;
