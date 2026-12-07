@@ -1,65 +1,67 @@
-# Tang 138K timing gate and per-domain constraints
+# Тайминговый гейт Tang 138K и ограничения по доменам
 
-## 1. Expected domains / periods per profile
+## 1. Ожидаемые домены / периоды по профилям
 
-| Profile | `clk_50m` | `clk_pix` | `clk_soc` | Shared? |
+| Профиль | `clk_50m` | `clk_pix` | `clk_soc` | Общий? |
 |---|---:|---:|---:|---|
 | `8m33` | 20 ns (50 MHz) | 40 ns (25 MHz) | 120 ns (8.333 MHz) | no |
 | `6m25` | 20 ns | 40 ns | 160 ns (6.25 MHz) | no |
 | `5m` | 20 ns | 40 ns | 200 ns (5 MHz) | no |
 | `25m` | 20 ns | 40 ns (25 MHz) | = `clk_pix` | yes |
 
-## 2. What nextpnr-himbaechel actually consumes
+## 2. Что nextpnr-himbaechel реально принимает
 
-The installed parser (`common/kernel/sdc.cc` in the matching source tree)
-implements only:
+Установленный парсер (`common/kernel/sdc.cc` в соответствующем дереве исходников)
+реализует только:
 
-- `get_ports` / `get_nets` / `get_pins` (exact names, no wildcards);
+- `get_ports` / `get_nets` / `get_pins` (точные имена, без подстановочных знаков);
 - `create_clock -name <n> -period <ns> [get_ports|get_pins ...]`;
-- `set_false_path` — parsed but **does nothing** (explicit warning).
+- `set_false_path` — разбирается, но **ничего не делает** (явное предупреждение).
 
-It rejects `create_generated_clock`, `set_clock_groups`, `set_max_delay`,
-`multiply_by`, `divide_by`. `create_generated_clock` in an SDC aborts the run.
+Он отклоняет `create_generated_clock`, `set_clock_groups`, `set_max_delay`,
+`multiply_by`, `divide_by`. `create_generated_clock` в SDC прерывает прогон.
 
-Consequences:
+Последствия:
 
-- each divided clock is declared as an **independent primary clock** on the
-  divider register's Q pin (practical workaround, not a model of the physical
-  phase relation);
-- the three clocks have **no declared relationship**; intra-domain paths are
-  timed with their own period, inter-domain phase is not modeled;
-- I/O paths are timed with no board input/output delay budget (no support).
+- каждый делительный тактовый сигнал объявляется как **независимый первичный
+  тактовый сигнал** на выводе Q регистра-делителя (практический обходной путь,
+  а не модель физического фазового соотношения);
+- у трёх тактовых сигналов **нет объявленного соотношения**; внутридоменные
+  пути рассчитываются по своему периоду, меж­доменная фаза не моделируется;
+- пути ввода-вывода рассчитываются без бюджета задержек ввода/вывода платы
+  (нет поддержки).
 
-The profile SDCs are `fpga/tang138k/tang138k_{8m33,6m25,5m,25m}.sdc`. The
-cell/pin names are **snapshot-specific**; `tools/check_sdc_pins.py` must pass
-for the exact synth JSON before P&R and is fatal, not a fallback to `--freq`.
+SDC профилей — `fpga/tang138k/tang138k_{8m33,6m25,5m,25m}.sdc`. Имена
+ячеек/выводов **зависят от снапшота**; `tools/check_sdc_pins.py` должен пройти
+для точного synth JSON перед P&R, и его отказ фатален, а не заменяется
+запасным вариантом с `--freq`.
 
-## 3. Gate rules (FAIL / NOT CHECKED / PASS)
+## 3. Правила гейта (FAIL / NOT CHECKED / PASS)
 
-- **PASS** only when the domain is present exactly once, the applied
-  constraint matches the profile period, and routed slack ≥ 0.
-- **FAIL** when routed slack < 0 against the correct profile period.
-- **NOT CHECKED** when a required domain is absent/ambiguous, the applied
-  constraint is the `--freq` fallback rather than the profile period, or no
-  routed fmax is reported.
-- A global “PASS at 8.33 MHz” is **rejected** for the gate: it does not
-  constrain the 25 MHz pixel domain.
+- **PASS** только когда домен присутствует ровно один раз, применённое
+  ограничение совпадает с периодом профиля, а routed slack ≥ 0.
+- **FAIL**, когда routed slack < 0 относительно правильного периода профиля.
+- **NOT CHECKED**, когда требуемый домен отсутствует/неоднозначен, применённое
+  ограничение — это запасной вариант `--freq`, а не период профиля, или routed
+  fmax не сообщается.
+- Глобальный «PASS at 8.33 MHz» **отклоняется** для гейта: он не ограничивает
+  пиксельный домен 25 MHz.
 - `tools/check_timing_domains.py --report ... --log ... --profile 8m33
-  --freq 8.333` enforces these rules and prints intra-domain and
-  inter-domain/extra clocks separately.
+  --freq 8.333` обеспечивает соблюдение этих правил и выводит внутридоменные и
+  меж­доменные/дополнительные тактовые сигналы отдельно.
 
 ## 4. CDC
 
-See [`cdc-register.md`](cdc-register.md). The gate is “zero unexplained
-unconstrained paths in the supported STA scope” plus the CDC/unchecked-path
-register; it is not a claim that metastability or the bundled-data window was
-statically proven.
+См. [`cdc-register.md`](cdc-register.md). Гейт — это «ноль необъяснённых
+неограниченных путей в поддерживаемой области STA» плюс регистр
+CDC/непроверенных путей; это не утверждение, что метастабильность или окно
+bundled-data были статически доказаны.
 
-## 5. Reproducibility manifest
+## 5. Манифест воспроизводимости
 
-Every accepted evidence run records: commit SHA, dirty diff (or clean tree),
-all parameters/defines, seed, thread count, chipdb/packer version, input JSON
-SHA-256, CST SHA-256, and the exact command. `.fs` byte-identical output is the
-strict reproducibility criterion and must be shown by two builds; a mismatch is
-an open deviation, not a weakened gate. Route completion and `.fs` production
-are reported separately.
+Каждый принятый прогон-доказательство фиксирует: SHA коммита, dirty diff (или
+чистоту дерева), все параметры/define, seed, число потоков, версию
+chipdb/packer, SHA-256 входного JSON, SHA-256 CST и точную команду. Побайтово
+идентичный вывод `.fs` — строгий критерий воспроизводимости, и он должен быть
+показан двумя сборками; несовпадение — открытое отклонение, а не ослабленный
+гейт. Завершение маршрутизации и получение `.fs` сообщаются отдельно.

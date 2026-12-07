@@ -1,22 +1,21 @@
-# Verification: evidence, regression, flows and RTL status
+# Верификация: доказательства, регрессия, потоки и статус RTL
 
-Canonical verification document. It states what is proven, by which tool, and
-what is **not** claimed. It also carries the former living status snapshot
-as §0, plus the detailed regression, CDC, P&R, Verilator, runner and
-RTL/export evidence.
+Канонический документ верификации. Он утверждает, что доказано, каким
+инструментом и что **не** заявляется. Он также содержит прежний живой снапшот
+статуса как §0, плюс подробные доказательства регрессии, CDC, P&R, Verilator,
+runner и RTL/экспорта.
 
-> **Boundaries.** Hosted/diagnostic fixtures, not native MONSYS OS boot and not
-> hardware readiness. `verified=false`, `hardwareOsBootProven=false`,
-> `timingStatus=unknown` except where a specific measured number is labelled
-> **measured**.
+> **Границы.** Hosted/диагностические фикстуры, а не native MONSYS OS boot и не
+> готовность аппаратуры. `verified=false`, `hardwareOsBootProven=false`,
+> `timingStatus=unknown`, кроме случаев, когда конкретное измеренное число
+> помечено **measured**.
 
-## 0. Current status (living snapshot)
+## 0. Текущий статус (живой снапшот)
 
-This is the consolidated status section that used to live in `status.md`.
-It is a snapshot dated 2026-12-05; the detailed evidence is in the
-sections below. Every number keeps its verified/measured/estimate/
-not-claimed label. Subsection numbers here are the original status-snapshot
-numbering, not this document's §1–§8.
+Это консолидированный раздел статуса, который раньше жил в `status.md`. Это
+снапшот от 2026-12-05; подробные доказательства — в разделах ниже. Каждое число
+сохраняет метку verified/measured/estimate/not-claimed. Номера подразделов здесь
+— исходная нумерация снапшота статуса, а не §1–§8 этого документа.
 
 ### 0. Что вошло в main 2026-12-05
 
@@ -35,30 +34,30 @@ numbering, not this document's §1–§8.
 
 | Направление | Статус | Уровень | Где доказательство |
 |---|---|---|---|
-| Hosted `.dub` (golden) | **13/13 PASS exact** | verified | `docs/verification.md`, gate 2026-12-03 |
+| Hosted `.dub` (эталон) | **13/13 PASS exact** | verified | `docs/verification.md`, гейт 2026-12-03 |
 | Pipeline `.dub` | **13/13 PASS exact** (pre-FPU-split); **13/13** на ветке 21,65 МГц; **13/13** на `fpu-div-pack` | verified | `docs/verification.md`, `docs/microarchitecture.md` |
-| Paged MMU (standalone) | 147 checks, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
-| Paged MMU в FPGA-профилях | elaboration + directed smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
-| Media router + drum store | SD-drums default; 24-bank map, BSRAM fallback, absent-bank error | verified (directed TB) | `tests/test_besm6_media_router.py` |
-| Tang 60K profile | 32K wrapper, boot smoke, paging; compact video (`VIDEO_COMPACT=1`); `run_checks.ps1` PASS | verified (RTL) | `fpga/tang60k/README.md` |
+| Paged MMU (отдельно) | 147 проверок, 6 pytest | verified | `sv/tb/besm6_mmu_paged_tb.sv`, `tests/` |
+| Paged MMU в FPGA-профилях | elaboration + направленный smoke | verified (RTL) | `tests/test_besm6_a200t.py`, Zynq/Tang smoke |
+| Media router + drum store | барабаны SD по умолчанию; карта на 24 банка, fallback BSRAM, ошибка отсутствующего банка | verified (directed TB) | `tests/test_besm6_media_router.py` |
+| Tang 60K profile | обёртка 32K, boot smoke, paging; compact video (`VIDEO_COMPACT=1`); `run_checks.ps1` PASS | verified (RTL) | `fpga/tang60k/README.md` |
 | Tang top core | **pipeline** (`PIPE_CORE=1`, CPI 2,9194) default; golden `PIPE_CORE=0` | verified (smoke/paging); hosted `.dub` через SoC top не заявлен | `fpga/tang138k/README.md` |
-| SD FAT/menu `.dub` loader | host image builder + FAT16/32 + RTL directory/file/job loader + UART menu + shared SD arbiter + handover; standalone `besm6_sd_loader_top`; **15 tests** (sd_loader + dub_loader + media_sd_store + media + media_router) | verified (sim) | `tests/test_besm6_sd_loader.py`, `docs/dub-loader.md` |
-| Loader board integration | RTL wrapper simulated; **не подключён** к Tang top; нет реальной карты/платы; интеграционный TB покрывает только sector 0 загруженной страницы | not claimed (board) | `docs/dub-loader.md` §8 |
-| Tang monitor/keyboard | text video/UI + PS/2/UART keys интегрированы в Tang tops (sim); TMDS encoder + 640×480 HDMI wrapper; Dock TMDS/HPD CST; нет PHY/PLL; **34 tests** в группе | verified (sim/RTL); **not board-tested** | `docs/tang-video-ui.md`, `docs/boards.md` |
-| Video/UI integration | `besm6_tang_video_ui` (video core + keyboard/CDC/board glue): compact **4 774 LUT / 5 DPX9B**, full **5 994 LUT / 9 DPX9B**; **7 tests** | measured mapping; verified (sim) | `docs/tang-video-ui.md`, `tests/test_besm6_tang_video_ui.py` |
-| Keyboard input RTL | PS/2 RX + UART terminal + 3 user keys; **10 tests** | verified (sim) | `tests/test_besm6_keyboard.py`, `docs/keyboard-input.md` |
-| Text video/UI core | 80×30, font 8×16, 640×480, status/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**; **10 tests** | verified (sim); measured mapping | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
-| Tang Dock CST | реальные пины Sipeed для 60K/138K; tiny-design `nextpnr-himbaechel` parse/pack/place/route проходит | verified (tool); **not board-tested** | `docs/boards.md` |
-| SD page cache | 1024×48, ровно один write port → **3 SPX9**; 2 теста `media_sd_store` | measured mapping; verified (sim) | `fpga/tang60k/README.md` §2 |
+| SD FAT/menu `.dub` loader | host-сборщик образов + FAT16/32 + RTL загрузчик directory/file/job + меню UART + общий арбитр SD + передача; автономный `besm6_sd_loader_top`; **15 тестов** (sd_loader + dub_loader + media_sd_store + media + media_router) | verified (sim) | `tests/test_besm6_sd_loader.py`, `docs/dub-loader.md` |
+| Loader board integration | RTL wrapper симулирован; **не подключён** к Tang top; нет реальной карты/платы; интеграционный TB покрывает только sector 0 загруженной страницы | not claimed (board) | `docs/dub-loader.md` §8 |
+| Tang monitor/keyboard | текстовые video/UI + клавиши PS/2/UART интегрированы в Tang tops (sim); кодировщик TMDS + обёртка HDMI 640×480; Dock TMDS/HPD CST; нет PHY/PLL; **34 теста** в группе | verified (sim/RTL); **not board-tested** | `docs/tang-video-ui.md`, `docs/boards.md` |
+| Video/UI integration | `besm6_tang_video_ui` (видеоядро + клей keyboard/CDC/board): compact **4 774 LUT / 5 DPX9B**, full **5 994 LUT / 9 DPX9B**; **7 тестов** | measured mapping; verified (sim) | `docs/tang-video-ui.md`, `tests/test_besm6_tang_video_ui.py` |
+| Keyboard input RTL | PS/2 RX + терминал UART + 3 пользовательские клавиши; **10 тестов** | verified (sim) | `tests/test_besm6_keyboard.py`, `docs/keyboard-input.md` |
+| Text video/UI core | 80×30, шрифт 8×16, 640×480, статус/debug; full **5 312 LUT + 11 BSRAM**, compact **3 849 LUT + 5 BSRAM**; **10 тестов** | verified (sim); measured mapping | `tests/test_besm6_video_text.py`, `docs/video-text.md` |
+| Tang Dock CST | реальные пины Sipeed для 60K/138K; разбор/pack/place/route крошечного дизайна `nextpnr-himbaechel` проходит | verified (tool); **not board-tested** | `docs/boards.md` |
+| SD page cache | 1024×48, ровно один порт записи → **3 SPX9**; 2 теста `media_sd_store` | measured mapping; verified (sim) | `fpga/tang60k/README.md` §2 |
 | Geometry fix | лист/страница = **1024 слова**, 32 листа; не 512×64 | documented (spec/RTL model) | `docs/soc.md` |
 | A200T / Zynq / Tang 138K / Tang 60K | RTL + elaboration + smoke | verified (RTL) | `fpga/*/README.md` |
-| Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет**; full-SoC LUT/BSRAM/fmax **не измерены** | not claimed / not measured | нет Vivado / Gowin EDA |
+| Fit / bitstream / fmax для A200T/Zynq/Tang 138K/Tang 60K | **полного дизайна нет**; LUT/BSRAM/fmax полного SoC **не измерены** | not claimed / not measured | нет Vivado / Gowin EDA |
 | GW5AST-138C OSS **pipeline-core** fit | **24 967 LUT4, 4 484 FF, 20,31 МГц** (`besm6_core_pipe_ooc`, экспериментальный CST) | measured (pipeline core OOC, не board top) | `synth/ecp5/README.md` |
-| Tang/60K board-top fmax | **не измерен**; board top по умолчанию pipeline core (`PIPE_CORE=1`, CPI 2,9194), golden `PIPE_CORE=0` — опция; full SoC fit pending | not claimed | `fpga/tang138k/README.md` |
-| GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; default placer failed) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
+| Tang/60K board-top fmax | **не измерен**; board top по умолчанию pipeline core (`PIPE_CORE=1`, CPI 2,9194), golden `PIPE_CORE=0` — опция; fit полного SoC ожидается | not claimed | `fpga/tang138k/README.md` |
+| GW5AT-60B OSS **pipeline-core** fit | **21,37 МГц** (beta=0.8; 24 967 LUT4 = 41,7 %, 4 484 FF; размещение по умолчанию не удалось) | measured (core-only, экспериментальный CST) | `fpga/tang60k/README.md` |
 | GW5AT-60B **console SoC** fit (no-service) | **32 816 LUT4 (54,8 %), 6 170 DFF, 99/118 BSRAM (83,9 %), 3 024 ALU, fmax 26,55 МГц, WNS +2,33 нс**; bitstream 20 701 118 B, SHA-256 `58CB389269BD88B06AD0B750F74B519AD9FBC842B5862E5008B4570155999A20` | measured (OSS nextpnr + gowin_pack; `besm6_tang60k_console_top`, `BESM6_EXTERNAL_SERVICES`, без print/media; legacy SD store `SD_MENU=0`, в top включён `SD_MENU=1` для следующей сборки) | `fpga/tang60k/logs/pnr-Full-20261205-143854/`, `docs/boards.md` |
 | GW5AT-60B **console-min** (print-only, legacy SD) | **42 662 LUT4 (71,2 %), 7 728 DFF, 99/118 BSRAM (83,9 %), 3 544 ALU, fmax 26,47 МГц, WNS +2,22 нс**; bitstream 20 628 934 B, SHA-256 `D321F3552AB3045E8748508382E1960029D4EA6B59E45EDAE4CA104EC11C28C2` | measured (OSS nextpnr + gowin_pack; `BESM6_PRINT_ONLY`+`BESM6_PRINT_NO_REAL`, `SD_MENU=0`, legacy SD) | `fpga/tang60k/logs/pnr-Full-20261205-165057/`, `docs/boards.md` |
-| GW5AT-60B full console (FAT menu + media) | **не влезает** (print+SD-menu placement fail; media сам 66 943 LUT) → 138K | not claimed for 60B | `docs/performance.md` |
+| GW5AT-60B полная консоль (FAT menu + media) | **не влезает** (сбой размещения print+SD-menu; media сам 66 943 LUT) → 138K | not claimed для 60B | `docs/performance.md` |
 | ECP5-85F timing | **7,65 МГц** baseline | measured | `synth/ecp5/README.md` |
 | ECP5-85F + 2-stage FPU | **18,37 МГц** | measured (ветка `fpu-pipeline`) | `synth/ecp5/README.md` |
 | ECP5-85F + index-order FIFO | **21,65 МГц** | measured (ветка `fpu-pipeline`, `3e2cd4c`; 13/13 hosted `.dub`) | `synth/ecp5/README.md` |
@@ -71,8 +70,8 @@ numbering, not this document's §1–§8.
 | ASIC timing | **нет** | not claimed | нет OpenSTA |
 | Native MONSYS OS boot | **не доказан, вне scope**; multiprogramming тоже не заявлен | not claimed | `docs/monsys.md` |
 | Реальная SD-карта | **не проверена**; card handover только в симуляции | not claimed | stub-симуляция |
-| Formal | 26 PASS, 2 UNKNOWN, 8 expected FAIL | verified (safety) | `synth/formal/README.md` |
-| Verilator lint | **0 warnings** | measured | `synth/complete/README.md` |
+| **Формальная верификация** | 26 PASS, 2 UNKNOWN, 8 ожидаемых FAIL | verified (safety) | `synth/formal/README.md` |
+| Verilator lint | **0 предупреждений** | measured | `synth/complete/README.md` |
 | Пост-merge целевые группы (05.12.2026) | **34 passed** (tang_video_ui + video_text + keyboard + hdmi_tx + area_config) + **15 passed** (sd_loader + dub_loader + media_sd_store + media + media_router); Tang 60K/138K `run_checks.ps1` PASS | verified (sim/elaboration) | pytest, logs под `fpga/*/logs/` |
 | Полный unittest (03.12.2026) | **359 ran, OK, 6 skipped** | verified | `unittest discover`, 417 с |
 
@@ -106,7 +105,7 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 | ECP5-85F | 3-stage FPU (cross-check) | 17,92 МГц | −25,5 нс |
 
 - Инструмент: `nextpnr-ecp5` 0.11.1, post-route, LFE5U-85F CABGA381.
-- Поток: block-level OOC harness, legacy ABC без ECP5 delay model.
+- Поток: блочный OOC harness, legacy ABC без модели задержек ECP5.
 - 21,65 МГц — ветка `fpu-pipeline` (`3e2cd4c`); на ней подтверждены 13/13 hosted `.dub`.
 - `fpu-div-pack`: seeds 1–3 дают **22,77 / 20,71 / 22,03 МГц** (диапазон 20,71–22,77, медиана 22,03); критический путь во всех трёх — на `u_fetch_fifo.entry_q`, не FPU.
 - После 2-stage FPU критический путь — **fetch FIFO**; после index-order FIFO — EX hazard/flush/redirect-конус.
@@ -117,7 +116,7 @@ dhrystone-num10-ftn  forex  fortran  ftn  pascal
 - Artix-7 A200T, Zynq-7020 PL, Tang GW5AST-138, Tang GW5AT-60 — нет полного vendor fit; OSS pipeline-core OOC на GW5AST-138C есть.
 - Full-SoC LUT/BSRAM/fmax для Tang **не измерены**: full-Tang synth stalls,
   отдельный SoC-datapath synth ещё идёт, JSON не получен.
-- Board-level fmax, I/O timing, full-design bitstream.
+- fmax уровня платы, тайминг I/O, bitstream полного дизайна.
 - 33 МГц и 77 МГц — **цели**, не результаты.
 
 ### 4. Площадь
@@ -138,10 +137,10 @@ recovery, консервативный mapping. Generic cells — не LUT и н
 
 | Профиль | 32K | 64K | 128K | Paging | Media |
 |---|---|---|---|---|---|
-| A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | opt-in | SD SPI |
-| Zynq-7020 | BRAM | BRAM | external SRAM | opt-in | PS/ARM |
-| Tang 138K | B-SRAM | B-SRAM | external / DDR3 seam | opt-in | SD SPI / AE350 |
-| Tang 60K (GW5AT-60B) | B-SRAM | — | — | opt-in | SD SPI |
+| A200T (XC7A200T) | B-SRAM | B-SRAM | B-SRAM | по выбору | SD SPI |
+| Zynq-7020 | BRAM | BRAM | внешняя SRAM | по выбору | PS/ARM |
+| Tang 138K | B-SRAM | B-SRAM | внешняя / шов DDR3 | по выбору | SD SPI / AE350 |
+| Tang 60K (GW5AT-60B) | B-SRAM | — | — | по выбору | SD SPI |
 
 Default везде — **32K direct/identity**. Paged MMU включается опционально.
 Tang 60K — **только 32K**: 64K/128K и BSRAM-барабаны не влезают. Барабаны по
@@ -161,10 +160,10 @@ place-and-route, **не** fmax и **не** utilization полного дизай
 | `besm6_core_pipe_ooc`, GW5AT-60B | только pipeline core; beta=0.8; экспериментальный CST | 24 967 LUT4 | 4 484 FF | 0 | **21,37 МГц** | measured (OOC P&R; default placer failed; hold/timing warnings) |
 | `besm6_core_pipe_ooc`, GW5AST-138C | тот же core | 24 967 LUT4 | 4 484 FF | 0 | **20,31 МГц** | measured (OOC P&R; экспериментальный CST) |
 | `besm6_media_sd_store` | весь SD store + byte-stream `besm6_sd_spi_stream`; page cache 1024×48; без 4096-битных sector beats | 504 LUT4; всего 929 LUT1–4 (66 LUT1 + 175 LUT2 + 184 LUT3 + 504 LUT4) | 466 DFFCE + 20 DFFPE | **3 SPX9** | — | measured mapping (streaming refactor) |
-| `besm6_tang_video_ui`, compact | video core + keyboard/CDC/board glue, `COMPACT_PAGES=1` | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_tang_video_ui`, compact | видеоядро + клей keyboard/CDC/board, `COMPACT_PAGES=1` | 4 774 LUT1–4 | 2 705 DFF | **5 DPX9B** | — | measured mapping |
 | `besm6_tang_video_ui`, full | то же, `COMPACT_PAGES=0` | 5 994 LUT1–4 | 3 034 DFF | **9 DPX9B** | — | measured mapping |
-| `besm6_video_text`, compact | только video core | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |
-| `besm6_video_text`, full | только video core | 5 312 LUT1–4* | 1 094 DFF | **11** (3 DPX9B + 8 SDPX9B) | — | measured mapping |
+| `besm6_video_text`, compact | только видеоядро | 3 849 LUT1–4 | 760 DFF | **5 DPX9B** | — | measured mapping |
+| `besm6_video_text`, full | только видеоядро | 5 312 LUT1–4* | 1 094 DFF | **11** (3 DPX9B + 8 SDPX9B) | — | measured mapping |
 
 \* В текущей таблице `docs/video-text.md` после compact-рефактора стоит **5 236**
 LUT; исходное измерение — 5 312. Оба числа — mapping, разница не влияет на
@@ -172,12 +171,12 @@ BSRAM-бюджет. Здесь для консервативности оста�
 
 **Почему нельзя сложить.** `besm6_core_pipe_ooc` — только ядро, без SoC,
 памяти, media, видео и SD. `besm6_tang_video_ui` — интеграционная обвязка
-(video core + keyboard/CDC/board glue), а `besm6_video_text` — только
+(видеоядро + клей keyboard/CDC/board), а `besm6_video_text` — только
 видеоядро. Это альтернативные scope одного и того же дизайна: 4 774 + 3 849
 или 5 994 + 5 312 не имеют смысла. SD store — отдельный media-блок, а не
 часть video scope.
 
-### 6.2. 60K BSRAM budget
+### 6.2. Бюджет BSRAM 60K
 
 | Конфигурация | main 32K | video | SD page cache | Итого | Свободно |
 |---|---:|---:|---:|---:|---:|
@@ -192,11 +191,11 @@ BSRAM-бюджет. Здесь для консервативности оста�
 
 | Пункт | Значение | Класс | Комментарий |
 |---|---|---|---|
-| 60B core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **21,37 МГц** | **measured** | OOC, beta=0.8, experimental CST, hold warnings; **не board** |
-| 138C core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **20,31 МГц** | **measured** | OOC, experimental CST; **не board** |
+| 60B core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **21,37 МГц** | **measured** | OOC, beta=0.8, экспериментальный CST, предупреждения hold; **не board** |
+| 138C core-only pipeline P&R | 24 967 LUT4 / 4 484 FF / 0 BSRAM / **20,31 МГц** | **measured** | OOC, экспериментальный CST; **не board** |
 | SD store mapping | 504 LUT4 / 466 DFF / **3 SPX9** | **measured** | mapping only; 929 LUT1–4 всего; до streaming-рефактора было 10 907 LUT4 / 12 720 DFF |
-| video/UI integration mapping | 4 774–5 994 LUT; 5–9 DPX9B | **measured** | mapping only; alternate scope |
-| text video core mapping | 3 849–5 312 LUT; 5–11 BSRAM | **measured** | mapping only; alternate scope |
+| video/UI integration mapping | 4 774–5 994 LUT; 5–9 DPX9B | **measured** | только mapping; альтернативный scope |
+| text video core mapping | 3 849–5 312 LUT; 5–11 BSRAM | **measured** | только mapping; альтернативный scope |
 | 60K BSRAM budget | 104/118 (compact) или 110/118 (full) | **estimate** (budget arithmetic) | сумма измеренных mapping-чисел, не fit |
 | Full-SoC LUT/BSRAM/fmax | **не измерены** | **not measured** | full-Tang synth stalls; SoC-datapath synth ещё идёт, JSON не получен |
 | Board fmax, bitstream, PLL lock, HDMI link, monitor, real keyboard, real SD | — | **not claimed** | нет платы/стенда |
@@ -211,8 +210,8 @@ BSRAM-бюджет. Здесь для консервативности оста�
 - Нет реальной SD-карты, электрики, hot-plug и board handover; SD loader RTL
   wrapper не подключён к Tang top.
 - Нет fit/bitstream **полного дизайна** для A200T/Zynq/Tang 138K/Tang 60K;
-  OSS pipeline-core OOC 20,31 МГц на 138C и tiny bitstream — не board
-  sign-off. Full-SoC LUT/BSRAM/fmax **не измерены**: full-Tang synth stalls,
+  OSS pipeline-core OOC 20,31 МГц на 138C и крошечный bitstream — не sign-off
+  платы. Full-SoC LUT/BSRAM/fmax **не измерены**: full-Tang synth stalls,
   SoC-datapath synth ещё идёт, JSON не получен.
 - Video/UI и keyboard интегрированы в RTL и симуляции, но нет PLL/HDMI PHY,
   монитора, реальной клавиатуры и board-tested video.
@@ -227,55 +226,56 @@ Merge уже сделан. Дальше — только измеримые ша
 1. Дождаться завершения SoC-datapath synth (32K, `PIPE_CORE=1`,
    `PAGED_MMU=0`) и зафиксировать JSON: LUT/FF/BSRAM. Это всё ещё **не fit**.
 2. P&R на **GW5AST-138C** (340 BSRAM, запас), затем на **GW5AT-60B**
-   (118 BSRAM, tight target; compact video — default для 60K).
+   (118 BSRAM, тесная цель; compact video — по умолчанию для 60K).
 3. Только после P&R — board bring-up: PLL/clock, reset/key polarity, UART, SD,
    video/HDMI. Board claims требуют железа.
 
 До шага 2 любые «полный SoC влезает / fmax / bitstream» — **not claimed**.
 
-## 1. Evidence levels
+## 1. Уровни доказательств
 
-| Level | Meaning |
+| Уровень | Значение |
 |---|---|
-| **verified** | exact simulation / lockstep / formal safety property |
-| **measured** | output of a named tool on a named target (ECP5, Gowin OOC, Sky130, P&R) |
-| **estimate** | arithmetic or expectation without a tool result |
-| **not claimed** | no EDA/board/silicon result; must not be read as success |
+| **verified** | точная симуляция / lockstep / формальное свойство безопасности |
+| **measured** | вывод названного инструмента на названной цели (ECP5, Gowin OOC, Sky130, P&R) |
+| **estimate** | арифметика или ожидание без результата инструмента |
+| **not claimed** | нет результата EDA/платы/кремния; нельзя читать как успех |
 
-Additional labels used in flow documents:
+Дополнительные метки, используемые в документах потоков:
 
-- **measured** — produced by an exact command on the development host;
-- **pack-only** — `nextpnr --pack-only` count, not a placed/routed fit;
-- **upper bound** — a number from a different feature set, not a fit target;
-- **projection** — arithmetic from measured numbers;
-- **not measured** — no number claimed.
+- **measured** — получено точной командой на хосте разработки;
+- **pack-only** — счётчик `nextpnr --pack-only`, а не размещённый/маршрутизированный fit;
+- **upper bound** — число из другого набора функций, не цель fit;
+- **projection** — арифметика из измеренных чисел;
+- **not measured** — число не заявляется.
 
-Rules:
+Правила:
 
-- Generic Yosys cells, AIG AND gates and CMOS-proxy are **not** LUT, µm² or
+- Generic ячейки Yosys, AND-вентили AIG и CMOS-proxy — это **не** LUT, µm² или
   fmax.
-- Block mapping scopes are not additive; the same design measured at different
-  scopes must not be summed.
-- `skipped`, `TIMEOUT` and `UNSUPPORTED` are never PASS.
-- A hosted `.dub` PASS is not a native OS boot.
+- Scope блочного mapping не аддитивны; один и тот же дизайн, измеренный в
+  разных scope, нельзя суммировать.
+- `skipped`, `TIMEOUT` и `UNSUPPORTED` никогда не PASS.
+- Hosted PASS `.dub` — не native OS boot.
 
-## 2. Regression: `.dub`, CPI, BEMSH, Dhrystone
+## 2. Регрессия: `.dub`, CPI, BEMSH, Dhrystone
 
-### 2.1. PASS semantics
+### 2.1. Семантика PASS
 
-PASS means: RTL reached STOP; final `K/H/A/Y/R/C-active` (`c_active`) and all
-32768 memory words match C#; for `tools/dub_regression.py` the decoded output
-must also match exactly. This is not a per-instruction lockstep check: C# and
-RTL run independently. `M1..M15` are reported and warned on mismatch but are
-not required PASS fields; the halt line does not print `c_active`, so that field
-is informational in the runner.
+PASS означает: RTL дошёл до STOP; финальные `K/H/A/Y/R/C-active` (`c_active`) и
+все 32768 слов памяти совпадают с C#; для `tools/dub_regression.py`
+декодированный вывод также должен совпасть точно. Это не поинструкционный
+lockstep: C# и RTL выполняются независимо. `M1..M15` сообщаются и сопровождаются
+предупреждением при несовпадении, но не являются обязательными полями PASS;
+строка halt не печатает `c_active`, поэтому это поле в runner информативное.
 
 ### 2.2. Golden 13/13
 
-Date 2026-12-03, merged main. 13 unique `.dub` in three groups; all **PASS
-exact** (STOP; state/memory/output match C#). Golden core, default 32K.
+Дата 2026-12-03, слитый main. 13 уникальных `.dub` в трёх группах; все
+**PASS exact** (STOP; состояние/память/вывод совпадают с C#). Golden ядро,
+32K по умолчанию.
 
-| Example | retired | cycles | CPI |
+| Пример | retired | cycles | CPI |
 |---|---:|---:|---:|
 | algol | 787 666 | 3 409 143 | 4.328 |
 | assem | 880 206 | 3 737 457 | 4.246 |
@@ -290,354 +290,365 @@ exact** (STOP; state/memory/output match C#). Golden core, default 32K.
 | fortran | 1 365 277 | 5 823 447 | 4.265 |
 | ftn | 1 309 483 | 5 553 184 | 4.241 |
 | pascal | 1 600 097 | 6 867 621 | 4.292 |
-| **Total** | **48 575 982** | **203 522 738** | **4.190** |
+| **Итого** | **48 575 982** | **203 522 738** | **4.190** |
 
-The aggregate matches the previously recorded golden baseline (203 522 738
-cycles, CPI 4.190), confirming no regression. Pipeline aggregate is 134 865 677
-cycles, CPI 2.776.
+Агрегат совпадает с ранее записанным golden baseline (203 522 738 тактов,
+CPI 4.190), что подтверждает отсутствие регрессии. Агрегат pipeline —
+134 865 677 тактов, CPI 2.776.
 
-Two independent full runs are recorded: snapshot `b8b964d` and snapshot
-`97f8a70`, both with `+EXPECT=3`, without `+DEBUGCONT`, **13/13 PASS**, 0
-TIMEOUT/UNSUPPORTED/TOOL_ERROR; every run STOP, state and memory match, decoded
-output exact.
+Записаны два независимых полных прогона: снапшот `b8b964d` и снапшот
+`97f8a70`, оба с `+EXPECT=3`, без `+DEBUGCONT`, **13/13 PASS**, 0
+TIMEOUT/UNSUPPORTED/TOOL_ERROR; каждый прогон STOP, состояние и память
+совпадают, декодированный вывод точен.
 
-Pipeline 13/13 is a mixed snapshot: 10 examples (nine non-Dhrystone and
-`dhrystone-baseline-ftn`) before the retimed FPU; the last three Dhrystone on
-`c8d90fc`. It is a union of three runs, not one `summary.json`:
+Pipeline 13/13 — смешанный снапшот: 10 примеров (девять не-Dhrystone и
+`dhrystone-baseline-ftn`) до retimed FPU; последние три Dhrystone на
+`c8d90fc`. Это объединение трёх прогонов, а не один `summary.json`:
 
 - main: `%TEMP%\opencode\b6-all13-pipe-20261202\run-20261202-110758-11400` —
   **6 PASS** (algol, assem, b/fibonacci, b/hello, bemsh,
   dhrystone-baseline-ftn);
 - small: `%TEMP%\opencode\b6-small-pipe-20261202b\run-20261202-123334-80592` —
-  **5 PASS** (bemsh, forex, fortran, ftn, pascal; `bemsh` duplicates main);
-- remaining Dhrystone:
+  **5 PASS** (bemsh, forex, fortran, ftn, pascal; `bemsh` дублирует main);
+- оставшиеся Dhrystone:
   `%TEMP%\opencode\b6-dhry-remaining-20261202\run-20261202-152153-25252` —
   **3 PASS**.
 
-`6 + (5 − 1) + 3 = 13`. Full table and ECP5/FPU evidence are in
+`6 + (5 − 1) + 3 = 13`. Полная таблица и доказательства ECP5/FPU — в
 [`microarchitecture.md`](microarchitecture.md) §12–§13.
 
-The full suite on the current tree (2026-12-03, merged main) was **359 ran, OK,
-6 skipped, 0 failures/errors** (`unittest discover`, 417 s); fast CI PASS.
-Historical clean-checkout numbers (345 ran / 337 OK / 8 skipped) are a snapshot.
-At `90eb26f` a later audit collected **432 pytest IDs / 431 test functions**;
-the "6 skipped" figure requires Icarus, Yosys, Verilator, the C# bridge and the
-external `reports/` tree, and is not a clean-checkout result.
+Полный набор на текущем дереве (2026-12-03, слитый main) — **359 ran, OK,
+6 skipped, 0 failures/errors** (`unittest discover`, 417 s); быстрый CI PASS.
+Исторические числа чистого checkout (345 ran / 337 OK / 8 skipped) — это
+снапшот. На `90eb26f` более поздний аудит собрал **432 pytest ID / 431
+тестовую функцию**; цифра «6 skipped» требует Icarus, Yosys, Verilator, моста
+C# и внешнего дерева `reports/`, и не является результатом чистого checkout.
 
 ### 2.3. Runner `tools/dub_regression.py`
 
-The runner discovers `examples/**/*.dub`, runs each through the hosted C#
-reference (`tools/CSharpBridge`) and the RTL harness `besm6_machine_tb`, and
-compares final state, final memory and decoded output.
+Runner находит `examples/**/*.dub`, прогоняет каждый через hosted-эталон C#
+(`tools/CSharpBridge`) и harness RTL `besm6_machine_tb`, и сравнивает финальное
+состояние, финальную память и декодированный вывод.
 
-For each job it creates a fresh directory below `--out-root`:
+Для каждого задания он создаёт свежий каталог ниже `--out-root`:
 
-1. export the load-time C# fixture and run the C# reference (built `.exe`,
-   otherwise `dotnet run --project`);
-2. convert the fixture via `tools/export_rtl_fixture.py`; drum images are
-   rewritten at absolute bank addresses (`+DRUM1` starts at `@008000` because
-   `$readmemh` uses absolute indices);
-3. map media to simulator plusargs;
-4. one `besm6_machine_tb` compile, then each job with `+EXPECT=3`, `+BOOTK`,
-   `+MAXC`, `+PRINT_DEFERRED=1`, `+CHAROUT`, `+DUMPMEM`; with
-   `--hybrid-exe PATH` the compile is skipped and the prebuilt hybrid machine
-   runs with the same plusargs;
-5. compare STOP/blocker/timeout, `K/H/A/Y/R/C`, all 32K words and decoded
-   `*64`/`*71` output.
+1. экспортировать load-time фикстуру C# и запустить эталон C# (собранный `.exe`,
+   иначе `dotnet run --project`);
+2. преобразовать фикстуру через `tools/export_rtl_fixture.py`; образы барабанов
+   перезаписываются по абсолютным адресам банков (`+DRUM1` начинается с
+   `@008000`, потому что `$readmemh` использует абсолютные индексы);
+3. отобразить media в plusargs симулятора;
+4. одна компиляция `besm6_machine_tb`, затем каждое задание с `+EXPECT=3`,
+   `+BOOTK`, `+MAXC`, `+PRINT_DEFERRED=1`, `+CHAROUT`, `+DUMPMEM`; с
+   `--hybrid-exe PATH` компиляция пропускается и запускается предсобранная
+   hybrid-машина с теми же plusargs;
+5. сравнить STOP/блокер/таймаут, `K/H/A/Y/R/C`, все 32K слов и декодированный
+   вывод `*64`/`*71`.
 
-Key flags:
+Ключевые флаги:
 
-| Flag | Default | Purpose |
+| Флаг | По умолчанию | Назначение |
 |---|---|---|
-| `--out-root PATH` | — (required except `--list`) | root of a new run directory |
-| `--run-id NAME` | `run-<timestamp>-<pid>` | new run-directory name |
-| `--pattern GLOB` | `examples/**/*.dub` | job discovery glob |
-| `--only` / `--exclude FILTER` | — | include/exclude; repeatable |
-| `--list` | off | list jobs and exit |
-| `--instr-limit N` | 20 000 000 | C# instruction limit |
-| `--maxc N` | 40 000 000 | RTL cycle limit (`+MAXC`) |
-| `--csharp-repo PATH` | `../besm6.net` | directory with `tapes/` |
+| `--out-root PATH` | — (обязателен, кроме `--list`) | корень каталога нового прогона |
+| `--run-id NAME` | `run-<timestamp>-<pid>` | имя нового каталога прогона |
+| `--pattern GLOB` | `examples/**/*.dub` | glob поиска заданий |
+| `--only` / `--exclude FILTER` | — | включить/исключить; повторяемо |
+| `--list` | off | перечислить задания и выйти |
+| `--instr-limit N` | 20 000 000 | предел инструкций C# |
+| `--maxc N` | 40 000 000 | предел тактов RTL (`+MAXC`) |
+| `--csharp-repo PATH` | `../besm6.net` | каталог с `tapes/` |
 | `--csharp-mode` | `auto` | `auto`, `exe`, `dotnet` |
-| `--csharp-exe PATH` | — | explicit CSharpBridge executable |
-| `--csharp-timeout S` | 1800 | host timeout per C# run |
-| `--export-timeout S` | 300 | timeout for `export_rtl_fixture.py` |
-| `--sim-timeout S` | 7200 | host timeout per `vvp` run |
-| `--compile-timeout S` | 900 | timeout for one Icarus compile |
-| `--iverilog-bin DIR` | — | directory with `iverilog.exe`/`vvp.exe` |
-| `--hybrid-exe PATH` | — | prebuilt hybrid Verilator executable |
-| `--pipe-core` | off | compile with `-DBESM6_PIPE_CORE` |
-| `--define NAME` | - | extra Verilog define; repeatable |
-| `--max-report N` | 10 | max diff lines per comparison |
-| `--jobs N` | 1 | bounded concurrent jobs (start at 2; A/B 4) |
-| `--cache-dir PATH` | `%TEMP%\opencode\besm6-dub-cache` | C# reference cache |
-| `--no-cache` | off | disable the C# reference cache |
-| `--no-build-csharp` | off | skip the once-per-run bridge build |
-| `--csharp-build-timeout S` | 300 | timeout for the bridge build |
-| `--trace-on-fail` | off | bounded trace rerun of a non-PASS job |
-| `--trace-window N` | 20000 | retired instructions covered by the trace |
-| `--trace-max-lines N` | 4000 | trace line budget (implemented as a stride) |
+| `--csharp-exe PATH` | — | явный исполняемый файл CSharpBridge |
+| `--csharp-timeout S` | 1800 | таймаут хоста на прогон C# |
+| `--export-timeout S` | 300 | таймаут `export_rtl_fixture.py` |
+| `--sim-timeout S` | 7200 | таймаут хоста на прогон `vvp` |
+| `--compile-timeout S` | 900 | таймаут одной компиляции Icarus |
+| `--iverilog-bin DIR` | — | каталог с `iverilog.exe`/`vvp.exe` |
+| `--hybrid-exe PATH` | — | предсобранный hybrid-исполняемый файл Verilator |
+| `--pipe-core` | off | компилировать с `-DBESM6_PIPE_CORE` |
+| `--define NAME` | - | дополнительный define Verilog; повторяемо |
+| `--max-report N` | 10 | максимум строк различий на сравнение |
+| `--jobs N` | 1 | ограниченные параллельные задания (начинать с 2; A/B 4) |
+| `--cache-dir PATH` | `%TEMP%\opencode\besm6-dub-cache` | кэш эталона C# |
+| `--no-cache` | off | отключить кэш эталона C# |
+| `--no-build-csharp` | off | пропустить сборку моста один раз за прогон |
+| `--csharp-build-timeout S` | 300 | таймаут сборки моста |
+| `--trace-on-fail` | off | ограниченный повтор с трассировкой для не-PASS задания |
+| `--trace-window N` | 20000 | retired-инструкции, покрываемые трассировкой |
+| `--trace-max-lines N` | 4000 | бюджет строк трассировки (реализован как шаг) |
 
-`--pipe-core`/`--define` are Icarus build options; with `--hybrid-exe` they are
-ignored with a warning (rebuild the hybrid exe).
+`--pipe-core`/`--define` — опции сборки Icarus; с `--hybrid-exe` они
+игнорируются с предупреждением (пересоберите hybrid exe).
 
-**Fast-path setup.** Before launching any worker the runner builds the C#
-bridge once (`dotnet build -c Release`) and, on the Icarus path, compiles
-`besm6_machine_tb` once. `--jobs N` then starts up to N independent jobs, each
-in its own directory. The hybrid executable is built once by
-`verilator/hybrid/build_hybrid_machine.ps1`; its fingerprint covers RTL,
-includes, the file list, defines, parameters, the C++ media sources and the
-tool versions, so a worktree with changed inputs cannot reuse a stale exe.
+**Настройка быстрого пути.** Перед запуском любого worker runner один раз
+собирает мост C# (`dotnet build -c Release`) и, на пути Icarus, один раз
+компилирует `besm6_machine_tb`. Затем `--jobs N` запускает до N независимых
+заданий, каждое в своём каталоге. Hybrid-исполняемый файл собирается один раз
+через `verilator/hybrid/build_hybrid_machine.ps1`; его отпечаток покрывает RTL,
+includes, список файлов, define, параметры, исходники media на C++ и версии
+инструментов, поэтому worktree с изменёнными входами не может переиспользовать
+устаревший exe.
 
-The C# reference result is content-addressed under `--cache-dir`: the key is
-the `.dub` bytes, the tape images, the reference source/executable identity,
-the instruction limit and `BESM6_EXECUTION_MODEL`/`BESM6_MONBOOT_ONLY`. A hit
-restores the exact `csharp-fixture` directory and leaves export, media
-planning and comparisons unchanged. Diagnostics stay cheap by default: no
-VCD/FST, no per-instruction trace and no periodic memory dump; the required
-evidence is the final state line, one final 32768-word image and the decoded
-output. `--trace-on-fail` opts into a single bounded rerun anchored at the
-failure's retired count. See [`simulation-loops.md`](simulation-loops.md) for
-the four loops and the media-signoff rule.
+Результат эталона C# адресуется по содержимому в `--cache-dir`: ключ — байты
+`.dub`, образы лент, идентичность исходников/исполняемого файла эталона, предел
+инструкций и `BESM6_EXECUTION_MODEL`/`BESM6_MONBOOT_ONLY`. Попадание
+восстанавливает точный каталог `csharp-fixture` и оставляет экспорт,
+планирование media и сравнения без изменений. Диагностика по умолчанию дешёвая:
+нет VCD/FST, нет поинструкционной трассировки и нет периодического дампа
+памяти; требуемое доказательство — строка финального состояния, один финальный
+образ на 32768 слов и декодированный вывод. `--trace-on-fail` включает один
+ограниченный повтор, привязанный к retired-счётчику сбоя. О четырёх циклах и
+правиле media-signoff см. [`simulation-loops.md`](simulation-loops.md).
 
-Statuses:
+Статусы:
 
-| Status | Meaning |
+| Статус | Значение |
 |---|---|
-| `PASS` | RTL reached STOP and K/H/A/Y/R/C, every final-memory word and decoded output match C# |
-| `BLOCKED` | trap, stalled blocker, or STOP with a failed required comparison |
-| `UNSUPPORTED` | unsupported RTL opcode, or a fixture mount the simulation memory model cannot represent |
-| `TIMEOUT` | RTL hit `+MAXC`, or the C# reference hit its instruction limit |
-| `TOOL_ERROR` | build/export/parse/invocation failure, including a missing input image |
+| `PASS` | RTL дошёл до STOP и K/H/A/Y/R/C, каждое слово финальной памяти и декодированный вывод совпадают с C# |
+| `BLOCKED` | trap, зависший блокер или STOP с проваленным обязательным сравнением |
+| `UNSUPPORTED` | неподдерживаемый opcode RTL или монтирование фикстуры, которое не может представить модель памяти симуляции |
+| `TIMEOUT` | RTL достиг `+MAXC` или эталон C# достиг своего предела инструкций |
+| `TOOL_ERROR` | сбой сборки/экспорта/парсинга/вызова, включая отсутствующий входной образ |
 
-Media mapping: `Disk` unit 24 → `+DISK` with `+TAPE_ID`/`+DISK_RW`; other disk
-units → `+VOLUME1/2` with `_ID`, `_RW`, `_PRESENT`; runtime tapes requested by
-the job but absent from the load-time fixture (`bemsh.739`, `b.7`,
-`librar.12/37`) → next free `+VOLUME<n>` with the real `TapeImage` volume id;
-a missing image or exhausted slots is an explicit error, never a fake mount.
-`Drum` units 0/1/14/16/17 → `+DRUM0/1/14/16/17`; drum hex is rewritten at
-absolute bank addresses (`unit * 32768`), disk/volume images stay relative and
-are staged by `besm6_media_mem_sim`.
+Отображение media: `Disk` unit 24 → `+DISK` с `+TAPE_ID`/`+DISK_RW`; другие
+дисковые unit → `+VOLUME1/2` с `_ID`, `_RW`, `_PRESENT`; runtime-ленты,
+запрошенные заданием, но отсутствующие в load-time фикстуре (`bemsh.739`,
+`b.7`, `librar.12/37`) → следующий свободный `+VOLUME<n>` с реальным id тома
+`TapeImage`; отсутствующий образ или исчерпанные слоты — явная ошибка, никогда
+не фиктивное монтирование. `Drum` unit 0/1/14/16/17 → `+DRUM0/1/14/16/17`;
+hex барабана перезаписывается по абсолютным адресам банков (`unit * 32768`),
+образы диска/тома остаются относительными и размещаются
+`besm6_media_mem_sim`.
 
-Known limitations:
+Известные ограничения:
 
-- Only drum units 0/1/14/16/17 can be preloaded; other initial drum units are
-  `UNSUPPORTED`.
-- At most two non-unit-24 disk volumes fit in free catalog slots.
-- `besm6_machine_tb` cannot preload non-zero initial `A/Y/R/C/M`; such a fixture
-  is `UNSUPPORTED`.
-- C# and RTL run independently; there is no instruction lockstep. `--maxc`
-  limits RTL cycles, `--instr-limit` limits C# instructions.
-- Output equality is exact after `tools/gost_decode.py`; known print-buffer
-  defects can make otherwise correct jobs `BLOCKED` on output.
-- Long jobs are CPU-bound; use a fresh output root and sufficient
+- Предзагружать можно только unit барабанов 0/1/14/16/17; другие начальные
+  барабаны — `UNSUPPORTED`.
+- В свободные слоты каталога помещается не более двух дисковых томов, кроме
+  unit 24.
+- `besm6_machine_tb` не может предзагрузить ненулевые начальные `A/Y/R/C/M`;
+  такая фикстура — `UNSUPPORTED`.
+- C# и RTL выполняются независимо; поинструкционного lockstep нет. `--maxc`
+  ограничивает такты RTL, `--instr-limit` — инструкции C#.
+- Равенство вывода точно после `tools/gost_decode.py`; известные дефекты
+  буфера печати могут сделать в остальном корректные задания `BLOCKED` по
+  выводу.
+- Долгие задания ограничены CPU; используйте свежий корень вывода и достаточные
   `--sim-timeout`/`--csharp-timeout`.
 
 ### 2.4. Dhrystone
 
-**NUMBER=1.** Full STOP confirmed **without `+DEBUGCONT`**: real `*67`/E67
-watchpoints redirect to `K=0o11530`, as in C#. Clean run on `6797889`:
-**28 631 843 cycles**, **7 001 021 retired**, `K=0o430`, `H=0`, `A=0`, `R=06`,
-`C=0o1742`; final memory **32768 words, 0 differences**; line
-`ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`. C# finished in 7 001 020
-instructions; the one-retired difference is STOP accounting.
+**NUMBER=1.** Полный STOP подтверждён **без `+DEBUGCONT`**: реальные watchpoint
+`*67`/E67 перенаправляют на `K=0o11530`, как в C#. Чистый прогон на `6797889`:
+**28 631 843 такта**, **7 001 021 retired**, `K=0o430`, `H=0`, `A=0`, `R=06`,
+`C=0o1742`; финальная память **32768 слов, 0 различий**; строка
+`ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`. C# завершился за 7 001 020
+инструкций; разница в один retired — учёт STOP.
 
-**NUMBER=10.** Repeat on 2026-12-01 on the tree with dynamic E57/E71: STOP,
-7 018 051 retired, 28 843 429 cycles, `K=0o430/H=0`, `A=Y=0`, `R=06`,
-`C=0o1742`, `c_active=0`; `M0..M15` match; **0 differences** in all 32768
-memory words; **40 636/40 636** output characters match C#. C# reference:
-7 018 050 instructions. Final-memory SHA-256:
+**NUMBER=10.** Повтор 2026-12-01 на дереве с динамическими E57/E71: STOP,
+7 018 051 retired, 28 843 429 тактов, `K=0o430/H=0`, `A=Y=0`, `R=06`,
+`C=0o1742`, `c_active=0`; `M0..M15` совпадают; **0 различий** во всех 32768
+словах памяти; **40 636/40 636** символов вывода совпадают с C#. Эталон C#:
+7 018 050 инструкций. SHA-256 финальной памяти:
 `25f5a9683378fb0b20096ad37a72d4190ef46d14944347fe1d74287f0a9c3f45`.
-GOST output contains `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`;
-known print-buffer line overlaps remain.
+Вывод GOST содержит `ALL 18 CONTROL VALUES MATCH THE DHRYSTONE 2.1 SPEC`;
+известные перекрытия строк буфера печати остаются.
 
-Historical repeats (not current status): an early repeat without `+DEBUGCONT`
-gave the same retired/state but 28 700 432 cycles (different revision, not used
-for DMIPS); after a two-step XTS fix but before later FPU/reset/media changes —
-7 018 051 retired, 28 843 462 cycles, state match, 0/32768, pass line, but
-`c_active` not recorded; after E64 and physIo split — 7 018 051 retired,
-28 843 967 cycles, state/`c_active`/M0..M15 and memory match, but output
-40 650 vs 40 636 (first difference in the header at position 148), not exact;
-with `+PRINT_DEFERRED=1` — 7 018 051 retired, 28 843 429 cycles, state/memory
-match, output **40 636 characters** including the pass line (final flush after
-STOP not counted). Later math/print cycle limits and default/reset changes gave
-the same result.
+Исторические повторы (не текущий статус): ранний повтор без `+DEBUGCONT` дал
+те же retired/состояние, но 28 700 432 такта (другая ревизия, не используется
+для DMIPS); после двухшагового исправления XTS, но до более поздних изменений
+FPU/reset/media — 7 018 051 retired, 28 843 462 такта, состояние совпадает,
+0/32768, строка pass, но `c_active` не записан; после E64 и разделения physIo —
+7 018 051 retired, 28 843 967 тактов, состояние/`c_active`/M0..M15 и память
+совпадают, но вывод 40 650 против 40 636 (первое различие в заголовке на
+позиции 148), не точно; с `+PRINT_DEFERRED=1` — 7 018 051 retired, 28 843 429
+тактов, состояние/память совпадают, вывод **40 636 символов** включая строку
+pass (финальный flush после STOP не считается). Более поздние пределы
+тактов math/print и изменения default/reset дали тот же результат.
 
-**DMIPS.** Method: two runs on one RTL/model/settings; `cycles/pass =
-(cycles10 − cycles1) / 9`.
+**DMIPS.** Метод: два прогона на одном RTL/модели/настройках;
+`cycles/pass = (cycles10 − cycles1) / 9`.
 
-| Job | RTL cycles | RTL retired | C# instructions | Mode |
+| Задание | Такты RTL | RTL retired | Инструкции C# | Режим |
 |---|---:|---:|---:|---|
-| `NUMBER=1` | 28 631 843 | 7 001 021 | 7 001 020 | clean, no `+DEBUGCONT` (HEAD `6797889`) |
-| `NUMBER=10` | 28 843 429 | 7 018 051 | 7 018 050 | no `+DEBUGCONT`, deferred print; later RTL |
+| `NUMBER=1` | 28 631 843 | 7 001 021 | 7 001 020 | чистый, без `+DEBUGCONT` (HEAD `6797889`) |
+| `NUMBER=10` | 28 843 429 | 7 018 051 | 7 018 050 | без `+DEBUGCONT`, отложенная печать; более поздний RTL |
 
-The numbers are from different revisions/print modes, so they must not be
-subtracted. The old estimate `7 621 cycles/pass` is not reproducible and must
-not be used. Guest DMIPS is **not claimed**: there is no comparable
-cycles-per-pass pair and no measured clock; a hypothetical frequency is not
-fmax. Icarus speed is simulator speed, not guest-machine speed.
+Числа из разных ревизий/режимов печати, поэтому их нельзя вычитать. Старая
+оценка `7 621 cycles/pass` невоспроизводима и не должна использоваться. Guest
+DMIPS **не заявляется**: нет сопоставимой пары cycles-per-pass и нет измеренной
+тактовой; гипотетическая частота — не fmax. Скорость Icarus — это скорость
+симулятора, а не скорость guest-машины.
 
 ### 2.5. BEMSH
 
-After the dynamic E57 volume catalog, `besm6_media` tracks ownership per unit
-24..39, scans three external catalog slots by exact `tape_id`, and binds the
-selected slot to the E70 address. A missing volume or a write to a read-only
-volume gives an explicit trap; the physIo copy remains separate and writable.
-The catalog is set with `+VOLUME0..2` and `+VOLUME<n>_ID/_RW/_PRESENT`.
+После динамического каталога томов E57 `besm6_media` отслеживает владельца для
+каждого unit 24..39, сканирует три внешних слота каталога по точному `tape_id`
+и привязывает выбранный слот к адресу E70. Отсутствующий том или запись в том
+только для чтения даёт явный trap; копия physIo остаётся отдельной и записываемой.
+Каталог задаётся через `+VOLUME0..2` и `+VOLUME<n>_ID/_RW/_PRESENT`.
 
-BEMSH with the real `tapes/bemsh.739` (volume id `0x929CF08636D9`) on the hosted
-machine stand:
+BEMSH с реальным `tapes/bemsh.739` (id тома `0x929CF08636D9`) на hosted-стенде
+машины:
 
 - STOP, `trap=0`, `unsupported=0`;
-- 1 043 000 retired, 4 560 561 cycles to STOP (C#: 1 042 999 instructions;
-  one-retired difference is STOP accounting);
+- 1 043 000 retired, 4 560 561 такт до STOP (C#: 1 042 999 инструкций;
+  разница в один retired — учёт STOP);
 - `K=0o430/H=0`, `A=0x09817BEA0000`, `Y=0`, `R=06`, `C=0o1000`, `c_active=0`;
-- `M0..M15` match C#;
-- **0 differences in all 32768 words** of final memory;
-- decoded output matches **character by character: 2138/2138**.
+- `M0..M15` совпадают с C#;
+- **0 различий во всех 32768 словах** финальной памяти;
+- декодированный вывод совпадает **посимвольно: 2138/2138**.
 
-The same BEMSH run via `tools/dub_regression.py` after runtime-tape mapping:
-**PASS**, 1 043 000 retired, STOP, state/memory/output exact. Before the runner
-fix it did not pass `bemsh.739` into the E57 catalog and trapped at
-`EA=0o2050`. This path also implemented E57 `EA=0` (floor) and register-relative
-E71 terminal output (`start/end = offset + M[reg]`), both covered by directed
-media tests.
+Тот же прогон BEMSH через `tools/dub_regression.py` после отображения
+runtime-лент: **PASS**, 1 043 000 retired, STOP, состояние/память/вывод точно.
+До исправления runner он не передавал `bemsh.739` в каталог E57 и ловил trap на
+`EA=0o2050`. Этот путь также реализовал E57 `EA=0` (floor) и
+регистро-относительный вывод терминала E71 (`start/end = offset + M[reg]`), оба
+покрыты направленными тестами media.
 
-### 2.6. MONSYS cold boot with a real job
+### 2.6. Холодная загрузка MONSYS с реальным заданием
 
-`tools/monsys_retire_compare.py --job <file>`: for `examples/assem.dub`, C#
-loads the job script to drum 1; RTL gets the same absolute drum image
-(`@008000`) and the same MONSYS disk. Full run:
+`tools/monsys_retire_compare.py --job <file>`: для `examples/assem.dub` C#
+загружает скрипт задания в барабан 1; RTL получает тот же абсолютный образ
+барабана (`@008000`) и тот же диск MONSYS. Полный прогон:
 
 - `Matching STOP before limit: 880206 retire boundaries`;
 - `RETIRE_OK instructions=880206`;
 - `MEMORY_OK words=32768`;
-- `OUTPUT_OK chars=1302` (including `HELLO, WORLD!`).
+- `OUTPUT_OK chars=1302` (включая `HELLO, WORLD!`).
 
-This confirms the **hosted** cold-boot MONSYS job path: job-card load,
-`*ASSEM`/`*EXECUTE`, execution and STOP. It is not native MONSYS OS boot: the
-top still uses the hosted profile and all service-present bits, MMU bypass, and
-native dispatch/IRQ/guest handlers are unverified. The job mode also maps extra
-C# media to E57 catalog slots. For `b-hello` (`Disk 31` = B, `Drum 1`), the
-first **200 000** retire boundaries match and `MEMORY_OK words=32768`; it needs
-the volume catalog passed through `besm6_soc_monsys_top`/`tb_besm6_soc_monsys`,
-otherwise the E57 ASSIGN of the B volume traps. Details in [`monsys.md`](monsys.md).
+Это подтверждает **hosted** путь задания холодной загрузки MONSYS: загрузка
+job-card, `*ASSEM`/`*EXECUTE`, выполнение и STOP. Это не native MONSYS OS boot:
+top по-прежнему использует hosted-профиль и все биты service-present, обход
+MMU, а нативные обработчики dispatch/IRQ/guest не проверены. Режим задания
+также отображает дополнительную media C# в слоты каталога E57. Для `b-hello`
+(`Disk 31` = B, `Drum 1`) первые **200 000** границ retire совпадают и
+`MEMORY_OK words=32768`; требуется передать каталог томов через
+`besm6_soc_monsys_top`/`tb_besm6_soc_monsys`, иначе E57 ASSIGN тома B ловит
+trap. Подробности в [`monsys.md`](monsys.md).
 
-### 2.7. B-examples and historical limits
+### 2.7. B-примеры и исторические пределы
 
-`b-hello` and `b-fibonacci` no longer fail E57 ASSIGN. Bounded runs with
-`+MAXC=15000000` ended in **TIMEOUT without trap/unsupported**:
+`b-hello` и `b-fibonacci` больше не падают на E57 ASSIGN. Ограниченные прогоны
+с `+MAXC=15000000` завершились **TIMEOUT без trap/unsupported**:
 
-| Example | RTL 15M | C# STOP |
+| Пример | RTL 15M | STOP C# |
 |---|---|---|
-| b-hello | timeout, 3 479 866 retired, `K=0o77313/H=1`, `A=0x10` | STOP at 5 735 542 instructions, `K=0o430`, 2386 chars, `HELLO, B!` |
-| b-fibonacci | timeout, 3 550 110 retired, `K=0o76635/H=1`, `A=1` | STOP at 7 887 112 instructions, `K=0o430`, 2550 chars, `55` |
+| b-hello | timeout, 3 479 866 retired, `K=0o77313/H=1`, `A=0x10` | STOP на 5 735 542 инструкциях, `K=0o430`, 2386 символов, `HELLO, B!` |
+| b-fibonacci | timeout, 3 550 110 retired, `K=0o76635/H=1`, `A=1` | STOP на 7 887 112 инструкциях, `K=0o430`, 2550 символов, `55` |
 
-This was not PASS: RTL did not reach STOP, no full comparison. Later both
-entered 13/13 with large limits. Note `*64` output is GOST-like, `*71` is
-KOI7/ASCII with LF; `gost_decode.py` targets `*64`.
+Это был не PASS: RTL не дошёл до STOP, полного сравнения нет. Позже оба вошли в
+13/13 с большими пределами. Учтите: вывод `*64` — GOST-подобный, `*71` —
+KOI7/ASCII с LF; `gost_decode.py` нацелен на `*64`.
 
-### 2.8. Historical table on `75864fb` (not current)
+### 2.8. Историческая таблица на `75864fb` (не текущая)
 
-| Example | Status | First blocker / note |
+| Пример | Статус | Первый блокер / примечание |
 |---|---|---|
-| algol, assem, fortran, ftn | PASS on `75864fb` | — |
-| dhrystone-num1-ftn, dhrystone-num10-ftn | PASS on `75864fb` | — |
-| dhrystone-baseline-ftn | matches C# on `75864fb` | C# itself has `MISMATCHES: 10` for NUMBER=0 — not a spec PASS |
-| b-hello, b-fibonacci | TIMEOUT at 15M cycles | old E57 ASSIGN blocker closed; C# reaches STOP at 5.7M/7.9M instructions; raise the RTL limit |
-| bemsh | PASS (hosted) | STOP; registers/M/memory/output match C# |
-| pascal, dhrystone-baseline | unsupported | E70 disk seek not implemented in that version |
-| forex | unsupported | E57 `EA=5` not implemented in that version |
+| algol, assem, fortran, ftn | PASS на `75864fb` | — |
+| dhrystone-num1-ftn, dhrystone-num10-ftn | PASS на `75864fb` | — |
+| dhrystone-baseline-ftn | совпадает с C# на `75864fb` | сам C# имеет `MISMATCHES: 10` для NUMBER=0 — не spec PASS |
+| b-hello, b-fibonacci | TIMEOUT на 15M тактов | старый блокер E57 ASSIGN закрыт; C# доходит до STOP на 5.7M/7.9M инструкций; поднимите предел RTL |
+| bemsh | PASS (hosted) | STOP; регистры/M/память/вывод совпадают с C# |
+| pascal, dhrystone-baseline | unsupported | E70 disk seek не реализован в той версии |
+| forex | unsupported | E57 `EA=5` не реализован в той версии |
 
-All 13 jobs ran with `+EXPECT=3`, explicit cycle limits and without
-`+DEBUGCONT`. The clean worktree ran 130 tests OK, 3 skipped (missing local
-reports/fixtures). Later hosted E70 seek no-op and E57 `EA=3/5` were added with
-directed tests; the listed jobs must be rerun before calling blockers closed.
+Все 13 заданий запускались с `+EXPECT=3`, явными пределами тактов и без
+`+DEBUGCONT`. Чистый worktree прогнал 130 тестов OK, 3 skipped (нет локальных
+reports/fixtures). Позже были добавлены hosted E70 seek no-op и E57 `EA=3/5`
+с направленными тестами; перечисленные задания нужно перезапустить, прежде чем
+называть блокеры закрытыми.
 
-## 3. CDC verification (Tang video/UI)
+## 3. Верификация CDC (Tang video/UI)
 
-Scope: clock-domain crossing and reset logic from the Tang video/UI integration
-(merge `9b134bd`, base `2760650`).
+Область: переходы тактовых доменов и логика сброса из интеграции Tang video/UI
+(слияние `9b134bd`, база `2760650`).
 
-| File | Role |
+| Файл | Роль |
 |---|---|
-| `sv/rtl/common/besm6_cdc_char_fifo.sv` | Source-clock 16-character queue plus a two-phase toggle/ack bundled-data handshake |
-| `sv/rtl/common/besm6_cdc_bundle.sv` | Wide bundled-data status/page/debug CDC with a toggle handshake |
-| `sv/rtl/video/besm6_tang_video_ui.sv` | The only place the SoC and pixel domains meet; owns both CDC instances and the pixel reset synchroniser |
-| `sv/rtl/input/besm6_tang_input.sv` | Keyboard/page/terminal combiner, entirely in the SoC domain |
-| `sv/rtl/input/besm6_input_frontend.sv` | `ENABLE_INPUT` front-end; instantiates the keyboard/PS-2/UART blocks and the SoC-domain combiner |
-| `sv/rtl/platform/besm6_tang_clock.sv` | 50 MHz Dock clock wrapper (divide-by-2 stub by default) |
+| `sv/rtl/common/besm6_cdc_char_fifo.sv` | очередь на 16 символов в исходном такте плюс двухфазный handshake toggle/ack с bundled-data |
+| `sv/rtl/common/besm6_cdc_bundle.sv` | широкий bundled-data CDC статуса/страницы/debug с handshake toggle |
+| `sv/rtl/video/besm6_tang_video_ui.sv` | единственное место встречи доменов SoC и пикселей; владеет обоими экземплярами CDC и синхронизатором пиксельного сброса |
+| `sv/rtl/input/besm6_tang_input.sv` | объединитель клавиатуры/страницы/терминала, целиком в домене SoC |
+| `sv/rtl/input/besm6_input_frontend.sv` | фронтенд `ENABLE_INPUT`; создаёт экземпляры блоков клавиатуры/PS-2/UART и объединитель домена SoC |
+| `sv/rtl/platform/besm6_tang_clock.sv` | обёртка тактовой Dock 50 MHz (stub деления на 2 по умолчанию) |
 
-Test artefacts: `sv/tb/tb_besm6_cdc_stress.sv` (randomised two-clock stress,
-resets, assertions) and `tests/test_besm6_cdc.py` (source policy checks, Icarus
-runner, optional Verilator lint).
+Тестовые артефакты: `sv/tb/tb_besm6_cdc_stress.sv` (рандомизированный stress
+на двух тактовых, сбросы, assertions) и `tests/test_besm6_cdc.py` (проверки
+политики исходников, runner Icarus, опциональный lint Verilator).
 
-### 3.1. Policy as implemented
+### 3.1. Политика в реализации
 
-**Character stream (`besm6_cdc_char_fifo`):** a synchronous queue lives entirely
-in the source (SoC) clock domain — a packed shift register, not a dual-clock
-RAM. One word is in flight: the source latches the head into `send_data_q` and
-flips `send_toggle_q`; the destination synchronises the toggle through
-`send_meta_q`/`send_sync_q`, captures data when the synchronized toggle differs
-from `dst_seen_q` and `dst_ready` is high, pulses `dst_valid` for one pixel
-clock and flips `ack_toggle_q`; the source synchronises the ack, pops the head
-and clears `send_busy_q`. The word bus is held from send toggle to ack, so only
-the two toggle bits are metastability sources.
+**Поток символов (`besm6_cdc_char_fifo`):** синхронная очередь целиком живёт в
+исходном тактовом домене (SoC) — это упакованный сдвиговый регистр, а не
+двухтактовое ОЗУ. В полёте одно слово: источник защёлкивает голову в
+`send_data_q` и переключает `send_toggle_q`; приёмник синхронизирует toggle через
+`send_meta_q`/`send_sync_q`, захватывает данные, когда синхронизированный toggle
+отличается от `dst_seen_q`, а `dst_ready` высок, выдаёт `dst_valid` на один
+пиксельный такт и переключает `ack_toggle_q`; источник синхронизирует ack,
+снимает голову и очищает `send_busy_q`. Шина слова удерживается от send toggle
+до ack, поэтому источниками метастабильности являются только два бита toggle.
 
-**Status/debug bundle (`besm6_cdc_bundle`):** the source registers the whole
-wide bundle into `src_hold_q` and flips `src_toggle_q` on `src_send`; the
-destination synchronises the toggle and captures when it differs from
-`dst_seen_q`. The bundle is 680 bits in the integration (`545`-bit
-`besm6_video_dbg_t` plus counters, page and flags). The caller must rate-limit
-sends so a toggle period spans several destination clocks; the Tang glue sends
-at most once per 4096 SoC clocks, or immediately on a page change.
+**Bundle статуса/debug (`besm6_cdc_bundle`):** источник регистрирует весь
+широкий bundle в `src_hold_q` и переключает `src_toggle_q` по `src_send`;
+приёмник синхронизирует toggle и захватывает, когда он отличается от
+`dst_seen_q`. Bundle в интеграции — 680 бит (`545`-битный `besm6_video_dbg_t`
+плюс счётчики, страница и флаги). Вызывающий обязан ограничивать частоту
+отправок так, чтобы период toggle охватывал несколько тактов приёмника; клей
+Tang отправляет не чаще раза на 4096 тактов SoC или сразу при смене страницы.
 
-**Reset coupling:** `clk`/`rst` are the SoC domain; `vid_clk_i`/`vid_rst_i`
-are the pixel domain. Inside `besm6_tang_video_ui`,
-`vid_rst_async = vid_rst_i | rst`, so asserting the SoC reset asserts the pixel
-reset too; deassertion is synchronised to the pixel clock through
-`vid_rst_sync_q` and stretched by `vid_por_q`. The board top drives `vid_rst_i`
-from the same board reset. A **one-sided reset** (asserting only one domain) is
-a known hazard and is **not claimed** safe; both domains must be reset together.
+**Связь сбросов:** `clk`/`rst` — домен SoC; `vid_clk_i`/`vid_rst_i` — домен
+пикселей. Внутри `besm6_tang_video_ui` `vid_rst_async = vid_rst_i | rst`,
+поэтому срабатывание сброса SoC срабатывает и сброс пикселей; снятие
+синхронизируется с пиксельной тактовой через `vid_rst_sync_q` и растягивается
+`vid_por_q`. Board top управляет `vid_rst_i` тем же сбросом платы.
+Известная опасность — **односторонний сброс** (срабатывание только одного
+домена); он **не заявлен** как безопасный, поэтому оба домена должны
+сбрасываться вместе.
 
-### 3.2. Verilator lint
+### 3.2. Lint Verilator
 
-Verilator 5.055 `--lint-only -Wall -Wno-fatal` on `besm6_cdc_char_fifo`,
-`besm6_cdc_bundle` and `besm6_tang_video_ui` produced only benign warnings:
+Verilator 5.055 `--lint-only -Wall -Wno-fatal` на `besm6_cdc_char_fifo`,
+`besm6_cdc_bundle` и `besm6_tang_video_ui` выдал только безобидные
+предупреждения:
 
-| Location | Warning | Assessment |
+| Место | Предупреждение | Оценка |
 |---|---|---|
-| `besm6_cdc_char_fifo.sv:58` | `UNUSEDSIGNAL`: `push_idx[4]` | benign width artefact; only low `ADDR_W` bits index the 16-entry register |
-| `besm6_tang_input.sv:142` | `CMPCONST`: `uart_special <= 3'd7` constant | benign; `uart_special` is 3 bits, intended test is `>= 5` |
-| `besm6_tang_clock.sv:41` | `UNUSEDSIGNAL`: `rst_i` | benign in the divide-by-2 stub, which free-runs through reset |
-| `besm6_tang_clock.sv:84` | `PROCASSINIT`: `div2_q` initialized | intentional deterministic simulation / FF power-up |
-| `besm6_tang_video_ui.sv:230` | `SYNCASYNCNET`: `vid_rst` async and sync | structural, benign: assertion async, removal synchronised; mixed-reset style |
-| `besm6_tang_video_ui.sv:173` | `UNUSEDSIGNAL`: `uart_raw[7:1]` | benign; only bit 0 used by keep-alive XOR |
-| `besm6_uart_key.sv:86` | `UNUSEDSIGNAL`: `u_rx_busy` | benign observability leftover |
-| `besm6_uart_key.sv:98-106` | `PINCONNECTEMPTY` on UART TX/status | benign; receive-only use |
-| `besm6_ui_keys.sv:48-49` | `WIDTHTRUNC`/`WIDTHEXPAND` on `DEBOUNCE_LIMIT` | benign parameter arithmetic |
-| `besm6_ps2_rx.sv:66` | `WIDTHTRUNC` on `FILT_LIMIT` | benign parameter arithmetic |
-| `besm6_uart_key.sv:74` | `WIDTHTRUNC` on `BAUD_DIV` | benign; `DIV_INT` is compile-time and fits `DIV_W` |
+| `besm6_cdc_char_fifo.sv:58` | `UNUSEDSIGNAL`: `push_idx[4]` | безобидный артефакт ширины; только младшие биты `ADDR_W` индексируют регистр на 16 записей |
+| `besm6_tang_input.sv:142` | `CMPCONST`: константа `uart_special <= 3'd7` | безобидно; `uart_special` — 3 бита, задуманная проверка — `>= 5` |
+| `besm6_tang_clock.sv:41` | `UNUSEDSIGNAL`: `rst_i` | безобидно в stub деления на 2, который свободно идёт через сброс |
+| `besm6_tang_clock.sv:84` | `PROCASSINIT`: инициализирован `div2_q` | намеренная детерминированная симуляция / включение FF |
+| `besm6_tang_video_ui.sv:230` | `SYNCASYNCNET`: `vid_rst` async и sync | структурно, безобидно: срабатывание async, снятие синхронизировано; смешанный reset-стиль |
+| `besm6_tang_video_ui.sv:173` | `UNUSEDSIGNAL`: `uart_raw[7:1]` | безобидно; только бит 0 используется keep-alive XOR |
+| `besm6_uart_key.sv:86` | `UNUSEDSIGNAL`: `u_rx_busy` | безобидный остаток наблюдаемости |
+| `besm6_uart_key.sv:98-106` | `PINCONNECTEMPTY` на UART TX/status | безобидно; использование только на приём |
+| `besm6_ui_keys.sv:48-49` | `WIDTHTRUNC`/`WIDTHEXPAND` на `DEBOUNCE_LIMIT` | безобидная арифметика параметров |
+| `besm6_ps2_rx.sv:66` | `WIDTHTRUNC` на `FILT_LIMIT` | безобидная арифметика параметров |
+| `besm6_uart_key.sv:74` | `WIDTHTRUNC` на `BAUD_DIV` | безобидно; `DIV_INT` вычисляется на этапе компиляции и помещается в `DIV_W` |
 
-No warning indicates a functional CDC/reset defect in normal operation; the only
-CDC-primitive warning is the harmless `push_idx[4]` bit. `-Wno-fatal` was used
-only to collect the full list; `%Error` was never produced. Icarus prints a
-constant-select sensitivity limitation for the packed shift register — an Icarus
-limitation, not an RTL error; the simulation verifies exact ordering.
+Ни одно предупреждение не указывает на функциональный дефект CDC/сброса в
+нормальной работе; единственное предупреждение о CDC-примитиве — безвредный бит
+`push_idx[4]`. `-Wno-fatal` использовался только чтобы собрать полный список;
+`%Error` никогда не возникал. Icarus печатает ограничение чувствительности
+constant-select для упакованного сдвигового регистра — это ограничение Icarus, а
+не ошибка RTL; симуляция проверяет точный порядок.
 
-### 3.3. Randomised stress simulation
+### 3.3. Рандомизированная stress-симуляция
 
-Clocks: 33 MHz SoC (30.303 ns) and 25 MHz pixel (40 ns) — non-integer 1.32
-ratio, random start phase; a later phase uses a slower **irregular** pixel clock
-(~7.7 MHz with ±2 ns half-cycle jitter) and resets both domains before
-switching; a final directed phase uses 5 MHz to align a one-source-clock toggle
-between destination edges.
+Тактовые: 33 MHz SoC (30.303 ns) и 25 MHz pixel (40 ns) — нецелое отношение
+1.32, случайная начальная фаза; более поздняя фаза использует более медленную
+**нерегулярную** пиксельную тактовую (~7.7 MHz с дрожанием полупериода ±2 ns) и
+сбрасывает оба домена перед переключением; финальная направленная фаза
+использует 5 MHz, чтобы выровнять toggle одного исходного такта между фронтами
+приёмника.
 
-Checks: ordering/loss/duplication; no write when full; no read when empty;
-toggle only with stable data; ack only after capture; count integrity; bundle
-self-consistency/no torn mix; resets (joint, SoC-first, pixel-first, one-domain
-idle).
+Проверки: порядок/потери/дублирование; нет записи при заполнении; нет чтения
+при пустоте; toggle только при стабильных данных; ack только после захвата;
+целостность счётчика; самосогласованность bundle/без смешанного «рваного»
+состояния; сбросы (совместный, сначала SoC, сначала пиксели, один домен в
+простое).
 
-Observed:
+Наблюдалось:
 
 ```text
 CDC_STRESS char random: accepted=600 received=600
@@ -654,91 +665,94 @@ CDC_BUNDLE_B2B recovery: single bundle intact
 TB_BESM6_CDC_STRESS PASS
 ```
 
-Findings:
+Выводы:
 
-1. **One-sided reset corrupts the character queue (out of contract).** Resetting
-   only one domain while idle after an odd number of transfers clears that
-   side's toggle/seen parity; on release the source sees a spurious ack and
-   `wr_count_q` underflows from 0 to 31; SoC-only reset has the same underflow.
-   This is **not reachable in the Tang integration** because `vid_rst_async`
-   includes the SoC `rst` and the board drives both from one reset. It is a
-   documented limitation of the primitive, not an integration bug; the test
-   prints a marker, and a joint reset restores normal operation.
-2. **Status bundle page-change/tick collision can lose one update.**
-   `bundle_send = bundle_tick | page_changed` could be high for two consecutive
-   SoC clocks, producing a one-clock toggle pulse that a slower destination
-   misses. The stress test reproduces this deterministically at 5 MHz
-   (`CDC_BUNDLE_B2B_PULSE_LOST`) and then shows a normally spaced send arrives
-   intact. It is a lost update, not a torn bundle or metastability failure;
-   it self-heals within 4096 SoC clocks (~124 µs at 33 MHz). **Fix applied in
-   the caller:** `besm6_tang_video_ui.sv` gates `bundle_send` with an
-   8-SoC-clock holdoff (`bundle_gap_q`); the bundle module is unchanged and
-   still documents the "toggle stable for several destination clocks" contract.
-   `tests/test_besm6_cdc.py::test_integration_reset_and_rate_limit` asserts the
-   gating; the stress TB still demonstrates the raw-module failure.
-3. **No tearing observed:** across 200 moving bundles every accepted bundle was
-   complete and had actually been sent; the data bus is registered once and held
-   until the next send.
+1. **Односторонний сброс повреждает очередь символов (вне контракта).** Сброс
+   только одного домена в простое после нечётного числа передач очищает
+   чётность toggle/seen этой стороны; при снятии источник видит ложный ack и
+   `wr_count_q` уходит из 0 в 31; сброс только SoC даёт тот же underflow. Это
+   **недостижимо в интеграции Tang**, потому что `vid_rst_async` включает
+   `rst` SoC, а плата управляет обоими от одного сброса. Это
+   документированное ограничение примитива, а не ошибка интеграции; тест
+   печатает маркер, а совместный сброс восстанавливает нормальную работу.
+2. **Коллизия смены страницы/тика bundle статуса может потерять одно
+   обновление.** `bundle_send = bundle_tick | page_changed` мог быть высоким два
+   последовательных такта SoC, порождая однотактовый импульс toggle, который
+   более медленный приёмник пропускает. Stress-тест воспроизводит это
+   детерминированно на 5 MHz (`CDC_BUNDLE_B2B_PULSE_LOST`) и затем показывает,
+   что обычно разнесённая отправка приходит целой. Это потерянное обновление, а
+   не рваный bundle или сбой метастабильности; оно самовосстанавливается в
+   пределах 4096 тактов SoC (~124 µs на 33 MHz). **Исправление в вызывающем
+   коде:** `besm6_tang_video_ui.sv` стробирует `bundle_send` выдержкой в 8
+   тактов SoC (`bundle_gap_q`); модуль bundle не изменён и по-прежнему
+   документирует контракт «toggle стабилен несколько тактов приёмника».
+   `tests/test_besm6_cdc.py::test_integration_reset_and_rate_limit`
+   подтверждает стробирование; stress TB по-прежнему демонстрирует отказ
+   сырого модуля.
+3. **Разрыва не наблюдалось:** на 200 движущихся bundle каждый принятый bundle
+   был полным и действительно был отправлен; шина данных регистрируется один раз
+   и удерживается до следующей отправки.
 
-Proven in simulation: under the joint-reset contract the character FIFO
-preserves order with no loss/duplication for randomized bursts, backpressure and
-the slow clock; writes while full are ignored without changing the queue; the
-FIFO never reports a word when empty in tested scenarios; the source starts only
-from idle with a queued word and holds it until ack; the destination acks only
-on capture; joint-reset assertion and asymmetric release recover; with documented
-spacing the bundle receiver accepts only complete, self-consistent bundles in
-order.
+Доказано в симуляции: по контракту совместного сброса символьный FIFO сохраняет
+порядок без потерь/дублирования для рандомизированных пачек, backpressure и
+медленной тактовой; записи при заполнении игнорируются без изменения очереди;
+FIFO никогда не сообщает слово при пустоте в проверенных сценариях; источник
+стартует только из простоя с поставленным в очередь словом и удерживает его до
+ack; приёмник делает ack только при захвате; срабатывание совместного сброса и
+асимметричное снятие восстанавливаются; при документированном интервале
+приёмник bundle принимает только полные самосогласованные bundle по порядку.
 
-Not proven: no formal CDC proof, no metastability injection/MTBF, no async
-reset-removal proof, no synthesis/P&R/STA, no board claim. The 33/25 MHz ratio
-and slow clock are simulation models, not measured board clocks. Icarus is not a
-CDC sign-off tool; Verilator lint is structural only.
+Не доказано: нет формального CDC-доказательства, нет инъекции
+метастабильности/MTBF, нет доказательства снятия async reset, нет
+синтеза/P&R/STA, нет заявления о плате. Отношение 33/25 MHz и медленная
+тактовая — модели симуляции, а не измеренные тактовые платы. Icarus не является
+инструментом CDC sign-off; lint Verilator только структурный.
 
-## 4. P&R flow and harness
+## 4. Поток и harness P&R
 
-Status: harness ready; tiny-design smoke measured on both Tang devices;
-full-SoC P&R not run (no full-SoC JSON in the tree).
+Статус: harness готов; smoke на крошечном дизайне измерен на обоих устройствах
+Tang; P&R полного SoC не запускался (в дереве нет JSON полного SoC).
 
-| File | Purpose |
+| Файл | Назначение |
 |---|---|
-| `fpga/tang60k/run_pnr.ps1` | GW5AT-60B smoke/full P&R harness |
-| `fpga/tang138k/run_pnr.ps1` | GW5AST-138C smoke/full P&R harness |
-| `fpga/common/pnr_smoke_counter.sv` | tiny counter with ports matching the real Dock CSTs |
-| `tools/pnr_report.py` | nextpnr JSON+log → Markdown summary |
-| `tests/test_pnr_harness.py` | existence/flag/parser tests; no heavy P&R |
+| `fpga/tang60k/run_pnr.ps1` | harness smoke/full P&R для GW5AT-60B |
+| `fpga/tang138k/run_pnr.ps1` | harness smoke/full P&R для GW5AST-138C |
+| `fpga/common/pnr_smoke_counter.sv` | крошечный счётчик с портами, соответствующими реальным CST Dock |
+| `tools/pnr_report.py` | nextpnr JSON+лог → Markdown-сводка |
+| `tests/test_pnr_harness.py` | тесты существования/флагов/парсера; без тяжёлого P&R |
 
-Exact tool/device strings:
+Точные строки инструментов/устройств:
 
-| Item | Tang 60K | Tang 138K |
+| Пункт | Tang 60K | Tang 138K |
 |---|---|---|
 | `nextpnr-himbaechel --device` | `GW5AT-LV60PG484AC1/I0` | `GW5AST-LV138PG484AC1/I0` |
 | OSS chipdb | `chipdb-GW5AT-60B.bin` | `chipdb-GW5AST-138C.bin` |
 | `gowin_pack -d` | `GW5AT-60B` | `GW5AST-138C` |
-| real CST | `fpga/tang60k/tang60k_dock.cst` | `fpga/tang138k/tang138k_dock.cst` |
+| реальный CST | `fpga/tang60k/tang60k_dock.cst` | `fpga/tang138k/tang138k_dock.cst` |
 | SDC | `fpga/tang60k/tang60k.sdc` | `fpga/tang138k/tang138k.sdc` |
-| full-SoC top | `besm6_tang60k_top` | `besm6_tang138k_top` |
+| top полного SoC | `besm6_tang60k_top` | `besm6_tang138k_top` |
 
-Do **not** pass `--vopt family=GW5A` to this nextpnr build: it was measured to
-write `packer.chipdb=GW5A` into the routed JSON, and `gowin_pack` then rejects
-the netlist ("generated for chip GW5A, but chip … is specified"). Omitting
-`--vopt family` lets nextpnr infer the exact device string. `gowin_pack` prints
-Python warnings about Numpy/Msgspec/fastcrc; they are performance warnings, not
-pack failures.
+**Не** передавайте `--vopt family=GW5A` этой сборке nextpnr: измерено, что она
+записывает `packer.chipdb=GW5A` в routed JSON, и затем `gowin_pack` отвергает
+netlist («generated for chip GW5A, but chip … is specified»). Если опустить
+`--vopt family`, nextpnr выводит точную строку устройства. `gowin_pack` печатает
+предупреждения Python о Numpy/Msgspec/fastcrc; это предупреждения
+производительности, а не сбои упаковки.
 
-Smoke mode synthesises `fpga/common/pnr_smoke_counter.sv`, then packs/places/
-routes and runs `gowin_pack`. It exercises the CST parser and chipdb but is
-**not** a BESM-6 fit and not a board test.
+Smoke-режим синтезирует `fpga/common/pnr_smoke_counter.sv`, затем упаковывает/
+размещает/маршрутизирует и запускает `gowin_pack`. Он проверяет парсер CST и
+chipdb, но это **не** fit БЭСМ-6 и не тест платы.
 
-**Measured 2026-12-05** (OSS CAD Suite, nextpnr-0.11.1-134-ge8cf7979, beta 0.8,
+**Измерено 2026-12-05** (OSS CAD Suite, nextpnr-0.11.1-134-ge8cf7979, beta 0.8,
 seed 1, `-Freq 50`):
 
-| Device | LUT4 | DFF | BSRAM | ALU | IOB | BUFG | PLL | fmax | WNS | warnings/errors | bitstream |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Устройство | LUT4 | DFF | BSRAM | ALU | IOB | BUFG | PLL | fmax | WNS | предупреждения/ошибки | bitstream |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 60K | 8 / 59 904 | 24 / 59 904 | 0 / 118 | 26 / 44 928 | 18 / 285 | 1 / 16 | 0 / 3 | 402.58 MHz | +17.52 ns | 0 / 0 | 17 307 358 B |
 | 138K | 9 / 138 240 | 24 / 138 240 | 0 / 340 | 24 / 103 680 | 18 / 297 | 1 / 1 | n/a | 396.04 MHz | +17.47 ns | 0 / 0 | 34 690 078 B |
 
-Full mode does **no synthesis**; it requires a JSON from `synth_gowin` for the
-board top. Producer command (not run in this branch):
+Full-режим **не делает синтеза**; ему нужен JSON от `synth_gowin` для board
+top. Команда-производитель (в этой ветке не запускалась):
 
 ```powershell
 # 60K
@@ -747,195 +761,202 @@ yosys -p "plugin -i slang; read_slang -I sv/rtl --top besm6_tang60k_top -f fpga/
 yosys -p "plugin -i slang; read_slang -I sv/rtl --top besm6_tang138k_top -f fpga/tang138k/besm6_tang138k.f; synth_gowin -family gw5a -top besm6_tang138k_top -json fpga/tang138k/logs/besm6_tang138k.json"
 ```
 
-Then `run_pnr.ps1 -Mode Full -Json <json> -Beta 0.5,0.8,1.0 -Seed 1 -Threads 8`.
-Outputs under `fpga/tang{60k,138k}/logs/pnr-<mode>-<timestamp>/` (gitignored):
-routed JSON, report JSON, P&R log, bitstream, `summary.md`, smoke synth log.
+Затем `run_pnr.ps1 -Mode Full -Json <json> -Beta 0.5,0.8,1.0 -Seed 1 -Threads 8`.
+Выводы под `fpga/tang{60k,138k}/logs/pnr-<mode>-<timestamp>/` (в gitignore):
+routed JSON, report JSON, лог P&R, bitstream, `summary.md`, лог smoke synth.
 
-`tools/pnr_report.py` emits LUT4/DFF/BSRAM/ALU/IOB/DSP/BUFG/PLL as
-`used/available (percent)`, worst-clock fmax/target,
-`WNS = 1000/target − 1000/fmax` in ns, warning/error counts and seed/beta/
-device. Reading rules:
+`tools/pnr_report.py` выдаёт LUT4/DFF/BSRAM/ALU/IOB/DSP/BUFG/PLL как
+`used/available (percent)`, fmax/target худшей тактовой,
+`WNS = 1000/target − 1000/fmax` в ns, счётчики предупреждений/ошибок и
+seed/beta/устройство. Правила чтения:
 
-- **`n/a`** means the bucket is absent from that report/device or no log was
-  supplied; it does not mean zero.
-- With several clocks the table shows the worst WNS; inspect every clock in the
-  JSON before claiming closure.
-- `--timing-allow-fail` makes nextpnr exit 0 even when timing fails. **Exit 0 is
-  not timing closure**; negative WNS is the result.
-- Warnings/errors are log-line counts, not a substitute for reading the log;
-  hold/min violations may be informational lines and are noted in the footer.
+- **`n/a`** означает, что счётчик отсутствует в этом отчёте/устройстве или лог
+  не передан; это не означает ноль.
+- При нескольких тактовых таблица показывает худший WNS; проверьте каждую
+  тактовую в JSON, прежде чем заявлять closure.
+- `--timing-allow-fail` заставляет nextpnr завершиться с кодом 0, даже когда
+  тайминг не выполнен. **Код выхода 0 — не timing closure**; результат —
+  отрицательный WNS.
+- Предупреждения/ошибки — счётчики строк лога, а не замена чтению лога;
+  нарушения hold/min могут быть информационными строками и отмечаются в
+  подвале.
 
-Caveats: default heap placer can fail at high LUT occupancy (60K pipeline-core
-OOC used 24 967 LUT4 = 41.7 % and needed `--placer-heap-beta 0.8`); 60K OOC
-timing is 21.37 MHz with 175 hold/min violations, below 25/33 MHz; 138C OOC is
-20.31 MHz with hold/timing warnings. Hold violations are real in the OOC
-experiments and nextpnr's JSON has no hold summary — read the log. CST locations
-are real but experimental for this OSS flow; UART RX revision, key polarity, SD
-CD/WP tie-offs and bank VCCIO still need review. Default `-Freq` is 25 MHz
-because the stub divides V22 by 2; for the 33 MHz PLL path change the SDC and
-`-Freq`. Full-SoC capacity is not proven; the 60K is 32K-only with tight BSRAM.
-No vendor EDA/DDR3/HDMI/board test. Run one full-SoC P&R at a time.
+Оговорки: размещение heap по умолчанию может падать при высокой занятости LUT
+(OOC pipeline-core 60K использовал 24 967 LUT4 = 41.7 % и потребовал
+`--placer-heap-beta 0.8`); тайминг OOC 60K — 21.37 MHz при 175 нарушениях
+hold/min, ниже 25/33 MHz; OOC 138C — 20.31 MHz с предупреждениями hold/
+тайминга. Нарушения hold реальны в экспериментах OOC, а в JSON nextpnr нет
+сводки hold — читайте лог. Локации CST реальны, но экспериментальны для этого
+OSS потока; ревизия UART RX, полярность клавиш, подтяжки SD CD/WP и bank VCCIO
+всё ещё требуют проверки. `-Freq` по умолчанию — 25 MHz, потому что stub делит
+V22 на 2; для пути PLL 33 MHz измените SDC и `-Freq`. Ёмкость полного SoC не
+доказана; 60K — только 32K с тесной BSRAM. Нет вендорной EDA/DDR3/HDMI/теста
+платы. Запускайте один P&R полного SoC за раз.
 
-Validation record (2026-12-05, `feat/pnr-harness` worktree): 60K and 138K smoke
-both exit 0 with bitstream and summary; `pytest tests/test_pnr_harness.py -q` →
-**7 passed**; full mode without a JSON exits 127 and prints the producer command
-(both board scripts). Not claimed: any full-SoC fit/fmax/bitstream, board test
-or timing closure.
+Запись валидации (2026-12-05, worktree `feat/pnr-harness`): smoke 60K и 138K
+оба завершаются с кодом 0 с bitstream и summary; `pytest tests/test_pnr_harness.py -q`
+→ **7 passed**; full-режим без JSON завершается с кодом 127 и печатает команду
+производителя (оба board-скрипта). Не заявлено: любой fit/fmax/bitstream
+полного SoC, тест платы или timing closure.
 
-## 5. Verilator and hybrid
+## 5. Verilator и hybrid
 
-| Path | Status | `assem` speed | Purpose |
+| Путь | Статус | Скорость `assem` | Назначение |
 |---|---|---:|---|
-| `verilator/` core harness (`besm6_core_pipe`, O1) | works | ~0.38 s (47.7×) | CPU/FPU/CPI |
-| Full-RTL hierarchical (`/*verilator hier_block*/`, O0) | works | **332.8 s** vs Icarus 243.1 s | full-RTL equivalence |
-| Hybrid C++ media (DPI) | works | **24.4 s** vs Icarus 220.3 s (~9.0×) | fast pre-screen |
+| `verilator/` core harness (`besm6_core_pipe`, O1) | работает | ~0.38 s (47.7×) | CPU/FPU/CPI |
+| Full-RTL иерархический (`/*verilator hier_block*/`, O0) | работает | **332.8 s** против Icarus 243.1 s | эквивалентность full-RTL |
+| Hybrid C++ media (DPI) | работает | **24.4 s** против Icarus 220.3 s (~9.0×) | быстрый pre-screen |
 
-Full-RTL hierarchical is **not faster than Icarus**: the O0 media function
-dominates. It is an equivalence path, not regression acceleration. For speed use
-hybrid; for media sign-off use Icarus with RTL `besm6_media`.
+Full-RTL иерархический **не быстрее Icarus**: доминирует функция media O0. Это
+путь эквивалентности, а не ускорение регрессии. Для скорости используйте
+hybrid; для media sign-off — Icarus с RTL `besm6_media`.
 
-Full-RTL hierarchical: `besm6_machine_tb` builds under Verilator on Windows;
-`besm6_media` stays RTL (nothing blackboxed). Changes that made it work:
-`besm6_machine.sv` explicitly drives defaulted hosted-service inputs
-(`profile_hosted_i=1`, `profile_we_i=0`, `profile_hosted_rst_i=1`,
-`service_present_i={80{1'b1}}`, `service_present_we_i=0`,
-`service_present_rst_i={80{1'b1}}`, `xc_supervisor_i=0`,
-`xc_privileged_i=0`, `supervisor_ret_i=0`; unused `*77` MMIO `mmio_ready_i=1`,
-`mmio_rdata_i=0`, `mmio_error_i=1`); `besm6_xc_wrapper.sv` drives
-`media_probe_unit_i=6'd24`; `besm6_media.sv` has `/*verilator hier_block*/`;
-`besm6_machine_tb.sv` hides media-internal probes behind
-`ifndef BESM6_TB_NO_MEDIA_PROBES`. Icarus applied port defaults; Verilator ties
-unconnected inputs to 0, selecting native dispatch and losing hosted `*64/*71`.
+Full-RTL иерархический: `besm6_machine_tb` собирается под Verilator на Windows;
+`besm6_media` остаётся RTL (ничего не blackbox). Изменения, которые это
+заставили работать: `besm6_machine.sv` явно управляет входами hosted-сервисов
+по умолчанию (`profile_hosted_i=1`, `profile_we_i=0`,
+`profile_hosted_rst_i=1`, `service_present_i={80{1'b1}}`,
+`service_present_we_i=0`, `service_present_rst_i={80{1'b1}}`,
+`xc_supervisor_i=0`, `xc_privileged_i=0`, `supervisor_ret_i=0`; неиспользуемый
+MMIO `*77` `mmio_ready_i=1`, `mmio_rdata_i=0`, `mmio_error_i=1`);
+`besm6_xc_wrapper.sv` управляет `media_probe_unit_i=6'd24`; в
+`besm6_media.sv` есть `/*verilator hier_block*/`; `besm6_machine_tb.sv` скрывает
+внутренние пробы media за `ifndef BESM6_TB_NO_MEDIA_PROBES`. Icarus применял
+порты по умолчанию; Verilator привязывает неподключённые входы к 0, выбирая
+нативный dispatch и теряя hosted `*64/*71`.
 
-Build flags: `--cc --exe --main --timing --hierarchical -O0`,
+Флаги сборки: `--cc --exe --main --timing --hierarchical -O0`,
 `-DBESM6_SIM_PRELOAD -DBESM6_TB_NO_MEDIA_PROBES`,
-`-CFLAGS -D_GLIBCXX_USE_CXX11_ABI=0`; media model `-O0 -j1`, top `-O0 -j4`,
-link `-Wl,--stack,1073741824`.
+`-CFLAGS -D_GLIBCXX_USE_CXX11_ABI=0`; модель media `-O0 -j1`, top `-O0 -j4`,
+линковка `-Wl,--stack,1073741824`.
 
-| Stage | Wall | Peak RSS |
+| Стадия | Wall | Пиковый RSS |
 |---|---:|---:|
-| Verilator generation | 14.4 s | 0.9 GB |
-| Media C++ compile (`-O0`, j1) | 383.9 s | **14.2 GB** |
-| Top build/link (`-O0`, j4) | 46.9 s | 1.9 GB |
-| Total | ~7.5 min | 14.2 GB |
+| Генерация Verilator | 14.4 s | 0.9 GB |
+| Компиляция media C++ (`-O0`, j1) | 383.9 s | **14.2 GB** |
+| Сборка/линковка top (`-O0`, j4) | 46.9 s | 1.9 GB |
+| Итого | ~7.5 min | 14.2 GB |
 
-Generated C++: **142.16 MB / 122 files**; largest TU **129.73 MB**
-(`Vbesm6_media_..._0.cpp`), one non-splittable function.
+Сгенерированный C++: **142.16 MB / 122 файла**; крупнейшая TU **129.73 MB**
+(`Vbesm6_media_..._0.cpp`), одна неразделяемая функция.
 
-| Fixture | Verilator | Icarus | Comparison |
+| Фикстура | Verilator | Icarus | Сравнение |
 |---|---|---|---|
-| `smoke.mem` | PASS, cycles=12 | PASS, cycles=13 | state exact; one-tick TB artifact |
-| `hello.mem` | PASS, chars `2d 42 fe`, cycles=43 | PASS, cycles=44 | chars/state exact; −1 artifact |
-| `assem.dub` | PASS | PASS vs C# | retired=880206, K=1002 H=0 A=09817bea0000 Y=0 R=06 C=1000 M14=0; 1302/1302 output SHA equal; 32768/32768 memory equal; cycles 3 737 456 vs 3 737 457 |
+| `smoke.mem` | PASS, cycles=12 | PASS, cycles=13 | состояние точно; артефакт TB в один тик |
+| `hello.mem` | PASS, символов `2d 42 fe`, cycles=43 | PASS, cycles=44 | символы/состояние точно; −1 артефакт |
+| `assem.dub` | PASS | PASS против C# | retired=880206, K=1002 H=0 A=09817bea0000 Y=0 R=06 C=1000 M14=0; 1302/1302 вывода SHA равны; 32768/32768 памяти равны; такты 3 737 456 против 3 737 457 |
 
-`assem`: Verilator **332.8 s** (3 737 456 cycles) vs Icarus **243.1 s** (~0.73×).
-The O0 giant media function dominates.
+`assem`: Verilator **332.8 s** (3 737 456 тактов) против Icarus **243.1 s**
+(~0.73×). Доминирует гигантская функция media O0.
 
-Blocker history (flattened build): one root TU **287.6 MB** (media ~97 %);
-`--output-split*` could not split one generated function. `-O1 -fgate` re-merged
-the machine into **301 686 876 bytes** root TU (5.13 GB Verilator allocation) and
-did not build. `hello` then gave `chars n=0`, `cycles=11` with exact
-state/memory; the cause was unconnected defaulted inputs, not an RTL bug.
-Experimental start-hold/reset edits were reverted; explicit connections are the
-correct direction.
+История блокеров (flattened сборка): одна корневая TU **287.6 MB** (media ~97 %);
+`--output-split*` не смог разделить одну сгенерированную функцию. `-O1 -fgate`
+снова слил машину в корневую TU **301 686 876 bytes** (5.13 GB аллокации
+Verilator) и не собрался. Затем `hello` дал `chars n=0`, `cycles=11` при точном
+состоянии/памяти; причина — неподключённые входы по умолчанию, а не ошибка RTL.
+Экспериментальные правки start-hold/reset были откачены; явные соединения —
+правильное направление.
 
-Caveats: full RTL, not hybrid; media is `besm6_media.sv`, not media sign-off; TB
-media probes absent; one-cycle difference is Icarus/TB scheduling; Windows-only
-build plumbing (`makewrap.c`), RTL portable; media `-O1` (~211 MB) not attempted
-(likely beyond host memory); no fmax/synthesis.
+Оговорки: full RTL, не hybrid; media — это `besm6_media.sv`, не media sign-off;
+пробы media TB отсутствуют; разница в один такт — планирование Icarus/TB;
+сборочная обвязка только для Windows (`makewrap.c`), RTL портируем; media `-O1`
+(~211 MB) не пробовали (вероятно, за пределами памяти хоста); нет
+fmax/синтеза.
 
-Hybrid variant **D** (pipeline core + O2 via DPI) gave exact state, 32768/32768
-memory and matching output SHA on `assem`; **24.4 s vs 220.3 s** with Icarus
-(~9.0×); all **13/13** hosted `.dub` exact through `--hybrid-exe`, total
-**1284.5 s vs 11 717.2 s** (~9.1×). Build ~54–73 s at ~2.0–2.1 GB peak; exe
-3.97 MB. Golden variant A remains ~99 s on `assem`. Earlier `smoke` and `hello`
-also passed (with a known one-tick TB artifact). Limits: not full-RTL media
-sign-off; DPI shim is not cycle-accurate, so do not compare cycles/service
-latency; hybrid is a fast pre-screen, not an Icarus replacement. Details in
-[`verification.md`](verification.md) §5.2.
+Hybrid вариант **D** (pipeline core + O2 через DPI) дал точное состояние,
+32768/32768 памяти и совпадающий SHA вывода на `assem`; **24.4 s против 220.3 s**
+с Icarus (~9.0×); все **13/13** hosted `.dub` точно через `--hybrid-exe`, всего
+**1284.5 s против 11 717.2 s** (~9.1×). Сборка ~54–73 s при пике ~2.0–2.1 GB;
+exe 3.97 MB. Golden вариант A остаётся ~99 s на `assem`. Ранее `smoke` и `hello`
+тоже проходили (с известным артефактом TB в один тик). Ограничения: не
+full-RTL media sign-off; DPI shim не cycle-accurate, поэтому не сравнивайте
+такты/задержку сервиса; hybrid — быстрый pre-screen, а не замена Icarus.
+Подробности в [`verification.md`](verification.md) §5.2.
 
-The numbers above are historical (pre-merge math/print/media/video changes).
-The coordinated re-measurement, the fingerprinted build cache and the bounded
-`--jobs` regression are described in `verilator/hybrid/README.md`; the four
-simulation loops and the media-signoff rule are in
-[`simulation-loops.md`](simulation-loops.md). A hybrid PASS does not replace
-real-RTL media tests, board-top integration, the SD protocol or video.
+Числа выше исторические (до слияния изменений math/print/media/video).
+Согласованное переизмерение, отпечатанный кэш сборки и ограниченная регрессия
+`--jobs` описаны в `verilator/hybrid/README.md`; четыре цикла симуляции и
+правило media-signoff — в [`simulation-loops.md`](simulation-loops.md). Hybrid
+PASS не заменяет реальные тесты media RTL, интеграцию board-top, протокол SD
+или видео.
 
-### 5.1. Simulation screen gallery (partial, Phase 13)
+### 5.1. Галерея экранов симуляции (частичная, фаза 13)
 
-A partial gallery now exists under
-[`docs/images/sim/`](images/sim/), captured by
-`tools/capture_sim_screens.py` from `sv/tb/tb_besm6_sim_capture.sv` (Icarus
-Verilog, 640x480). The exact commands, per-image descriptions and measured
-values are in [`manifest.txt`](images/sim/manifest.txt).
+Частичная галерея теперь есть в [`docs/images/sim/`](images/sim/), снята
+`tools/capture_sim_screens.py` из `sv/tb/tb_besm6_sim_capture.sv` (Icarus
+Verilog, 640x480). Точные команды, описания по изображениям и измеренные
+значения — в [`manifest.txt`](images/sim/manifest.txt).
 
-Captured: **АЦПУ-128** early, newest after a 160-record MONSYS/assem.dub-style
-listing (records 114..159 with `STOP`), and after Home (retained history
-records 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
-A/Y/R/C/K/H/M0..M15 with decimal M indices and grouped-octal aux state),
-**DEBUG > MEMORY** in both geometries (3 octal words x 16 rows at 80x30,
-5 x 24 at 128x48), **MENU** in both geometries (simulated 194-entry FAT-OK
-snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both footer lines), and a
-full-frame **sync/DE/zero-X** proof. Every image is marked **"simulation
-render, not a hardware capture"**. The measured frame is `DE=307200`, hsync
-`800/96`, vsync `525/2`, zero `X`, and zero non-black pixels outside `DE`.
+Снято: **АЦПУ-128** раннее, новейшее после листинга в стиле MONSYS/assem.dub на
+160 записей (записи 114..159 со `STOP`), и после Home (сохранённая история,
+записи 68..113), **TERMINAL**, **DEBUG** (один регистр на строку, восьмеричные
+A/Y/R/C/K/H/M0..M15 с десятичными индексами M и сгруппированное восьмеричное
+aux-состояние), **DEBUG > MEMORY** в обеих геометриях (3 восьмеричных слова x
+16 строк при 80x30, 5 x 24 при 128x48), **MENU** в обеих геометриях
+(симулированный снимок FAT-OK на 194 записи, курсор `>`, строка
+STATE/FILES/SEL/PAGE и обе строки подвала), и полноэкранное доказательство
+**sync/DE/zero-X**. Каждое изображение помечено **"simulation render, not a
+hardware capture"**. Измеренный кадр — `DE=307200`, hsync `800/96`, vsync
+`525/2`, ноль `X` и ноль не-чёрных пикселей вне `DE`.
 
-The ACPU page retains two visible pages: 92 rows at 128x48 and 56 rows at
-80x30 full (46/28 rows of scrollback), with PgUp/PgDn/Home/End. Compact mode
-keeps only its 24-row page. The directed `tb_besm6_video_text_scroll` test
-feeds 200 records and checks both full geometries, freeze-on-new-output and
-oldest-row drop. The extra wide ring measures **+6 BSRAM blocks** in
-module-level mapping (`12 DPX9B + 12 DPB` versus `18 DPX9B`); this is not a
-full-machine fit claim.
-Correct captures: **АЦПУ-128** early, newest (records 114..159) and Home
-(retained 68..113), **TERMINAL**, **DEBUG** (one register per line, octal
-A/Y/R/C/K/H/M0..M15), **DEBUG > MEMORY** in both geometries (3 octal words x
-16 rows at 80x30, 5 x 24 at 128x48), **MENU in both geometries** (simulated
-194-entry FAT-OK snapshot, `>` cursor, STATE/FILES/SEL/PAGE line and both
-footer lines), and the full-frame **sync/DE/zero-X** proof. Every image is
-marked **"simulation render, not a hardware capture"**. The measured frame is
-`DE=307200`, hsync `800/96`, vsync `525/2`, zero `X`, and zero non-black
-pixels outside `DE`.
+Страница ACPU сохраняет две видимые страницы: 92 строки при 128x48 и 56 строк
+при 80x30 полностью (46/28 строк прокрутки), с PgUp/PgDn/Home/End. Compact
+режим сохраняет только свою страницу на 24 строки. Направленный тест
+`tb_besm6_video_text_scroll` подаёт 200 записей и проверяет обе полные
+геометрии, замораживание при новом выводе и отбрасывание самой старой строки.
+Дополнительное широкое кольцо измеряет **+6 блоков BSRAM** в модульном mapping
+(`12 DPX9B + 12 DPB` против `18 DPX9B`); это не заявление о fit всей машины.
+Корректные снимки: **АЦПУ-128** раннее, новейшее (записи 114..159) и Home
+(сохранённые 68..113), **TERMINAL**, **DEBUG** (один регистр на строку,
+восьмеричные A/Y/R/C/K/H/M0..M15), **DEBUG > MEMORY** в обеих геометриях (3
+восьмеричных слова x 16 строк при 80x30, 5 x 24 при 128x48), **MENU в обеих
+геометриях** (симулированный снимок FAT-OK на 194 записи, курсор `>`, строка
+STATE/FILES/SEL/PAGE и обе строки подвала), и полноэкранное доказательство
+**sync/DE/zero-X**. Каждое изображение помечено **"simulation render, not a
+hardware capture"**. Измеренный кадр — `DE=307200`, hsync `800/96`, vsync
+`525/2`, ноль `X` и ноль не-чёрных пикселей вне `DE`.
 
-**MENU at 128x48 is verified fixed from the actual PNG (merged `integ/138k`
-tree).** The capture source is
+**MENU при 128x48 проверен как исправленный по фактическому PNG (слитое дерево
+`integ/138k`).** Источник снимка —
 `C:\projects\b6-rtl-ee-integ\sv\rtl\video\besm6_video_text.sv`, SHA-256
 `f7dbbe7720184f4e068edb5703e8f2be1f70fe0c38759c73dd42759477f299c5`,
-guard PASS. The tool checks the real PNG, not just the transcript: the title,
-first three list rows, state line and all three footer strips must each occur
-exactly once, and no non-black pixel may remain at or below y=250. Result:
+guard PASS. Инструмент проверяет реальный PNG, а не только транскрипт: заголовок,
+первые три строки списка, строка состояния и все три полосы подвала должны
+встречаться ровно по одному разу, и ни один не-чёрный пиксель не должен
+оставаться на y=250 или ниже. Результат:
 `title=[21] list0=[41] list1=[51] list2=[61] state=[131] footer0=[221]
 footer1=[231] footer2=[241]`, `max_nonblack_row=247`,
-`nonblack_rows_>=250=0`, **PASS**. The old repeated-list defect below the
-footer is gone.
+`nonblack_rows_>=250=0`, **PASS**. Старый дефект повторяющегося списка ниже
+подвала исчез.
 
-The DEBUG/MEMORY pages read a behavioral 32768 x 48 read-only memory model
-behind the idle-cycle debug port; it is a deterministic capture stub, not a
-CPU/DRAM run. The MENU page uses a simulated 194-entry FAT-OK snapshot; no SD
-card or FAT scan is present in the bench. The ACPU stream is a scripted listing,
-not a live hosted-job capture.
+Страницы DEBUG/MEMORY читают поведенческую модель памяти 32768 x 48 только для
+чтения за портом debug в тактах простоя; это детерминированный stub снимка, а
+не прогон CPU/DRAM. Страница MENU использует симулированный снимок FAT-OK на 194
+записи; в стенде нет SD-карты или сканирования FAT. Поток ACPU — это скриптовый
+листинг, а не снимок живого hosted-задания.
 
-Still pending: the 128x48 MENU repeat, MENU SCAN/LOAD/DONE/ERROR state
-variants (supported by the page, not separately captured), and the
-LOADING/ERROR full-screen variants from the Phase 13 plan. The gallery remains
-a set of images plus this short section — no new Markdown document.
+Ещё в очереди: повтор MENU 128x48, варианты состояния MENU
+SCAN/LOAD/DONE/ERROR (поддерживаются страницей, но отдельно не сняты) и
+полноэкранные варианты LOADING/ERROR из плана фазы 13. Галерея остаётся набором
+изображений плюс этот короткий раздел — без нового Markdown-документа.
 
-### 5.2. Hybrid media DPI details
+### 5.2. Детали hybrid media DPI
 
-This is the former `hybrid-media-dpi.md` note, folded here so the
-verification document owns the full hybrid path.
+Это бывшая заметка `hybrid-media-dpi.md`, свёрнутая сюда, чтобы документ
+верификации владел полным hybrid-путём.
 
-**Status.** **working hybrid machine** for `smoke`, `hello` and the hosted
-`assem.dub` fixture. The CPU, bus, MMU, print and math are the real RTL; only
-the media service (`*57`, `*70`, `*71`) is the C++ model. The RTL
-`besm6_media` on Icarus is still the media signoff reference.
+**Статус.** **Работающая hybrid-машина** для `smoke`, `hello` и hosted
+фикстуры `assem.dub`. CPU, bus, MMU, print и math — реальный RTL; только сервис
+media (`*57`, `*70`, `*71`) — модель на C++. RTL `besm6_media` на Icarus
+по-прежнему эталон media signoff.
 
-This note documents the integration and the DPI-C API so the media model can be
-replaced or extended without touching the CPU or the wrapper.
+Эта заметка документирует интеграцию и API DPI-C, чтобы модель media можно было
+заменить или расширить без изменения CPU или обёртки.
 
-#### Selection and data flow
+#### Выбор и поток данных
 
-`sv/rtl/services/besm6_xc_wrapper.sv` selects the media instance at compile time:
+`sv/rtl/services/besm6_xc_wrapper.sv` выбирает экземпляр media во время
+компиляции:
 
 ```systemverilog
 `ifdef BESM6_HYBRID_MEDIA
@@ -945,8 +966,8 @@ replaced or extended without touching the CPU or the wrapper.
 `endif
 ```
 
-`BESM6_HYBRID_MEDIA` is defined only by the hybrid build. The default compile
-keeps the real RTL media.
+`BESM6_HYBRID_MEDIA` определяется только hybrid-сборкой. Компиляция по
+умолчанию сохраняет реальный RTL media.
 
 ```text
 CPU / wrapper
@@ -967,71 +988,71 @@ hybrid/media_dpi.cpp (adapter)
 hybrid/vendor/media_model.{h,cpp}
 ```
 
-The model owns dense drums, disk slots, the physIo clone, the volume catalog,
-the file catalog and units 24..55. The shim owns only the bus handshake and
-guest-memory coherence.
+Модель владеет плотными барабанами, дисковыми слотами, клоном physIo,
+каталогом томов, файловым каталогом и unit 24..55. Shim владеет только
+handshake шины и когерентностью guest-памяти.
 
-#### Guest memory coherence
+#### Когерентность guest-памяти
 
-The C++ model is synchronous and reads/writes a private 32K-word guest image.
-The shim does not keep a cycle-accurate view:
+Модель C++ синхронна и читает/пишет приватный образ guest на 32K слов. Shim не
+хранит cycle-accurate представление:
 
-1. Upload the media control word (EA) when the model needs one (*70 with
-   EA != 0, and *71).
-2. Ask the adapter for a **plan** of guest ranges the model can read:
-   - *70: one 1024-word page (256 for a sector drum transfer);
-   - *71 flags=4: up to the 4096-word runaway guard from the text start;
-   - *57 `077777` file ops: a 1024-word window at `A[14:0]`;
-   - *57 ASSIGN/RELEASE/FIND and floor/delay/Forex: no guest upload.
-3. Upload only those ranges (typically 1-2K words instead of 32K).
-4. Run the model synchronously.
-5. Compare the model image with the uploaded shadow and write back only changed
-   words (typically the 1024-word E70 read destination).
+1. Загрузить управляющее слово media (EA), когда модели оно нужно (*70 при
+   EA != 0, и *71).
+2. Запросить у адаптера **план** диапазонов guest, которые модель может читать:
+   - *70: одна страница на 1024 слова (256 для секторной передачи барабана);
+   - *71 flags=4: до защитного предела в 4096 слов от начала текста;
+   - *57 операции с файлами `077777`: окно на 1024 слова по `A[14:0]`;
+   - *57 ASSIGN/RELEASE/FIND и floor/delay/Forex: без загрузки guest.
+3. Загрузить только эти диапазоны (обычно 1-2K слов вместо 32K).
+4. Запустить модель синхронно.
+5. Сравнить образ модели с загруженной тенью и записать обратно только
+   изменённые слова (обычно назначение чтения E70 на 1024 слова).
 
-This keeps final memory exact while avoiding a 32768-word upload per service.
-The fast variant **D (pipeline core + O2)** on `assem` is exact on state,
-32768/32768 memory and output SHA: **24.4 s vs 220.3 s** for Icarus on this
-host (~9.0x). Across the full 13 hosted `.dub` set it is **1284.5 s vs
-11717.2 s (~9.1x)**, all 13 exact. Build is ~54-73 s at ~2.0-2.1 GB peak; the
-executable is 3.97 MB. The cycle count is not a signoff metric and the shim is
-not cycle-accurate. The golden-core variant A remains ~99 s on `assem`
-(3,706,434 cycles vs 3,737,457 in the RTL media path).
+Это сохраняет финальную память точной, избегая загрузки 32768 слов на каждый
+сервис. Быстрый вариант **D (pipeline core + O2)** на `assem` точен по
+состоянию, 32768/32768 памяти и SHA вывода: **24.4 s против 220.3 s** для
+Icarus на этом хосте (~9.0x). На полном наборе 13 hosted `.dub` —
+**1284.5 s против 11717.2 s (~9.1x)**, все 13 точны. Сборка ~54-73 s при пике
+~2.0-2.1 GB; исполняемый файл 3.97 MB. Счётчик тактов не является метрикой
+signoff, и shim не cycle-accurate. Golden-ядро вариант A остаётся ~99 s на
+`assem` (3,706,434 такта против 3,737,457 в пути media RTL).
 
-#### E64 print ordering
+#### Порядок печати E64
 
-Before a *71 flags=4 terminal write the shim reads the control word, sees
-flags=4, asserts `print_flush_req_o`, and waits for `print_flush_ack_i`
-(`print_finished_o` from the print service). Only then does it call the model
-and drain terminal bytes. The wait is bounded and traps after 65535 cycles,
-matching the RTL media watchdog idea. Deferred `*64` output therefore stays in
-C# order.
+Перед записью терминала *71 flags=4 shim читает управляющее слово, видит
+flags=4, выставляет `print_flush_req_o` и ждёт `print_flush_ack_i`
+(`print_finished_o` от сервиса печати). Только затем он вызывает модель и
+вытягивает байты терминала. Ожидание ограничено и ловит trap через 65535
+тактов, что соответствует идее watchdog media в RTL. Поэтому отложенный вывод
+`*64` остаётся в порядке C#.
 
-#### DPI-C ABI
+#### ABI DPI-C
 
-Declared in `hybrid/media_dpi.h`; implemented by `hybrid/media_dpi.cpp`.
-`longint` maps to C `long long`; words are 48-bit and only the low 48 bits are
-used.
+Объявлен в `hybrid/media_dpi.h`; реализован `hybrid/media_dpi.cpp`. `longint`
+отображается в C `long long`; слова 48-битные, используются только младшие
+48 бит.
 
-### Lifecycle and service
+### Жизненный цикл и сервис
 
-| Function | Meaning |
+| Функция | Значение |
 | --- | --- |
-| `void besm6_media_dpi_reset(void)` | Reset service state/output. Images, catalog and guest memory persist. Called on `rst`/`clear_i` and at time zero. |
-| `void besm6_media_dpi_set_m(int idx, int value)` | Set M1..M15 (M0 is constant zero). |
-| `void besm6_media_dpi_guest_begin(void)` | Start a new upload/shadow cycle. |
-| `void besm6_media_dpi_guest_write(int addr, int64_t word)` | Upload one guest word (address is 15-bit, wrapped). |
-| `int besm6_media_dpi_plan(int opcode, int ea, int64_t a)` | Compute the guest ranges the model will read. Returns the range count. |
-| `int besm6_media_dpi_plan_count(void)` | Number of planned ranges. |
-| `int besm6_media_dpi_plan_addr(int index)` | Start address of a planned range. |
-| `int besm6_media_dpi_plan_len(int index)` | Word count of a planned range. |
-| `int besm6_media_dpi_service(int opcode, int ea, int64_t a, int r, int64_t *a_out, int *a_we, int *halt, int *trap, int *unsupported)` | Run one service. Returns 0=done, 1=trap, 2=unsupported. Also computes the changed-word list. |
-| `int besm6_media_dpi_dirty_count(void)` | Number of changed guest words after service. |
-| `int besm6_media_dpi_dirty_addr(int index)` | Changed word address. |
-| `int64_t besm6_media_dpi_dirty_word(int index)` | Changed word value. |
-| `int besm6_media_dpi_take_char(void)` | Next *71 terminal byte (0..255), or -1. Includes the final LF. |
-| `int besm6_media_dpi_e71_flags(int ea)` | Control-word flags at guest `ea`, used for the pre-service E64 flush. |
+| `void besm6_media_dpi_reset(void)` | Сбросить состояние сервиса/вывода. Образы, каталог и guest-память сохраняются. Вызывается по `rst`/`clear_i` и в момент времени ноль. |
+| `void besm6_media_dpi_set_m(int idx, int value)` | Установить M1..M15 (M0 — константа ноль). |
+| `void besm6_media_dpi_guest_begin(void)` | Начать новый цикл загрузки/тени. |
+| `void besm6_media_dpi_guest_write(int addr, int64_t word)` | Загрузить одно guest-слово (адрес 15-битный, с обёрткой). |
+| `int besm6_media_dpi_plan(int opcode, int ea, int64_t a)` | Вычислить диапазоны guest, которые модель будет читать. Возвращает число диапазонов. |
+| `int besm6_media_dpi_plan_count(void)` | Число запланированных диапазонов. |
+| `int besm6_media_dpi_plan_addr(int index)` | Начальный адрес запланированного диапазона. |
+| `int besm6_media_dpi_plan_len(int index)` | Число слов запланированного диапазона. |
+| `int besm6_media_dpi_service(int opcode, int ea, int64_t a, int r, int64_t *a_out, int *a_we, int *halt, int *trap, int *unsupported)` | Выполнить один сервис. Возвращает 0=done, 1=trap, 2=unsupported. Также вычисляет список изменённых слов. |
+| `int besm6_media_dpi_dirty_count(void)` | Число изменённых guest-слов после сервиса. |
+| `int besm6_media_dpi_dirty_addr(int index)` | Адрес изменённого слова. |
+| `int64_t besm6_media_dpi_dirty_word(int index)` | Значение изменённого слова. |
+| `int besm6_media_dpi_take_char(void)` | Следующий байт терминала *71 (0..255) или -1. Включает финальный LF. |
+| `int besm6_media_dpi_e71_flags(int ea)` | Флаги управляющего слова по guest `ea`, используются для предсервисного flush E64. |
 
-Status mapping is exactly:
+Отображение статусов точно такое:
 
 ```text
 done        = (status == 0)
@@ -1039,84 +1060,85 @@ trap        = (status != 0)
 unsupported = (status == 2)
 ```
 
-The adapter prints one diagnostic line to stderr on a trap/unsupported result
-(opcode, EA, A, model message). Passing runs are quiet.
+Адаптер печатает одну диагностическую строку в stderr при результате
+trap/unsupported (opcode, EA, A, сообщение модели). Проходящие прогоны тихие.
 
-### Harness configuration
+### Конфигурация harness
 
-The model has no host file I/O. The testbench reads the usual plusargs and
-calls these loaders/configuration functions:
+У модели нет файлового ввода-вывода хоста. Testbench читает обычные plusargs и
+вызывает эти функции загрузки/конфигурации:
 
-| Function | Meaning |
+| Функция | Значение |
 | --- | --- |
-| `besm6_media_dpi_load_drum(int bank, const char *path)` | Load `$readmemh`-style words into drum bank 0..23. Handles absolute (`@bank*32768`) and relative hex images. |
-| `besm6_media_dpi_load_disk(int slot, const char *path)` | Load a dense 288-zone disk image. Handles relative, flat-slot and RTL address-map absolute hex images. |
-| `besm6_media_dpi_load_physio(const char *path)` | Load the physIo clone directly. |
-| `besm6_media_dpi_copy_physio_from_slot(int slot)` | Copy a dense slot to the physIo clone (used by `+DISK`). |
-| `besm6_media_dpi_configure_physio(int present, int mapped_drum)` | Set physIo presence and `MapDrumToDisk` threshold (63 disables). |
-| `besm6_media_dpi_configure_volume(int slot, int64_t id, int present, int writable)` | Volume catalog entry. |
-| `besm6_media_dpi_configure_unit(int unit, int64_t tape_id, int present, int writable)` | Device attachment, mirroring `media_config_we_i`. |
-| `besm6_media_dpi_set_file_catalog(int on)` | Enable the embedded file catalog. |
-| `besm6_media_dpi_add_file(int64_t disc, int64_t name, int slot, int zones)` | Add a file; returns its 1-based index. |
-| `besm6_media_dpi_set_scratch_slot(int slot)` | Force a scratch destination slot. |
+| `besm6_media_dpi_load_drum(int bank, const char *path)` | Загрузить слова в стиле `$readmemh` в банк барабана 0..23. Обрабатывает абсолютные (`@bank*32768`) и относительные hex-образы. |
+| `besm6_media_dpi_load_disk(int slot, const char *path)` | Загрузить плотный образ диска на 288 зон. Обрабатывает относительные, flat-slot и абсолютные hex-образы карты адресов RTL. |
+| `besm6_media_dpi_load_physio(const char *path)` | Загрузить клон physIo напрямую. |
+| `besm6_media_dpi_copy_physio_from_slot(int slot)` | Скопировать плотный слот в клон physIo (используется `+DISK`). |
+| `besm6_media_dpi_configure_physio(int present, int mapped_drum)` | Задать наличие physIo и порог `MapDrumToDisk` (63 отключает). |
+| `besm6_media_dpi_configure_volume(int slot, int64_t id, int present, int writable)` | Запись каталога томов. |
+| `besm6_media_dpi_configure_unit(int unit, int64_t tape_id, int present, int writable)` | Подключение устройства, зеркалирует `media_config_we_i`. |
+| `besm6_media_dpi_set_file_catalog(int on)` | Включить встроенный файловый каталог. |
+| `besm6_media_dpi_add_file(int64_t disc, int64_t name, int slot, int zones)` | Добавить файл; возвращает его индекс с 1. |
+| `besm6_media_dpi_set_scratch_slot(int slot)` | Принудительно задать слот назначения scratch. |
 
-The hybrid testbench maps: `+DRUM0/1/14/16/17`, `+DISK`, `+DISK_UNIT`,
+Hybrid testbench отображает: `+DRUM0/1/14/16/17`, `+DISK`, `+DISK_UNIT`,
 `+DISK_RW`, `+TAPE_ID`, `+MAP_DRUM`, `+VOLUME0..2`, `+VOLUMEn_ID`,
 `+VOLUMEn_RW`, `+VOLUMEn_PRESENT`, `+FILE_CATALOG`, `+FILE_DISC`,
 `+FILE_NAME`, `+FILE_INDEX`, `+FILE_SLOT`, `+FILE_ZONES`.
 
-#### Vendor model integration notes
+#### Заметки об интеграции вендорной модели
 
-The source was copied from
-`C:\projects\b6-rtl-ee-media-cpp\media_cpp\`:
+Исходники скопированы из `C:\projects\b6-rtl-ee-media-cpp\media_cpp\`:
 
-- `media_model.h/.cpp` copied unchanged;
-- `media_dpi.h/.cpp` copied as `media_capi.h/.cpp` (only the include name
-  changed) because both the adapter and the vendor C ABI are named
-  `media_dpi.cpp`; Verilator's makefile uses basenames, so the two objects
-  collided.
+- `media_model.h/.cpp` скопированы без изменений;
+- `media_dpi.h/.cpp` скопированы как `media_capi.h/.cpp` (изменилось только имя
+  include), потому что и адаптер, и вендорный C ABI называются
+  `media_dpi.cpp`; makefile Verilator использует базовые имена, поэтому два
+  объекта конфликтовали.
 
-The vendor model's 211 directed checks remain the model's own validation. The
-hybrid adds: a DPI shim protocol test, smoke/hello exact comparison, and
-`assem` exact state/32768-word memory/1302-byte output comparison.
+211 направленных проверок вендорной модели остаются её собственной валидацией.
+Hybrid добавляет: тест протокола DPI shim, точное сравнение smoke/hello и
+точное сравнение `assem` по состоянию/памяти 32768 слов/выводу 1302 байта.
 
-#### Supported / bounded (summary)
+#### Поддерживается / ограничено (сводка)
 
-The full table is in `hybrid/vendor/README.md`. Key points:
+Полная таблица — в `hybrid/vendor/README.md`. Ключевые пункты:
 
 - *57: floor, delay, Forex, ASSIGN/RELEASE/FIND, `077777` VOLUME_OPEN /
   FILE_SEARCH / FILE_OPEN / SCRATCH_OPEN.
-- *70: drums 0..23, disk units 24..55, full-zone and sector transfers,
-  physIo `MapDrumToDisk(17,24)`, lazy zero disks, bounds/read-only drops.
-- *71: flags 4 terminal output with NUL/end/LF, flags 0 no-op.
-- Explicit traps: unknown opcodes/units, *57 EA 1/2/4/6/7, *71 puncher/input,
-  invalid catalog/file operations, missing terminator, unwritable private
-  mount, dirty source, no absent slot.
-- Not modelled: host file I/O/creation, physical disk geometry, seek timing,
-  rotation, ECC, DRAM timing, DMA, full C# equivalence.
+- *70: барабаны 0..23, дисковые unit 24..55, полнозонные и секторные передачи,
+  physIo `MapDrumToDisk(17,24)`, ленивые нулевые диски, отбрасывание
+  bounds/read-only.
+- *71: вывод терминала flags 4 с NUL/end/LF, flags 0 — no-op.
+- Явные trap: неизвестные opcode/unit, *57 EA 1/2/4/6/7, перфоратор/ввод *71,
+  недопустимые операции каталога/файла, отсутствующий терминатор, незаписываемое
+  приватное монтирование, грязный источник, отсутствующий слот.
+- Не моделируется: файловый ввод-вывод/создание на хосте, физическая геометрия
+  диска, задержка seek, вращение, ECC, тайминг DRAM, DMA, полная эквивалентность
+  C#.
 
-#### Remaining blockers / next steps
+#### Оставшиеся блокеры / следующие шаги
 
-1. **Cycle accuracy**: the shim is not cycle-accurate. Any test that asserts
-   service latency or exact cycle counts must use the RTL media on Icarus.
-2. **Cycle count is not a signoff metric**; final architectural state, memory
-   and output are the checks here.
-3. **Fixture coverage**: `smoke`, `hello` and `assem` are the documented exact
-   fixtures, and the fast D variant has now run all **13/13** hosted `.dub`
-   files exact through `--hybrid-exe` (state, 32768 memory, output). This is a
-   hybrid pre-screen result, not full-RTL media signoff. Some examples need file
-   catalogs, multiple volumes, writable private mounts or physIo bootstraps;
-   the model supports them, but the hybrid harness must be given the matching
-   images and plusargs.
-4. **Plugin/plotter/puncher** and some *57 controls are explicit unsupported
-   traps in the model, as in the RTL boundary.
-5. **Maintenance**: `hybrid/vendor/` is a copy. Re-copy it when the standalone
-   media model changes; keep the `media_capi` rename.
-6. **Windows build plumbing**: the Verilator `--binary` build needs a `make` on
-   PATH and a POSIX `sh`; the scripts provide both. The RTL changes themselves
-   are portable.
+1. **Cycle accuracy**: shim не cycle-accurate. Любой тест, проверяющий задержку
+   сервиса или точные такты, должен использовать RTL media на Icarus.
+2. **Счётчик тактов не является метрикой signoff**; здесь проверяются финальное
+   архитектурное состояние, память и вывод.
+3. **Покрытие фикстур**: `smoke`, `hello` и `assem` — документированные точные
+   фикстуры, а быстрый вариант D теперь прогнал все **13/13** hosted `.dub`
+   точно через `--hybrid-exe` (состояние, 32768 памяти, вывод). Это результат
+   hybrid pre-screen, а не full-RTL media signoff. Некоторым примерам нужны
+   файловые каталоги, несколько томов, записываемые приватные монтирования или
+   загрузка physIo; модель их поддерживает, но hybrid harness должен получить
+   соответствующие образы и plusargs.
+4. **Plugin/plotter/puncher** и некоторые элементы управления *57 — явные
+   unsupported trap в модели, как и на границе RTL.
+5. **Сопровождение**: `hybrid/vendor/` — копия. Перекопируйте её при изменении
+   автономной модели media; сохраняйте переименование `media_capi`.
+6. **Сборочная обвязка Windows**: сборке Verilator `--binary` нужен `make` в
+   PATH и POSIX `sh`; скрипты предоставляют и то, и другое. Сами изменения RTL
+   портируемы.
 
-#### Reproduction
+#### Воспроизведение
 
 ```powershell
 # Build
@@ -1137,177 +1159,184 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   -File verilator/hybrid/run_media_dpi_selftest.ps1
 ```
 
-## 6. Multi-job runner (Phase 0)
+## 6. Multi-job runner (фаза 0)
 
-`tools/run_jobs.py` is a host-side queue over the existing one-job simulator
-paths. **This is sequential batch execution, not multiprogramming:** a job runs
-to completion (or host timeout) before the next starts; no shared memory, no
-PCB, no scheduler, no context switch, no timer preemption, no I/O overlap, no
-native OS, no simultaneous execution. It proves job packaging, host-state
-isolation and per-job reporting — not a dispatcher.
+`tools/run_jobs.py` — host-очередь поверх существующих путей симулятора для
+одного задания. **Это последовательное пакетное выполнение, а не
+multiprogramming:** задание выполняется до завершения (или таймаута хоста),
+прежде чем начнётся следующее; нет общей памяти, нет PCB, нет планировщика, нет
+переключения контекста, нет вытеснения по таймеру, нет перекрытия I/O, нет
+нативной ОС, нет одновременного выполнения. Он доказывает упаковку заданий,
+изоляцию состояния хоста и отчётность по заданиям — не диспетчер.
 
-Phase 0 does:
+Фаза 0 делает:
 
-1. resolve `.dub` jobs from paths, a directory, or a text/JSON manifest;
-2. for each job in order: create a fresh work directory below `--out`; render
-   `--sim-command` and start a fresh child process; enforce a hard per-job host
-   timeout; capture stdout/stderr to separate files; parse `retired`/`cycles`/
-   `CPI`; merge a simulator `summary.json`/`result.json` when present;
-3. write `results.json` and `summary.md`.
+1. находит задания `.dub` из путей, каталога или текстового/JSON манифеста;
+2. для каждого задания по порядку: создаёт свежий рабочий каталог ниже `--out`;
+   рендерит `--sim-command` и запускает свежий дочерний процесс; применяет
+   жёсткий таймаут хоста на задание; захватывает stdout/stderr в отдельные
+   файлы; разбирает `retired`/`cycles`/`CPI`; сливает `summary.json`/
+   `result.json` симулятора при наличии;
+3. пишет `results.json` и `summary.md`.
 
-Wall-clock is the sum of jobs (plus process startup), not the max.
+Wall-clock — сумма заданий (плюс запуск процессов), а не максимум.
 
-| Phase | What runs | Switching | Isolation |
+| Фаза | Что выполняется | Переключение | Изоляция |
 |---|---|---|---|
-| **0 (this tool)** | host process per `.dub`, one at a time | process exit; no guest context switch | fresh process/work dir; no shared guest memory |
-| 1 | RTL cooperative dispatcher, two tasks | voluntary SVC/yield | cooperative only; no preemption |
-| 2 | RTL timer preemption and I/O interrupts | timer/IRQ context switch | per-task MMU/IRQ state only after CSR paths exist |
-| 3 | native OS/dispatcher image | OS-defined | native media/MMU/privilege/boot still blocked |
+| **0 (этот инструмент)** | host-процесс на `.dub`, по одному | выход процесса; без переключения guest-контекста | свежий процесс/рабочий каталог; без общей guest-памяти |
+| 1 | кооперативный диспетчер RTL, две задачи | добровольные SVC/yield | только кооперативный; без вытеснения |
+| 2 | вытеснение по таймеру RTL и прерывания I/O | переключение контекста по таймеру/IRQ | состояние MMU/IRQ на задачу только после появления путей CSR |
+| 3 | образ нативной ОС/диспетчера | определяется ОС | нативная media/MMU/привилегии/boot всё ещё блокированы |
 
-A `.dub` is text; the hosted path turns it into a COSY job script on media drum
-1 and boots the hosted MONSYS job flow. There is no single `.dub → vvp`
-command: `tools/rtl_sim.py` preloads a `.mem` fixture and cannot parse `.dub`;
-the hook is the C# load-time fixture export (`dub_regression.py` one job, or
-`monsys_retire_compare.py --job`).
+`.dub` — это текст; hosted-путь превращает его в скрипт задания COSY на
+media-барабане 1 и загружает hosted-поток задания MONSYS. Единой команды
+`.dub → vvp` нет: `tools/rtl_sim.py` предзагружает фикстуру `.mem` и не умеет
+разбирать `.dub`; точка входа — экспорт load-time фикстуры C#
+(`dub_regression.py` для одного задания или `monsys_retire_compare.py --job`).
 
-Default command (when `--sim-command` omitted) is `dub_regression.py` for one
-job with `--instr-limit 20000000 --maxc 40000000 --sim-timeout <timeout>`; it
-exports the C# fixture, runs `besm6_machine_tb` with `+EXPECT=3`, compares STOP,
-state, 32K words and output, and writes `<workdir>/run/summary.json` which the
-runner merges. `--sim-command` is deliberately generic; e.g. the hybrid exe can
-be used through `dub_regression.py`.
+Команда по умолчанию (когда `--sim-command` опущен) — `dub_regression.py` для
+одного задания с `--instr-limit 20000000 --maxc 40000000 --sim-timeout <timeout>`;
+она экспортирует фикстуру C#, запускает `besm6_machine_tb` с `+EXPECT=3`,
+сравнивает STOP, состояние, 32K слов и вывод, и пишет `<workdir>/run/summary.json`,
+который runner сливает. `--sim-command` намеренно универсален; например, hybrid
+exe можно использовать через `dub_regression.py`.
 
-Inputs: positional paths, repeatable `--jobs`, `--directory` (recursive
-`*.dub`), `--manifest` (text one path per line with `#` comments and optional
-`path<TAB>name`, or JSON list / `{"jobs":[...]}`). Duplicate resolved paths run
-once; order is collection order (directory scans sorted).
+Входы: позиционные пути, повторяемый `--jobs`, `--directory` (рекурсивно
+`*.dub`), `--manifest` (текст по одному пути на строку с комментариями `#` и
+необязательным `path<TAB>name`, или JSON-список / `{"jobs":[...]}`).
+Повторяющиеся разрешённые пути выполняются один раз; порядок — порядок сбора
+(сканирование каталогов сортируется).
 
-Template placeholders: `{python}`, `{root}`, `{reference}`, `{csharp_cli}`,
+Плейсхолдеры шаблона: `{python}`, `{root}`, `{reference}`, `{csharp_cli}`,
 `{dub}`/`{job}`, `{dub_rel}`, `{name}`, `{index}`, `{workdir}`, `{out}`,
-`{timeout}`, `{instr_limit}`, `{max_cycles}`. The template is split before
-substitution; a JSON array of tokens is safest on Windows.
+`{timeout}`, `{instr_limit}`, `{max_cycles}`. Шаблон разбивается до подстановки;
+JSON-массив токенов безопаснее на Windows.
 
-Options: `--out`, `--timeout` (hard per-job; timeout is never PASS), `--dry-run`,
-`--list`, `--sim-command`, `--sim-cwd`, `--env K=V`, `--instr-limit`,
-`--max-cycles`, `--fail-fast`. Exit codes: `0` all PASS/DRY_RUN, `1` any
-FAIL/ERROR, `2` usage/input, `3` at least one host TIMEOUT.
+Опции: `--out`, `--timeout` (жёсткий на задание; таймаут никогда не PASS),
+`--dry-run`, `--list`, `--sim-command`, `--sim-cwd`, `--env K=V`,
+`--instr-limit`, `--max-cycles`, `--fail-fast`. Коды выхода: `0` все
+PASS/DRY_RUN, `1` любой FAIL/ERROR, `2` использование/ввод, `3` хотя бы один
+host TIMEOUT.
 
-Artifacts: `results.json`, `summary.md`, `jobs/NNN-name/stdout.log`,
-`stderr.log`, `command.txt`, `job-run.json` and simulator evidence.
-`results.json` starts with schema `besm6-multijob-runner-v1`, `phase: 0`,
+Артефакты: `results.json`, `summary.md`, `jobs/NNN-name/stdout.log`,
+`stderr.log`, `command.txt`, `job-run.json` и доказательства симулятора.
+`results.json` начинается со схемы `besm6-multijob-runner-v1`, `phase: 0`,
 `mode: "sequential"`, `concurrency: 1`, `isMultiprogramming: false`.
 
-Statuses: `PASS` (exit 0, no failure marker/evidence conflict), `FAIL` (nonzero
-exit, simulator status other than PASS, or negative comparison marker),
-`TIMEOUT` (host killed at `--timeout`), `ERROR` (command could not be
-rendered/started or work dir not created), `DRY_RUN` (no process). A
-simulator's own TIMEOUT is `FAIL` with `simStatus: "TIMEOUT"`, not a host
-timeout. `CPI` is used if printed, else `cycles/retired`; C# model cycles and
-RTL cycles are different quantities.
+Статусы: `PASS` (код 0, нет маркера сбоя/конфликта доказательств), `FAIL`
+(ненулевой код, статус симулятора отличный от PASS или отрицательный маркер
+сравнения), `TIMEOUT` (хост убит по `--timeout`), `ERROR` (команду не удалось
+отрендерить/запустить или рабочий каталог не создан), `DRY_RUN` (без процесса).
+Собственный TIMEOUT симулятора — это `FAIL` с `simStatus: "TIMEOUT"`, а не
+host-таймаут. `CPI` используется, если напечатан, иначе `cycles/retired`; такты
+модели C# и такты RTL — разные величины.
 
-Tests: `tests/test_multijob_runner.py` uses a tiny fake simulator (no Icarus/
-Verilator/C# bridge) — **8 tests, OK** — covering queue order, fresh work dir/
-process, log separation, counter parsing + summary merge, host timeout,
-failure/continue/`--fail-fast`, dry-run, directory/JSON discovery, external job
-requiring `--sim-command`, unknown placeholder usage error.
+Тесты: `tests/test_multijob_runner.py` использует крошечный фейковый симулятор
+(без Icarus/Verilator/моста C#) — **8 tests, OK** — и покрывает порядок
+очереди, свежий рабочий каталог/процесс, разделение логов, разбор счётчиков +
+слияние summary, таймаут хоста, failure/continue/`--fail-fast`, dry-run,
+поиск по каталогу/JSON, внешнее задание, требующее `--sim-command`, ошибку
+использования неизвестного плейсхолдера.
 
-Real C# smoke (two examples, `--instr-limit 900000`, `--timeout 120`,
-`--sim-cwd C:\projects\besm6.net`): both PASS.
+Реальный smoke C# (два примера, `--instr-limit 900000`, `--timeout 120`,
+`--sim-cwd C:\projects\besm6.net`): оба PASS.
 
-| Job | retired | model cycles | CPI (C# model) | wall |
+| Задание | retired | такты модели | CPI (модель C#) | wall |
 |---|---:|---:|---:|---:|
 | `assem` | 880206 | 1471155 | 1.671 | 0.756 s |
 | `algol` | 787666 | 1360490 | 1.727 | 0.691 s |
 
-This proves the runner's process/timeout/report path against a real simulator;
-it is the C# model, not the RTL harness, not a dispatcher. The default hosted RTL
-command was not run end-to-end in the Phase 0 worktree (needs `CSharpBridge` +
-Icarus; minutes per job). No RTL result is claimed from Phase 0.
+Это доказывает путь процесса/таймаута/отчёта runner против реального
+симулятора; это модель C#, а не harness RTL, и не диспетчер. Команда hosted RTL
+по умолчанию не запускалась end-to-end в worktree фазы 0 (нужны `CSharpBridge`
++ Icarus; минуты на задание). Из фазы 0 не заявляется ни один результат RTL.
 
-Verified: dry-run over two repository jobs; eight fake-simulator tests; two real
-sequential C# CLI jobs. Estimate: wall-clock is the sum; memory is one process at
-a time; default RTL cost is the existing `dub_regression.py` cost. Not claimed:
-multiprogramming, native OS, PCB, context switch, scheduler, timer preemption,
-I/O overlap, fairness, memory isolation, Phase 1–3 implementation, native MONSYS
-boot, synthesis/P&R/timing/fmax/area; a simulator PASS is only what that
-simulator reported.
+Проверено: dry-run по двум заданиям репозитория; восемь тестов фейкового
+симулятора; два реальных последовательных задания C# CLI. Оценка: wall-clock —
+сумма; память — один процесс за раз; стоимость RTL по умолчанию — существующая
+стоимость `dub_regression.py`. Не заявлено: multiprogramming, нативная ОС, PCB,
+переключение контекста, планировщик, вытеснение по таймеру, перекрытие I/O,
+справедливость, изоляция памяти, реализация фаз 1–3, native MONSYS boot,
+синтез/P&R/тайминг/fmax/площадь; PASS симулятора — это только то, что сообщил
+этот симулятор.
 
-## 7. RTL / export status
+## 7. Статус RTL / экспорта
 
-### 7.1. Three layers
+### 7.1. Три слоя
 
-Only the first is synthesizable RTL.
+Синтезируемым RTL является только первый.
 
-**Synthesizable hardware controllers:**
+**Синтезируемые аппаратные контроллеры:**
 
-| Block | Role |
+| Блок | Роль |
 |---|---|
-| CPU / core | pipeline phases, ALU/FPU, registers, extracode boundary |
-| Pipeline CPU (experimental) | IF/ID/EX/MEM-WB, fetch redirect on extracode, operand store buffer; `-DBESM6_PIPE_CORE` |
-| Bus / memory | arbiter fetch/data/service/refresh, 32K×48, posted store queue, forwarding |
-| MMU | page map, protection/supervisor fault, ROM-window write fault |
-| IRQ / supervisor | 8 level sources, mask/pending/vector/ack; profile, privilege, fault log |
-| Boot ROM / copy | 21-word loader/table, reset `K=1032/H=0`, copy over service bus |
-| DRAM controller | closed-row RAS/CAS, CBR refresh, CSR timing, CPU/DMA arbitration |
-| UART / timer | 8N1 UART with CSR; 64-bit counter/compare/sticky IRQ |
-| Peripheral bridge | single system-bus slave, MMIO windows, byte/half enables, error path |
+| CPU / ядро | фазы конвейера, ALU/FPU, регистры, граница extracode |
+| Pipeline CPU (экспериментальный) | IF/ID/EX/MEM-WB, redirect fetch на extracode, буфер хранения операндов; `-DBESM6_PIPE_CORE` |
+| Bus / память | арбитр fetch/data/service/refresh, 32K×48, очередь posted store, forwarding |
+| MMU | карта страниц, fault защиты/супервизора, fault записи в окно ROM |
+| IRQ / супервизор | 8 источников уровня, mask/pending/vector/ack; профиль, привилегии, журнал fault |
+| Boot ROM / copy | 21-словный загрузчик/таблица, сброс `K=1032/H=0`, копирование через шину сервисов |
+| Контроллер DRAM | RAS/CAS закрытой строки, refresh CBR, тайминг CSR, арбитраж CPU/DMA |
+| UART / таймер | UART 8N1 с CSR; 64-битный счётчик/сравнение/sticky IRQ |
+| Периферийный мост | один slave системной шины, окна MMIO, побайтовые/полусловные enables, путь ошибки |
 
-Also synthesizable glue: `besm6_service_arbiter.sv`, `besm6_guest_mmio.sv`.
-`besm6_xc_wrapper.sv` is synthesizable RTL but its service semantics are hosted.
-These blocks are the provisional service-fabric ABI (`besm6_soc_complete_top`).
+Также синтезируемый клей: `besm6_service_arbiter.sv`, `besm6_guest_mmio.sv`.
+`besm6_xc_wrapper.sv` — синтезируемый RTL, но его семантика сервисов hosted.
+Эти блоки — предварительный ABI service-fabric (`besm6_soc_complete_top`).
 
-Pipeline CPU is not default: the golden path builds without the flag, pipeline
-with `-DBESM6_PIPE_CORE`. On it: 80/80 canonical decoder codes, 30 pipeline
-tests, `assem`/`b/hello` exact (CPI 2.916/3.025), full **13/13** real pipeline
-`.dub` PASS exact (10 before retimed FPU, 3 Dhrystone after; aggregate CPI
-2.776). This is a union of three runs, not one `summary.json`. Icarus wall-clock
-on early `assem` is worse than golden (651.89 s vs 276.22 s) at better
-architectural CPI; not remeasured after the retimed FPU.
+Pipeline CPU не по умолчанию: golden путь собирается без флага, pipeline — с
+`-DBESM6_PIPE_CORE`. На нём: 80/80 канонических кодов декодера, 30 тестов
+pipeline, `assem`/`b/hello` точно (CPI 2.916/3.025), полный **13/13** реальный
+pipeline `.dub` PASS exact (10 до retimed FPU, 3 Dhrystone после; агрегат CPI
+2.776). Это объединение трёх прогонов, а не один `summary.json`. Wall-clock
+Icarus на раннем `assem` хуже golden (651.89 s против 276.22 s) при лучшем
+архитектурном CPI; после retimed FPU не переизмерялся.
 
-**Functional / hosted models:**
+**Функциональные / hosted модели:**
 
-| Model | Where | What it models | What it is not |
+| Модель | Где | Что моделирует | Чем не является |
 |---|---|---|---|
-| Math / print / media | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64`, `*57/*70/*71`, line buffering, deferred finish, drum/disk transfers | not historical controllers or hardware peripherals; no tape electrical/timing |
-| Media-memory sim | `sv/tb/besm6_media_mem_sim.sv` | external media backing store, image preload | testbench only, not RTL/hardware |
-| DRAM timing model | `besm6_dram_ctrl.sv` + TB model | CSR tRCD/tRAS/tRP/tCAS, refresh interval, functional read | not JEDEC-complete, no ECC/electrical signoff; not silicon-measured |
-| C# fixture bridge | `tools/CSharpBridge`, `tools/rtl_retire_compare.py`, fixtures | reference memory, typed retire trace, RTL comparison | host software, not RTL, not OS-boot proof |
+| Math / print / media | `besm6_math.sv`, `besm6_print.sv`, `besm6_media.sv` | `*50..*56`, `*64`, `*57/*70/*71`, буферизация строк, отложенное завершение, передачи барабан/диск | не исторические контроллеры и не аппаратные периферийные устройства; нет электрики/тайминга лент |
+| Media-memory sim | `sv/tb/besm6_media_mem_sim.sv` | внешнее хранилище media, предзагрузка образов | только testbench, не RTL/аппаратура |
+| Модель тайминга DRAM | `besm6_dram_ctrl.sv` + модель TB | CSR tRCD/tRAS/tRP/tCAS, интервал refresh, функциональное чтение | не JEDEC-полная, нет ECC/электрического signoff; не измерена на кремнии |
+| Мост C#-фикстур | `tools/CSharpBridge`, `tools/rtl_retire_compare.py`, фикстуры | эталонная память, типизированная трассировка retire, сравнение RTL | host-ПО, не RTL, не доказательство OS-boot |
 
-Hosted models are useful oracles/diagnostic stands; their presence does not
-prove hardware boot, timing or chip readiness. `besm6_media` keeps images in
-external media memory and has a 3-slot E57 catalog; three slots is the current
-boundary, not a full file service. The physIo clone is independent.
+Hosted модели — полезные оракулы/диагностические стенды; их наличие не
+доказывает аппаратную загрузку, тайминг или готовность чипа. `besm6_media`
+хранит образы во внешней памяти media и имеет каталог E57 на 3 слота; три слота —
+текущая граница, а не полный файловый сервис. Клон physIo независим.
 
-**Simulation-only constructs:**
+**Только для симуляции:**
 
-- `$readmemh`/`$value$plusargs`/`$fopen`/`$fwrite`/`$display` in testbenches
-  (`sv/tb/*_tb.sv`, `besm6_tb.sv`, `besm6_machine_tb.sv`, directed TB) — not RTL.
-- `+MEM=`, `+TRACE=`, `+DEBUGCONT`, `+SCEN=` and similar plusargs — testbench
-  parameters, not CPU modes.
-- Media preload guard: in `besm6_media.sv` plusargs `DISK_UNIT=`/`MAP_DRUM=` only
-  inside `` `ifdef BESM6_SIM_PRELOAD ``. The synthesizable path has no arrays,
-  `initial`, `$readmemh` or file I/O; preload images live in
-  `besm6_media_mem_sim.sv`.
+- `$readmemh`/`$value$plusargs`/`$fopen`/`$fwrite`/`$display` в testbench
+  (`sv/tb/*_tb.sv`, `besm6_tb.sv`, `besm6_machine_tb.sv`, направленных TB) —
+  не RTL.
+- `+MEM=`, `+TRACE=`, `+DEBUGCONT`, `+SCEN=` и подобные plusargs — параметры
+  testbench, не режимы CPU.
+- Защита предзагрузки media: в `besm6_media.sv` plusargs `DISK_UNIT=`/
+  `MAP_DRUM=` только внутри `` `ifdef BESM6_SIM_PRELOAD ``. У синтезируемого
+  пути нет массивов, `initial`, `$readmemh` или файлового I/O; образы
+  предзагрузки живут в `besm6_media_mem_sim.sv`.
 
-Rules: `sv/rtl/` has no simulation system tasks and no `initial` (except an
-explicitly guarded configuration that does not affect synthesis); the synthesis
-source list excludes `sv/tb/` and the media-memory sim; a hosted model must not
-be presented as a synthesizable controller, and simulation-only preload is not
-hardware boot.
+Правила: в `sv/rtl/` нет системных задач симуляции и нет `initial` (кроме явно
+загейченной конфигурации, не влияющей на синтез); список исходников синтеза
+исключает `sv/tb/` и media-memory sim; hosted модель нельзя представлять как
+синтезируемый контроллер, а предзагрузка только для симуляции — не аппаратная
+загрузка.
 
-External boundaries: native MONSYS OS boot is officially **out of scope**
-(2026-12-01); FPGA/board are also excluded; there is no physical tape controller
-(`besm6_media` is a dense model). Synthesis/STA/fmax/area were not run; coverage
-closure is not claimed. Historical hosted runs (`NUMBER=1` 7 001 021 retired;
-MONSYS job 880 206 retire boundaries; BEMSH 1 043 000 retired) prove functional
-semantics on the stand, not native OS boot.
+Внешние границы: native MONSYS OS boot официально **вне scope** (2026-12-01);
+FPGA/плата также исключены; нет физического ленточного контроллера
+(`besm6_media` — плотная модель). Синтез/STA/fmax/площадь не запускались;
+покрытие не заявлено. Исторические hosted прогоны (`NUMBER=1` 7 001 021
+retired; задание MONSYS 880 206 границ retire; BEMSH 1 043 000 retired)
+доказывают функциональную семантику на стенде, а не native OS boot.
 
-### 7.2. Source list and phase contract
+### 7.2. Список исходников и контракт фаз
 
-CPU source list: `archive/synth/cpu/besm6_cpu.f`; full top:
+Список исходников CPU: `archive/synth/cpu/besm6_cpu.f`; полный top:
 `synth/complete/besm6_complete.f`.
 
-- **CPU/core:** `besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_alu.sv`,
+- **CPU/ядро:** `besm6_pkg.sv`, `besm6_decoder.sv`, `besm6_alu.sv`,
   `besm6_address_unit.sv`, `besm6_arch_regs.sv`, `besm6_memory_if.sv`,
   `besm6_control.sv`, `besm6_core.sv`, `besm6_fpu.sv`, `besm6_extracode.sv`,
   `besm6_cpu_top.sv`.
@@ -1322,30 +1351,30 @@ CPU source list: `archive/synth/cpu/besm6_cpu.f`; full top:
   `besm6_guest_mmio.sv`, `besm6_boot_copy.sv`, `besm6_soc_top.sv`,
   `besm6_soc_complete_top.sv`.
 
-`besm6_soc_top` is the first slice (`besm6_cpu_top → besm6_bus →
-besm6_mem_controller → SRAM` + boot ROM read-overlay); MMU, IRQ, DRAM,
-UART/timer, bridge and hosted tiles are not in it; `besm6_periph_bridge` and the
-new SoC blocks are not in `besm6_rtl.f`. `besm6_soc_complete_top` unifies CPU,
-MMU path, hosted services, IRQ and peripherals — the official synthesis-
-readiness top.
+`besm6_soc_top` — первый срез (`besm6_cpu_top → besm6_bus →
+besm6_mem_controller → SRAM` + read-overlay boot ROM); MMU, IRQ, DRAM,
+UART/таймер, мост и hosted-плитки в него не входят; `besm6_periph_bridge` и
+новые блоки SoC отсутствуют в `besm6_rtl.f`. `besm6_soc_complete_top`
+объединяет CPU, путь MMU, hosted-сервисы, IRQ и периферию — официальный top
+готовности к синтезу.
 
-CPU phase contract:
+Контракт фаз CPU:
 
-1. RPK/IDLE — half-word fetch and decode.
-2. PVR — capture W and advance K/H.
-3. SPOP — operand address, `req`, wait for `ready`.
+1. RPK/IDLE — выборка полуслова и декодирование.
+2. PVR — захват W и продвижение K/H.
+3. SPOP — адрес операнда, `req`, ожидание `ready`.
 4. IZOP — ALU/FPU, store, extracode.
-5. RETIRE — publish A/Y/R/C/M, branch, `retired`.
+5. RETIRE — публикация A/Y/R/C/M, ветвление, `retired`.
 
-C-active (historical ApplyC) applies to the address field before effective
-address/branch. A left extracode after RETIRE skips the right half (`K+1, H=0`).
-Address 0 reads as zero; a store there is ignored.
+C-active (исторический ApplyC) применяется к полю адреса до эффективного
+адреса/ветвления. Левый extracode после RETIRE пропускает правую половину
+(`K+1, H=0`). Адрес 0 читается как ноль; запись туда игнорируется.
 
-### 7.3. Export/elaboration
+### 7.3. Экспорт/elaboration
 
-Yosys + Slang plugin is the standard path. The native Yosys frontend fails on
-`import` in `sv/rtl/cpu/besm6_decoder.sv:59`; that is a frontend limitation, not
-proof that mapping is impossible. Slang bypasses it.
+Yosys + плагин Slang — стандартный путь. Нативный фронтенд Yosys падает на
+`import` в `sv/rtl/cpu/besm6_decoder.sv:59`; это ограничение фронтенда, а не
+доказательство невозможности mapping. Slang обходит это.
 
 ```powershell
 # CPU-only: -f archive/synth/cpu/besm6_cpu.f --top besm6_core
@@ -1353,10 +1382,10 @@ proof that mapping is impossible. Slang bypasses it.
 yosys -Q -m slang -p "read_slang -j 1 --unroll-limit 16000 --single-unit -f <source-list>; hierarchy -check -top <top>; proc; opt -full; memory_map; opt; techmap; opt; check; stat; write_verilog -noexpr -noattr <out>.v"
 ```
 
-CPU-only passes; the full top on the current tree fails before writing a netlist
-(§7.5). `read_slang` flattens the SoC, so hosted services cannot be blackboxed
-after elaboration. A bounded full-SoC path uses `sv2v` (keeps hierarchy), then
-native Yosys + `blackbox`:
+CPU-only проходит; полный top на текущем дереве падает до записи netlist
+(§7.5). `read_slang` уплощает (flatten) SoC, поэтому hosted-сервисы нельзя
+blackbox после elaboration. Ограниченный путь полного SoC использует `sv2v`
+(сохраняет иерархию), затем нативный Yosys + `blackbox`:
 
 ```powershell
 $files = Get-Content synth/complete/besm6_complete.f |
@@ -1368,35 +1397,37 @@ yosys -Q -l generic_bb_sv2v.log -p `
   "read_verilog -sv all_sv2v.v; hierarchy -check -top besm6_soc_complete_top; blackbox besm6_math; blackbox besm6_print; blackbox besm6_media; proc; opt -full; memory_map; opt; techmap; opt; check; stat -hierarchy; stat -tech cmos; write_verilog -noexpr -noattr besm6_soc_complete_generic_bb_sv2v.v"
 ```
 
-The generic netlist reads back with `share/yosys/simcells.v` + blackbox stubs
-(0 problems). This is structural readback, not standalone Verilog for OpenSTA:
-it contains `$_AND_`, `$_MUX_`, `$_DFF_*` and other internal cells. A mapped flow
-needs `abc -liberty` (or vendor mapper) and real Liberty; Liberty is absent.
+Generic netlist читается обратно с `share/yosys/simcells.v` + заглушками
+blackbox (0 проблем). Это структурное чтение, а не автономный Verilog для
+OpenSTA: он содержит `$_AND_`, `$_MUX_`, `$_DFF_*` и другие внутренние ячейки.
+Для mapped потока нужны `abc -liberty` (или вендорный mapper) и реальный
+Liberty; Liberty отсутствует.
 
-Functional check: current full suite on `41b89c8` — **348 ran, 346 OK, 2
-skipped, 0 failures/errors** (both skips are opt-in long pipeline `.dub`); HEAD
-`0fbdab3` — 80 tests OK, 2 skipped. Directed: bus 119, DRAM 60, boot ROM 271,
-UART/timer 24, bridge 78, MMU 40, IRQ/supervisor 18, first SoC top 5.
-Retire trace (`+TRACE=1`) and memory (`+DUMPMEM=...`) are compared with C# via
-`tools/rtl_retire_compare.py`; 500 000/1 000 000-instruction slices matched
-registers and 32768 words. The historical `NUMBER=1` STOP (7 001 021 retired,
-`K=0o430`) used `+DEBUGCONT` — a TB plusarg, not RTL and not native boot; the
-7M run without it is in §2.4. `*67` watchpoints are covered by unit tests.
+Функциональная проверка: текущий полный набор на `41b89c8` — **348 ran, 346 OK,
+2 skipped, 0 failures/errors** (оба skip — опциональные длинные pipeline
+`.dub`); HEAD `0fbdab3` — 80 тестов OK, 2 skipped. Направленные: bus 119,
+DRAM 60, boot ROM 271, UART/таймер 24, мост 78, MMU 40, IRQ/супервизор 18,
+первый top SoC 5. Трассировка retire (`+TRACE=1`) и память (`+DUMPMEM=...`)
+сравниваются с C# через `tools/rtl_retire_compare.py`; срезы в
+500 000/1 000 000 инструкций совпали по регистрам и 32768 словам.
+Исторический STOP `NUMBER=1` (7 001 021 retired, `K=0o430`) использовал
+`+DEBUGCONT` — plusarg TB, не RTL и не native boot; прогон на 7M без него — в
+§2.4. Watchpoint `*67` покрыты юнит-тестами.
 
-### 7.4. Lint and structural checks
+### 7.4. Lint и структурные проверки
 
-| Check | Status |
+| Проверка | Статус |
 |---|---|
-| Full-top Slang structural check | **PASS** on audit snapshot: 0 errors, **1 warning, 0 problems** |
-| CPU-only Slang | **0 warnings / 0 problems** |
-| Verilator full-top lint, current tree | **0 warnings**, 0 `%Error` (`c577dcf`, media width cleanup) |
-| Native Yosys frontend | **FAIL**: `import` at `sv/rtl/cpu/besm6_decoder.sv:59` |
+| Структурная проверка Slang полного top | **PASS** на снапшоте аудита: 0 ошибок, **1 предупреждение, 0 проблем** |
+| Slang CPU-only | **0 предупреждений / 0 проблем** |
+| Lint Verilator полного top, текущее дерево | **0 предупреждений**, 0 `%Error` (`c577dcf`, очистка ширины media) |
+| Нативный фронтенд Yosys | **FAIL**: `import` в `sv/rtl/cpu/besm6_decoder.sv:59` |
 | OpenSTA (`sta`) | **MISSING** |
-| Timing Liberty | **MISSING** |
+| Liberty тайминга | **MISSING** |
 | Mapped gate-level netlist | **MISSING** |
-| Non-placeholder target SDC | **MISSING** (only the old placeholder) |
-| STA actually run | **No** |
-| Timing/area/fmax claim | **None** |
+| Целевой SDC без placeholder | **MISSING** (только старый placeholder) |
+| STA реально запускался | **Нет** |
+| Заявление о тайминге/площади/fmax | **Нет** |
 
 ```powershell
 pwsh -NoProfile -File synth/complete/run_slang_check.ps1
@@ -1404,218 +1435,226 @@ pwsh -NoProfile -File synth/complete/run_verilator_lint.ps1
 pwsh -NoProfile -File synth/complete/audit_synth_tools.ps1
 ```
 
-`run_slang_check.ps1` exits 0 (`Build succeeded: 0 errors, 1 warning`),
-`check -assert` 0 problems; `run_verilator_lint.ps1` exits 0, current tree 0
-warnings; `run_yosys.ps1` exits 1 on the native frontend. The only full-top Slang
-warning is:
+`run_slang_check.ps1` завершается с кодом 0 (`Build succeeded: 0 errors, 1
+warning`), `check -assert` 0 проблем; `run_verilator_lint.ps1` завершается с
+кодом 0, текущее дерево 0 предупреждений; `run_yosys.ps1` завершается с кодом 1
+на нативном фронтенде. Единственное предупреждение Slang полного top:
 
 ```text
 sv\rtl\services\besm6_media.sv:1121: Warning: asynchronous load value missing for variable
   '\u_xc.u_media.p_attach.i'
 ```
 
-Historical 180/204 Verilator warnings are snapshots (`a81ba8f`/before cleanup),
-**not** current status. Current lint is not coverage or timing closure. Slang
-`check -assert` is word-level structural evidence, not proof of timing,
-reset-domain correctness or synthesizability.
+Исторические 180/204 предупреждения Verilator — снапшоты (`a81ba8f`/до
+очистки), **не** текущий статус. Текущий lint — не покрытие и не timing closure.
+Slang `check -assert` — структурное доказательство на уровне слов, а не
+доказательство тайминга, корректности доменов сброса или синтезируемости.
 
-### 7.5. Generic synthesis numbers
+### 7.5. Числа generic синтеза
 
-All are **generic Yosys cells**, not LUT, µm², gates or fmax. CMOS-proxy
-(`stat -tech cmos`) is a built-in Yosys estimate, not library area. No mapped
-netlist or STA.
+Все — **generic ячейки Yosys**, не LUT, µm², вентили или fmax. CMOS-proxy
+(`stat -tech cmos`) — встроенная оценка Yosys, а не площадь библиотеки. Нет
+mapped netlist или STA.
 
-| Object | Cells | FF | Conditions |
+| Объект | Ячейки | FF | Условия |
 |---|---:|---:|---|
-| CPU `besm6_core` | **180 831** | **1 238** | Yosys + Slang, CPU-only, lean generic; readback clean |
-| SoC `besm6_soc_complete_top` | **218 153** | **5 640** | sv2v + native Yosys, math/print/media black-boxed; 218 150 generic + 3 black-box |
-| Pipeline `besm6_core_pipe` (retimed FPU) | **106 915** | **2 986** | current pipeline, generic pre-ABC |
-| Pipeline M4a (history) | 190 925 | 2 351 | before retimed FPU |
+| CPU `besm6_core` | **180 831** | **1 238** | Yosys + Slang, CPU-only, lean generic; readback чистый |
+| SoC `besm6_soc_complete_top` | **218 153** | **5 640** | sv2v + нативный Yosys, math/print/media в blackbox; 218 150 generic + 3 black-box |
+| Pipeline `besm6_core_pipe` (retimed FPU) | **106 915** | **2 986** | текущий pipeline, generic pre-ABC |
+| Pipeline M4a (история) | 190 925 | 2 351 | до retimed FPU |
 
-M4a → retimed FPU: **−84 010 cells / +635 FF** — long DIV/PACK loops stopped
-being combinational; FSM/result state was added. This is a generic pre-ABC
-delta, not area. E64 finish (microcode) was **NO-GO**: +31.7 % cells, +59.1 % FF;
-the track stopped.
+M4a → retimed FPU: **−84 010 cells / +635 FF** — длинные циклы DIV/PACK
+перестали быть комбинационными; добавлено состояние FSM/результата. Это
+generic pre-ABC дельта, а не площадь. Завершение E64 (микрокод) было **NO-GO**:
++31.7 % cells, +59.1 % FF; направление остановлено.
 
-New pre-ABC9 AIG data point: `besm6_core` CPU-only mapping before ABC9 is
-**308 176 AIG AND gates**. ABC9 did not finish in ~3 hours, so there is no
-technology mapping. This is **not** mapped LUT/fmax or area: 308 176 is AIG
-(AND nodes) before ABC9, not LUT count, delay or slack. A rough post-LUT6
-estimate is **~50–80k LUT6**; it is an **estimate**, not a measurement, and must
-not enter area/fmax/timing claims without `abc -liberty` + STA.
+Новая точка данных pre-ABC9 AIG: mapping `besm6_core` CPU-only до ABC9 —
+**308 176 AIG AND gates**. ABC9 не завершился за ~3 часа, поэтому
+технологического mapping нет. Это **не** mapped LUT/fmax или площадь: 308 176 —
+это AIG (AND-узлы) до ABC9, не число LUT, задержка или slack. Грубая оценка
+после LUT6 — **~50–80k LUT6**; это **оценка**, не измерение, и она не должна
+входить в заявления о площади/fmax/тайминге без `abc -liberty` + STA.
 
-Full-SoC generic flow limits:
+Ограничения generic потока полного SoC:
 
-| Flow | Result |
+| Поток | Результат |
 |---|---|
-| Yosys + Slang, CPU-only (`besm6_core`), lean | **PASS** (generic cells, readback clean) |
-| Yosys + Slang, full SoC, `synth -noabc` | **FAIL** — `0xC00000FD` stack overflow in SAT `share` after ~2 h 50 min |
-| Yosys + Slang, full SoC, lean | **FAIL** — exit 3 inside `techmap` (192-bit math lowering) |
-| Same with 64 MiB-stack Yosys | **FAIL** — identical exit 3, so not stack depth |
-| sv2v → native Yosys, full SoC, hosted black-boxed | **PASS** (generic cells, readback clean) |
+| Yosys + Slang, CPU-only (`besm6_core`), lean | **PASS** (generic ячейки, readback чистый) |
+| Yosys + Slang, полный SoC, `synth -noabc` | **FAIL** — переполнение стека `0xC00000FD` в SAT `share` через ~2 ч 50 мин |
+| Yosys + Slang, полный SoC, lean | **FAIL** — код 3 внутри `techmap` (понижение 192-битной арифметики) |
+| То же с Yosys на 64 MiB стека | **FAIL** — тот же код 3, значит дело не в глубине стека |
+| sv2v → нативный Yosys, полный SoC, hosted в blackbox | **PASS** (generic ячейки, readback чистый) |
 
-A full-SoC netlist was obtained only through the bounded black-box path
-(`besm6_math`/`besm6_print`/`besm6_media` logic **not synthesised**). This is a
-first gate, not full-design closure. Warnings: 17 (memory inferred as registers,
-two non-constant async resets); `sv2v` — 48-bit literal truncation in
-`besm6_core.sv:926`. Not fixed.
+Netlist полного SoC получен только ограниченным путём blackbox (логика
+`besm6_math`/`besm6_print`/`besm6_media` **не синтезирована**). Это первый
+гейт, а не closure полного дизайна. Предупреждения: 17 (память выведена как
+регистры, два неконстантных async reset); `sv2v` — усечение 48-битного литерала
+в `besm6_core.sv:926`. Не исправлено.
 
-### 7.6. Mapped synthesis / STA gate
+### 7.6. Гейт mapped синтеза / STA
 
 ```powershell
 pwsh -NoProfile -File synth/complete/audit_synth_tools.ps1 -Strict
 # exit 127: first mapped-netlist gate is not ready
 ```
 
-The first real work item is external to RTL: choose a target, obtain matching
-Liberty and a working OpenSTA, fill
-`synth/complete/targets/<target>.json`. Until these exist, any timing attempt
-stops at `RESULT: BLOCKED`.
+Первый реальный рабочий пункт внешний по отношению к RTL: выбрать цель,
+получить соответствующий Liberty и рабочий OpenSTA, заполнить
+`synth/complete/targets/<target>.json`. Пока этого нет, любая попытка тайминга
+останавливается на `RESULT: BLOCKED`.
 
-`run_sta.ps1` refuses to run until all inputs are present and valid:
+`run_sta.ps1` отказывается запускаться, пока все входы не присутствуют и не
+валидны:
 
-1. **Completed target manifest** — `targetName`, `kind` (`asic`/`fpga`),
-   `top`/`netlist.topModule`, technology (libraryId, corner, Liberty files;
-   voltage/temp for ASIC or device/package/speedGrade for FPGA), netlist
-   (path, producer, version, `mapped=true`), constraints (SDC, clock/reset/I/O,
-   false paths), `blackBoxPolicy`, `memoryPolicy`, optional `tool.opensta`.
-   The example contains nulls and gives `RESULT: BLOCKED` with missing fields.
-2. **Real Liberty** matching the netlist cells and containing `library (...)`;
-   generic Yosys cells (`$_AND_`, `$_DFF_`, `$_MUX_`, `$_NOT_`, `$_OR_`,
-   `$_XOR_`) are rejected; a `.lib` that does not match the netlist is not a
-   usable input.
-3. **Mapped gate-level netlist** declaring `module besm6_soc_complete_top` (or
-   manifest `top`), produced by real mapping (`yosys` + `abc -liberty`, Vivado,
-   Quartus, …), with no `$_*` cells and linking with Liberty, including black
-   boxes. No such file exists.
-4. **Target SDC** from
+1. **Заполненный манифест цели** — `targetName`, `kind` (`asic`/`fpga`),
+   `top`/`netlist.topModule`, технология (libraryId, corner, файлы Liberty;
+   voltage/temp для ASIC или device/package/speedGrade для FPGA), netlist
+   (путь, производитель, версия, `mapped=true`), ограничения (SDC,
+   clock/reset/I/O, false paths), `blackBoxPolicy`, `memoryPolicy`, опциональный
+   `tool.opensta`. Пример содержит null и даёт `RESULT: BLOCKED` с
+   отсутствующими полями.
+2. **Реальный Liberty**, соответствующий ячейкам netlist и содержащий
+   `library (...)`; generic ячейки Yosys (`$_AND_`, `$_DFF_`, `$_MUX_`,
+   `$_NOT_`, `$_OR_`, `$_XOR_`) отвергаются; `.lib`, не соответствующий
+   netlist, не является пригодным входом.
+3. **Mapped gate-level netlist**, объявляющий `module besm6_soc_complete_top`
+   (или `top` из манифеста), полученный реальным mapping (`yosys` +
+   `abc -liberty`, Vivado, Quartus, …), без ячеек `$_*` и связываемый с
+   Liberty, включая black boxes. Такого файла нет.
+4. **Целевой SDC** из
    `pwsh -NoProfile -File synth/complete/New-TargetSdc.ps1 -TargetSpec ...`.
-   Real values required; `run_sta.ps1` rejects `PLACEHOLDER`, `TODO`, `TBD`,
-   `@TOKEN@`. The old `besm6_complete.sdc` (100 MHz, 0.25 ns uncertainty, 2 ns
-   I/O) is a placeholder. A uniform I/O budget is not a signoff set.
-5. **OpenSTA** — a working `sta`. Not in the Windows OSS CAD Suite; no WSL/
-   Docker fallback. Installing/building it is a separate prerequisite.
-6. **Black-box policy** for hosted math/print/media (`u_xc.u_math`,
-   `u_xc.u_print`, `u_xc.u_media`): `synthesize-all` (the only mode that can
-   support a claim that hosted logic was timed), `hosted-services` (black-box
-   the three; the report excludes those paths and must say so),
-   `explicit-module-list` (each box + justification). Black-boxing does not
-   remove the need to link the rest with Liberty; it is not full-design closure.
-7. **Memory mapping policy** — main SRAM top-level `sram_*`
-   (`external-top-ports`); media image `media_mem_*`
-   (`external-top-ports`); boot ROM constant `localparam`/`case`, no
-   `$readmemh`/`initial`; scratch arrays — math buffers (64 B × 3), print line
-   buffer (128 B), memory-controller queue, MMU tables
-   (`inferred-distributed-ram`, `inferred-block-ram`/`technology-macro`). Block
-   RAM/macro needs a model and wrapper in gate inputs. The current top leaves
-   large SRAM and media image outside RTL, so no external SRAM macro is needed
-   for the first gate.
+   Требуются реальные значения; `run_sta.ps1` отвергает `PLACEHOLDER`, `TODO`,
+   `TBD`, `@TOKEN@`. Старый `besm6_complete.sdc` (100 MHz, неопределённость
+   0.25 ns, I/O 2 ns) — placeholder. Единый бюджет I/O — не набор для signoff.
+5. **OpenSTA** — рабочий `sta`. Его нет в Windows OSS CAD Suite; нет
+   fallback WSL/Docker. Установка/сборка — отдельное предварительное условие.
+6. **Политика black-box** для hosted math/print/media (`u_xc.u_math`,
+   `u_xc.u_print`, `u_xc.u_media`): `synthesize-all` (единственный режим,
+   способный поддержать заявление, что hosted-логика рассчитана по таймингу),
+   `hosted-services` (blackbox этих трёх; отчёт исключает эти пути и должен
+   это указывать), `explicit-module-list` (каждый box + обоснование).
+   Blackbox не снимает необходимость связать остальное с Liberty; это не
+   closure полного дизайна.
+7. **Политика отображения памяти** — основная SRAM верхнего уровня `sram_*`
+   (`external-top-ports`); образ media `media_mem_*` (`external-top-ports`);
+   константа boot ROM `localparam`/`case`, без `$readmemh`/`initial`; массивы
+   scratch — буферы math (64 B × 3), буфер строки печати (128 B), очередь
+   контроллера памяти, таблицы MMU (`inferred-distributed-ram`,
+   `inferred-block-ram`/`technology-macro`). Block RAM/макросу нужна модель и
+   обёртка во входах гейта. Текущий top оставляет большую SRAM и образ media
+   вне RTL, поэтому для первого гейта внешний макрос SRAM не нужен.
 
-`run_sta.ps1` exit codes: `0` STA completed and report has slack values; `3`
-OpenSTA exited 0 but no slack report; `127` blocked in preflight (missing/invalid
-input); other — OpenSTA failed, see log. Exit 0 means "report produced", **not**
-"timing closed". Legacy `run_opensta.ps1` is diagnostic only: it checks four
-files but does not require a target manifest, does not reject placeholder SDC
-and does not require a mapped (non-`$_*`) netlist; it is not a readiness gate.
+Коды выхода `run_sta.ps1`: `0` STA завершён и в отчёте есть значения slack;
+`3` OpenSTA завершился с кодом 0, но отчёта slack нет; `127` блокировка в
+preflight (отсутствующий/невалидный вход); другие — сбой OpenSTA, см. лог.
+Код 0 означает «отчёт создан», **не** «тайминг закрыт». Legacy
+`run_opensta.ps1` только диагностический: проверяет четыре файла, но не требует
+манифеста цели, не отвергает placeholder SDC и не требует mapped netlist
+(без `$_*`); это не гейт готовности.
 
-Tool audit: portable tools live in user TEMP, no system-wide changes.
-`audit_synth_tools.ps1` sets `YOSYSHQ_ROOT`, `VERILATOR_ROOT` and suite
-`bin`/`lib` for its process only.
+Аудит инструментов: портируемые инструменты живут в TEMP пользователя, без
+общесистемных изменений. `audit_synth_tools.ps1` задаёт `YOSYSHQ_ROOT`,
+`VERILATOR_ROOT` и `bin`/`lib` suite только для своего процесса.
 
-**Available:** Yosys `0.71+140` (git `0aea618d4`), Yosys Slang plugin and Slang
-standalone `12.1.0+42710c788`, Verilator `5.055 devel`
-(`v5.054-449-g0697660a6`), sv2v `0.0.13`, Icarus `12.0 (devel)` (project
-baseline) and `14.0 (devel)` (suite), SBY `v0.71-7-gb21f778`, nextpnr-ice40
-`0.11.1-134-ge8cf7979`, ABC `1.01` (2026-11-28).
+**Доступно:** Yosys `0.71+140` (git `0aea618d4`), плагин Yosys Slang и
+автономный Slang `12.1.0+42710c788`, Verilator `5.055 devel`
+(`v5.054-449-g0697660a6`), sv2v `0.0.13`, Icarus `12.0 (devel)` (базовая
+линия проекта) и `14.0 (devel)` (suite), SBY `v0.71-7-gb21f778`,
+nextpnr-ice40 `0.11.1-134-ge8cf7979`, ABC `1.01` (2026-11-28).
 
-**MISSING:** OpenSTA (not in Windows OSS CAD Suite 20261130), Liberty (no
-`.lib`/`.liberty` in `synth/`, `hardware/chips/`, `hardware/chip_specs/`, suite
-`share/`), mapped netlist (none under `synth/`), Vivado, Quartus, WSL/Docker.
-Suite: `oss-cad-suite-windows-x64-20261130.tgz`.
+**MISSING:** OpenSTA (нет в Windows OSS CAD Suite 20261130), Liberty (нет
+`.lib`/`.liberty` в `synth/`, `hardware/chips/`, `hardware/chip_specs/`,
+`share/` suite), mapped netlist (нет под `synth/`), Vivado, Quartus,
+WSL/Docker. Suite: `oss-cad-suite-windows-x64-20261130.tgz`.
 
-Order of work: clean snapshot → choose library and obtain Liberty/OpenSTA →
-fill manifest and generate SDC → mapped netlist (`abc -liberty` or vendor) →
-black-box/memory policy → run gate and triage link/clock/reset → fix RTL →
-CDC/RDC, multi-corner, back-annotation, hardware signoff. Roughly 4–20+ working
-days to the first STA report; signoff is a separate stage. The short path is an
-ASIC-style open-source flow (Yosys + OpenSTA + matching open-cell Liberty),
-because Vivado/Quartus/OpenSTA are not installed. FPGA flow still needs a real
-timing model; a vendor P&R report is a different claim.
+Порядок работ: чистый снапшот → выбрать библиотеку и получить
+Liberty/OpenSTA → заполнить манифест и сгенерировать SDC → mapped netlist
+(`abc -liberty` или вендор) → политика black-box/памяти → запустить гейт и
+разобрать link/clock/reset → исправить RTL → CDC/RDC, мультикорнер,
+back-annotation, аппаратный signoff. Примерно 4–20+ рабочих дней до первого
+отчёта STA; signoff — отдельная стадия. Короткий путь — ASIC-подобный
+open-source поток (Yosys + OpenSTA + соответствующий open-cell Liberty), потому
+что Vivado/Quartus/OpenSTA не установлены. Потоку FPGA всё ещё нужна реальная
+модель тайминга; отчёт вендорного P&R — другое заявление.
 
-Explicit non-claims: no mapped synthesis/technology mapping/area/µm²/fmax —
-218 153-cell SoC, 180 831/1 238 CPU and 308 176 AIG AND gates before ABC9 are
-not mapped results; ~50–80K LUT6 is only an estimate. OpenSTA never ran,
-`timingStatus=unknown`. Slang `check -assert` is word-level structural evidence.
-Verilator 0 warnings is lint, not coverage/timing. The native Yosys failure is a
-frontend limitation. Native MONSYS OS boot, FPGA/board bring-up and a physical
-tape controller are excluded; this is not hardware boot/silicon signoff.
+Явные non-claims: нет mapped синтеза/технологического mapping/площади/µm²/fmax —
+218 153-ячеечный SoC, CPU 180 831/1 238 и 308 176 AIG AND gates до ABC9 — не
+mapped результаты; ~50–80K LUT6 — только оценка. OpenSTA никогда не
+запускался, `timingStatus=unknown`. Slang `check -assert` — структурное
+доказательство на уровне слов. 0 предупреждений Verilator — это lint, не
+покрытие/тайминг. Отказ нативного Yosys — ограничение фронтенда. Native MONSYS
+OS boot, FPGA/bring-up платы и физический ленточный контроллер исключены; это не
+аппаратная загрузка/silicon signoff.
 
-### 7.7. KR1554 qualification state
+### 7.7. Состояние квалификации KR1554
 
-Status: **`provisional-secondary`**. `timingStatus="unknown"`,
-`hardwareOsBootProven=false`. Secondary/user-supplied data is separated from
-anything requiring a primary artifact; secondary delays are **not** timing
-closure and are not transferred into the netlist.
+Статус: **`provisional-secondary`**. `timingStatus="unknown"`,
+`hardwareOsBootProven=false`. Вторичные/предоставленные пользователем данные
+отделены от всего, что требует первичного артефакта; вторичные задержки — **не**
+timing closure и не переносятся в netlist.
 
-Known with "secondary/user-supplied": KR1554 series — CMOS, 2–6 V supply;
-3.3 V ±0.3 V and 5 V ±10 %; −45..+85 °C; static current ≤4 µA (simple) /
-≤8 µA (MSI); output drive ≥24 mA at 4.5 V/3.86 V and ≥12 mA at 3 V/2.56 V;
-DIP 14/16/20; V+ on the highest pin, GND on the pin equal to half the highest.
-Sources: user data, lib.qrz.ru, riostat.ru. KR1554LA3 — 4× 2-input NAND,
-package 201.14-1, TU `АДБК.431200.005-01ТУ`; secondary 74AC00 analogue. From the
-Bitran-hosted PDF only pin classes are known: inputs 1,2,4,5,9,10,12,13; outputs
-3,6,8,11; GND 7; V+ 14. Gate signal names are unreliable and **not asserted**.
-Conditional values: `VIL ≤ 1.65 V`, `VIH ≥ 3.85 V` at `Cn=50 pF, Up=5.5 V`;
-`VOL ≤ 0.32 V`, `VOH ≥ 4.86 V` at `Iout=−24 mA` **as printed** (polarity needs
-the original scan); `Ipot ≤ 4 µA` at 5.5 V; `Cin=4.5 pF`; `Cn ≤ 500 pF`.
-Bitran delays: ≤6.5 ns turn-on, ≤8 ns turn-off at `Cn=50 pF, Up=4.5 V`.
-texnic.ru gives 8.5 ns without conditions; the conflict is not merged. No number
-is connected to the netlist.
+Известно с пометкой "secondary/user-supplied": серия KR1554 — CMOS, питание
+2–6 V; 3.3 V ±0.3 V и 5 V ±10 %; −45..+85 °C; статический ток ≤4 µA (простые) /
+≤8 µA (MSI); выходной ток ≥24 mA при 4.5 V/3.86 V и ≥12 mA при 3 V/2.56 V;
+DIP 14/16/20; V+ на самом высоком выводе, GND на выводе, равном половине
+самого высокого. Источники: данные пользователя, lib.qrz.ru, riostat.ru.
+KR1554LA3 — 4× 2-входовый NAND, корпус 201.14-1, ТУ `АДБК.431200.005-01ТУ`;
+вторичный аналог 74AC00. Из PDF, размещённого Bitran, известны только классы
+выводов: входы 1,2,4,5,9,10,12,13; выходы 3,6,8,11; GND 7; V+ 14. Имена
+сигналов вентилей ненадёжны и **не утверждаются**. Условные значения:
+`VIL ≤ 1.65 V`, `VIH ≥ 3.85 V` при `Cn=50 pF, Up=5.5 V`;
+`VOL ≤ 0.32 V`, `VOH ≥ 4.86 V` при `Iout=−24 mA` **как напечатано** (полярность
+требует оригинального скана); `Ipot ≤ 4 µA` при 5.5 V; `Cin=4.5 pF`;
+`Cn ≤ 500 pF`. Задержки Bitran: ≤6.5 ns включение, ≤8 ns выключение при
+`Cn=50 pF, Up=4.5 V`. texnic.ru даёт 8.5 ns без условий; конфликт не
+объединён. Ни одно число не подключено к netlist.
 
-Candidate types (notes, not pinout): KR1554TL2 (74AC14, 6 Schmitt inverters;
-2102.14-1; TU `АДБК.431200.005ТУ`); KR1554KP2 (74AC153; 402.16-32 or 5119.16-А;
-TU `АЕЯР.431200.182-11ТУ`); KR1554IR40 (74AC533, 20 pins; TU
-`АЕЯР.431200.182-14ТУ`; fmax 60 MHz, secondary); KR1554IR41 (74AC534, 20 pins;
-same TU; fmax 100 MHz, secondary). Exact pinout not found; missing pin numbers
-are not invented.
+Типы-кандидаты (заметки, не цоколёвка): KR1554TL2 (74AC14, 6 инверторов
+Шмитта; 2102.14-1; ТУ `АДБК.431200.005ТУ`); KR1554KP2 (74AC153; 402.16-32 или
+5119.16-А; ТУ `АЕЯР.431200.182-11ТУ`); KR1554IR40 (74AC533, 20 выводов; ТУ
+`АЕЯР.431200.182-14ТУ`; fmax 60 MHz, secondary); KR1554IR41 (74AC534, 20
+выводов; то же ТУ; fmax 100 MHz, secondary). Точная цоколёвка не найдена;
+отсутствующие номера выводов не выдумываются.
 
-Open primary artifacts: manufacturer passport/TU scan with exact pinout and
-polarities; `tPLH/tPHL` min/typ/max at 3.3 V and 5 V; fan-out/load and
-capacitive limits; power/current vs temperature; package and order codes;
-assembly/qualification data. Board-level checklist: DRAM RAS/CAS AC times;
-refresh/arbitration; bus buffers/direction/load; clocking/reset/power sequence;
-full-netlist timing closure with passport delays (secondary 6.5/8/8.5 ns not
-accepted).
+Открытые первичные артефакты: скан паспорта/ТУ производителя с точной
+цоколёвкой и полярностями; min/typ/max `tPLH/tPHL` при 3.3 V и 5 V;
+fan-out/нагрузка и ёмкостные пределы; мощность/ток от температуры; корпус и
+коды заказа; данные сборки/квалификации. Чек-лист уровня платы: AC-времена
+DRAM RAS/CAS; refresh/арбитраж; буферы/направление/нагрузка шины;
+последовательность тактирования/сброса/питания; timing closure полного netlist
+с паспортными задержками (вторичные 6.5/8/8.5 ns не принимаются).
 
-Readiness recount: old **38.4 %**, new **38.4 %**, date 29.11.2026. Evidence:
-only a secondary-data tracker was created; no primary TU/passport, gate-level
-boot, electrical measurement or timing closure. `verified` is not raised,
-`hardwareOsBootProven=false`, `timingStatus="unknown"`.
+Пересчёт готовности: старый **38.4 %**, новый **38.4 %**, дата 29.11.2026.
+Доказательства: создан только трекер вторичных данных; нет первичного
+ТУ/паспорта, gate-level boot, электрического измерения или timing closure.
+`verified` не повышен, `hardwareOsBootProven=false`, `timingStatus="unknown"`.
 
 ## 8. Non-claims
 
 - `verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown`.
-- No mapped netlist, STA, timing/area closure, CDC/RDC signoff, fmax or power;
-  generic cells are not LUT/µm²/silicon area.
-- No coverage closure: 36 formal tasks are safety proofs; 8 FAIL are expected
-  negative controls; the direct monolithic memory-queue PDR remains UNKNOWN.
-- Hosted math/print/media are not historical hardware controllers; guest
-  MMIO/DMA ABI is provisional.
-- Full native MONSYS OS boot, FPGA/board, pinout, BOM, PCB, electrical
-  qualification and certification are out of the current scope.
-- E64 microcode finish is stopped and not in the remaining effort; old
-  180/184/204/206 lint counts and old readiness percentages are historical.
-- Hybrid Verilator is a fast pre-screen, not cycle-accurate and not media
-  signoff; full-RTL hierarchical is an equivalence path, not acceleration.
+- Нет mapped netlist, STA, closure тайминга/площади, signoff CDC/RDC, fmax или
+  мощности; generic ячейки — не LUT/µm²/площадь кремния.
+- Нет закрытия покрытия: 36 формальных задач — это доказательства
+  безопасности; 8 FAIL — ожидаемые отрицательные контроли; прямой
+  монолитный PDR очереди памяти остаётся UNKNOWN.
+- Hosted math/print/media — не исторические аппаратные контроллеры; guest
+  ABI MMIO/DMA предварителен.
+- Полный native MONSYS OS boot, FPGA/плата, цоколёвка, BOM, PCB, электрическая
+  квалификация и сертификация вне текущего scope.
+- Завершение микрокода E64 остановлено и не входит в оставшиеся работы; старые
+  счётчики lint 180/184/204/206 и старые проценты готовности исторические.
+- Hybrid Verilator — быстрый pre-screen, не cycle-accurate и не media
+  signoff; full-RTL иерархический — путь эквивалентности, не ускорение.
 
-## Sources merged
+## Объединённые источники
 
-- `docs/regression.md` — `.dub` gate, runner, Dhrystone/BEMSH/MONSYS, DMIPS.
-- `docs/cdc-verification.md` — Tang video/UI CDC policy, lint, stress results.
-- `docs/pnr-flow.md` — Tang OSS P&R harness, device strings, smoke measurements.
-- `docs/verilator.md` — full-RTL hierarchical Verilator and blocker history.
-- `docs/multijob-runner.md` — Phase 0 sequential batch runner.
-- `docs/rtl-status.md` — RTL/hosted/simulation layers, export, lint, generic
-  synthesis, mapped/STA gate, KR1554 qualification.
-- `docs/status.md` — living evidence snapshot, folded into §0.
-- `docs/hybrid-media-dpi.md` — hybrid C++ media DPI path, folded into §5.2.
+- `docs/regression.md` — гейт `.dub`, runner, Dhrystone/BEMSH/MONSYS, DMIPS.
+- `docs/cdc-verification.md` — политика CDC Tang video/UI, lint, результаты
+  stress.
+- `docs/pnr-flow.md` — harness OSS P&R Tang, строки устройств, smoke-измерения.
+- `docs/verilator.md` — full-RTL иерархический Verilator и история блокеров.
+- `docs/multijob-runner.md` — последовательный пакетный runner фазы 0.
+- `docs/rtl-status.md` — слои RTL/hosted/симуляции, экспорт, lint, generic
+  синтез, гейт mapped/STA, квалификация KR1554.
+- `docs/status.md` — живой снапшот доказательств, свёрнут в §0.
+- `docs/hybrid-media-dpi.md` — hybrid путь C++ media DPI, свёрнут в §5.2.

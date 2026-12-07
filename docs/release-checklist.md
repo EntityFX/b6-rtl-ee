@@ -1,131 +1,129 @@
-# R0 acceptance checklist
+# Приёмочный чек-лист R0
 
-**Date: 2026-12-06.** This is the single R0 acceptance document. It records
-what was actually run, where the artifacts are, and what is still not checked.
-It links to the canonical layer documents instead of copying their status
-tables: [`verification.md`](verification.md), [`performance.md`](performance.md),
+**Дата: 2026-12-06.** Это единственный документ приёмки R0. Он фиксирует, что
+фактически было запущено, где лежат артефакты и что всё ещё не проверено. Он
+ссылается на канонические документы слоёв вместо копирования их таблиц статуса:
+[`verification.md`](verification.md), [`performance.md`](performance.md),
 [`boards.md`](boards.md), [`monsys.md`](monsys.md),
 [`menu-boot-proof.md`](menu-boot-proof.md), [`timing-gate.md`](timing-gate.md)
-and [`cdc-register.md`](cdc-register.md).
+и [`cdc-register.md`](cdc-register.md).
 
-> **Bottom line: R0 is not accepted.** No hardware was run. A routed
-> measurement-top `.fs` at 8.333 MHz exists, but its pixel domain is below
-> 25 MHz and the run used the `--freq` fallback rather than the per-domain SDC. The end-to-end
-> menu -> real `.dub` job -> RTL machine path is proven through the loader and
-> 70,747 retired instructions, but the **math-off** build then traps at `*50`
-> (hosted math), because the MONSYS job path uses it. The math-on end-to-end
-> run is the R1-MATH baseline and is recorded in §4.6.2; it does not make R0 a
-> math-off release. Everything else in this table is a tool-level or
-> simulation result, not a board or silicon result.
+> **Итог: R0 не принят.** Аппаратура не запускалась. Существует routed `.fs`
+> измерительного top на 8.333 MHz, но его пиксельный домен ниже 25 MHz, а
+> прогон использовал запасной вариант `--freq`, а не по­доменный SDC. Путь
+> end-to-end «меню -> реальное задание `.dub` -> машина RTL» доказан через
+> загрузчик и 70,747 retired-инструкций, но сборка **math-off** затем ловит trap
+> на `*50` (hosted math), потому что путь задания MONSYS его использует.
+> Прогон end-to-end с math-on — это baseline R1-MATH, он записан в §4.6.2; он не
+> делает R0 релизом math-off. Всё остальное в этой таблице — результат уровня
+> инструмента или симуляции, а не результат платы или кремния.
 
-## 1. Release definitions
+## 1. Определения релизов
 
-| Release | Scope | What it must not claim |
+| Релиз | Область | Чего он не должен заявлять |
 |---|---|---|
-| **R0** | First public menu -> selected SD/FAT `.JOB` -> RTL machine run: 8.333 MHz SoC / 25.000 MHz pixel, math off, at least three jobs, cold boot, guest I/O, SD write-back, soak, packed `.fs`. | Full functionality with math off; 20/33 MHz; PLL; native OS boot; hardware acceptance until a board run exists. |
-| **R1-MATH** | Full hosted math (`*50..*56`) on the same machine, at the frequencies the final timing closure supports. | That math-off R0 evidence proves math functionality. Math synthesis/area is a separate gate. |
-| **R1-FAST** | Explicitly faster profile with hosted math tied off (`BESM6_NO_HOSTED_MATH`), currently 8.333 MHz SoC. | Full BESM-6 functionality, 20/33 MHz, or that "faster with math off" is the full release. |
+| **R0** | Первый публичный прогон «меню -> выбранный SD/FAT `.JOB` -> машина RTL»: 8.333 MHz SoC / 25.000 MHz pixel, math off, минимум три задания, холодная загрузка, guest I/O, SD write-back, soak, упакованный `.fs`. | Полную функциональность при math off; 20/33 MHz; PLL; native OS boot; приёмку аппаратуры до появления прогона на плате. |
+| **R1-MATH** | Полный hosted math (`*50..*56`) на той же машине, на частотах, которые поддерживает финальный timing closure. | Что доказательства math-off R0 доказывают функциональность math. Синтез/площадь math — отдельный гейт. |
+| **R1-FAST** | Явно более быстрый профиль с отключённым hosted math (`BESM6_NO_HOSTED_MATH`), сейчас 8.333 MHz SoC. | Полную функциональность БЭСМ-6, 20/33 MHz или что «быстрее при math off» и есть полный релиз. |
 
-R0 is the only release this document gates. R1-MATH and R1-FAST are separate
-releases with separate evidence; a green R0 must never be presented as a green
-R1-MATH.
+R0 — единственный релиз, который гейтит этот документ. R1-MATH и R1-FAST —
+отдельные релизы с отдельными доказательствами; зелёный R0 никогда не должен
+подаваться как зелёный R1-MATH.
 
-## 2. Status vocabulary
+## 2. Словарь статусов
 
-| Status | Meaning in this document |
+| Статус | Значение в этом документе |
 |---|---|
-| **PASS** | The stated check ran and met its threshold **in the stated scope** (simulation, tool-level, or measured artifact). It is not a hardware claim unless the evidence row says hardware. |
-| **FAIL** | The stated check ran and missed its threshold. The failure is not waived because another domain passed. |
-| **NOT CHECKED** | The check did not run, the required artifact is absent, or the supported flow cannot measure it. It is not PASS. |
+| **PASS** | Заявленная проверка выполнена и достигла порога **в заявленной области** (симуляция, уровень инструмента или измеренный артефакт). Это не заявление об аппаратуре, если строка доказательства не говорит «аппаратура». |
+| **FAIL** | Заявленная проверка выполнена и не достигла порога. Отказ не списывается из-за того, что другой домен прошёл. |
+| **NOT CHECKED** | Проверка не выполнялась, требуемый артефакт отсутствует или поддерживаемый поток не может её измерить. Это не PASS. |
 
-Hardware, board, bitstream-load, monitor, real SD card, power-on and soak claims
-are **never** inferred from simulation or from a `.fs` file.
+Заявления об аппаратуре, плате, загрузке bitstream, мониторе, реальной SD-карте,
+включении питания и soak **никогда** не выводятся из симуляции или из файла `.fs`.
 
-### 2.1 Evidence provenance
+### 2.1 Происхождение доказательств
 
-| Item | Value |
+| Пункт | Значение |
 |---|---|
-| Base master | `b8ae98f2b455d67fb8a6f920ac269e6967237249` |
-| End-to-end harness commit | `752dc56c585d5c4407f6617104eee4914d0d48d9` |
-| Blocker/trace harness commit | `17c30c8` (this branch) |
-| Per-domain timing/CDC docs | `c34cbb12e34652928e53dad68fa85575d1eeda69` |
-| Routed 8.33 artifact commit | `037250b` on `fix/138k-pnr` (not merged here) |
-| ASSEM card SHA-256 | `0036c86b1750bdfc2025ed24c23b314137481e6d3abfe07df0fec2e35affdfbe` |
-| ASSEM job drum SHA-256 | `b82d5ad24f997c703c637d2e5d1e72d4f136d54dda2e9655a5406d8a6db4ab89` |
-| MONSYS disk SHA-256 | `e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b` |
+| Базовый master | `b8ae98f2b455d67fb8a6f920ac269e6967237249` |
+| Коммит end-to-end harness | `752dc56c585d5c4407f6617104eee4914d0d48d9` |
+| Коммит harness блокеров/трассировки | `17c30c8` (эта ветка) |
+| Документы по­доменного тайминга/CDC | `c34cbb12e34652928e53dad68fa85575d1eeda69` |
+| Коммит routed-артефакта 8.33 | `037250b` на `fix/138k-pnr` (здесь не слит) |
+| SHA-256 карты ASSEM | `0036c86b1750bdfc2025ed24c23b314137481e6d3abfe07df0fec2e35affdfbe` |
+| SHA-256 барабана задания ASSEM | `b82d5ad24f997c703c637d2e5d1e72d4f136d54dda2e9655a5406d8a6db4ab89` |
+| SHA-256 диска MONSYS | `e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b` |
 
-## 3. R0 gate table
+## 3. Таблица гейтов R0
 
-| Gate | Requirement | Status | Evidence |
+| Гейт | Требование | Статус | Доказательство |
 |---|---|---|---|
-| **R0.1** | Clean/dirty provenance, SHA, params/defines/seed/threads, chipdb/packer versions, input JSON SHA; `.fs` byte-identical over two builds. | **NOT CHECKED** | One routed `.fs` with a full manifest; no second build. See §4.1. |
-| **R0.2** | Three independent `create_clock` domains (50 MHz / 8.333 MHz / 25.000 MHz), automatic binding, per-domain WNS >= 0, intra/inter separated, hold explicit. | **FAIL** | Constraints and binding **PASS**. Routed no-SDC: `clk_soc` **8.603 MHz / 8.333** → **PASS**, ~3.2 % margin; `clk_pix` **19.206 MHz** → **FAIL vs 25 MHz**; `clk_50m` 471 MHz but **unconstrained / NOT CHECKED**. Constrained SDC run **in progress / NOT CHECKED**; hold **FAIL**. See §4.2 and [`timing-gate.md`](timing-gate.md). |
-| **R0.3** | CDC register, synchronizer chains, reset release, bundled-data payload setup, explicit list of what STA does not check; zero unexplained unconstrained paths in the supported STA scope. | **NOT CHECKED** | Register and directed CDC stress PASS; no routed per-domain STA/CDC run. See §4.3 and [`cdc-register.md`](cdc-register.md). |
-| **R0.4** | Power -> menu -> select job -> automatic run of the selected job (selection itself manual). | **NOT CHECKED** | Simulation reaches menu, selection, loader handover and 70,747 retired instructions; the math-off build then traps at `*50`. No power-on or board run. See §4.4. |
-| **R0.5** | At least 3 verified jobs compatible with math-off. | **FAIL** | 0/3. `assem.dub` is proven math-off-incompatible: it traps at `*50` after 70,747 retired. The other two jobs were not run. The hosted 13/13 regression is default-service, not math-off and not this path. See §4.5. |
-| **R0.6** | Guest I/O: reads input, prints with no lost characters. | **FAIL (math-off)** | The math-off run produced 0 `*64` characters because it trapped at `*50`; no STOP. The math-on end-to-end result is in §4.6.2 and belongs to the R1-MATH baseline, not R0. See §4.6. |
-| **R0.7** | SD write-back: correct flush, repeated cycles, no data loss. | **NOT CHECKED** | Loader simulation passes one post-handover write/flush/read cycle; repeated-cycle and hardware write-back are not tested. See §4.7. |
-| **R0.8** | Soak: at least 1 h cyclic load, no hang, error counters zero. | **NOT CHECKED** | Not run. See §4.8 for the plan. |
-| **R0.9** | `.fs` produced, clock/RAM primitive compatibility verified; route completion alone is not enough. | **PASS (measurement artifact)** | Routed `.fs` and `gowin_pack` artifact exist for the measurement top; 222/340 BSRAM, 0 DSP, BUFG 1/1, portable clock dividers. The board-top `.fs` (real Dock CST/VGA pins) and any load are NOT CHECKED. See §4.9. |
-| **R0.10** | Explicit disabled list: hosted math, 20/33 MHz, PLL profile, anything else. | **PASS** | The list is §5. |
+| **R0.1** | Чистое/грязное происхождение, SHA, параметры/define/seed/потоки, версии chipdb/packer, SHA входного JSON; `.fs` побайтово идентичен в двух сборках. | **NOT CHECKED** | Один routed `.fs` с полным манифестом; второй сборки нет. См. §4.1. |
+| **R0.2** | Три независимых домена `create_clock` (50 MHz / 8.333 MHz / 25.000 MHz), автоматическая привязка, по­доменный WNS >= 0, разделение intra/inter, явный hold. | **FAIL** | Ограничения и привязка **PASS**. Routed без SDC: `clk_soc` **8.603 MHz / 8.333** → **PASS**, запас ~3.2 %; `clk_pix` **19.206 MHz** → **FAIL vs 25 MHz**; `clk_50m` 471 MHz, но **не ограничен / NOT CHECKED**. Прогон с ограничивающим SDC **выполняется / NOT CHECKED**; hold **FAIL**. См. §4.2 и [`timing-gate.md`](timing-gate.md). |
+| **R0.3** | Регистр CDC, цепочки синхронизаторов, снятие сброса, setup payload bundled-data, явный список того, что STA не проверяет; ноль необъяснённых неограниченных путей в поддерживаемой области STA. | **NOT CHECKED** | Регистр и направленный CDC stress PASS; routed по­доменного STA/CDC прогона нет. См. §4.3 и [`cdc-register.md`](cdc-register.md). |
+| **R0.4** | Питание -> меню -> выбор задания -> автоматический запуск выбранного задания (сам выбор ручной). | **NOT CHECKED** | Симуляция доходит до меню, выбора, передачи загрузчику и 70,747 retired-инструкций; сборка math-off затем ловит trap на `*50`. Прогона с включением питания или на плате нет. См. §4.4. |
+| **R0.5** | Минимум 3 проверенных задания, совместимых с math-off. | **FAIL** | 0/3. `assem.dub` доказано несовместим с math-off: он ловит trap на `*50` после 70,747 retired. Два других задания не запускались. Hosted-регрессия 13/13 — это default-service, не math-off и не этот путь. См. §4.5. |
+| **R0.6** | Guest I/O: читает ввод, печатает без потери символов. | **FAIL (math-off)** | Прогон math-off выдал 0 символов `*64`, так как поймал trap на `*50`; STOP нет. Результат end-to-end с math-on — в §4.6.2 и относится к baseline R1-MATH, а не R0. См. §4.6. |
+| **R0.7** | SD write-back: корректный flush, повторные циклы, без потери данных. | **NOT CHECKED** | Симуляция загрузчика проходит один цикл запись/flush/чтение после передачи; повторные циклы и аппаратный write-back не тестировались. См. §4.7. |
+| **R0.8** | Soak: минимум 1 ч циклической нагрузки, без зависания, счётчики ошибок нулевые. | **NOT CHECKED** | Не запускался. См. §4.8 о плане. |
+| **R0.9** | `.fs` получен, совместимость примитивов clock/RAM проверена; одного завершения маршрутизации недостаточно. | **PASS (измерительный артефакт)** | Для измерительного top существуют routed `.fs` и артефакт `gowin_pack`; 222/340 BSRAM, 0 DSP, BUFG 1/1, портируемые делители такта. `.fs` board-top (реальные Dock CST/VGA пины) и любая загрузка — NOT CHECKED. См. §4.9. |
+| **R0.10** | Явный список отключённого: hosted math, 20/33 MHz, профиль PLL, всё остальное. | **PASS** | Список — §5. |
 
-## 4. Evidence by gate
+## 4. Доказательства по гейтам
 
-### 4.1 R0.1 provenance and reproducibility
+### 4.1 R0.1 происхождение и воспроизводимость
 
-The routed artifact was produced by the 8.33 MHz measurement flow on the
-`fix/138k-pnr` line. The manifest is the complete provenance record:
+Routed-артефакт получен измерительным потоком 8.33 MHz на линии `fix/138k-pnr`.
+Манифест — это полная запись происхождения:
 
-| Item | Value |
+| Пункт | Значение |
 |---|---|
-| Git HEAD at manifest write | `037250b` |
-| RTL/merge basis | `1cf8a58` + `8e0215f` |
-| `setundef -zero` fold-in | `e1b0cfe` |
-| Manifest | `C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33-x0\pnr-20261206-152206\manifest.md` |
+| Git HEAD на момент записи манифеста | `037250b` |
+| База RTL/слияния | `1cf8a58` + `8e0215f` |
+| Вливание `setundef -zero` | `e1b0cfe` |
+| Манифест | `C:\projects\b6-rtl-ee-138k-pnr\fpga\tang138k\logs\138k-8m33-x0\pnr-20261206-152206\manifest.md` |
 | `.fs` | `...\besm6_tang138k_full_meas_8m33_x0-b0.5-s1.fs`, 41,746,156 bytes |
-| `.fs` SHA-256 | `f37118bf176530499080772930c881585e6db25a3956ef51598474074967fc88` |
-| Routed JSON SHA-256 | `c7659ba24590a2241ec7b0b5dff529e3c2870da43156f8e61372db1894ebfc22` |
-| Report JSON SHA-256 | `20d53b909de56bd812a8b997d2822260680ba467ec0a2c6c11a85dd0c9cc2dbd` |
-| P&R log SHA-256 | `1b6f1f741f4c42d71a2d90851c977ceaa1e68ef086c02ef5b712e3f292dbdd3b` |
-| Netlist SHA-256 | `239850ea5a8dac7e8f01f720fe837831b69700883841bbbb5a8e3a6510cec301` |
-| Pre-zeroed synth JSON SHA-256 | `5491c8f23e9c60dab2f747ca0ba3da3a6dda89b216d87bfd0f52e132f83d025d` |
-| CST SHA-256 | `55d7c23c9fc328a0b1f28d7b8a691b87b996fafe65e2317c436c63267aa7c5f` |
-| Synth recipe SHA-256 | `096de9040a61251757621f79d08dfc46c621a23e9babec1f93ebff5a476144d0` |
-| Filelist SHA-256 | `6c01e368e548dd66475f764f9884f062d8546aa26eefdb89f3e3a54fe5f1b7d7` |
-| Clock RTL SHA-256 | `47c88909148662436c46690ae227670a136aa17dcee4f2322e95647cafb678be` |
+| SHA-256 `.fs` | `f37118bf176530499080772930c881585e6db25a3956ef51598474074967fc88` |
+| SHA-256 routed JSON | `c7659ba24590a2241ec7b0b5dff529e3c2870da43156f8e61372db1894ebfc22` |
+| SHA-256 report JSON | `20d53b909de56bd812a8b997d2822260680ba467ec0a2c6c11a85dd0c9cc2dbd` |
+| SHA-256 лога P&R | `1b6f1f741f4c42d71a2d90851c977ceaa1e68ef086c02ef5b712e3f292dbdd3b` |
+| SHA-256 netlist | `239850ea5a8dac7e8f01f720fe837831b69700883841bbbb5a8e3a6510cec301` |
+| SHA-256 synth JSON до обнуления | `5491c8f23e9c60dab2f747ca0ba3da3a6dda89b216d87bfd0f52e132f83d025d` |
+| SHA-256 CST | `55d7c23c9fc328a0b1f28d7b8a691b87b996fafe65e2317c436c63267aa7c5f` |
+| SHA-256 рецепта synth | `096de9040a61251757621f79d08dfc46c621a23e9babec1f93ebff5a476144d0` |
+| SHA-256 filelist | `6c01e368e548dd66475f764f9884f062d8546aa26eefdb89f3e3a54fe5f1b7d7` |
+| SHA-256 RTL тактирования | `47c88909148662436c46690ae227670a136aa17dcee4f2322e95647cafb678be` |
 
-Parameters/defines recorded by the manifest: `CLK_HZ=8_333_333`,
+Параметры/define, записанные манифестом: `CLK_HZ=8_333_333`,
 `SOC_CLK_DIV=6`, `UART_BAUD=115200`, `PLL_IMPL=0`, `MEM_PROFILE=1` (64K),
 `SD_MENU=1`, `DRUM_ON_SD=1`, `PIPE_CORE=1`, `VIDEO_ENABLE=1`,
 `VIDEO_COMPACT=0`, `VIDEO_WIDE128=1`, `HDMI_PHY_IMPL=0`, `MEDIA_PRESENT=1`,
 `MEDIA_WRITABLE=1`, `MEDIA_SD_BASE_SECTOR=24576`,
-`BESM6_NO_HOSTED_MATH=1`; `BESM6_GOWIN_CLKDIV2` not defined. Placer: heap,
+`BESM6_NO_HOSTED_MATH=1`; `BESM6_GOWIN_CLKDIV2` не определён. Размещение: heap,
 beta 0.5, seed 1, `--placer-heap-no-ctrl-set`,
-`--placer-heap-cell-placement-timeout 0`, threads 8. Tools: OSS CAD Suite
-`20261130`, Yosys `0.71+140` (git `0aea618d4`), nextpnr-himbaechel
-`20261130` build, chipdb `chipdb-GW5AST-138C.bin`, `gowin_pack` for
+`--placer-heap-cell-placement-timeout 0`, потоков 8. Инструменты: OSS CAD Suite
+`20261130`, Yosys `0.71+140` (git `0aea618d4`), сборка nextpnr-himbaechel
+`20261130`, chipdb `chipdb-GW5AST-138C.bin`, `gowin_pack` для
 GW5AST-138C.
 
-**Why the gate is NOT CHECKED:** the strict criterion is a byte-identical
-`.fs` from two independent builds. Only one routed `.fs` exists at this
-writing. The single artifact and its provenance are recorded, but the
-two-build comparison has not been done. A second build must use the same
-netlist and manifest and compare the `.fs` SHA-256; a mismatch is an open
-deviation, not a PASS. The manifest also does not embed a clean/dirty diff;
-the evidence worktree was observed clean at HEAD `037250b`, but that
-observation is not part of the artifact.
+**Почему гейт NOT CHECKED:** строгий критерий — побайтово идентичный `.fs` из
+двух независимых сборок. На момент записи существует только один routed `.fs`.
+Единственный артефакт и его происхождение записаны, но сравнение двух сборок не
+сделано. Вторая сборка должна использовать тот же netlist и манифест и сравнить
+SHA-256 `.fs`; несовпадение — открытое отклонение, а не PASS. Манифест также не
+встраивает чистый/грязный diff; рабочее дерево доказательств наблюдалось чистым
+на HEAD `037250b`, но это наблюдение не является частью артефакта.
 
-The host job/card path itself is deterministic: rebuilding the ASSEM card
-twice produces the same card SHA-256 (`0036c86b...`) and the same 40-word job
-image (`b82d5ad2...`), covered by
-`tests/test_besm6_menu_job_run.py`. That is input reproducibility, not the
-`.fs` criterion. This manifest is for the pre-optimization netlist; the merged
-fanout/page-RAM RTL needs a new manifest and `.fs` before R0.1 can be
-re-opened.
+Сам host-путь задания/карты детерминирован: повторная сборка карты ASSEM дважды
+даёт тот же SHA-256 карты (`0036c86b...`) и тот же 40-словный образ задания
+(`b82d5ad2...`), что покрыто `tests/test_besm6_menu_job_run.py`. Это
+воспроизводимость входов, а не критерий `.fs`. Этот манифест относится к netlist
+до оптимизации; слитому RTL fanout/page-RAM нужен новый манифест и `.fs`, прежде
+чем R0.1 можно будет открыть заново.
 
-### 4.2 R0.2 per-domain timing
+### 4.2 R0.2 по­доменный тайминг
 
-The three independent constraints are in
+Три независимых ограничения находятся в
 `fpga/tang138k/tang138k_8m33.sdc` (SHA-256
 `6ae437204fff41facf3ec27798fbb634772d3fc3f60d6a94f156c8fa9eea828e`):
 
@@ -135,7 +133,7 @@ create_clock -name clk_pix -period 40.000 [get_pins {dut.dut.u_clock.g_stub.pix_
 create_clock -name clk_soc -period 120.000 [get_pins {dut.dut.u_clock.g_stub.g_soc_div.soc_clk_q_DFF_Q/Q}]
 ```
 
-**Automatic binding:** PASS. The exact synthesized JSON was checked before
+**Автоматическая привязка:** PASS. Точный синтезированный JSON проверялся перед
 P&R:
 
 ```powershell
@@ -144,175 +142,176 @@ python tools/check_sdc_pins.py `
   --sdc fpga/tang138k/tang138k_8m33.sdc
 ```
 
-Result: all three `create_clock` targets bound (`clk_50m_i`, `pix_clk_q/Q`,
-`soc_clk_q/Q`). A missing/renamed target exits non-zero and refuses the
-`--freq` fallback.
+Результат: все три цели `create_clock` привязаны (`clk_50m_i`, `pix_clk_q/Q`,
+`soc_clk_q/Q`). Отсутствующая/переименованная цель завершает работу с ненулевым
+кодом и отказывается от запасного варианта `--freq`.
 
-**Routed no-SDC report (corrected numbers):** the available routed artifact
-is explicitly a `-NoSdc` run with a single global `--freq 8.333` constraint
-(manifest §"No-SDC routed timing"). It does not apply the per-domain SDC. The
-corrected achieved numbers are:
+**Routed-отчёт без SDC (исправленные числа):** доступный routed-артефакт — это
+явно прогон `-NoSdc` с единственным глобальным ограничением `--freq 8.333`
+(манифест §"No-SDC routed timing"). Он не применяет по­доменный SDC.
+Исправленные достигнутые числа:
 
-| Domain | Required period | Applied constraint (no-SDC run) | Routed fmax | Slack | Verdict |
+| Домен | Требуемый период | Применённое ограничение (прогон без SDC) | Routed fmax | Slack | Вердикт |
 |---|---:|---:|---:|---:|---|
-| `clk_soc` | 120.000 ns (8.333 MHz) | 120.005 ns (8.333 MHz) | **8.603 MHz** | **+3.762 ns** | **PASS**, ~3.2 % above 8.333 MHz |
+| `clk_soc` | 120.000 ns (8.333 MHz) | 120.005 ns (8.333 MHz) | **8.603 MHz** | **+3.762 ns** | **PASS**, ~3.2 % выше 8.333 MHz |
 | `clk_pix` | 40.000 ns (25.000 MHz) | 120.005 ns (8.333 MHz) | **19.206 MHz** | -12.06 ns vs 25 MHz | **FAIL vs 25 MHz** |
-| `clk_50m` | 20.000 ns (50 MHz) | 120.005 ns (8.333 MHz) | 471.254 MHz | — | **unconstrained / NOT CHECKED** |
+| `clk_50m` | 20.000 ns (50 MHz) | 120.005 ns (8.333 MHz) | 471.254 MHz | — | **не ограничен / NOT CHECKED** |
 
-`clk_soc` is the only domain the no-SDC run actually constrained at its
-profile period; it passes with about 3 % margin. `clk_pix` was compared
-against the global 8.333 MHz period, not 40 ns; its achieved 19.206 MHz is
-still below the 25 MHz requirement, so the pixel gate is **FAIL** regardless
-of the `PASS at 8.33` line in the log. `clk_50m` was not constrained at 20 ns;
-its 471 MHz is informational only and the domain is **NOT CHECKED**.
+`clk_soc` — единственный домен, который прогон без SDC действительно ограничил
+периодом профиля; он проходит с запасом около 3 %. `clk_pix` сравнивался с
+глобальным периодом 8.333 MHz, а не с 40 ns; его достигнутые 19.206 MHz всё равно
+ниже требования 25 MHz, поэтому пиксельный гейт — **FAIL** независимо от строки
+`PASS at 8.33` в логе. `clk_50m` не ограничивался 20 ns; его 471 MHz — только
+информация, и домен **NOT CHECKED**.
 
-The pre-route estimate for the same attempt was 21.58 MHz on `clk_pix`
-(10.01 MHz `clk_soc`, 639.80 MHz `clk_50m`); both pre-route and routed pixel
-numbers are below 25 MHz. The **constrained per-domain SDC run is still in
-progress**; its per-domain WNS is **NOT CHECKED until it lands**. The same
-gate tool with both `--report` and `--log` reports the three domains as
-ambiguous because the log adds a second clock object and exits 1; the
-report-only table above is used for the achieved fmax, and the log is used
-only for the constraint caveat. Hold: the routed report/log has 10 hold/min
-warnings with negative `clk_soc` slack; this is recorded as **FAIL (reported
-negative hold slack, not a full hold signoff)**, with the flow caveats in
-[`timing-gate.md`](timing-gate.md). Intra-domain fmax and inter-domain max
-delays are printed separately by the gate tool; that separation is **PASS**.
+Pre-route оценка для той же попытки была 21.58 MHz на `clk_pix`
+(10.01 MHz `clk_soc`, 639.80 MHz `clk_50m`); и pre-route, и routed пиксельные
+числа ниже 25 MHz. **Ограниченный по­доменный прогон SDC всё ещё выполняется**;
+его по­доменный WNS — **NOT CHECKED до его завершения**. Тот же инструмент гейта
+с `--report` и `--log` сообщает три домена как неоднозначные, потому что лог
+добавляет второй тактовый объект, и завершается с кодом 1; таблица только по
+отчёту выше используется для достигнутого fmax, а лог — только для оговорки об
+ограничении. Hold: routed-отчёт/лог имеет 10 предупреждений hold/min с
+отрицательным slack `clk_soc`; это записано как **FAIL (сообщён отрицательный
+hold slack, а не полный hold signoff)**, с оговорками потока в
+[`timing-gate.md`](timing-gate.md). Внутридоменный fmax и меж­доменные
+max-задержки инструмент гейта выводит отдельно; это разделение **PASS**.
 
-Therefore R0.2 is **FAIL**: the 25.000 MHz pixel domain is not met.
-`clk_50m` and the full constrained run remain NOT CHECKED.
+Следовательно R0.2 — **FAIL**: пиксельный домен 25.000 MHz не достигнут.
+`clk_50m` и полный ограниченный прогон остаются NOT CHECKED.
 
-### 4.3 R0.3 CDC gate
+### 4.3 R0.3 гейт CDC
 
-The crossing register is [`cdc-register.md`](cdc-register.md): 11 crossings
-(board reset, pixel reset, SoC-to-pixel status bundle, character stream,
-word/snapshot stream, UART RX, PS/2, keys, SD MISO, RTC, pins), each with its
-protection and validation. The register and the directed stress evidence in
-[`verification.md`](verification.md) §3 cover the synchronizer chains, reset
-assert/release, bundled-data payload hold and the `tb_besm6_cdc_stress`
-results.
+Регистр переходов — [`cdc-register.md`](cdc-register.md): 11 переходов (сброс
+платы, сброс пикселей, bundle статуса SoC→пиксели, поток символов, поток
+слов/снимков, UART RX, PS/2, клавиши, SD MISO, RTC, выводы), у каждого своя
+защита и проверка. Регистр и направленные доказательства stress в
+[`verification.md`](verification.md) §3 покрывают цепочки синхронизаторов,
+срабатывание/снятие сброса, удержание payload bundled-data и результаты
+`tb_besm6_cdc_stress`.
 
-What the supported STA flow does **not** check is listed in
-[`cdc-register.md`](cdc-register.md) §3: divided-clock phase, inter-domain
-setup/hold, the bundled-data window, metastability/MTBF, async reset recovery,
-I/O budgets and hold without a hold-capable report. The gate phrase is
-"zero unexplained unconstrained paths in the supported STA scope", not a bare
-"zero unconstrained paths".
+Что поддерживаемый поток STA **не** проверяет, перечислено в
+[`cdc-register.md`](cdc-register.md) §3: фаза делительных тактовых сигналов,
+меж­доменный setup/hold, окно bundled-data, метастабильность/MTBF,
+восстановление после async reset, бюджеты I/O и hold без отчёта с поддержкой
+hold. Формулировка гейта — «ноль необъяснённых неограниченных путей в
+поддерживаемой области STA», а не просто «ноль неограниченных путей».
 
-**Status: NOT CHECKED.** The register and stress evidence are present, but no
-routed per-domain STA/CDC run with the SDC has been completed, so the
-unconstrained-path gate cannot be closed.
+**Статус: NOT CHECKED.** Регистр и доказательства stress присутствуют, но
+routed по­доменный прогон STA/CDC с SDC не завершён, поэтому гейт неограниченных
+путей закрыть нельзя.
 
-### 4.4 R0.4 cold boot from SD
+### 4.4 R0.4 холодная загрузка с SD
 
-The simulation path is:
+Путь симуляции:
 
-1. behavioural SPI SD card with the FAT16 card built from a real `.dub`;
-2. `besm6_tang_sd_menu` initialises the card, scans the FAT root and prints the
-   menu;
-3. the bench presses F1 and Enter (manual selection);
-4. the selected `*.JOB` is streamed into media drum 1, flushed and handed to
-   `besm6_media_sd_store`;
-5. `besm6_soc_monsys_top` is released, starts from zero SRAM through the
-   internal ROM copy, boots the hosted MONSYS path and reads the job from
-   drum 1.
+1. поведенческая SPI SD-карта с картой FAT16, собранной из реального `.dub`;
+2. `besm6_tang_sd_menu` инициализирует карту, сканирует корень FAT и печатает
+   меню;
+3. стенд нажимает F1 и Enter (ручной выбор);
+4. выбранный `*.JOB` передаётся потоком в media drum 1, сбрасывается (flush) и
+   передаётся в `besm6_media_sd_store`;
+5. `besm6_soc_monsys_top` освобождается, стартует с нулевой SRAM через
+   внутреннюю копию ROM, загружает hosted-путь MONSYS и читает задание из
+   барабана 1.
 
-The menu-selection and loader half passes: `MENU_JOB_SCAN jobs=1`,
-`MENU_JOB_DONE state=5 owner=2`, `MENU_JOB_CARD words=40`, transcript
-`MENU 1 / SEL 1 / LOAD / DONE`. The separate five-case menu proof
-(`python tools/prove_menu_boot.py all`) passes 5/5: three positive function-key
-selections plus the missing-job and bad-selection negative cases
-(`%TEMP%\opencode\r0-menu-boot-proof\proof.json`). The machine half reaches
-70,747 retired instructions with `privileged_i=0`, then the math-off build
-traps at `*50` (see §4.5/§4.6). The math-on run is the R1-MATH baseline.
+Половина выбора меню и загрузчика проходит: `MENU_JOB_SCAN jobs=1`,
+`MENU_JOB_DONE state=5 owner=2`, `MENU_JOB_CARD words=40`, транскрипт
+`MENU 1 / SEL 1 / LOAD / DONE`. Отдельное доказательство меню из пяти случаев
+(`python tools/prove_menu_boot.py all`) проходит 5/5: три положительных выбора
+функциональными клавишами плюс отрицательные случаи отсутствующего задания и
+неверного выбора (`%TEMP%\opencode\r0-menu-boot-proof\proof.json`). Половина
+машины достигает 70,747 retired-инструкций с `privileged_i=0`, затем сборка
+math-off ловит trap на `*50` (см. §4.5/§4.6). Прогон math-on — это baseline
+R1-MATH.
 
-**Status: NOT CHECKED.** The logical path is simulated through the loader and
-70,747 retired instructions, but there is no power-on event, no real SD card
-and no board. The math-off trap is an open release blocker.
+**Статус: NOT CHECKED.** Логический путь симулирован через загрузчик и 70,747
+retired-инструкций, но события включения питания нет, реальной SD-карты нет и
+платы нет. Trap math-off — открытый блокер релиза.
 
-### 4.5 R0.5 at least three math-off jobs
+### 4.5 R0.5 минимум три задания math-off
 
-**FAIL (0/3).** The only job run through the SD/FAT/menu path with
-`-DBESM6_NO_HOSTED_MATH` is `examples/assem.dub`. With `privileged_i=0` it
-reaches 70,747 retired instructions and then traps at canonical `op=40`
-(`*50`, hosted math), which the math-off build deliberately ties off. The
-guest trap vector then reaches a HALT at `K=0o1526`. This is a direct proof
-that at least one real job is **not** compatible with math-off; the MONSYS job
-path itself uses the hosted math service.
+**FAIL (0/3).** Единственное задание, прогнанное через путь SD/FAT/меню с
+`-DBESM6_NO_HOSTED_MATH`, — `examples/assem.dub`. С `privileged_i=0` оно
+достигает 70,747 retired-инструкций, затем ловит trap на каноническом `op=40`
+(`*50`, hosted math), который сборка math-off намеренно отключает. Вектор trap
+гостя затем доходит до HALT на `K=0o1526`. Это прямое доказательство, что как
+минимум одно реальное задание **не** совместимо с math-off; сам путь задания
+MONSYS использует сервис hosted math.
 
-The hosted 13/13 `.dub` regression is a different configuration: it uses the
-default services and the C#-fixture/hosted harness, not the math-off menu
-path. It cannot be counted as an R0.5 PASS.
+Hosted-регрессия 13/13 `.dub` — другая конфигурация: она использует сервисы по
+умолчанию и harness C#-fixture/hosted, а не путь меню math-off. Её нельзя
+считать PASS для R0.5.
 
-The other two candidate jobs (`examples/algol.dub`, `examples/forex.dub`,
-`examples/fortran.dub`) were not run. The release cannot claim 3/3; the tested
-job is a counterexample, not a missing measurement.
+Два других кандидата (`examples/algol.dub`, `examples/forex.dub`,
+`examples/fortran.dub`) не запускались. Релиз не может заявить 3/3;
+протестированное задание — контрпример, а не недостающее измерение.
 
-**Status: FAIL.** The math-off release does not meet R0.5 for the only job
-actually exercised. The math-on end-to-end run is the R1-MATH baseline (§4.6),
-not a substitute for this gate.
+**Статус: FAIL.** Релиз math-off не выполняет R0.5 для единственного реально
+запущенного задания. Прогон end-to-end с math-on — baseline R1-MATH (§4.6), а не
+замена этому гейту.
 
-### 4.6 R0.6 guest I/O and end-to-end job
+### 4.6 R0.6 guest I/O и задание end-to-end
 
-Job and image evidence:
+Доказательства задания и образа:
 
-| Item | Value |
+| Пункт | Значение |
 |---|---|
-| Job | `examples/assem.dub` |
-| Job SHA-256 | `966c4b4d727fb1c04c41458a13f5db9bda5ae6b174143ff56b4f54411044bae6` |
-| Host card builder | `tools/dub_loader_image.py build --dub examples/assem.dub --tapes tapes --layout menu ...` |
-| Test card | 1,024 sectors, drum-1 page (sectors 640..651) zeroed |
-| Card SHA-256 | `0036c86b1750bdfc2025ed24c23b314137481e6d3abfe07df0fec2e35affdfbe` |
-| Job drum words | 40 |
-| Job drum BE6 SHA-256 | `b82d5ad24f997c703c637d2e5d1e72d4f136d54dda2e9655a5406d8a6db4ab89` |
-| MONSYS disk SHA-256 | `e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b` |
-| C# reference | `%TEMP%\opencode\r0-assem-ref\reference.json`, SHA-256 `ebf7773e57b73f282b2ad3dd91ddaa18daafcc9d53876e764bdd1edb55901459` |
-| C# output | 1,302 characters, SHA-256 `a24d3a1662f67888117f657e40fc5d56eaa72d102fefc599a7b5e95afd69a0e8` |
-| Expected visible text | `HELLO, WORLD!` (the C# full stream is the MONSYS banner + listing + this line) |
-| C# STOP | `stopped=true`, 880,205 instructions, K=514 |
+| Задание | `examples/assem.dub` |
+| SHA-256 задания | `966c4b4d727fb1c04c41458a13f5db9bda5ae6b174143ff56b4f54411044bae6` |
+| Host-сборщик карты | `tools/dub_loader_image.py build --dub examples/assem.dub --tapes tapes --layout menu ...` |
+| Тестовая карта | 1,024 сектора, страница drum-1 (сектора 640..651) обнулена |
+| SHA-256 карты | `0036c86b1750bdfc2025ed24c23b314137481e6d3abfe07df0fec2e35affdfbe` |
+| Слов в барабане задания | 40 |
+| SHA-256 BE6 барабана задания | `b82d5ad24f997c703c637d2e5d1e72d4f136d54dda2e9655a5406d8a6db4ab89` |
+| SHA-256 диска MONSYS | `e26a2036011bc33a2671b052ea63eaa60b6f577235cfe7080837978d1df1118b` |
+| Эталон C# | `%TEMP%\opencode\r0-assem-ref\reference.json`, SHA-256 `ebf7773e57b73f282b2ad3dd91ddaa18daafcc9d53876e764bdd1edb55901459` |
+| Вывод C# | 1,302 символа, SHA-256 `a24d3a1662f67888117f657e40fc5d56eaa72d102fefc599a7b5e95afd69a0e8` |
+| Ожидаемый видимый текст | `HELLO, WORLD!` (полный поток C# — это баннер MONSYS + листинг + эта строка) |
+| STOP C# | `stopped=true`, 880,205 инструкций, K=514 |
 
-The 40-word `job-drum1.be6` is byte-identical to the first 40 words of the C#
-`media-drum-1.bin`; the host COSY/KOI-7 encoding is not a replacement fixture.
+40-словный `job-drum1.be6` побайтово идентичен первым 40 словам C#
+`media-drum-1.bin`; host-кодировка COSY/KOI-7 не является подменной фикстурой.
 
-**RTL results:**
+**Результаты RTL:**
 
-| Run | Compile | Trace | Result |
+| Прогон | Компиляция | Трассировка | Результат |
 |---|---|---|---|
-| A | `-DBESM6_NO_HOSTED_MATH`, `privileged_i=1` | 40,328-instruction trace matches C# exactly | TRAP at ret 40,320, `K=0o53527` `H=1`; supervisor VTM/UTM `reg=0` form |
-| B | `-DBESM6_NO_HOSTED_MATH`, `privileged_i=0` | — | TRAP at ret 70,747, `K=0o1526` `H=0` `op=40` (`*50` math); then HALT |
-| C | hosted math enabled, `privileged_i=0` | — | R1-MATH baseline, see §4.6.2 |
+| A | `-DBESM6_NO_HOSTED_MATH`, `privileged_i=1` | трассировка на 40,328 инструкций совпадает с C# точно | TRAP на ret 40,320, `K=0o53527` `H=1`; форма VTM/UTM супервизора `reg=0` |
+| B | `-DBESM6_NO_HOSTED_MATH`, `privileged_i=0` | — | TRAP на ret 70,747, `K=0o1526` `H=0` `op=40` (`*50` math); затем HALT |
+| C | hosted math включён, `privileged_i=0` | — | baseline R1-MATH, см. §4.6.2 |
 
-Run A's trace comparison is the key loader-path evidence:
+Сравнение трассировки прогона A — ключевое доказательство пути загрузчика:
 
 ```text
 RETIRE_OK instructions=40328
 ```
 
-so the SD/FAT job image and the media read path match C#; the trap is the
-RTL's explicit privileged VTM/UTM trap, not corrupted job data. Run B then
-reaches 70,747 retired instructions and traps at `*50`, which the math-off
-build ties off. The guest trap vector then reaches a HALT at `K=0o1526`;
-this is the trap vector, not the job's STOP. No `*64` output is produced.
+то есть образ задания SD/FAT и путь чтения media совпадают с C#; trap — это
+явный привилегированный trap VTM/UTM в RTL, а не испорченные данные задания.
+Прогон B затем достигает 70,747 retired-инструкций и ловит trap на `*50`,
+который сборка math-off отключает. Вектор trap гостя затем доходит до HALT на
+`K=0o1526`; это вектор trap, а не STOP задания. Вывод `*64` не создаётся.
 
-Artifacts: run A `%TEMP%\opencode\r0-menu-job-trace\result.json` (SHA-256
+Артефакты: прогон A `%TEMP%\opencode\r0-menu-job-trace\result.json` (SHA-256
 `c8da4c4f452c860c1179ec060b2ba17aeb5c3bd1b9880b5e80c480fdcb83e0f7`);
-run B `%TEMP%\opencode\r0-menu-job-assem2\result.json` (SHA-256
+прогон B `%TEMP%\opencode\r0-menu-job-assem2\result.json` (SHA-256
 `a0ea399c14fc934decf267af94216b8adbb683b2aa4160867a1518d1ef574f9b`,
-372.9 s wall, 0 output bytes, memory/state mismatch against the C# reference).
+372.9 s wall, 0 байт вывода, несовпадение памяти/состояния с эталоном C#).
 
-**Status: FAIL (math-off) / PASS (loader path).** The input/loader half is
-PASS; the math-off machine output/STOP half is FAIL. This is not a fake boot
-and the C# model is not substituted for the RTL result. Run C is the
-R1-MATH baseline and is recorded in §4.6.2.
+**Статус: FAIL (math-off) / PASS (путь загрузчика).** Половина ввода/загрузчика
+— PASS; половина вывода/STOP машины math-off — FAIL. Это не фиктивная загрузка,
+и модель C# не подменяет результат RTL. Прогон C — baseline R1-MATH, он записан
+в §4.6.2.
 
-Artifact: `%TEMP%\opencode\r0-menu-job-assem2\result.json`; the detailed trace
-comparison is in §4.6.1.
+Артефакт: `%TEMP%\opencode\r0-menu-job-assem2\result.json`; подробное сравнение
+трассировки — в §4.6.1.
 
-#### 4.6.1 First-divergence trace and privileged rerun
+#### 4.6.1 Трассировка первого расхождения и привилегированный перезапуск
 
-`tools/prove_menu_job_run.py --trace --trace-to 40500` emitted the RTL retire
-trace, and `tools/rtl_retire_compare.py` compared it with a 40,328-record C#
-typed trace:
+`tools/prove_menu_job_run.py --trace --trace-to 40500` выдал трассировку
+retire RTL, и `tools/rtl_retire_compare.py` сравнил её с типизированной
+трассировкой C# из 40,328 записей:
 
 ```text
 python tools/prove_menu_job_run.py --out <dir> --no-hosted-math `
@@ -325,63 +324,66 @@ python tools/rtl_retire_compare.py --rtl <dir>\rtl.log `
 RETIRE_OK instructions=40328
 ```
 
-So the CPU state and the job/media path match C# through the trap; run A's
-divergence is the RTL's explicit privileged VTM/UTM trap, not a corrupted job.
-Run B with `privileged_i=0` removes that trap and reaches 70,747 retired, then
-traps at `*50` because math is disabled. This is the precise boundary between
-the loader/machine path (working) and the math-off release gate (failing).
+Значит состояние CPU и путь задания/media совпадают с C# вплоть до trap;
+расхождение прогона A — это явный привилегированный trap VTM/UTM в RTL, а не
+испорченное задание. Прогон B с `privileged_i=0` убирает этот trap и достигает
+70,747 retired, затем ловит trap на `*50`, потому что math отключён. Это точная
+граница между путём загрузчика/машины (работает) и гейтом релиза math-off (не
+проходит).
 
-If a math-off job must be made to run, the tested plan is: (1) keep the hosted
-MONSYS environment at `privileged_i=0` (the configuration used by
-`tools/native_monsys_proof.py`), and (2) either keep hosted math present for
-the job path (which is R1-MATH, not R0), or change the guest/job path not to
-use `*50`. The board-top `privileged_i=1` path is a separate blocker: implement
-the supervisor VTM/UTM `reg=0` form or tie the hosted board to `privileged_i=0`.
+Если задание math-off нужно заставить работать, проверенный план: (1) держать
+hosted-среду MONSYS при `privileged_i=0` (конфигурация, используемая
+`tools/native_monsys_proof.py`), и (2) либо оставить hosted math для пути задания
+(это R1-MATH, а не R0), либо изменить путь гостя/задания так, чтобы он не
+использовал `*50`. Путь board-top с `privileged_i=1` — отдельный блокер:
+реализовать форму VTM/UTM супервизора `reg=0` или привязать hosted-плату к
+`privileged_i=0`.
 
-#### 4.6.2 Math-on end-to-end baseline (R1-MATH, not R0)
+#### 4.6.2 Baseline end-to-end с math-on (R1-MATH, не R0)
 
-Run C is the same card and job with the default hosted math enabled and
-`privileged_i=0`. It is the R1-MATH baseline. It was started but stopped after
-403 s while still in the loader/SoC path (`rtl.log` only reaches
-`MENU_JOB_SCAN`; `result.json` is an incomplete, killed run). **No math-on
-STOP/output result is claimed**; it is **NOT CHECKED** in this document. The
-prior hosted `+DRUM1` proof in [`monsys.md`](monsys.md) is not this SD/FAT run
-and cannot be substituted for it.
+Прогон C — та же карта и задание с включённым hosted math по умолчанию и
+`privileged_i=0`. Это baseline R1-MATH. Он был начат, но остановлен через 403 s,
+всё ещё в пути загрузчика/SoC (`rtl.log` доходит только до `MENU_JOB_SCAN`;
+`result.json` — незавершённый, убитый прогон). **Результат STOP/вывода при
+math-on не заявляется**; он **NOT CHECKED** в этом документе. Прежнее
+доказательство hosted `+DRUM1` в [`monsys.md`](monsys.md) — это не этот прогон
+SD/FAT и не может его заменить.
 
-Artifact: `%TEMP%\opencode\r0-menu-job-assem-mathon\result.json` (incomplete);
-command: `python -X utf8 tools/prove_menu_job_run.py --out <dir> --reference
-%TEMP%\opencode\r0-assem-ref --maxc 40000000` (no `--no-hosted-math`).
+Артефакт: `%TEMP%\opencode\r0-menu-job-assem-mathon\result.json` (незавершён);
+команда: `python -X utf8 tools/prove_menu_job_run.py --out <dir> --reference
+%TEMP%\opencode\r0-assem-ref --maxc 40000000` (без `--no-hosted-math`).
 
 ### 4.7 R0.7 SD write-back
 
-Simulation evidence:
+Доказательства симуляции:
 
-- `python -X utf8 -m unittest tests.test_besm6_sd_loader -v` — 2 tests PASS
-  (58.1 s). The integration bench loads `ASSEM.JOB` from FAT into drum 1,
-  checks the card and post-handover media readback, then writes a new media
-  word, flushes and reads it back.
-- `python -X utf8 -m unittest tests.test_besm6_tang_sd_menu -v` — 1 test PASS
-  (56.7 s), including the handover owner/re-init and card readback.
+- `python -X utf8 -m unittest tests.test_besm6_sd_loader -v` — 2 теста PASS
+  (58.1 s). Интеграционный стенд загружает `ASSEM.JOB` из FAT в барабан 1,
+  проверяет карту и чтение media после передачи, затем записывает новое слово
+  media, сбрасывает (flush) и читает его обратно.
+- `python -X utf8 -m unittest tests.test_besm6_tang_sd_menu -v` — 1 тест PASS
+  (56.7 s), включая владельца/реинициализацию при передаче и чтение карты.
 
-**Status: NOT CHECKED.** One simulated write/flush/read cycle passes, but
-repeated cycles, power loss, real-card behaviour and hardware data retention
-are not tested. This does not close the "no data loss" gate.
+**Статус: NOT CHECKED.** Один симулированный цикл запись/flush/чтение проходит,
+но повторные циклы, потеря питания, поведение реальной карты и аппаратное
+сохранение данных не тестировались. Это не закрывает гейт «без потери данных».
 
 ### 4.8 R0.8 soak
 
-**Status: NOT CHECKED.** The required >= 1 h cyclic load/run with zero error
-counters has not been run. Plan: on hardware, repeat menu -> select -> load ->
-run -> SD write-back for at least one hour, log UART/LED/error counters, and
-record any hang or reset. A simulation soak is not a substitute for this gate.
+**Статус: NOT CHECKED.** Требуемая циклическая нагрузка/прогон >= 1 ч с
+нулевыми счётчиками ошибок не запускалась. План: на аппаратуре повторять
+меню -> выбор -> загрузка -> запуск -> SD write-back не менее часа, логировать
+UART/светодиоды/счётчики ошибок и фиксировать любое зависание или сброс.
+Симуляционный soak не заменяет этот гейт.
 
-### 4.9 R0.9 packing
+### 4.9 R0.9 упаковка
 
-The routed artifact is a real `.fs` for `GW5AST-138C`, produced by
-`gowin_pack` after a completed route of the **measurement top**
-(`besm6_tang138k_full_meas_8m33_top`). The measurement wrapper trims board I/O
-and uses placeholder VGA balls; it is not the final Dock board top.
+Routed-артефакт — реальный `.fs` для `GW5AST-138C`, полученный `gowin_pack`
+после завершённой маршрутизации **измерительного top**
+(`besm6_tang138k_full_meas_8m33_top`). Измерительная обёртка урезает I/O платы
+и использует placeholder-шары VGA; это не финальный board top Dock.
 
-| Metric | Value |
+| Метрика | Значение |
 |---|---:|
 | LUT4 | 71,899 / 138,240 (52.0 %) |
 | DFF | 17,751 / 138,240 |
@@ -390,105 +392,108 @@ and uses placeholder VGA balls; it is not the final Dock board top.
 | IOB | 33 / 297 |
 | BUFG | 1 / 1 |
 | DSP | 0 / 298 |
-| P&R warnings/errors | 10 / 0 |
+| Предупреждения/ошибки P&R | 10 / 0 |
 | `.fs` | 41,746,156 bytes, SHA-256 `f37118bf...67fc88` |
 
-Clock/RAM primitive compatibility: the 8.333/25 MHz profile uses the portable
-free-running pixel toggle and registered SoC divider; the vendor `CLKDIV2`
-path is disabled because the installed GW5AST-138C chipdb has no placeable
-`CLKDIV2` BELs. The pack succeeded with 222 BSRAM blocks (192 `SP`, 8 `SPX9`,
-20 `DPX9B`, 2 `SDPX9B`) and 1 BUFG. This is tool-level pack compatibility, not
-a board load or a RAM/clock electrical test.
+Совместимость примитивов clock/RAM: профиль 8.333/25 MHz использует портируемый
+свободно бегущий пиксельный переключатель и регистровый делитель SoC; путь
+вендорного `CLKDIV2` отключён, потому что установленный chipdb GW5AST-138C не
+имеет размещаемых BEL `CLKDIV2`. Упаковка прошла с 222 блоками BSRAM (192 `SP`,
+8 `SPX9`, 20 `DPX9B`, 2 `SDPX9B`) и 1 BUFG. Это совместимость упаковки уровня
+инструмента, а не загрузка на плату или электрический тест RAM/тактовых.
 
-**Status: PASS (measurement artifact).** A `.fs` exists and the primitive
-mapping is recorded for the measurement top. **The board-top `.fs`, loading it
-on a board, and any RAM/clock electrical behavior are NOT CHECKED.** Route
-completion alone was not treated as the gate; the `.fs` and pack report are
-the extra evidence. This `.fs` predates the merged `perf/fanout-reset` and
-`perf/video-page-ram` RTL, so it is not evidence for their timing or area; the
-next routed build must re-measure them.
+**Статус: PASS (измерительный артефакт).** `.fs` существует, и отображение
+примитивов записано для измерительного top. **`.fs` board-top, его загрузка на
+плату и любое электрическое поведение RAM/тактовых — NOT CHECKED.** Одно
+завершение маршрутизации не считалось гейтом; `.fs` и отчёт упаковки — это
+дополнительное доказательство. Этот `.fs` предшествует слитым RTL
+`perf/fanout-reset` и `perf/video-page-ram`, поэтому он не является
+доказательством их тайминга или площади; следующая маршрутизированная сборка
+должна их переизмерить.
 
-### 4.10 Test results
+### 4.10 Результаты тестов
 
-| Command | Result |
+| Команда | Результат |
 |---|---|
-| `python -X utf8 -m unittest tests.test_besm6_menu_job_run -v` | 1 test OK (2.0 s) |
-| `python -X utf8 -m unittest tests.test_besm6_sd_loader -v` | 2 tests OK (58.1 s) |
-| `python -X utf8 -m unittest tests.test_besm6_tang_sd_menu -v` | 1 test OK (56.7 s) |
+| `python -X utf8 -m unittest tests.test_besm6_menu_job_run -v` | 1 тест OK (2.0 s) |
+| `python -X utf8 -m unittest tests.test_besm6_sd_loader -v` | 2 теста OK (58.1 s) |
+| `python -X utf8 -m unittest tests.test_besm6_tang_sd_menu -v` | 1 тест OK (56.7 s) |
 | `python -X utf8 tools/prove_menu_boot.py all` | 5/5 PASS |
-| `python -X utf8 tools/prove_menu_job_run.py ... --no-hosted-math` | loader path PASS; TRAP at `*50` after 70,747 retired; no output (§4.6) |
-| `python -X utf8 tools/prove_menu_job_run.py ...` (math on) | attempt stopped at 403 s, no machine result; NOT CHECKED (§4.6.2) |
+| `python -X utf8 tools/prove_menu_job_run.py ... --no-hosted-math` | путь загрузчика PASS; TRAP на `*50` после 70,747 retired; без вывода (§4.6) |
+| `python -X utf8 tools/prove_menu_job_run.py ...` (math on) | попытка остановлена на 403 s, результата машины нет; NOT CHECKED (§4.6.2) |
 
-These are simulations and host checks. They do not replace the hardware gates.
+Это симуляции и host-проверки. Они не заменяют аппаратные гейты.
 
-### 4.11 Landed RTL optimizations and held experiment
+### 4.11 Выполненные оптимизации RTL и отложенный эксперимент
 
-These changes are RTL-merged (except the last) but **none has a routed
-timing/fmax result yet**. "Merged" means the RTL and directed tests are in
-master; it is not a timing claim.
+Эти изменения слиты в RTL (кроме последнего), но **ни одно пока не имеет routed
+результата по таймингу/fmax**. «Слито» означает, что RTL и направленные тесты
+находятся в master; это не заявление о тайминге.
 
-| Branch | Landed commits | Status | Evidence |
+| Ветка | Выполненные коммиты | Статус | Доказательство |
 |---|---|---|---|
-| `perf/fanout-reset` | `426b43f` RTL, `e2289f3` fanout tool; merged via `5f73483`/`1528e6a` | **RTL merged; timing not measured.** 8 `clk_soc` reset copies + 4 `clk_pix` reset copies; pre-replication nets of **8,912 / 5,062 / 2,611** loads are split across domains. Logic function unchanged; no fmax/WNS claim. | [`fanout-report.md`](fanout-report.md) (load table, replication, verification) |
-| `perf/video-page-ram` | `cdbef12` RTL, `6adfea2` docs; merged via `acd7362`/`d05eae1` | **RTL merged; timing not measured.** DEBUG/MENU page-RAM pre-render removes the formatter from the pixel scan path; directed framebuffer compare gives **0 differing cells** for DEBUG, MEMORY and MENU at both 128x48 and 80x30. Estimate ~**6 DPX9B** for 128x48; arithmetic budget **235/340**, 105 free. | [`video-prerender-fallback.md`](video-prerender-fallback.md) §4, [`video-text.md`](video-text.md) |
-| `perf/core-fetch` | `be7b538` RTL, `3a3cc68` `+CYCLE_REPORT` test | **Held as an experiment, not merged.** Registers the EX branch redirect one cycle before IF; `assem` CPI **+0.213** (3.0373 → 3.2503). No timing measurement; not part of R0. | Branch `perf/core-fetch`, commits `be7b538`, `3a3cc68` |
+| `perf/fanout-reset` | `426b43f` RTL, `e2289f3` инструмент fanout; слито через `5f73483`/`1528e6a` | **RTL слит; тайминг не измерен.** 8 копий сброса `clk_soc` + 4 копии сброса `clk_pix`; цепи до репликации с **8,912 / 5,062 / 2,611** нагрузками разделены по доменам. Логическая функция не изменена; заявлений о fmax/WNS нет. | [`fanout-report.md`](fanout-report.md) (таблица нагрузок, репликация, проверка) |
+| `perf/video-page-ram` | `cdbef12` RTL, `6adfea2` docs; слито через `acd7362`/`d05eae1` | **RTL слит; тайминг не измерен.** Предрендер page-RAM DEBUG/MENU убирает форматтер из пути пиксельной развёртки; направленное сравнение framebuffer даёт **0 различающихся ячеек** для DEBUG, MEMORY и MENU при обеих геометриях 128x48 и 80x30. Оценка ~**6 DPX9B** для 128x48; арифметический бюджет **235/340**, 105 свободно. | [`video-prerender-fallback.md`](video-prerender-fallback.md) §4, [`video-text.md`](video-text.md) |
+| `perf/core-fetch` | `be7b538` RTL, `3a3cc68` тест `+CYCLE_REPORT` | **Отложен как эксперимент, не слит.** Регистрирует redirect ветвления EX на такт раньше IF; CPI `assem` **+0.213** (3.0373 → 3.2503). Измерения тайминга нет; не входит в R0. | Ветка `perf/core-fetch`, коммиты `be7b538`, `3a3cc68` |
 
-### 4.12 Throughput reference
+### 4.12 Справочник пропускной способности
 
-The `assem.dub` baseline is **CPI 3.0373**, from **2,673,469 cycles /
-880,206 retired** (pipeline-core Icarus run). Use this as the throughput
-reference for future routed-build and fetch/redirect experiments; it is a
-simulation CPI, not a hardware MIPS number. Real-job execution remains
-**R1-MATH**: the math-off run traps at `*50` (R0.5/R0.6 are **FAIL**).
-Evidence: [`microarchitecture.md`](microarchitecture.md) §13.
+Baseline `assem.dub` — **CPI 3.0373** из **2,673,469 cycles / 880,206
+retired** (прогон Icarus pipeline-core). Используйте это как справочник
+пропускной способности для будущих экспериментов с routed-сборкой и
+fetch/redirect; это CPI симуляции, а не число MIPS аппаратуры. Выполнение
+реальных заданий остаётся за **R1-MATH**: прогон math-off ловит trap на `*50`
+(R0.5/R0.6 — **FAIL**). Доказательство:
+[`microarchitecture.md`](microarchitecture.md) §13.
 
-### 4.13 What the next routed build must show
+### 4.13 Что должна показать следующая routed-сборка
 
-- **Per-domain WNS** for `clk_50m` (20 ns), `clk_soc` (120 ns) and `clk_pix`
-  (40 ns), with the profile SDC applied and `check_sdc_pins.py` passing; no
-  `--freq` fallback. Report intra-domain and inter-domain separately.
-- **BSRAM X9 normalization**: one normalized resource count against 340,
-  covering `SP`/`SPX9`/`DPX9B`/`SDPX9B`/`DPB` consistently, including the
-  status-bar block and the ~6-block DEBUG/MENU page RAM; state the normalized
-  total and the free headroom.
-- **Single BUFG** (or the exact clock-resource count) with no duplicated
-  clock net; the portable divider must still be the sourced clock.
-- **Board-top `.fs`** with the real Dock CST/VGA pins, not only the
-  measurement top; route completion alone is not the gate.
-- **Hold** report and the open reset-replication/page-RAM timing effect, so
-  "RTL merged" becomes a measured result.
+- **По­доменный WNS** для `clk_50m` (20 ns), `clk_soc` (120 ns) и `clk_pix`
+  (40 ns) с применённым SDC профиля и прошедшим `check_sdc_pins.py`; без
+  запасного варианта `--freq`. Сообщать внутридоменные и меж­доменные отдельно.
+- **Нормализация BSRAM X9**: один нормализованный счёт ресурса относительно 340,
+  последовательно покрывающий `SP`/`SPX9`/`DPX9B`/`SDPX9B`/`DPB`, включая блок
+  строки состояния и page RAM DEBUG/MENU на ~6 блоков; указывать
+  нормализованный итог и свободный запас.
+- **Один BUFG** (или точное число тактовых ресурсов) без дублированной тактовой
+  сети; портируемый делитель должен оставаться источником тактовой.
+- **`.fs` board-top** с реальными пинами Dock CST/VGA, а не только
+  измерительный top; одного завершения маршрутизации недостаточно.
+- **Отчёт hold** и открытый эффект репликации сброса/page-RAM на тайминг, чтобы
+  «RTL слит» стало измеренным результатом.
 
-## 5. R0.10 disabled list
+## 5. Список отключённого R0.10
 
-R0 explicitly does **not** include:
+R0 явно **не** включает:
 
-- hosted math (`*50..*56`); `BESM6_NO_HOSTED_MATH` ties it off and those
-  extracodes trap. This is why R1-MATH is a separate release;
-- 20 MHz, 33 MHz, and any PLL profile (`PLL_IMPL=1`); only the 8.333 MHz
-  integer-divider SoC / 25.000 MHz pixel profile is in R0;
-- the 16.667, 12.5, 10, 6.25 and 5 MHz fallback profiles;
-- native MONSYS OS boot (the run here is the hosted MONSYS job path);
-- real SD card, board power-on, monitor/VGA/HDMI, PS/2/keyboard, audio;
-- DRAM/JEDEC/ECC/electrical timing, DDR3, external SRAM;
-- timing closure at 25/33 MHz and any board-level fmax;
-- formal CDC/metastability/MTBF sign-off;
-- a byte-identical two-build `.fs` result;
-- a 1 h soak and hardware write-back retention.
+- hosted math (`*50..*56`); `BESM6_NO_HOSTED_MATH` его отключает, и эти
+  extracode ловят trap. Поэтому R1-MATH — отдельный релиз;
+- 20 MHz, 33 MHz и любой профиль PLL (`PLL_IMPL=1`); в R0 входит только профиль
+  8.333 MHz SoC с целочисленным делителем / 25.000 MHz pixel;
+- fallback-профили 16.667, 12.5, 10, 6.25 и 5 MHz;
+- native MONSYS OS boot (прогон здесь — hosted-путь задания MONSYS);
+- реальную SD-карту, включение платы, монитор/VGA/HDMI, PS/2/клавиатуру, звук;
+- тайминг DRAM/JEDEC/ECC/электрический, DDR3, внешнюю SRAM;
+- timing closure на 25/33 MHz и любой fmax уровня платы;
+- формальный sign-off CDC/метастабильности/MTBF;
+- побайтово идентичный результат `.fs` из двух сборок;
+- 1 ч soak и аппаратное сохранение при write-back.
 
-## 6. R1 releases (not R0)
+## 6. Релизы R1 (не R0)
 
-**R1-MATH** requires the full hosted math path (`*50..*56`) to synthesize,
-fit and run at the supported frequency. It is **NOT CHECKED**; the 192-bit
-CORDIC currently OOMs in the Gowin techmap (see
-[`performance.md`](performance.md) §2.10). R0's math-off `.fs` is not evidence
-for R1-MATH. The end-to-end job path itself uses `*50` (observed in run B), so
-the real-job baseline belongs to R1-MATH, not R0.
+**R1-MATH** требует, чтобы полный путь hosted math (`*50..*56`) синтезировался,
+влезал и работал на поддерживаемой частоте. Он **NOT CHECKED**; 192-битный
+CORDIC сейчас вызывает OOM в techmap Gowin (см.
+[`performance.md`](performance.md) §2.10). `.fs` math-off из R0 не является
+доказательством для R1-MATH. Сам путь задания end-to-end использует `*50`
+(наблюдалось в прогоне B), поэтому baseline реального задания относится к
+R1-MATH, а не R0.
 
-**R1-FAST** is the explicit math-off fast profile. "Faster with math off" is a
-release trade-off, not full BESM-6 functionality. R0 is the first step of
-R1-FAST, not a substitute for R1-MATH.
+**R1-FAST** — явный быстрый профиль math-off. «Быстрее при math off» — это
+компромисс релиза, а не полная функциональность БЭСМ-6. R0 — первый шаг
+R1-FAST, а не замена R1-MATH.
 
-## 7. Reproduce
+## 7. Воспроизведение
 
 ```powershell
 # Host card + end-to-end job bench (Icarus; write a NEW output directory):
@@ -521,31 +526,33 @@ python -X utf8 tools/check_timing_domains.py `
   --report <report.json> --log <pnr.log> --profile 8m33 --freq 8.333
 ```
 
-## 8. Remaining NOT CHECKED and open FAILs
+## 8. Оставшиеся NOT CHECKED и открытые FAIL
 
-This list also records the open FAILs so they are not hidden behind the
-NOT CHECKED entries.
+Этот список также фиксирует открытые FAIL, чтобы они не скрывались за записями
+NOT CHECKED.
 
-- a second identical `.fs` build (R0.1);
-- a constrained per-domain routed STA run with the SDC applied (R0.2);
-- 50 MHz WNS, full hold closure, and any board-level timing (R0.2);
-- a routed CDC/unconstrained-path sign-off (R0.3);
-- power-on, real SD, board and the automatic-run handover on hardware (R0.4);
-- three math-off jobs to STOP (R0.5 is FAIL: `assem` traps at `*50`);
-- the actual math-off `*64` output/STOP of a real job (R0.6 is FAIL);
-- the math-on end-to-end baseline (R1-MATH, §4.6.2);
-- repeated-cycle and power-loss SD write-back on hardware (R0.7);
-- the 1 h soak (R0.8);
-- the board-top `.fs` (real Dock CST/VGA pins) and loading any `.fs` on a board
-  to verify clock/RAM behavior (R0.9);
-- the board top's `privileged_i=1` path: `besm6_core` explicitly traps the
-  supervisor VTM/UTM `reg=0` form, so a board build using that value is not
-  proven to run the same job (the simulation uses the proven
-  `privileged_i=0` hosted environment);
-- R1-MATH and R1-FAST acceptance.
+- вторая идентичная сборка `.fs` (R0.1);
+- ограниченный по­доменный routed-прогон STA с применённым SDC (R0.2);
+- WNS 50 MHz, полный hold closure и любой тайминг уровня платы (R0.2);
+- routed sign-off CDC/неограниченных путей (R0.3);
+- включение питания, реальная SD, плата и передача автоматического запуска на
+  аппаратуре (R0.4);
+- три задания math-off до STOP (R0.5 — FAIL: `assem` ловит trap на `*50`);
+- фактический вывод/STOP `*64` реального задания при math-off (R0.6 — FAIL);
+- baseline end-to-end с math-on (R1-MATH, §4.6.2);
+- SD write-back при повторных циклах и потере питания на аппаратуре (R0.7);
+- 1 ч soak (R0.8);
+- `.fs` board-top (реальные пины Dock CST/VGA) и загрузка любого `.fs` на плату
+  для проверки поведения тактовых/RAM (R0.9);
+- путь board-top с `privileged_i=1`: `besm6_core` явно ловит trap на форме
+  VTM/UTM супервизора `reg=0`, поэтому сборка платы с этим значением не доказана
+  в запуске того же задания (симуляция использует проверенную hosted-среду
+  `privileged_i=0`);
+- приёмка R1-MATH и R1-FAST.
 
 ## 9. Non-claims
 
-`verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` remain
-the project-wide status. This document does not raise them. No synthesis/P&R
-result is a hardware result, and no simulation result is a board boot.
+`verified=false`, `hardwareOsBootProven=false`, `timingStatus=unknown` остаются
+общепроектным статусом. Этот документ их не повышает. Никакой результат
+synth/P&R не является результатом аппаратуры, и никакой результат симуляции не
+является загрузкой платы.

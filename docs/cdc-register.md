@@ -1,52 +1,54 @@
-# CDC and unchecked-path register (Tang 138K full machine)
+# Регистр CDC и непроверенных путей (полная машина Tang 138K)
 
-**Scope.** This is a register of every clock/power domain crossing in the
-Tang 138K full-machine build, what mechanism protects it, what validates it,
-and what the OSS STA flow does **not** check. It is not a formal CDC proof and
-not a metastability/MTBF analysis.
+**Область.** Это регистр каждого перехода между тактовыми/питающими доменами в
+сборке полной машины Tang 138K: какой механизм его защищает, что его проверяет
+и что поток OSS STA **не** проверяет. Это не формальное CDC-доказательство и
+не анализ метастабильности/MTBF.
 
-## 1. Domains
+## 1. Домены
 
-| Domain | Source | Nominal | Clock resource |
-|---|---|---:|---|
-| `clk_50m` | V22 oscillator / IBUF / BUFG | 50 MHz | BUFG |
-| `clk_soc` | registered divider from 50 MHz (`SOC_CLK_DIV`) | 8.333 MHz (profile) | fabric/global clock net |
-| `clk_pix` | free-running /2 toggle from 50 MHz | 25.000 MHz | fabric/global clock net |
+| Домен | Источник | Номинальная | Тактовый ресурс |
+|---|---|---|---|
+| `clk_50m` | генератор V22 / IBUF / BUFG | 50 MHz | BUFG |
+| `clk_soc` | регистровый делитель от 50 MHz (`SOC_CLK_DIV`) | 8.333 MHz (профиль) | сеть тактирования fabric/global |
+| `clk_pix` | свободно бегущий переключатель /2 от 50 MHz | 25.000 MHz | сеть тактирования fabric/global |
 
-The OSS chipdb has no placeable `CLKDIV2`, so both divided clocks come from
-fabric registers (see `tang138k-clocking.md`).
+В OSS chipdb нет размещаемого `CLKDIV2`, поэтому оба делительных тактовых
+сигнала берутся из регистров fabric (см. `tang138k-clocking.md`).
 
-## 2. Crossing register
+## 2. Регистр переходов
 
-| # | Crossing | Direction | Protection | Payload / reset rule | Validation | STA |
+| # | Переход | Направление | Защита | Правило payload / reset | Проверка | STA |
 |---|---|---|---|---|---|---|
-| 1 | Board reset `dock_rst_n_i` → SoC | async → `clk_soc` | 2FF `rst_sync_q` + POR counter | Async assert, synchronous release; SoC held until POR done | reset/power-up test, boot smoke | **not timed** (async reset) |
-| 2 | Board reset → pixel/video | async → `clk_pix` | `vid_rst_sync_q` + `vid_por_q` | Same one-sided release | video UI tests | **not timed** |
-| 3 | SoC → pixel status/config bundle | `clk_soc` → `clk_pix` | `besm6_cdc_bundle`: toggle + 2FF, payload held, rate-limited (≥4096 SoC clks) | Source holds bundle until next accepted send | `tb_besm6_cdc_stress`, `tests/test_besm6_cdc.py` | inter-domain path only; phase **not modeled** |
-| 4 | SoC → pixel character stream | `clk_soc` → `clk_pix` | `besm6_cdc_char_fifo`: two-phase toggle + 2FF, FIFO head held until ack | Data stable send→ack | CDC stress + video tests | same |
-| 5 | SoC → pixel word/snapshot stream | `clk_soc` → `clk_pix` | `besm6_cdc_word_fifo`: same policy | Data stable send→ack | CDC stress + debug/MEMORY tests | same |
-| 6 | UART RX pin → SoC | async → `clk_soc` | 2FF `rx_meta_q`/`rx_sync_q`, oversampled | Baud/escape timeouts derived from `SOC_CLK_HZ` | UART + loader tests at profile clock | **not timed** |
-| 7 | PS/2 CLK/DATA pins → SoC | async → `clk_soc` | 2FF + glitch filter, sample on falling edge | Keyboard tests | `tests/test_besm6_ps2_rx.py` | **not timed** |
-| 8 | Keys → SoC | async → `clk_soc` | 2FF + debounce (`besm6_ui_keys`/`besm6_tang_input`) | Debounce length in wall-clock terms | key/UI tests | **not timed** |
-| 9 | SD card MISO → SoC | async → `clk_soc` | sampled by `besm6_sd_spi` at the generated SPI clock | SD init ≤400 kHz / fast phase from `SOC_CLK_HZ` | SD SPI/loader tests | **not timed**; low-rate input review |
-| 10 | RTC / timer | `clk_soc` only | — | Divisors derived from `SOC_CLK_HZ` | RTC/timer tests | intra-domain |
-| 11 | UART TX, SD, VGA, LEDs → pins | `clk_soc`/`clk_pix` → pins | — | — | board-level tests not run | reg-to-pin paths timed with no I/O budget; report any violation |
+| 1 | Сброс платы `dock_rst_n_i` → SoC | async → `clk_soc` | 2FF `rst_sync_q` + счётчик POR | Асинхронное срабатывание, синхронное снятие; SoC удерживается до завершения POR | тест reset/power-up, boot smoke | **не рассчитан по таймингу** (async reset) |
+| 2 | Сброс платы → пиксели/видео | async → `clk_pix` | `vid_rst_sync_q` + `vid_por_q` | То же одностороннее снятие | тесты video UI | **не рассчитан** |
+| 3 | SoC → bundle статуса/конфигурации пикселей | `clk_soc` → `clk_pix` | `besm6_cdc_bundle`: toggle + 2FF, payload удерживается, rate-limited (≥4096 тактов SoC) | Источник удерживает bundle до следующей принятой отправки | `tb_besm6_cdc_stress`, `tests/test_besm6_cdc.py` | только меж­доменный путь; фаза **не моделируется** |
+| 4 | SoC → поток символов пикселей | `clk_soc` → `clk_pix` | `besm6_cdc_char_fifo`: двухфазный toggle + 2FF, голова FIFO удерживается до ack | Данные стабильны send→ack | CDC stress + видеотесты | то же |
+| 5 | SoC → поток слов/снимков пикселей | `clk_soc` → `clk_pix` | `besm6_cdc_word_fifo`: та же политика | Данные стабильны send→ack | CDC stress + тесты debug/MEMORY | то же |
+| 6 | Вывод UART RX → SoC | async → `clk_soc` | 2FF `rx_meta_q`/`rx_sync_q`, оверсэмплинг | Таймауты baud/escape выводятся из `SOC_CLK_HZ` | тесты UART + loader на тактовой частоте профиля | **не рассчитан** |
+| 7 | Выводы PS/2 CLK/DATA → SoC | async → `clk_soc` | 2FF + фильтр помех, выборка по спаду | тесты клавиатуры | `tests/test_besm6_ps2_rx.py` | **не рассчитан** |
+| 8 | Клавиши → SoC | async → `clk_soc` | 2FF + антидребезг (`besm6_ui_keys`/`besm6_tang_input`) | Длина антидребезга в терминах реального времени | тесты клавиш/UI | **не рассчитан** |
+| 9 | MISO SD-карты → SoC | async → `clk_soc` | выборка `besm6_sd_spi` на сгенерированной тактовой SPI | init SD ≤400 kHz / быстрая фаза из `SOC_CLK_HZ` | тесты SD SPI/loader | **не рассчитан**; обзор низкоскоростного входа |
+| 10 | RTC / таймер | только `clk_soc` | — | Делители выводятся из `SOC_CLK_HZ` | тесты RTC/таймера | внутридоменный |
+| 11 | UART TX, SD, VGA, светодиоды → выводы | `clk_soc`/`clk_pix` → выводы | — | — | тесты уровня платы не запускались | пути reg-to-pin рассчитаны без бюджета I/O; сообщать о любом нарушении |
 
-## 3. What this STA flow does not check
+## 3. Что этот поток STA не проверяет
 
-Because nextpnr-himbaechel implements only `create_clock` (no
-`create_generated_clock`, no `set_clock_groups`, no `set_max_delay`, and
-`set_false_path` is a no-op), **none of the following is proven by STA**:
+Поскольку nextpnr-himbaechel реализует только `create_clock` (нет
+`create_generated_clock`, нет `set_clock_groups`, нет `set_max_delay`, а
+`set_false_path` — no-op), **ни одно из следующего не доказано средствами
+STA**:
 
-- the phase relationship between the 50 MHz input and either divided clock;
-- inter-domain (`clk_soc` ↔ `clk_pix`) phase or setup/hold;
-- the bundled-data payload stability window (validated by the handshake hold
-  and directed simulation, not by an STA exception);
-- metastability, MTBF, or synchronizer resolution time;
-- asynchronous reset recovery/removal;
-- I/O timing against a board budget (no `set_input_delay`/`set_output_delay`);
-- hold, unless the installed nextpnr report/log explicitly reports hold arcs
-  (it is recorded as *not checked* if absent).
+- фазовое соотношение между входом 50 MHz и любым из делительных тактовых
+  сигналов;
+- меж­доменная (`clk_soc` ↔ `clk_pix`) фаза или setup/hold;
+- окно стабильности payload bundled-data (проверяется удержанием в handshake
+  и направленной симуляцией, а не исключением STA);
+- метастабильность, MTBF или время разрешения синхронизатора;
+- восстановление/снятие асинхронного сброса;
+- тайминг I/O относительно бюджета платы (нет `set_input_delay`/`set_output_delay`);
+- hold, если только установленный отчёт/лог nextpnr явно не сообщает hold-дуги
+  (при отсутствии записывается как *not checked*).
 
-The gate is therefore **“zero unexplained unconstrained paths in the supported
-STA scope”** plus this register — not a bare “zero unconstrained paths”.
+Поэтому гейт — это **«ноль необъяснённых неограниченных путей в поддерживаемой
+области STA»** плюс этот регистр, а не просто «ноль неограниченных путей».

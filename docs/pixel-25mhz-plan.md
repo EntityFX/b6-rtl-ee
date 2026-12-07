@@ -1,162 +1,165 @@
-# Pixel 25 MHz plan (if the page-RAM build still misses)
+# План пикселей 25 MHz (если сборка с page-RAM всё ещё не проходит)
 
-Source evidence: routed report
+Исходное доказательство: routed-отчёт
 `fpga/tang138k/logs/138k-8m33-sdc/pnr-20261206-173737/besm6_tang138k_full_meas_8m33_x0-report-b0.5-s1.json`
-(nextpnr 0.11.1, seed 1, beta 0.5).  This report predates the status-bar and
-DEBUG/MENU page pre-renders.  It is **evidence for the pre-render path**, not a
-claim about the current build.
+(nextpnr 0.11.1, seed 1, beta 0.5). Этот отчёт предшествует предрендерам строки
+состояния и страниц DEBUG/MENU. Это **доказательство для пути предрендера**, а
+не утверждение о текущей сборке.
 
-> **Status: rank 1 (formatter split) is implemented** in `opt/138k-timing`
-> (`a9f9237`).  It removes the measured 64-bit RET/CYC shift from the per-cell
-> formatter and splits the CPI divider into two registered 32-bit phases; the
-> page engine stays at 3 clocks/cell, with 0 new BSRAM and ~103 DFF.  A
-> directed cell dump gives 0 differing DEBUG/MEMORY/MENU cells at both
-> geometries.  The effect on fmax is **not yet measured**; the next routed
-> build is the measurement.  See the W2 note in `docs/performance.md`.
+> **Статус: ранг 1 (разделение форматтера) реализован** в `opt/138k-timing`
+> (`a9f9237`). Он убирает измеренный 64-битный сдвиг RET/CYC из поячеечного
+> форматтера и разделяет делитель CPI на две регистровые 32-битные фазы;
+> страничный движок остаётся на 3 тактах/ячейку, с 0 новых BSRAM и ~103 DFF.
+> Направленный дамп ячеек даёт 0 различающихся ячеек DEBUG/MEMORY/MENU при обеих
+> геометриях. Эффект на fmax **пока не измерен**; измерением будет следующая
+> маршрутизированная сборка. См. заметку W2 в `docs/performance.md`.
 
-## 1. What the old routed report says
+## 1. Что говорит старый routed-отчёт
 
-| Metric | Value |
+| Метрика | Значение |
 |---|---:|
-| `clk_pix` fmax | **19.206 MHz** |
-| Constraint | 25.000 MHz (40.000 ns) |
+| fmax `clk_pix` | **19.206 MHz** |
+| Ограничение | 25.000 MHz (40.000 ns) |
 | WNS | **−12.07 ns** |
-| Worst path period | 52.066 ns |
-| Logic / routing / clock | 29.202 / 21.019 / 1.541 ns |
+| Период худшего пути | 52.066 ns |
+| Логика / маршрутизация / такт | 29.202 / 21.019 / 1.541 ns |
 
-The worst `clk_pix` path is the **vblank framebuffer renderer**, not the live
-pixel scan:
+Худший путь `clk_pix` — это **отрисовщик framebuffer по vblank**, а не живая
+пиксельная развёртка:
 
-| Path component | Delay | Cells | RTL |
+| Компонент пути | Задержка | Ячейки | RTL |
 |---|---:|---:|---|
-| `page0_mem…DOB_7` (ACPU ring read) | 5.254 ns | 15 | page-ring read |
-| `div_num` cone | **21.554 ns** | 40 LUT3 | CPI divider/status formatter |
-| `dump_ready_q` | 1.053 ns | 3 | memory-dump window |
-| `page0_mem…DOB_6` | 1.083 ns | 3 | page-ring / attribute mux |
-| `fb…DIA_2_MUX2` | 0.258 ns | 1 | framebuffer write mux |
+| `page0_mem…DOB_7` (чтение кольца ACPU) | 5.254 ns | 15 | чтение page-ring |
+| конус `div_num` | **21.554 ns** | 40 LUT3 | делитель CPI/форматтер состояния |
+| `dump_ready_q` | 1.053 ns | 3 | окно дампа памяти |
+| `page0_mem…DOB_6` | 1.083 ns | 3 | page-ring / mux атрибутов |
+| `fb…DIA_2_MUX2` | 0.258 ns | 1 | mux записи framebuffer |
 
-Measured source attribution (10 `video_text` + 3 `core_pipe` refs):
+Измеренная атрибуция источников (10 ссылок `video_text` + 3 `core_pipe`):
 
-| Line (report tree) | Function |
+| Строка (дерево отчёта) | Функция |
 |---|---|
-| `besm6_video_text.sv:414` | `oct_digit_at`: `v >> (3*(digits-1-n))`, 64-bit variable shift |
+| `besm6_video_text.sv:414` | `oct_digit_at`: `v >> (3*(digits-1-n))`, 64-битный переменный сдвиг |
 | `besm6_video_text.sv:436` | `oct_field_char`: `n = lead + (loc/4)*3 + (loc%4) - 1` |
-| `besm6_video_text.sv:942` | `hex_at({48'd0,cpi_value}, 60, 4, col)` (CPI field) |
-| `besm6_video_text.sv:347` | `rnd_col/rnd_col_d` declaration (path start/autoname) |
-| `besm6_core_pipe.sv:1971` | extracode-R publication; almost certainly an ABC9 source-attribution artefact, not video logic |
+| `besm6_video_text.sv:942` | `hex_at({48'd0,cpi_value}, 60, 4, col)` (поле CPI) |
+| `besm6_video_text.sv:347` | объявление `rnd_col/rnd_col_d` (начало/автоименование пути) |
+| `besm6_core_pipe.sv:1971` | публикация extracode-R; почти наверняка артефакт атрибуции источников ABC9, а не видеологика |
 
-Path start cell is `rnd_col_d_DFFRE_Q_5`; end cell is `fb.0.2`.  The live scan
-path (`fb_q` → `besm6_font5x10` → `pixel_on` → `palette` → `rgb_q`, RTL lines
-1678–1773) is **not** the 19.2 MHz limiter in this report.  The font-ROM option
-is therefore a contingency, not the first cut.
+Начальная ячейка пути — `rnd_col_d_DFFRE_Q_5`; конечная — `fb.0.2`. Живой путь
+развёртки (`fb_q` → `besm6_font5x10` → `pixel_on` → `palette` → `rgb_q`, строки
+RTL 1678–1773) в этом отчёте **не** является ограничителем 19.2 MHz. Поэтому
+вариант с font-ROM — это резерв, а не первое сокращение.
 
-## 2. What remains after status/page pre-render
+## 2. Что остаётся после предрендера состояния/страниц
 
-The merged tree already has:
+В слитом дереве уже есть:
 
-- `status_q` for rows 0/1, replacing `status_char` in `fb_wdata`
+- `status_q` для строк 0/1, заменяет `status_char` в `fb_wdata`
   (`besm6_video_text.sv:1898–1899`, `1943–1944`);
-- `page_q` for DEBUG/MEMORY/MENU, replacing `debug_char`/`mem_char`/
+- `page_q` для DEBUG/MEMORY/MENU, заменяет `debug_char`/`mem_char`/
   `menu_char` (`:1908–1909`, `:1945–1946`);
-- a page pre-render formatter (`page_pre_cell`, `:1642–1657`) that still calls
-  those functions at 25 MHz; it starts late in active video, runs two clocks
-  per cell, and must complete before vblank;
-- a continuous status pre-render engine that still calls `status_char`
-  (`:1961–1982`), with the 64-bit RET/CYC shift replaced by digit arrays.
+- форматтер предрендера страниц (`page_pre_cell`, `:1642–1657`), который всё
+  ещё вызывает эти функции на 25 MHz; он стартует поздно в активном видео,
+  работает два такта на ячейку и должен завершиться до vblank;
+- непрерывный движок предрендера состояния, который всё ещё вызывает
+  `status_char` (`:1961–1982`), с 64-битным сдвигом RET/CYC, заменённым
+  массивами цифр.
 
-The residual **renderer** path is therefore `page0_mem`/`page1_mem` read →
-generation compare/attribute mux → `fb_wdata` → `fb` write.  The residual
-**scan** path is `fb_q` → font ROM → pixel select → palette → `rgb_q`.
+Остаточный путь **отрисовщика** — это чтение `page0_mem`/`page1_mem` → сравнение
+генерации/mux атрибутов → `fb_wdata` → запись `fb`. Остаточный путь
+**развёртки** — `fb_q` → font ROM → выбор пикселя → палитра → `rgb_q`.
 
-If the new report still attributes the worst path to `div_num`, `oct_field_char`
-or `hex_at`, the formatter was **moved, not shortened**, and the first cut must
-be inside the pre-render engine.
+Если новый отчёт по-прежнему относит худший путь к `div_num`, `oct_field_char`
+или `hex_at`, значит форматтер **перемещён, а не сокращён**, и первое
+сокращение должно быть внутри движка предрендера.
 
-## 3. Ranked next cuts
+## 3. Ранжированные следующие сокращения
 
-Expected ns are estimates from the old path components; they are not routed
-results.  None changes the 640×480 pixel timing unless stated.
+Ожидаемые ns — оценки по старым компонентам пути; это не routed-результаты.
+Ни одно не меняет тайминг пикселей 640×480, если не указано иное.
 
-| Rank | Cut | Expected | BSRAM/DFF | Risk | Tests |
+| Ранг | Сокращение | Ожидаемо | BSRAM/DFF | Риск | Тесты |
 |---:|---|---:|---|---|---|
-| 1 | **Pipeline the page/status pre-render formatter** (two registered stages using the existing 2-clock/cell slot; or a slow pre-render clock with the existing status/page RAM) | 8–15 ns | 0 BSRAM, ~16–64 DFF (registers); 1 dual-clock RAM only if a slow clock is chosen | Low–medium | video text/wide/debug/menu, debug_mem, Tang UI |
-| 2 | **Registered ACPU/TERM row buffer** for the vblank renderer: read one 128-cell ring row into a 128×16 buffer, then write `fb` from the buffer | 5–8 ns | +1 BSRAM (2,048 bits) or 2,048 DFF | Low | video text/scroll, page switch |
-| 3 | **Pre-render ACPU/TERM visible rows into 16-bit page RAM** (one 6-DPX9B RAM per page, or one shared 6-DPX9B RAM with re-render on page switch) | 8–12 ns | +12 DPX9B both pages, +6 shared | Medium (scrollback/ring update) | video text/scroll, cursor, page switch |
-| 4 | **Register the font-ROM read** (one-pixel pipeline: `fb_q`→font→glyph register, delay RGB/DE/HS/VS together) | 3–6 ns | 0 BSRAM, ~40 DFF | Medium (alignment) | video text/wide/tang UI/vga board |
-| 5 | **Reduce wide muxes** (page select, attribute, palette) | 1–3 ns | 0 BSRAM, LUT-only | Low | video text/all pages |
-| 6 | **ACPU scrollback address/gen-tag register** (`acpu_phys_row`/`phys_gen`) if the new report names it | 2–5 ns | 0 BSRAM, few DFF | Medium (scrollback) | video scroll |
+| 1 | **Конвейеризовать форматтер предрендера страниц/состояния** (две регистровые стадии, используя существующий слот 2 такта/ячейку; или медленная тактовая предрендера с существующей RAM состояния/страниц) | 8–15 ns | 0 BSRAM, ~16–64 DFF (регистры); 1 двухтактовая RAM только при выборе медленной тактовой | Низкий–средний | video text/wide/debug/menu, debug_mem, Tang UI |
+| 2 | **Регистровый буфер строк ACPU/TERM** для отрисовщика по vblank: прочитать одну строку кольца на 128 ячеек в буфер 128×16, затем писать `fb` из буфера | 5–8 ns | +1 BSRAM (2,048 бит) или 2,048 DFF | Низкий | video text/scroll, переключение страниц |
+| 3 | **Предрендер видимых строк ACPU/TERM в 16-битную page RAM** (одна RAM 6-DPX9B на страницу или одна общая 6-DPX9B с повторным рендером при переключении страницы) | 8–12 ns | +12 DPX9B обе страницы, +6 общая | Средний (прокрутка/обновление кольца) | video text/scroll, курсор, переключение страниц |
+| 4 | **Зарегистрировать чтение font-ROM** (однопиксельный конвейер: `fb_q`→font→регистр глифа, задержать RGB/DE/HS/VS вместе) | 3–6 ns | 0 BSRAM, ~40 DFF | Средний (выравнивание) | video text/wide/tang UI/vga board |
+| 5 | **Сократить широкие mux** (выбор страницы, атрибут, палитра) | 1–3 ns | 0 BSRAM, только LUT | Низкий | video text/все страницы |
+| 6 | **Регистр адреса/gen-tag прокрутки ACPU** (`acpu_phys_row`/`phys_gen`), если новый отчёт его называет | 2–5 ns | 0 BSRAM, мало DFF | Средний (прокрутка) | video scroll |
 
-### Why this order
+### Почему такой порядок
 
-The old 52 ns path spends **21.55 ns in the status/debug formatter** after the
-page-ring read.  The merged pre-renders change *where* that formatter runs, not
-its combinational depth.  If the formatter is still the limiter, adding a
-font pipeline or a row buffer cannot help; the pre-render engine must be
-pipelined or slowed.  The row buffer is the cheapest residual-renderer cut if
-the formatter disappears and the page ring/mux becomes the limiter.  Full
-ACPU/TERM page pre-render is the area-expensive version of the same cut.  Font
-registering is only relevant if the new report moves the limiter to the scan
-path, which the old report does not show.
+Старый путь в 52 ns тратит **21.55 ns в форматтере состояния/debug** после
+чтения page-ring. Слитые предрендеры меняют *где* работает этот форматтер, а не
+его комбинационную глубину. Если форматтер по-прежнему ограничитель, конвейер
+шрифта или буфер строк не помогут; движок предрендера нужно конвейеризовать или
+замедлить. Буфер строк — самое дешёвое сокращение остаточного отрисовщика, если
+форматтер исчезнет и ограничителем станет page-ring/mux. Полный предрендер
+страниц ACPU/TERM — это дорогая по площади версия того же сокращения.
+Регистрация шрифта актуальна, только если новый отчёт перенесёт ограничитель на
+путь развёртки, чего старый отчёт не показывает.
 
-## 4. BSRAM budget
+## 4. Бюджет BSRAM
 
-Current stated full-machine budget: **222 (base) + 1 (status) + 6 (scrollback)
-+ 6 (page RAM) = 235/340 (69.1 %), 105 free.**
+Текущий заявленный бюджет полной машины: **222 (база) + 1 (состояние) + 6
+(прокрутка) + 6 (page RAM) = 235/340 (69.1 %), 105 свободно.**
 
-| Option | Added blocks | New total |
+| Вариант | Добавленные блоки | Новый итог |
 |---|---:|---:|
-| Pipeline formatter (registers) | 0 | 235/340 |
-| Row buffer | +1 | 236/340 |
-| ACPU/TERM pre-render, both pages | +12 | 247/340 |
-| ACPU/TERM pre-render, one shared page | +6 | 241/340 |
-| Font-ROM pipeline | 0 | 235/340 |
-| Wide-mux reduction | 0 | 235/340 |
+| Конвейерный форматтер (регистры) | 0 | 235/340 |
+| Буфер строк | +1 | 236/340 |
+| Предрендер ACPU/TERM, обе страницы | +12 | 247/340 |
+| Предрендер ACPU/TERM, одна общая страница | +6 | 241/340 |
+| Конвейер font-ROM | 0 | 235/340 |
+| Сокращение широких mux | 0 | 235/340 |
 
-The status/page pre-renders are already counted; do not add them again.
+Предрендеры состояния/страниц уже учтены; не добавляйте их снова.
 
-## 5. 640×480 alignment
+## 5. Выравнивание 640×480
 
-- **Row buffer / ACPU/TERM page pre-render / formatter pipeline:** all are
-  render-side and outside the visible scan.  `hc`, `vc`, `H_TOTAL`, `V_TOTAL`,
-  `pclk`, `hsync`, `vsync`, `de` and `rgb_q` timing are unchanged.  A row buffer
-  adds at most 128 cycles per row inside the ~36,000-clock vblank; an
-  active-video page pre-render must finish before vblank (it already has a
-  late-start budget).
-- **Font-ROM pipeline:** keep the pixel counters and total timing unchanged;
-  register `glyph_bits`, `hc_d1`, `de_d1`, `hs_d1`, `vs_d1`, and drive
-  `rgb_q`, `de`, `hsync`, `vsync` from the delayed copies.  The visible pixel
-  stream is delayed by exactly one pixel; RGB, DE, HS and VS must all use the
-  same delayed control so the line/frame relationship is preserved.  `pclk`
-  remains the same 25 MHz pixel clock.
-- **Wide-mux reduction:** no timing change; only mux depth.
+- **Буфер строк / предрендер страниц ACPU/TERM / конвейер форматтера:** все они
+  относятся к стороне отрисовки и вне видимой развёртки. Тайминг `hc`, `vc`,
+  `H_TOTAL`, `V_TOTAL`, `pclk`, `hsync`, `vsync`, `de` и `rgb_q` не меняется.
+  Буфер строк добавляет не более 128 тактов на строку внутри ~36,000-тактового
+  vblank; предрендер страницы в активном видео должен завершиться до vblank (у
+  него уже есть бюджет позднего старта).
+- **Конвейер font-ROM:** сохранить счётчики пикселей и общий тайминг без
+  изменений; зарегистрировать `glyph_bits`, `hc_d1`, `de_d1`, `hs_d1`, `vs_d1`
+  и управлять `rgb_q`, `de`, `hsync`, `vsync` из задержанных копий. Видимый
+  пиксельный поток задерживается ровно на один пиксель; RGB, DE, HS и VS должны
+  использовать одну и ту же задержанную управляющую логику, чтобы соотношение
+  строки/кадра сохранилось. `pclk` остаётся той же пиксельной тактовой 25 MHz.
+- **Сокращение широких mux:** изменения тайминга нет; только глубина mux.
 
-## 6. Decision criteria for the new routed report
+## 6. Критерии решения для нового routed-отчёта
 
-1. If the worst path still has `div_num`, `oct_field_char`, `oct_digit_at`,
-   `hex_at`, `debug_char`, `mem_char` or `menu_char` **in the pre-render
-   engine**: do rank 1 (pipeline/slow the formatter).  This is the expected
-   case if 19.2 does not improve.
-2. If the path is `page0_mem`/`page1_mem` → generation/attribute mux →
-   `fb_wdata` with the formatter gone: do rank 2 (row buffer).
-3. If the path is `fb_q` → font → `pixel_on` → `rgb_q`: do rank 4 (font
-   pipeline).
-4. If the path names `acpu_phys_row`, `phys_gen` or the scrollback pages: do
-   rank 6 (address/tag register).
-5. If the path still lists `besm6_core_pipe.sv:1971` with no matching video
-   cell, check the source attribution; it is an ABC9 artefact, not a video cut.
-6. If the path is the CPI divider alone (`div_num`/`div_r`) after the status
-   formatter is gone, split or slow the 64-bit divider; do not add video area.
+1. Если у худшего пути по-прежнему есть `div_num`, `oct_field_char`,
+   `oct_digit_at`, `hex_at`, `debug_char`, `mem_char` или `menu_char` **в
+   движке предрендера**: выполнить ранг 1 (конвейеризовать/замедлить
+   форматтер). Это ожидаемый случай, если 19.2 не улучшится.
+2. Если путь — `page0_mem`/`page1_mem` → mux генерации/атрибутов → `fb_wdata`,
+   а форматтер исчез: выполнить ранг 2 (буфер строк).
+3. Если путь — `fb_q` → font → `pixel_on` → `rgb_q`: выполнить ранг 4
+   (конвейер шрифта).
+4. Если путь называет `acpu_phys_row`, `phys_gen` или страницы прокрутки:
+   выполнить ранг 6 (регистр адреса/тега).
+5. Если путь по-прежнему перечисляет `besm6_core_pipe.sv:1971` без
+   соответствующей видеоячейки, проверить атрибуцию источника; это артефакт
+   ABC9, а не видеосокращение.
+6. Если путь — только делитель CPI (`div_num`/`div_r`) после исчезновения
+   форматтера состояния, разделить или замедлить 64-битный делитель; не
+   добавлять видеоплощадь.
 
-## 7. Recommended first move if 19.2 does not improve
+## 7. Рекомендуемый первый шаг, если 19.2 не улучшится
 
-**Pipeline the status/page pre-render formatter** (rank 1).  The evidence is
-that the 52 ns path is dominated by the status/debug formatter (21.55 ns in a
-40-cell LUT3/ALU cone), and the pre-renders currently only relocate it.  Use
-the page engine's existing two clocks per cell as two registered stages (or
-run the pre-render engine on a slow clock with the already-present BSRAM).
-This is a no/one-BSRAM, low-area change and preserves 640×480.  If the new
-report instead shows the formatter gone and the page-ring/mux at the top, the
-first move becomes the +1-BSRAM row buffer.
+**Конвейеризовать форматтер предрендера состояния/страниц** (ранг 1).
+Доказательство в том, что путь в 52 ns доминируется форматтером состояния/debug
+(21.55 ns в конусе из 40 ячеек LUT3/ALU), а предрендеры сейчас лишь перемещают
+его. Использовать существующие два такта на ячейку страничного движка как две
+регистровые стадии (или запускать движок предрендера на медленной тактовой с уже
+имеющейся BSRAM). Это изменение без BSRAM или с одной BSRAM, малой площади, и
+оно сохраняет 640×480. Если же новый отчёт покажет, что форматтер исчез, а
+page-ring/mux наверху, первым шагом станет буфер строк с +1 BSRAM.
 
-No fmax or timing-closure claim is made.  The target is to recover the
-**12.07 ns** WNS; the options above are estimates until a new routed report.
+Утверждения о fmax или timing closure не делаются. Цель — вернуть
+**12.07 ns** WNS; варианты выше — оценки до нового routed-отчёта.

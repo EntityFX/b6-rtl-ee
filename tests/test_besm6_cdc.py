@@ -202,7 +202,7 @@ class TestCdcSource:
 
     def test_docs_state_limits(self) -> None:
         text = (DOCS / "verification.md").read_text(encoding="utf-8")
-        for phrase in ("formal", "board", "not claimed", "one-sided reset"):
+        for phrase in ("формальн", "плат", "не заявлен", "односторонн"):
             assert phrase.lower() in text.lower(), f"docs missing {phrase!r}"
 
 

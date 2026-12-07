@@ -1,355 +1,357 @@
-# Performance: area, fmax, budgets and economics
+# Производительность: площадь, fmax, бюджеты и экономика
 
-This document collects the measured area/timing numbers, the 60K/138K budgets,
-the optimization backlog and the chip-economics estimates. It is **not** a fit,
-timing closure or silicon sign-off. Every number carries a class:
-**measured**, **estimate**, **projection**, **upper bound** or **not claimed**.
+Этот документ собирает измеренные числа площади/тайминга, бюджеты 60K/138K,
+список задач оптимизации и оценки экономики чипа. Это **не** fit, timing
+closure или silicon sign-off. Каждое число имеет класс:
+**measured**, **estimate**, **projection**, **upper bound** или **not claimed**.
 
-> **Bottom line.** The only *measured* 60K deficit is on the earlier **unmapped**
-> P&R: **62 727 LUT4 vs 59 904 available = +2 823 LUT4 (+4.71 %)**. The mapped
-> 60K P&R has not been run. The 138C mapped no-service design packed to
-> **51 038 LUT4** but was not routed. Nothing here is a full fit, bitstream,
-> timing or board claim, except the measured 60B console fits in
-> [`boards.md`](boards.md) §5.
+> **Главное.** Единственный *измеренный* дефицит 60K — на более раннем
+> **unmapped** P&R: **62 727 LUT4 против доступных 59 904 = +2 823 LUT4
+> (+4.71 %)**. Mapped P&R для 60K не запускался. Mapped no-service дизайн для
+> 138C упаковался в **51 038 LUT4**, но не был маршрутизирован. Здесь нет
+> заявления о полном fit, bitstream, тайминге или плате, кроме измеренных fit
+> консолей 60B в [`boards.md`](boards.md) §5.
 
-## 1. Measured area and fmax
+## 1. Измеренная площадь и fmax
 
 ### 1.1. Generic / ECP5 / Sky130
 
-| Metric | Value | Status |
+| Метрика | Значение | Статус |
 |---|---:|---|
 | CPU generic (`besm6_core`) | 180 831 cells / 1 238 FF | measured, generic |
 | SoC generic | 218 153 cells / 5 640 FF | measured, generic |
 | Pipeline + retimed FPU | 106 915 cells / 2 986 FF | measured, generic |
 | CPU pre-ABC9 AIG | **308 176 AND gates** | measured before ABC9 |
-| CPU LUT6 (estimate) | **~50–80K** | estimate from AIG packing |
-| FPGA LUT on A7-Lite | 20 800 | datasheet |
-| FPGA BRAM on A7-Lite | 1 800 Kb | datasheet |
+| CPU LUT6 (оценка) | **~50–80K** | estimate from AIG packing |
+| FPGA LUT на A7-Lite | 20 800 | datasheet |
+| FPGA BRAM на A7-Lite | 1 800 Kb | datasheet |
 
-ABC9 on CPU-only **did not finish in ~3 hours** and was stopped. There is no
-exact mapped LUT/fmax; 308 176 AIG is an upper bound on complexity before LUT
-packing, not final area.
+ABC9 только на CPU **не завершился за ~3 часа** и был остановлен. Точного
+mapped LUT/fmax нет; 308 176 AIG — это верхняя граница сложности до упаковки в
+LUT, а не финальная площадь.
 
-**Measured ECP5-85F timing** (post-route `nextpnr-ecp5` for
-`besm6_core_pipe`, block-level OOC harness, LFE5U-85F, CABGA381):
+**Измеренный тайминг ECP5-85F** (post-route `nextpnr-ecp5` для
+`besm6_core_pipe`, блочный OOC harness, LFE5U-85F, CABGA381):
 
-| Metric | Value |
+| Метрика | Значение |
 |---|---:|
-| LUT4 sites | 20 606 / 83 640 (24.6 %) |
+| Сайты LUT4 | 20 606 / 83 640 (24.6 %) |
 | FF | 4 270 / 83 640 (5.1 %) |
 | DSP | 14 / 156 (9.0 %) |
 | BRAM | 0 |
 | fmax post-route | **7.65 MHz** (seed 1), 7.60 MHz (seed 2) |
 | WNS | **−100.3 ns** |
-| Critical path | FPU: `ex_wb_opcode_q` → `u_fpu.result_q`, 194 elements, 31.1 ns logic + 99 ns routing |
+| Критический путь | FPU: `ex_wb_opcode_q` → `u_fpu.result_q`, 194 элемента, 31.1 ns логики + 99 ns маршрутизации |
 
-Logic fits with margin (25 % LUT), but **33 MHz is not reached**: FPU logic
-delay alone (31.1 ns) exceeds the 30.3 ns period. This is ECP5-85F, legacy ABC
-without the ECP5 delay model, block-level; not Xilinx and not ASIC. Pipelining/
-retiming the FPU is required for 33 MHz; 77 MHz is substantially further.
+Логика помещается с запасом (25 % LUT), но **33 MHz не достигнуты**: одна
+задержка логики FPU (31.1 ns) превышает период 30.3 ns. Это ECP5-85F, legacy
+ABC без модели задержек ECP5, блочный уровень; не Xilinx и не ASIC.
+Конвейеризация/retiming FPU требуется для 33 MHz; 77 MHz существенно дальше.
 
-With the FPU work (`fpu-pipeline`, `fpu-div-pack`) the same harness measures:
+С работой по FPU (`fpu-pipeline`, `fpu-div-pack`) тот же harness измеряет:
 baseline 7.65 MHz → 2-stage FPU **18.37 MHz** → index-order fetch FIFO
 **21.65 MHz** → grouped slow FPU **22.77 MHz** (seed 1; seeds 1–3 20.71–22.77,
-median 22.03). 25/33 MHz are still not reached; the critical path moved to the
-EX hazard/flush/redirect cone. Details and per-seed WNS are in
-[`microarchitecture.md`](microarchitecture.md) §13.5 and
+медиана 22.03). 25/33 MHz всё ещё не достигнуты; критический путь сместился в
+конус EX hazard/flush/redirect. Подробности и WNS по seed — в
+[`microarchitecture.md`](microarchitecture.md) §13.5 и
 [`verification.md`](verification.md).
 
-**Measured Sky130 HD logic area** (Yosys + Liberty, no area recovery, no timing):
-`besm6_core_pipe` — **88 609 mapped cells / 2 960 FF / 0.507 mm²**
-(507 198 µm²; sequential 14.6 %). Logic only, no SRAM; conservative mapping, not
-PPA/fmax. Details in `synth/sta/README.md`.
+**Измеренная площадь логики Sky130 HD** (Yosys + Liberty, без area recovery, без
+тайминга): `besm6_core_pipe` — **88 609 mapped cells / 2 960 FF / 0.507 mm²**
+(507 198 µm²; последовательная часть 14.6 %). Только логика, без SRAM;
+консервативный mapping, не PPA/fmax. Подробности в `synth/sta/README.md`.
 
 ### 1.2. Gowin OOC
 
-| Scope | LUT4 | FF | BSRAM | fmax | Class |
+| Scope | LUT4 | FF | BSRAM | fmax | Класс |
 |---|---:|---:|---:|---:|---|
-| `besm6_core_pipe_ooc`, GW5AT-60B | 24 967 | 4 484 | 0 | **21.37 MHz** | measured OOC P&R (beta=0.8, experimental CST, hold warnings) |
-| `besm6_core_pipe_ooc`, GW5AST-138C | 24 967 | 4 484 | 0 | **20.31 MHz** | measured OOC P&R (experimental CST) |
+| `besm6_core_pipe_ooc`, GW5AT-60B | 24 967 | 4 484 | 0 | **21.37 MHz** | measured OOC P&R (beta=0.8, экспериментальный CST, hold warnings) |
+| `besm6_core_pipe_ooc`, GW5AST-138C | 24 967 | 4 484 | 0 | **20.31 MHz** | measured OOC P&R (экспериментальный CST) |
 
-These are core-only, not board tops. The 60B run needed
-`--placer-heap-beta 0.8` (the default heap placer failed at 41.7 % LUT
-occupancy) and had 175 hold/min violations. Full-SoC LUT/BSRAM/fmax is **not
-measured**.
+Это только ядро, а не board top. Прогону 60B потребовался
+`--placer-heap-beta 0.8` (размещение heap по умолчанию падало при 41.7 % LUT)
+и он имел 175 нарушений hold/min. LUT/BSRAM/fmax полного SoC **не измерены**.
 
-## 2. 60K / 138K budgets
+## 2. Бюджеты 60K / 138K
 
-### 2.1. Device budgets
+### 2.1. Бюджеты устройств
 
-| Device | LUT4 | ALU | DFF | BSRAM |
+| Устройство | LUT4 | ALU | DFF | BSRAM |
 |---|---:|---:|---:|---:|
 | GW5AT-60B | **59 904** | **44 928** | 59 904 | **118** |
 | GW5AST-138C | **138 240** | **103 680** | 138 240 | **340** |
 
-LUT4/ALU/BSRAM are the values named in the task and `verification.md`; DFF
-capacity is the nextpnr availability printed by the same flow.
+LUT4/ALU/BSRAM — значения, названные в задаче и `verification.md`; ёмкость DFF —
+это доступность nextpnr, выводимая тем же потоком.
 
-### 2.2. Full-design runs vs budget
+### 2.2. Прогоны полного дизайна против бюджета
 
-| Run | LUT count | Unit | ALU | DFF | BSRAM | % 60K | % 138K | Class |
+| Прогон | Число LUT | Единица | ALU | DFF | BSRAM | % 60K | % 138K | Класс |
 |---|---:|---|---:|---:|---:|---:|---:|---|
-| Earlier **unmapped** 60K P&R | **62 727** | LUT4 tiles | 15 002 | 18 492 | 99 | **104.7 %** | 45.4 % | measured P&R (report not retained) |
-| 138C **mapped** pack | **51 038** | LUT4 tiles | 4 948 | 18 458 | 99 | 85.2 % | 36.9 % | measured at pack; routing in progress |
+| Ранний **unmapped** P&R 60K | **62 727** | LUT4 tiles | 15 002 | 18 492 | 99 | **104.7 %** | 45.4 % | measured P&R (отчёт не сохранён) |
+| **Mapped** pack 138C | **51 038** | LUT4 tiles | 4 948 | 18 458 | 99 | 85.2 % | 36.9 % | measured at pack; маршрутизация выполняется |
 | Mapped no-service synth | **46 090** | LUT1–4 cells | 4 690 | 18 458 | 99 | 76.9 % | 33.3 % | measured mapping |
-| No-ALU upper bound | 214 542 | LUT4 cells, no ALU | 0 | 23 610 | 3 SPX9 | 358.1 % | 155.2 % | **upper bound, not a fit number** |
+| No-ALU upper bound | 214 542 | LUT4 cells, no ALU | 0 | 23 610 | 3 SPX9 | 358.1 % | 155.2 % | **upper bound, не число fit** |
 
-Notes:
+Примечания:
 
-- The 46 090 row is LUT1–4 cells (276 LUT1 + 5 674 LUT2 + 18 824 LUT3 + 21 316
-  LUT4). Its ALU/DFF/BSRAM counts are from the same stat.
-- The 51 038 row is LUT4 tiles after packing; `46 090 + 4 948 = 51 038` is a
-  coincidence of this run, not a conversion rule.
-- The 214 542 no-ALU row expands arithmetic into LUTs and uses **default
-  services** (math/print/media), not the no-service feature set. It is only an
-  upper bound on what a no-ALU flow could cost; not a fit and not a shippable
-  configuration.
+- Строка 46 090 — это ячейки LUT1–4 (276 LUT1 + 5 674 LUT2 + 18 824 LUT3 +
+  21 316 LUT4). Её счётчики ALU/DFF/BSRAM — из той же статистики.
+- Строка 51 038 — это LUT4 tiles после упаковки; `46 090 + 4 948 = 51 038` —
+  совпадение этого прогона, а не правило преобразования.
+- Строка 214 542 без ALU разворачивает арифметику в LUT и использует
+  **сервисы по умолчанию** (math/print/media), а не no-service набор функций.
+  Это лишь верхняя граница стоимости no-ALU потока; не fit и не поставляемая
+  конфигурация.
 
-Feature sets are **not** the same — the main caveat:
+Наборы функций **не** одинаковы — главная оговорка:
 
-| Run | Defines / parameters | Video | Math | Print/media | Services note |
+| Прогон | Define / параметры | Video | Math | Print/media | Примечание о сервисах |
 |---|---|---:|---:|---:|---|
-| `console_svc_mapped` (mapped) | `BESM6_EXTERNAL_SERVICES=1` | off | tied off | tied off | area/release datapath + SD store only |
-| `console_alu_nosvc` (unmapped) | `BESM6_NO_HOSTED_MATH=1` | off | tied off | **present** | console with print/media |
-| `console_nolu` (no-ALU) | no service define | off | present | present | default services; another feature set |
-| `besm6_tang60k_console_top` | `PIPE_CORE=1`, `MEM_PROFILE=0`, `DRUM_ON_SD=1`, `SD_MENU=0` | off | — | — | bring-up top; video pins unconnected |
+| `console_svc_mapped` (mapped) | `BESM6_EXTERNAL_SERVICES=1` | off | tied off | tied off | datapath area/release + только SD store |
+| `console_alu_nosvc` (unmapped) | `BESM6_NO_HOSTED_MATH=1` | off | tied off | **present** | консоль с print/media |
+| `console_nolu` (no-ALU) | нет service define | off | present | present | сервисы по умолчанию; другой набор функций |
+| `besm6_tang60k_console_top` | `PIPE_CORE=1`, `MEM_PROFILE=0`, `DRUM_ON_SD=1`, `SD_MENU=0` | off | — | — | bring-up top; пины видео не подключены |
 
-`62 727` and `51 038` are **not** a like-for-like pair: the mapped run removes
-`besm6_print`/`besm6_media` by define, the unmapped run keeps them. The observed
-1 635 LUT1–4 cell and 8 931 ALU-cell differences are therefore not a pure flow
-saving. `BESM6_EXTERNAL_SERVICES` is a feature removal, not a free area trick:
-it makes `*50..*56` and print/media calls trap.
+`62 727` и `51 038` — **не** пара «как для как»: mapped прогон убирает
+`besm6_print`/`besm6_media` через define, unmapped прогон их сохраняет.
+Наблюдаемые различия в 1 635 ячеек LUT1–4 и 8 931 ячейку ALU поэтому не
+являются чистым выигрышем потока. `BESM6_EXTERNAL_SERVICES` — это удаление
+функциональности, а не бесплатный трюк с площадью: он заставляет `*50..*56` и
+вызовы print/media ловить trap.
 
-### 2.3. Units
+### 2.3. Единицы
 
-Two LUT counts must not be mixed:
+Два счётчика LUT нельзя смешивать:
 
-- **LUT1–4 cells** — Yosys `stat` after `synth_gowin` mapping, before nextpnr
-  packs small LUTs. The mapped no-service design is **46 090 LUT1–4 cells**.
-- **LUT4 tiles** — nextpnr physical `LUT4` utilization after packing. The same
-  design packed to **51 038 LUT4** on 138C. A LUT1/2/3 cell still occupies a LUT4
-  tile; ALU cells are a separate bucket.
+- **Ячейки LUT1–4** — Yosys `stat` после mapping `synth_gowin`, до того как
+  nextpnr упакует малые LUT. Mapped no-service дизайн — **46 090 ячеек LUT1–4**.
+- **LUT4 tiles** — физическая утилизация `LUT4` nextpnr после упаковки. Тот же
+  дизайн упаковался в **51 038 LUT4** на 138C. Ячейка LUT1/2/3 всё равно
+  занимает LUT4 tile; ячейки ALU — отдельный счётчик.
 
-The 60K budget is in **LUT4 tiles**: 59 904. Block mapping tables are mostly in
-LUT1–4 cells. Comparisons below state which unit is used.
+Бюджет 60K — в **LUT4 tiles**: 59 904. Таблицы блочного mapping в основном в
+ячейках LUT1–4. Сравнения ниже указывают, какая единица используется.
 
-### 2.4. Block inventory (not additive)
+### 2.4. Инвентарь блоков (не аддитивен)
 
-| Scope | LUT1–4 cells | LUT4 cells | ALU | DFF | BSRAM | % 60K by LUT1–4 | Class |
+| Scope | Ячейки LUT1–4 | Ячейки LUT4 | ALU | DFF | BSRAM | % 60K по LUT1–4 | Класс |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `besm6_core_pipe_ooc` (core only) | 22 809 | 24 967 | 3 259 / 3 504 | 4 484 | 0 | 38.1 % | measured OOC P&R |
-| `besm6_media_sd_store` (SD store + `besm6_sd_spi` + sector buffers) | 19 481 | 10 907 | 249 | 12 740 | 3 SPX9 | 32.5 % | measured mapping |
+| `besm6_core_pipe_ooc` (только ядро) | 22 809 | 24 967 | 3 259 / 3 504 | 4 484 | 0 | 38.1 % | measured OOC P&R |
+| `besm6_media_sd_store` (SD store + `besm6_sd_spi` + секторные буферы) | 19 481 | 10 907 | 249 | 12 740 | 3 SPX9 | 32.5 % | measured mapping |
 | `besm6_tang_video_ui`, compact | 4 774 | — | 1 326 | 2 705 | 5 DPX9B | 8.0 % | measured mapping |
 | `besm6_video_text`, compact | 3 849 | — | — | 760 | 5 DPX9B | 6.4 % | measured mapping |
 | `besm6_tang_video_ui`, full | 5 994 | — | 1 664 | 3 034 | 9 DPX9B | 10.0 % | measured mapping |
 | `besm6_video_text`, full | 5 312 | — | — | 1 094 | 11 (3 DPX9B + 8 SDPX9B) | 8.9 % | measured mapping |
 
-The `besm6_sd_spi` subset is **inside** the SD-store row: a separate module-level
-mapping reports **9 551 LUTs / 8 393 FF / 0 BSRAM**, about half of the SD store's
-LUT count and two thirds of its DFF. That 9 551 figure is not LUT4 and must not
-be added to 19 481.
+Подмножество `besm6_sd_spi` находится **внутри** строки SD-store: отдельный
+модульный mapping сообщает **9 551 LUTs / 8 393 FF / 0 BSRAM**, около половины
+LUT SD store и две трети его DFF. Цифра 9 551 — не LUT4 и её нельзя прибавлять
+к 19 481.
 
-Scope rules:
+Правила scope:
 
-1. **Core-only** is `besm6_core_pipe` in an OOC harness, excluding SoC, MMU,
-   bus, boot, UART, media, video and SD store. Its DFF count includes **1 460
-   harness registers** (1 396 output-capture bits + 64-bit LFSR), so the in-SoC
-   core is about **3 024 DFF**, not 4 484.
-2. **SD store** already contains `besm6_sd_spi`; do not add the 9 551-LUT row.
-3. **Video/UI integration** already contains a video core; do not add
-   `besm6_video_text` to `besm6_tang_video_ui`. Compact and full are
-   alternatives, not components.
-4. The mapped no-service run has no video and no math/print/media; adding video
-   rows to it is arithmetic scenario only.
+1. **Только ядро** — это `besm6_core_pipe` в OOC harness, исключая SoC, MMU,
+   bus, boot, UART, media, video и SD store. Его счётчик DFF включает **1 460
+   регистров harness** (1 396 бит захвата выхода + 64-битный LFSR), поэтому ядро
+   внутри SoC — это около **3 024 DFF**, а не 4 484.
+2. **SD store** уже содержит `besm6_sd_spi`; не добавляйте строку 9 551 LUT.
+3. **Интеграция video/UI** уже содержит видеоядро; не добавляйте
+   `besm6_video_text` к `besm6_tang_video_ui`. Compact и full — альтернативы, а
+   не компоненты.
+4. В mapped no-service прогоне нет видео и нет math/print/media; добавление
+   строк видео к нему — только арифметический сценарий.
 
-### 2.5. The 60K deficit
+### 2.5. Дефицит 60K
 
-| Item | Value |
+| Пункт | Значение |
 |---|---:|
-| 60K LUT4 budget | 59 904 |
-| Earlier unmapped 60K P&R LUT4 | 62 727 |
-| **Deficit** | **2 823 LUT4** |
-| **Deficit as % of budget** | **4.71 %** |
+| Бюджет LUT4 60K | 59 904 |
+| Ранний unmapped P&R 60K, LUT4 | 62 727 |
+| **Дефицит** | **2 823 LUT4** |
+| **Дефицит в % бюджета** | **4.71 %** |
 
-Other 60K buckets on that run: ALU 15 002 / 44 928 (33.4 %, headroom 29 926);
-DFF 18 492 / 59 904 (30.9 %, headroom 41 412); BSRAM 99 / 118 (83.9 %, headroom
-19). On 138K the same run is 62 727 / 138 240 = 45.4 % LUT4, 14.5 % ALU, 13.4 %
-DFF, 29.1 % BSRAM; the 138K is not area-constrained for this build.
+Другие счётчики 60K в том прогоне: ALU 15 002 / 44 928 (33.4 %, запас 29 926);
+DFF 18 492 / 59 904 (30.9 %, запас 41 412); BSRAM 99 / 118 (83.9 %, запас
+19). На 138K тот же прогон — 62 727 / 138 240 = 45.4 % LUT4, 14.5 % ALU, 13.4 %
+DFF, 29.1 % BSRAM; для этой сборки 138K не ограничен по площади.
 
-The mapped 138C pack (51 038 LUT4 = 85.2 % of 60K, 8 866 LUT4 arithmetic
-headroom) is encouraging but **not** a 60K fit claim: it is a 138C pack, pack
-only (no routed utilization/fmax), and a no-service feature set. The 11 689-LUT4
-gap between 62 727 and 51 038 is not a measured flow win.
+Mapped pack 138C (51 038 LUT4 = 85.2 % от 60K, арифметический запас 8 866 LUT4)
+обнадёживает, но **не** является заявлением о fit 60K: это pack 138C, только
+pack (без routed утилизации/fmax) и no-service набор функций. Разрыв 11 689
+LUT4 между 62 727 и 51 038 — не измеренный выигрыш потока.
 
 ### 2.6. BSRAM
 
-The mapped design uses 99 BSRAM: 96 SP for 32K main + 3 SPX9 for the SD page
-cache. No video. Measured video arithmetic:
+Mapped дизайн использует 99 BSRAM: 96 SP для 32K основной памяти + 3 SPX9 для
+кэша страниц SD. Без видео. Измеренная арифметика видео:
 
-| Configuration | Main 32K | Video | SD page cache | Total / 118 | Free |
+| Конфигурация | Основная 32K | Video | Кэш страниц SD | Итого / 118 | Свободно |
 |---|---:|---:|---:|---:|---:|
 | Compact video | 96 | 5 | 3 | **104** | 14 |
 | Full video | 96 | 11 | 3 | **110** | 8 |
 
-This is **estimate (budget arithmetic)**, not a fit; it does not model BSRAM
-column placement, the rest of logic, I/O or timing. The 60K is already at 83.9 %
-BSRAM without video.
+Это **estimate (арифметика бюджета)**, а не fit; модель не учитывает
+размещение колонок BSRAM, остальную логику, I/O или тайминг. 60K уже на 83.9 %
+BSRAM без видео.
 
-### 2.7. SoC glue / unaccounted delta (estimate)
+### 2.7. Клей SoC / неучтённая дельта (оценка)
 
-Uses the mapped no-service stat: 46 090 LUT1–4, 18 458 DFF (core + MMU/bus/
-boot/UART/peripherals + SD store; no video/math/print/media).
+Используется mapped no-service статистика: 46 090 LUT1–4, 18 458 DFF (ядро +
+MMU/bus/boot/UART/периферия + SD store; без video/math/print/media).
 
-| Component | LUT1–4 cells | Share of 46 090 |
+| Компонент | Ячейки LUT1–4 | Доля от 46 090 |
 |---|---:|---:|
-| Core (`besm6_core_pipe` synth scope, includes OOC harness) | 22 809 | 49.5 % |
-| SD store (incl. `besm6_sd_spi`) | 19 481 | 42.3 % |
-| **SoC glue / unaccounted (residual)** | **3 800** | **8.2 %** |
+| Ядро (scope synth `besm6_core_pipe`, включает OOC harness) | 22 809 | 49.5 % |
+| SD store (вкл. `besm6_sd_spi`) | 19 481 | 42.3 % |
+| **Клей SoC / неучтённое (остаток)** | **3 800** | **8.2 %** |
 
-`46 090 − 22 809 − 19 481 = 3 800`. This is an **estimate** because core and SD
-come from separate synthesis scopes and cross-module optimisation can move
-logic. It is still a useful bound: MMU/bus/boot/UART/clock/reset/top glue is
-about **3.8k LUT1–4**, not the source of a 2.8k deficit by itself.
+`46 090 − 22 809 − 19 481 = 3 800`. Это **оценка**, потому что ядро и SD
+происходят из разных scope синтеза, и межмодульная оптимизация может перемещать
+логику. Тем не менее это полезная граница: MMU/bus/boot/UART/clock/reset/top
+клей — около **3.8k LUT1–4**, а не сам источник дефицита в 2.8k.
 
-| Component | DFF | Share of 18 458 |
+| Компонент | DFF | Доля от 18 458 |
 |---|---:|---:|
-| SD store (measured) | 12 740 | 69.0 % |
-| Core in SoC (4 484 OOC − 1 460 harness) | 3 024 | 16.4 % |
-| **SoC glue (residual)** | **2 694** | **14.6 %** |
+| SD store (измерено) | 12 740 | 69.0 % |
+| Ядро в SoC (4 484 OOC − 1 460 harness) | 3 024 | 16.4 % |
+| **Клей SoC (остаток)** | **2 694** | **14.6 %** |
 
-The 1 460 harness registers are 1 396 `cap_*` bits plus the 64-bit LFSR in
-`synth/ecp5/besm6_core_pipe_ooc.sv`. The core/glue split is a **derived
-estimate**; SD and total are measured. The important measured fact: **SD store
-alone is 69 % of all DFF in the no-service SoC.**
+1 460 регистров harness — это 1 396 бит `cap_*` плюс 64-битный LFSR в
+`synth/ecp5/besm6_core_pipe_ooc.sv`. Разделение ядро/клей — **производная
+оценка**; SD и итог измерены. Важный измеренный факт: **один SD store — это
+69 % всех DFF в no-service SoC.**
 
-If the mapped 60K build still exceeds 59 904, the likely causes are (a)
-print/media added back and (b) SD sector buffers, not MMU/bus/boot.
+Если mapped сборка 60K всё ещё превысит 59 904, вероятные причины — (a) вновь
+добавленные print/media и (b) секторные буферы SD, а не MMU/bus/boot.
 
-### 2.8. Top consumers
+### 2.8. Крупнейшие потребители
 
-| Consumer | LUT1–4 | Share LUT | DFF | Share DFF | Why large |
+| Потребитель | LUT1–4 | Доля LUT | DFF | Доля DFF | Почему велик |
 |---|---:|---:|---:|---:|---|
-| SD store | 19 481 | 42.3 % | 12 740 | 69.0 % | three 4096-bit sector arrays + byte-lane muxing + page-cache pack/unpack |
-| Core (CPU + FPU) | 22 809 | 49.5 % | 3 024 (derived) | 16.4 % | 48-bit datapath, FPU, fetch FIFO, hazard/forwarding; FPU largest sub-block |
-| SoC glue (MMU/bus/boot/UART/periph) | 3 800 (estimate) | 8.2 % | 2 694 (estimate) | 14.6 % | two MMUs, bus muxing, boot ROM/copy, UART, timer, reset/clock |
-| Print/media | not in this build | — | — | — | tied off by `BESM6_EXTERNAL_SERVICES` |
-| Video | not in this build | — | — | — | `VIDEO_ENABLE=0` |
+| SD store | 19 481 | 42.3 % | 12 740 | 69.0 % | три массива секторов по 4096 бит + мультиплексирование байтовых дорожек + pack/unpack кэша страниц |
+| Ядро (CPU + FPU) | 22 809 | 49.5 % | 3 024 (производная) | 16.4 % | 48-битный datapath, FPU, fetch FIFO, hazard/forwarding; FPU — крупнейший подблок |
+| Клей SoC (MMU/bus/boot/UART/периферия) | 3 800 (оценка) | 8.2 % | 2 694 (оценка) | 14.6 % | два MMU, мультиплексирование шины, boot ROM/copy, UART, таймер, reset/clock |
+| Print/media | нет в этой сборке | — | — | — | отключено `BESM6_EXTERNAL_SERVICES` |
+| Video | нет в этой сборке | — | — | — | `VIDEO_ENABLE=0` |
 
-SD sector buffers:
+Секторные буферы SD:
 
-- `besm6_sd_spi` has `rd_buf[4095:0]` and `wr_buf[4095:0]` — **8 192 FF** — and
-  maps to **9 551 LUTs / 8 393 FF / 0 BSRAM** on its own.
-- `besm6_media_sd_store` has `work_buf_q[4095:0]` — another **4 096 FF** — plus
-  the 1024×48 page cache (3 SPX9) and byte-lane pack/unpack.
-- The three arrays are **12 288 FF = 96.5 % of the SD store's 12 740 DFF** and
-  **66.6 % of the whole no-service SoC's 18 458 DFF**.
-- The full SD store maps to 19 481 LUT1–4, 249 ALU, 2 557 `MUX2_LUT5..8` wide
-  muxes and 3 SPX9; the wide muxes are a direct symptom of the 4096-bit arrays.
+- `besm6_sd_spi` имеет `rd_buf[4095:0]` и `wr_buf[4095:0]` — **8 192 FF** — и
+  отображается в **9 551 LUTs / 8 393 FF / 0 BSRAM** сам по себе.
+- `besm6_media_sd_store` имеет `work_buf_q[4095:0]` — ещё **4 096 FF** — плюс
+  кэш страниц 1024×48 (3 SPX9) и pack/unpack байтовых дорожек.
+- Три массива — это **12 288 FF = 96.5 % DFF SD store (12 740)** и
+  **66.6 % DFF всего no-service SoC (18 458)**.
+- Полный SD store отображается в 19 481 LUT1–4, 249 ALU, 2 557 широких mux
+  `MUX2_LUT5..8` и 3 SPX9; широкие mux — прямое следствие массивов на 4096 бит.
 
-Core/FPU: core-only OOC is **24 967 LUT4, 3 504 ALU, 4 484 DFF, 0 BSRAM** on
-GW5AT-60B (41.7 % of the 60K LUT4 budget). The core synth stat is 22 809 LUT1–4
-+ 3 259 ALU; the difference is packing. The FPU is the largest core sub-block by
-generic cell count: `besm6_fpu_unit` = **59 821 cells / 633 FF** vs
-`besm6_core_pipe` = 76 212 cells — **78.5 %** of the generic core. This is a
-generic-cell ratio, not LUT4; the FPU mapped LUT4 share is not separately
-measured. The FPU already had one area pass: 90 176 → 59 840 generic cells
-(−33.6 %) from merging `fpu_add` calls. The mapped packed design uses **0 DSP**
-(`MULT12X12 0/596`, `MULTALU27X18 0/298`, `MULTADDALU12X12 0/298`); the FPU
-multiplier is still LUT logic.
+Ядро/FPU: OOC только ядра — **24 967 LUT4, 3 504 ALU, 4 484 DFF, 0 BSRAM** на
+GW5AT-60B (41.7 % бюджета LUT4 60K). Статистика synth ядра — 22 809 LUT1–4
++ 3 259 ALU; разница — упаковка. FPU — крупнейший подблок ядра по числу generic
+ячеек: `besm6_fpu_unit` = **59 821 cells / 633 FF** против
+`besm6_core_pipe` = 76 212 cells — **78.5 %** generic ядра. Это соотношение
+generic ячеек, а не LUT4; доля LUT4 mapped FPU отдельно не измерена. У FPU уже
+был один проход по площади: 90 176 → 59 840 generic cells (−33.6 %) от
+объединения вызовов `fpu_add`. Mapped packed дизайн использует **0 DSP**
+(`MULT12X12 0/596`, `MULTALU27X18 0/298`, `MULTADDALU12X12 0/298`);
+умножитель FPU по-прежнему в LUT-логике.
 
-Video is absent from both the 46 090 mapped stat and the 62 727 P&R (console top
-sets `VIDEO_ENABLE=0`). Separate measurements:
+Видео отсутствует и в mapped статистике 46 090, и в P&R 62 727 (console top
+выставляет `VIDEO_ENABLE=0`). Отдельные измерения:
 
-| Video scope | LUT1–4 | ALU | DFF | BSRAM |
+| Scope видео | LUT1–4 | ALU | DFF | BSRAM |
 |---|---:|---:|---:|---:|
 | `besm6_tang_video_ui`, compact | 4 774 | 1 326 | 2 705 | 5 |
 | `besm6_tang_video_ui`, full | 5 994 | 1 664 | 3 034 | 9 |
 | `besm6_video_text`, compact | 3 849 | — | 760 | 5 |
 | `besm6_video_text`, full | 5 312 | — | 1 094 | 11 |
 
-Compact-vs-full saving: **1 220 LUT / 329 DFF / 4 BSRAM** (integration) or
-**1 463 LUT / 334 DFF / 6 BSRAM** (core). Use one scope, never both.
+Экономия compact против full: **1 220 LUT / 329 DFF / 4 BSRAM** (интеграция)
+или **1 463 LUT / 334 DFF / 6 BSRAM** (ядро). Используйте один scope, никогда
+оба.
 
-If compact video were added to the mapped no-service build, the arithmetic
-scenario is `51 038 + 4 774 = 55 812 LUT4 (93.2 % of 60K)`,
-`18 458 + 2 705 = 21 163 DFF (35.3 %)`, `99 + 5 = 104 BSRAM (88.1 %)`. This is
-**scenario arithmetic, not a fit**. On the unmapped 62 727 build the addition is
-67 501 LUT4 = 112.7 % — over budget.
+Если compact video добавить к mapped no-service сборке, арифметический сценарий:
+`51 038 + 4 774 = 55 812 LUT4 (93.2 % от 60K)`,
+`18 458 + 2 705 = 21 163 DFF (35.3 %)`, `99 + 5 = 104 BSRAM (88.1 %)`. Это
+**арифметика сценария, а не fit**. На unmapped сборке 62 727 добавление даёт
+67 501 LUT4 = 112.7 % — сверх бюджета.
 
-### 2.9. 138K full machine (`meas/138k-full`, 2026-12-06)
+### 2.9. Полная машина 138K (`meas/138k-full`, 2026-12-06)
 
-Measured on `GW5AST-LV138PG484AC1/I0` from master `a0392fd` with the mapped
-Gowin ABC9 recipe (`synth_gowin` prefix, `abc9 -maxlut 8 -W 500`) and
-`nextpnr-himbaechel`. The DUT is the shared `besm6_tang138k_top`; the
-measurement wrapper `fpga/tang138k/besm6_tang138k_full_meas_top.sv` only trims
-board I/O with no verified Dock pin map (24-bit RGB, pclk, page_sel, TMDS).
-The VGA balls in `tang138k_full_meas_vga.cst` are **placeholders**.
+Измерено на `GW5AST-LV138PG484AC1/I0` из master `a0392fd` с mapped рецептом
+Gowin ABC9 (префикс `synth_gowin`, `abc9 -maxlut 8 -W 500`) и
+`nextpnr-himbaechel`. DUT — общий `besm6_tang138k_top`; измерительная обёртка
+`fpga/tang138k/besm6_tang138k_full_meas_top.sv` лишь урезает I/O платы без
+проверенной карты пинов Dock (24-битный RGB, pclk, page_sel, TMDS). Шары VGA в
+`tang138k_full_meas_vga.cst` — **placeholder**.
 
-Configuration: 64K main (`MEM_PROFILE=1`), `SD_MENU=1`, `DRUM_ON_SD=1`,
+Конфигурация: основная память 64K (`MEM_PROFILE=1`), `SD_MENU=1`, `DRUM_ON_SD=1`,
 `PIPE_CORE=1`, `VIDEO_ENABLE=1`, `VIDEO_COMPACT=0`, `VIDEO_WIDE128=1`
-(128×48, three-page history), `HDMI_PHY_IMPL=0`, `PLL_IMPL=0`. Real
-`besm6_print` and real `besm6_media`; **hosted math tied off** with
-`BESM6_NO_HOSTED_MATH` (see the blocker below). The 194-entry menu
-(`feat/arrow-menu`, WIP `0fb5655`) and octal DEBUG/MEMORY pages
-(`feat/debug-mem`, WIP `fc88ec3`) are **not merged into master** and are not in
-this build.
+(128×48, история на три страницы), `HDMI_PHY_IMPL=0`, `PLL_IMPL=0`. Реальные
+`besm6_print` и `besm6_media`; **hosted math отключён** через
+`BESM6_NO_HOSTED_MATH` (см. блокер ниже). Меню на 194 записи
+(`feat/arrow-menu`, WIP `0fb5655`) и восьмеричные страницы DEBUG/MEMORY
+(`feat/debug-mem`, WIP `fc88ec3`) **не слиты в master** и отсутствуют в этой
+сборке.
 
-Mapped co-synthesis, before nextpnr packing:
+Mapped co-synthesis, до упаковки nextpnr:
 
-| Metric | Measured |
+| Метрика | Измерено |
 |---|---:|
 | `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 |
-| **LUT1–4 cells** | **69 923** |
+| **Ячейки LUT1–4** | **69 923** |
 | `ALU` | **9 851** |
-| DFF (`DFF*` total) | **22 175** |
+| DFF (итог `DFF*`) | **22 175** |
 | BSRAM | **213** = 192 `SP` + 3 `SPX9` + 18 `DPX9B` |
 | `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 |
 
-BSRAM splits exactly as predicted: 64K main = 192 `SP`, SD page cache = 3
-`SPX9`, 128×48 full three-page video = 18 `DPX9B`.
+BSRAM разбивается ровно как предсказано: основная 64K = 192 `SP`, кэш страниц
+SD = 3 `SPX9`, полное видео 128×48 на три страницы = 18 `DPX9B`.
 
-#### Post-merge measured mapping (2026-12-06 14:46)
+#### Измеренный mapping после слияния (2026-12-06 14:46)
 
-The `opt/138k-lut` merge (`5412fab`: synchronous-reset RTC, media comparator
-sharing, video registered counters) remeasured the same full-machine
-configuration.  These are **measured mapping** numbers.  The table is the
-final **portable-divider** netlist used for P&R; the earlier CLKDIV2-variant
-run measured 60 566 LUT1-4 / 72 718 packed LUT4, i.e. about one `LUT1` + one
-`DFF` more (the CLKDIV2 primitive is not placeable with this chipdb).
+Слияние `opt/138k-lut` (`5412fab`: RTC с синхронным сбросом, совместное
+использование компараторов media, регистровые счётчики видео) переизмерило ту
+же конфигурацию полной машины. Это числа **measured mapping**. Таблица — это
+финальный netlist с **портируемым делителем**, использованный для P&R; более
+ранний прогон варианта с CLKDIV2 измерил 60 566 LUT1-4 / 72 718 packed LUT4,
+то есть примерно на один `LUT1` + один `DFF` больше (примитив CLKDIV2 не
+размещается с этим chipdb).
 
-| Metric | Pre-merge | Post-merge (portable) | Delta |
+| Метрика | До слияния | После слияния (портируемый) | Дельта |
 |---|---:|---:|---:|
 | `LUT1` / `LUT2` / `LUT3` / `LUT4` | 3 637 / 5 730 / 20 911 / 39 645 | 4 177 / 6 883 / 19 988 / 29 386 | - |
-| **LUT1-4 cells** | **69 923** | **60 434** | **-9 489 (-13.6 %)** |
+| **Ячейки LUT1-4** | **69 923** | **60 434** | **-9 489 (-13.6 %)** |
 | `ALU` | 9 851 | 11 233 | +1 382 |
-| DFF (`DFF*` total) | 22 175 | 17 751 | -4 424 |
+| DFF (итог `DFF*`) | 22 175 | 17 751 | -4 424 |
 | BSRAM | 213 | **222** = 192 `SP` + 8 `SPX9` + 20 `DPX9B` + 2 `SDPX9B` | +9 |
 | `MUX2_LUT5/6/7/8` | 7 847 / 536 / 201 / 56 | 7 204 / 691 / 257 / 89 | - |
 | **Packed LUT4** | **80 581** (58.3 %) | **72 574** (52.5 %) | **-8 007 (-9.9 %)** |
 | Packed ALU | 10 658 | 12 140 | +1 482 |
 | Packed BSRAM | 213 / 340 (62.6 %) | 222 / 340 (65.3 %) | +9 |
 
-The BSRAM count grows because the new video memory infers `SDPX9B`/more `SPX9`
-blocks, but 222/340 leaves the planned +1 history ring (~8 blocks) well inside
-headroom.  The LUT reduction is large but did **not** by itself remove the
-`create_passthrough_luts` abort (see below).
+Счётчик BSRAM растёт, потому что новая видеопамять выводит `SDPX9B`/больше
+блоков `SPX9`, но 222/340 оставляют запланированное кольцо истории +1 (~8
+блоков) с хорошим запасом. Сокращение LUT велико, но само по себе **не**
+устранило abort `create_passthrough_luts` (см. ниже).
 
-GW5AST-138C placement (`beta 0.5`, seed 1, target 25 MHz,
+Размещение GW5AST-138C (`beta 0.5`, seed 1, цель 25 MHz,
 `--timing-allow-fail`, `--placer-heap-cell-placement-timeout 0`):
 
-| Metric | Used | Available | % |
+| Метрика | Использовано | Доступно | % |
 |---|---:|---:|---:|
 | LUT4 | 80 581 | 138 240 | 58.3 % |
 | ALU | 10 658 | 103 680 | 10.3 % |
 | DFF | 22 175 | 138 240 | 16.0 % |
 | BSRAM | 213 | 340 | 62.6 % |
-| fmax (SoC clock, pre-route) | **9.09 MHz** | 25 MHz target | FAIL |
-| routed JSON / bitstream | **none** | — | nextpnr assertion |
+| fmax (такт SoC, pre-route) | **9.09 MHz** | цель 25 MHz | FAIL |
+| routed JSON / bitstream | **нет** | — | assertion nextpnr |
 
-**P&R blocker (tool, not fit).** The default heap placer (beta 1.0 or 0.8)
-reports `Unable to find legal placement` even at 58 % LUT4. With
-`--placer-heap-cell-placement-timeout 0` and beta 0.5 a legal placement is
-found (HeAP ~420 s, SA refinement ~490 s), but nextpnr then aborts in
+**Блокер P&R (инструмент, не fit).** Размещение heap по умолчанию (beta 1.0
+или 0.8) сообщает `Unable to find legal placement` даже при 58 % LUT4. С
+`--placer-heap-cell-placement-timeout 0` и beta 0.5 легальное размещение
+находится (HeAP ~420 s, уточнение SA ~490 s), но затем nextpnr падает в
 `create_passthrough_luts`:
 
 ```text
@@ -357,205 +359,207 @@ Assertion failure: d_net != nullptr
   (himbaechel/uarch/gowin/gowin.cc:1224)
 ```
 
-No routed JSON and no `.fs` are produced, so this is **not a fit claim** and
-not a bitstream. The pre-route timing estimate before the abort is
-**9.09 MHz** for `dut.clk_soc` against the 25 MHz target, with a large
-negative-slack histogram. Even if the nextpnr assertion is worked around, the
-full machine needs pipelining (or a lower SoC clock) before it can be called
-timing-closed.
+Routed JSON и `.fs` не создаются, поэтому это **не заявление о fit** и не
+bitstream. Pre-route оценка тайминга до abort — **9.09 MHz** для `dut.clk_soc`
+против цели 25 MHz, с гистограммой большого отрицательного slack. Даже если
+обойти assertion nextpnr, полной машине нужна конвейеризация (или более низкая
+тактовая SoC), прежде чем её можно назвать timing-closed.
 
-The clock architecture now supports that lower SoC clock **without lowering the
-VGA pixel clock** (`docs/tang138k-clocking.md`): `clk_pix` stays 50/2 = 25 MHz,
-while `clk_soc = 50/SOC_CLK_DIV` for 25/16.67/12.5/10/8.33 MHz
-(`SOC_CLK_DIV=2/3/4/5/6`). The recommended first-bitstream profile is
-`SOC_CLK_DIV=6` = **8.33 MHz** (`besm6_tang138k_full_8m33_top`), the first
-supported profile below the 9.09 MHz estimate. It is a starting point for a
-P&R attempt, **not** a measured closure: no run at 8.33 MHz has been completed
-yet.
+Архитектура тактирования теперь поддерживает эту более низкую тактовую SoC
+**без понижения пиксельной тактовой VGA** (`docs/tang138k-clocking.md`):
+`clk_pix` остаётся 50/2 = 25 MHz, а `clk_soc = 50/SOC_CLK_DIV` для
+25/16.67/12.5/10/8.33 MHz (`SOC_CLK_DIV=2/3/4/5/6`). Рекомендуемый профиль
+первого bitstream — `SOC_CLK_DIV=6` = **8.33 MHz**
+(`besm6_tang138k_full_8m33_top`), первый поддерживаемый профиль ниже оценки
+9.09 MHz. Это отправная точка для попытки P&R, **не** измеренное closure: ни
+один прогон на 8.33 MHz ещё не завершён.
 
-#### P&R assertion risk and fallback (portable divider)
+#### Риск assertion P&R и fallback (портируемый делитель)
 
-The CLKDIV2 hardware divider is not placeable with the installed GW5AST-138C
-chipdb (no `CLKDIV2` BELs; `has_5A_HCLK()` is false), so the 8.33/6.25/5
-recipes use the portable free-running pixel toggle FF and the registered SoC
-counter.  That brings back the raw `DFF` clock net that was the prime suspect
-for `create_passthrough_luts: d_net != nullptr`.  A scan of the 14:46 synth
-JSON finds **0 DFF-like cells with a missing D port and 0 with a literal
-constant D**, so a recurrence could only come from a net removed during packing
-or a packer-inserted cell, not from the RTL.
+Аппаратный делитель CLKDIV2 не размещается с установленным chipdb GW5AST-138C
+(нет BEL `CLKDIV2`; `has_5A_HCLK()` ложно), поэтому рецепты 8.33/6.25/5
+используют портируемый свободно бегущий пиксельный toggle-FF и регистровый
+счётчик SoC. Это возвращает сырую тактовую сеть `DFF`, которая была главным
+подозреваемым для `create_passthrough_luts: d_net != nullptr`. Сканирование
+synth JSON 14:46 находит **0 DFF-подобных ячеек с отсутствующим портом D и 0 с
+литеральной константой D**, поэтому рецидив мог бы возникнуть только из-за
+цепи, удалённой при упаковке, или ячейки, вставленной упаковщиком, а не из RTL.
 
-Mitigations in force:
-- area: **72 718 / 138 240 LUT4 (52.6 %)**, **222 / 340 BSRAM** — 7 863 fewer
-  packed LUT4 than the failing 80 581 build;
-- placer: heap beta 0.5, seed 1, `--placer-heap-no-ctrl-set`,
-  `--placer-heap-cell-placement-timeout 0` (the only configuration that
-  legalised the old design).
+Действующие меры:
+- площадь: **72 718 / 138 240 LUT4 (52.6 %)**, **222 / 340 BSRAM** — на 7 863
+  packed LUT4 меньше, чем в падающей сборке 80 581;
+- размещение: heap beta 0.5, seed 1, `--placer-heap-no-ctrl-set`,
+  `--placer-heap-cell-placement-timeout 0` (единственная конфигурация, которая
+  легализовала старый дизайн).
 
-Concrete fallback if the assert recurs:
-1. Reuse the same netlist and sweep beta {0.4, 0.5, 0.6, 0.7} and seeds
-   {1..4}; the abort is placement-dependent and needs no re-synthesis.
-2. If one seed fails deterministically, rerun it with `--debug` and read the
-   final-placement dump plus the last `Found an unused LUT` line to name the
-   DFF/BEL.
-3. If it is a packer-created cell or a net removed during packing, build a
-   **local** nextpnr with a guard in `create_passthrough_luts` (log the cell and
-   remove an unused DFF / tie D through a passthrough constant) and point the
-   harness at it with `-Nextpnr`; do not patch the installed suite globally.
-The intermediate **16.667 MHz** profile (`SOC_CLK_DIV=3`,
-`besm6_tang138k_full_16m67_top`) is the next timing step: 60 ns period, no
-vendor PLL, same 25 MHz pixel clock. It is above the 9.09 MHz estimate, so it
-is not a bring-up profile. The checked-in synthesis recipe is
+Конкретный fallback, если assert повторится:
+1. Переиспользовать тот же netlist и перебрать beta {0.4, 0.5, 0.6, 0.7} и
+   seeds {1..4}; abort зависит от размещения и не требует нового синтеза.
+2. Если один seed детерминированно падает, перезапустить его с `--debug` и
+   прочитать дамп финального размещения плюс последнюю строку
+   `Found an unused LUT`, чтобы назвать DFF/BEL.
+3. Если это ячейка, созданная упаковщиком, или цепь, удалённая при упаковке,
+   собрать **локальный** nextpnr с защитой в `create_passthrough_luts`
+   (логировать ячейку и удалить неиспользуемый DFF / привязать D к
+   passthrough-константе) и указать harness на него через `-Nextpnr`; не
+   патчить установленный suite глобально.
+
+Промежуточный профиль **16.667 MHz** (`SOC_CLK_DIV=3`,
+`besm6_tang138k_full_16m67_top`) — следующий шаг по таймингу: период 60 ns, без
+вендорного PLL, та же пиксельная тактовая 25 MHz. Он выше оценки 9.09 MHz,
+поэтому это не bring-up профиль. Зафиксированный рецепт синтеза —
 `fpga/tang138k/besm6_tang138k_full_16m67.ys` (`BESM6_NO_HOSTED_MATH=1`).
 
-A **20 MHz optional performance profile** (`PLL_IMPL=1`,
-`besm6_tang138k_full_20m_pll_top`) is also provided for later work: exact
-`IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), 25.175 MHz pixel,
-UART 174, SD init half 25. It is more than twice the 9.09 MHz pre-route
-estimate, so it is not a bring-up profile. The integer stub cannot produce a
-true 20 MHz clock: a 20 MHz period is 2.5 input cycles, and any 50 MHz-edge
-pattern has a 40 ns (25 MHz) shortest period. Without the generated Gowin PLLA
-IP, the PLL branch holds the clocks low.
+Также предусмотрен **необязательный профиль производительности 20 MHz**
+(`PLL_IMPL=1`, `besm6_tang138k_full_20m_pll_top`) для более поздней работы:
+точные `IDIV=2, MDIV=32, ODIV=40` → 20.000 MHz SoC (VCO 800 MHz), 25.175 MHz
+pixel, UART 174, SD init half 25. Это более чем вдвое выше pre-route оценки
+9.09 MHz, поэтому это не bring-up профиль. Целочисленный stub не может
+получить истинную тактовую 20 MHz: период 20 MHz — это 2.5 входных цикла, и
+любой паттерн фронтов 50 MHz имеет минимальный период 40 ns (25 MHz). Без
+сгенерированного IP Gowin PLLA ветка PLL удерживает тактовые в низком уровне.
 
-**Full machine with real math: synthesis blocker (measured).** The same netlist
-with the default services (real `besm6_math` + print + media) ran for about
-80 minutes and aborted in `techmap`:
+**Полная машина с реальным math: блокер синтеза (измерено).** Тот же netlist
+с сервисами по умолчанию (реальные `besm6_math` + print + media) работал около
+80 минут и упал в `techmap`:
 
 ```text
 terminate called after throwing an instance of 'std::bad_alloc'
   what():  std::bad_alloc
 ```
 
-Yosys exit code **3**, last pass `23. Executing TECHMAP`, while mapping
-`_80_gw1n_alu` templates for `$alu` cells. No JSON, routed design, fmax or
-bitstream was produced. Cause: `besm6_math.sv` has combinational 192-bit
-arithmetic in the E50 017 formatter (`dec_scale` variable 192×192 multiply,
-`pow10_192` multiply chain, 192-bit divide/modulo) plus the combinational
-82-bit multiply/divide in `besm6_fp_core`; Gowin `arith_map.v` expands every
-`$alu` to per-bit `ALU` primitives. `besm6_xc_wrapper.sv` documents the same
-bottleneck. This is a **synthesis blocker, not a measured LUT overage** — do
-not report it as a fit.
+Код выхода Yosys **3**, последний проход `23. Executing TECHMAP`, при
+отображении шаблонов `_80_gw1n_alu` для ячеек `$alu`. JSON, routed-дизайн,
+fmax или bitstream не получены. Причина: `besm6_math.sv` содержит
+комбинационную 192-битную арифметику в форматтере E50 017 (переменное
+умножение `dec_scale` 192×192, цепочка умножения `pow10_192`, 192-битное
+деление/модуло) плюс комбинационное 82-битное умножение/деление в
+`besm6_fp_core`; `arith_map.v` Gowin разворачивает каждый `$alu` в побитовые
+примитивы `ALU`. `besm6_xc_wrapper.sv` документирует то же узкое место. Это
+**блокер синтеза, а не измеренный перерасход LUT** — не сообщайте его как fit.
 
-Reproduce (shared heavy-job lock; 60K MIN has priority):
+Воспроизведение (общая блокировка тяжёлых задач; 60K MIN имеет приоритет):
 
 ```powershell
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
   -Stage All -NoMath -Beta 1.0 -Seed 1 -LockWaitSeconds 7200
 ```
 
-Artifacts (git-ignored): `fpga/tang138k/logs/138k-full/` — `stat-nomath.json`,
-`pnr-<stamp>/summary.md`, `*-report-b1.0-s1.json`, `*-b1.0-s1.fs` + SHA. The
-multi-hundred-MB routed JSON and synth JSON are deleted after P&R; only the
-summary, report, bitstream/SHA and small logs are kept.
+Артефакты (в gitignore): `fpga/tang138k/logs/138k-full/` — `stat-nomath.json`,
+`pnr-<stamp>/summary.md`, `*-report-b1.0-s1.json`, `*-b1.0-s1.fs` + SHA.
+Routed JSON и synth JSON в сотни МБ удаляются после P&R; сохраняются только
+summary, report, bitstream/SHA и небольшие логи.
 
-### 2.10. 60K MIN full UI: area fits, legal placement blocked
+### 2.10. Полный UI 60K MIN: площадь влезает, легальное размещение блокировано
 
-Measured on `feat/sd-loader-stream` at 2026-12-06, before the debug-memory
-sources were merged into the 60K filelist.  Feature set: 32K main,
-`PIPE_CORE=1`, compact video, `SD_MENU=1` FAT/.JOB loader, `DRUM_ON_SD=1`,
-print-only services (`BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL`).
+Измерено на `feat/sd-loader-stream` 2026-12-06, до того как исходники
+debug-memory были слиты в filelist 60K. Набор функций: основная 32K,
+`PIPE_CORE=1`, compact video, загрузчик FAT/.JOB `SD_MENU=1`, `DRUM_ON_SD=1`,
+сервисы print-only (`BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL`).
 
 | Scope | LUT1–4 | LUT4 | ALU | DFF | BSRAM |
 |---|---:|---:|---:|---:|---:|
 | mapped (`synth_gowin` + ABC9) | **47 805** | 24 850 | 8 148 | 15 552 | **111** |
 | packed (`nextpnr-himbaechel`) | — | **57 261 / 59 904 (95.6 %)** | 9 456 / 44 928 | 15 552 / 59 904 | **111 / 118 (94.1 %)** |
 
-The streamed SD SPI and the single-port 194-entry `besm6_file_list` reduced
-the earlier 60 171 LUT1–4 / 68 813 packed LUT4 result to this point.  The area
-now fits, but `nextpnr` cannot find a legal placement at beta 0.5 or 0.8 and
-produces no routed JSON or bitstream.  This is a **density/legality blocker**,
-not a LUT overage.  The 95.6 % LUT4 and 94.1 % BSRAM figures are measured pack
-counts, **not a fit claim**.
+Потоковый SD SPI и однопортовый `besm6_file_list` на 194 записи уменьшили
+прежний результат 60 171 LUT1–4 / 68 813 packed LUT4 до этого уровня. Площадь
+теперь влезает, но `nextpnr` не может найти легальное размещение при beta 0.5
+или 0.8 и не выдаёт routed JSON или bitstream. Это **блокер плотности/
+легальности**, а не перерасход LUT. Цифры 95.6 % LUT4 и 94.1 % BSRAM —
+измеренные счётчики pack, **не заявление о fit**.
 
-After the debug-memory merge, the 60K `besm6_debug_mem.dump_ram` memory also
-infers `SDPX9B`; the installed `cells_xtra_gw5a` model has no `RESETB`, so the
-updated 60K filelist fails synthesis with:
+После слияния debug-memory память 60K `besm6_debug_mem.dump_ram` также выводит
+`SDPX9B`; у установленной модели `cells_xtra_gw5a` нет `RESETB`, поэтому
+обновлённый filelist 60K падает в синтезе с:
 
 ```text
 ERROR: Module `SDPX9B' ... `dump_ram.0.1' does not have a port named 'RESETB'.
 ```
 
-That debug-memory variant is therefore unmeasured.  A 60K release needs one of:
-drop/parameterize the debug-memory page, map `dump_ram` to `SPX9`/`DPX9B`, and
-then reduce LUT4 below ~95 % (or accept a reduced feature set).  The **138K**
-remains the full-machine profile.
-### 2.11. 138K static critical-path decomposition (`opt/138k-timing`)
+Поэтому тот вариант debug-memory не измерен. Релизу 60K нужен один из
+вариантов: убрать/параметризовать страницу debug-memory, отобразить `dump_ram`
+в `SPX9`/`DPX9B` и затем уменьшить LUT4 ниже ~95 % (или принять урезанный набор
+функций). **138K** остаётся профилем полной машины.
 
-The 9.09 MHz figure is an **unrouted nextpnr placement estimate**.  Until a
-full P&R produces a report there is no routed WNS.  To rank the RTL changes
-without another full P&R, `tools/netlist_ltp.py` walks the mapped Yosys JSON
-(registers, I/O and BSRAM are path boundaries) and reports the longest
-register-to-register cell chain.  It is a cell-count proxy, not ns or fmax.
+### 2.11. Статическая декомпозиция критического пути 138K (`opt/138k-timing`)
 
-Measured on the 00fce95 full-machine mapped netlist (110 838 cells), the
-longest chains are:
+Цифра 9.09 MHz — это **оценка размещения nextpnr без маршрутизации**. Пока
+полный P&R не выдаст отчёт, routed WNS нет. Чтобы ранжировать изменения RTL без
+ещё одного полного P&R, `tools/netlist_ltp.py` обходит mapped JSON Yosys
+(регистры, I/O и BSRAM — границы пути) и сообщает самую длинную цепочку ячеек
+регистр-регистр. Это прокси по числу ячеек, а не ns или fmax.
 
-| Scope | Longest chain | Where |
+На mapped netlist полной машины 00fce95 (110 838 ячеек) самые длинные цепочки:
+
+| Scope | Самая длинная цепочка | Где |
 |---|---:|---|
-| Full machine | **308 cells** (≈300 series ALU) | `u_video_ui.u_video` — text-video pixel/render path |
-| Full machine, video excluded | **185 cells** | `g_sd_menu.u_sd_menu.u_loader.u_store.page_buf` |
-| Full machine, video + print excluded | **185 cells** | same SD loader/store cone |
-| Full machine, video + SD menu excluded | 34 cells | LED/status glue |
-| `besm6_print` OOC | 185 cells | 160-bit decimal `mul10_160` adder |
-| `besm6_fpu_unit` OOC | 134 cells | mantissa multiplier/divider (unchanged) |
+| Полная машина | **308 ячеек** (≈300 последовательных ALU) | `u_video_ui.u_video` — путь пикселей/отрисовки текстового видео |
+| Полная машина, без видео | **185 ячеек** | `g_sd_menu.u_sd_menu.u_loader.u_store.page_buf` |
+| Полная машина, без видео + print | **185 ячеек** | тот же конус SD loader/store |
+| Полная машина, без видео + меню SD | 34 ячейки | клей LED/status |
+| `besm6_print` OOC | 185 ячеек | 160-битный десятичный сумматор `mul10_160` |
+| `besm6_fpu_unit` OOC | 134 ячейки | умножитель/делитель мантиссы (без изменений) |
 
-The ordering explains why the full machine is slower than the 20.31 MHz
-core-only OOC and the ~25 MHz console builds: the added video path is ~1.7×
-the core/FPU chain, and the SD loader/store is the next limiter.  The video
-chain is consistent with the 12-bit `vc / CELL_H`, `hc / CELL_W` and modulo
-operations in `fb_rd_addr`/`hc_d1`/`vc_d1`; the LUT-hunter branch replaces
-those with registered counters and removes the divider from the pixel path.
-That is the highest-impact timing change and should remove the 308-cell cone.
+Порядок объясняет, почему полная машина медленнее, чем OOC только ядра на
+20.31 MHz и консольные сборки ~25 MHz: добавленный видеопуть — это ~1.7×
+цепочки ядра/FPU, а следующий ограничитель — SD loader/store. Видеоцепочка
+согласуется с 12-битными операциями `vc / CELL_H`, `hc / CELL_W` и modulo в
+`fb_rd_addr`/`hc_d1`/`vc_d1`; ветка LUT-hunter заменяет их регистровыми
+счётчиками и убирает делитель из пиксельного пути. Это изменение тайминга с
+наибольшим эффектом и должно убрать конус в 308 ячеек.
 
-Target framing: 8.33 MHz is the first bitstream profile; 20 MHz requires the
-vendor PLLA (`PLL_IMPL=1`), because a 50 MHz-edge integer stub cannot make a
-20 MHz period (2.5 input cycles).  The exact 8.33/20 MHz UART, SD and RTC
-dividers are in the `opt/138k-clock` branch (`docs/tang138k-clocking.md`) and
-are already propagated there.
+Целевая рамка: 8.33 MHz — первый профиль bitstream; 20 MHz требует вендорного
+PLLA (`PLL_IMPL=1`), потому что целочисленный stub на фронтах 50 MHz не может
+сделать период 20 MHz (2.5 входных цикла). Точные делители UART, SD и RTC для
+8.33/20 MHz находятся в ветке `opt/138k-clock`
+(`docs/tang138k-clocking.md`) и там уже распространены.
 
-Measured block-level changes in this branch:
+Измеренные блочные изменения в этой ветке:
 
-| Block | LUT1–4 before | LUT1–4 after | ΔLUT | ALU | DFF |
+| Блок | LUT1–4 до | LUT1–4 после | ΔLUT | ALU | DFF |
 |---|---:|---:|---:|---:|---:|
 | `besm6_print` (abc9) | 9 662 | **9 023** | **−639** | +25 | +26 |
 | `besm6_fpu_unit` (abc9) | 15 335 | **14 889** | **−446** | +158 | 0 |
 
-`besm6_print` replaces the 128-entry `line_limit()` priority scan with an
-incremental `line_high_q` register (`−639 LUT`); `besm6_fpu.sv` replaces the
-64-deep `hb64` leading-one chain with a six-step binary encoder (`−446 LUT`).
-Both preserve behavior: the print line-buffer/flow-control tests pass, and the
-FPU unit test passes 23 844 checks (plus the 43 FPU DSP/latency tests).  After
-the print change the block's longest chain is the 185-cell 160-bit decimal
-`mul10_160` adder, so print fmax is now adder-limited, not `line_limit`-limited.
-The FPU OOC longest chain stays 134 cells because the multiplier/divider, not
-`hb64`, is its block limiter; the `hb64` edit is an area/secondary-path win.
+`besm6_print` заменяет приоритетное сканирование `line_limit()` на 128 записей
+инкрементным регистром `line_high_q` (`−639 LUT`); `besm6_fpu.sv` заменяет
+цепочку leading-one `hb64` глубиной 64 на шестишаговый двоичный шифратор
+(`−446 LUT`). Оба сохраняют поведение: тесты буфера строк/flow-control печати
+проходят, и юнит-тест FPU проходит 23 844 проверки (плюс 43 теста DSP/задержки
+FPU). После изменения печати самая длинная цепочка блока — 160-битный
+десятичный сумматор `mul10_160` на 185 ячеек, поэтому fmax печати теперь
+ограничен сумматором, а не `line_limit`. Самая длинная цепочка OOC FPU остаётся
+134 ячейки, потому что ограничитель блока — умножитель/делитель, а не `hb64`;
+правка `hb64` — выигрыш по площади/вторичному пути.
 
-**Not measured:** a full 138K synth after these edits.  The first 8.33 MHz
-bitstream build owns the shared heavy-job slot, so the full count is deferred.
-The block deltas are measured; the combined full-machine LUT estimate (with
-the LUT-hunter media/RTC/video changes) is **≈75–76k packed LUT4**, an
-estimate, not a routed utilisation figure.
+**Не измерено:** полный synth 138K после этих правок. Первая сборка bitstream
+8.33 MHz владеет общим слотом тяжёлых задач, поэтому полный счётчик отложен.
+Блочные дельты измерены; комбинированная оценка LUT полной машины (с
+изменениями media/RTC/video ветки LUT-hunter) — **≈75–76k packed LUT4**,
+оценка, а не routed-цифра утилизации.
 
-**Path to 20 MHz (estimated):**
+**Путь к 20 MHz (оценка):**
 
-1. Video: remove the 12-bit divider/modulo from the pixel path (LUT-hunter
-   branch).  If the 300-ALU cone remains, pre-render the DEBUG/MENU pages into
-   a small BSRAM (128×48×16 ≈ 6 BSRAM) and let the renderer read a page RAM
-   instead of calling `debug_char`/`menu_char` combinationally.
-2. SD loader/store: register the page-buffer address/data or the FAT address
-   calculation one cycle before the `page_buf` write.  The loader is not
-   latency-critical (SD SCLK is 2–5 MHz), so one extra cycle per byte is free.
-   Target: 185 → <100 cells.
-3. Print: if 20 MHz still misses, split the 160-bit `mul10_160` add into two
-   registered 80-bit halves (one extra cycle per decimal step).  Print is not
-   on a latency-critical path.
+1. Видео: убрать 12-битный делитель/модуло из пиксельного пути (ветка
+   LUT-hunter). Если конус в 300 ALU остаётся, предрендерить страницы
+   DEBUG/MENU в маленькую BSRAM (128×48×16 ≈ 6 BSRAM) и позволить отрисовщику
+   читать page RAM вместо комбинационного вызова `debug_char`/`menu_char`.
+2. SD loader/store: зарегистрировать адрес/данные буфера страниц или вычисление
+   адреса FAT на такт раньше записи `page_buf`. Загрузчик не критичен по
+   задержке (SCLK SD — 2–5 MHz), поэтому лишний такт на байт бесплатен.
+   Цель: 185 → <100 ячеек.
+3. Print: если 20 MHz всё ещё не достигнуты, разделить сложение 160-битного
+   `mul10_160` на две регистровые 80-битные половины (один лишний такт на
+   десятичный шаг). Print не находится на критичном по задержке пути.
 
-No routed fmax/WNS is claimed for any of these.  The next measurement must be
-a completed P&R of the 8.33 MHz (or later 20 MHz PLL) profile.
+Routed fmax/WNS для любого из этих изменений не заявляется. Следующее измерение
+должно быть завершённым P&R профиля 8.33 MHz (или позже 20 MHz PLL).
 
-Clock-profile consequences (the divider logic is on `opt/138k-clock`; values
-are derived there and must not be hard-coded independently):
+Последствия профиля тактирования (логика делителей — в `opt/138k-clock`;
+значения выводятся там и не должны жёстко задаваться независимо):
 
-| SoC clock | UART div @115200 | actual baud | SD init half / SCLK | SD fast SCLK | RTC div | timer compare scale vs 25 MHz |
+| Такт SoC | UART div @115200 | фактический baud | SD init half / SCLK | SD fast SCLK | RTC div | масштаб сравнения таймера vs 25 MHz |
 |---:|---:|---:|---:|---:|---:|---:|
 | 25.000 MHz | 217 | 115 207 (+0.006 %) | 32 / 384.6 kHz | 6.25 MHz | 2 500 000 | 1.00 |
 | 20.000 MHz (PLL) | 173 | 115 607 (+0.35 %) | 25 / 392.2 kHz | 5.00 MHz | 2 000 000 | 0.80 |
@@ -563,293 +567,304 @@ are derived there and must not be hard-coded independently):
 | 10.000 MHz | 86 | 116 279 (+0.94 %) | 13 / 370.4 kHz | 2.50 MHz | 1 000 000 | 0.40 |
 | 8.333 MHz | 72 | 115 740 (+0.47 %) | 11 / 362.3 kHz | 2.08 MHz | 833 333 | 0.33 |
 
-`CLK_HZ` must equal the actual SoC clock for the RTC 10 Hz tick; the
-`opt/138k-clock` top propagates it to `besm6_soc_complete_top`/`besm6_xc_wrapper`.
-The raw `besm6_timer` has no divider: software must scale its compare value by
-the last column.  UART/key/SD dividers are derived from `SOC_CLK_HZ`; do not
-set them by hand.
+`CLK_HZ` должен равняться фактической тактовой SoC для тика RTC 10 Hz;
+top из `opt/138k-clock` распространяет его в
+`besm6_soc_complete_top`/`besm6_xc_wrapper`. У сырого `besm6_timer` нет
+делителя: программное обеспечение должно масштабировать его значение сравнения
+по последнему столбцу. Делители UART/key/SD выводятся из `SOC_CLK_HZ`; не
+задавайте их вручную.
 
-**Measured on the merged LUT/clock branch (`fix/138k-pnr`, without this
-branch's D1/D2):** full 8.33 MHz-profile synthesis (same math-off feature set)
-gives **Yosys LUT1–4 60,566** (baseline 69,923, **−9,357 / −13.4 %**), ALU
-11,246, DFF 17,750, BSRAM 222 (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9).  The
-pack stage reports **LUT4 72,718 / 138,240 (52.6 %)**, ALU 12,152, DFF 17,750,
-BSRAM 222/340 (65.3 %).  Baseline pack was 80,581 LUT4 / 22,175 DFF / 213
-BSRAM, so the measured delta is **−7,863 packed LUT4 (−9.8 %) and −4,425 DFF**.
-That run did not place: `CLKDIV2` has no BEL in the GW5AST-138C chipdb; the
-branch has since switched to a portable clock divider and is re-running.  No
-routed fmax/WNS exists.
+**Измерено на слитой ветке LUT/clock (`fix/138k-pnr`, без D1/D2 этой ветки):**
+полный synth профиля 8.33 MHz (тот же math-off набор функций) даёт **Yosys
+LUT1–4 60,566** (baseline 69,923, **−9,357 / −13.4 %**), ALU 11,246, DFF 17,750,
+BSRAM 222 (20 DPX9B + 2 SDPX9B + 192 SP + 8 SPX9). Стадия pack сообщает
+**LUT4 72,718 / 138,240 (52.6 %)**, ALU 12,152, DFF 17,750, BSRAM 222/340
+(65.3 %). Baseline pack был 80,581 LUT4 / 22,175 DFF / 213 BSRAM, поэтому
+измеренная дельта — **−7,863 packed LUT4 (−9.8 %) и −4,425 DFF**. Тот прогон
+не разместился: у `CLKDIV2` нет BEL в chipdb GW5AST-138C; ветка с тех пор
+перешла на портируемый делитель такта и перезапускается. Routed fmax/WNS не
+существует.
 
-**D1 SD page-buffer pipeline (measured block OOC).**  `besm6_media_sd_store`
-now registers the page-BRAM strobes/address/data one cycle before the access
-and has matching `ST_ACCESS_RD1`/`ST_WB_RD1` read-wait states.  All SD store,
-loader, menu and router tests pass.  Block abc9: store LUT1–4 **1235 → 1226
-(−9)**, longest chain **25 → 24 cells**; loader OOC longest **42 → 42**.  The
-previously reported 185-cell `page_buf` cone is **not reproduced in either
-block OOC**, so it is a cross-module full-top cone and must be re-measured on
-the next full netlist.  This is a negative block-level result, not a claim that
-the integrated cone was fixed.
+**D1 конвейер буфера страниц SD (измерено на уровне блока OOC).**
+`besm6_media_sd_store` теперь регистрирует стробы/адрес/данные page-BRAM на
+такт раньше доступа и имеет соответствующие состояния ожидания чтения
+`ST_ACCESS_RD1`/`ST_WB_RD1`. Все тесты SD store, loader, menu и router
+проходят. Блок abc9: store LUT1–4 **1235 → 1226 (−9)**, самая длинная цепочка
+**25 → 24 ячейки**; loader OOC самая длинная **42 → 42**. Ранее сообщённый
+конус `page_buf` в 185 ячеек **не воспроизводится ни в одном блочном OOC**,
+поэтому это межмодульный конус полного top, и его нужно переизмерить на
+следующем полном netlist. Это отрицательный блочный результат, а не заявление,
+что интегрированный конус исправлен.
 
-**D2 print two-cycle `mul10_160` (measured variant + calculated DFF).**  The
-real engine now does low-80 bits + 4-bit carry in `S_REAL_M10L`, then
-high-80 + carry in `S_REAL_M10H`, and uses two 80-bit compares instead of one
-160-bit compare.  Print vector TB (all real cases), E71 flush, flow control and
-deferred print pass; the deferred filelist now includes `besm6_rtc.sv`.
-Measured pre-D2 (78810d4): **9023 LUT1–4 / 1413 ALU / 1995 DFF / 185-cell
-chain**.  Measured D2 variant with a 160-bit input snapshot: **9157 / 1423 /
-2238 / 160**.  The committed version removes the snapshot (`calc_a` is stable
-during both multiply states): **~2078 DFF by calculation**, LUT/chain expected
-≈9157/160 but not re-synthesized while the 8.33 build owns the lock.  The
-remaining 160-cell print chain starts at `itm_map`, not the decimal engine.
+**D2 двухтактовый `mul10_160` печати (измеренный вариант + расчётные DFF).**
+Реальный движок теперь делает младшие 80 бит + 4-битный перенос в `S_REAL_M10L`,
+затем старшие 80 + перенос в `S_REAL_M10H`, и использует два 80-битных
+сравнения вместо одного 160-битного. Векторный TB печати (все реальные случаи),
+flush E71, flow control и отложенная печать проходят; отложенный filelist
+теперь включает `besm6_rtc.sv`. Измерено до D2 (78810d4): **9023 LUT1–4 / 1413
+ALU / 1995 DFF / цепочка 185 ячеек**. Измеренный вариант D2 со снимком
+160-битного входа: **9157 / 1423 / 2238 / 160**. Закоммиченная версия убирает
+снимок (`calc_a` стабилен в обоих состояниях умножения): **~2078 DFF
+расчётом**, LUT/цепочка ожидаются ≈9157/160, но повторно не синтезировались,
+пока блокировку держит сборка 8.33. Оставшаяся 160-ячеечная цепочка печати
+начинается на `itm_map`, а не на десятичном движке.
 
-**D4 LUT-branch video verification (static, measured on the merged 8.33 synth
-JSON).**  In `opt/138k-lut` the pixel path no longer contains variable `hc/5`,
-`hc%5`, `vc/10`, `vc%10` (`fb_rd_addr` uses registered
-`hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` use `hc_pix_q`/`vc_pix_q`).  Remaining
-arithmetic is constant and small: `phys_row` is a compare/subtract by 48 (not a
-divider), `page_addr * 128` is a shift, `(row-TEXT_TOP)*MEM_WPR` is a
-shift/add for `MEM_WPR=5`, `div10_8` is a constant ×205>>11 in the
-status/decimal formatter, and `dec_digit`'s `%10` is only on a 3-bit loop
-constant.  **However**, `tools/netlist_ltp.py` on the merged 8.33 synth JSON
-(98,090 cells) still reports a **301-cell longest chain** (300 cells in
-`u_video`), only 7 cells shorter than the 308-cell baseline.  The chain runs
-through `div_num` (the CPI 64-bit divider) and status formatting, not
-`fb_rd_addr`/`hc_d1`/`vc_d1`.  The pixel-address divider removal therefore did
-**not** remove the dominant video cone.  The cheap next step is a status-bar
-pre-render (2×128×16 = 4,096 bits, 1 BSRAM or 256 DFF) so the CPI/time/page
-formatter leaves the pixel path; the DEBUG/MENU page pre-render remains the
-6-DPX9B fallback.
+**D4 верификация видео ветки LUT (статически, измерено на synth JSON 8.33 после
+слияния).** В `opt/138k-lut` пиксельный путь больше не содержит переменных
+`hc/5`, `hc%5`, `vc/10`, `vc%10` (`fb_rd_addr` использует регистровые
+`hc_cell_q`/`vc_cell_q`; `hc_d1`/`vc_d1` используют `hc_pix_q`/`vc_pix_q`).
+Оставшаяся арифметика постоянна и мала: `phys_row` — сравнение/вычитание на 48
+(а не делитель), `page_addr * 128` — сдвиг, `(row-TEXT_TOP)*MEM_WPR` — сдвиг/
+сложение для `MEM_WPR=5`, `div10_8` — константа ×205>>11 в форматтере
+состояния/десятичном, а `%10` в `dec_digit` — только на 3-битной константе
+цикла. **Однако** `tools/netlist_ltp.py` на synth JSON 8.33 после слияния
+(98,090 ячеек) по-прежнему сообщает **самую длинную цепочку в 301 ячейку** (300
+ячеек в `u_video`), всего на 7 ячеек короче baseline 308. Цепочка проходит через
+`div_num` (64-битный делитель CPI) и форматирование состояния, а не через
+`fb_rd_addr`/`hc_d1`/`vc_d1`. Таким образом, удаление делителя пиксельного
+адреса **не** убрало доминирующий видеоконус. Дешёвый следующий шаг —
+предрендер строки состояния (2×128×16 = 4,096 бит, 1 BSRAM или 256 DFF), чтобы
+форматтер CPI/времени/страницы покинул пиксельный путь; предрендер страниц
+DEBUG/MENU остаётся fallback на 6-DPX9B.
 
-**P1.1 status-bar pre-render (implemented).**  The top two rows
-(2 × FB_COLS × 16 = 4,096 bits at 128 columns) are now pre-rendered into a
-256×16 single-port BSRAM (**1 block**) during active video, one frame ahead of
-the vblank framebuffer pass.  The scan path uses the registered `status_q`
-instead of calling `status_char`; the 64-bit RET/CYC fields are formatted by a
-sequential 66-bit shift extractor into 22 three-bit digit arrays, so the
-per-cell status formatter no longer contains the 64-bit variable shift.  The
-status RAM is written only while `rnd_active=0` and read only during the vblank
-render, so one port is sufficient.  The merged video tests (text, wide, scroll,
-debug-mem, Tang UI, VGA board) pass 45/45 in the simulation/source subset; the
-wide module synth measured **25 DPX9B** total, i.e. +1 over the merged
-scrollback baseline.  Exact module LUT/timing delta is deferred because the
-8.33 P&R owns the lock.  The 301-cell status cone is expected to leave the
-**pixel scan path**; the pre-render engine still calls `status_char` but
-without the 64-bit RET/CYC formatting, and the DEBUG/MENU page formatter
-remains the next candidate.
+**P1.1 предрендер строки состояния (реализован).** Две верхние строки
+(2 × FB_COLS × 16 = 4,096 бит при 128 столбцах) теперь предрендерятся в
+однопортовую BSRAM 256×16 (**1 блок**) во время активного видео, на кадр
+раньше прохода framebuffer по vblank. Путь развёртки использует регистровый
+`status_q` вместо вызова `status_char`; 64-битные поля RET/CYC форматируются
+последовательным 66-битным экстрактором сдвига в 22 массива трёхбитных цифр,
+поэтому поячеечный форматтер состояния больше не содержит 64-битного
+переменного сдвига. RAM состояния пишется только при `rnd_active=0` и читается
+только во время отрисовки по vblank, поэтому одного порта достаточно. Слитые
+видеотесты (text, wide, scroll, debug-mem, Tang UI, VGA board) проходят 45/45 в
+подмножестве симуляции/исходников; synth широкого модуля измерил **25 DPX9B**
+всего, то есть +1 к слитому baseline прокрутки. Точная дельта LUT/тайминга
+модуля отложена, потому что блокировку держит P&R 8.33. Ожидается, что конус
+состояния в 301 ячейку покинет **путь пиксельной развёртки**; движок
+предрендера всё ещё вызывает `status_char`, но без 64-битного форматирования
+RET/CYC, а форматтер страниц DEBUG/MENU остаётся следующим кандидатом.
 
-**D5 page pre-render (implemented).**  A 128×48×16 pre-render page RAM
-(**~6 DPX9B estimate**; one shared DEBUG/MENU RAM, 80×30 needs ~3) is filled
-during blanking and scanned like `page0`/`page1`; the scan no longer calls
-`debug_char`/`menu_char`.  A directed cell dump compared all rows of DEBUG,
-DEBUG>MEMORY and MENU in both geometries against the pre-change RTL:
-**0 differing cells** (138 wide rows, 84 narrow rows).  Behavioral note: the
-page is a snapshot consumed at the next vblank, so a live change can appear one
-frame later; content is bit-identical once settled.  Budget: measured merged
-branch **222/340 BSRAM** + 1 status + 6 scrollback + 6 page RAM =
-**235/340**.  Exact mapped block count is deferred to the next synthesis.
-Details: `docs/video-prerender-fallback.md`.
+**D5 предрендер страниц (реализован).** Page RAM предрендера 128×48×16
+(**оценка ~6 DPX9B**; одна общая RAM DEBUG/MENU, для 80×30 нужно ~3)
+заполняется во время blanking и читается как `page0`/`page1`; развёртка больше
+не вызывает `debug_char`/`menu_char`. Направленный дамп ячеек сравнил все строки
+DEBUG, DEBUG>MEMORY и MENU при обеих геометриях с RTL до изменения:
+**0 различающихся ячеек** (138 широких строк, 84 узких). Поведенческое
+замечание: страница — это снимок, потребляемый на следующем vblank, поэтому
+живое изменение может появиться на кадр позже; содержимое побитово идентично
+после стабилизации. Бюджет: измеренная слитая ветка **222/340 BSRAM** + 1
+состояние + 6 прокрутка + 6 page RAM = **235/340**. Точное число mapped блоков
+отложено до следующего синтеза. Подробности:
+`docs/video-prerender-fallback.md`.
 
-**W2 vblank formatter split (implemented).**  The pre-render formatter's
-measured 52 ns cone is split in two places.  (1) The 64-bit RET/CYC octal
-fields in `debug_char`/`mem_char` now read the already-registered
-`retired_digits_q`/`cycles_digits_q` arrays through `status_oct_field`,
-instead of the per-cell 64-bit variable shift in `oct_field_char`
-(`oct_digit_at`).  (2) The CPI divider iteration is two registered phases:
-phase 0 compares/subtracts the low 32 bits and registers the high-half
-operands, compare results and borrow; phase 1 commits the high-half subtract,
-quotient bit and dividend shift.  A division is 128 clocks (was 64), and the
-start is gated by `!div_busy`; it runs once per tick, so it stays outside the
-vblank budget.  The page engine is unchanged at **3 clocks/cell**
-(128x48 = 18,432 clocks, inside ~36,000 vblank clocks); the status engine is
-unchanged.  **0 new BSRAM** (235/340); **~103 added DFF** (`div_phase_q` 1,
+**W2 разделение форматтера по vblank (реализовано).** Измеренный конус
+форматтера предрендера в 52 ns разделён в двух местах. (1) 64-битные
+восьмеричные поля RET/CYC в `debug_char`/`mem_char` теперь читают уже
+регистровые массивы `retired_digits_q`/`cycles_digits_q` через
+`status_oct_field` вместо поячеечного 64-битного переменного сдвига в
+`oct_field_char` (`oct_digit_at`). (2) Итерация делителя CPI — две регистровые
+фазы: фаза 0 сравнивает/вычитает младшие 32 бита и регистрирует операнды
+старшей половины, результаты сравнения и заём; фаза 1 фиксирует вычитание
+старшей половины, бит частного и сдвиг делимого. Деление — 128 тактов (было
+64), а старт стробируется `!div_busy`; оно выполняется раз за тик, поэтому
+остаётся вне бюджета vblank. Страничный движок не изменён — **3 такта/ячейку**
+(128x48 = 18,432 такта, внутри ~36,000 тактов vblank); движок состояния не
+изменён. **0 новых BSRAM** (235/340); **~103 добавленных DFF** (`div_phase_q` 1,
 `div_a_hi_q` 33, `div_b_hi_q` 33, compare/carry 4, `div_diff_lo_q` 32).
-Directed cell dump against the pre-change HEAD: DEBUG, DEBUG>MEMORY and MENU
-at 128x48 and 80x30 give **0 differing cells** (138 wide and 84 narrow page
-rows; all 6 status rows also 0).  The six video test files (simulation/source
-subset) pass **36/36**, with 3 synthesis cases deselected under the P&R lock.
-No fmax claim: the next routed build is the measurement.
+Направленный дамп ячеек против HEAD до изменения: DEBUG, DEBUG>MEMORY и MENU при
+128x48 и 80x30 дают **0 различающихся ячеек** (138 широких и 84 узких страничных
+строк; все 6 строк состояния тоже 0). Шесть видеофайлов тестов (подмножество
+симуляции/исходников) проходят **36/36**, с 3 случаями синтеза, исключёнными под
+блокировкой P&R. Утверждения о fmax нет: измерением будет следующая
+маршрутизированная сборка.
 
-### 2.12. 138K routed timing: first per-domain result
+### 2.12. Routed-тайминг 138K: первый по­доменный результат
 
-Measured on the **measurement top** (`besm6_tang138k_full_meas_8m33_top`,
-trimmed ports, placeholder CST), `GW5AST-LV138PG484AC1/I0`, beta 0.5, seed 1.
-This is not a board build and not a closure claim.
+Измерено на **измерительном top** (`besm6_tang138k_full_meas_8m33_top`, урезанные
+порты, placeholder CST), `GW5AST-LV138PG484AC1/I0`, beta 0.5, seed 1. Это не
+сборка платы и не заявление о closure.
 
-| Run | `clk_soc` | `clk_pix` | `clk_50m` | Verdict |
+| Прогон | `clk_soc` | `clk_pix` | `clk_50m` | Вердикт |
 |---|---:|---:|---:|---|
-| routed, no SDC (`--freq 8.33` for all) | 8.603 MHz | 19.206 MHz | 471 MHz | invalid for the 25 MHz pixel requirement |
-| routed, profile SDC (120 / 40 / 20 ns) | 8.603 MHz | 19.206 MHz | not checked (ambiguous binding) | **FAIL**: pixel slack −12.06 ns |
+| routed, без SDC (`--freq 8.33` для всех) | 8.603 MHz | 19.206 MHz | 471 MHz | недействителен для требования 25 MHz pixel |
+| routed, SDC профиля (120 / 40 / 20 ns) | 8.603 MHz | 19.206 MHz | не проверен (неоднозначная привязка) | **FAIL**: slack пикселей −12.06 ns |
 
-- `.fs` 41 746 156 B, SHA-256 `F37118BF…67FC88`.  Both runs produced the
-  **same** `.fs`, so placement/route was insensitive to the added constraints
-  (useful determinism evidence; inputs differed).
-- Utilisation: LUT4 **71 899 / 138 240 (52.0 %)**, DFF 17 751, BSRAM
+- `.fs` 41 746 156 B, SHA-256 `F37118BF…67FC88`. Оба прогона дали **тот же**
+  `.fs`, поэтому размещение/маршрутизация не зависели от добавленных
+  ограничений (полезное доказательство детерминизма; входы различались).
+- Утилизация: LUT4 **71 899 / 138 240 (52.0 %)**, DFF 17 751, BSRAM
   **222 / 340 (65.3 %)**, ALU 12 140, BUFG 1/1.
-- Routed primitive check **PASS**: BSRAM normalized to SP 200 / DP 20 / SDP 2,
-  subtype 222/222, no `CLKDIV2`, no DSP.
-- RTL attribution of the top paths: `clk_soc` → **`besm6_media` 101 source
-  refs** (FPU 2); `clk_pix` → `besm6_video_text` 10 + `besm6_core_pipe` 3;
-  `clk_50m` → the clock divider (1).
-- Pixel is **logic-bound**: the timing-driven run did not move 19.206 MHz.
-  SoC at 8.603 MHz has only ~3 % margin over 8.33 and must improve before any
-  12.5/16.67 MHz profile is attempted.
-- **Not in this netlist:** E1 media CAM, reset replication, DEBUG/MENU page
-  RAM — their area/timing effect is unmeasured until the next routed build.
-- Hold: 10 warnings, **not closed**.  No board or hardware claim.
+- Проверка routed примитивов **PASS**: BSRAM нормализованы к SP 200 / DP 20 /
+  SDP 2, подтип 222/222, без `CLKDIV2`, без DSP.
+- Атрибуция RTL верхних путей: `clk_soc` → **`besm6_media` 101 ссылка на
+  исходники** (FPU 2); `clk_pix` → `besm6_video_text` 10 + `besm6_core_pipe` 3;
+  `clk_50m` → делитель такта (1).
+- Пиксели **ограничены логикой**: прогон с тайминг-ориентированным режимом не
+  сдвинул 19.206 MHz. SoC на 8.603 MHz имеет лишь ~3 % запаса над 8.33 и должен
+  улучшиться до попытки любого профиля 12.5/16.67 MHz.
+- **Нет в этом netlist:** media CAM E1, репликация сброса, page RAM DEBUG/MENU —
+  их эффект на площадь/тайминг не измерен до следующей маршрутизированной
+  сборки.
+- Hold: 10 предупреждений, **не закрыт**. Заявлений о плате или аппаратуре нет.
 
-## 3. Optimization backlog
+## 3. Список задач оптимизации
 
-Savings are **estimates**, not measured results, and are not additive: several
-touch the same logic, and only a fresh synth/P&R of the same feature set can
-confirm any of them. The 2 823-LUT4 measured deficit is the target to beat.
+Экономии — это **оценки**, а не измеренные результаты, и они не аддитивны:
+несколько затрагивают одну и ту же логику, и только новый synth/P&R того же
+набора функций может что-то из них подтвердить. Измеренный дефицит 2 823 LUT4 —
+цель, которую нужно побить.
 
-### P0 — Measure the right thing first (no RTL, highest information value)
+### P0 — Сначала измерять правильную вещь (без RTL, максимальная ценность информации)
 
-Run the mapped ALU pass sequence from `console_svc_mapped.ys`
-(`alumacc` + `abc -lut 4`) with the **same feature set as the 62 727 run**
-(`BESM6_NO_HOSTED_MATH=1` instead of `BESM6_EXTERNAL_SERVICES=1`, print/media
-on, video off), then P&R it on **GW5AT-60B**. Keep the 138C run going, but do
-not compare it to 62 727.
+Запустить mapped последовательность проходов ALU из `console_svc_mapped.ys`
+(`alumacc` + `abc -lut 4`) с **тем же набором функций, что в прогоне 62 727**
+(`BESM6_NO_HOSTED_MATH=1` вместо `BESM6_EXTERNAL_SERVICES=1`, print/media
+включены, видео выключено), затем выполнить для него P&R на **GW5AT-60B**.
+Прогон 138C продолжать, но не сравнивать его с 62 727.
 
-Why: the mapped no-service number (51 038) drops print/media; the unmapped
-number (62 727) keeps them. Until the same feature set is mapped, the 4.7 %
-deficit may be a flow artefact, an RTL-area problem, or both. The observed
-unmapped→mapped LUT4 delta is **11 689 (18.6 %)**, so this measurement can
-change the conclusion more than any single RTL edit. Expected saving: unknown;
-do not book one. Gate: record 60K LUT4/ALU/DFF/BSRAM and whether routing
-completes. Below 59 904 removes the measured deficit; above keeps the RTL
-backlog live.
+Почему: mapped no-service число (51 038) отбрасывает print/media; unmapped
+число (62 727) их сохраняет. Пока тот же набор функций не отображён (mapped),
+дефицит 4.7 % может быть артефактом потока, проблемой площади RTL или и тем, и
+другим. Наблюдаемая дельта LUT4 unmapped→mapped — **11 689 (18.6 %)**, поэтому
+это измерение может изменить вывод сильнее любого отдельного изменения RTL.
+Ожидаемая экономия: неизвестна; не записывайте её. Гейт: зафиксировать
+LUT4/ALU/DFF/BSRAM 60K и завершилась ли маршрутизация. Ниже 59 904 убирает
+измеренный дефицит; выше — оставляет список задач RTL живым.
 
-### P1 — SD 4096-bit buffers → stream/share (largest RTL lever)
+### P1 — Буферы SD на 4096 бит → поток/совместное использование (крупнейший рычаг RTL)
 
-Concrete changes:
+Конкретные изменения:
 
 1. `besm6_media_sd_store.sv`
-   - remove `work_buf_q[4095:0]`; stream `sd_rd_data` bytes directly into
-     `page_buf` as the sector arrives; for write-back, read `page_buf` words and
-     present bytes to the SD write beat;
-   - if the SD engine needs a contiguous beat, use **one 512×8 BSRAM** staging
-     buffer (1 BSRAM) with a byte counter, not 4 096 FFs;
-   - replace `work_buf_q[wb_byte_q*8 +: 8]` with a registered byte lane or a RAM
-     write port.
+   - убрать `work_buf_q[4095:0]`; передавать потоком байты `sd_rd_data`
+     напрямую в `page_buf` по мере прихода сектора; для write-back читать слова
+     `page_buf` и подавать байты в такт записи SD;
+   - если движку SD нужен непрерывный такт, использовать **одну BSRAM 512×8**
+     как промежуточный буфер (1 BSRAM) со счётчиком байтов, а не 4 096 FF;
+   - заменить `work_buf_q[wb_byte_q*8 +: 8]` на регистровую байтовую дорожку или
+     порт записи RAM.
 2. `besm6_sd_spi.sv`
-   - collapse `rd_buf[4095:0]` and `wr_buf[4095:0]` into one shared 512×8 BSRAM
-     (or a byte-wide shift path); the SPI engine is byte-serial and does not
-     need a full sector in flip-flops;
-   - keep CMD17/CMD24 block-transfer semantics and existing timeouts.
+   - свернуть `rd_buf[4095:0]` и `wr_buf[4095:0]` в одну общую BSRAM 512×8 (или
+     байтовый сдвиговый путь); движок SPI байтово-последовательный и не нуждается
+     в полном секторе во флип-флопах;
+   - сохранить семантику блочной передачи CMD17/CMD24 и существующие таймауты.
 
-Expected saving (estimate): **5 000–9 000 LUT4** and **8 000–12 000 DFF**; hard
-DFF ceiling 12 288 (three 4096-bit arrays). BSRAM cost **+1–3 blocks**; the
-no-video 60K has 19 free, and even compact video (104/118) has 14 free.
-Plausible because 12 288 FF is 66.6 % of SoC DFF and the 2 557 wide muxes
-disappear when a register array becomes a RAM/stream. Validation: existing
-`test_besm6_media_sd_store.py`, `test_besm6_media.py`, `test_besm6_media_router.py`;
-add a 4096-bit beat test for byte order and 6-byte/word packing. Risk: sector
-latency changes; the SPI byte engine, not the buffer, is the throughput limit;
-confirm no read-after-write hazard in the page cache.
+Ожидаемая экономия (оценка): **5 000–9 000 LUT4** и **8 000–12 000 DFF**;
+жёсткий потолок DFF 12 288 (три массива по 4096 бит). Стоимость BSRAM
+**+1–3 блока**; у 60K без видео свободно 19, и даже compact video (104/118)
+имеет 14 свободных. Правдоподобно, потому что 12 288 FF — это 66.6 % DFF SoC, и
+2 557 широких mux исчезают, когда массив регистров становится RAM/потоком.
+Проверка: существующие `test_besm6_media_sd_store.py`, `test_besm6_media.py`,
+`test_besm6_media_router.py`; добавить тест такта на 4096 бит для порядка байтов
+и упаковки 6 байт/слово. Риск: меняется задержка сектора; предел пропускной
+способности — байтовый движок SPI, а не буфер; подтвердить отсутствие hazard
+read-after-write в кэше страниц.
 
-### P2 — FPU multiplier → DSP
+### P2 — Умножитель FPU → DSP
 
-Add a build-time `FPU_DSP=1` variant in `besm6_fpu_unit.sv` (and the
-`besm6_fpu.sv` helper path) mapping the 48×48 mantissa multiply to Gowin DSP,
-via a small primitive wrapper (`MULTALU27X18`/`MULT12X12`) or
-`(* multstyle = "dsp" *)`, keeping the default LUT path.
+Добавить вариант сборки `FPU_DSP=1` в `besm6_fpu_unit.sv` (и вспомогательный
+путь `besm6_fpu.sv`), отображающий умножение мантисс 48×48 в DSP Gowin через
+маленькую обёртку примитива (`MULTALU27X18`/`MULT12X12`) или
+`(* multstyle = "dsp" *)`, сохраняя путь LUT по умолчанию.
 
-Expected saving (estimate): **1 500–3 500 LUT4**, **0 BSRAM**, **2–6 DSP**. The
-60K has 596 `MULT12X12` and 298 `MULTALU27X18`; DSP is not the constraint. The
-packed design currently uses 0 DSP. Validation: `test_besm6_fpu_unit`
-(21 opcodes / 7 844 checks), `FPU_UNIT_TB`, retimed lockstep 41–49, `ISA_SWEEP
-80/80`, 13/13 hosted `.dub`; FPU results must be bit-identical (rounding/
-truncation/SAT). Risk: DSP inference from plain `*` may not happen; a primitive
-wrapper may add a pipeline register and change latency/CPI. The measured DSP
-blocker is in §4.
+Ожидаемая экономия (оценка): **1 500–3 500 LUT4**, **0 BSRAM**, **2–6 DSP**.
+У 60K есть 596 `MULT12X12` и 298 `MULTALU27X18`; DSP не является ограничением.
+Packed дизайн сейчас использует 0 DSP. Проверка: `test_besm6_fpu_unit`
+(21 opcode / 7 844 проверки), `FPU_UNIT_TB`, retimed lockstep 41–49,
+`ISA_SWEEP 80/80`, 13/13 hosted `.dub`; результаты FPU должны быть побитово
+идентичны (округление/усечение/SAT). Риск: вывод DSP из обычного `*` может не
+произойти; обёртка примитива может добавить конвейерный регистр и изменить
+задержку/CPI. Измеренный блокер DSP — в §4.
 
-### P3 — Gate debug/optional logic; keep compact video mandatory
+### P3 — Гейтить отладочную/необязательную логику; compact video оставить обязательным
 
-- If a video build is required, make `VIDEO_COMPACT=1` mandatory on 60K. The
-  measured compact-vs-full saving is **1 220 LUT / 329 DFF / 4 BSRAM**
-  (integration) or **1 463 / 334 / 6** (core); do not quote both.
-- Gate the DEBUG page, the 64-bit retired/cycle counters and the 680-bit
-  status/debug CDC bundle behind `VIDEO_DEBUG=0`/release define. The bundle
-  alone is 680 source bits plus destination capture; expect **0.7–1.4k DFF** and
-  **0.3–1.0k LUT4** (estimate).
-- Keep `BESM6_EXTERNAL_SERVICES` as an explicit **compute-only** option, not a
-  way to claim the console fits. It removes print/media and makes those services
-  trap. The observed print/media-on vs -off syntheses differ by 1 635 LUT1–4 and
-  8 931 ALU cells, but the flows differ; do not book that as a measured saving.
+- Если видеосборка требуется, сделать `VIDEO_COMPACT=1` обязательным на 60K.
+  Измеренная экономия compact против full — **1 220 LUT / 329 DFF / 4 BSRAM**
+  (интеграция) или **1 463 / 334 / 6** (ядро); не цитируйте оба.
+- Загейтить страницу DEBUG, 64-битные счётчики retired/cycle и 680-битный
+  bundle CDC статуса/debug за `VIDEO_DEBUG=0`/define релиза. Один bundle — это
+  680 исходных бит плюс захват приёмника; ожидается **0.7–1.4k DFF** и
+  **0.3–1.0k LUT4** (оценка).
+- Оставить `BESM6_EXTERNAL_SERVICES` явной опцией **compute-only**, а не
+  способом заявить, что консоль влезает. Он убирает print/media и заставляет
+  эти сервисы ловить trap. Наблюдаемые synth с print/media-on и -off различаются
+  на 1 635 LUT1–4 и 8 931 ячейку ALU, но потоки различаются; не записывайте это
+  как измеренную экономию.
 
-Expected saving (estimate): **0.5–2.0k LUT4**, **0.7–1.4k DFF** plus the
-compact-video delta. Feature cost: debug page/counters disappear; compute-only
-builds lose print/media; name both in the profile.
+Ожидаемая экономия (оценка): **0.5–2.0k LUT4**, **0.7–1.4k DFF** плюс дельта
+compact video. Цена функций: отладочная страница/счётчики исчезают;
+compute-only сборки теряют print/media; назовите и то, и другое в профиле.
 
-### P4 — `share` / `abc9` flow experiment
+### P4 — Эксперимент потока `share` / `abc9`
 
-Add a second recipe (do not replace the working one) that runs
-`share -aggressive` after `opt`/before `techmap`, and tries `abc9 -lut 4 -dff`
-with the Gowin delay model (or without as a first step); keep `abc -lut 4` as
-fallback. Run on the same feature set as P0. Expected saving (estimate):
-**0.5–2.0k LUT4** (1–4 %). `abc9` may do better on arithmetic cones, but the
-full-SoC `share` stack overflow / multi-hour risk is documented. Measure runtime
-and RAM before adopting.
+Добавить второй рецепт (не заменять рабочий), который запускает
+`share -aggressive` после `opt`/до `techmap` и пробует `abc9 -lut 4 -dff` с
+моделью задержек Gowin (или без неё как первый шаг); оставить `abc -lut 4` как
+fallback. Запускать на том же наборе функций, что P0. Ожидаемая экономия
+(оценка): **0.5–2.0k LUT4** (1–4 %). `abc9` может дать больше на
+арифметических конусах, но риск переполнения стека `share` на полном SoC и
+многочасовых прогонов документирован. Измерьте время работы и RAM перед
+принятием.
 
-### P5 — Freeze a 60K-min profile (packaging, not a new saving)
+### P5 — Зафиксировать профиль 60K-min (упаковка, а не новая экономия)
 
-The current `besm6_tang60k_console_top` is already close to minimum: 32K,
-`PIPE_CORE=1`, `DRUM_ON_SD=1`, `VIDEO_ENABLE=0`, `SD_MENU=0`, math removed by
-the board define, no DDR3, no drum BSRAM. That is the baseline, not a new
-saving. If video is required, define `BESM6_60K_MIN`: 32K main, compact video,
-`VIDEO_DEBUG=0`, no HDMI/TMDS PHY, no FAT loader in the same image (loader as a
-separate boot stage), no paged MMU, no DDR3, no drum BSRAM, SD store with P1
-streaming buffers. The only measured feature-removal saving available is
-compact-vs-full video. Do not invent an 8–15k number.
+Текущий `besm6_tang60k_console_top` уже близок к минимуму: 32K, `PIPE_CORE=1`,
+`DRUM_ON_SD=1`, `VIDEO_ENABLE=0`, `SD_MENU=0`, math удалён board define, нет
+DDR3, нет drum BSRAM. Это baseline, а не новая экономия. Если видео требуется,
+определить `BESM6_60K_MIN`: основная 32K, compact video, `VIDEO_DEBUG=0`, без
+HDMI/TMDS PHY, без загрузчика FAT в том же образе (загрузчик — отдельная стадия
+boot), без paged MMU, без DDR3, без drum BSRAM, SD store с потоковыми буферами
+P1. Единственная измеренная экономия от удаления функций — compact против full
+video. Не выдумывайте число 8–15k.
 
-### 3.1. Savings are not additive
+### 3.1. Экономия не аддитивна
 
-P1 and P2 touch different blocks but share the 60K budget; P4 optimises whatever
-RTL remains; P3 removes features. Do not sum ranges. The only acceptable summary:
+P1 и P2 затрагивают разные блоки, но делят бюджет 60K; P4 оптимизирует то, что
+осталось от RTL; P3 удаляет функции. Не суммируйте диапазоны. Единственное
+приемлемое резюме:
 
-> The measured deficit is 2 823 LUT4 (4.71 %). P1 alone is estimated at
-> 5 000–9 000 LUT4, which would close it with margin **if measured**, but that
-> is an estimate on a different feature set until P0 is done.
+> Измеренный дефицит — 2 823 LUT4 (4.71 %). Один P1 оценивается в
+> 5 000–9 000 LUT4, что закрыло бы его с запасом **если измерено**, но это
+> оценка на другом наборе функций, пока не выполнен P0.
 
-### 3.2. Other measured flow levers
+### 3.2. Другие измеренные рычаги потока
 
-**`share` at block level (`core_ooc`).** Plain `share` completed at block level
-(32 candidates, 19 supercells), contradicting the premise that it overflows on
-the flattened FPU; the historical `0xC00000FD` is the full flattened SoC after
-~2 h 50 min. Variant table (all use `abc -lut 4`):
+**`share` на уровне блока (`core_ooc`).** Простой `share` завершился на уровне
+блока (32 кандидата, 19 суперячеек), опровергая предпосылку, что он
+переполняется на flatten FPU; исторический `0xC00000FD` — это полный flatten SoC
+после ~2 ч 50 мин. Таблица вариантов (все используют `abc -lut 4`):
 
-| `share` variant | Merges | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | pack LUT4 | pack ALU | Wall | Peak RAM | Result |
+| Вариант `share` | Объединения | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | pack LUT4 | pack ALU | Время | Пик RAM | Результат |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| none (current) | 0 | 22 809 | 10 521 | 3 259 | 26 313 | 3 504 | 57.8 s | 274 MB | OK |
+| none (текущий) | 0 | 22 809 | 10 521 | 3 259 | 26 313 | 3 504 | 57.8 s | 274 MB | OK |
 | `share` (full) | 19 | **19 625** | 8 869 | 3 191 | **23 053** | 3 428 | 77.8 s | 275 MB | OK |
 | `share -fast` | 20 | 19 704 | 8 894 | 3 219 | n/m | n/m | 58.3 s | 276 MB | OK |
 | `share -pattern-limit 32` | 19 | 19 625 | 8 869 | 3 191 | n/m | n/m | 86.0 s | 275 MB | OK |
 | `share -pattern-limit 64` | 19 | 19 625 | 8 869 | 3 191 | n/m | n/m | 78.6 s | 275 MB | OK |
 | `share -limit 64` | 19 | 19 625 | 8 869 | 3 191 | n/m | n/m | 89.1 s | 274 MB | OK |
-| `share` FPU only, `--keep-hierarchy` | 19 | **19 493** | 8 864 | 3 191 | **22 921** | 3 428 | 77.8 s | 275 MB | OK |
-| full SoC `synth -noabc` | n/a | — | — | — | — | — | ~2 h 50 min | — | **0xC00000FD** |
+| `share` только FPU, `--keep-hierarchy` | 19 | **19 493** | 8 864 | 3 191 | **22 921** | 3 428 | 77.8 s | 275 MB | OK |
+| полный SoC `synth -noabc` | n/a | — | — | — | — | — | ~2 h 50 min | — | **0xC00000FD** |
 
-Full `share` + legacy ABC at block level: Yosys LUT1-4 22 809 → 19 625
+Полный `share` + legacy ABC на уровне блока: Yosys LUT1-4 22 809 → 19 625
 (**−3 184, −14.0 %**), pack LUT4 26 313 → 23 053 (**−3 260, −12.4 %**), pack ALU
-3 504 → 3 428. The FPU-only variant is the best legacy-ABC count (19 493), but
-needs the frontend's experimental `--keep-hierarchy`.
+3 504 → 3 428. Вариант только для FPU — лучший счёт legacy-ABC (19 493), но
+требует экспериментального `--keep-hierarchy` фронтенда.
 
-FPU cross-check:
+Перекрёстная проверка FPU:
 
-| FPU flow | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | MUX2 | Wall | Peak RAM |
+| Поток FPU | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | MUX2 | Время | Пик RAM |
 |---|---:|---:|---:|---:|---:|---:|
-| no share, `abc -lut 4` | 17 601 | 7 659 | 2 721 | 0 | 40.5 s | 204 MB |
-| full `share`, `abc -lut 4` | **14 303** | 6 022 | 2 653 | 0 | 65.4 s | 224 MB |
-| no share, ABC9 | 15 335 | 7 428 | 1 581 | 3 003 | 88.8 s | 454 MB |
-| official `synth_gowin` (share + ABC9 + strict DFF) | 15 165 | 6 955 | 1 645 | 4 645 | 118.1 s | n/m |
+| без share, `abc -lut 4` | 17 601 | 7 659 | 2 721 | 0 | 40.5 s | 204 MB |
+| полный `share`, `abc -lut 4` | **14 303** | 6 022 | 2 653 | 0 | 65.4 s | 224 MB |
+| без share, ABC9 | 15 335 | 7 428 | 1 581 | 3 003 | 88.8 s | 454 MB |
+| официальный `synth_gowin` (share + ABC9 + strict DFF) | 15 165 | 6 955 | 1 645 | 4 645 | 118.1 s | n/m |
 
-On the FPU, full `share` alone cuts Yosys LUT1-4 by **18.7 %** (17 601 → 14 303)
-and ALU by 2.5 %, at 224 MB peak.
+На FPU один полный `share` сокращает Yosys LUT1-4 на **18.7 %** (17 601 → 14 303)
+и ALU на 2.5 % при пике 224 MB.
 
-**ABC9 vs legacy ABC (same coarse flow, no share).** On `core_ooc`:
+**ABC9 против legacy ABC (тот же грубый поток, без share).** На `core_ooc`:
 
-| Metric | `abc -lut 4` | `abc9 -maxlut 8 -W 500` | Delta |
+| Метрика | `abc -lut 4` | `abc9 -maxlut 8 -W 500` | Дельта |
 |---|---:|---:|---:|
 | Yosys LUT1-4 | 22 809 | 20 059 | −2 750 (−12.1 %) |
 | Yosys LUT4 | 10 521 | 9 452 | −1 069 (−10.2 %) |
@@ -857,196 +872,203 @@ and ALU by 2.5 %, at 224 MB peak.
 | Yosys MUX2_LUT5..8 | 0 | 2 806 | +2 806 |
 | pack LUT4 | 26 313 | **22 105** | **−4 208 (−16.0 %)** |
 | pack ALU | 3 504 | 2 046 | −1 458 (−41.6 %) |
-| Wall | 57.8 s | 100.5–108.8 s | +43–51 s |
-| Peak RAM | 274 MB | 469–500 MB | +195–226 MB |
+| Время | 57.8 s | 100.5–108.8 s | +43–51 s |
+| Пик RAM | 274 MB | 469–500 MB | +195–226 MB |
 
-The wide muxes are separate Gowin resources (60K has 29 952/14 976/7 488/7 488),
-far more than 2 806. ABC9 also runs internal `opt -nodffe -nosdff`, so its DFF
-count is 4 436 instead of 4 484; that is the official mapper's effect, not RTL.
+Широкие mux — отдельный ресурс Gowin (у 60K 29 952/14 976/7 488/7 488), гораздо
+больше 2 806. ABC9 также выполняет внутренние `opt -nodffe -nosdff`, поэтому его
+счётчик DFF — 4 436 вместо 4 484; это эффект официального mapper, а не RTL.
 
-**Official `synth_gowin` minus share + ABC9 + strict GW5A DFF:**
+**Официальный `synth_gowin` минус share + ABC9 + strict GW5A DFF:**
 
-| Flow | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | Yosys MUX2 | pack LUT4 | pack ALU | pack MUX2 | Wall | Peak RAM |
+| Поток | Yosys LUT1-4 | Yosys LUT4 | Yosys ALU | Yosys MUX2 | pack LUT4 | pack ALU | pack MUX2 | Время | Пик RAM |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| current: no share, `abc -lut 4`, generic DFF | 22 809 | 10 521 | 3 259 | 0 | 26 313 | 3 504 | 0 | 57.8 s | 274 MB |
-| official coarse **minus share** + ABC9 + strict DFF | **19 618** | **9 148** | **1 912** | 2 378 | **21 666** | **2 048** | 2 378 | 108.9 s | 485 MB |
-| official full: `share` + ABC9 + strict DFF | 19 933 | 9 198 | 1 965 | 4 392 | 22 031 | 2 098 | 4 392 | 143.7 s | ~600 MB* |
+| текущий: без share, `abc -lut 4`, generic DFF | 22 809 | 10 521 | 3 259 | 0 | 26 313 | 3 504 | 0 | 57.8 s | 274 MB |
+| официальный грубый **минус share** + ABC9 + strict DFF | **19 618** | **9 148** | **1 912** | 2 378 | **21 666** | **2 048** | 2 378 | 108.9 s | 485 MB |
+| официальный полный: `share` + ABC9 + strict DFF | 19 933 | 9 198 | 1 965 | 4 392 | 22 031 | 2 098 | 4 392 | 143.7 s | ~600 MB* |
 | module share + ABC9, generic DFF | 20 649 | 9 283 | 1 965 | 5 141 | 22 747 | 2 098 | 5 141 | 138.9 s | 573 MB |
 
-\* direct `synth_gowin` runtime is exact; RAM is from the comparable harness run.
+\* время работы прямого `synth_gowin` точное; RAM — из сопоставимого прогона
+harness.
 
-The best measured configuration is official coarse minus share + ABC9 + strict
+Лучшая измеренная конфигурация — официальный грубый минус share + ABC9 + strict
 DFF: Yosys LUT1-4 −3 191 (−14.0 %), pack LUT4 **−4 647 (−17.7 %)**, pack ALU
-−1 456 (−41.6 %), at +51 s/+211 MB. Adding full `share` to ABC9 is worse
-(22 031 vs 21 666 pack LUT4) and uses 4 392 vs 2 378 wide muxes; `share` is not
-additive with ABC9 on this block.
+−1 456 (−41.6 %), при +51 s/+211 MB. Добавление полного `share` к ABC9 хуже
+(22 031 против 21 666 pack LUT4) и использует 4 392 против 2 378 широких mux;
+`share` не аддитивен с ABC9 на этом блоке.
 
-A direct `synth_gowin` cross-check measured exit 0, 143.7 s,
-`LUT1=1587, LUT2=2526, LUT3=6622, LUT4=9198` (19 933 total), `ALU=1965`,
-`MUX2_LUT5..8=4392`, `DFF=4461`. The strict-DFF harness reproduces this exactly.
+Прямая перекрёстная проверка `synth_gowin` измерила exit 0, 143.7 s,
+`LUT1=1587, LUT2=2526, LUT3=6622, LUT4=9198` (всего 19 933), `ALU=1965`,
+`MUX2_LUT5..8=4392`, `DFF=4461`. Harness strict-DFF воспроизводит это точно.
 
-**Recommendation for the 60K board retry:** use the official `synth_gowin` LUT
-mapper, keep `share` skipped; replace `abc -lut 4` with
-`abc9 -maxlut 8 -W 500` and the GW5A strict DFF legalization, do not add
-`share` to the full board build. Measured on `besm6_core_pipe_ooc`: pack LUT4
+**Рекомендация для повторной попытки на плате 60K:** использовать официальный
+LUT mapper `synth_gowin`, оставить `share` пропущенным; заменить `abc -lut 4`
+на `abc9 -maxlut 8 -W 500` и легализацию strict DFF GW5A, не добавлять `share`
+в сборку полной платы. Измерено на `besm6_core_pipe_ooc`: pack LUT4
 26 313 → 21 666 (−17.7 %), Yosys LUT1-4 22 809 → 19 618 (−14.0 %), pack ALU
-3 504 → 2 048 (−41.6 %), pack MUX2 0 → 2 378, runtime 57.8 → 108.9 s, RAM 274 →
-485 MB. If the pack ratio carries to routing, the core would land near
-**20.6k routed LUT4**; if the absolute pack delta carries, near 20.3k. Both are
-**projections**, not routed measurements. Fallback: FPU-only `share` with legacy
-ABC (`--keep-hierarchy`), measured at 22 921 pack LUT4 (−12.9 %), 77.8 s/275 MB;
-it still does not make full-design `share` safe.
+3 504 → 2 048 (−41.6 %), pack MUX2 0 → 2 378, время работы 57.8 → 108.9 s,
+RAM 274 → 485 MB. Если соотношение pack переносится на маршрутизацию, ядро
+оказалось бы около **20.6k routed LUT4**; если переносится абсолютная дельта
+pack — около 20.3k. Оба числа — **projection**, а не routed-измерения.
+Fallback: `share` только для FPU с legacy ABC (`--keep-hierarchy`), измерено
+22 921 pack LUT4 (−12.9 %), 77.8 s/275 MB; он всё равно не делает `share`
+полного дизайна безопасным.
 
-`share`/ABC9 safety caveats: block success does not transfer to the full board;
-`--keep-hierarchy` is experimental; strict GW5A DFF legalization changes FF
-primitives and ABC9 boundaries and must be validated by RTL tests + board timing;
-one job at a time; no P&R was run for the new variants.
+Оговорки безопасности `share`/ABC9: успех блока не переносится на полную плату;
+`--keep-hierarchy` экспериментален; легализация strict DFF GW5A меняет
+примитивы FF и границы ABC9 и должна быть проверена тестами RTL + таймингом
+платы; одна задача за раз; для новых вариантов P&R не запускался.
 
-## 4. FPU DSP blocker
+## 4. Блокер DSP FPU
 
-Scope: pipeline CPU FPU (`sv/rtl/cpu/besm6_fpu_unit.sv`). The opt-in Gowin area build
-(`BESM6_GOWIN_DSP`) uses nine `MULT12X12` blocks plus a 45-bit divider datapath.
-It reduces the FPU block by **2 962 LUT1..LUT4 (−19.5 %)** and the core OOC
-netlist by **3 862 LUT1..LUT4 (−18.9 %; −5 135 nextpnr LUT4, −22.6 %)** with 38
-fewer FF and no latency change. The default build is unchanged (core pack-only
-still 22 708 LUT4). The blocker is that `gowin_pack` (Apicula 0.37.dev7) cannot
-fuse these DSP cells for GW5AT-60B/GW5AST-138C, so the area macro stays off for
-the current board bitstream flow.
+Scope: FPU конвейерного CPU (`sv/rtl/cpu/besm6_fpu_unit.sv`). Опциональная
+сборка площади Gowin (`BESM6_GOWIN_DSP`) использует девять блоков `MULT12X12`
+плюс 45-битный datapath делителя. Она уменьшает блок FPU на **2 962 LUT1..LUT4
+(−19.5 %)** и netlist OOC ядра на **3 862 LUT1..LUT4 (−18.9 %; −5 135 nextpnr
+LUT4, −22.6 %)** при 38 меньших FF и без изменения задержки. Сборка по
+умолчанию не изменена (pack-only ядра по-прежнему 22 708 LUT4). Блокер в том,
+что `gowin_pack` (Apicula 0.37.dev7) не может слить эти DSP-ячейки для
+GW5AT-60B/GW5AST-138C, поэтому макрос площади остаётся выключенным для текущего
+потока bitstream платы.
 
-### 4.1. Where the FPU area goes
+### 4.1. Куда уходит площадь FPU
 
-| Path | Source | Implementation |
+| Путь | Источник | Реализация |
 |---|---|---|
-| Multiply | `besm6_fpu_pkg::me_multiply` | **two behavioural signed `*`**: `man*a` (41×21) and `man*b` (41×20), plus 64-bit add/shift; no FSM |
-| Divide | `besm6_fpu_pkg::nr_div` / `besm6_fpu_unit::fpu_div_group_step` | 40-iteration non-restoring **shift-add**; pipeline runs 2 iterations/clock; no `*` |
-| Normalize | `besm6_fpu_pkg::fpu_norm` | unrolled leading-bit scan (`hb64`), variable shifts, round/overflow/SAT; no `*` |
+| Умножение | `besm6_fpu_pkg::me_multiply` | **два поведенческих знаковых `*`**: `man*a` (41×21) и `man*b` (41×20), плюс 64-битное сложение/сдвиг; без FSM |
+| Деление | `besm6_fpu_pkg::nr_div` / `besm6_fpu_unit::fpu_div_group_step` | 40-итерационное non-restoring **shift-add**; конвейер выполняет 2 итерации/такт; без `*` |
+| Нормализация | `besm6_fpu_pkg::fpu_norm` | развёрнутое сканирование старшего бита (`hb64`), переменные сдвиги, round/overflow/SAT; без `*` |
 
-Standalone `synth_gowin -family gw5a` block measurements (Yosys primitive counts,
-`-noiopads`, no P&R):
+Отдельные блочные измерения `synth_gowin -family gw5a` (счётчики примитивов
+Yosys, `-noiopads`, без P&R):
 
-| Block | LUT1..LUT4 | MUX2_LUT5..8 | ALU | DSP | FF |
+| Блок | LUT1..LUT4 | MUX2_LUT5..8 | ALU | DSP | FF |
 |---|---:|---:|---:|---:|---:|
-| `me_multiply` (original, 48-bit inputs) | **6 292** | 1 852 | 347 | 0 | 0 |
+| `me_multiply` (исходный, 48-битные входы) | **6 292** | 1 852 | 347 | 0 | 0 |
 | `fpu_norm` | 2 774 | 1 475 | 121 | 0 | 0 |
 | `besm6_fpu_unit` (baseline) | **15 165** | 4 645 | 1 645 | 0 | 826 |
 
-The multiplier alone is ~41 % of the FPU LUT1..4 count.
+Один умножитель — это ~41 % счётчика LUT1..4 FPU.
 
-### 4.2. Why the OSS Gowin flow uses 0 DSP
+### 4.2. Почему поток OSS Gowin использует 0 DSP
 
-`synth_gowin -family gw5a` **does not infer DSP from a behavioural `*`**. The
-built-in script runs `mul2dsp.v` and `gowin/dsp_map.v` only for `gw1n`/`gw2a`;
-those emit `MULT9X9`/`MULT18X18`/`MULT36X36`, none of which exist in the GW5A
-chipdb. GW5A has:
+`synth_gowin -family gw5a` **не выводит DSP из поведенческого `*`**. Встроенный
+скрипт запускает `mul2dsp.v` и `gowin/dsp_map.v` только для `gw1n`/`gw2a`; они
+выдают `MULT9X9`/`MULT18X18`/`MULT36X36`, ни одного из которых нет в chipdb
+GW5A. У GW5A есть:
 
-| GW5A DSP cell | GW5AST-138C chipdb | nextpnr pack support |
+| Ячейка DSP GW5A | chipdb GW5AST-138C | Поддержка pack nextpnr |
 |---|---:|---|
-| `MULT12X12` | 596 | yes |
-| `MULTALU27X18` | 298 | yes |
-| `MULTADDALU12X12` | 298 | yes |
-| `MULT27X36` | 0 | not in chipdb |
+| `MULT12X12` | 596 | да |
+| `MULTALU27X18` | 298 | да |
+| `MULTADDALU12X12` | 298 | да |
+| `MULT27X36` | 0 | нет в chipdb |
 
-So the behavioural-`*` path can never map to GW5A DSP through
-`synth_gowin -family gw5a` as shipped. The fix is an explicit primitive (or a
-custom techmap), not a flag.
+Поэтому путь поведенческого `*` никогда не отобразится в DSP GW5A через
+`synth_gowin -family gw5a` в поставляемом виде. Решение — явный примитив (или
+пользовательский techmap), а не флаг.
 
-### 4.3. Implementation
+### 4.3. Реализация
 
-`besm6_fpu_mul` is an exact `me_multiply` replacement:
+`besm6_fpu_mul` — точная замена `me_multiply`:
 
-- split the two 41-bit magnitudes into 12/12/12/5-bit chunks;
-- nine `MULT12X12` blocks (all full 12×12 cross terms); the six 12×5 and one
-  5×5 terms stay in LUTs;
-- add the 82-bit product and apply the identical sign-completion tail
+- разбить две 41-битные величины на куски 12/12/12/5 бит;
+- девять блоков `MULT12X12` (все полные кросс-члены 12×12); шесть членов 12×5 и
+  один 5×5 остаются в LUT;
+- сложить 82-битное произведение и применить идентичный хвост завершения знака
   (`~man`, `mr ^ (2^40−1)`, `+1`, `man += mr>>40`, `mr &= 2^40−1`).
 
-The same build narrows the non-restoring divider state from 64 to 45 bits
-(`DIV_W`), provably bounded by `±3*2^41`; the original 64-bit package oracle and
-this 45-bit replica produce identical bits. The default build keeps `DIV_W=64`:
-measured alone, the 45-bit divider increased packed default LUT4 by 130
-(22 708 → 22 838), so it is enabled only in the area build.
+Та же сборка сужает состояние non-restoring делителя с 64 до 45 бит (`DIV_W`),
+доказуемо ограниченное `±3*2^41`; исходный 64-битный оракул пакета и эта
+45-битная реплика дают идентичные биты. Сборка по умолчанию сохраняет
+`DIV_W=64`: измеренный отдельно, 45-битный делитель увеличил packed LUT4 по
+умолчанию на 130 (22 708 → 22 838), поэтому он включён только в сборке
+площади.
 
-`MULT12X12` uses all register parameters at `BYPASS` — a combinational unsigned
-`A*B` with `DOUT[23:0]`. Unlike `MULT9X9`/`MULT18X18`, GW5A `MULT12X12` has no
-`ASIGN`/`BSIGN`; it is the fixed unsigned 12×12 multiplier, exactly what the
-`|mantissa|` product needs. The default build (no define) still calls
-`me_multiply`, so simulation/ECP5/ASIC flows and existing tests are unchanged.
-Define **`BESM6_GOWIN_DSP`** only for OSS Gowin GW5A synthesis. The macro is
-Gowin-only: `MULT12X12` does not exist on ECP5 or Sky130.
+`MULT12X12` использует все параметры регистров на `BYPASS` — комбинационный
+беззнаковый `A*B` с `DOUT[23:0]`. В отличие от `MULT9X9`/`MULT18X18`, у
+`MULT12X12` GW5A нет `ASIGN`/`BSIGN`; это фиксированный беззнаковый умножитель
+12×12, ровно то, что нужно произведению `|mantissa|`. Сборка по умолчанию (без
+define) всё ещё вызывает `me_multiply`, поэтому потоки симуляции/ECP5/ASIC и
+существующие тесты не изменены. Определяйте **`BESM6_GOWIN_DSP`** только для
+синтеза OSS Gowin GW5A. Макрос только для Gowin: `MULT12X12` не существует на
+ECP5 или Sky130.
 
-### 4.4. Measured before/after
+### 4.4. Измерено до/после
 
-All columns use the same `synth_gowin -family gw5a` flow. "Original" is master
-`90eb26f`; "Default" is the committed RTL with the macro off (multiplier
-refactor only); "Area build" is `-D BESM6_GOWIN_DSP` (9 DSPs + `DIV_W=45`).
+Все столбцы используют один поток `synth_gowin -family gw5a`. "Original" —
+master `90eb26f`; "Default" — закоммиченный RTL с выключенным макросом (только
+рефакторинг умножителя); "Area build" — `-D BESM6_GOWIN_DSP` (9 DSP +
+`DIV_W=45`).
 
-FPU block (`besm6_fpu_unit`, `-noiopads`):
+Блок FPU (`besm6_fpu_unit`, `-noiopads`):
 
-| Metric | Original | Default | Area build | Area vs original |
+| Метрика | Исходный | По умолчанию | Сборка площади | Площадь против исходной |
 |---|---:|---:|---:|---:|
 | LUT1..LUT4 | 15 165 | 14 299 | **12 203** | **−2 962 (−19.5 %)** |
-| LUT4 only | 6 955 | 6 896 | 4 589 | −2 366 (−34.0 %) |
+| Только LUT4 | 6 955 | 6 896 | 4 589 | −2 366 (−34.0 %) |
 | MUX2_LUT5..8 | 4 645 | 3 921 | 4 881 | +236 (+5.1 %) |
 | ALU | 1 645 | 1 645 | 1 519 | −126 (−7.7 %) |
 | DSP | 0 | 0 | **9** | +9 |
 | FF | 826 | 826 | 807 | −19 (−2.3 %) |
 
-Multiplier alone: 6 292 → 2 116 LUT1..4 (**−4 176, −66.4 %**), MUX 1 852 → 819,
-ALU 347 → 373, DSP 0 → 9. The 45-bit divider alone gives FPU block 14 132
-LUT1..4 / 3 756 MUX / 1 514 ALU / 811 FF; not used in the default build because
-it raised packed default core LUT4 22 708 → 22 838.
+Один умножитель: 6 292 → 2 116 LUT1..4 (**−4 176, −66.4 %**), MUX 1 852 → 819,
+ALU 347 → 373, DSP 0 → 9. Один 45-битный делитель даёт блок FPU 14 132
+LUT1..4 / 3 756 MUX / 1 514 ALU / 811 FF; не используется в сборке по
+умолчанию, потому что повышал packed LUT4 ядра по умолчанию 22 708 → 22 838.
 
-Core-only OOC (`besm6_core_pipe_ooc`):
+OOC только ядра (`besm6_core_pipe_ooc`):
 
-| Metric | Original | Default | Area build | Area vs original |
+| Метрика | Исходный | По умолчанию | Сборка площади | Площадь против исходной |
 |---|---:|---:|---:|---:|
 | LUT1..LUT4 (Yosys stat) | 20 394 | 20 690 | **16 532** | **−3 862 (−18.9 %)** |
-| LUT4 only (Yosys stat) | 9 474 | 9 291 | 6 647 | −2 827 (−29.8 %) |
+| Только LUT4 (Yosys stat) | 9 474 | 9 291 | 6 647 | −2 827 (−29.8 %) |
 | MUX2_LUT5..8 (Yosys stat) | 4 690 | 5 177 | 4 272 | −418 (−8.9 %) |
 | ALU (Yosys stat) | 2 057 | 1 965 | 1 850 | −207 (−10.1 %) |
 | FF (Yosys stat) | **4 484** | 4 461 | 4 446 | −38 (−0.8 %) |
 | DSP (Yosys stat) | 0 | 0 | **9** | +9 |
 
-`nextpnr --pack-only` (GW5AST-138C chipdb, same seed/CST, no place/route):
+`nextpnr --pack-only` (chipdb GW5AST-138C, тот же seed/CST, без place/route):
 
-| Metric | Original | Default | Area build | Area vs original |
+| Метрика | Исходный | По умолчанию | Сборка площади | Площадь против исходной |
 |---|---:|---:|---:|---:|
 | nextpnr LUT4 | 22 708 | 22 708 | **17 573** | **−5 135 (−22.6 %)** |
 | ALU | 2 018 | 2 018 | 1 902 | −116 (−5.7 %) |
 | DFF | 4 461 | 4 461 | 4 446 | −15 (−0.3 %) |
 | `MULT12X12` | 0 | 0 | **9** | +9 |
 
-The default core is identical in the packed metric (22 708 LUT4, 4 461 DFF,
-0 DSP). The 45-bit divider accounts for 18 954 → 17 573 LUT4 inside the area
-build; the nine DSPs account for the rest (22 708 → 18 954, measured without the
-divider narrowing). The documented P&R baseline is 24 967 LUT4 / 4 484 FF / 0 DSP
-on GW5AST-138C; full P&R was not rerun. The absolute pack-only baseline 22 708 is
-lower than P&R 24 967; that difference is the P&R/CST flow, not this change.
+Ядро по умолчанию идентично в packed метрике (22 708 LUT4, 4 461 DFF,
+0 DSP). 45-битный делитель отвечает за 18 954 → 17 573 LUT4 внутри сборки
+площади; девять DSP — за остальное (22 708 → 18 954, измерено без сужения
+делителя). Документированный baseline P&R — 24 967 LUT4 / 4 484 FF / 0 DSP
+на GW5AST-138C; полный P&R не перезапускался. Абсолютный baseline pack-only
+22 708 ниже P&R 24 967; эта разница — поток P&R/CST, а не это изменение.
 
-### 4.5. Correctness evidence
+### 4.5. Доказательства корректности
 
-- `tests/test_besm6_fpu_unit.py` — original path, 23 844 checks, PASS.
-- `tests/test_besm6_fpu_dsp.py` — `-DBESM6_GOWIN_DSP` + behavioural `MULT12X12`
-  model: the same 23 844 checks (including the 45-bit divider and its 1..21-cycle
-  DIV bound), plus a direct `besm6_fpu_mul` vs `me_multiply` comparison over the
-  edge set and 300 000 deterministic-random operand pairs, PASS.
+- `tests/test_besm6_fpu_unit.py` — исходный путь, 23 844 проверки, PASS.
+- `tests/test_besm6_fpu_dsp.py` — `-DBESM6_GOWIN_DSP` + поведенческая модель
+  `MULT12X12`: те же 23 844 проверки (включая 45-битный делитель и его границу
+  DIV в 1..21 такт), плюс прямое сравнение `besm6_fpu_mul` против `me_multiply`
+  на наборе граничных случаев и 300 000 детерминированно-случайных пар
+  операндов, PASS.
 - `test_besm6_core_pipe_isa_sweep`, `test_besm6_core_pipe_lockstep`,
-  `test_besm6_cpu_top_pipe_lockstep`, `test_besm6_pipeline_units` — PASS; no
-  cycle/retire/state change (the multiplier is combinational).
-- `test_besm6_machine_pipe_dub` — PASS (3 quick tests + opt-in `assem.dub`
-  pipeline regression; the second long `.dub` run was not run).
+  `test_besm6_cpu_top_pipe_lockstep`, `test_besm6_pipeline_units` — PASS; без
+  изменения тактов/retire/состояния (умножитель комбинационный).
+- `test_besm6_machine_pipe_dub` — PASS (3 быстрых теста + опциональная
+  регрессия pipeline `assem.dub`; второй длинный прогон `.dub` не запускался).
 
-The `assem.dub` pipeline regression was run end-to-end after building
-`tools/CSharpBridge` (`BESM6_PIPE_DUB=1`, 731 s): PASS against C#. The full
-13-program matrix was **not** rerun (multi-hour Icarus); the FPU change is
-covered by the 23 844 checks in both branches plus the 300k direct multiplier
-comparison.
+Регрессия pipeline `assem.dub` была запущена end-to-end после сборки
+`tools/CSharpBridge` (`BESM6_PIPE_DUB=1`, 731 s): PASS против C#. Полная
+матрица из 13 программ **не** перезапускалась (многочасовой Icarus); изменение
+FPU покрыто 23 844 проверками в обеих ветках плюс прямое сравнение умножителя
+на 300k пар.
 
-### 4.6. Bitstream blocker (important)
+### 4.6. Блокер bitstream (важно)
 
-The DSP path is fully usable through synthesis, packing, placement and routing,
-but the current OSS **bitstream** step cannot fuse GW5A DSP cells on the target
-boards:
+Путь DSP полностью пригоден через синтез, упаковку, размещение и
+маршрутизацию, но текущий шаг OSS **bitstream** не может слить DSP-ячейки GW5A
+на целевых платах:
 
 ```text
 $ gowin_pack -d GW5AST-138C -o probe.fs probe-routed.json
@@ -1055,65 +1077,66 @@ AttributeError: 'GW5AST_138C' object has no attribute 'get_MULT12X12_fuses'.
 Did you mean: 'get_MULT18X18_fuses'?
 ```
 
-`apycula` (0.37.dev7) defines `get_MULT12X12_fuses`,
-`get_MULTADDALU12X12_fuses` and `get_MULTALU27X18_fuses` only on the **GW5A-25A**
-class. `GW5AT_60B` and `GW5AST_138C` inherit from `GW5A` and do not implement
-them, so `gowin_pack` cannot emit a bitstream for any DSP primitive on either
-Tang board. This is an external tool gap, not an RTL or nextpnr problem:
-`synth_gowin` emits `MULT12X12` (verified, 9 cells); nextpnr packs/places/routes
-it (verified, pack and a tiny full-P&R probe with an fmax report); only the final
-fuse/bitstream generation fails.
+`apycula` (0.37.dev7) определяет `get_MULT12X12_fuses`,
+`get_MULTADDALU12X12_fuses` и `get_MULTALU27X18_fuses` только у класса
+**GW5A-25A**. `GW5AT_60B` и `GW5AST_138C` наследуют от `GW5A` и не реализуют
+их, поэтому `gowin_pack` не может выдать bitstream ни для одного примитива DSP
+на обеих платах Tang. Это пробел внешнего инструмента, а не проблема RTL или
+nextpnr: `synth_gowin` выдаёт `MULT12X12` (проверено, 9 ячеек); nextpnr
+упаковывает/размещает/маршрутизирует его (проверено, pack и крошечная проба
+полного P&R с отчётом fmax); падает только финальная генерация fuse/bitstream.
 
-Consequences: `BESM6_GOWIN_DSP` is **off by default**; the current Tang 60K/138K
-OSS board flow is unchanged and does not hit this gap. Vendor Gowin EDA is
-separate and may infer DSP from the behavioural `*` itself. The DSP RTL is ready
-once Apicula implements the 60B/138C DSP fuse generators. Until then, the
-measured LUT4/P&R improvement is a synthesis/placement result, not a board
-bitstream result.
+Последствия: `BESM6_GOWIN_DSP` **выключен по умолчанию**; текущий поток платы
+OSS Tang 60K/138K не изменён и не упирается в этот пробел. Вендорная Gowin EDA
+отдельная и может сама выводить DSP из поведенческого `*`. RTL DSP готов, как
+только Apicula реализует генераторы fuse DSP 60B/138C. До тех пор измеренное
+улучшение LUT4/P&R — результат синтеза/размещения, а не результат bitstream
+платы.
 
-Remaining: `MULTALU27X18` could reduce 9 DSPs to ~4–5 and absorb part of the
-82-bit adder tree, but the OSS suite ships no behavioural model and its
-pre-adder/accumulator mode is undocumented; not used, to keep mapping verifiable
-bit-exactly, and subject to the same fuse gap. Full P&R timing of the DSP
-netlist was not measured (shared host); the multiplier is combinational, so no
-new clock latency. A non-DSP multiplier reformulation was measured and rejected:
-one behavioural 41×41 product costs 8 402 LUT1..4 (vs 6 292 for the original
-two-product `me_multiply`), and an unsigned two-product rewrite saves only ~77
-LUT. The original behavioural multiplier is already the smaller LUT-mapping
-form. The 45-bit divider as an unconditional default was rejected (packed core
-22 708 → 22 838) and kept only inside the area build (18 954 → 17 573 LUT4).
+Остаётся: `MULTALU27X18` мог бы сократить 9 DSP до ~4–5 и поглотить часть
+82-битного дерева сумматоров, но OSS suite не поставляет поведенческую модель,
+а его режим pre-adder/accumulator недокументирован; не используется, чтобы
+сохранить побитово проверяемый mapping, и подчиняется тому же пробелу fuse.
+Тайминг полного P&R DSP netlist не измерен (общий хост); умножитель
+комбинационный, поэтому новой тактовой задержки нет. Не-DSP переформулировка
+умножителя была измерена и отклонена: одно поведенческое произведение 41×41
+стоит 8 402 LUT1..4 (против 6 292 для исходного `me_multiply` из двух
+произведений), а беззнаковая перезапись двух произведений экономит лишь ~77
+LUT. Исходный поведенческий умножитель уже является более компактной формой
+LUT-mapping. 45-битный делитель как безусловный default был отклонён (packed
+ядро 22 708 → 22 838) и оставлен только внутри сборки площади (18 954 → 17 573
+LUT4).
 
-## 5. Print/media synthesis
+## 5. Синтез print/media
 
-The two service blockers were refactored in `feat/138k-full`: `besm6_media` no
-longer replicates indexed-mask scans inside the 32-way unit-update loops, and
-`besm6_print`'s real formatter is a sequential decimal engine instead of the
-192-bit combinational `pow10_192`/`dec_scale` chain. The "before" numbers below
-are historical measurements; the "after" build is in [`boards.md`](boards.md)
-§3.4.
+Два блокера сервисов были отрефакторены в `feat/138k-full`: `besm6_media`
+больше не реплицирует сканирования индексированных масок внутри 32-путевых
+циклов обновления устройства, а реальный форматтер `besm6_print` — это
+последовательный десятичный движок вместо комбинационной цепочки
+`pow10_192`/`dec_scale` на 192 бита. Числа "before" ниже — исторические
+измерения; сборка "after" — в [`boards.md`](boards.md) §3.4.
 
-### 5.1. Before the refactor
+### 5.1. До рефакторинга
 
-- **`besm6_print` was the blocker.** At module level it exhausted ~16.5 GB of
-  RAM in ~87 s **before the LUT mapper**, in the shared `techmap`/`arith_map`
-  stage, so both ABC9 and legacy `abc -lut 4` failed identically. Cause: the
-  192-bit decimal real formatter (`pow10_192`/`dec_scale`, 192-bit `*`, `/`,
-  `%`).
-- **`besm6_media` was not the OOM blocker but was too large to fit.** Legacy
-  `abc -lut 4` completed in 880.6 s at 5.6 GB and mapped to **66 943 LUT1–4 +
-  18 979 ALU** — more than the whole 60K LUT4 budget. ABC9 did not finish within
-  1 500 s. The size came from nested 32×32 function inlining
-  (`release_indexed_mask` calls `oldest_match_index` inside a 32-unit loop),
-  producing ~80k pre-map `$mux` cells.
-- **Print became synthesizable once the 192-bit formatter was removed.** With
-  `BESM6_PRINT_NO_REAL`, real formats 3/11 trap and the service maps in
-  **23.5 s / 150.6 MB**. The SoC-facing print-only wrapper maps to **8 682
-  LUT1–4 (4 855 LUT4)** with ABC9.
+- **`besm6_print` был блокером.** На уровне модуля он исчерпал ~16.5 GB RAM за
+  ~87 s **до LUT mapper**, на общей стадии `techmap`/`arith_map`, поэтому и
+  ABC9, и legacy `abc -lut 4` падали одинаково. Причина: десятичный реальный
+  форматтер на 192 бита (`pow10_192`/`dec_scale`, 192-битные `*`, `/`, `%`).
+- **`besm6_media` не был OOM-блокером, но был слишком большим для fit.**
+  Legacy `abc -lut 4` завершился за 880.6 s при 5.6 GB и отобразился в
+  **66 943 LUT1–4 + 18 979 ALU** — больше всего бюджета LUT4 60K. ABC9 не
+  завершился за 1 500 s. Размер возник из вложенного inline 32×32 функций
+  (`release_indexed_mask` вызывает `oldest_match_index` внутри цикла на 32
+  устройства), порождая ~80k ячеек `$mux` до map.
+- **Print стал синтезируемым, как только убрали 192-битный форматтер.** С
+  `BESM6_PRINT_NO_REAL` реальные форматы 3/11 ловят trap, а сервис
+  отображается за **23.5 s / 150.6 MB**. Обёртка print-only для SoC
+  отображается в **8 682 LUT1–4 (4 855 LUT4)** с ABC9.
 
-Measurements (Yosys mapped cells after full Gowin mapping, before nextpnr
-packing; `LUT1–4 = LUT1+LUT2+LUT3+LUT4`):
+Измерения (mapped ячейки Yosys после полного mapping Gowin, до упаковки
+nextpnr; `LUT1–4 = LUT1+LUT2+LUT3+LUT4`):
 
-| Scope | Mapper | Result | Wall | Peak RAM | LUT1 | LUT2 | LUT3 | LUT4 | LUT1–4 | ALU | MUX2 | DFF | BSRAM |
+| Scope | Mapper | Результат | Время | Пик RAM | LUT1 | LUT2 | LUT3 | LUT4 | LUT1–4 | ALU | MUX2 | DFF | BSRAM |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `besm6_print` (full) | ABC9 | **OOM_KILLED** | 87.0 s | 16 499.9 MB | — | — | — | — | — | — | — | — | — |
 | `besm6_print` (full) | `abc -lut 4` | **OOM_KILLED** | 87.1 s | 16 498.0 MB | — | — | — | — | — | — | — | — | — |
@@ -1124,26 +1147,27 @@ packing; `LUT1–4 = LUT1+LUT2+LUT3+LUT4`):
 | `wrapper_print` (full print) | ABC9 | **OOM_KILLED** | 90.1 s | 16 718.6 MB | — | — | — | — | — | — | — | — | — |
 | `wrapper_print` no-real | ABC9 | **OK** | 25.7 s | 196.7 MB | 875 | 716 | 2 236 | 4 855 | **8 682** | 451 | 1 397 | 1 721 | 0 |
 
-Notes: the full-print OOM happens in the shared
-`techmap -map +/gowin/arith_map.v` after `alumacc`, not inside `abc9`/`abc`; the
-log ends applying `_80_gw1n_alu` templates. `besm6_media` reaches ABC9
-(320 743 AND gates, 46 328 inputs, 98 189 outputs) but does not finish in 25 min;
-legacy ABC completes. `besm6_media` pre-map has 106 415 cells: 79 962 `$mux`,
-7 773 `$logic_and`, 5 051 `$logic_not`, 5 007 `$lt`, 4 910 `$logic_or`, 1 391
-`$eq`, 380 `$ne` — nested-loop inlining, not storage (media storage is
-external). No run used BSRAM; both services are all LUT/FF at this scope. The
-print-only wrapper adds ~750 cells of dispatcher/FSM glue (8 682 vs 7 930).
+Примечания: OOM full-print происходит в общем
+`techmap -map +/gowin/arith_map.v` после `alumacc`, а не внутри `abc9`/`abc`;
+лог заканчивается применением шаблонов `_80_gw1n_alu`. `besm6_media` доходит до
+ABC9 (320 743 AND gates, 46 328 входов, 98 189 выходов), но не завершается за
+25 мин; legacy ABC завершается. `besm6_media` до map имеет 106 415 ячеек:
+79 962 `$mux`, 7 773 `$logic_and`, 5 051 `$logic_not`, 5 007 `$lt`, 4 910
+`$logic_or`, 1 391 `$eq`, 380 `$ne` — inline вложенных циклов, а не хранение
+(хранилище media внешнее). Ни один прогон не использовал BSRAM; оба сервиса на
+этом scope — только LUT/FF. Обёртка print-only добавляет ~750 ячеек клея
+диспетчера/FSM (8 682 против 7 930).
 
-Interpretation: print was the synthesis blocker, and the failure was
-deterministic (16.5 GB in ~87 s in ALU techmap, independent of mapper). Media
-was not the OOM blocker but was a fit blocker: 66 943 LUT1–4 + 18 979 ALU cannot
-be added to a 32.8k-LUT4 console on a 59 904-LUT4 device. The ABC9 timeout is a
-size/runtime symptom, not the print memory failure.
+Интерпретация: print был блокером синтеза, и отказ был детерминированным
+(16.5 GB за ~87 s в ALU techmap, независимо от mapper). Media не был
+OOM-блокером, но был блокером fit: 66 943 LUT1–4 + 18 979 ALU нельзя добавить к
+консоли на 32.8k-LUT4 на устройстве с 59 904 LUT4. Таймаут ABC9 — симптом
+размера/времени, а не сбой памяти print.
 
-### 5.2. Build options and 60B recommendation
+### 5.2. Опции сборки и рекомендация для 60B
 
-`besm6_xc_wrapper.sv` now has two fine-grained defines (default unchanged — no
-define keeps math/print/media):
+У `besm6_xc_wrapper.sv` теперь два тонких define (по умолчанию без изменений —
+без define сохраняются math/print/media):
 
 | Define | Math | Print | Media |
 |---|---|---|---|
@@ -1154,173 +1178,176 @@ define keeps math/print/media):
 | `BESM6_MEDIA_ONLY` | tied off | tied off | **real** |
 | `BESM6_PRINT_ONLY` + `BESM6_MEDIA_ONLY` | tied off | tied off | tied off |
 
-`BESM6_EXTERNAL_SERVICES` wins over the fine-grained options. Tied-off services
-trap; no service is silently faked. In `BESM6_MEDIA_ONLY`,
-`print_finished_o` is tied high so the E71 terminal flush is immediately
-acknowledged.
+`BESM6_EXTERNAL_SERVICES` выигрывает у тонких опций. Отключённые сервисы ловят
+trap; ни один сервис не подделывается молча. В `BESM6_MEDIA_ONLY`
+`print_finished_o` привязан к высокому уровню, поэтому flush терминала E71
+подтверждается сразу.
 
-`BESM6_PRINT_NO_REAL` removes the 192-bit real formatter and makes formats
-**3 and 11** raise `unsupported_o` (no successful `done_o`). Everything else
-(GOST 0/8, ITM 4/12, octal 2/10, hex 6/7/14/15, instruction 1/5/9/13, Dubna raw,
-line buffer/lifecycle) is unchanged.
+`BESM6_PRINT_NO_REAL` убирает 192-битный реальный форматтер и заставляет
+форматы **3 и 11** поднимать `unsupported_o` (без успешного `done_o`). Всё
+остальное (GOST 0/8, ITM 4/12, восьмеричный 2/10, hex 6/7/14/15,
+инструкция 1/5/9/13, Dubna raw, буфер строк/жизненный цикл) не изменено.
 
-Recommended 60B console: `BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL` with
+Рекомендуемая консоль 60B: `BESM6_PRINT_ONLY` + `BESM6_PRINT_NO_REAL` с
 `MEM_PROFILE=0`, `DRUM_ON_SD=1`, `PIPE_CORE=1`, `VIDEO_ENABLE=0`.
-`BESM6_NO_HOSTED_MATH` is redundant because `BESM6_PRINT_ONLY` already ties math
-off. Measured cost of the print-only wrapper at Yosys mapping:
+`BESM6_NO_HOSTED_MATH` избыточен, потому что `BESM6_PRINT_ONLY` уже отключает
+math. Измеренная стоимость обёртки print-only на mapping Yosys:
 
-| Metric | Value |
+| Метрика | Значение |
 |---|---:|
-| LUT1–4 cells | **8 682** |
-| LUT4 cells | 4 855 |
+| Ячейки LUT1–4 | **8 682** |
+| Ячейки LUT4 | 4 855 |
 | ALU | 451 |
 | DFF | 1 721 |
 | MUX2_LUT5..8 | 1 397 |
 | BSRAM | 0 |
 | wall / peak RAM | 25.7 s / 196.7 MB |
 
-This is a **scenario projection**, not a fit: the no-service 60B console is
-32 816 packed LUT4, and packing the 4 855 print LUT4 cells is not additive. The
-next step is one full 60B synth + P&R with the two defines and the real Dock CST.
-Unsupported formats in this configuration: E64 real-number formats **3 and 11**
-trap; every other `*64` format remains.
+Это **проекция сценария**, а не fit: no-service консоль 60B — 32 816 packed
+LUT4, и упаковка 4 855 LUT4 ячеек print не аддитивна. Следующий шаг — один
+полный synth + P&R 60B с двумя define и реальным Dock CST. Неподдерживаемые
+форматы в этой конфигурации: реальные форматы E64 **3 и 11** ловят trap; все
+остальные форматы `*64` сохраняются.
 
-Minimal print subset (if print must be smaller still): `BESM6_PRINT_NO_REAL` is
-the recommended minimum — it keeps the whole byte-stream/line-buffer path and
-drops only the decimal real formatter. The absolute minimum needed by the
-`.dub`/video character stream is smaller but not implemented or measured here:
-walk the `*64` pointer word, take start/end address and Dubna-raw flag; emit raw
-data bytes (6 bytes/word, high byte first) with `0xFE` at record end and `0xFD`
-for form feed; treat `0x7E` as raw-stream terminator and `>= 0x80` as packed-
-space count. That raw-only service would make GOST 0/8, ITM 4/12, octal 2/10,
-hex 6/7/14/15, instruction 1/5/9/13 and all E64 formatting explicit unsupported
-traps; it is valid only if the `.dub` corpus is known to use raw text
-exclusively.
+Минимальное подмножество print (если print нужно ещё меньше):
+`BESM6_PRINT_NO_REAL` — рекомендуемый минимум, он сохраняет весь путь
+байтового потока/буфера строк и отбрасывает только десятичный реальный
+форматтер. Абсолютный минимум, нужный `.dub`/символьному потоку видео, меньше,
+но здесь не реализован и не измерен: пройти по указательному слову `*64`,
+взять адрес начала/конца и флаг Dubna-raw; выдавать сырые байты данных (6
+байт/слово, старший байт первым) с `0xFE` в конце записи и `0xFD` для form
+feed; считать `0x7E` терминатором сырого потока, а `>= 0x80` — счётчиком
+упакованных пробелов. Такой raw-only сервис сделал бы GOST 0/8, ITM 4/12,
+восьмеричный 2/10, hex 6/7/14/15, инструкцию 1/5/9/13 и всё форматирование E64
+явными unsupported trap; он действителен, только если известно, что корпус
+`.dub` использует исключительно сырой текст.
 
-What was run: `test_besm6_print_tb.py` 1 passed; `test_besm6_rtl.py` 12 passed;
-`test_besm6_xc_wrapper.py` 17 passed/2 skipped;
-`test_besm6_service_build_options.py` 7 passed (source checks + default/print-
-only/media-only/print-only-no-real Icarus elaboration); Tang 60K `run_checks.ps1`
-elaboration-32k/smoke/paging passed (the `-Yosys` hierarchy pass was not run).
+Что запускалось: `test_besm6_print_tb.py` 1 passed; `test_besm6_rtl.py`
+12 passed; `test_besm6_xc_wrapper.py` 17 passed/2 skipped;
+`test_besm6_service_build_options.py` 7 passed (проверки исходников +
+elaboration Icarus для default/print-only/media-only/print-only-no-real); Tang
+60K `run_checks.ps1` elaboration-32k/smoke/paging прошли (проход иерархии
+`-Yosys` не запускался).
 
-## 6. Chip economics
+## 6. Экономика чипа
 
-Engineering estimates for a possible FPGA/ASIC embodiment. This is **not**
-mapped synthesis, STA or fmax. All numbers are estimates except explicitly
-measured CPI/cycles/generic cells/pre-ABC9 AIG.
+Инженерные оценки возможного воплощения на FPGA/ASIC. Это **не** mapped
+синтез, STA или fmax. Все числа — оценки, кроме явно измеренных
+CPI/тактов/generic ячеек/pre-ABC9 AIG.
 
-### 6.1. XC7A35T (A7-Lite): what fits
+### 6.1. XC7A35T (A7-Lite): что влезает
 
-Resources: **20 800 LUT6 / 41 600 FF / 1 800 Kb BRAM / 90 DSP**.
+Ресурсы: **20 800 LUT6 / 41 600 FF / 1 800 Kb BRAM / 90 DSP**.
 
-| Variant | LUT | BRAM | Fits? |
+| Вариант | LUT | BRAM | Влезает? |
 |---|---:|---:|---|
-| Full machine + 32K×48 + media | 50–80K | 96 %+ | **no** |
-| CPU-only, external memory | 50–80K | ~0 | **no** (LUT) |
-| CPU + 4K×48 on-chip | 50–80K | ~11 % | **no** (LUT) |
-| User-mode subset (MESM-6 class) | ~8–15K | 5–11 % | **yes** |
-| Demo: ALU + decoder + UART + 1K | ~2–5K | ~2 % | **yes** |
+| Полная машина + 32K×48 + media | 50–80K | 96 %+ | **нет** |
+| Только CPU, внешняя память | 50–80K | ~0 | **нет** (LUT) |
+| CPU + 4K×48 на кристалле | 50–80K | ~11 % | **нет** (LUT) |
+| Подмножество user-mode (класс МЭСМ-6) | ~8–15K | 5–11 % | **да** |
+| Демо: ALU + декодер + UART + 1K | ~2–5K | ~2 % | **да** |
 
-The main limiter is not only LUT but BRAM: 32K×48 = **1 536 Kb** = 85 % of all
-BRAM; in 18-bit mode 96 %, leaving almost nothing. A full machine on one
-XC7A35T physically does not fit.
+Главный ограничитель — не только LUT, но и BRAM: 32K×48 = **1 536 Kb** = 85 %
+всей BRAM; в 18-битном режиме 96 %, почти ничего не остаётся. Полная машина на
+одном XC7A35T физически не влезает.
 
-### 6.2. Larger and cheaper boards
+### 6.2. Более крупные и дешёвые платы
 
-| Board / FPGA | LUT | BRAM | DSP | Price guide | Comment |
+| Плата / FPGA | LUT | BRAM | DSP | Ориентир цены | Комментарий |
 |---|---:|---:|---:|---:|---|
-| **QMTech XC7A100T** | 63.4K | 4.86 Mb | 240 | **$55–90** | CPU fits at the edge; memory on-chip |
-| **QMTech XC7A200T** | 134.6K | 13.1 Mb | 740 | $110–170 | margin for everything |
-| QMTech XC7K325T | 203.8K | 16 Mb | 840 | $180–300 | overkill |
-| MicroPhase Z7-Lite / Zynq-7020 | 53.2K | 4.9 Mb | 220 | $50–90 | + ARM for media/host |
-| PYNQ-Z2 / Zynq-7020 | 53.2K | 4.9 Mb | 220 | $150–250 | documentation |
-| Arty/Nexys A7-100T | 63.4K | 4.86 Mb | 240 | $300+ | official |
-| ULX3S ECP5-85F | 84K LUT4 | 3.7 Mb | 156 | $120–200 | open toolchain |
+| **QMTech XC7A100T** | 63.4K | 4.86 Mb | 240 | **$55–90** | CPU влезает на пределе; память на кристалле |
+| **QMTech XC7A200T** | 134.6K | 13.1 Mb | 740 | $110–170 | запас на всё |
+| QMTech XC7K325T | 203.8K | 16 Mb | 840 | $180–300 | избыточно |
+| MicroPhase Z7-Lite / Zynq-7020 | 53.2K | 4.9 Mb | 220 | $50–90 | + ARM для media/host |
+| PYNQ-Z2 / Zynq-7020 | 53.2K | 4.9 Mb | 220 | $150–250 | документация |
+| Arty/Nexys A7-100T | 63.4K | 4.86 Mb | 240 | $300+ | официальная |
+| ULX3S ECP5-85F | 84K LUT4 | 3.7 Mb | 156 | $120–200 | открытый toolchain |
 | DE10-Nano / Cyclone V SE | 110K LE | 5.5 Mb | 112 | $130–250 | + ARM + DDR3 |
-| Tang Mega 138K / GW5A-138 | ~138K | ~7 Mb | — | $150–250 | lots of BRAM |
+| Tang Mega 138K / GW5A-138 | ~138K | ~7 Mb | — | $150–250 | много BRAM |
 
-Prices are guides, not quotes; availability and exchange rates change. A precise
-fit needs Vivado/Quartus/Gowin and a real mapped netlist.
+Цены — ориентиры, не предложения; доступность и курсы меняются. Точный fit
+требует Vivado/Quartus/Gowin и реального mapped netlist.
 
-Board recommendation: **minimum** QMTech XC7A100T, but CPU ~50–80K LUT is at the
-edge; media and large memory external. **With margin:** QMTech XC7A200T.
-**With ARM:** Zynq-7020 (Z7-Lite/PYNQ), media/host on ARM, PL for CPU. **Open
-flow:** ULX3S ECP5-85F, but LUT4 and 3.7 Mb BRAM are tight. **77 MHz:** Artix-7
-**-1** is not enough; use **-2/-3** or Kintex-7 -2/-3.
+Рекомендация по плате: **минимум** QMTech XC7A100T, но CPU ~50–80K LUT на
+пределе; media и большая память внешние. **С запасом:** QMTech XC7A200T.
+**С ARM:** Zynq-7020 (Z7-Lite/PYNQ), media/host на ARM, PL для CPU. **Открытый
+поток:** ULX3S ECP5-85F, но LUT4 и 3.7 Mb BRAM тесны. **77 MHz:** Artix-7
+**-1** недостаточно; используйте **-2/-3** или Kintex-7 -2/-3.
 
-### 6.3. ASIC on a cheap process
+### 6.3. ASIC на дешёвом процессе
 
-A cheap process means an **MPW shuttle** (shared mask), not a full mask set.
+Дешёвый процесс означает **MPW shuttle** (общая маска), а не полный набор масок.
 
-| Process | PDK | MPW price | Frequency (our CPU) |
+| Процесс | PDK | Цена MPW | Частота (наш CPU) |
 |---|---|---:|---:|
-| **SkyWater SKY130 (130 nm)** | open | **$10–25k** | 40–70 MHz |
-| **GF180MCU (180 nm)** | open | **$8–20k** | 30–50 MHz |
-| TSMC 180 nm | closed | $15–30k | 40–70 MHz |
-| IHP SG13G2 (130 nm) | open | $15–30k | 50–80 MHz |
-| TSMC 65 nm | closed | $50–150k | 120–200 MHz |
-| Tiny Tapeout | open | $100–500 | block only ~1 mm² |
+| **SkyWater SKY130 (130 nm)** | открытый | **$10–25k** | 40–70 MHz |
+| **GF180MCU (180 nm)** | открытый | **$8–20k** | 30–50 MHz |
+| TSMC 180 nm | закрытый | $15–30k | 40–70 MHz |
+| IHP SG13G2 (130 nm) | открытый | $15–30k | 50–80 MHz |
+| TSMC 65 nm | закрытый | $50–150k | 120–200 MHz |
+| Tiny Tapeout | открытый | $100–500 | только блок ~1 mm² |
 
-Sky130 area estimate:
+Оценка площади Sky130:
 
-| Variant | Die |
+| Вариант | Кристалл |
 |---|---:|
-| CPU + 32K×48, media external | **3–4 mm²** |
-| Media dense on-chip (1 966 080 words ≈ 94.4 Mb) | **~100+ mm² → external only** |
-| CPU + 4K×48 test chip | 1.5–2.5 mm² |
+| CPU + 32K×48, media внешняя | **3–4 mm²** |
+| Media плотно на кристалле (1 966 080 words ≈ 94.4 Mb) | **~100+ mm² → только внешняя** |
+| CPU + 4K×48 тестовый чип | 1.5–2.5 mm² |
 
-Measured Sky130 HD logic area (Yosys + Liberty, no area recovery, no timing):
-`besm6_core_pipe` — **88 609 mapped cells / 2 960 FF / 0.507 mm²**
-(507 198 µm²; sequential 14.6 %). Logic only, no SRAM; conservative mapping,
-not PPA/fmax. First silicon: **$15–35k** including packaging/test; the main cost
-is engineering time, DFT, P&R, STA, DRC/LVS, SRAM macros and bring-up.
+Измеренная площадь логики Sky130 HD (Yosys + Liberty, без area recovery, без
+тайминга): `besm6_core_pipe` — **88 609 mapped cells / 2 960 FF / 0.507 mm²**
+(507 198 µm²; последовательная часть 14.6 %). Только логика, без SRAM;
+консервативный mapping, не PPA/fmax. Первый кремний: **$15–35k** включая
+корпусировку/тест; основная стоимость — инженерное время, DFT, P&R, STA,
+DRC/LVS, макросы SRAM и bring-up.
 
-Frequency:
+Частота:
 
-| Process | Now (no pipelining) | After pipelining |
+| Процесс | Сейчас (без конвейеризации) | После конвейеризации |
 |---|---:|---:|
 | GF180 180 nm | 30–50 MHz | 60–90 MHz |
 | **SKY130 130 nm** | **40–70 MHz** | **80–120 MHz** |
 | TSMC 180 nm | 40–70 MHz | 80–110 MHz |
 | TSMC 65 nm | 120–200 MHz | 200–350 MHz |
-| **28 nm (commercial, estimate)** | **180–300 MHz** | **300–500 MHz** |
+| **28 nm (коммерческий, оценка)** | **180–300 MHz** | **300–500 MHz** |
 
-77 MHz on SKY130 is realistic **after pipelining**; on GF180 it is marginal.
+77 MHz на SKY130 реалистичны **после конвейеризации**; на GF180 это на пределе.
 
-The 28 nm row is an **extrapolation**, not a measured result: no 28 nm PDK, STA
-or silicon is in this repository. It assumes the 65→28 nm frequency gain
-(~1.5–2×) and the same RTL/pipeline depth. For the **full machine** (64K×48
-SRAM, video, print/media, SD) the estimate is lower because the SRAM macros,
-long buses and peripheral paths dominate: roughly **100–200 MHz** without
-additional pipelining and **200–300 MHz** after targeted pipelining. Core-only
-is the 180–300/300–500 MHz row. 28 nm is a commercial process, not a cheap open
-shuttle; mask/MPW cost is not included here.
+Строка 28 nm — **экстраполяция**, а не измеренный результат: в этом репозитории
+нет ни 28 nm PDK, ни STA, ни кремния. Она предполагает выигрыш частоты 65→28 nm
+(~1.5–2×) и ту же глубину RTL/конвейера. Для **полной машины** (64K×48 SRAM,
+видео, print/media, SD) оценка ниже, потому что доминируют макросы SRAM,
+длинные шины и периферийные пути: примерно **100–200 MHz** без дополнительной
+конвейеризации и **200–300 MHz** после адресной конвейеризации. Только ядро —
+строка 180–300/300–500 MHz. 28 nm — коммерческий процесс, а не дешёвый открытый
+shuttle; стоимость масок/MPW здесь не учтена.
 
-### 6.4. Transistor budget
+### 6.4. Бюджет транзисторов
 
-| Block | Transistors (estimate) | Comment |
+| Блок | Транзисторы (оценка) | Комментарий |
 |---|---:|---|
-| CPU logic (mapped) | **~0.5–0.8 M** | 88 609 cells / 2 960 FF → **0.507 mm²** Sky130 HD (no area recovery); 308K AIG is pre-ABC complexity, not area |
-| SRAM 32K×48 (6T) | **~9.4 M** | ~1.2–1.8 mm²; memory is 4–5× more expensive than CPU |
-| Media dense on-chip (1 966 080 words ≈ 94.4 Mb) | **~565 M** | external only |
-| 32K×48 on flip-flops | ~35–40 M | 4× worse than SRAM; avoid |
-| Microcode sequencer+ROM | +31.7 % cells / +59.1 % FF on E64 pilot | NO-GO for small FSMs |
+| Логика CPU (mapped) | **~0.5–0.8 M** | 88 609 cells / 2 960 FF → **0.507 mm²** Sky130 HD (без area recovery); 308K AIG — сложность до ABC, а не площадь |
+| SRAM 32K×48 (6T) | **~9.4 M** | ~1.2–1.8 mm²; память в 4–5× дороже CPU |
+| Media плотно на кристалле (1 966 080 words ≈ 94.4 Mb) | **~565 M** | только внешняя |
+| 32K×48 на флип-флопах | ~35–40 M | в 4× хуже SRAM; избегать |
+| Микрокодовый секвенсор+ROM | +31.7 % cells / +59.1 % FF на пилоте E64 | NO-GO для малых FSM |
 
-How to save: memory in SRAM macros/chips, not FF/shift registers (32K×48 SRAM
-≈9.4M transistors; FF ~35–40M); media external (dense 1 966 080 words ≈94.4 Mb;
-on-chip ~565M transistors, impossible); do not microcode extracodes (dispatcher
-`M14=EA + vector` is <1 % CPU; microcode adds 30–60 % to the replaced control);
-one shared 48-bit datapath with multi-cycle div/pack/unpack, do not duplicate
-adders/shifters; one core in silicon (golden is simulation only); register
-file/small RAM for M1–M15, not 225 FF with a mux tree; discretely — 6 ×
-К537РУ17 (32K×8) for memory, К155ИР1 for registers, К155ИП3 for ALU, no
-microcode sequencer.
+Как экономить: память в макросах/чипах SRAM, а не FF/сдвиговых регистрах
+(32K×48 SRAM ≈9.4M транзисторов; FF ~35–40M); media внешняя (плотно 1 966 080
+words ≈94.4 Mb; на кристалле ~565M транзисторов, невозможно); не
+микрокодировать extracode (диспетчер `M14=EA + vector` — <1 % CPU; микрокод
+добавляет 30–60 % к заменяемому управлению); один общий 48-битный datapath с
+многотактовыми div/pack/unpack, не дублировать сумматоры/сдвигатели; одно ядро
+в кремнии (golden — только симуляция); register file/маленькая RAM для M1–M15,
+а не 225 FF с деревом mux; дискретно — 6 × К537РУ17 (32K×8) для памяти,
+К155ИР1 для регистров, К155ИП3 для ALU, без микрокодового секвенсора.
 
-### 6.5. Throughput at 33 MHz
+### 6.5. Пропускная способность на 33 MHz
 
-Pipeline CPI 2.776; 13 examples = 134 865 677 cycles.
+CPI pipeline 2.776; 13 примеров = 134 865 677 тактов.
 
-| Frequency | Golden MIPS | Pipeline MIPS | 13 examples (pipeline) | `assem` |
+| Частота | Golden MIPS | Pipeline MIPS | 13 примеров (pipeline) | `assem` |
 |---:|---:|---:|---:|---:|
 | 25 MHz | 6.0 | 9.0 | 5.39 s | 103 ms |
 | **33 MHz** | **7.9** | **11.9** | **4.09 s** | **78 ms** |
@@ -1328,57 +1355,59 @@ Pipeline CPI 2.776; 13 examples = 134 865 677 cycles.
 | 50 MHz | 11.9 | 18.0 | 2.70 s | 51 ms |
 | 77 MHz | 18.4 | 27.7 | 1.75 s | 33 ms |
 
-`MIPS = f / CPI`; this is guest-time throughput at immediate-ready memory.
-External SRAM/DDR and wait states will lower real MIPS.
+`MIPS = f / CPI`; это пропускная способность guest-времени при памяти с
+немедленной готовностью. Внешняя SRAM/DDR и состояния ожидания снизят реальные
+MIPS.
 
 ## 7. Non-claims
 
-- No fit, no fmax, no WNS, no bitstream, no board test, no PLL lock, no HDMI
-  link, no real SD card, no monitor, no native OS boot.
-- The 51 038 138C pack is **not** a 60K fit and **not** a routed result.
-- The 62 727 60K unmapped number is **not** the same feature set as the 51 038
-  mapped number; do not present their difference as a measured optimisation.
-- The 214 542 no-ALU number is an **upper bound on a different feature set**,
-  not a fit target.
-- Block counts are mapping scopes, not additive components; the glue delta is a
-  residual/estimate.
-- DSP numbers are synthesis/pack results, not a board bitstream: `gowin_pack`
-  cannot fuse GW5A DSP cells yet.
-- ECP5-85F is block-level OOC, not Xilinx/ASIC; Gowin OOC is core-only, not a
-  board top.
-- Sky130 is **area only**, without timing/slack/fmax/placement/CTS; ABC without
+- Нет fit, нет fmax, нет WNS, нет bitstream, нет теста платы, нет lock PLL, нет
+  линии HDMI, нет реальной SD-карты, нет монитора, нет native OS boot.
+- Pack 51 038 на 138C — **не** fit 60K и **не** routed-результат.
+- Unmapped число 62 727 для 60K — **не** тот же набор функций, что mapped
+  число 51 038; не подавайте их разницу как измеренную оптимизацию.
+- Число 214 542 без ALU — **верхняя граница на другом наборе функций**, а не
+  цель fit.
+- Счётчики блоков — это scope mapping, а не аддитивные компоненты; дельта клея —
+  остаток/оценка.
+- Числа DSP — результаты синтеза/pack, а не bitstream платы: `gowin_pack` пока
+  не может слить DSP-ячейки GW5A.
+- ECP5-85F — блочный OOC, не Xilinx/ASIC; OOC Gowin — только ядро, не board
+  top.
+- Sky130 — **только площадь**, без тайминга/slack/fmax/размещения/CTS; ABC без
   area recovery.
-- Chip prices, MPW prices and transistor counts are estimates, not quotes or
-  silicon measurements.
-- Hybrid Verilator is a fast pre-screen; Icarus remains media sign-off.
+- Цены чипов, цены MPW и счётчики транзисторов — оценки, а не предложения или
+  измерения кремния.
+- Hybrid Verilator — быстрый pre-screen; Icarus остаётся media sign-off.
 
-## 9. Tang 138K clock profiles
+## 9. Профили тактирования Tang 138K
 
-### 9.0 Profile order
+### 9.0 Порядок профилей
 
-The current order for the full machine is **8.33 -> 16.67 -> 20 (PLL) ->
-25/33 MHz**.  Only 8.33 and 16.67 are integer-stub profiles with no vendor IP;
-20 and above need the Gowin PLLA.  The full-machine pre-route estimate is
-9.09 MHz, so 8.33 MHz is the bring-up profile and 16.67/20/25/33 are timing
-experiments.  No P&R closure is claimed for any of them.
+Текущий порядок для полной машины — **8.33 -> 16.67 -> 20 (PLL) ->
+25/33 MHz**. Только 8.33 и 16.67 — профили с целочисленным stub без вендорного
+IP; 20 и выше требуют Gowin PLLA. Pre-route оценка полной машины — 9.09 MHz,
+поэтому 8.33 MHz — bring-up профиль, а 16.67/20/25/33 — эксперименты по
+таймингу. Для любого из них P&R closure не заявляется.
 
-| Order | Profile | SoC / pixel | PLL? | UART div | SD init half | Role |
+| Порядок | Профиль | SoC / pixel | PLL? | UART div | SD init half | Роль |
 |---:|---|---|---|---:|---:|---|
-| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | no | 72 | 11 | first bring-up |
-| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | no | 145 | 21 | intermediate timing step |
-| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **yes** | 174 | 25 | optional performance |
-| 4 | 25/33 MHz | 25/33 / 25 MHz | PLL | 217 / 286 | 32 / 42 | legacy / further work |
+| 1 | `besm6_tang138k_full_8m33_top` | 8.333 / 25 MHz | нет | 72 | 11 | первый bring-up |
+| 2 | `besm6_tang138k_full_16m67_top` | 16.667 / 25 MHz | нет | 145 | 21 | промежуточный шаг тайминга |
+| 3 | `besm6_tang138k_full_20m_pll_top` | 20.000 / 25.175 MHz | **да** | 174 | 25 | необязательная производительность |
+| 4 | 25/33 MHz | 25/33 / 25 MHz | PLL | 217 / 286 | 32 / 42 | legacy / дальнейшая работа |
 
-**PLL-seam caveat:** without the generated Gowin PLLA wrapper (vendor IP, not
-committed), `PLL_IMPL=1` holds the clocks low.  The 20 MHz profile cannot run
-until that IP is generated and dropped into the seam.  The 16.667 MHz profile
-does not depend on the PLL and is the next integer step after 8.33 MHz.
+**Оговорка о шве PLL:** без сгенерированной обёртки Gowin PLLA (вендорный IP,
+не закоммичен) `PLL_IMPL=1` удерживает тактовые в низком уровне. Профиль
+20 MHz не может работать, пока этот IP не сгенерирован и не вставлен в шов.
+Профиль 16.667 MHz не зависит от PLL и является следующим целочисленным шагом
+после 8.33 MHz.
 
-The 16.667 MHz synthesis recipe is
+Рецепт синтеза 16.667 MHz —
 `fpga/tang138k/besm6_tang138k_full_16m67.ys`
-(`chparam SOC_CLK_DIV=3, CLK_HZ=16666666`, `BESM6_NO_HOSTED_MATH=1`).  It is
-not run here; do not start it while another full-machine P&R owns the shared
-heavy-job lock.
+(`chparam SOC_CLK_DIV=3, CLK_HZ=16666666`, `BESM6_NO_HOSTED_MATH=1`). Здесь он
+не запускается; не запускайте его, пока другой P&R полной машины владеет общей
+блокировкой тяжёлых задач.
 
 ## 8. План оптимизации полной машины с видео, клавиатурой и SD
 
@@ -1643,15 +1672,15 @@ SD-промахов и простоев → ускорение CPU по крит
 Native MONSYS OS boot не включается в этот план и не становится доказанным
 в результате hosted-регрессий.
 
-## Sources merged
+## Объединённые источники
 
-- `docs/area-breakdown.md` — measured area, 60K deficit, block inventory and
-  P0–P5 backlog.
-- `docs/flow-optimization.md` — `share`/ABC9 experiments and the recommended
-  60K mapper flow.
-- `docs/fpu-dsp.md` — DSP FPU area report, correctness evidence and the
-  `gowin_pack` fuse blocker.
-- `docs/print-media-synth.md` — print/media synthesis blocker, before areas,
-  build options and the print-only subset.
-- `docs/chip-economics.md` — board choices, ASIC/MPW, transistor budget, MIPS
-  table.
+- `docs/area-breakdown.md` — измеренная площадь, дефицит 60K, инвентарь блоков
+  и список задач P0–P5.
+- `docs/flow-optimization.md` — эксперименты `share`/ABC9 и рекомендуемый поток
+  mapper 60K.
+- `docs/fpu-dsp.md` — отчёт площади DSP FPU, доказательства корректности и
+  блокер fuse `gowin_pack`.
+- `docs/print-media-synth.md` — блокер синтеза print/media, площади до,
+  опции сборки и подмножество print-only.
+- `docs/chip-economics.md` — выбор плат, ASIC/MPW, бюджет транзисторов,
+  таблица MIPS.
