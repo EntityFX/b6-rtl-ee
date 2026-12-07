@@ -28,6 +28,14 @@
 // FIFO).  Fetch faults are tagged per entry; IF keeps fetching and the
 // commit stage decides what to do with the fault (M2/M3).
 //
+// Request re-arm: the SoC-bus fetch master (`besm6_bus`) has a no-reissue
+// rule - it must observe `req` low for one cycle after `ready` before it can
+// accept the next request.  A stage that simply holds `req` high therefore
+// stalls forever after the first response.  IF drops the request for exactly
+// one cycle after every accepted fetch.  The word is already pushed into the
+// fetch FIFO on the `ready` edge, so the re-arm cycle only delays the next
+// request; it never loses or duplicates the current one.
+//
 // `fifo_full_i` is the *effective* full indication from the core: the core
 // passes `full && !pop`, so a simultaneous FIFO pop and IF push is allowed
 // in the same cycle.  When it is high, IF deasserts the request and holds PC.
@@ -75,15 +83,18 @@ module besm6_pipe_if #(
 );
     logic [ADDR_W-1:0] pc_k_q;
     logic              pc_h_q;
+    logic              fetch_rearm_q;
 
     assign if_pc_k_o = pc_k_q;
     assign if_pc_h_o = pc_h_q;
     assign fetch_addr_o = pc_k_q;
 
     // A redirect or an extracode half-skip consumes this cycle; no fetch is
-    // issued.  A full FIFO also suppresses the request.
+    // issued.  A full FIFO also suppresses the request.  `fetch_rearm_q` is
+    // the deliberate one-cycle gap after an accepted fetch that lets the bus
+    // clear its no-reissue latch.
     assign fetch_req_o = !flush_i && !redirect_i && !ext_skip_half_i &&
-                         !fifo_full_i;
+                         !fifo_full_i && !fetch_rearm_q;
 
     assign fifo_push_o  = fetch_req_o && fetch_ready_i;
     assign fifo_entry_o = {fetch_data_i, pc_k_q, pc_h_q, fetch_fault_i};
@@ -101,25 +112,33 @@ module besm6_pipe_if #(
         if (rst) begin
             pc_k_q <= RESET_K;
             pc_h_q <= 1'b0;
-        end else if (boot_load_i) begin
-            pc_k_q <= boot_k_i;
-            pc_h_q <= boot_h_i;
-        end else if (redirect_i) begin
-            pc_k_q <= redirect_k_i;
-            pc_h_q <= redirect_h_i;
-        end else if (ext_skip_half_i) begin
-            // A left-half extracode has already advanced H to 1.  Drop the
-            // right half and restart at the next word.
-            if (pc_h_q) begin
-                pc_k_q <= pc_k_q + {{(ADDR_W-1){1'b0}}, 1'b1};
-                pc_h_q <= 1'b0;
-            end
-        end else if (fifo_push_o) begin
-            if (pc_h_q) begin
-                pc_k_q <= pc_k_q + {{(ADDR_W-1){1'b0}}, 1'b1};
-                pc_h_q <= 1'b0;
-            end else begin
-                pc_h_q <= 1'b1;
+            fetch_rearm_q <= 1'b0;
+        end else begin
+            // Set after every accepted fetch and clears on the next cycle, so
+            // fetch_req_o is low for exactly one cycle after `ready`.  This
+            // is independent of the PC priority chain below.
+            fetch_rearm_q <= fifo_push_o;
+
+            if (boot_load_i) begin
+                pc_k_q <= boot_k_i;
+                pc_h_q <= boot_h_i;
+            end else if (redirect_i) begin
+                pc_k_q <= redirect_k_i;
+                pc_h_q <= redirect_h_i;
+            end else if (ext_skip_half_i) begin
+                // A left-half extracode has already advanced H to 1.  Drop the
+                // right half and restart at the next word.
+                if (pc_h_q) begin
+                    pc_k_q <= pc_k_q + {{(ADDR_W-1){1'b0}}, 1'b1};
+                    pc_h_q <= 1'b0;
+                end
+            end else if (fifo_push_o) begin
+                if (pc_h_q) begin
+                    pc_k_q <= pc_k_q + {{(ADDR_W-1){1'b0}}, 1'b1};
+                    pc_h_q <= 1'b0;
+                end else begin
+                    pc_h_q <= 1'b1;
+                end
             end
         end
     end
