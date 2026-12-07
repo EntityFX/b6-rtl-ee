@@ -13,9 +13,22 @@
             state_q     <= ST_E71_FLUSH;
           end else if (e71_flags == 5'd0) begin
             state_q <= ST_DONE;   // source-backed default: no terminal action
+          end else if ((e71_flags == 5'd6) && E71_INPUT_ENABLE) begin
+            // C# HostedTerminalService.E71 flags==6.  The host provider sends
+            // KOI-7 bytes (including the terminating NUL); the service writes
+            // one 48-bit word at a time into guest memory.
+            e71_in_addr_q     <= e71_start_abs;
+            e71_in_word_q     <= 48'd0;
+            e71_in_idx_q      <= 3'd0;
+            e71_in_bytes_q    <= 32'd0;
+            e71_in_limit_q    <= e71_in_buflen;
+            e71_in_overflow_q <= 1'b0;
+            e71_in_final_q    <= 1'b0;
+            e71_msg_idx_q     <= 1'b0;
+            state_q           <= ST_E71_IN_MSG;
           end else begin
-            // flags 1 (puncher), 6 (terminal input) and other modes are not
-            // modelled and are refused instead of silently succeeding.
+            // flags 1 (puncher), 6 with E71_INPUT_ENABLE=0, and other modes
+            // are refused instead of silently succeeding.
             fail_unsup_q <= 1'b1;
             state_q      <= ST_FAIL;
           end
@@ -63,4 +76,60 @@
 
         ST_E71_NL: begin
           state_q <= ST_DONE;
+        end
+
+        ST_E71_IN_MSG: begin
+          // Emit '-' then CR, matching C# _output("-\r").
+          if (e71_msg_idx_q) begin
+            e71_msg_idx_q <= 1'b0;
+            state_q       <= ST_E71_IN;
+          end else begin
+            e71_msg_idx_q <= 1'b1;
+          end
+        end
+
+        ST_E71_IN: begin
+          if (e71_in_valid) begin
+            if (e71_in_data == 8'd0) begin
+              // Terminating NUL: commit the final (possibly empty) word, then
+              // finish.  A line that exactly filled the buffer has no NUL.
+              if (!e71_in_overflow_q &&
+                  (e71_in_idx_q != 3'd0 ||
+                   e71_in_bytes_q < e71_in_limit_q)) begin
+                e71_in_final_q <= 1'b1;
+                state_q        <= ST_E71_IN_WR;
+              end else begin
+                state_q <= ST_DONE;
+              end
+            end else if (!e71_in_overflow_q &&
+                         e71_in_bytes_q < e71_in_limit_q) begin
+              e71_in_word_q <= e71_in_word_q |
+                  (48'(e71_in_data) << (40 - e71_in_idx_q * 8));
+              e71_in_bytes_q <= e71_in_bytes_q + 32'd1;
+              if (e71_in_idx_q == 3'd5) begin
+                e71_in_idx_q   <= 3'd0;
+                e71_in_final_q <= 1'b0;
+                state_q        <= ST_E71_IN_WR;
+              end else begin
+                e71_in_idx_q <= e71_in_idx_q + 3'd1;
+              end
+            end else begin
+              // Buffer full: drain the rest of the line without writing.
+              e71_in_overflow_q <= 1'b1;
+            end
+          end
+        end
+
+        ST_E71_IN_WR: begin
+          if (mem_ready_i) begin
+            if (e71_in_final_q) begin
+              e71_in_final_q <= 1'b0;
+              state_q        <= ST_DONE;
+            end else begin
+              e71_in_addr_q <= (e71_in_addr_q + 15'd1) & 15'h7FFF;
+              e71_in_word_q <= 48'd0;
+              e71_in_idx_q  <= 3'd0;
+              state_q       <= ST_E71_IN;
+            end
+          end
         end

@@ -69,6 +69,17 @@ int besm6_media_dpi_take_char(void);
 // E71 control-word flags at guest address ea, for the pre-service E64 flush.
 int besm6_media_dpi_e71_flags(int ea);
 
+// ---- terminal input ------------------------------------------------------
+// A host line is UTF-8 without a trailing newline.  input_ready() is false
+// while input is disabled or the queue is empty; the SV shim waits in
+// S_IN_WAIT instead of calling service(), so eval() never blocks.
+void besm6_media_dpi_push_line(const char* utf8);
+int besm6_media_dpi_input_ready(void);
+int besm6_media_dpi_input_enabled(void);
+void besm6_media_dpi_set_input_enabled(int on);
+// Sticky one-shot: 1 after service() consumed a queued line; reading clears.
+int besm6_media_dpi_input_taken(void);
+
 // Harness-side image/catalog configuration.  The model itself has no host
 // file I/O; these loaders read the same $readmemh-style hex images the RTL
 // memory model uses.

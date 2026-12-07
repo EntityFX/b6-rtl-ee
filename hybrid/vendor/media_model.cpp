@@ -58,6 +58,193 @@ uint64_t b6_finish_floor(int er, uint64_t r, bool neg) {
   return (static_cast<uint64_t>(er & 0x7F) << 41) | out;
 }
 
+// ASCII/KOI-7 table, matching Besm6.Runtime.Encoding.EncodingTables.Tab0.
+// Lower-case Latin is folded to upper case; the six substitutions are the
+// C# table's special cases.  Unmapped bytes return 0 and are dropped.
+uint8_t tab0_ascii(uint32_t val) {
+  if (val > 0x7F) return 0;
+  switch (val) {
+    case 0x5C: return 0x1D;
+    case 0x5E: return 0x5C;
+    case 0x5F: return 0x5F;
+    case 0x60: return 0;
+    case 0x7B: return 0x0E;
+    case 0x7C: return 0x5E;
+    case 0x7D: return 0x0F;
+    case 0x7E: return 0x1F;
+    case 0x7F: return 0;
+    default: break;
+  }
+  if (val >= 'a' && val <= 'z')
+    return static_cast<uint8_t>(val - 'a' + 'A');
+  return static_cast<uint8_t>(val);
+}
+
+// Cyrillic U+04xx -> KOI-7 (Koi7Codec.CyrillicToKoi7).  The C# routine keys on
+// the low byte of the code point; 0 means unmapped.
+uint8_t cyrillic_to_koi7(uint8_t b) {
+  switch (b) {
+    case 0x01: return 'E';  // Ё
+    case 0x04: return 'E';  // Є
+    case 0x06: return 'I';  // І
+    case 0x07: return 'I';  // Ї
+    case 0x10: return 'A';
+    case 0x11: return 0x62;
+    case 0x12: return 'B';
+    case 0x13: return 0x67;
+    case 0x14: return 0x64;
+    case 0x15: return 'E';
+    case 0x16: return 0x76;
+    case 0x17: return 0x7A;
+    case 0x18: return 0x69;
+    case 0x19: return 0x6A;
+    case 0x1A: return 'K';
+    case 0x1B: return 0x6C;
+    case 0x1C: return 'M';
+    case 0x1D: return 'H';
+    case 0x1E: return 'O';
+    case 0x1F: return 0x70;
+    case 0x20: return 'P';
+    case 0x21: return 'C';
+    case 0x22: return 'T';
+    case 0x23: return 'Y';
+    case 0x24: return 0x66;
+    case 0x25: return 'X';
+    case 0x26: return 0x63;
+    case 0x27: return 0x7E;
+    case 0x28: return 0x7B;
+    case 0x29: return 0x7D;
+    case 0x2A: return 0x05;
+    case 0x2B: return 0x79;
+    case 0x2C: return 0x78;
+    case 0x2D: return 0x7C;
+    case 0x2E: return 0x60;
+    case 0x2F: return 0x71;
+    case 0x30: return 'A';
+    case 0x31: return 0x62;
+    case 0x32: return 'B';
+    case 0x33: return 0x67;
+    case 0x34: return 0x64;
+    case 0x35: return 'E';
+    case 0x36: return 0x76;
+    case 0x37: return 0x7A;
+    case 0x38: return 0x69;
+    case 0x39: return 0x6A;
+    case 0x3A: return 'K';
+    case 0x3B: return 0x6C;
+    case 0x3C: return 'M';
+    case 0x3D: return 'H';
+    case 0x3E: return 'O';
+    case 0x3F: return 0x70;
+    case 0x40: return 'P';
+    case 0x41: return 'C';
+    case 0x42: return 'T';
+    case 0x43: return 'Y';
+    case 0x44: return 0x66;
+    case 0x45: return 'X';
+    case 0x46: return 0x63;
+    case 0x47: return 0x7E;
+    case 0x48: return 0x7B;
+    case 0x49: return 0x7D;
+    case 0x4A: return 0x05;
+    case 0x4B: return 0x79;
+    case 0x4C: return 0x78;
+    case 0x4D: return 0x7C;
+    case 0x4E: return 0x60;
+    case 0x4F: return 0x71;
+    case 0x51: return 'E';
+    case 0x54: return 'E';
+    case 0x56: return 'I';
+    case 0x57: return 'I';
+    default: return 0;
+  }
+}
+
+// Unicode -> KOI-7 (Koi7Codec.UnicodeToKoi7).  Returns 0 when unmapped.
+uint8_t unicode_to_koi7(uint32_t val) {
+  if (val < 0x80) return tab0_ascii(val);
+  if ((val >> 8) == 0x04)
+    return cyrillic_to_koi7(static_cast<uint8_t>(val & 0xFF));
+  switch (val) {
+    case 0x2015: return 0x25;  // ―
+    case 0x2018: return 0x20;  // ‘
+    case 0x2019: return 0x33;  // ’
+    case 0x2228: return 0x0A;  // ∨
+    case 0x2032: return 0x32;  // ′
+    case 0x203E: return 0x5C;  // ‾
+    case 0x2227: return 0x27;  // ∧
+    case 0x2260: return 0x30;  // ≠
+    case 0x2261: return 0x35;  // ≡
+    case 0x2A7D: return 0x16;  // ⩽
+    case 0x2A7E: return 0x17;  // ⩾
+    case 0x2283: return 0x34;  // ⊃
+    case 0x2191: return 0x26;  // ↑
+    case 0x23E8: return 0x27;  // ⏨
+    case 0x00B0: return 0x31;  // °
+    case 0x00D7: return 0x06;  // ×
+    case 0x00F7: return 0x3A;  // ÷
+    case 0x25C7: return 0x37;  // ◆
+    default: return 0;
+  }
+}
+
+// Decode one UTF-8 code point.  Invalid bytes are skipped one at a time.
+bool utf8_next(const std::string& text, std::size_t* pos, uint32_t* cp) {
+  if (*pos >= text.size()) return false;
+  const unsigned char b0 = static_cast<unsigned char>(text[*pos]);
+  if (b0 < 0x80) {
+    *cp = b0;
+    *pos += 1;
+    return true;
+  }
+  int extra = 0;
+  uint32_t value = 0;
+  if ((b0 & 0xE0) == 0xC0) {
+    extra = 1;
+    value = b0 & 0x1F;
+  } else if ((b0 & 0xF0) == 0xE0) {
+    extra = 2;
+    value = b0 & 0x0F;
+  } else if ((b0 & 0xF8) == 0xF0) {
+    extra = 3;
+    value = b0 & 0x07;
+  } else {
+    *pos += 1;
+    return false;
+  }
+  if (*pos + static_cast<std::size_t>(extra) >= text.size()) {
+    *pos = text.size();
+    return false;
+  }
+  for (int i = 1; i <= extra; ++i) {
+    const unsigned char bx = static_cast<unsigned char>(text[*pos + i]);
+    if ((bx & 0xC0) != 0x80) {
+      *pos += 1;
+      return false;
+    }
+    value = (value << 6) | (bx & 0x3F);
+  }
+  *pos += static_cast<std::size_t>(extra) + 1;
+  *cp = value;
+  return true;
+}
+
+// C# Koi7Codec.Utf8ToKoi7: map each code point, drop unmapped, stop at maxLen.
+std::string utf8_to_koi7(const std::string& text, int max_len) {
+  std::string out;
+  if (max_len <= 0) return out;
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    uint32_t cp = 0;
+    if (!utf8_next(text, &pos, &cp)) continue;
+    const uint8_t ch = unicode_to_koi7(cp);
+    if (ch == 0) continue;
+    if (static_cast<int>(out.size()) >= max_len) break;
+    out.push_back(static_cast<char>(ch));
+  }
+  return out;
+}
+
 }  // namespace
 
 MediaModel::MediaModel(int volume_slots) {
@@ -77,6 +264,8 @@ void MediaModel::reset() {
   indexed_mask_ = 0;
   m_.fill(0);
   output_.clear();
+  // terminal_input_ is host/environment-owned, like the media images: a
+  // machine reset must not discard a line the window already queued.
   last_attach_ = AttachInfo{};
   physio_present_ = false;
   mapped_drum_ = 17;
@@ -950,6 +1139,43 @@ ServiceResult MediaModel::do_e71(uint32_t ea, uint64_t a) {
   const int end = (end_off + m(end_reg)) & 0x7FFF;
 
   if (flags == 0) return ok(0, false);
+  if (flags == 6) {
+    // Preserve the historical refusal when no host input path is enabled.
+    if (!terminal_input_enabled_)
+      return fail("E71: puncher/input mode not modelled", true);
+    // C# HostedTerminalService.E71 flags==6: one host line -> KOI-7 bytes ->
+    // NUL (if it fits) at start, zero-filling the final word.  The host queue
+    // is non-blocking: an empty queue is an immediate explicit failure, never
+    // a wait inside the model.
+    if (terminal_input_.empty())
+      return fail("E71: no terminal input queued", false);
+    std::string line = terminal_input_.front();
+    terminal_input_.pop_front();
+
+    // _output("-\r") before _input("") in the C# service.
+    output_.push_back('-');
+    output_.push_back('\r');
+
+    const int end_or_max = (end != 0) ? end : 0x7FFF;
+    int buflen = (end_or_max - start + 1) * 6;
+    if (buflen < 0) buflen = 0;
+
+    std::string bytes = utf8_to_koi7(line, buflen);
+    if (static_cast<int>(bytes.size()) < buflen) bytes.push_back('\0');
+
+    int addr = start;
+    for (std::size_t off = 0; off < bytes.size(); off += 6) {
+      uint64_t word = 0;
+      for (std::size_t b = 0; b < 6 && off + b < bytes.size(); ++b) {
+        word |= static_cast<uint64_t>(
+                    static_cast<unsigned char>(bytes[off + b]))
+                << (40 - b * 8);
+      }
+      write_word(static_cast<uint32_t>(addr), word);
+      addr = (addr + 1) & 0x7FFF;
+    }
+    return ok(0, false);
+  }
   if (flags != 4) return fail("E71: puncher/input mode not modelled", true);
 
   // The standalone model has no deferred *64 print stream, so the C#
@@ -975,6 +1201,13 @@ ServiceResult MediaModel::do_e71(uint32_t ea, uint64_t a) {
   }
   output_.push_back('\n');
   return ok(0, false);
+}
+
+void MediaModel::push_terminal_line(const std::string& line) {
+  // A host can enqueue at most 64 pending lines.  Dropping beyond that is
+  // preferable to unbounded growth while the guest is not asking for input.
+  if (terminal_input_.size() >= 64) return;
+  terminal_input_.push_back(line);
 }
 
 std::string MediaModel::take_output() {

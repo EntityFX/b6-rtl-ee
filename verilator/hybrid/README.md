@@ -48,6 +48,27 @@ FAST, поэтому исполняемый файл по умолчанию/sig
 [`../FAST_DEV.md`](../FAST_DEV.md).  `-Trace` включается явно и никогда не включается
 `-Fast`.
 
+### Клавиатурный вариант (`-Keyboard` / `-Interactive`)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/build_hybrid_machine.ps1 `
+  -Keyboard -BuildRoot "$env:TEMP\opencode\vlmachine\hybrid_kbd"
+```
+
+`-Keyboard` — отдельный custom-main путь: добавляет
+`verilator/hybrid/sim_hybrid_main.cpp`, `-DBESM6_HYBRID_KEYBOARD`, Win32-окно,
+сборку строки по Enter и живой KOI-7 рендер.  `-Interactive` — псевдоним.
+Обычный вызов без этих флагов по-прежнему использует `--binary --main` и
+batch `+EXPECT`/`+CHAROUT`; его поведение не меняется.
+
+Input-путь: `sim_hybrid_main.cpp` → `besm6_media_dpi_push_line()` →
+`MediaModel::terminal_input_` → E71 `flags = 6` в
+`hybrid/vendor/media_model.cpp` → KOI-7 + NUL в гостевую память.  Шим
+`besm6_media_dpi.sv` ждёт строку в `S_IN_WAIT`, поэтому `eval()` не
+блокируется.  `+KEYS=W,A,S,D,Q` и `+HEADLESS=1` позволяют прогнать тот же
+путь без окна; `+MAXC=0` означает «без лимита» в интерактивном режиме.
+
 Историческая стоимость на этом хосте (24 GB RAM / 8 потоков, до слияния `e0ec171`):
 
 | Стадия | Значение |

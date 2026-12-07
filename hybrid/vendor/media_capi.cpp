@@ -332,4 +332,25 @@ void besm6_media_clear_output(besm6_media_model* model) {
   if (m != nullptr) m->clear_output();
 }
 
+void besm6_media_push_terminal_line(besm6_media_model* model, const char* line) {
+  MediaModel* m = model_of(model);
+  if (m == nullptr) return;
+  m->push_terminal_line(line == nullptr ? std::string() : std::string(line));
+}
+
+int besm6_media_terminal_input_pending(besm6_media_model* model) {
+  MediaModel* m = model_of(model);
+  return m == nullptr ? 0 : static_cast<int>(m->terminal_input_pending());
+}
+
+int besm6_media_terminal_input_ready(besm6_media_model* model) {
+  MediaModel* m = model_of(model);
+  return (m != nullptr && m->terminal_input_ready()) ? 1 : 0;
+}
+
+void besm6_media_set_terminal_input_enabled(besm6_media_model* model, int on) {
+  MediaModel* m = model_of(model);
+  if (m != nullptr) m->set_terminal_input_enabled(on != 0);
+}
+
 }  // extern "C"
