@@ -35,6 +35,8 @@ param(
     [string]$CxxOpt = "",
     # Select the four-stage pipeline core instead of the golden core.
     [switch]$PipeCore,
+    # Compile the R0 math-off profile (same define as the Icarus probe).
+    [switch]$NoHostedMath,
     [switch]$Force,
     # Trust an existing executable without validating its fingerprint.
     # Intended only for a caller that has just built this exact tree.
@@ -212,14 +214,17 @@ $rtl = $rtl | ForEach-Object {
 }
 $tb = @("besm6_ram.sv", "besm6_machine_tb.sv") |
     ForEach-Object { Join-Path $Repo ("sv\tb\" + $_) }
+# Forward slashes: the generated makefile is driven by a POSIX sh, which treats
+# backslashes as escapes and mangles C:\... paths into C:projects....
 $cpp = @(
-    "hybrid\media_dpi.cpp",
-    "hybrid\vendor\media_model.cpp",
-    "hybrid\vendor\media_capi.cpp"
-) | ForEach-Object { Join-Path $Repo $_ }
+    "hybrid/media_dpi.cpp",
+    "hybrid/vendor/media_model.cpp",
+    "hybrid/vendor/media_capi.cpp"
+) | ForEach-Object { "$RepoFwd/$_" }
 
 $defines = @("-DBESM6_HYBRID_MEDIA", "-DBESM6_TB_NO_MEDIA_PROBES")
 if ($Pipe) { $defines += "-DBESM6_PIPE_CORE" }
+if ($NoHostedMath) { $defines += "-DBESM6_NO_HOSTED_MATH" }
 
 # DEV-only code-generation levers.  Empty on the default/signoff path, so the
 # Verilator command line and the fingerprint are unchanged there.

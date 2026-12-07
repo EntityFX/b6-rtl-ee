@@ -140,6 +140,29 @@ wall time сборки.
 по-прежнему не является media signoff и не является цикло-точным; запускайте полный набор 13 на Icarus для
 signoff.
 
+### Math-off прогон (R0.5)
+
+Для быстрой проверки math-off заданий без полного SD/FAT/меню-пути:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File verilator/hybrid/build_hybrid_machine.ps1 `
+  -BuildRoot "$env:TEMP\opencode\vlmachine\hybrid-D-nomath" `
+  -PipeCore -Opt 2 -CxxOpt -O2 -NoHostedMath
+```
+
+`-NoHostedMath` добавляет `-DBESM6_NO_HOSTED_MATH`; fingerprint меняется, поэтому сборка math-on не переиспользуется. Запуск идёт на готовом fixture (`memory.hex`, `drum-1.hex`, `disk-24.hex`), то есть **после** загрузчика: это проверка выполнения job, а не SD/FAT/menu signoff.
+
+Измерено 2026-12-07 на этом хосте (variant D, math-off):
+
+| Job | Wall | Cycles | Retired | K | H | Trap |
+|---|---:|---:|---:|---:|---:|---:|
+| `algol` | 1.8 s | 217,448 | 70,748 | 1526 | 0 | 1 |
+| `forex` | 1.6 s | 217,448 | 70,748 | 1526 | 0 | 1 |
+| `fortran` | 1.7 s | 217,448 | 70,748 | 1526 | 0 | 1 |
+
+У трёх fixture разные `drum-1.hex`, но trap происходит в прологе MONSYS до чтения job. Полный Icarus menu-путь для `algol`/`forex` даёт тот же `retired=70,748`, `K=1526` за ~7–9 мин. Гибрид ускоряет проверку в ~250–330 раз, но не заменяет signoff-путь и не покрывает SD/FAT/меню.
+
 ## Запуск
 
 ```powershell
