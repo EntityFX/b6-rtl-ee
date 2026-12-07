@@ -164,14 +164,28 @@
             bcd_in    <= (bcd_add3(bcd_in) << 1) | {79'd0, bcd_shift[63]};
             bcd_shift <= {bcd_shift[62:0], 1'b0};
             if (bcd_cnt == 6'd63)
-              state <= S_REAL_FIN;
+              state <= S_REAL_RNDL;
             else
               bcd_cnt <= bcd_cnt + 6'd1;
           end
 
+          S_REAL_RNDL: begin
+            // Low 10 decimal digits of the round-up; register their carry.
+            bcd_lo_q    <= bcd_lo_round_c[39:0];
+            bcd_carry_q <= bcd_lo_round_c[40];
+            state       <= S_REAL_RNDH;
+          end
+
+          S_REAL_RNDH: begin
+            // High 10 digits plus the carry from the low half.  The finished
+            // BCD word goes straight to real_bcd, which bcd_high() reads.
+            real_bcd <= {bcd_hi_round_c[39:0], bcd_lo_q};
+            state    <= S_REAL_FIN;
+          end
+
           S_REAL_FIN: begin
-            // bcd_fin/bcd_hi are the combinational round-up result.
-            real_bcd <= bcd_fin;
+            // bcd_hi is the combinational leading-digit result of real_bcd
+            // (the registered round-up result from S_REAL_RNDH).
             if (bcd_hi[5] && ({1'b0, bcd_hi[4:0]} >= real_thresh)) begin
               // d >= 10^(digits-4): drop the lowest digit, bump exponent.
               real_base <= calc_base[4:0] + 5'd1;
