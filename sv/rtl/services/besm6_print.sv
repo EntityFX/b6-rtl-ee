@@ -164,6 +164,10 @@ module besm6_print (
   // the extra cycles are free; the emitted bytes are unchanged.
   localparam logic [5:0] S_REAL_RNDL  = 6'd38;
   localparam logic [5:0] S_REAL_RNDH  = 6'd39;
+  // Second cycle of one exponent-search step: the four per-chunk compare
+  // results are registered in S_REAL_EXP and combined here, exactly like the
+  // two-half BCD round-up.  This keeps the compare cone at 40 bits.
+  localparam logic [5:0] S_REAL_EXP2  = 6'd40;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -291,11 +295,12 @@ module besm6_print (
   //   4. convert the <=64-bit result to BCD with a shared double-dabble unit;
   //   5. apply the "carry one extra digit" correction and emit the digits.
   //
-  // No 192-bit multiplier, divider or modulo remains.  The wide operators are
-  // a two-cycle 160-bit multiply-by-10 (80-bit low + 4-bit carry, then 80-bit
-  // high) and a split two-by-80-bit compare; both are reused across the
-  // exponent search and the k multiplications.  The extra cycles are free
-  // because this engine is sequential and not latency-critical.
+  // No 192-bit multiplier, divider or modulo remains.  The wide operators are a
+  // two-cycle 160-bit multiply-by-10 (80-bit low + 4-bit carry, then 80-bit
+  // high) and a two-cycle compare (four parallel 40-bit chunk compares, then a
+  // registered lexicographic combine); both are reused across the exponent
+  // search and the k multiplications.  The extra cycles are free because this
+  // engine is sequential and not latency-critical.
   // The pow10_192/dec_scale functions stay for the legacy testbench reference
   // but are not instantiated in this path.
   localparam logic [159:0] P20_160 = 160'h2f394219; // round(2^96/10^20)
@@ -314,6 +319,11 @@ module besm6_print (
 
   // 160-bit v = |mantissa| << (exp-8) (or >> when exp < 8), matching the
   // original real_v_c computation exactly (including the exp<8 truncation).
+  // num_word is stable for the whole number, so v is computed once in
+  // S_NUM_SETUP and registered into real_v_q.  Keeping the sign-magnitude
+  // negate + barrel shifter off the exponent-search comparator removes a
+  // 41-cell ALU chain (plus the shifter glue) from a register-to-register
+  // path; the register itself is a new, much shorter path boundary.
   logic [159:0] real_v_c;
   always_comb begin
     logic [40:0] mag;
@@ -325,6 +335,7 @@ module besm6_print (
     else
       real_v_c = {119'd0, mag} >> (7'd8 - ex);
   end
+  logic [159:0] real_v_q;
 
   // Decimal-engine state.
   logic [159:0] calc_a;      // limit chain, then scaled mantissa
@@ -345,16 +356,32 @@ module besm6_print (
   logic         bcd_carry_q;
   assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
 
-  // Split 160-bit compare: two 80-bit compares instead of a 160-deep carry
-  // chain.  Lexicographic: high half greater, or equal and low half >=.
-  logic         real_hi_gt_c;
-  logic         real_hi_eq_c;
-  logic         real_lo_ge_c;
-  logic         real_v_ge_c;
-  assign real_hi_gt_c = (real_v_c[159:80] > calc_a[159:80]);
-  assign real_hi_eq_c = (real_v_c[159:80] == calc_a[159:80]);
-  assign real_lo_ge_c = (real_v_c[79:0] >= calc_a[79:0]);
-  assign real_v_ge_c  = real_hi_gt_c || (real_hi_eq_c && real_lo_ge_c);
+  // Split 160-bit compare.  The old single-cycle lexicographic compare put
+  // the high 80-bit half (plus the real_v_c negate/shift) on one 131-cell
+  // register-to-register path.  Instead, four 40-bit chunks are compared in
+  // parallel in S_REAL_EXP and their gt/eq results are registered; the next
+  // cycle combines them high-chunk-first, consulting a lower chunk only when
+  // every chunk above it is equal.  That is exactly v >= a, with a 40-cell
+  // longest chain.  Chunk 3 is bits 159:120 (MSB), chunk 0 is bits 39:0.
+  logic [3:0] real_ge_gt_q;
+  logic [3:0] real_ge_eq_q;
+  wire  [3:0] real_ge_gt_c;
+  wire  [3:0] real_ge_eq_c;
+  assign real_ge_gt_c = { (real_v_q[159:120] > calc_a[159:120]),
+                          (real_v_q[119:80]  > calc_a[119:80]),
+                          (real_v_q[79:40]   > calc_a[79:40]),
+                          (real_v_q[39:0]    > calc_a[39:0]) };
+  assign real_ge_eq_c = { (real_v_q[159:120] == calc_a[159:120]),
+                          (real_v_q[119:80]  == calc_a[119:80]),
+                          (real_v_q[79:40]   == calc_a[79:40]),
+                          (real_v_q[39:0]    == calc_a[39:0]) };
+  // Lexicographic combine of the registered chunk results.  The low chunk's
+  // "greater or equal" is gt | eq; equal chunks never resolve the compare.
+  wire real_v_ge_c =
+      real_ge_gt_q[3] ||
+      (real_ge_eq_q[3] && (real_ge_gt_q[2] ||
+      (real_ge_eq_q[2] && (real_ge_gt_q[1] ||
+      (real_ge_eq_q[1] && (real_ge_gt_q[0] || real_ge_eq_q[0]))))));
 
   // 160-bit x10 is a two-cycle operation: low 80 bits + 4-bit carry, then the
   // high 80 bits.  The caller states return through mul_return_mul_q.  The
@@ -481,6 +508,9 @@ module besm6_print (
       real_bcd    <= 80'd0;
       real_base   <= 5'd0;
       calc_a      <= 160'd0;
+      real_v_q    <= 160'd0;
+      real_ge_gt_q <= 4'd0;
+      real_ge_eq_q <= 4'd0;
       mul_lo_q    <= 80'd0;
       mul_carry_q <= 4'd0;
       mul_return_mul_q <= 1'b0;
