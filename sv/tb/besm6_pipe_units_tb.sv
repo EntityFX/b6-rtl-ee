@@ -3,7 +3,8 @@
 // Covered units:
 //   * besm6_fetch_fifo: fill/drain, full/empty/count, simultaneous push+pop,
 //     flush, invalidation by word address, depth 8.
-//   * besm6_pipe_if: sequential H=0/H=1 fetch, ext_skip_half, branch redirect,
+//   * besm6_pipe_if: sequential H=0/H=1 fetch, the bus-compatible one-cycle
+//     request re-arm after each accepted fetch, ext_skip_half, branch redirect,
 //     FIFO-full stall, memory-not-ready stall, fetch fault, flush, and the
 //     self-modifying invalidation pass-through.
 //   * besm6_pipe_hazard: EX/WB RAW forwarding, EX priority, load-use stall,
@@ -189,6 +190,14 @@ module besm6_pipe_units_tb;
         .if_pc_h_o(if_pc_h),
         .stalled_o(if_stalled)
     );
+
+    // Capture the fetch currently presented and step through the mandatory
+    // one-cycle request re-arm that lets besm6_bus clear its no-reissue latch.
+    // On return the next fetch is already presented (req high, ready high).
+    task automatic if_accept();
+        tick();   // capture the presented fetch and advance the PC
+        tick();   // re-arm cycle: req is low, PC holds
+    endtask
 
     // ------------------------------------------------------------------
     // Hazard unit.
@@ -438,24 +447,25 @@ module besm6_pipe_units_tb;
         do_reset();
         if_boot_load = 1; if_boot_k = 15'd100; if_boot_h = 1'b0; tick();
         if_boot_load = 0;
+        tick(); // let the boot-cycle accept re-arm before checking the request
         check((if_pc_k == 15'd100) && (if_pc_h == 1'b0) && if_fetch_req,
               "IF boot PC");
 
         expected = mk_entry(imem[100], 15'd100, 1'b0, 1'b0);
         check(if_push && (if_entry == expected), "IF fetch left half entry");
-        tick();
+        if_accept();
         check((if_pc_k == 15'd100) && (if_pc_h == 1'b1),
               "IF left half advances H");
 
         expected = mk_entry(imem[100], 15'd100, 1'b1, 1'b0);
         check(if_push && (if_entry == expected), "IF fetch right half entry");
-        tick();
+        if_accept();
         check((if_pc_k == 15'd101) && (if_pc_h == 1'b0),
               "IF right half advances K");
 
         expected = mk_entry(imem[101], 15'd101, 1'b0, 1'b0);
         check(if_push && (if_entry == expected), "IF next word left half");
-        tick();
+        if_accept();
         check((if_pc_k == 15'd101) && (if_pc_h == 1'b1), "IF next word H=1");
 
         // Branch redirect: no fetch this cycle, PC loads target.
@@ -469,12 +479,12 @@ module besm6_pipe_units_tb;
         expected = mk_entry(imem[200], 15'd200, 1'b1, 1'b0);
         #1;
         check(if_push && (if_entry == expected), "IF fetch redirected half");
-        tick();
+        if_accept();
         check((if_pc_k == 15'd201) && (if_pc_h == 1'b0),
               "IF redirected fetch advances");
 
         // ext_skip_half with H=1 drops the right half.
-        tick(); // 201 H=0 -> 201 H=1
+        if_accept(); // 201 H=0 -> 201 H=1
         check((if_pc_k == 15'd201) && (if_pc_h == 1'b1),
               "IF setup H=1 for ext_skip");
         pcnt = if_push_count;
@@ -487,8 +497,8 @@ module besm6_pipe_units_tb;
               "IF ext_skip to K+1,H=0");
 
         // ext_skip_half with H=0 is a no-op for the next word.
-        tick(); // -> 202 H=1
-        tick(); // -> 203 H=0
+        if_accept(); // -> 202 H=1
+        if_accept(); // -> 203 H=0
         check((if_pc_k == 15'd203) && (if_pc_h == 1'b0),
               "IF setup H=0 for ext_skip");
         pcnt = if_push_count;
@@ -528,6 +538,7 @@ module besm6_pipe_units_tb;
         tick();
         check((if_pc_k == 15'd501) && (if_push_count == pcnt + 1),
               "IF ready accepts fetch");
+        tick(); // clear the post-accept re-arm before the next presentation
 
         // Fetch fault is attached to the pushed entry.
         if_fetch_fault = 1;
@@ -535,6 +546,7 @@ module besm6_pipe_units_tb;
         expected = mk_entry(imem[if_pc_k], if_pc_k, if_pc_h, 1'b1);
         check(if_push && (if_entry == expected), "IF fetch fault tagged");
         tick(); if_fetch_fault = 0;
+        tick(); // clear the post-accept re-arm
 
         // Flush holds PC and suppresses fetch.
         pcnt = if_push_count;
