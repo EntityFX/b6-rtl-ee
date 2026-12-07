@@ -159,15 +159,17 @@ module besm6_print (
   localparam logic [5:0] S_REAL_FIN   = 6'd35;
   localparam logic [5:0] S_REAL_M10L  = 6'd36;
   localparam logic [5:0] S_REAL_M10H  = 6'd37;
-  // Two-half BCD round-up: the low 10 digits register their carry, the high
-  // 10 digits consume it one cycle later.  Print is not latency-critical, so
+  // Four-chunk BCD round-up: each 5-digit chunk registers its carry and the
+  // next chunk consumes it one cycle later.  Print is not latency-critical, so
   // the extra cycles are free; the emitted bytes are unchanged.
-  localparam logic [5:0] S_REAL_RNDL  = 6'd38;
-  localparam logic [5:0] S_REAL_RNDH  = 6'd39;
+  localparam logic [5:0] S_REAL_RND0  = 6'd38;
+  localparam logic [5:0] S_REAL_RND1  = 6'd39;
+  localparam logic [5:0] S_REAL_RND2  = 6'd40;
+  localparam logic [5:0] S_REAL_RND3  = 6'd41;
   // Second cycle of one exponent-search step: the four per-chunk compare
   // results are registered in S_REAL_EXP and combined here, exactly like the
-  // two-half BCD round-up.  This keeps the compare cone at 40 bits.
-  localparam logic [5:0] S_REAL_EXP2  = 6'd40;
+  // BCD round-up chunks.  This keeps the compare cone at 40 bits.
+  localparam logic [5:0] S_REAL_EXP2  = 6'd42;
 
   // Data-stream modes.
   localparam logic [1:0] DSM_GOST = 2'd0;
@@ -349,10 +351,9 @@ module besm6_print (
   logic [5:0]   bcd_cnt;
   logic [64:0]  real_q_c;
   logic [5:0]   bcd_hi;
-  // bcd_fin is no longer a single combinational 80-bit value: the two halves
-  // are rounded in S_REAL_RNDL/S_REAL_RNDH and the finished result is written
-  // straight into real_bcd, where bcd_high() reads it in S_REAL_FIN.
-  logic [39:0]  bcd_lo_q;
+  // The rounded word is assembled in real_bcd one 5-digit chunk per cycle
+  // (S_REAL_RND0..S_REAL_RND3); bcd_carry_q carries between chunks.  bcd_high()
+  // then reads the finished real_bcd in S_REAL_FIN.
   logic         bcd_carry_q;
   assign real_q_c = {1'b0, calc_a[159:96]} + {64'd0, calc_a[95]};
 
@@ -403,21 +404,31 @@ module besm6_print (
                            - real_idx[4:0];
   wire [5:0] real_thresh = calc_base + {1'b0, (num_digits[4:0] - 5'd4)};
   wire [5:0] real_abs_c = (real_exp < 0) ? 6'(-real_exp) : 6'(real_exp);
-  // Round-up control for the split BCD halves.  calc_base is 1..20 whenever
-  // calc_neg_k is set, so the bcd_digit() index below is valid; when round-up
-  // is disabled both halves pass through (m = 10 means "no digit rounded").
-  // The low half's carry is registered and fed to the high half next cycle.
+  // Round-up control for the chunked BCD rounder.  calc_base is 1..24 for
+  // reachable rounding cases (k < 0 implies digits < 24, so 5-digits+de <= 24);
+  // any value above 20 means "no digit is rounded" and is clamped to 20, which
+  // makes every chunk pass through unchanged (m >= 5 means "no digit is
+  // rounded here").  Chunk c covers digits 5c..5c+4 of the 20-digit word; its
+  // local m is the round position relative to the chunk (0 when the round
+  // position lies below the chunk, so the incoming carry is added at the
+  // chunk's first digit, and 5 when it lies above, so the chunk and the carry
+  // pass through untouched).
   wire         bcd_rnd_en = calc_neg_k;
-  wire [4:0]   bcd_m_lo   = bcd_rnd_en ? calc_base[4:0] : 5'd10;
-  wire [4:0]   bcd_m_hi   = !bcd_rnd_en ? 5'd10
-                          : (calc_base[4:0] > 5'd10)
-                            ? (calc_base[4:0] - 5'd10) : 5'd0;
+  wire [5:0]   bcd_base   = !bcd_rnd_en         ? 6'd20
+                          : (calc_base > 6'd20) ? 6'd20 : calc_base;
+  wire [4:0]   bcd_m0 = (bcd_base >= 6'd5)  ? 5'd5 : bcd_base[4:0];
+  wire [4:0]   bcd_m1 = (bcd_base >= 6'd10) ? 5'd5
+                      : (bcd_base >= 6'd5)  ? (bcd_base[4:0] - 5'd5) : 5'd0;
+  wire [4:0]   bcd_m2 = (bcd_base >= 6'd15) ? 5'd5
+                      : (bcd_base >= 6'd10) ? (bcd_base[4:0] - 5'd10) : 5'd0;
+  wire [4:0]   bcd_m3 = (bcd_base >= 6'd20) ? 5'd5
+                      : (bcd_base >= 6'd15) ? (bcd_base[4:0] - 5'd15) : 5'd0;
   wire         bcd_rup_c  = bcd_rnd_en &&
                             (bcd_digit(bcd_in, calc_base[4:0] - 5'd1) >= 4'd5);
-  wire [40:0]  bcd_lo_round_c =
-      bcd_round10(bcd_in[39:0], bcd_m_lo, bcd_rup_c);
-  wire [40:0]  bcd_hi_round_c =
-      bcd_round10(bcd_in[79:40], bcd_m_hi, bcd_carry_q);
+  wire [20:0]  bcd_r0_round_c = bcd_round5(bcd_in[19:0],  bcd_m0, bcd_rup_c);
+  wire [20:0]  bcd_r1_round_c = bcd_round5(bcd_in[39:20], bcd_m1, bcd_carry_q);
+  wire [20:0]  bcd_r2_round_c = bcd_round5(bcd_in[59:40], bcd_m2, bcd_carry_q);
+  wire [20:0]  bcd_r3_round_c = bcd_round5(bcd_in[79:60], bcd_m3, bcd_carry_q);
   always_comb bcd_hi = bcd_high(real_bcd);
 `ifdef BESM6_PRINT_NO_REAL
   // Reduced build: the whole sequential engine is removed with the rest of
@@ -522,7 +533,6 @@ module besm6_print (
       bcd_in      <= 64'd0;
       bcd_shift   <= 64'd0;
       bcd_cnt     <= 6'd0;
-      bcd_lo_q    <= 40'd0;
       bcd_carry_q <= 1'b0;
     end else begin
       done_o        <= 1'b0;
