@@ -1735,3 +1735,30 @@ BELs remaining to implement cell type 'BUFG'`.  `CLKDIV/CLKDIV2` тоже
 (полноценные HCLK/global) или переход на один такт (clock-enable), что
 является отдельной крупной переработкой.
 
+### 2026-12-07: P&R после media-дерева и FPU-пайплайна
+
+| Параметр | Значение |
+|---|---:|
+| LUT4 | 65,697 / 138,240 (47.5%) |
+| DFF | 19,143 / 138,240 (13.8%) |
+| BSRAM | 235 / 340 (69.1%) |
+| ALU | 11,452 / 103,680 (11.0%) |
+| BUFG | 1 / 1 |
+| fmax clk_50m | 425.894 MHz (PASS at 50; 20 ns) |
+| fmax clk_pix | 36.969 MHz (PASS at 25; +12.950 ns) |
+| fmax clk_soc | **11.494 MHz** (PASS at 8.333; +32.999 ns) |
+| hold | **109** на фабричном `clk_pix` |
+| .fs | 41,447,670 B; SHA DECA29D91AD2AAE8B6F9B59F886D3FF4D9C0D53F519FD5FEDDCA2256F002D6D3 |
+| P&R | `logs/138k-8m33-vga-board/pnr-20261207-213239` |
+
+Рост `clk_soc` **8.79 → 11.49 MHz (+30.8 %)**, LUT4 **69,228 → 65,697 (−5.1 %)**
+после:
+- media catalog scans → 5-уровневые деревья;
+- FPU 3-stage fast path + DIV 1 шаг/такт + бит-тест предиката + ADD-пролог
+  split (ядро OOC 134 → 90 ячеек).
+
+Новый лимитер полной машины — **print BCD**
+(`besm6_print_bcd_functions.svh:21/22`), 355 шагов / 87.0 нс.
+Hold **109** на fabric `clk_pix` — структурный блокер OSS (1 BUFG / 0 PLL);
+для closure нужен vendor Gowin EDA.
+
