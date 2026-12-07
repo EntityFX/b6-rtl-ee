@@ -11,6 +11,12 @@ SD-карта, ни timing sign-off не заявляются):
    CPU/шина/MMU/print/math с C++-моделью media, text-меню по 13 `.dub` и
    code-rendered АЦПУ (PNG). `assem` ~28 с; Dhrystone ~3 мин.
 
+Игры из `examples/games` (`2048`, `guess`, `wumpus`, `hamurabi`, `startrek`,
+`oregon`, `delmar`, `quinio`, `adventure1`) входят в карту board-top и видны в
+меню SD/FAT; в batch-набор `menu_runner.DEFAULT_JOBS` они не входят, потому что
+ждут ввода и не завершаются. Текст игр печатается через E71/unit 54 в **KOI-7**
+(см. `tools/koi7_decode.py`), а не в GOST `*64`.
+
 SD/FAT/меню RTL остаётся signoff-путём для R0 (`tools/prove_menu_job_run.py`);
 быстрый раннер — для интерактивного выбора и прогонов тестов.
 
@@ -22,17 +28,31 @@ SD/FAT/меню RTL остаётся signoff-путём для R0 (`tools/prove_
 EXE собраны с `-static`; системные DLL — только Windows. Для другого x86-64
 Windows-хоста EXE должен запускаться как есть (без `-march=native`).
 
-## Карта SD (13 примеров)
+## Карта SD: игры + 13 примеров
 
 ```powershell
 python -X utf8 verilator/fpga_like/make_card.py `
   --out "$env:TEMP\opencode\card-all"
 ```
 
-По умолчанию кладутся 13 `.dub`: `assem`, `algol`, `forex`, `fortran`,
-`pascal`, `ftn`, `bemsh`, `b/hello`, `b/fibonacci`, 4× Dhrystone. Карта 32 МиБ,
-media base LBA 24576; в каталоге появятся `card.hex`, `card.json`, `host/`.
-`--jobs a.dub,b.dub` или `--job a.dub` — свой набор.
+По умолчанию кладутся 9 игр из `examples/games` (первая запись —
+`2048`, затем `guess`, `wumpus`, `hamurabi`, `startrek`, `oregon`, `delmar`,
+`quinio`, `adventure1`) и 13 документированных примеров: `assem`, `algol`,
+`forex`, `fortran`, `pascal`, `ftn`, `bemsh`, `b/hello`, `b/fibonacci`,
+4× Dhrystone. Всего 22 записи `*.JOB` в корне FAT. Карта 32 МиБ, media base
+LBA 24576; в каталоге появятся `card.hex`, `card.json`, `host/`.
+
+```powershell
+# историческая карта без игр (13 примеров, прежний порядок)
+python -X utf8 verilator/fpga_like/make_card.py `
+  --no-games --out "$env:TEMP\opencode\card-13"
+
+# проверить выбранный список без сборки карты
+python -X utf8 verilator/fpga_like/make_card.py --list-jobs
+```
+
+`--jobs a.dub,b.dub` или `--job a.dub` — свой набор (полностью заменяет
+умолчание). Имена 8.3 строятся из стебля: `2048.dub` → `2048.JOB`.
 
 ## Запуск board-top
 
@@ -59,7 +79,35 @@ $card = "$env:TEMP\opencode\card-all"
 `+WAIT_MS` — пауза до меню, `+SELECT=1..3`/`+NOENTER=1`/`+SCRIPTED=1` — сценарий
 без клавиатуры, `+FRAME_MS` — момент автоматического снимка.
 
-![Меню 13 job](docs/menu-13jobs.png)
+![Меню 13 примеров (`--no-games`)](docs/menu-13jobs.png)
+
+## 2048 на board-top
+
+`2048.JOB` — **первая** запись карты по умолчанию, поэтому её грузят `Enter`
+(курсор уже на ней) или `F1`; стрелками/`PgDn`/`Home`/`End` выбираются
+остальные игры и примеры.
+
+```powershell
+$card = "$env:TEMP\opencode\card-all"
+& verilator\fpga_like\dist\Vtb_besm6_fpga_like.exe `
+  "+IMAGE=$card\card.hex" "+SECTORS=65536" `
+  "+SIMTIME_MS=600000" `
+  "+FRAMEOUT=$card\game.ppm" "+FRAME_MS=250"
+```
+
+- Команды игры: `W`/`A`/`S`/`D` — ход, `Q` — выход, каждую строку подтверждает
+  `Enter` (игра читает `read (54, ...)` построчно).
+- Игра печатает баннер ` 2048 for BESM-6`, доску и `Score:`/`Moves:` в поток
+  E71/unit 54; это **KOI-7**, а не GOST. Тот же `char_o` не имеет тега
+  источника: в окне смотрите страницу `ACPU`/`TERM`, а сырой `.chr` можно
+  разобрать отдельно:
+  `python -X utf8 tools/koi7_decode.py --input rtl-output.chr`.
+- **Статус ввода.** Меню и `TERM`-страница принимают клавиши по UART уже
+  сейчас; гостевая передача строк в E71 (`read (54)`) — отдельная in-flight
+  задача (сначала hybrid keyboard, затем RTL-путь). До её включения 2048
+  загружается и печатает доску, но остаётся на `Move (W/A/S/D/Q): `.
+  Карта, пункт меню и декодер вывода от этого не зависят и проверяются
+  host-тестами.
 
 ## Сборка
 

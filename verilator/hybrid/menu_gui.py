@@ -5,7 +5,8 @@ Tabs:
   * Запуск/Лог  -- dub_regression output and status;
   * Регистры     -- final RTL/C# state (A,Y,K,H,R,C,M14, M0..M14, diffs);
   * Дампы        -- memory compare summary + rtl-memory.hex + artifact list;
-  * АЦПУ         -- RTL *64 printer stream, decoded and code-rendered;
+  * АЦПУ         -- RTL printer stream (*64 GOST by default, KOI-7 for games),
+                    decoded and code-rendered;
   * Терминал     -- csharp-output.txt / rtl-output.txt / rtl.log;
   * Производительность -- cycles/s and % of the real-machine SoC clock.
 
@@ -44,6 +45,10 @@ PROFILES = {
 }
 DEFAULT_PROFILE = "8.333 MHz (8m33)"
 DEFAULT_CLK_HZ = PROFILES[DEFAULT_PROFILE]  # reference "real machine" SoC clock
+# GUI label -> menu_runner.decode_chr_text mode.  GOST stays the default so
+# existing *64 jobs render as before; 2048 and the other games print KOI-7.
+DECODE_LABELS = {"GOST": "gost", "KOI-7": "koi7", "auto": "auto"}
+DEFAULT_DECODE = "GOST"
 
 
 def format_performance(result: dict, clk_hz: int) -> str:
@@ -178,11 +183,13 @@ def format_terminal(job_dir: Path) -> str:
 class App:
     def __init__(self, root: tk.Tk, hybrid: Path,
                  clk_hz: int = DEFAULT_CLK_HZ,
-                 profile: str = DEFAULT_PROFILE) -> None:
+                 profile: str = DEFAULT_PROFILE,
+                 decode: str = DEFAULT_DECODE) -> None:
         self.root = root
         self.hybrid = hybrid
         self.clk_hz = clk_hz
         self.profile = profile
+        self.decode = DECODE_LABELS.get(decode, "gost")
         self.last_result: dict | None = None
         self.jobs = list(mr.DEFAULT_JOBS)
         self.q: queue.Queue = queue.Queue()
@@ -228,6 +235,14 @@ class App:
             state="readonly", width=20)
         self.profile_box.pack(side=tk.RIGHT)
         self.profile_box.bind("<<ComboboxSelected>>", self.on_profile)
+        self.decode_var = tk.StringVar(
+            value=decode if decode in DECODE_LABELS else DEFAULT_DECODE)
+        self.decode_box = ttk.Combobox(
+            bar, textvariable=self.decode_var, values=list(DECODE_LABELS),
+            state="readonly", width=8)
+        self.decode_box.pack(side=tk.RIGHT)
+        self.decode_box.bind("<<ComboboxSelected>>", self.on_decode)
+        ttk.Label(bar, text="кодек:").pack(side=tk.RIGHT, padx=(8, 0))
 
         self.notebook = ttk.Notebook(right)
         self.notebook.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -301,6 +316,10 @@ class App:
                 f"retired={self.last_result.get('retired')}  rtl_s={rtl_s}"
                 + self._speed_text(self.last_result))
 
+    def on_decode(self, _event=None) -> None:
+        self.decode = DECODE_LABELS.get(self.decode_var.get(), "gost")
+        self.status.set(f"кодек={self.decode} — применится к следующему запуску")
+
     def run_selected(self) -> None:
         sel = self.listbox.curselection()
         if not sel:
@@ -340,7 +359,8 @@ class App:
         png = None
         if chr_path is not None and chr_path.is_file():
             png, printer = mr.render_chr(
-                chr_path, ROOT / "reports" / f"gui-{stem}.png")
+                chr_path, ROOT / "reports" / f"gui-{stem}.png",
+                decode=self.decode)
         registers = format_registers(result)
         dumps = format_dumps(result, job_dir)
         terminal = format_terminal(job_dir)
@@ -391,6 +411,9 @@ def main() -> int:
                     help="reference real-machine profile for the speed counter")
     ap.add_argument("--clk-hz", type=float, default=None,
                     help="override the reference clock (Hz)")
+    ap.add_argument("--decode", choices=list(DECODE_LABELS),
+                    default=DEFAULT_DECODE,
+                    help="АЦПУ text decoder (GOST default; KOI-7 for 2048)")
     args = ap.parse_args()
     clk_hz = int(args.clk_hz) if args.clk_hz else PROFILES[args.profile]
     hybrid = mr.default_hybrid()
@@ -398,7 +421,7 @@ def main() -> int:
         print(f"hybrid exe not found: {hybrid}", file=sys.stderr)
         return 2
     root = tk.Tk()
-    App(root, hybrid, clk_hz, args.profile)
+    App(root, hybrid, clk_hz, args.profile, args.decode)
     root.mainloop()
     return 0
 

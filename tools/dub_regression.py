@@ -161,6 +161,11 @@ JOB_RUNTIME_TAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("examples/b/*.dub", ("b.7",)),
 )
 
+# Interactive games read host input and never halt, so an unfiltered batch run
+# must not pick them up.  ``--only examples/games/2048.dub`` stays possible, but
+# the C# reference rejects interactive input and the run is expected to fail.
+DEFAULT_EXCLUDES: tuple[str, ...] = ("examples/games/*",)
+
 
 def _tape_name_from_mount(name: str, channel: int | None = None) -> str | None:
     """Resolve a .dub tape name/channel to a bundled tape file name."""
@@ -726,6 +731,9 @@ def discover_jobs(pattern: str, only: list[str], exclude: list[str]) -> list[Pat
         jobs = [path for path in jobs if matches_filter(path, only)]
     if exclude:
         jobs = [path for path in jobs if not matches_filter(path, exclude)]
+    if not only:
+        jobs = [path for path in jobs
+                if not matches_filter(path, list(DEFAULT_EXCLUDES))]
     return jobs
 
 

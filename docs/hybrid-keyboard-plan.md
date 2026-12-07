@@ -3,6 +3,12 @@
 Статус: **анализ + source-level план**, без полной сборки Verilator и без
 place-and-route.  Ветка `opt/hybridkbd`, база `c0257ac`.
 
+Что уже сделано в ветке `opt/job2048` (карта/меню/вывод, без клавиатурного
+пути): `examples/games/*.dub` скопированы в репозиторий, `2048.JOB` — первая
+запись карты `make_card.py` (board-top меню), а АЦПУ/hybrid-рендер умеет
+`--decode koi7|gost|auto` (`tools/koi7_decode.py`).  Клавиатурный ввод в E71
+(этот документ) остаётся отдельной in-flight задачей.
+
 Цель: дать быстрому hybrid-исполняемому файлу
 (`verilator/hybrid/build_hybrid_machine.ps1`, top `besm6_machine_tb`,
 `sv/tb/besm6_machine_tb.sv`) окно Win32, клавиатуру и живой текст, чтобы

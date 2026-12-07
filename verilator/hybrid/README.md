@@ -194,6 +194,11 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 `Vbesm6_machine_tb.exe` — batch-модель и без `+MEM`-фикстуры завершается
 сразу, его нужно запускать через GUI/меню/раннер.
 
+Справа в панели есть селектор **«кодек»**: `GOST` (по умолчанию, `*64`-печать,
+как раньше), `KOI-7` (E71/unit 54 — так печатают игры, включая 2048) и `auto`
+(эвристика по потоку: `0xFE`/`0xFD` → GOST, иначе CR/LF/ASCII-пробел → KOI-7).
+То же самое из командной строки — `--decode`, см. ниже.
+
 Вкладка **«Производительность»** — счётчик скорости: `cycles/s`, `%` от
 реального SoC-клока, `slowdown`, `retired/s` и CPI. Профиль выбирается
 выпадающим списком в верхней панели (8.33/10/12.5/16.67/25/33.33/66.67 MHz)
@@ -207,6 +212,8 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 python -X utf8 verilator/hybrid/menu_runner.py        # text-меню 13 .dub
 python -X utf8 verilator/hybrid/menu_runner.py --job assem
 python -X utf8 verilator/hybrid/menu_runner.py --list
+# KOI-7 вместо GOST для АЦПУ (игры/2048); auto — по эвристике потока
+python -X utf8 verilator/hybrid/menu_runner.py --job assem --decode auto
 ```
 
 Раннер вызывает `tools/dub_regression.py --hybrid-exe` для выбранного `.dub`,
@@ -215,6 +222,20 @@ python -X utf8 verilator/hybrid/menu_runner.py --list
 пиксельный video RTL не симулируется. Измерено: `assem` ~28 с (2.64M циклов),
 Dhrystone ~187 с (16.1M). SD/FAT/меню RTL остаётся отдельным signoff-путём
 (`tools/prove_menu_job_run.py`).
+
+`--decode gost|koi7|auto` (по умолчанию `gost`) выбирает декодер текста:
+`gost` — прежний `*64`-поток (`tools/gost_decode.py`), `koi7` — E71/unit 54
+(`tools/koi7_decode.py`), `auto` — по маркерам `0xFE`/`0xFD` и CR/LF.
+
+Игры из `examples/games` намеренно **не** входят в `DEFAULT_JOBS`: 2048
+читает клавиатуру и не завершается, а раннер ждёт halt. Пункт меню для
+board-top SD-карты и KOI-7-декодер готовы (см. `verilator/fpga_like/README.md`);
+запуск 2048 в hybrid появится вместе с клавиатурным путём E71 (отдельная
+in-flight задача). Сырой поток можно посмотреть уже сейчас:
+
+```powershell
+python -X utf8 tools/koi7_decode.py --input <run>/rtl-output.chr
+```
 
 ## Запуск
 
