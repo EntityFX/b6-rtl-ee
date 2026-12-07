@@ -163,6 +163,21 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 У трёх fixture разные `drum-1.hex`, но trap происходит в прологе MONSYS до чтения job. Полный Icarus menu-путь для `algol`/`forex` даёт тот же `retired=70,748`, `K=1526` за ~7–9 мин. Гибрид ускоряет проверку в ~250–330 раз, но не заменяет signoff-путь и не покрывает SD/FAT/меню.
 
+## Быстрый выбор теста (menu_runner)
+
+```powershell
+python -X utf8 verilator/hybrid/menu_runner.py        # text-меню 13 .dub
+python -X utf8 verilator/hybrid/menu_runner.py --job assem
+python -X utf8 verilator/hybrid/menu_runner.py --list
+```
+
+Раннер вызывает `tools/dub_regression.py --hybrid-exe` для выбранного `.dub`,
+печатает `status/cycles/retired/rtl_s` и рендерит `*64`-поток в
+`reports/fast-menu-<job>.png` (АЦПУ, code-rendered). Меню/дисплей — текстовые,
+пиксельный video RTL не симулируется. Измерено: `assem` ~28 с (2.64M циклов),
+Dhrystone ~187 с (16.1M). SD/FAT/меню RTL остаётся отдельным signoff-путём
+(`tools/prove_menu_job_run.py`).
+
 ## Запуск
 
 ```powershell

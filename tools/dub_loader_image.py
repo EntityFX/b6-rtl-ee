@@ -608,6 +608,18 @@ def build_command(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     lines = read_dub_lines(dub)
+    jobs: list[Path] = [dub]
+    if getattr(args, "jobs_file", None):
+        for raw in Path(args.jobs_file).read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            extra = Path(line)
+            if not extra.is_absolute():
+                extra = Path.cwd() / extra
+            extra = extra.resolve()
+            if extra not in [j.resolve() for j in jobs]:
+                jobs.append(extra)
 
     if args.fixture:
         fixture = Path(args.fixture)
@@ -636,6 +648,10 @@ def build_command(args: argparse.Namespace) -> int:
     (out / "job-drum1.be6").write_bytes(job_be)
     (out / "job-drum1.le6").write_bytes(le_word_bytes(job_words))
     (out / "media.bin").write_bytes(bytes(media.data))
+
+    job_specs: list[tuple[Path, list[int]]] = [(dub, list(job_words))]
+    for extra in jobs[1:]:
+        job_specs.append((extra, dub_job_words(read_dub_lines(extra))))
 
     manifest: dict = {
         "schema": "besm6-dub-loader-image-v1",
@@ -668,6 +684,7 @@ def build_command(args: argparse.Namespace) -> int:
         ],
         "hardwareOsBootProven": False,
     }
+    job_manifest: list[dict] = []
 
     if args.layout == "raw":
         sd = bytes(media.data)
@@ -684,24 +701,40 @@ def build_command(args: argparse.Namespace) -> int:
         if partition_lba + partition_sectors > int(args.media_base_lba):
             raise ValueError("FAT partition would overlap the media base LBA")
         file_specs: list[FatFile] = []
-        # Original job card.  Do NOT store it under .DUB: the RTL menu lists
-        # every .DUB/.JOB as a pre-encoded image.  The raw source is .SRC.
-        dub_data = dub.read_bytes()
-        file_specs.append(FatFile(f"{dub.stem}.SRC", dub_data))
-        # Pre-encoded job image, little-endian so the RTL writer can copy bytes.
-        file_specs.append(FatFile(f"{dub.stem}.JOB", le_word_bytes(job_words)))
+        used_names: set[str] = set()
+        for job, words in job_specs:
+            base = "".join(ch for ch in job.stem.upper()
+                           if ch.isalnum())[:8] or "JOB"
+            name = base
+            suffix = 1
+            while name in used_names:
+                name = (base[:7] + str(suffix))[:8]
+                suffix += 1
+            used_names.add(name)
+            # Original job card.  The menu lists the pre-encoded .JOB image.
+            file_specs.append(FatFile(f"{name}.SRC", job.read_bytes()))
+            file_specs.append(FatFile(f"{name}.JOB", le_word_bytes(words)))
+            job_manifest.append({
+                "name": f"{name}.JOB",
+                "dub": str(job),
+                "words": len(words),
+                "sha256": sha256_file(job),
+            })
         # Human-readable layout note.
-        note = (
-            "BESM6 DUB LOADER IMAGE\r\n"
-            f"job={dub.name}\r\n"
-            f"job_words={len(job_words)}\r\n"
-            f"drum1_word_base={DRUM_WORDS}\r\n"
-            f"drum1_lba={DRUM_WORDS * 6 // 512}\r\n"
-            f"disk24_word_base={DISK_BASE_WORD}\r\n"
-            f"physio_word_base={PHYSIO_BASE_WORD}\r\n"
-            f"media_base_lba={args.media_base_lba}\r\n"
-            "The .JOB file is little-endian 6-byte words for the RTL media writer.\r\n"
-        ).encode("ascii")
+        note_lines = [
+            "BESM6 DUB LOADER IMAGE",
+            f"jobs={len(job_specs)}",
+            f"drum1_word_base={DRUM_WORDS}",
+            f"drum1_lba={DRUM_WORDS * 6 // 512}",
+            f"disk24_word_base={DISK_BASE_WORD}",
+            f"physio_word_base={PHYSIO_BASE_WORD}",
+            f"media_base_lba={args.media_base_lba}",
+        ]
+        note_lines += [f"job={item['name']} {item['dub']}"
+                       for item in job_manifest]
+        note_lines.append(
+            "The .JOB file is little-endian 6-byte words for the RTL media writer.")
+        note = ("\r\n".join(note_lines) + "\r\n").encode("ascii")
         file_specs.append(FatFile("LAYOUT.TXT", note))
 
         fat = build_fat(file_specs, total_sectors=partition_sectors,
@@ -754,6 +787,7 @@ def build_command(args: argparse.Namespace) -> int:
                     "parameter) to this value",
         }
 
+    manifest["jobs"] = job_manifest
     (out / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=2, sort_keys=True))
@@ -834,6 +868,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="directory with monsys.9 (ignored with --fixture)")
     b.add_argument("--fixture", default=None,
                    help="optional C# fixture directory (media-*.bin)")
+    b.add_argument("--jobs-file", default=None,
+                   help="optional text file with extra .dub paths (one per line)")
     b.add_argument("--layout", choices=("menu", "raw"), default="menu")
     b.add_argument("--media-base-lba", type=int, default=MENU_MEDIA_BASE_LBA)
     b.add_argument("--partition-lba", type=int, default=MENU_PARTITION_LBA)
