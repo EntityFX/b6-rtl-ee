@@ -4,16 +4,18 @@
 // unconditional combinational `fpu_exec` call in besm6_core_pipe.sv.
 //
 // Structure:
-//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a two-stage
-//     registered fast path.  Stage 1 reproduces the fpu_add/fpu_multiply/
-//     fpu_add_exponent/fpu_change_sign prologue and registers the exact
-//     (exponent, mantissa, remainder, rounding flag) tuple handed to fpu_norm;
-//     stage 2 runs the unchanged fpu_norm/round/overflow/SAT tail.  This is
-//     still one outstanding operation; the only cost is one additional
-//     result-ready cycle.
+//   * add/sub/mul/exponent/sign/shift/cyclic/YTA/RTE use a three-stage
+//     registered fast path.  Stage 1 registers the operands and the raw
+//     magnitude partial products {hi, lo} + sign; stage 2 reproduces the
+//     fpu_add/fpu_multiply/fpu_add_exponent/fpu_change_sign prologue and
+//     registers the exact (exponent, mantissa, remainder, rounding flag)
+//     tuple handed to fpu_norm; stage 3 runs the unchanged
+//     fpu_norm/round/overflow/SAT tail.  This is still one outstanding
+//     operation; the cost is one additional result-ready cycle, and it removes
+//     the multiplier cone from every fast-path cycle.
 //   * DIV, PACK, UNPACK, COUNT and ANX run as explicit multi-cycle operations
 //     with `busy_o`/`result_valid_o`.  The 40-iteration non-restoring divider
-//     runs two iterations per clock (radix-4 grouping, same `stop`/2^39
+//     runs one iteration per clock (DIV_STEPS_PER_CYCLE; same `stop`/2^39
 //     shortcut); PACK/UNPACK consume 8 bits per clock; COUNT and ANX are
 //     fully parallel popcount / leading-one operators.  The grouped helpers
 //     below replay the package loops bit-for-bit, so the architectural result
@@ -184,6 +186,13 @@ module besm6_fpu_unit (
     //     and 2^39 shortcut.  Only exponent/quotient are architecturally
     //     visible, so the extra zero-weight steps used when 40 is not a
     //     multiple of the group size cannot change the result.
+    //
+    //     DIV_STEPS_PER_CYCLE is a timing knob, not an architectural one.
+    //     Two steps per clock put two serial 64-bit remainder add/sub carry
+    //     chains in one cycle (~134 cells in the GW5AST OOC netlist, the
+    //     longest core path).  One step per clock halves that cone; the only
+    //     cost is divider latency (40 grouped iterations instead of 20) and
+    //     no ISA-visible result changes.
     //   * PACK / UNPACK: the 48-bit conditional-shift loops are applied in
     //     six 8-bit groups (ascending for PACK, descending for UNPACK),
     //     preserving the original mask/val consumption order.  One shared
@@ -192,7 +201,10 @@ module besm6_fpu_unit (
     //   * COUNT / ANX: parallel popcount / leading-one encoder replaces the
     //     48-iteration loops.
     // ------------------------------------------------------------------
-    localparam int DIV_STEPS_PER_CYCLE = 2;
+    // One step per clock: the 64-bit remainder add/sub is on the core's
+    // critical path, so a second serial step cannot close 66.67 MHz.  The
+    // 40-bit quotient still completes in DIV_ITERATIONS clocks.
+    localparam int DIV_STEPS_PER_CYCLE = 1;
 `ifdef BESM6_GOWIN_DSP
     // Gowin area build: the divider remainder/quotient are provably bounded
     // by +/-3*2^41, so 45 bits are sufficient (the package oracle uses 64).
@@ -375,14 +387,15 @@ module besm6_fpu_unit (
         end
     endfunction
 
-    // Two-cycle fast path.  Stage 1 produces exactly the (exponent, mantissa,
-    // remainder, rounding flag) tuple that the corresponding package function
-    // would hand to fpu_norm, or a finished bypass word for the operations
-    // that do not normalize.  Stage 2 runs the unchanged fpu_norm and applies
-    // the YTA/SAT fixups.  Registering this tuple is equivalent to cutting
-    // fpu_add/fpu_multiply immediately before their fpu_norm call; the
+    // Three-cycle fast path.  Stage 1 registers the operands and the raw
+    // magnitude partial products; stage 2 produces exactly the (exponent,
+    // mantissa, remainder, rounding flag) tuple that the corresponding package
+    // function would hand to fpu_norm, or a finished bypass word for the
+    // operations that do not normalize.  Stage 3 runs the unchanged fpu_norm
+    // and applies the YTA/SAT fixups.  Registering this tuple is equivalent to
+    // cutting fpu_add/fpu_multiply immediately before their fpu_norm call; the
     // arithmetic below is a line-for-line copy of those prologues, so the
-    // stage-2 result is bit-identical to the one-cycle fpu_exec path.
+    // stage-3 result is bit-identical to the one-cycle fpu_exec path.
     typedef struct packed {
         logic               use_norm;
         logic               yta;
@@ -766,36 +779,67 @@ module besm6_fpu_unit (
 
     logic [96:0] fast_res;
     fpu_fast_pre_t fast_pre_c;
-    logic [127:0] mul_p;
+    logic [127:0] mul_p_c;
 
-    // One explicit multiplier instance, shared by every opcode's stage 1.
+    // Stage-1 registers of the fast path.  Capturing the raw magnitude
+    // partial products at issue separates the me_multiply cone (the longest
+    // combinational chain in the core, ~112 cells on GW5AST) from the
+    // stage-2 carry-propagate tail and fpu_add/fpu_multiply prologue.  The
+    // cost is one extra result-ready cycle for fast FPU operations; the slow
+    // DIV/PACK/UNPACK state machines are unchanged.
+    fpu_mul_pre_t mul_pre_q;
+`ifdef BESM6_GOWIN_DSP
+    logic [127:0] mul_p;
+    logic [127:0] mul_p_q;
+`endif
+    logic [14:0]  imm_q;
+    logic         fast_mid_q;
+
+`ifdef BESM6_GOWIN_DSP
+    // Gowin area build: the MULT12X12 array is combinational but is not the
+    // timing target, so it keeps a single registered finished product.
     besm6_fpu_mul u_fpu_mul (
         .acc(acc_i),
         .val(val_i),
         .p(mul_p)
     );
+    assign mul_p_c = mul_p_q;
+`else
+    // Default build: stage 1 registers {hi, lo, neg}; stage 2 runs the exact
+    // me_multiply tail.
+    assign mul_p_c = me_multiply_finish(mul_pre_q);
+`endif
 
-    assign fast_pre_c = fpu_fast_pre(op_i, acc_i, val_i, r_i, prev_y_i, imm_i, mul_p);
+    assign fast_pre_c = fpu_fast_pre(op_q, acc_q, val_q, r_q, prev_y_q,
+                                     imm_q, mul_p_c);
     assign fast_res   = fpu_fast_finish(fast_pre_q);
 
-    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q;
+    assign issue_ready_o  = !busy_q && !done_q && !fast_pend_q && !fast_mid_q;
     assign result_valid_o = done_q;
     assign busy_o         = busy_q;
     assign result_o       = result_q;
 
     // ------------------------------------------------------------------
-    // One operation at a time.  The fast path is two cycles: the issue edge
-    // captures the stage-1 tuple, the next edge captures the stage-2 result
-    // and raises result_valid_o.  fast_pend_q holds issue_ready_o low so a
-    // second operation cannot overwrite stage 1.  busy_o stays low here; the
-    // core waits on result_valid_o/fpu_pending for the fast-path latency.
+    // One operation at a time.  The fast path takes three cycles: the issue
+    // edge captures the operands and the raw magnitude partial products, the
+    // next edge captures the stage-2 tuple, and the third edge captures the
+    // stage-3 result and raises result_valid_o.  fast_mid_q/fast_pend_q hold
+    // issue_ready_o low so a second operation cannot overwrite either stage.
+    // busy_o stays low here; the core waits on result_valid_o/fpu_pending for
+    // the fast-path latency.
     // ------------------------------------------------------------------
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             busy_q    <= 1'b0;
             done_q    <= 1'b0;
             fast_pend_q <= 1'b0;
+            fast_mid_q  <= 1'b0;
             fast_pre_q <= '0;
+            mul_pre_q  <= '0;
+`ifdef BESM6_GOWIN_DSP
+            mul_p_q    <= '0;
+`endif
+            imm_q      <= 15'd0;
             op_q      <= FPU_NONE;
             acc_q     <= 48'd0;
             val_q     <= 48'd0;
@@ -815,10 +859,12 @@ module besm6_fpu_unit (
             busy_q      <= 1'b0;
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
+            fast_mid_q  <= 1'b0;
         end else if (ack_i) begin
             busy_q      <= 1'b0;
             done_q      <= 1'b0;
             fast_pend_q <= 1'b0;
+            fast_mid_q  <= 1'b0;
         end else if (busy_q) begin
             case (op_q)
                 FPU_DIV: begin
@@ -877,17 +923,28 @@ module besm6_fpu_unit (
                 end
             endcase
         end else if (fast_pend_q) begin
-            // Stage 2 completes: normalize/round/pack the registered tuple.
+            // Stage 3 completes: normalize/round/pack the registered tuple.
             result_q    <= fast_res;
             done_q      <= 1'b1;
             fast_pend_q <= 1'b0;
             busy_q      <= 1'b0;
+        end else if (fast_mid_q) begin
+            // Stage 2: turn the registered operand/product tuple into the
+            // exact (ex, man, y, rflag) image that fpu_norm consumes.
+            fast_pre_q  <= fast_pre_c;
+            fast_mid_q  <= 1'b0;
+            fast_pend_q <= 1'b1;
         end else if (issue_valid_i) begin
             op_q      <= op_i;
             acc_q     <= acc_i;
             val_q     <= val_i;
             prev_y_q  <= prev_y_i;
             r_q       <= r_i;
+            imm_q     <= imm_i;
+            mul_pre_q <= me_multiply_pre(me_man(acc_i), me_man(val_i));
+`ifdef BESM6_GOWIN_DSP
+            mul_p_q   <= mul_p;
+`endif
             step_q    <= 6'd0;
             res48_q   <= 48'd0;
             v_q       <= acc_i;
@@ -902,13 +959,17 @@ module besm6_fpu_unit (
                 busy_q      <= 1'b1;
                 done_q      <= 1'b0;
                 fast_pend_q <= 1'b0;
+                fast_mid_q  <= 1'b0;
                 // Exact-divisor DIV is already finished: finalize next cycle.
                 if ((op_i == FPU_DIV) && div_short)
                     step_q <= DIV_ITERATIONS_Q;
             end else begin
-                // Capture stage 1; stage 2 lands next cycle.
-                fast_pre_q  <= fast_pre_c;
-                fast_pend_q <= 1'b1;
+                // Stage 1: operands and the raw partial products are
+                // registered; the prologue runs in the next state, fpu_norm
+                // one state later.
+                fast_pre_q  <= '0;
+                fast_mid_q  <= 1'b1;
+                fast_pend_q <= 1'b0;
                 busy_q      <= 1'b0;
                 done_q      <= 1'b0;
             end
