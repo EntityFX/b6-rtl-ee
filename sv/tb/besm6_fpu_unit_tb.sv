@@ -40,9 +40,10 @@ module besm6_fpu_unit_tb;
 
     // Result-valid latency in clocks from the issue edge.  lat_max[op] tracks
     // the worst case seen, so a regression of the pipelined fast/slow paths
-    // (DIV > 41, PACK/UNPACK > 7, COUNT/ANX > 1, fast > 2) fails the TB.
+    // (DIV > 43, PACK/UNPACK > 7, COUNT/ANX > 1, fast > 2) fails the TB.
     // DIV runs one non-restoring step per clock (DIV_STEPS_PER_CYCLE=1):
-    // DIV_ITERATIONS=40 grouped steps + the finalize edge = 41 clocks.
+    // two initialization cycles + DIV_ITERATIONS=40 grouped steps + the
+    // finalize edge = 43 clocks.
     // Fast ops are a three-stage registered path: product, prologue, norm.
     int lat = 0;
     int lat_max [0:19];
@@ -52,7 +53,7 @@ module besm6_fpu_unit_tb;
         case (o)
             FPU_PACK, FPU_UNPACK: expected_lat = 7;
             FPU_COUNT, FPU_ANX:   expected_lat = 1;
-            FPU_DIV:              expected_lat = -1;  // 1..41 (early stop)
+            FPU_DIV:              expected_lat = -1;  // 1..43 (early stop)
             default:              expected_lat = 2;
         endcase
     endfunction
@@ -147,8 +148,8 @@ module besm6_fpu_unit_tb;
             if (lat > lat_max[op_in])
                 lat_max[op_in] = lat;
             if (op_in == FPU_DIV) begin
-                if ((lat < 1) || (lat > 41))
-                    fail($sformatf("DIV latency %0d outside 1..41", lat));
+                if ((lat < 1) || (lat > 43))
+                    fail($sformatf("DIV latency %0d outside 1..43", lat));
             end else if (lat != expected_lat(op_in)) begin
                 fail($sformatf("op=%0d latency=%0d expected=%0d",
                                op_in, lat, expected_lat(op_in)));

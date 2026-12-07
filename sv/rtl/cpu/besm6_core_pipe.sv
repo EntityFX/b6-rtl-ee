@@ -575,8 +575,13 @@ module besm6_core_pipe #(
             halted_q           <= 1'b0;
             fault_q            <= 1'b0;
         end else begin
-            if (retire)
-                retired_q <= retired_q + 64'd1;
+            if (retire) begin
+                // 32+32 increment: the high half only changes on the low-half
+                // carry, keeping the 64-bit add off the retire path.
+                retired_q[31:0] <= retired_q[31:0] + 32'd1;
+                if (&retired_q[31:0])
+                    retired_q[63:32] <= retired_q[63:32] + 32'd1;
+            end
             if (fault_flush)
                 fault_q <= 1'b1;
             if (wb_unsupported_hit) begin
