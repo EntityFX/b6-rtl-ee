@@ -63,8 +63,10 @@ TARGETS = {
         "runner_profile": "8m33_vga",
         "math_off": True,
         "boundary": "fpga/tang138k/besm6_tang138k_vga_board_top.sv",
+        "read_slang_defines": ["BESM6_GOWIN_BUFG=1"],
+        "read_slang_sources": ["fpga/tang138k/gowin_clkdiv_blackbox.sv"],
         "required": ["fpga/tang138k/run_138k_full.ps1",
-                     "fpga/tang138k/tang138k_8m33.sdc",
+                     "fpga/tang138k/tang138k_8m33_vga.sdc",
                      "fpga/tang138k/tang138k_dock_vga_rgb666.cst"],
     },
     "tang138k-full-measurement": {
@@ -248,7 +250,11 @@ def _validate_binding(target: str, binding: dict[str, Any]) -> None:
     expected_read = ["read_slang", "--single-unit", "--unroll-limit", "16000"]
     if binding["math_off"]:
         expected_read += ["-D", "BESM6_NO_HOSTED_MATH=1"]
-    expected_read += ["-f", binding["filelist"], "--top", binding["top"]]
+    for define in binding.get("read_slang_defines", []):
+        expected_read += ["-D", define]
+    expected_read += ["-f", binding["filelist"]]
+    expected_read += binding.get("read_slang_sources", [])
+    expected_read += ["--top", binding["top"]]
     if reads != [expected_read]:
         raise ProfileError(f"{target}: recipe read_slang/hosted math options differ from binding")
 
