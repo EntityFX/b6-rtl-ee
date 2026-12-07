@@ -91,3 +91,6 @@ fpga/tang138k/besm6_tang138k_full_20m_pll_top.sv
 fpga/tang138k/besm6_tang138k_full_33m_pll_top.sv
 // 66.667 MHz "2x native" target (vendor PLLA required).
 fpga/tang138k/besm6_tang138k_full_66m_pll_top.sv
+// 66.667 MHz RGB666 board artifact: 40-bit boundary matching
+// tang138k_dock_vga_rgb666.cst (vendor PLLA required; see run_66m_gowin.tcl).
+fpga/tang138k/besm6_tang138k_vga_board_66m_top.sv
