@@ -275,6 +275,8 @@ module tb_besm6_os_boot;
   string dd_hex;
   string ms21_hex;
   string ms22_hex;
+  string drum1_bin;
+  string drum2_bin;
   string trace_path;
   int    clear_max;
   int    pult_max;
@@ -296,6 +298,8 @@ module tb_besm6_os_boot;
     dd_hex   = "";
     ms21_hex = "";
     ms22_hex = "";
+    drum1_bin = "";
+    drum2_bin = "";
     trace_path = "os_boot_trace.jsonl";
     clear_max = 40000;
     pult_max  = 8000000;
@@ -315,6 +319,8 @@ module tb_besm6_os_boot;
     if (!$value$plusargs("DD_HEX=%s", dd_hex)) dd_hex = "";
     if (!$value$plusargs("MS21_HEX=%s", ms21_hex)) ms21_hex = "";
     if (!$value$plusargs("MS22_HEX=%s", ms22_hex)) ms22_hex = "";
+    if (!$value$plusargs("DRUM1_BIN=%s", drum1_bin)) drum1_bin = "";
+    if (!$value$plusargs("DRUM2_BIN=%s", drum2_bin)) drum2_bin = "";
     if (!$value$plusargs("TRACE=%s", trace_path)) trace_path = "os_boot_trace.jsonl";
     if (!$value$plusargs("CLEAR_MAX=%d", clear_max)) clear_max = 40000;
     if (!$value$plusargs("PULT_MAX=%d", pult_max)) pult_max = 8000000;
@@ -954,7 +960,14 @@ module tb_besm6_os_boot;
 
     trace_open();
 
-    // Load images before the first pult-9 read.
+    // Load images before the first pult-9 read.  The raw drum images are
+    // loaded first; the DD boot-extract is a subset of drum 2 (drum 25) and
+    // overwrites the same words.  The DD helper also reads drum 1 zone 0 and
+    // drum 2 zones 28/29, which only the full raw images provide.
+    if (drum1_bin != "")
+      u_media.load_bin(0, drum1_bin);
+    if (drum2_bin != "")
+      u_media.load_bin(1, drum2_bin);
     if (dd_hex != "")
       u_media.load_hex(1, DD_ZONE, dd_hex, 35);
     if (ms21_hex != "")

@@ -164,6 +164,22 @@ class OsBootIcarusTests(unittest.TestCase):
         if build.returncode != 0:
             self.skipTest("boot-extract failed: " + (build.stdout + build.stderr)[-800:])
 
+        # The DD helper reads drum 1 zone 0 and drum 2 zones 28/29, which are
+        # outside the 35-zone drum-25 extract.  Pass the full raw .bin images
+        # so those reads return the same words as SIMH.
+        drum2_bin = None
+        try:
+            manifest = json.loads(
+                (images / "l1-boot-manifest.json").read_text(encoding="utf-8"))
+            for art in manifest.get("artifacts", []):
+                if art.get("role") == "dd-drum25" and art.get("source"):
+                    drum2_bin = Path(art["source"])
+                    break
+        except (OSError, ValueError):
+            drum2_bin = None
+        drum1_bin = (drum2_bin.with_name("dubdrum1.bin")
+                     if drum2_bin is not None else None)
+
         vvp_path = work / "os_boot.vvp"
         trace = work / "trace.jsonl"
         compile_cmd = [
@@ -183,6 +199,10 @@ class OsBootIcarusTests(unittest.TestCase):
             f"+TRACE={trace}",
             f"+DD_MAX={MAX_CYCLES}",
         ]
+        if drum1_bin is not None and drum1_bin.is_file():
+            run_cmd.append(f"+DRUM1_BIN={drum1_bin}")
+        if drum2_bin is not None and drum2_bin.is_file():
+            run_cmd.append(f"+DRUM2_BIN={drum2_bin}")
         run = subprocess.run(run_cmd, cwd=ROOT, capture_output=True, text=True,
                              timeout=1800)
         out = run.stdout + run.stderr
@@ -199,6 +219,10 @@ class OsBootIcarusTests(unittest.TestCase):
                       out)
         self.assertIsNotNone(m, out[-1500:])
         dd_ok, dd_why, dd_cycles, dd_pc = m.groups()
+        # The `0o175` sentinel check (`mem[077777]` vs `mem[0405]`) must pass;
+        # a stop at `0o216` is the old DD sentinel failure, not a valid run.
+        self.assertNotEqual(dd_pc, "216",
+                            "DD still halts at the 0o175 sentinel check")
 
         self.assertTrue(trace.is_file(), "trace file was not written")
         events = []
