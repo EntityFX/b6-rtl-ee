@@ -31,6 +31,7 @@ module besm6_core_pipe_mmu_tb;
 
     logic        fetch_req;
     logic [14:0] fetch_addr;
+    logic [16:0] fetch_paddr;
     logic        fetch_ready = 1'b1;
     logic [47:0] fetch_data;
     logic        fetch_fault = 1'b0;
@@ -38,6 +39,7 @@ module besm6_core_pipe_mmu_tb;
     logic        data_req;
     logic        data_write;
     logic [14:0] data_addr;
+    logic [16:0] data_paddr;
     logic [47:0] data_wdata;
     logic        data_ready = 1'b1;
     logic [47:0] data_rdata;
@@ -50,8 +52,19 @@ module besm6_core_pipe_mmu_tb;
     logic        ext_a_we = 1'b0, ext_r_we = 1'b0;
     logic        ext_halt = 1'b0, ext_trap = 1'b0;
     logic        ext_done = 1'b0;
+    logic        ext_native = 1'b1;
     logic        ext_busy, ext_done_o, ext_vec_valid, ext_super;
     logic [8:0]  ext_vec_addr;
+
+    // Directed native-service observations for the 032/033 ABI scenarios.
+    logic        svc_seen;
+    logic        svc_inflight_q;
+    logic [6:0]  svc_opcode;
+    logic [14:0] svc_ea;
+    logic [47:0] svc_a;
+    logic        svc_a_we;
+    logic [16:0] fetch_hi_seen;
+    logic [16:0] data_hi_seen;
 
     logic        irq = 1'b0;
     logic [8:0]  irq_vector = 9'd0;
@@ -76,6 +89,7 @@ module besm6_core_pipe_mmu_tb;
     logic [47:0] a, y;
     logic [5:0]  r;
     logic [14:0] k, c, ea, effective_addr;
+    logic        h;
     logic [224:0] m_flat;
 
     logic [1:0]  sup_mode;
@@ -94,14 +108,61 @@ module besm6_core_pipe_mmu_tb;
     logic [1:0]  mmu_fault_kind;
     logic [4:0]  mmu_fault_page;
 
-    // Physical memory.
-    logic [47:0] mem [0:32767];
-    assign fetch_data = mem[fetch_addr];
-    assign data_rdata = mem[data_addr];
+    // Physical memory.  17-bit / 128 Kwords, indexed by the full MMU paddr.
+    logic [47:0] mem [0:131071];
+    assign fetch_data = mem[fetch_paddr];
+    assign data_rdata = mem[data_paddr];
 
     always_ff @(posedge clk) begin
         if (data_req && data_write)
-            mem[data_addr] <= data_wdata;
+            mem[data_paddr] <= data_wdata;
+    end
+
+    // Sticky observations prove the high paddr bits reached the memory side.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            fetch_hi_seen <= 17'd0;
+            data_hi_seen  <= 17'd0;
+        end else begin
+            if (fetch_req && (fetch_paddr[16:15] != 2'b00))
+                fetch_hi_seen <= fetch_paddr;
+            if (data_req && (data_paddr[16:15] != 2'b00))
+                data_hi_seen <= data_paddr;
+        end
+    end
+
+    // Native 032/033 service: complete the request with a deterministic A
+    // value on reads, and no A write on writes.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            ext_done       <= 1'b0;
+            ext_a_in       <= 48'd0;
+            ext_a_we       <= 1'b0;
+            svc_seen       <= 1'b0;
+            svc_inflight_q <= 1'b0;
+            svc_opcode     <= 7'd0;
+            svc_ea         <= 15'd0;
+            svc_a          <= 48'd0;
+            svc_a_we       <= 1'b0;
+        end else begin
+            ext_done <= 1'b0;
+            ext_a_we <= 1'b0;
+            if (ext_req && !svc_inflight_q) begin
+                if ((ext_opcode == OP_S33) || (ext_opcode == OP_EXT)) begin
+                    svc_seen       <= 1'b1;
+                    svc_inflight_q <= 1'b1;
+                    svc_opcode     <= ext_opcode;
+                    svc_ea         <= ext_ea;
+                    svc_a          <= ext_a;
+                    svc_a_we       <= ext_ea[11];
+                    ext_a_in       <= 48'h123456789ABC;
+                    ext_a_we       <= ext_ea[11];
+                    ext_done       <= 1'b1;
+                end
+            end
+            if (!ext_req)
+                svc_inflight_q <= 1'b0;
+        end
     end
 
     besm6_core_pipe dut (
@@ -121,14 +182,17 @@ module besm6_core_pipe_mmu_tb;
         .ext_done_i(ext_done), .ext_a_i(ext_a_in), .ext_a_we_i(ext_a_we),
         .ext_r_i(ext_r_in), .ext_r_we_i(ext_r_we),
         .ext_halt_i(ext_halt), .ext_trap_i(ext_trap),
-        .ext_vector_i(1'b0), .ext_busy_o(ext_busy), .ext_done_o(ext_done_o),
+        .ext_vector_i(1'b0), .ext_native_i(ext_native),
+        .ext_busy_o(ext_busy), .ext_done_o(ext_done_o),
         .ext_vector_valid_o(ext_vec_valid), .ext_vector_addr_o(ext_vec_addr),
         .ext_supervisor_o(ext_super),
         .fetch_req_o(fetch_req), .fetch_addr_o(fetch_addr),
+        .fetch_paddr_o(fetch_paddr),
         .fetch_ready_i(fetch_ready), .fetch_data_i(fetch_data),
         .fetch_fault_i(fetch_fault),
         .data_req_o(data_req), .data_write_o(data_write),
-        .data_addr_o(data_addr), .data_wdata_o(data_wdata),
+        .data_addr_o(data_addr), .data_paddr_o(data_paddr),
+        .data_wdata_o(data_wdata),
         .data_ready_i(data_ready), .data_rdata_i(data_rdata),
         .store_word_o(), .store_buffer_flat_o(), .store_forward_hit_o(),
         .data_fault_i(1'b0),
@@ -146,7 +210,7 @@ module besm6_core_pipe_mmu_tb;
         .hazard_flush_id_ex_o(), .hazard_flush_ex_wb_o(),
         .fwd_a_o(), .fwd_y_o(), .fwd_r_o(), .fwd_c_o(), .fwd_m0_o(), .fwd_m1_o(),
         .retired_o(retired), .retire_o(commit),
-        .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(), .c_o(c), .c_active_o(),
+        .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(h), .c_o(c), .c_active_o(),
         .m_flat_o(m_flat),
         .pipe_unsupported_o(unsupported), .pipe_trap_o(trap),
         .pipe_fatal_o(), .pipe_halted_o(halt), .pipe_fault_o(),
@@ -192,9 +256,25 @@ module besm6_core_pipe_mmu_tb;
         else    mem[wa][47:24] = e;
     endtask
 
+    // Pack one RP descriptor (page j of a four-page RP register).  PADDR_W is
+    // 17 here, so ppn[6:5] are the two high physical-page bits.
+    function automatic logic [47:0] rp_desc(input int page, input int j);
+        logic [47:0] v;
+        v = 48'd0;
+        v[5*j +: 5] = page[4:0];
+        v[28 + j]   = page[5];
+        v[32 + j]   = page[6];
+        v[36 + j]   = page[7];
+        v[40 + j]   = page[8];
+        v[44 + j]   = page[9];
+        rp_desc = v;
+    endfunction
+
     localparam int OP_ATX  = 0;
     localparam int OP_MOD  = 2;
     localparam int OP_XTA  = 8;
+    localparam int OP_EXT  = 26;   // 032
+    localparam int OP_S33  = 27;   // 033
     localparam int OP_ATI  = 32;
     localparam int OP_ITA  = 34;
     localparam int OP_VTM  = 68;
@@ -204,6 +284,7 @@ module besm6_core_pipe_mmu_tb;
 
     int scenario;
     int cycles;
+    int boot_addr;
     bit trap_seen;
     logic [47:0] grp_wired_val;
 
@@ -227,8 +308,9 @@ module besm6_core_pipe_mmu_tb;
     assign grp_wired   = grp_wired_val;
 
     initial begin
-        for (int i = 0; i < 32768; i++) mem[i] = 48'd0;
+        for (int i = 0; i < 131072; i++) mem[i] = 48'd0;
         scenario = 1;
+        boot_addr = 15'o2010;
         user_ret_k = 0;
         user_ret_h = 0;
         psw_ret_k = 0;
@@ -361,13 +443,75 @@ module besm6_core_pipe_mmu_tb;
                 mem[15'o3002] = 48'h3;
                 mem[15'o2000] = 48'h1111;
             end
+            15: begin
+                // 033 write: right-half command; the next half must be 0o2011 L
+                // (sequential next word), not the guest vector 0o167.
+                boot_addr = 15'o2007;
+                poke(15'o2007, 0, OP_XTA, 0, 15'o3000);   // A = control
+                poke(15'o2007, 1, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 0, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 1, OP_S33, 0, 15'o2);      // 033 write drum2
+                poke(15'o2011, 0, OP_VTM, 2, 15'o1234);
+                poke(15'o2011, 1, OP_VTM, 3, 15'o5677);
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3000] = 48'h000000000001;
+            end
+            16: begin
+                // 033 read: the native acc_out must land in A and be stored by
+                // the immediately following ATX.
+                boot_addr = 15'o2007;
+                poke(15'o2007, 0, OP_XTA, 0, 15'o3000);
+                poke(15'o2007, 1, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 0, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 1, OP_S33, 0, 15'o4003);   // 033 read disk3 status
+                poke(15'o2011, 0, OP_ATX, 0, 15'o3001);   // store returned A
+                poke(15'o2011, 1, OP_VTM, 3, 15'o5677);
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3000] = 48'd0;
+            end
+            17: begin
+                // 032 (OP_EXT) takes the same native completion path.
+                boot_addr = 15'o2007;
+                poke(15'o2007, 0, OP_XTA, 0, 15'o3000);
+                poke(15'o2007, 1, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 0, OP_VTM, 1, 15'd0);
+                poke(15'o2010, 1, OP_EXT, 0, 15'o4003);   // 032 read (ext32 alias)
+                poke(15'o2011, 0, OP_ATX, 0, 15'o3001);
+                poke(15'o2011, 1, OP_VTM, 3, 15'o5677);
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3000] = 48'd0;
+            end
+            18, 19: begin
+                // 17-bit fetch/data path: map virtual page 2 (code) and page 6
+                // (data) to physical page 64 (18) or 127 (19).  The trap
+                // handler writes RP0 and RP1 descriptors, then IJ returns.
+                int page;
+                int phys;
+                page = (scenario == 18) ? 64 : 127;
+                phys = page * 1024;
+                boot_addr = 15'o2010;
+                mem[15'o0520] = rp_desc(page, 2);
+                poke(15'o2010, 0, OP_XTA, 0, 15'o0520);   // A = RP value
+                poke(15'o2011, 0, OP_UJ, 0, 15'o4000);    // user fetch, p2 zero
+                poke(15'o0500, 0, OP_XTA, 0, 15'o0520);
+                poke(15'o0501, 0, OP_MOD, 0, 15'o020);    // RP0 pages 0..3
+                poke(15'o0502, 0, OP_IJ, 3, 15'd0);       // return via M27
+                // Physical user code for virtual 0o4000 R (H=1 on return).
+                // The data load also uses virtual page 2, so it exercises the
+                // data-side 17-bit paddr without a second RP write.
+                poke(phys,     1, OP_XTA, 0, 15'o4002);   // load mapped data
+                poke(phys + 1, 0, OP_ATI, 0, 2);
+                poke(phys + 1, 1, OP_VTM, 7, 15'o1234);
+                poke(phys + 2, 0, OP_STOP, 0, 15'd0);
+                mem[phys + 2][23:0] = 15'o5677;           // data word at p2/o2
+            end
             default: begin end
         endcase
 
         repeat (3) @(posedge clk);
         rst <= 1'b0;
         boot_load <= 1'b1;
-        boot_k <= (scenario == 1) ? 15'o2010 : 15'o2010;
+        boot_k <= boot_addr[14:0];
         boot_h <= 1'b0;
         @(posedge clk);
         boot_load <= 1'b0;
@@ -384,6 +528,10 @@ module besm6_core_pipe_mmu_tb;
             8: begin user_ret_k = 15'o2012; user_ret_h = 0; end
             9: begin user_ret_k = 15'o2011; user_ret_h = 0; end
             11, 12: begin user_ret_k = 15'o2011; user_ret_h = 0; end
+            18, 19: begin
+                user_ret_k = 15'o2011; user_ret_h = 0;
+                psw_ret_k = 15'o2011; psw_ret_h = 0; psw_val = 15'o2;
+            end
             default: begin end
         endcase
 
@@ -400,13 +548,15 @@ module besm6_core_pipe_mmu_tb;
         end
 
         @(negedge clk);
-        $display("MMU_PIPE DONE scenario=%0d halted=%0d a=%h m1=%h m2=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h cycles=%0d",
-                 scenario, halt, a,
-                 m_flat[0 +: 15], m_flat[15 +: 15], m_flat[90 +: 15],
-                 m_flat[120 +: 15],
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
+                 scenario, halt, k, h, a,
+                 m_flat[0 +: 15], m_flat[15 +: 15], m_flat[30 +: 15],
+                 m_flat[90 +: 15], m_flat[120 +: 15],
                  mmu_grp, mmu_fault_kind, mmu_fault_page, mmu_eret,
                  mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu,
-                 mem[15'o6000], cycles);
+                 mem[15'o6000], mem[15'o3001],
+                 svc_seen, svc_opcode, svc_ea, svc_a, svc_a_we,
+                 fetch_hi_seen, data_hi_seen, cycles);
         $finish;
     end
 endmodule

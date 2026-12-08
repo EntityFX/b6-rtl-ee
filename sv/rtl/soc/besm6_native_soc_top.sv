@@ -10,34 +10,36 @@
 //   besm6_pult           TR1..TR7, pult-9 ROM, panel request
 //   besm6_os_media       TB drum/disk image backend (not synthesized)
 //
-// Privileged-command tap
-// ----------------------
-// The pipeline core already implements the architectural part of 002 (RP/RZ,
-// MGRP/GRP, RUU, GRP read) internally.  Addresses it does not implement, and
-// *all* 033/032 instructions, are classified by besm6_extracode as
-// supervisor/guest-vector transfers: xc_req_o never pulses, but
-// ext_vector_valid_o does.  This SoC taps that vector, presents one
-// cmd_valid pulse to besm6_native_io with the registered xc_opcode/ea/A, and
-// then replaces the guest-vector branch with the sequential next half-word.
-// The replacement uses only the existing boot_load/K/H port, so the core is
-// not modified beyond the two observation pass-throughs in
-// besm6_cpu_top_pipe.sv.
+// Privileged-command interfaces
+// -----------------------------
+// The pipeline core implements the architectural part of 002 (RP/RZ, MGRP/GRP,
+// RUU, GRP read) internally.  Addresses it does not implement still use the
+// legacy guest-vector tap below.  All 033/032 instructions now take the clean
+// native-completion path instead:
+//
+//   xc_native_i = 1 makes besm6_extracode request the external req/done
+//   service for OP_EXT (032) and OP_S33 (033) instead of asserting the guest
+//   vector.  The core holds the instruction in EX_REQ; this SoC pulses
+//   native_io.cmd_valid once with the registered opcode/EA/A, then returns
+//   native_io.done/acc_out/acc_we on xc_done_i/xc_a_i/xc_a_we_i.  The core
+//   commits A on reads and advances to the sequential next half on both reads
+//   and writes.  The abandoned guest-vector fetch stream is flushed by the
+//   core's normal extracode EX redirect.
+//
+// The legacy 002 tap remains for OP_MOD addresses the core does not own.  It
+// still substitutes the guest-vector branch with the sequential next half and
+// is mutually excluded with the 032/033 command at native_io.cmd_valid.
 //
 // Limits, deliberately not hidden
 // -------------------------------
-//  * A 033/032 *read* result is produced on native_io.acc_out, but the
-//    pipeline has no A write-back path for a guest-vector transfer.  The CPU
-//    therefore keeps the old A.  This is the first ABI blocker for a full L1
-//    boot.  A future core port (native privileged completion) must latch
-//    acc_out into A and replace the vector.
 //  * 002 020..037/0100..0177/0237 are intercepted inside the core and never
-//    reach this tap.  In particular the core's MGRP cannot be observed here,
+//    reach the tap.  In particular the core's MGRP cannot be observed here,
 //    so besm6_native_io.irq still has an all-zero mask.  GRP device bits are
 //    fed to the core through grp_wired_i so 002 0237 sees devices, but the
 //    interrupt mask path needs the same core ABI port.
-//  * The pipeline exposes only 15-bit physical addresses, so MEM_PROFILE=2
-//    instantiates 128K but the core can only reach the first 32K until the
-//    high MMU paddr bits are passed through.
+//  * The core now exposes a full 17-bit MMU paddr (fetch_paddr_o/mem_paddr_o);
+//    this SoC uses it for the bus and gates the low-memory switch panel on
+//    paddr[16:15] == 0, so pages 64 and 127 reach the 128K sim memory.
 //  * This module is simulation-only: besm6_mem_sim128k refuses SYNTHESIS.
 `ifndef BESM6_NATIVE_SOC_TOP_SV
 `define BESM6_NATIVE_SOC_TOP_SV
@@ -374,6 +376,7 @@ module besm6_native_soc_top #(
   // CPU boundary.
   // ---------------------------------------------------------------------------
   logic [14:0] cpu_fetch_addr;
+  logic [16:0] cpu_fetch_paddr;
   logic        cpu_fetch_req;
   logic        cpu_fetch_ready;
   logic [47:0] cpu_fetch_data;
@@ -382,6 +385,7 @@ module besm6_native_soc_top #(
   logic        cpu_mem_req;
   logic        cpu_mem_write;
   logic [14:0] cpu_mem_addr;
+  logic [16:0] cpu_mem_paddr;
   logic [47:0] cpu_mem_wdata;
   logic [5:0]  cpu_mem_be;
   logic [1:0]  cpu_mem_size;
@@ -427,13 +431,20 @@ module besm6_native_soc_top #(
                           pult_cpu_boot ? pult_boot_h : ext_boot_h_i;
 
   // Panel access is physical and supervisor-only.
+  // The switch-register panel is physical low memory only.  A 17-bit MMU
+  // address with high bits set must go to DRAM, never aliases to TR1..TR7.
   wire panel_fetch_hit = cpu_fetch_req && mmu_supervisor_o &&
-                         (cpu_fetch_addr >= 15'd1) &&
-                         (cpu_fetch_addr <= 15'd7);
+                         (cpu_fetch_paddr[16:15] == 2'b00) &&
+                         (cpu_fetch_paddr[14:0] >= 15'd1) &&
+                         (cpu_fetch_paddr[14:0] <= 15'd7);
   wire panel_data_hit  = cpu_mem_req && !cpu_mem_write && mmu_supervisor_o &&
-                         (cpu_mem_addr >= 15'd1) && (cpu_mem_addr <= 15'd7);
+                         (cpu_mem_paddr[16:15] == 2'b00) &&
+                         (cpu_mem_paddr[14:0] >= 15'd1) &&
+                         (cpu_mem_paddr[14:0] <= 15'd7);
   wire panel_write_hit = cpu_mem_req && cpu_mem_write && mmu_supervisor_o &&
-                         (cpu_mem_addr >= 15'd1) && (cpu_mem_addr <= 15'd7);
+                         (cpu_mem_paddr[16:15] == 2'b00) &&
+                         (cpu_mem_paddr[14:0] >= 15'd1) &&
+                         (cpu_mem_paddr[14:0] <= 15'd7);
 
   // ---------------------------------------------------------------------------
   // CPU <-> bus adaptation, with the physical panel bypass.
@@ -455,7 +466,7 @@ module besm6_native_soc_top #(
   logic        bus_data_error;
 
   assign bus_fetch_req  = cpu_fetch_req && !panel_fetch_hit;
-  assign bus_fetch_addr = {9'd0, cpu_fetch_addr};
+  assign bus_fetch_addr = {7'd0, cpu_fetch_paddr};
   assign cpu_fetch_ready = panel_fetch_hit ? 1'b1 : bus_fetch_ready;
   assign cpu_fetch_data  = panel_fetch_hit ? panel_fetch_word
                                            : bus_fetch_rdata;
@@ -463,7 +474,7 @@ module besm6_native_soc_top #(
 
   assign bus_data_req   = cpu_mem_req && !panel_data_hit && !panel_write_hit;
   assign bus_data_write = cpu_mem_write;
-  assign bus_data_addr  = {9'd0, cpu_mem_addr};
+  assign bus_data_addr  = {7'd0, cpu_mem_paddr};
   assign bus_data_wdata = cpu_mem_wdata;
   assign bus_data_be    = cpu_mem_be;
   assign bus_data_size  = cpu_mem_size;
@@ -510,14 +521,21 @@ module besm6_native_soc_top #(
   logic [6:0]  tap_op_q;
   logic [14:0] tap_ea_q;
   logic [47:0] tap_a_q;
+  logic        xc_cmd_valid;
+  logic [5:0]  xc_cmd_opcode;
+  logic [14:0] xc_cmd_aex;
+  logic [47:0] xc_cmd_acc;
+  logic        xc_cmd_pending_q;
+  logic        xc_native_done;
   logic        core002_pending_q;
   logic [7:0]  core002_addr_q;
   logic [47:0] core002_data_q;
   logic        extvec_seen_q;
   wire         extvec_pulse = cpu_extvec_commit && !extvec_seen_q;
 
-  // Recognise only the three native opcodes.  The pipeline sends OP_MOD
-  // addresses it does not own, plus every 033/032, through the guest vector.
+  // The legacy tap remains for OP_MOD (002) addresses the core does not own.
+  // 032/033 no longer appear here: xc_native_i routes them through the clean
+  // ext req/done service, so the CPU never asserts the guest vector for them.
   wire tap_native = cpu_xc_vector_valid &&
                     ((cpu_xc_opcode == 7'o2) ||
                      (cpu_xc_opcode == 7'o33) ||
@@ -539,13 +557,38 @@ module besm6_native_soc_top #(
       tap_cmd_opcode      <= 6'd0;
       tap_cmd_aex         <= 15'd0;
       tap_cmd_acc         <= 48'd0;
+      xc_cmd_valid        <= 1'b0;
+      xc_cmd_opcode       <= 6'd0;
+      xc_cmd_aex          <= 15'd0;
+      xc_cmd_acc          <= 48'd0;
+      xc_cmd_pending_q    <= 1'b0;
       fix_load_q          <= 1'b0;
       fix_k_q             <= 15'd0;
       fix_h_q             <= 1'b0;
     end else begin
       tap_cmd_valid <= 1'b0;
+      xc_cmd_valid  <= 1'b0;
       fix_load_q    <= 1'b0;
       extvec_seen_q <= cpu_extvec_commit;
+
+      // Native privileged completion (032/033): the CPU holds the
+      // instruction in EX_REQ until xc_done_i.  Issue exactly one one-cycle
+      // native_io command for the request, deferred while the tap or a DMA
+      // owns native_io.  xc_cmd_pending_q both prevents a duplicate command
+      // and gates the completion below.
+      if (!cpu_xc_req) begin
+        xc_cmd_pending_q <= 1'b0;
+      end else if (!xc_cmd_pending_q && !native_busy_o &&
+                   !tap_cmd_pending_q && !tap_cmd_valid &&
+                   !core002_pending_q &&
+                   ((cpu_xc_opcode == 7'o33) ||
+                    (cpu_xc_opcode == 7'o32))) begin
+        xc_cmd_valid     <= 1'b1;
+        xc_cmd_pending_q <= 1'b1;
+        xc_cmd_opcode    <= cpu_xc_opcode[5:0];
+        xc_cmd_aex       <= cpu_xc_ea;
+        xc_cmd_acc       <= cpu_xc_a;
+      end
 
       // Rising edge of a native guest vector.
       if (tap_native && !tap_vec_seen_q) begin
@@ -559,8 +602,10 @@ module besm6_native_soc_top #(
       if (!cpu_xc_vector_valid)
         tap_vec_seen_q <= 1'b0;
 
-      // One-cycle command pulse, deferred while a previous DMA is busy.
-      if (tap_cmd_pending_q && !native_busy_o) begin
+      // One-cycle command pulse, deferred while a previous DMA or a native
+      // 032/033 completion owns native_io.
+      if (tap_cmd_pending_q && !native_busy_o &&
+          !xc_cmd_pending_q && !xc_cmd_valid) begin
         tap_cmd_valid  <= 1'b1;
         tap_cmd_opcode <= (tap_op_q == 7'o33) ? 6'o33 :
                           (tap_op_q == 7'o32) ? 6'o32 : 6'o02;
@@ -578,7 +623,8 @@ module besm6_native_soc_top #(
         core002_addr_q    <= cpu_reg002_addr;
         core002_data_q    <= cpu_reg002_data;
       end else if (core002_pending_q && !tap_cmd_pending_q &&
-                   !tap_cmd_valid && !tap_native && !native_busy_o) begin
+                   !tap_cmd_valid && !xc_cmd_pending_q &&
+                   !xc_cmd_valid && !tap_native && !native_busy_o) begin
         tap_cmd_valid     <= 1'b1;
         tap_cmd_opcode    <= 6'o02;
         tap_cmd_aex       <= {7'd0, core002_addr_q};
@@ -600,16 +646,29 @@ module besm6_native_soc_top #(
     end
   end
 
-  assign native_cmd_valid_o  = tap_cmd_valid;
-  assign native_cmd_opcode_o = tap_cmd_opcode;
-  assign native_cmd_ea_o     = tap_cmd_aex;
-  assign native_cmd_acc_o    = tap_cmd_acc;
+  // One native_io command stream: the 002 tap and the 032/033 native
+  // completion are mutually excluded by their pending/valid handshakes above.
+  wire        native_cmd_valid_w  = tap_cmd_valid | xc_cmd_valid;
+  wire [5:0]  native_cmd_opcode_w = tap_cmd_valid ? tap_cmd_opcode
+                                                  : xc_cmd_opcode;
+  wire [14:0] native_cmd_ea_w     = tap_cmd_valid ? tap_cmd_aex
+                                                  : xc_cmd_aex;
+  wire [47:0] native_cmd_acc_w    = tap_cmd_valid ? tap_cmd_acc
+                                                  : xc_cmd_acc;
+
+  assign native_cmd_valid_o  = native_cmd_valid_w;
+  assign native_cmd_opcode_o = native_cmd_opcode_w;
+  assign native_cmd_ea_o     = native_cmd_ea_w;
+  assign native_cmd_acc_o    = native_cmd_acc_w;
+  // A native 032/033 completion is only valid for the command this CPU
+  // actually issued, never for an older tap/DMA done pulse.
+  assign xc_native_done      = native_done_o && xc_cmd_pending_q;
   assign tap_vec_valid_o     = cpu_xc_vector_valid;
   assign tap_vec_addr_o      = cpu_xc_vector_addr;
   assign tap_opcode_o        = cpu_xc_opcode;
   assign tap_ea_o            = cpu_xc_ea;
   assign tap_acc_o           = cpu_xc_a;
-  assign tap_issued_o        = tap_cmd_valid;
+  assign tap_issued_o        = native_cmd_valid_w;
   assign tap_retire_o        = extvec_pulse;
   assign tap_retire_k_o      = k_o;
   assign tap_retire_h_o      = h_o;
@@ -631,10 +690,10 @@ module besm6_native_soc_top #(
   ) u_native_io (
     .clk(clk),
     .rst(rst),
-    .cmd_valid(tap_cmd_valid),
-    .cmd_opcode(tap_cmd_opcode),
-    .aex(tap_cmd_aex),
-    .acc_in(tap_cmd_acc),
+    .cmd_valid(native_cmd_valid_w),
+    .cmd_opcode(native_cmd_opcode_w),
+    .aex(native_cmd_ea_w),
+    .acc_in(native_cmd_acc_w),
     .supervisor(1'b1),
     .enable(1'b1),
     .ext32_en(1'b1),
@@ -937,6 +996,7 @@ module besm6_native_soc_top #(
     .boot_h_i(core_boot_h),
 
     .fetch_addr_o(cpu_fetch_addr),
+    .fetch_paddr_o(cpu_fetch_paddr),
     .fetch_req_o(cpu_fetch_req),
     .fetch_ready_i(cpu_fetch_ready),
     .fetch_data_i(cpu_fetch_data),
@@ -945,6 +1005,7 @@ module besm6_native_soc_top #(
     .mem_req_o(cpu_mem_req),
     .mem_write_o(cpu_mem_write),
     .mem_addr_o(cpu_mem_addr),
+    .mem_paddr_o(cpu_mem_paddr),
     .mem_wdata_o(cpu_mem_wdata),
     .mem_be_o(cpu_mem_be),
     .mem_size_o(cpu_mem_size),
@@ -962,15 +1023,16 @@ module besm6_native_soc_top #(
     .xc_return_h_o(cpu_xc_return_h),
     .xc_supervisor_o(cpu_xc_supervisor),
     .xc_privileged_o(cpu_xc_privileged),
-    .xc_done_i(1'b0),
-    .xc_a_i(48'd0),
-    .xc_a_we_i(1'b0),
+    .xc_done_i(xc_native_done),
+    .xc_a_i(nat_acc_out),
+    .xc_a_we_i(nat_acc_we),
     .xc_r_i(6'd0),
     .xc_r_we_i(1'b0),
     .xc_halt_i(1'b0),
     .xc_trap_i(1'b0),
     .xc_unsupported_i(1'b0),
     .xc_vector_i(1'b0),
+    .xc_native_i(1'b1),
     .xc_intercept_set_i(1'b0),
     .ext_vector_valid_o(cpu_xc_vector_valid),
     .ext_vector_addr_o(cpu_xc_vector_addr),

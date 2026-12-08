@@ -36,6 +36,10 @@ module besm6_extracode (
   input  logic        privileged_i,
   // 0: external req/done service handshake; 1: guest supervisor vector.
   input  logic        vector_mode_i,
+  // Native privileged completion: when high, 032/033 use the external
+  // req/done service instead of the guest supervisor vector.  Other
+  // supervisor opcodes keep their vector path.
+  input  logic        native_completion_i = 1'b0,
 
   // External service wrapper handshake.  Results are sampled only with done.
   input  logic        ext_done_i,
@@ -109,6 +113,8 @@ module besm6_extracode (
   logic        is_vector20;
   logic        is_supervisor;
   logic        is_known_ext;
+  logic        is_native_privileged;
+  logic        take_vector;
   logic        start_service;
 
   // Supervisor vectors: fixed 0x170/0x171 for the reserved *20/*21 forms and
@@ -135,12 +141,29 @@ module besm6_extracode (
                          (opcode_i == OP_S20) ||
                          (opcode_i == OP_S21);
 
+  // 032 is OP_EXT and 033 is OP_S33.  When the platform provides a native
+  // completion path, those two use the external req/done service.  A native
+  // request deliberately takes priority over vector_mode_i, because the SoC
+  // must be able to suppress the guest vector for these decoded commands.
+  // `=== 1'b1` keeps an omitted port (floating X in some simulators) on the
+  // historical vector path rather than turning take_vector into X.
+  assign is_native_privileged = (native_completion_i === 1'b1) &&
+                                 ((opcode_i == OP_EXT) ||
+                                  (opcode_i == OP_S33));
+  // Supervisor opcodes take their vector even though OP_IJ (74) is outside the
+  // ordinary E50..E77 compact range.  vector_mode_i only extends the vector
+  // route to known ordinary extracodes; unknown codes still trap below.
+  assign take_vector = is_vector20 ||
+                       (is_supervisor && !is_native_privileged) ||
+                       (is_known_ext && vector_mode_i &&
+                        !is_native_privileged);
+
   // The first service cycle is still EX_IDLE at the accepting edge.  Report it
   // busy combinationally so the core does not advance to COMPLETE before the
   // external request has even been issued.
   assign start_service = (state_q == EX_IDLE) && start_i &&
-                         !is_halt && !is_reserved && !is_vector20 &&
-                         !is_supervisor && is_known_ext && !vector_mode_i;
+                         !is_halt && !is_reserved && !take_vector &&
+                         is_known_ext;
   assign busy_o = (state_q == EX_REQ) || start_service;
   assign req_o  = (state_q == EX_REQ);
   // halt/trap/unsupported are terminal boundaries, not successful service
@@ -243,7 +266,7 @@ module besm6_extracode (
             end else if (is_reserved) begin
               trap_q  <= 1'b1;
               state_q <= EX_DONE;
-            end else if (is_vector20 || is_supervisor) begin
+            end else if (take_vector) begin
               vector_q <= 1'b1;
               sup_q    <= 1'b1;
               vec_q    <= vector_for(opcode_i);
@@ -254,11 +277,6 @@ module besm6_extracode (
               trap_q  <= 1'b1;
               unsup_q <= 1'b1;
               state_q <= EX_DONE;
-            end else if (vector_mode_i) begin
-              vector_q <= 1'b1;
-              sup_q    <= 1'b1;
-              vec_q    <= vector_for(opcode_i);
-              state_q  <= EX_DONE;
             end else begin
               state_q <= EX_REQ;
             end

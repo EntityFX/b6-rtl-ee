@@ -23,19 +23,23 @@ Minimal core pass-throughs (no pipeline logic changed):
 
 ## Wiring
 
-### CPU / native privileged tap
+### CPU / native privileged completion
 
 The pipeline core owns the architectural part of `002` (RP/RZ, MGRP/GRP,
-RUU, GRP read) and treats supervisor `002`, `033` and `032` as guest-vector
-transfers (`xc_req_o` never pulses, `ext_vector_valid_o` does).  The SoC:
+RUU, GRP read).  For `033` and `032` it now exposes the clean extracode
+req/done service with `xc_native_i = 1`: `besm6_extracode` suppresses the
+guest vector for `OP_S33`/`OP_EXT`, holds the instruction in `EX_REQ`, and
+waits for `xc_done_i`.  The SoC:
 
-1. taps the rising edge of `ext_vector_valid_o` for opcodes `002/033/032`;
-2. presents one `cmd_valid` pulse to `besm6_native_io` with the registered
+1. issues one `cmd_valid` pulse to `besm6_native_io` with the registered
    `xc_opcode/ea/A`, `supervisor=1`, `ext32_en=1`;
-3. on the exact vector retirement (`ext_vector_commit_o`, edge-detected)
-   replaces the guest-vector branch with the sequential next half-word using
-   the existing `boot_load_i/K/H` port.  This is why no pipeline internals were
-   touched.
+2. returns `native_io.done`, `acc_out` and `acc_we` on
+   `xc_done_i/xc_a_i/xc_a_we_i`; the core commits A on reads and advances to
+   the sequential next half on reads and writes, flushing the abandoned
+   guest-vector fetch stream through the normal extracode EX redirect;
+3. keeps the legacy `002` guest-vector tap for OP_MOD addresses the core does
+   not own.  The tap and native 032/033 command share one mutually-exclusive
+   `native_io.cmd_valid` stream.
 
 The core's internal `002 036/037` writes never reach that vector.  The SoC
 therefore mirrors `reg002_we_o` for addresses `036/037` into `native_io` so its
@@ -78,9 +82,10 @@ The SoC supports both pult paths:
 ### Memory
 
 `MEM_PROFILE=2` instantiates `besm6_mem_sim128k` (`131072 x 48`, 17-bit word
-address) behind `besm6_bus` + `besm6_mem_controller`.  The pipeline currently
-exposes only 15-bit physical addresses, so the upper 2 bits are wired but not
-reachable from the core yet.
+address) behind `besm6_bus` + `besm6_mem_controller`.  The pipeline now exposes
+the full MMU `fetch_paddr_o`/`mem_paddr_o` 17-bit outputs; the SoC uses them
+for the bus and gates the low-memory switch panel on `paddr[16:15] == 0`.
+Pages 64/127 are covered by the core-MMU directed scenarios 18/19.
 
 ### Media
 
@@ -150,75 +155,71 @@ What works:
 * native `033` drum DMA and the media/bus/memory path (used by the pult
   sequencer and by the DD when it reaches a device).
 
-The opt-in pytest runner reports:
+The current opt-in run (3,000,000 DD cycles) reports:
 
 ```
 OSBOOT_L1_REPORT
   pult_pages=32/32
-  dd_ok=1 dd_why=halt dd_cycles=1631713 dd_pc=0o216
-  trace_events=36 privileged=0
-  first_privileged=none
-  simh_trace_coverage=0.0
-  first_divergence={'op': 'delete', 'goldRange': [0, 347],
-                    'gold': ['IO:033:write:drum2', 'IO:033:write:drum1',
+  dd_ok=0 dd_why=timeout dd_cycles=3000000 dd_pc=0o351
+  trace_events=46 privileged=32
+  first_privileged=io 033 write drum2 pc=0o2
+  first_divergence={'goldRange': [1, 347],
+                    'gold': ['IO:033:write:drum1',
                              'REG:002:read:GRP', ...], 'cand': []}
 ```
 
-The 32 pult page loads are recorded as `033 drum2` events (the documented
-sequencer performs the same page reads), so the trace has 36 events
-(32 pult + PC/window).  The DD emits **no** privileged `002/033` event.
+The DD now passes the old `0o103` STOP path and reaches the real native
+command.  The native 033 write at `0o347 R` completes and execution continues
+at `0o350 L`; the first 033 read is:
 
-## First divergence vs SIMH
+```
+OSBOOT_FIRST_033_READ cyc=2053459 ea=0o4035 op=0o33 target=ERROR_OSHM
+```
 
-The golden trace (`docs/traces/os-dubna/trace.jsonl`) after `pc 0o1000` has
-its first DD device event at:
+The core then executes the `0o351` GRP poll loop and times out there.  The
+SIMH trace shows the same loop:
 
-* `002 020` (RP0) at `PC 0o25416`, half R;
-* `033 34` / MPRP at `0o25473`;
-* `033 1` (drum 1) at `0o347`.
+```
+00351 L: 00 002 0237 mod 237          GRP = 0010 0000 0000 1000
+00351 R: 01 011 0702 aax 702(1)      ACC = 0000 ...
+00352 L: 14 27 00355 u1a 355(14)
+00353 L: 05 37 00000 vlm (5)
+...
+      GRP = 0410 0000 0000 1000      # drum2-free transition
+00352 L: ...                          U1A taken -> 00355
+00355 L: 00 033 4035 ext 4035
+```
 
-Our trace has **no privileged `002/033` event at all**.  The DD executes the
-entry at `1000` and `25403`, takes the `VJM 25646(13)` call at `25407`, runs
-the memory loop at `25646..25652`, exits through `25653 UJ 1273`, and finally
-halts at `PC 0o216` after 1,631,713 cycles / 200,409 retired instructions.
-It never executes the golden `002 RP0` at `PC 0o25416`.  The first missing
-token from the SIMH comparator is therefore the DD's first `002 020` /
-`033` sequence; the first observed stop is the `PC 0o216` path.
+Our RTL reaches the same `0o355` 033 read once, then re-enters the `0o351`
+poll.  The remaining difference is the **GRP device-readiness/timer bit
+transition**, not the native completion path: SIMH's GRP is
+`0x0000008000000200` initially and gains bit 44 (`0x0000100000000000`) when
+the drum operation frees, while our `native_io` GRP reset value is
+`0x0000300018000000` (drum/channel free bits set at reset).  The loop's
+floating `AAX` test therefore does not see the expected edge.  This is a
+device-model/readiness blocker.
 
-The `VJM` return address and the `V1M` loop both work: `I13 = 0o25410` at
-`0o25652`, and the right-half `UJ 0(13)` returns to `25410`.  Execution then
-reaches the `VJM 103(13)` at `0o25412`, which sets `I13 = 0o25413` and calls
-the routine at `0o103`.  That routine **does not return**: it stops at
-`0o216` with `STOP 52525` (stop-code field `0o52525`) instead of returning to
-`25413`/`25416`.
-
-So the first concrete divergence is the **`0o103` initialization/diagnostic
-routine called from `0o25412`**: it takes the STOP path at `0o216`, while the
-golden DD returns to `25413` and reaches the first `002 020` at `25416`.
-This happens before any `033`/device access, so it is a condition/register
-check inside DD, not a native-I/O response.
+Trace-only caveat: the 32 pult page loads are still emitted as synthetic
+`033 drum2` events, while the golden pult sequence contains drum1/GRP/PRP
+events.  The SIMH comparator therefore stops in the pult phase.  The DD
+native events are now captured in the ODT/1 stream when the native command
+issues at a sampled edge; the instruction-level ring is authoritative for
+the `0o347`/`0o350`/`0o351` window.
 
 Concrete blockers, in priority order:
 
-1. **Native 033/032 read completion.** `besm6_native_io` produces the read
-   value on `acc_out`, but the pipeline has no A-writeback for a guest-vector
-   transfer.  A core native-completion port is required for `002 0237`-style
-   reads and for `033 4173/4155` console reads.  Writes and DMA work today.
-2. **002 read/write observability beyond 036/037.** `002 020..033`,
-   `002 0237` and the ABI `M[021]/M[027]` path are internal to the core.  We
-   now mirror 002 writes, but the OS's RP/RZ readback and trap path must be
-   compared against the ABI implementation (the first golden event is an RP0
-   write, so this is measurable on the next run).
-3. **The 128K upper physical address bits.** The pipeline exposes 15-bit
-   physical addresses; `MEM_PROFILE=2` instantiates 128K but the DD cannot
-   reach pages above 32K until the high MMU paddr bits are passed through.
-4. **Pult CPU path stop.** With `PULT_SEQUENCER=0`, the CPU pult-9 loop loads
-   32/32 pages but does not reach `STOP 1` at word 5; it runs into the low
-   memory/vector area.  The harness therefore uses the documented sequencer
-   for the first L1 run.  This is a separate pult/core divergence to fix.
-5. **0501 / MGRP.** The IRQ/vector interface and `0501` mapping are wired,
-   and 002 036/037 are mirrored into `native_io`; the external-vector edge on
-   the ABI side is still marked deferred in `docs/native-mmu-integration.md`.
+1. **GRP/device readiness for the `0o351` poll.** Match SIMH's drum-free /
+   timer bit transitions (or implement the missing drum completion edge) so
+   the loop exits consistently and reaches the console.
+2. **002/MGRP/IRQ observability.** The OS still has `irq=0`; the core's
+   MGRP and external interrupt path need the same ABI completion/observability
+   treatment as 033/032.
+3. **Pult CPU path stop.** With `PULT_SEQUENCER=0`, the CPU pult-9 loop loads
+   32/32 pages but does not reach `STOP 1` at word 5.  The harness uses the
+   documented sequencer for L1.
+4. **Pult trace fidelity.** The synthetic 32-page pult trace should be
+   replaced by the actual pult-9 002/033 sequence if full golden comparison is
+   required.
 
 ## Testing
 
@@ -230,8 +231,9 @@ python -X utf8 -m pytest tests/test_besm6_mem_sim128k.py -q
 python -X utf8 -m pytest tests/test_besm6_os_boot.py -q
 ```
 
-`tests/test_besm6_native_io` (6), `test_besm6_pult` (8),
-`test_besm6_core_pipe_mmu` (4), `test_besm6_cpu_top_pipe_lockstep` (4) and
-`test_besm6_mem_sim128k` (5) pass.  The opt-in L1 runner reports
-`pult_pages=32/32`, `first_privileged=none`, and a SIMH comparator first
-divergence at the DD's first missing `002/033` sequence.
+`tests/test_besm6_native_io`, `test_besm6_pult`,
+`test_besm6_core_pipe_mmu` (scenarios 15-19 now cover 033 write/read, 032,
+and 17-bit page 64/127), `test_besm6_cpu_top_pipe_lockstep` and
+`test_besm6_mem_sim128k` pass.  The opt-in L1 runner reports
+`pult_pages=32/32`, the real DD 033 write/read events, and times out in the
+`0o351` GRP/device-readiness poll after the first `033 4035` read.
