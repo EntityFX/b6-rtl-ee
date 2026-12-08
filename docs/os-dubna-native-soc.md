@@ -135,13 +135,16 @@ python -X utf8 -m pytest tests/test_besm6_os_boot.py -q -s
 
 ## L1 result after the GRP / `002 0237` fix
 
-Opt-in run (`BESM6_OS_BOOT=1`, `BESM6_OS_BOOT_CYCLES=3500000`, Icarus):
+Before the `0o175` sentinel fix, the opt-in run
+(`BESM6_OS_BOOT=1`, `BESM6_OS_BOOT_CYCLES=3500000`, Icarus) reported:
 
 ```
 OSBOOT_PULT_PAGES ok=32/32
 OSBOOT_FIRST_033_READ cyc=1783105 ea=0o4035 op=0o33 target=ERROR_OSHM
 OSBOOT_PHASE dd ok=1 why=halt cycles=1794987 pc=0o216 h=1 halted=1 retired=203234
 ```
+
+(See "New L1 result" below for the state after the sentinel fix.)
 
 The `0o351` poll now exits.  At the poll the GRP is `0x108000000200`
 (drum2-FREE bit 44 + timer bit 39 + slow-clock bit 9), the `AAX 702(1)`
@@ -182,30 +185,72 @@ stay coherent.  `native_io.irq` is still not exercised by the L1 path
 (`irq=0`); the external `0501` interrupt delivery remains untested, not
 proven working.  Documented in `besm6_native_soc_top.sv`.
 
-### First divergence after the fix / next blocker
+### The `0o175` sentinel check and the raw-drum load
 
-After the poll, the DD helper runs its post-read verification:
+The DD helper verifies each transferred zone by comparing the last word of the
+read (`memory[0o77777]`) with the sentinel at `memory[0o405]`:
 
 ```
-00175 L: xta -1              ; ACC = memory[0o77777]
-00175 R: aex 405(14)         ; ACC ^= memory[0o405]
-00176 L: uza 217(14)         ; branch iff ACC == 0
+00175 L: xta -1          ; ACC = memory[0o77777]
+00175 R: aex 405(14)     ; ACC ^= memory[0o405]
+00176 L: uza 217(14)     ; branch iff ACC == 0
 ```
 
-SIMH finds `memory[0o77777] == memory[0o405] == 0x2103_3470_2224_7120`
-and branches to `0o217`.  The RTL has `memory[0o77777] = 0` and
-`memory[0o405] = 0x4437_3849_4e50` ('D78INP'), so `UZA` falls through and
-the boot reaches `0o216` `STOP 52525` (the DD error/trap stop).
+SIMH's drum debug for the read just before the check is:
 
-That is the next device/loader blocker: the DD drum read does not place the
-same zone data (in particular the top memory word `0o77777` used as the
-check sentinel) that SIMH has.  It is not a GRP-free / poll problem.
+```
+### read drum 20 zone 35 mem 76000-77777   ; controller 2, zone 29
+### read drum 20 zone 34 mem 76000-77777   ; controller 2, zone 28
+### read drum 10 zone 00 mem 76000-77777   ; controller 1, dubdrum1 zone 0
+```
+
+The last read wins for page 31, and `dubdrum1.bin` zone 0 data word 1023 is
+`0x4437_3849_4e50` (`"D78INP"`), which equals `memory[0o405]`.  So the
+sentinel word is written by the **DD helper's controller-1 drum read**, not by
+the pult: the pult's zone 31 (drum 25 zone 191) data[1023] is zero in both
+SIMH and the RTL.
+
+The RTL executed the same three commands (`033 ea=2 acc=...7f074`,
+`...7f070`, then `033 ea=1 acc=0x00800007f000` at cycle 1,793,876), but the
+harness only loaded the 35-zone drum-25 extract from `dubdrum2.bin` into media
+bank 1.  Media bank 0 (drum 1 / `dubdrum1.bin`) was empty, so the third DMA
+wrote `0` to `memory[0o77777]` and the check fell through to `0o216`
+`STOP 52525`.
+
+Fix:
+
+* `sv/tb/besm6_os_media.sv` gains `load_bin()`, which loads a full raw SIMH
+  `.bin` (8-byte little-endian words, parity byte above bit 47) into a bank.
+* `sv/tb/tb_besm6_os_boot.sv` accepts `+DRUM1_BIN=` and `+DRUM2_BIN=` and
+  loads them into banks 0 and 1 before the DD boot-extract.
+* `tests/test_besm6_os_boot.py` derives the raw paths from the boot-extract
+  manifest and passes them; it now also asserts that the DD run does not stop
+  at `0o216`.
+* `tests/test_besm6_os_media.py` + `sv/tb/besm6_os_media_tb.sv` are a directed
+  regression for the little-endian/parity handling of `load_bin`.
+
+### New L1 result (3.5M cycles)
+
+With the raw drums loaded, the `0o175` check passes and the boot no longer
+halts at `0o216`:
+
+```
+OSBOOT_PULT_PAGES ok=32/32
+OSBOOT_FIRST_033_READ cyc=1783105 ea=0o4035 op=0o33 target=ERROR_OSHM
+OSBOOT_PHASE dd ok=0 why=timeout cycles=3500000 pc=0o347 ...
+```
+
+At 1.85M cycles the run is already at `0o276` (past the sentinel); at 3.5M it
+is at `0o347` with a native transfer in flight.  A longer 12M-cycle run is in
+the DD page-verify loop (`0o275`/`0o276 u1a 320(14)`/`0o300 vlm (4)`), with
+`retired=1421243`, and has not reached the console.
 
 Concrete remaining blockers, in priority order:
 
-1. **DD post-read data placement.**  Make the 033 drum/disk read land the
-   same zone words (including `0o77777`) as SIMH, or fix the loader's OSHM
-   status path that precedes the check.  This is what prevents `0o217`.
+1. **DD load/verify throughput.**  The boot now executes the real DD page
+   walk/checksum loop; it needs more simulation time (the per-word media
+   handshake makes each 033 transfer much slower than SIMH) or the next real
+   divergence after the DD load.  The `0o175` sentinel blocker is fixed.
 2. **MGRP/IRQ delivery.**  The write tap exists, but `native_irq` / the
    `0501` external interrupt return path is still unverified.
 3. **Pult CPU path stop.**  With `PULT_SEQUENCER=0`, the CPU pult-9 loop
@@ -219,13 +264,14 @@ Concrete remaining blockers, in priority order:
 
 ```powershell
 $env:IVERILOG_BIN = "C:\tools\b6-toolchain\iverilog-portable\app\bin"
-python -X utf8 -m pytest tests/test_besm6_native_io.py `
-  tests/test_besm6_core_pipe_mmu.py tests/test_besm6_pult.py `
-  tests/test_besm6_mem_sim128k.py tests/test_besm6_os_boot.py -q
+python -X utf8 -m pytest tests/test_besm6_os_media.py `
+  tests/test_besm6_native_io.py tests/test_besm6_core_pipe_mmu.py `
+  tests/test_besm6_pult.py tests/test_besm6_mem_sim128k.py `
+  tests/test_besm6_os_boot.py tests/test_besm6_fetch_redirect.py -q
 ```
 
-Passing: `test_besm6_native_io` (6), `test_besm6_core_pipe_mmu` (4;
-scenario 20 is the `mod 237` -> `AAX` -> `U1A` poll with the wired bit 44),
-`test_besm6_pult`, `test_besm6_mem_sim128k`, plus the lockstep / ISA-sweep /
-fetch-redirect / IRQ-native regressions.  The opt-in L1 runner reports the
-`0o351` poll exit, the `033 4035` OSHM read, and the `0o216` stop above.
+Passing: `test_besm6_os_media` (directed raw-bin loader), `test_besm6_native_io`
+(6), `test_besm6_core_pipe_mmu` (4; scenario 20 is the `mod 237` -> `AAX` ->
+`U1A` poll), `test_besm6_pult`, `test_besm6_mem_sim128k`, `test_besm6_os_boot`,
+and `test_besm6_fetch_redirect`.  The opt-in L1 runner reports the `0o351`
+poll exit, the `033 4035` OSHM read, and the `0o175` sentinel pass.

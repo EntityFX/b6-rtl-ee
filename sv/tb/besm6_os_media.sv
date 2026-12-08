@@ -99,6 +99,42 @@ module besm6_os_media #(
     end
   endtask
 
+  // Load a full raw SIMH drum/disk image (256/1024 zones of 8 header words +
+  // 1024 data words, one little-endian 64-bit word per line of the .bin).
+  // The low 48 bits are the BESM-6 word; the high bits are parity/flags and
+  // are dropped, matching what the CPU sees.  This is what the OS Dubna DD
+  // helper reads for its per-zone verify (`drum 10 zone 00` -> mem 076000).
+  task automatic load_bin(input int device, input string path);
+    int fd;
+    int rc;
+    int idx;
+    bit done;
+    logic [63:0] word64;
+    begin
+      if ((device >= 0) && (device <= 3) && (path != "")) begin
+        fd = $fopen(path, "rb");
+        if (fd != 0) begin
+          idx = 0;
+          done = 1'b0;
+          while ((idx < BANK_WORDS) && !done) begin
+            rc = $fread(word64, fd);
+            if (rc <= 0) begin
+              done = 1'b1;
+            end else begin
+              // Icarus $fread fills the 64-bit target MSB-first, while the
+              // .bin is little-endian.  Reassemble the low 48 data bits.
+              mem[device * BANK_WORDS + idx] =
+                  {word64[23:16], word64[31:24], word64[39:32],
+                   word64[47:40], word64[55:48], word64[63:56]};
+              idx = idx + 1;
+            end
+          end
+          $fclose(fd);
+        end
+      end
+    end
+  endtask
+
   task automatic clear_all;
     begin
       for (int i = 0; i < TOTAL_WORDS; i = i + 1)
