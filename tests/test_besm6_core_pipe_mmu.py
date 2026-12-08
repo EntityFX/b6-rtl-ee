@@ -314,6 +314,16 @@ class MmuPipeDirectedTests(unittest.TestCase):
                 self.assertEqual(int(field(d, "psw"), 16), 0x2, d)
                 self.assertEqual(int(field(d, "sup")), 0, d)
 
+            # 20: OS Dubna 0o351 poll.  002 0237 (GRP read) -> AAX -> U1A
+            # must take the branch on the wired drum2-FREE bit (44).  This
+            # exercises the MMU002 A-writeback forwarding to the immediately
+            # following AAX; without it A stays stale and U1A falls through.
+            d = self._run(vvp, out, 20, ("+GRP_WIRED=100000000000",))
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0x600D, d)
+            self.assertNotEqual(int(field(d, "m1"), 16), 0x0BAD, d)
+            self.assertEqual(int(field(d, "a"), 16), 1 << 44, d)
+
 
 if __name__ == "__main__":
     unittest.main()

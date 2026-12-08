@@ -534,6 +534,7 @@ module tb_besm6_os_boot;
   logic        first_002_tap_seen;
   logic        last_unsup;
   logic        phase_dd;
+  logic        aax_seen;
 
   initial begin
     tr_pending = 1'b0;
@@ -546,6 +547,7 @@ module tb_besm6_os_boot;
     first_002_tap_seen = 1'b0;
     last_unsup = 1'b0;
     phase_dd = 1'b0;
+    aax_seen = 1'b0;
   end
 
   // Optional accelerated interval-timer stimulus.  TIMER_PERIOD is in clk
@@ -585,7 +587,9 @@ module tb_besm6_os_boot;
   logic [14:0] ring_c_q     [0:RING_N-1];
   logic        ring_cact_q  [0:RING_N-1];
   logic [14:0] ring_ea_q    [0:RING_N-1];
+  logic [14:0] ring_m1_q    [0:RING_N-1];
   logic [14:0] ring_m4_q    [0:RING_N-1];
+  logic [14:0] ring_m5_q    [0:RING_N-1];
   logic [14:0] ring_m7_q    [0:RING_N-1];
   logic [14:0] ring_m10_q   [0:RING_N-1];
   logic [14:0] ring_m11_q   [0:RING_N-1];
@@ -617,14 +621,15 @@ module tb_besm6_os_boot;
           idx = (ring_wr + i) % RING_N;
         else
           idx = i;
-        $display("OSBOOT_RING cyc=%0d k=0o%0o h=%0d pc=0o%0o ph=%0d w=0x%06h op=0o%0o a=0x%012h c=0o%0o cact=%0d ea=0o%0o m4=0o%0o m7=0o%0o m10=0o%0o m11=0o%0o m12=0o%0o m13=0o%0o m14=0o%0o psw=0o%0o ruu=0o%0o sup=%0d",
+        $display("OSBOOT_RING cyc=%0d k=0o%0o h=%0d pc=0o%0o ph=%0d w=0x%06h op=0o%0o a=0x%012h c=0o%0o cact=%0d ea=0o%0o m1=0o%0o m4=0o%0o m5=0o%0o m7=0o%0o m10=0o%0o m11=0o%0o m12=0o%0o m13=0o%0o m14=0o%0o psw=0o%0o ruu=0o%0o sup=%0d",
                  ring_cyc_q[idx], ring_k_q[idx], ring_h_q[idx],
                  ring_pc_q[idx], ring_ph_q[idx], ring_w_q[idx],
                  ring_op_q[idx], ring_a_q[idx], ring_c_q[idx],
-                 ring_cact_q[idx], ring_ea_q[idx], ring_m4_q[idx],
-                 ring_m7_q[idx], ring_m10_q[idx], ring_m11_q[idx],
-                 ring_m12_q[idx], ring_m13_q[idx], ring_m14_q[idx],
-                 ring_psw_q[idx], ring_ruu_q[idx], ring_sup_q[idx]);
+                 ring_cact_q[idx], ring_ea_q[idx], ring_m1_q[idx],
+                 ring_m4_q[idx], ring_m5_q[idx], ring_m7_q[idx],
+                 ring_m10_q[idx], ring_m11_q[idx], ring_m12_q[idx],
+                 ring_m13_q[idx], ring_m14_q[idx], ring_psw_q[idx],
+                 ring_ruu_q[idx], ring_sup_q[idx]);
       end
     end
   endtask
@@ -719,6 +724,15 @@ module tb_besm6_os_boot;
     if (unsupported && !last_unsup)
       $display("OSBOOT_UNSUPPORTED cyc=%0d k=0o%0o h=%0d op=0o%0o",
                cyc, k, h, opcode);
+    if (commit && phase_dd && !aax_seen &&
+        (dut.u_cpu.u_pipe.ex_wb_k_q == 15'o351) &&
+        dut.u_cpu.u_pipe.ex_wb_h_q) begin
+      aax_seen <= 1'b1;
+      $display("OSBOOT_AAX a=0x%012h operand=0x%012h w=0x%06h",
+               dut.u_cpu.u_pipe.ex_wb_a_q,
+               dut.u_cpu.u_pipe.ex_wb_operand_q,
+               dut.u_cpu.u_pipe.ex_wb_w_q);
+    end
     last_unsup <= unsupported;
   end
 
@@ -736,7 +750,9 @@ module tb_besm6_os_boot;
       ring_c_q[ring_wr]    <= c;
       ring_cact_q[ring_wr] <= c_active;
       ring_ea_q[ring_wr]   <= ea;
+      ring_m1_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[1];
       ring_m4_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[4];
+      ring_m5_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[5];
       ring_m7_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[7];
       ring_m10_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[10];
       ring_m11_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[11];

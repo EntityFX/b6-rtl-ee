@@ -273,6 +273,9 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_ATX  = 0;
     localparam int OP_MOD  = 2;
     localparam int OP_XTA  = 8;
+    localparam int OP_AAX  = 9;    // 011: A &= operand
+    localparam int OP_U1A  = 71;   // 7-bit core opcode (long form 027)
+
     localparam int OP_EXT  = 26;   // 032
     localparam int OP_S33  = 27;   // 033
     localparam int OP_ATI  = 32;
@@ -505,6 +508,28 @@ module besm6_core_pipe_mmu_tb;
                 poke(phys + 2, 0, OP_STOP, 0, 15'd0);
                 mem[phys + 2][23:0] = 15'o5677;           // data word at p2/o2
             end
+            20: begin
+                // OS Dubna DD 0o351 poll: 002 0237 (GRP read) -> AAX mask ->
+                // U1A must observe the just-published GRP A value.  A logical
+                // R mode is established first so the test isolates the MMU002
+                // A forwarding (the runtime reaches 0o351 already in logical
+                // mode).  The wired drum2-FREE bit (44) is the branch source,
+                // exactly as when the drum exchange completes; the AAX mask is
+                // the same 2^44 word the real poll reads at 0o703.
+                poke(15'o2010, 0, OP_XTA, 0, 15'o3000);   // A = 0
+                poke(15'o2010, 1, OP_AAX, 0, 15'o3000);   // R = logical
+                poke(15'o2011, 0, OP_VTM, 1, 15'd0);      // let R commit
+                poke(15'o2011, 1, OP_VTM, 1, 15'd0);
+                poke(15'o2012, 0, OP_MOD, 0, 15'o237);    // A = GRP
+                poke(15'o2012, 1, OP_AAX, 0, 15'o752);    // A &= 2^44
+                poke(15'o2013, 0, OP_U1A, 0, 15'o2015);   // taken iff A != 0
+                poke(15'o2013, 1, OP_VTM, 1, 15'h0BAD);   // not-taken marker
+                poke(15'o2014, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2015, 0, OP_VTM, 7, 15'h600D);   // taken marker
+                poke(15'o2015, 1, OP_STOP, 0, 15'd0);
+                mem[15'o752] = 48'h1000_0000_0000;        // bit 44
+                mem[15'o3000] = 48'd0;
+            end
             default: begin end
         endcase
 
@@ -548,12 +573,12 @@ module besm6_core_pipe_mmu_tb;
         end
 
         @(negedge clk);
-        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h r=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
                  scenario, halt, k, h, a,
                  m_flat[0 +: 15], m_flat[15 +: 15], m_flat[30 +: 15],
                  m_flat[90 +: 15], m_flat[120 +: 15],
                  mmu_grp, mmu_fault_kind, mmu_fault_page, mmu_eret,
-                 mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu,
+                 mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu, r,
                  mem[15'o6000], mem[15'o3001],
                  svc_seen, svc_opcode, svc_ea, svc_a, svc_a_we,
                  fetch_hi_seen, data_hi_seen, cycles);

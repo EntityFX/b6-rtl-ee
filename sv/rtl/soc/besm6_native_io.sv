@@ -257,6 +257,7 @@ module besm6_native_io #(
   localparam int GRP_CHAN6_DONE = 32;
   localparam int GRP_PANEL_REQ  = 31;
   localparam int GRP_TIMER      = 39;
+  localparam int GRP_SLOW_CLK   = 9;    // SIMH non-standard slow clock
   localparam int GRP_CHAN3_FREE = 28;
   localparam int GRP_CHAN4_FREE = 27;
   localparam int GRP_CHAN5_FREE = 26;
@@ -399,8 +400,11 @@ module besm6_native_io #(
   logic        disk_format_q [0:1];
   logic [23:0] disk_status_q [0:1];
 
-  // Timer divider.
+  // Timer divider and the SIMH-compatible slow-clock bit.  SIMH raises
+  // GRP_SLOW_CLK on every fourth timer tick; the OS Dubna boot uses the
+  // timer/slow-clock GRP bits in its wait loops.
   logic [31:0] tdiv_q;
+  logic [1:0]  slow_div_q;
   wire timer_div_tick = (TIMER_DIV > 0) &&
                         (tdiv_q >= (TIMER_DIV - 1));
   wire timer_tick = timer_tick_i || timer_div_tick;
@@ -600,10 +604,11 @@ module besm6_native_io #(
 
   always_ff @(posedge clk) begin
     if (rst) begin
-      grp_q          <= (48'h1 << GRP_DRUM1_FREE) |
-                        (48'h1 << GRP_DRUM2_FREE) |
-                        (48'h1 << GRP_CHAN3_FREE) |
-                        (48'h1 << GRP_CHAN4_FREE);
+      // SIMH cpu_reset() clears GRP (the DRUM/DISK attach code may set the
+      // stateless FREE bits earlier, but the machine reset that follows
+      // clears them).  A FREE bit is raised only by a completed exchange;
+      // starting an exchange lowers it again.  Do not pre-seed them here.
+      grp_q          <= 48'd0;
       mgrp_q         <= 48'd0;
       prp_q          <= 24'd0;
       mprp_q         <= 24'd0;
@@ -657,6 +662,7 @@ module besm6_native_io #(
       tty_out_we_q     <= 1'b0;
 
       tdiv_q         <= 32'd0;
+      slow_div_q     <= 2'd0;
 
       d_state        <= D_IDLE;
       d_src_media    <= 1'b1;
@@ -690,8 +696,12 @@ module besm6_native_io #(
         else
           tdiv_q <= tdiv_q + 32'd1;
       end
-      if (timer_tick)
+      if (timer_tick) begin
         grp_q[GRP_TIMER] <= 1'b1;
+        slow_div_q <= slow_div_q + 2'd1;
+        if (slow_div_q == 2'd3)
+          grp_q[GRP_SLOW_CLK] <= 1'b1;
+      end
 
       // Host terminal input: one character per line.
       if (consul_rx_valid_i[0]) begin

@@ -89,8 +89,16 @@
     logic [5:0]        id_r;
     always_comb begin
         id_a = arch_a;
-        if (fwd_a_o == FWD_EX)      id_a = ex2_a_next;
-        else if (fwd_a_o == FWD_WB) id_a = wb_a_next;
+        // 002 0237 publishes GRP through the MMU002 commit path, not through
+        // the ordinary WB ALU result.  Forward the live GRP image when the
+        // younger instruction consumes A in the same word (the DD 0o351 poll
+        // is `002 0237` followed immediately by `AAX`).
+        if (fwd_a_o == FWD_EX)
+            id_a = (ex2_mmu002_q == 2'd2) ? (grp_q | grp_wired_i)
+                                          : ex2_a_next;
+        else if (fwd_a_o == FWD_WB)
+            id_a = (ex_wb_mmu002_q == 2'd2) ? (grp_q | grp_wired_i)
+                                            : wb_a_next;
 
         id_y = arch_y;
         if (fwd_y_o == FWD_EX)      id_y = ex2_y_next;

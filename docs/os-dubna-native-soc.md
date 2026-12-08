@@ -133,107 +133,99 @@ $env:BESM6_OS_BOOT = "1"
 python -X utf8 -m pytest tests/test_besm6_os_boot.py -q -s
 ```
 
-## First-run result (L1)
+## L1 result after the GRP / `002 0237` fix
 
-Run `DD_MAX=2000000` on `804b3a6`:
+Opt-in run (`BESM6_OS_BOOT=1`, `BESM6_OS_BOOT_CYCLES=3500000`, Icarus):
 
 ```
-OSBOOT_PHASE clear ok=1 why=halt cycles=14321 pc=0o4
-OSBOOT_PHASE pult ok=1 why=sequencer cycles=132096 pc=0o0
 OSBOOT_PULT_PAGES ok=32/32
-OSBOOT_PATCH m2257=0xffffffffffff
-OSBOOT_PHASE dd ok=1 why=halt cycles=1631713 pc=0o216 retired=200409
+OSBOOT_FIRST_033_READ cyc=1783105 ea=0o4035 op=0o33 target=ERROR_OSHM
+OSBOOT_PHASE dd ok=1 why=halt cycles=1794987 pc=0o216 h=1 halted=1 retired=203234
 ```
 
-What works:
+The `0o351` poll now exits.  At the poll the GRP is `0x108000000200`
+(drum2-FREE bit 44 + timer bit 39 + slow-clock bit 9), the `AAX 702(1)`
+reads `0o400000000000000` (bit 44) and produces a nonzero A exactly as SIMH
+does, and the `U1A 355(14)` is taken.  The core then reaches the first
+`033 4035` (the OSHM status read) at cycle 1,783,105.
 
-* supervisor physical fetch of pult words 1..7 and the clear-page loop
-  (`XTA 0`/`VTM 1777`/`ATX`/`UTM`/`V1M`);
-* pult page load of 32 DD banks from drum 25 (32/32, word-by-word compare);
-* start at `1000`, entry stub `VTM 25403 / UJ`, jump to `25403`;
-* the checksum patch at `2257`;
-* native `033` drum DMA and the media/bus/memory path (used by the pult
-  sequencer and by the DD when it reaches a device).
+The number of `0o351`/`0o352`/`0o353` poll iterations is smaller than SIMH
+because the native drum completion is immediate (the task's accepted ABI);
+this changes the timeout counter M5 only and does not change the branch
+outcome.
 
-The current opt-in run (3,000,000 DD cycles) reports:
+### Root cause and fixes
+
+1. **GRP reset value.**  `besm6_native_io` pre-seeded the drum/channel FREE
+   bits at reset.  SIMH `cpu_reset()` clears GRP; a FREE bit is raised only
+   by a completed exchange and lowered again when the next exchange starts.
+   Reset now drives `grp_q <= 48'd0`.
+2. **Drum FREE semantics.**  Starting a 033 drum/disk exchange clears the
+   matching FREE bit, completion sets it, and `002 037`/`033 030` cannot
+   clear it (it is in `GRP_WIRED_MASK`).  Directed native-IO tests cover
+   reset-low, start-clear, completion-set, and survival of `002 037`.
+3. **Slow clock.**  SIMH raises the non-standard slow-clock GRP bit 9 on
+   every fourth timer tick.  Added `GRP_SLOW_CLK = 9` and a 2-bit divider;
+   the timer bit is GRP bit 39.  `+TIMER_PERIOD=<clk>` is the simulation
+   accelerator.
+4. **`002 0237` A writeback.**  The core publishes the GRP read through the
+   MMU002 commit path, not the ordinary WB ALU result.  The hazard unit now
+   marks MMU002 GRP reads as A writers in EX2/WB/EX1, and ID forwarding
+   selects `grp_q | grp_wired_i` for those slots.  This is what lets the
+   immediately following `AAX` consume the GRP image.
+
+### MGRP / IRQ observability
+
+The SoC taps the core-owned `002 036/037` writes (`cpu_reg002_we`) and
+mirrors them into `besm6_native_io`, so MGRP and the device interrupt mask
+stay coherent.  `native_io.irq` is still not exercised by the L1 path
+(`irq=0`); the external `0501` interrupt delivery remains untested, not
+proven working.  Documented in `besm6_native_soc_top.sv`.
+
+### First divergence after the fix / next blocker
+
+After the poll, the DD helper runs its post-read verification:
 
 ```
-OSBOOT_L1_REPORT
-  pult_pages=32/32
-  dd_ok=0 dd_why=timeout dd_cycles=3000000 dd_pc=0o351
-  trace_events=46 privileged=32
-  first_privileged=io 033 write drum2 pc=0o2
-  first_divergence={'goldRange': [1, 347],
-                    'gold': ['IO:033:write:drum1',
-                             'REG:002:read:GRP', ...], 'cand': []}
+00175 L: xta -1              ; ACC = memory[0o77777]
+00175 R: aex 405(14)         ; ACC ^= memory[0o405]
+00176 L: uza 217(14)         ; branch iff ACC == 0
 ```
 
-The DD now passes the old `0o103` STOP path and reaches the real native
-command.  The native 033 write at `0o347 R` completes and execution continues
-at `0o350 L`; the first 033 read is:
+SIMH finds `memory[0o77777] == memory[0o405] == 0x2103_3470_2224_7120`
+and branches to `0o217`.  The RTL has `memory[0o77777] = 0` and
+`memory[0o405] = 0x4437_3849_4e50` ('D78INP'), so `UZA` falls through and
+the boot reaches `0o216` `STOP 52525` (the DD error/trap stop).
 
-```
-OSBOOT_FIRST_033_READ cyc=2053459 ea=0o4035 op=0o33 target=ERROR_OSHM
-```
+That is the next device/loader blocker: the DD drum read does not place the
+same zone data (in particular the top memory word `0o77777` used as the
+check sentinel) that SIMH has.  It is not a GRP-free / poll problem.
 
-The core then executes the `0o351` GRP poll loop and times out there.  The
-SIMH trace shows the same loop:
+Concrete remaining blockers, in priority order:
 
-```
-00351 L: 00 002 0237 mod 237          GRP = 0010 0000 0000 1000
-00351 R: 01 011 0702 aax 702(1)      ACC = 0000 ...
-00352 L: 14 27 00355 u1a 355(14)
-00353 L: 05 37 00000 vlm (5)
-...
-      GRP = 0410 0000 0000 1000      # drum2-free transition
-00352 L: ...                          U1A taken -> 00355
-00355 L: 00 033 4035 ext 4035
-```
-
-Our RTL reaches the same `0o355` 033 read once, then re-enters the `0o351`
-poll.  The remaining difference is the **GRP device-readiness/timer bit
-transition**, not the native completion path: SIMH's GRP is
-`0x0000008000000200` initially and gains bit 44 (`0x0000100000000000`) when
-the drum operation frees, while our `native_io` GRP reset value is
-`0x0000300018000000` (drum/channel free bits set at reset).  The loop's
-floating `AAX` test therefore does not see the expected edge.  This is a
-device-model/readiness blocker.
-
-Trace-only caveat: the 32 pult page loads are still emitted as synthetic
-`033 drum2` events, while the golden pult sequence contains drum1/GRP/PRP
-events.  The SIMH comparator therefore stops in the pult phase.  The DD
-native events are now captured in the ODT/1 stream when the native command
-issues at a sampled edge; the instruction-level ring is authoritative for
-the `0o347`/`0o350`/`0o351` window.
-
-Concrete blockers, in priority order:
-
-1. **GRP/device readiness for the `0o351` poll.** Match SIMH's drum-free /
-   timer bit transitions (or implement the missing drum completion edge) so
-   the loop exits consistently and reaches the console.
-2. **002/MGRP/IRQ observability.** The OS still has `irq=0`; the core's
-   MGRP and external interrupt path need the same ABI completion/observability
-   treatment as 033/032.
-3. **Pult CPU path stop.** With `PULT_SEQUENCER=0`, the CPU pult-9 loop loads
-   32/32 pages but does not reach `STOP 1` at word 5.  The harness uses the
-   documented sequencer for L1.
-4. **Pult trace fidelity.** The synthetic 32-page pult trace should be
-   replaced by the actual pult-9 002/033 sequence if full golden comparison is
-   required.
+1. **DD post-read data placement.**  Make the 033 drum/disk read land the
+   same zone words (including `0o77777`) as SIMH, or fix the loader's OSHM
+   status path that precedes the check.  This is what prevents `0o217`.
+2. **MGRP/IRQ delivery.**  The write tap exists, but `native_irq` / the
+   `0501` external interrupt return path is still unverified.
+3. **Pult CPU path stop.**  With `PULT_SEQUENCER=0`, the CPU pult-9 loop
+   loads 32/32 pages but does not reach `STOP 1` at word 5; L1 uses the
+   sequencer.
+4. **Pult trace fidelity.**  The synthetic 32-page pult trace still differs
+   from the golden pult 002/033 sequence, so the SIMH trace comparator stops
+   in the pult phase (coverage stays low).
 
 ## Testing
 
 ```powershell
 $env:IVERILOG_BIN = "C:\tools\b6-toolchain\iverilog-portable\app\bin"
-python -X utf8 -m unittest tests.test_besm6_native_io tests.test_besm6_pult `
-  tests.test_besm6_core_pipe_mmu tests.test_besm6_cpu_top_pipe_lockstep -v
-python -X utf8 -m pytest tests/test_besm6_mem_sim128k.py -q
-python -X utf8 -m pytest tests/test_besm6_os_boot.py -q
+python -X utf8 -m pytest tests/test_besm6_native_io.py `
+  tests/test_besm6_core_pipe_mmu.py tests/test_besm6_pult.py `
+  tests/test_besm6_mem_sim128k.py tests/test_besm6_os_boot.py -q
 ```
 
-`tests/test_besm6_native_io`, `test_besm6_pult`,
-`test_besm6_core_pipe_mmu` (scenarios 15-19 now cover 033 write/read, 032,
-and 17-bit page 64/127), `test_besm6_cpu_top_pipe_lockstep` and
-`test_besm6_mem_sim128k` pass.  The opt-in L1 runner reports
-`pult_pages=32/32`, the real DD 033 write/read events, and times out in the
-`0o351` GRP/device-readiness poll after the first `033 4035` read.
+Passing: `test_besm6_native_io` (6), `test_besm6_core_pipe_mmu` (4;
+scenario 20 is the `mod 237` -> `AAX` -> `U1A` poll with the wired bit 44),
+`test_besm6_pult`, `test_besm6_mem_sim128k`, plus the lockstep / ISA-sweep /
+fetch-redirect / IRQ-native regressions.  The opt-in L1 runner reports the
+`0o351` poll exit, the `033 4035` OSHM read, and the `0o216` stop above.
