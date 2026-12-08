@@ -44,6 +44,7 @@ module besm6_cpu_top_pipe (
 
   // Fetch port.
   output logic [14:0]              fetch_addr_o,
+  output logic [16:0]              fetch_paddr_o,
   output logic                     fetch_req_o,
   input  logic                     fetch_ready_i,
   input  logic [47:0]              fetch_data_i,
@@ -53,6 +54,7 @@ module besm6_cpu_top_pipe (
   output logic                     mem_req_o,
   output logic                     mem_write_o,
   output logic [14:0]              mem_addr_o,
+  output logic [16:0]              mem_paddr_o,
   output logic [47:0]              mem_wdata_o,
   output logic [5:0]               mem_be_o,
   output logic [1:0]               mem_size_o,
@@ -80,15 +82,19 @@ module besm6_cpu_top_pipe (
   input  logic                     xc_trap_i,
   input  logic                     xc_unsupported_i,
   input  logic                     xc_vector_i,
+  // Native privileged completion for 032/033.  High selects the ext req/done
+  // service for those two decoded commands instead of the guest vector.
+  input  logic                     xc_native_i = 1'b0,
   // E75(16) arithmetic-intercept request, same default as besm6_cpu_top.
   input  logic                     xc_intercept_set_i = 1'b0,
 
-  // Native privileged-op observation.  OP_MOD/OP_EXT/OP_S33 are classified by
-  // the pipeline's extracode boundary as guest-vector transfers, so xc_req_o
-  // never pulses for them.  These two pass-throughs let a SoC tap the
-  // registered opcode/EA/A (xc_opcode_o/xc_ea_o/xc_a_o) while the vector is
-  // pending and substitute the native I/O completion.  They are observation
-  // only and do not alter the golden boundary.
+  // Native privileged-op observation.  With xc_native_i low, OP_MOD/OP_EXT/
+  // OP_S33 keep the historical guest-vector classification, so xc_req_o never
+  // pulses for them and these pass-throughs let a SoC tap the registered
+  // opcode/EA/A while the vector is pending.  With xc_native_i high the
+  // extracode boundary requests the xc req/done service for 032/033 instead;
+  // the SoC then supplies xc_done_i/xc_a_i/xc_a_we_i and the core commits A
+  // on reads and continues at the sequential next half.
   output logic                     ext_vector_valid_o,
   output logic [8:0]               ext_vector_addr_o,
 
@@ -239,6 +245,7 @@ module besm6_cpu_top_pipe (
     .ext_halt_i(xc_halt_i),
     .ext_trap_i(xc_trap_i | xc_unsupported_i),
     .ext_vector_i(xc_vector_i),
+    .ext_native_i(xc_native_i),
     .ext_busy_o(),
     .ext_done_o(),
     .ext_vector_valid_o(ext_vector_valid_o),
@@ -247,6 +254,7 @@ module besm6_cpu_top_pipe (
 
     .fetch_req_o(pipe_fetch_req),
     .fetch_addr_o(fetch_addr_o),
+    .fetch_paddr_o(fetch_paddr_o),
     .fetch_ready_i(fetch_ready_i & ~rst & ~boot_load_i),
     .fetch_data_i(fetch_data_i),
     .fetch_fault_i(fetch_error_i),
@@ -254,6 +262,7 @@ module besm6_cpu_top_pipe (
     .data_req_o(mem_req_o),
     .data_write_o(mem_write_o),
     .data_addr_o(mem_addr_o),
+    .data_paddr_o(mem_paddr_o),
     .data_wdata_o(mem_wdata_o),
     .data_ready_i(mem_ready_i),
     .data_rdata_i(mem_rdata_i),

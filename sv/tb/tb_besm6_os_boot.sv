@@ -188,7 +188,7 @@ module tb_besm6_os_boot;
     .media_rdata_i(media_rdata),
     .media_ready_i(media_ready),
     .media_present_i(4'b1111),
-    .timer_tick_i(1'b0),
+    .timer_tick_i(timer_tick),
     .native_irq_o(native_irq),
     .native_grp_o(native_grp),
     .native_prp_o(native_prp),
@@ -286,6 +286,9 @@ module tb_besm6_os_boot;
   int    window_trace;
   int    ring_dump;
   int    fetch_trace;
+  int    timer_period;
+  logic  timer_tick;
+  int    timer_count;
   logic  phase_pult;
   int    pult_cmd_count;
 
@@ -304,6 +307,9 @@ module tb_besm6_os_boot;
     window_trace = 0;
     ring_dump = 0;
     fetch_trace = 0;
+    timer_period = 0;
+    timer_tick = 1'b0;
+    timer_count = 0;
     phase_pult = 1'b0;
     pult_cmd_count = 0;
     if (!$value$plusargs("DD_HEX=%s", dd_hex)) dd_hex = "";
@@ -319,7 +325,10 @@ module tb_besm6_os_boot;
     if (!$value$plusargs("WINDOW_TRACE=%d", window_trace)) window_trace = 0;
     if (!$value$plusargs("RING=%d", ring_dump)) ring_dump = 0;
     if (!$value$plusargs("FETCH_TRACE=%d", fetch_trace)) fetch_trace = 0;
+    if (!$value$plusargs("TIMER_PERIOD=%d", timer_period)) timer_period = 0;
   end
+
+
 
   // ---------------------------------------------------------------------------
   // ODT/1 trace.
@@ -539,6 +548,21 @@ module tb_besm6_os_boot;
     phase_dd = 1'b0;
   end
 
+  // Optional accelerated interval-timer stimulus.  TIMER_PERIOD is in clk
+  // cycles; 0 keeps the timer silent.  This is a harness convenience only.
+  always @(posedge clk) begin
+    if (!phase_dd || (timer_period <= 0)) begin
+      timer_tick  <= 1'b0;
+      timer_count <= 0;
+    end else if (timer_count >= (timer_period - 1)) begin
+      timer_tick  <= 1'b1;
+      timer_count <= 0;
+    end else begin
+      timer_tick  <= 1'b0;
+      timer_count <= timer_count + 1;
+    end
+  end
+
   // ---------------------------------------------------------------------------
   // Retired-instruction window / ring buffer for the DD bring-up.
   //
@@ -654,6 +678,14 @@ module tb_besm6_os_boot;
       last_grp <= native_grp;
     end
 
+    // Native 032/033 completion issues its one-cycle command from the clean
+    // xc req/done path (not the legacy vector tap).  Record the same ODT/1
+    // event so the DD trace has the real 033 write/read at its own PC.
+    if (phase_dd && native_cmd_valid &&
+        ((native_cmd_opcode == 6'o33) || (native_cmd_opcode == 6'o32)))
+      trace_io(native_cmd_opcode[6:0], native_cmd_ea, native_cmd_acc,
+               dut.cpu_xc_return_k, dut.cpu_xc_return_h,
+               native_cmd_ea[11]);
     if (native_cmd_valid && ((native_cmd_opcode == 6'o33) ||
                              (native_cmd_opcode == 6'o32)) &&
         native_cmd_ea[11] && !first_033_read_seen) begin

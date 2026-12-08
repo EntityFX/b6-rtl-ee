@@ -1,7 +1,7 @@
 """Core-level directed tests for the real BESM-6 RP/RZ MMU.
 
 The testbench ``sv/tb/besm6_core_pipe_mmu_tb.sv`` instantiates
-``besm6_core_pipe`` with a flat 32K physical memory and builds one small
+``besm6_core_pipe`` with a flat 128K physical memory and builds one small
 program per ``+SCENARIO``.  Mode/PSW seeding is synchronous with a retiring
 instruction so the architectural "the new mode applies to the next fetch"
 rule is exercised exactly.
@@ -264,6 +264,55 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "a"), 16), 0x3, d)
             self.assertEqual(int(field(d, "m1"), 16), 0x1111, d)
             self.assertEqual(int(field(d, "psw"), 16), 0x0003, d)
+
+            # 15: 033 write uses native completion, then continues at the
+            # sequential next half; the guest vector 0o167 is not taken.
+            d = self._run(vvp, out, 15)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m2"), 16), 0o1234, d)
+            self.assertEqual(int(field(d, "m3"), 16), 0o5677, d)
+            self.assertEqual(int(field(d, "svc_seen")), 1, d)
+            self.assertEqual(int(field(d, "svc_op")), 27, d)   # 033
+            self.assertEqual(int(field(d, "svc_ea"), 8), 0o2, d)
+            self.assertEqual(int(field(d, "svc_a"), 16), 1, d)
+            self.assertEqual(int(field(d, "svc_a_we")), 0, d)
+            self.assertEqual(int(field(d, "a"), 16), 1, d)
+
+            # 16: 033 read latches acc_out into A; the immediately following
+            # ATX must see the new A.
+            d = self._run(vvp, out, 16)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x123456789ABC, d)
+            self.assertEqual(int(field(d, "mem3001"), 16), 0x123456789ABC, d)
+            self.assertEqual(int(field(d, "m3"), 16), 0o5677, d)
+            self.assertEqual(int(field(d, "svc_seen")), 1, d)
+            self.assertEqual(int(field(d, "svc_op")), 27, d)
+            self.assertEqual(int(field(d, "svc_ea"), 8), 0o4003, d)
+            self.assertEqual(int(field(d, "svc_a_we")), 1, d)
+
+            # 17: 032 is OP_EXT and takes the same native read/A path.
+            d = self._run(vvp, out, 17)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x123456789ABC, d)
+            self.assertEqual(int(field(d, "mem3001"), 16), 0x123456789ABC, d)
+            self.assertEqual(int(field(d, "m3"), 16), 0o5677, d)
+            self.assertEqual(int(field(d, "svc_seen")), 1, d)
+            self.assertEqual(int(field(d, "svc_op")), 26, d)   # 032
+            self.assertEqual(int(field(d, "svc_ea"), 8), 0o4003, d)
+            self.assertEqual(int(field(d, "svc_a_we")), 1, d)
+
+            # 18/19: 17-bit paddr.  User fetch and data both reach physical
+            # page 64/127; no alias to the 15-bit low 32K.
+            for scenario, page in ((18, 64), (19, 127)):
+                d = self._run(vvp, out, scenario)
+                phys = page * 1024
+                self.assertEqual(int(field(d, "halted")), 1, d)
+                self.assertEqual(int(field(d, "m2"), 16), 0o5677, d)
+                self.assertEqual(int(field(d, "m7"), 16), 0o1234, d)
+                self.assertEqual(int(field(d, "dhi"), 16), phys + 2, d)
+                self.assertEqual(int(field(d, "fhi"), 16) >> 10, page, d)
+                self.assertEqual(int(field(d, "psw"), 16), 0x2, d)
+                self.assertEqual(int(field(d, "sup")), 0, d)
 
 
 if __name__ == "__main__":

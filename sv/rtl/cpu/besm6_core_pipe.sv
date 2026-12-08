@@ -143,6 +143,10 @@ module besm6_core_pipe #(
     input  logic                   ext_halt_i = 1'b0,
     input  logic                   ext_trap_i = 1'b0,
     input  logic                   ext_vector_i = 1'b0,
+    // Native privileged completion for 032/033.  When high, those two
+    // decoded commands use the ext req/done service instead of the guest
+    // supervisor vector.  Default 0 preserves the historical vector path.
+    input  logic                   ext_native_i = 1'b0,
     output logic                   ext_busy_o,
     output logic                   ext_done_o,
     output logic                   ext_vector_valid_o,
@@ -152,6 +156,9 @@ module besm6_core_pipe #(
     // Fetch memory port.
     output logic                   fetch_req_o,
     output logic [ADDR_W-1:0]      fetch_addr_o,
+    // Full 17-bit MMU physical fetch address (the legacy 15-bit port above
+    // remains the low half for existing debug/panel users).
+    output logic [16:0]            fetch_paddr_o,
     input  logic                   fetch_ready_i,
     input  logic [WORD_W-1:0]      fetch_data_i,
     input  logic                   fetch_fault_i,
@@ -164,6 +171,8 @@ module besm6_core_pipe #(
     output logic                   data_req_o,
     output logic                   data_write_o,
     output logic [ADDR_W-1:0]      data_addr_o,
+    // Full 17-bit MMU physical data address.
+    output logic [16:0]            data_paddr_o,
     output logic [WORD_W-1:0]      data_wdata_o,
     input  logic                   data_ready_i = 1'b1,
     input  logic [WORD_W-1:0]      data_rdata_i,
@@ -504,6 +513,7 @@ module besm6_core_pipe #(
         .h_i(ex_ext_return_h),
         .privileged_i(1'b0),
         .vector_mode_i(ext_vector_i),
+        .native_completion_i(ext_native_i),
         .ext_done_i(ext_done_i),
         .ext_a_i(ext_a_i),
         .ext_a_we_i(ext_a_we_i),
@@ -593,6 +603,8 @@ module besm6_core_pipe #(
     assign data_req_o   = mem_req_pending;
     assign data_write_o = mem_write_pending;
     assign data_addr_o  = mmu_data_paddr[ADDR_W-1:0];
+    assign data_paddr_o = mmu_data_paddr;
+    assign fetch_paddr_o = mmu_fetch_paddr;
     assign data_wdata_o = mem_wdata_sel;
 
     // Operand store buffer and store-to-load forwarding.  This is the frozen
