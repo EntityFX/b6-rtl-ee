@@ -76,6 +76,18 @@ module besm6_pipe_if #(
     input  logic                   ext_skip_half_i,
     input  logic                   fifo_full_i,
 
+    // Real MMU integration.  fetch_addr_o is the *physical* address driven on
+    // the memory port; fetch_vaddr_o is the virtual PC kept in the FIFO entry.
+    // fetch_prot_i marks the current PC as non-executable: no bus request and
+    // no half push is issued while it is high, but the PC and any older held
+    // half are preserved (the core stops fetching and lets the pipe drain
+    // before taking the instruction-protection trap).
+    input  logic [ADDR_W-1:0]      fetch_paddr_i,
+    input  logic                   fetch_use_paddr_i = 1'b0,
+    input  logic                   fetch_prot_i = 1'b0,
+    input  logic                   fetch_stop_i = 1'b0,
+    output logic [ADDR_W-1:0]      fetch_vaddr_o,
+
     output logic                   fetch_req_o,
     output logic [ADDR_W-1:0]      fetch_addr_o,
     input  logic                   fetch_ready_i,
@@ -110,7 +122,8 @@ module besm6_pipe_if #(
 
     assign if_pc_k_o = pc_k_q;
     assign if_pc_h_o = pc_h_q;
-    assign fetch_addr_o = pc_k_q;
+    assign fetch_addr_o = fetch_use_paddr_i ? fetch_paddr_i : pc_k_q;
+    assign fetch_vaddr_o = pc_k_q;
 
     // A redirect, an extracode half-skip or a boot consumes this cycle; no
     // fetch is issued.  A full FIFO also suppresses the request.  While a
@@ -118,9 +131,12 @@ module besm6_pipe_if #(
     // would re-fetch the same word and duplicate the entry.  `fetch_rearm_q`
     // is the deliberate one-cycle gap after an accepted bus fetch that lets
     // the bus clear its no-reissue latch; the held-half push runs in it.
+    // fetch_prot_i (MMU instruction protection) and fetch_stop_i (drain for a
+    // pending protection trap) suppress the bus request but still allow an
+    // older held half to be pushed, so no younger work is lost or duplicated.
     assign fetch_req_o = !flush_i && !redirect_i && !ext_skip_half_i &&
                          !boot_load_i && !fifo_full_i && !fetch_rearm_q &&
-                         !hold_valid_q;
+                         !hold_valid_q && !fetch_prot_i && !fetch_stop_i;
 
     assign bus_push  = fetch_req_o && fetch_ready_i;
     assign hold_push = hold_valid_q && !flush_i && !redirect_i &&

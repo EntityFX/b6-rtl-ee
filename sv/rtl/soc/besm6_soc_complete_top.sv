@@ -699,9 +699,15 @@ module besm6_soc_complete_top #(
 
   // Runtime paging enable is ANDed with the M17/CSR compatibility bit.
   // paging_enable_i=0 or mmu_bypass_i=1 means direct physical addressing.
+  //
+  // PIPE_CORE=1 selects the pipeline core, which now contains the real
+  // BESM-6 РП/РЗ MMU itself (see besm6_core_pipe_mmu.svh).  Its fetch/data
+  // ports already carry the physical address, so the external generic MMU
+  // pair is forced to identity: a second translation would be wrong and would
+  // also hide the architectural faults/traps the core now handles.
   assign paged_assignment_blocked = mmu_bypass_i | ~paging_enable_i |
-                                    assignment_blocked_i;
-  assign paged_protection_blocked = protection_blocked_i;
+                                    assignment_blocked_i | PIPE_CORE;
+  assign paged_protection_blocked = protection_blocked_i | PIPE_CORE;
 
   `include "soc/besm6_soc_paged_mmu.svh"
 
@@ -723,7 +729,7 @@ module besm6_soc_complete_top #(
                                   fetch_fault_now ? fetch_mmu_fault_code : 3'd0;
   assign mmu_fetch_active_o     = cpu_fetch_req;
   assign mmu_data_active_o      = cpu_mem_req;
-  assign mmu_active_o           = !mmu_bypass_i;
+  assign mmu_active_o           = PIPE_CORE | ~mmu_bypass_i;
 
   // Page-fault latch for a swap handler.  It is sticky until clear_i so a
   // handler cannot miss a one-cycle fault pulse.  In the direct-MMU build the

@@ -1,0 +1,239 @@
+"""Core-level directed tests for the real BESM-6 RP/RZ MMU.
+
+The testbench ``sv/tb/besm6_core_pipe_mmu_tb.sv`` instantiates
+``besm6_core_pipe`` with a flat 32K physical memory and builds one small
+program per ``+SCENARIO``.  Mode/PSW seeding is synchronous with a retiring
+instruction so the architectural "the new mode applies to the next fetch"
+rule is exercised exactly.
+
+Covered:
+  1 supervisor fetch ignores RP; 002 020 writes RP; reset PSW/RUU;
+  2 user fetch maps virtual page 1 -> physical page 3;
+  3 user fetch from a zero RP entry -> insn_prot vector to physical 0500,
+    SPSW_NEXT_RK set, fault page not written;
+  4 data access to an RZ-closed page -> oprnd_prot, ГРП bit 20 + page 1;
+  5 БлП override (data physical, no mapping);
+  6 БлЗ override (mapping on, protection off);
+  7 002 0237 reads ГРП (wired bits visible);
+  8 user-mode 002 -> illegal-instruction trap (ГРП bit 13);
+  9 insn_prot -> handler repairs RP, IJ reg=3 returns to the next half in
+    user mode (trap entry/return + back-up semantics);
+ 10 a store to an RZ-closed page faults before it writes.
+
+The directed scenarios are skipped cleanly when Icarus is not installed.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+from tests.rtl_paths import RtlRoot
+RTL = RtlRoot(ROOT / "sv" / "rtl")
+TB = ROOT / "sv" / "tb"
+
+sys.path.insert(0, str(TOOLS))
+
+import rtl_sim  # noqa: E402
+
+
+SOURCES = [
+    RTL / "besm6_pkg.sv",
+    RTL / "besm6_decoder.sv",
+    RTL / "besm6_address_unit.sv",
+    RTL / "besm6_alu.sv",
+    RTL / "besm6_arch_regs.sv",
+    RTL / "besm6_memory_if.sv",
+    RTL / "besm6_fetch_fifo.sv",
+    RTL / "besm6_pipe_if.sv",
+    RTL / "besm6_pipe_hazard.sv",
+    RTL / "besm6_core_pipe.sv",
+    RTL / "besm6_mmu_rp.sv",
+    TB / "besm6_core_pipe_mmu_tb.sv",
+]
+
+LINE = re.compile(r"MMU_PIPE DONE (.*)")
+
+
+def field(line: str, name: str) -> str:
+    m = re.search(rf"\b{name}=(\S+)", line)
+    if not m:
+        raise AssertionError(f"missing {name} in: {line}")
+    return m.group(1)
+
+
+class MmuPipeSourceTests(unittest.TestCase):
+    def test_core_instantiates_real_mmu_and_parameter(self) -> None:
+        core = (RTL / "besm6_core_pipe.sv").read_text(encoding="utf-8")
+        self.assertIn("MMU_RP_ENABLE", core)
+        self.assertIn('include "soc/besm6_mmu_rp.sv"', core)
+        mmu = (ROOT / "sv" / "rtl" / "cpu" /
+               "besm6_core_pipe_mmu.svh").read_text(encoding="utf-8")
+        self.assertIn("besm6_mmu_rp #(.PADDR_W(17)) u_mmu_fetch", mmu)
+        self.assertIn("besm6_mmu_rp #(.PADDR_W(17)) u_mmu_data", mmu)
+        self.assertIn("is_fetch(1'b1)", mmu)
+        self.assertIn("is_write(mmu_data_is_write)", mmu)
+        self.assertIn("mmap_disable(psw_q[0])", mmu)
+        self.assertIn("prot_disable(psw_q[1])", mmu)
+        self.assertIn("15'o500", mmu)
+
+    def test_filelist_and_wrapper_expose_the_mmu(self) -> None:
+        filelist = (RTL / "besm6_rtl.f").read_text(encoding="utf-8")
+        self.assertIn("soc/besm6_mmu_rp.sv", filelist)
+        wrapper = (RTL / "besm6_cpu_top_pipe.sv").read_text(encoding="utf-8")
+        for name in ("mmu_psw_o", "mmu_ruu_o", "mmu_grp_o", "mmu_eret_o",
+                     "mmu_spsw_o", "mmu_fault_o"):
+            self.assertIn(name, wrapper)
+
+    def test_trap_protocol_bits(self) -> None:
+        mmu = (ROOT / "sv" / "rtl" / "cpu" /
+               "besm6_core_pipe_mmu.svh").read_text(encoding="utf-8")
+        self.assertIn("48'h0000_0000_0000_4000", mmu)   # GRP bit 14
+        self.assertIn("48'h0000_0000_0010_0000", mmu)   # GRP bit 20
+        self.assertIn("({43'd0, trap_page_sel} << 5)", mmu)  # page in 5-9
+        self.assertIn("48'h0000_0000_0000_2000", mmu)   # GRP bit 13
+        self.assertIn("trap_right_sel", mmu)            # SPSW_RIGHT_INSTR
+        self.assertIn("3'b000, 1'b1, trap_right_sel", mmu)  # NEXT_RK
+        self.assertIn("15'h2003", mmu)  # force БлП|БлЗ|БлПр
+
+
+class MmuPipeDirectedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.sim = rtl_sim.locate_simulator()
+
+    def _compile(self, out: Path) -> None:
+        iverilog, _ = self.sim
+        cmd = [
+            str(iverilog), "-g2012", "-s", "besm6_core_pipe_mmu_tb",
+            "-I", str(RTL), "-o", str(out), *map(str, SOURCES),
+        ]
+        compiled = subprocess.run(
+            cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(compiled.returncode, 0,
+                         compiled.stdout + compiled.stderr)
+
+    def _run(self, vvp: Path, out: Path, scenario: int,
+             extra: tuple[str, ...] = ()) -> str:
+        run = subprocess.run(
+            [str(vvp), str(out), f"+SCENARIO={scenario}", *extra],
+            cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for line in run.stdout.splitlines():
+            if line.startswith("MMU_PIPE DONE "):
+                return line
+        self.fail(f"missing MMU_PIPE DONE for scenario {scenario}:\n{run.stdout}")
+
+    def test_directed_mmu_scenarios(self) -> None:
+        if self.sim is None:
+            self.skipTest("iverilog/vvp not found; install Icarus")
+        _, vvp = self.sim
+        with tempfile.TemporaryDirectory(prefix="besm6_mmu_pipe_") as tmp:
+            out = Path(tmp) / "besm6_core_pipe_mmu_tb.vvp"
+            self._compile(out)
+
+            # 1: supervisor fetch is physical even with RP programmed.
+            d = self._run(vvp, out, 1)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m2"), 16), 0o1111, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            # Architectural reset image: БлП|БлЗ|ПоП|ПоК|БлПр, RUU=РежЭ.
+            self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+            self.assertEqual(int(field(d, "ruu"), 16), 0o4, d)
+
+            # 2: user fetch maps virtual 0o2000 -> physical 0o6000.
+            d = self._run(vvp, out, 2)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m2"), 16), 0o2222, d)
+            self.assertEqual(int(field(d, "m9"), 16), 0, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)
+            self.assertEqual(int(field(d, "sup")), 0, d)
+
+            # 3: user fetch from a zero RP entry -> insn_prot -> 0500.
+            d = self._run(vvp, out, 3)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0xDEAD & 0x7FFF, d)
+            self.assertEqual(int(field(d, "m9"), 16), 0, d)
+            self.assertEqual(int(field(d, "kind")), 1, d)
+            self.assertEqual(int(field(d, "page")), 2, d)
+            self.assertEqual(int(field(d, "eret"), 8), 0o4000, d)
+            grp = int(field(d, "grp"), 16)
+            self.assertTrue(grp & (1 << 14), d)          # GRP_INSN_PROT
+            self.assertEqual((grp >> 5) & 0x1F, 0, d)    # no page for insn
+            spsw = int(field(d, "spsw"), 16)
+            self.assertEqual((spsw >> 9) & 1, 1, d)      # SPSW_NEXT_RK
+            self.assertEqual((spsw >> 8) & 1, 0, d)      # faulting half H=0
+
+            # 4: data RZ fault, page 1, ГРП bit 20 + page bits 5-9.
+            d = self._run(vvp, out, 4)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0xBEEF & 0x7FFF, d)
+            self.assertEqual(int(field(d, "kind")), 2, d)
+            self.assertEqual(int(field(d, "page")), 1, d)
+            self.assertEqual(int(field(d, "eret"), 8), 0o2017, d)
+            grp = int(field(d, "grp"), 16)
+            self.assertTrue(grp & (1 << 20), d)          # GRP_OPRND_PROT
+            self.assertEqual((grp >> 5) & 0x1F, 1, d)    # faulting page
+            spsw = int(field(d, "spsw"), 16)
+            self.assertEqual((spsw >> 9) & 1, 1, d)
+            self.assertEqual((spsw >> 8) & 1, 1, d)      # right half faulted
+            # forced БлП|БлЗ|БлПр
+            self.assertEqual(int(field(d, "psw"), 16) & 0x2003, 0x2003, d)
+
+            # 5: БлП|БлЗ -> data stays physical (0o2000 marker).
+            d = self._run(vvp, out, 5)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x1111, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0o3, d)
+
+            # 6: БлЗ only -> mapping on, protection off (0o6000 marker).
+            d = self._run(vvp, out, 6)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x2222, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0o2, d)
+
+            # 7: 002 0237 reads ГРП, wired bit visible.
+            d = self._run(vvp, out, 7, ("+GRP_WIRED=2",))
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x2, d)
+
+            # 8: user-mode 002 -> illegal instruction (ГРП bit 13).
+            d = self._run(vvp, out, 8)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0xCAFE & 0x7FFF, d)
+            self.assertEqual(int(field(d, "kind")), 3, d)
+            grp = int(field(d, "grp"), 16)
+            self.assertTrue(grp & (1 << 13), d)          # GRP_ILL_INSN
+            self.assertEqual(int(field(d, "sup")), 1, d)
+
+            # 9: insn_prot -> handler repairs RP, IJ reg=3 returns to the
+            # next half in user mode and the retried fetch succeeds.
+            d = self._run(vvp, out, 9)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 1, d)
+            self.assertEqual(int(field(d, "page")), 2, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0o1234, d)
+            self.assertEqual(int(field(d, "sup")), 0, d)
+            self.assertEqual(int(field(d, "ruu"), 16), 0, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+
+            # 10: a store to an RZ-closed page faults before it can write.
+            d = self._run(vvp, out, 10)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 2, d)
+            self.assertEqual(int(field(d, "page")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0xBEEF & 0x7FFF, d)
+            self.assertEqual(int(field(d, "mem6000"), 16), 0x2222, d)
+
+
+if __name__ == "__main__":
+    unittest.main()

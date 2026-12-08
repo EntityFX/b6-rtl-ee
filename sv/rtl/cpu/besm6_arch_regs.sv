@@ -70,6 +70,17 @@ module besm6_arch_regs (
   input  logic                     sup_ext_entry_i,
   input  logic                     sup_ret_take_i,
   input  logic [3:0]               sup_ret_reg_i,
+  // Native internal-fault trap entry (real MMU/002 faults).  This is the
+  // architectural "op_int_1" door: K=vector, H=0, C/ApplyC cleared, saved
+  // mode from fault_flags_i (bits 3:2), saved return word from
+  // fault_return_k_i (the *next* PC), and saved flags from fault_flags_i.
+  // It is additive and defaults off, so the golden core and every existing
+  // harness are unchanged.  The pipeline core owns the full SPSW image; this
+  // block keeps the M23/M27 subset needed by the IJ return.
+  input  logic                     fault_entry_i = 1'b0,
+  input  logic [14:0]              fault_vector_i = 15'o500,
+  input  logic [14:0]              fault_return_k_i = 15'd0,
+  input  logic [14:0]              fault_flags_i = 15'd0,
 
   output logic [1:0]               sup_mode_o,
   output logic [14:0]              sup_saved_flags_o,
@@ -209,6 +220,19 @@ module besm6_arch_regs (
       h_o <= 1'b0;
       c_o <= 15'd0;
       c_active_o <= 1'b0;
+    end else if (fault_entry_i) begin
+      // Internal trap entry (op_int_1).  The owning core has already formed
+      // the next-instruction return word and the SPSW image; this block only
+      // needs to install K/H, clear ApplyC, remember the saved mode/flags and
+      // the return word for a later IJ reg=3.  C itself is not part of the
+      // hardware interrupt sequence and is left alone.
+      k_o <= fault_vector_i;
+      h_o <= 1'b0;
+      c_active_o <= 1'b0;
+      sup_status_q <= sup_status_q | SUP_ADDRESS_CONTROLS;
+      sup_mode_q   <= fault_flags_i[3:2];
+      sup_flags_q  <= fault_flags_i;
+      sup_m27_q    <= fault_return_k_i;
     end else if (boot_load_i) begin
       // Bootstrap port: set the first K/H without a host write into the CPU.
       k_o <= boot_k_i;

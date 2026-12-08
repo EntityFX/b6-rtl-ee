@@ -64,16 +64,19 @@
     wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
     // A debug abort owns the redirect over every other cause (C# DebugFire).
-    wire if_redirect       = clear_i || redirect_i || selfmod_redirect ||
+    wire if_redirect       = clear_i || mmu_trap_entry || redirect_i ||
+                             selfmod_redirect || mmu002_redirect ||
                              dbg_abort_commit || int_redirect ||
                              irq_redirect ||
                              wb_ext_vector_redirect || wb_dbg_arm_redirect ||
                              wb_sup_ret || wb_intercept_take;
     wire [ADDR_W-1:0] if_redirect_k = clear_i ? {ADDR_W{1'b0}}
+                                     : mmu_trap_entry ? mmu_trap_vector
                                      : redirect_i ? redirect_k_i
                                      : dbg_abort_commit ? dbg_abort_addr
                                      : wb_intercept_take ? 15'd16
                                      : irq_redirect ? {6'd0, irq_vector_i}
+                                     : mmu002_redirect ? mmu_next_k
                                      : selfmod_redirect ? selfmod_k
                                      : wb_ext_vector_redirect
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
@@ -86,10 +89,12 @@
                                          ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                                      : ex2_branch_addr_q;
     wire if_redirect_h     = clear_i ? 1'b0
+                                     : mmu_trap_entry ? 1'b0
                                      : redirect_i ? redirect_h_i
                                      : dbg_abort_commit ? 1'b0
                                      : wb_intercept_take ? 1'b0
                                      : irq_redirect ? 1'b0
+                                     : mmu002_redirect ? mmu_next_h
                                      : selfmod_redirect ? selfmod_h
                                      : wb_sup_ret ? wb_sup_ret_h
                                      : 1'b0;
@@ -135,12 +140,18 @@
         .boot_load_i(boot_load_i),
         .boot_k_i(boot_k_i),
         .boot_h_i(boot_h_i),
-        .flush_i(flush_all_i || clear_i || halted_q || fault_q),
+        .flush_i(flush_all_i || clear_i || halted_q || fault_q ||
+                 mmu_trap_entry),
         .redirect_i(if_redirect),
         .redirect_k_i(if_redirect_k),
         .redirect_h_i(if_redirect_h),
         .ext_skip_half_i(ext_skip_half_i),
         .fifo_full_i(fifo_full_o && !fifo_pop),
+        .fetch_paddr_i(mmu_fetch_paddr[ADDR_W-1:0]),
+        .fetch_use_paddr_i(1'b1),
+        .fetch_prot_i(mmu_fetch_fault),
+        .fetch_stop_i(fetch_stop),
+        .fetch_vaddr_o(unused_fetch_vaddr),
         .fetch_req_o(fetch_req_o),
         .fetch_addr_o(fetch_addr_o),
         .fetch_ready_i(fetch_ready_i),
@@ -161,6 +172,6 @@
     // younger ID instruction.  flush_all_i/clear_i clear the FIFO and all
     // stages; a latched halt or fault also keeps the fetch stream stopped.
     assign fifo_flush = flush_all_i || clear_i || halted_q || fault_q ||
-                        hazard_flush_if_id_o;
+                        hazard_flush_if_id_o || mmu_trap_entry;
     assign fifo_pop   = !fifo_empty_o && !fifo_flush && !if_stall;
 

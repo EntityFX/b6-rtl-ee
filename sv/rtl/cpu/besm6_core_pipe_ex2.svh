@@ -113,6 +113,10 @@
             ex2_fp_active_q        <= 1'b0;
             ex2_fp_op_q            <= FPU_NONE;
             ex2_extracode_q        <= 1'b0;
+            ex2_mmu002_q           <= 2'd0;
+            ex2_mmu_fault_q        <= 1'b0;
+            ex2_mmu_kind_q         <= 2'd0;
+            ex2_mmu_page_q         <= 5'd0;
             ex2_ext_a_q            <= {WORD_W{1'b0}};
             ex2_ext_r_we_q         <= 1'b0;
             ex2_ext_r_q            <= 6'd0;
@@ -162,6 +166,10 @@
             ex2_fault_q            <= 1'b0;
             ex2_supported_q        <= 1'b0;
             ex2_extracode_q        <= 1'b0;
+            ex2_mmu002_q           <= 2'd0;
+            ex2_mmu_fault_q        <= 1'b0;
+            ex2_mmu_kind_q         <= 2'd0;
+            ex2_mmu_page_q         <= 5'd0;
             ex2_write_a_q          <= 1'b0;
             ex2_write_y_q          <= 1'b0;
             ex2_write_r_q          <= 1'b0;
@@ -181,6 +189,8 @@
             ex2_m_write_b_en_q     <= 1'b0;
             ex2_store_q            <= 1'b0;
             ex2_extracode_q        <= 1'b0;
+            ex2_mmu002_q           <= 2'd0;
+            ex2_mmu_fault_q        <= 1'b0;
         end else if (ex2_clear_now) begin
             // Branch/redirect resolved in EX2 (or a younger-kill at WB): the
             // EX2 instruction drains to MEM-WB, younger EX1 work is discarded.
@@ -191,6 +201,8 @@
             ex2_m_write_b_en_q     <= 1'b0;
             ex2_store_q            <= 1'b0;
             ex2_extracode_q        <= 1'b0;
+            ex2_mmu002_q           <= 2'd0;
+            ex2_mmu_fault_q        <= 1'b0;
         end else if (wb_hold || stack_id_hold) begin
             // WB cannot accept, so the EX2 payload must stay put.
         end else if (ex2_local_hold) begin
@@ -202,6 +214,12 @@
             ex2_k_q                <= id_ex_k_q;
             ex2_h_q                <= id_ex_h_q;
             ex2_fault_q            <= id_ex_fault_q || ex_data_fault;
+            ex2_mmu002_q           <= id_ex_mmu002_q;
+            ex2_mmu_fault_q        <= ex_mmu_read_fault_q ||
+                                      ex_mmu_read_fault_accept;
+            ex2_mmu_kind_q         <= 2'd2;
+            ex2_mmu_page_q         <= ex_mmu_read_fault_accept
+                                      ? id_ex_ea_q[14:10] : ex_mmu_read_page_q;
             ex2_supported_q        <= id_ex_supported_q;
             ex2_opcode_q           <= id_ex_opcode_q;
             ex2_ea_field_q         <= id_ex_ea_field_q;

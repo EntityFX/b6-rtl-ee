@@ -24,6 +24,9 @@ cpu/besm6_core.sv
 // with BESM6_PIPE_CORE; the golden core remains the default.
 cpu/besm6_core_pipe.sv
 cpu/besm6_cpu_top_pipe.sv
+// Real BESM-6 RP/RZ MMU (included by besm6_core_pipe.sv; listed for direct
+// module harnesses and for the SoC integration filelist).
+soc/besm6_mmu_rp.sv
 services/besm6_math.sv
 services/besm6_print.sv
 services/besm6_media.sv

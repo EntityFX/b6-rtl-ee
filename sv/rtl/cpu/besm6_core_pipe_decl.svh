@@ -368,3 +368,95 @@
     logic        unused_ext_privileged;
     /* verilator lint_on UNUSEDSIGNAL */
 
+    // ---------------------------------------------------------------------
+    // Real BESM-6 RP/RZ MMU integration (MMU_RP_ENABLE).
+    //
+    // PSW is modelled as the 15-bit M[021] image with the architectural reset
+    // value: БлП (bit 0), БлЗ (bit 1), ПоП (bit 2), ПоК (bit 3) and БлПр
+    // (bit 13) set, RP/RZ zero, supervisor.  RUU is the 9-bit mode register
+    // (РежЭ = bit 2, РежПр = bit 3); reset = РежЭ (supervisor/Extracode), as
+    // on the real machine.  Thus data is unmapped and unprotected and fetch is
+    // always physical until software programs otherwise.
+    // ---------------------------------------------------------------------
+    logic [14:0]       psw_q;
+    logic [8:0]        ruu_q;
+    logic [5:0]        ruu_ctrl_q;      // 002 0100..0137 control bits
+    logic [47:0]       grp_q;
+    logic [47:0]       mgrp_q;
+    logic [14:0]       spsw_q;          // saved PSW/supervisor + NEXT_RK/RIGHT
+    logic [14:0]       mmu_eret_q;      // next-instruction return word
+    logic              mmu_eret_valid_q;
+    logic              mmu_trap_q;      // sticky "a trap was taken"
+    logic [1:0]        mmu_fault_kind_q;
+    logic [4:0]        mmu_fault_page_q;
+    logic              fetch_prot_pending_q;
+    logic [4:0]        fetch_prot_page_q;
+    logic [14:0]       fetch_prot_k_q;
+    logic              fetch_prot_h_q;
+    logic              stk_mmu_fault_q;
+    logic [4:0]        stk_mmu_page_q;
+
+    wire               mmu_supervisor;
+    wire [16:0]        mmu_fetch_paddr;
+    wire               mmu_fetch_fault;
+    wire [1:0]         mmu_fetch_kind;
+    wire [4:0]         mmu_fetch_page;
+    wire [16:0]        mmu_data_paddr;
+    wire               mmu_data_fault;
+    wire [1:0]         mmu_data_kind;
+    wire [4:0]         mmu_data_page;
+    wire               mmu_reg_we;
+    wire [5:0]         mmu_reg_sel;
+    wire [47:0]        mmu_reg_data;
+    wire               mmu_trap_entry;
+    wire [14:0]        mmu_trap_vector;
+    wire               mmu_store_fault;
+    wire               mmu_stack_fault;
+    wire               wb_mmu_fault;
+    wire               wb_mmu_ill;
+    wire               mmu002_redirect;
+    wire               mmu002_grp_read_commit;
+    wire               fetch_stop;
+    wire               pipe_drained;
+    wire [14:0]        mmu_next_k;
+    wire               mmu_next_h;
+
+    // 002 «рег» tag carried down the pipeline:
+    //   0 = not an intercepted 002 (legacy extracode boundary)
+    //   1 = RP/RZ/MGRP/GRP/RUU-control write
+    //   2 = 0237 ГРП read into A
+    //   3 = explicit unsupported (BRZ read or user-mode 002) -> illegal trap
+    logic [1:0]        id_mmu002;
+    logic              id_is_mmu002;
+    logic [7:0]        id_mod_sel;
+    logic [1:0]        id_ex_mmu002_q;
+    logic [1:0]        ex2_mmu002_q;
+    logic [1:0]        ex_wb_mmu002_q;
+
+    // Precise data-side MMU fault tags.
+    logic              ex_mmu_read_fault_q;
+    logic [4:0]        ex_mmu_read_page_q;
+    logic              ex2_mmu_fault_q;
+    logic [1:0]        ex2_mmu_kind_q;
+    logic [4:0]        ex2_mmu_page_q;
+    logic              ex_wb_mmu_fault_q;
+    logic [1:0]        ex_wb_mmu_kind_q;
+    logic [4:0]        ex_wb_mmu_page_q;
+    wire               ex_mmu_read_fault_accept;
+
+    // Single data-port transaction identity (assigned in ex_wb.svh).
+    wire               mem_req_pending;
+    wire               mem_write_pending;
+    wire [ADDR_W-1:0]  mem_addr_sel;
+    wire               mmu_data_is_write;
+    wire               port_stack;
+    wire               port_store;
+    wire               port_read;
+    wire               port_is_stack;
+    wire               port_mmu_fault;
+
+    // Saved RUU supervisor bits (РежЭ | РежПр).
+
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [ADDR_W-1:0] unused_fetch_vaddr;
+    /* verilator lint_on UNUSEDSIGNAL */
