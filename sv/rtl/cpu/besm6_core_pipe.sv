@@ -69,13 +69,19 @@
 `include "cpu/besm6_pipe_hazard.sv"
 `include "services/besm6_extracode.sv"
 `include "cpu/besm6_fpu_unit.sv"
+`include "soc/besm6_mmu_rp.sv"
 
 module besm6_core_pipe #(
     parameter int FIFO_DEPTH = 4,
     parameter int WORD_W     = 48,
     parameter int ADDR_W     = 15,
     parameter int CNT_W      = $clog2(FIFO_DEPTH + 1),
-    parameter int ENTRY_W    = WORD_W + ADDR_W + 2
+    parameter int ENTRY_W    = WORD_W + ADDR_W + 2,
+    // Real BESM-6 RP/RZ MMU.  Enabled by default with the architectural reset
+    // state (supervisor, БлП/БлЗ/БлПр set, RP/RZ zero), which is exactly
+    // physical addressing for the kernel and every existing hosted/machine
+    // test.  Set 0 only for a deliberate historical build.
+    parameter bit MMU_RP_ENABLE = 1'b1
 ) (
     input  logic                   clk,
     input  logic                   rst,
@@ -90,6 +96,19 @@ module besm6_core_pipe #(
     input  logic                   clear_i = 1'b0,
     input  logic                   completion_held_i = 1'b0,
     input  logic                   fault_i = 1'b0,
+
+    // Privileged-state bootstrap/debug load.  The running OS changes RUU only
+    // through trap entry and IJ return, and changes PSW through the
+    // architectural mode-bit instructions.  These ports are the external
+    // SoC-supervisor/debug door used to seed the reset image and to place a
+    // test or monitor into user mode; they are not a translation bypass.
+    input  logic                   psw_load_we_i = 1'b0,
+    input  logic [14:0]            psw_load_i = 15'd0,
+    input  logic                   ruu_load_we_i = 1'b0,
+    input  logic [8:0]             ruu_load_i = 9'o4,
+    // Wired ГРП bits from the native I/O module.  002 037 cannot clear them
+    // and 002 0237 always reports them.
+    input  logic [47:0]            grp_wired_i = 48'd0,
 
     // Arithmetic intercept request from the external wrapper (E75(16)).
     input  logic                   xc_intercept_set_i = 1'b0,
@@ -226,6 +245,21 @@ module besm6_core_pipe #(
     output logic                   pipe_halted_o,
     output logic                   pipe_fault_o,
 
+    // Real RP/RZ MMU observability.  The core itself performs the trap; these
+    // ports expose the architectural save image so an OS handler/SoC monitor
+    // can read ERET/SPSW/ГРП and the current PSW/RUU.
+    output logic [14:0]            mmu_psw_o,
+    output logic [8:0]             mmu_ruu_o,
+    output logic                   mmu_supervisor_o,
+    output logic [47:0]            mmu_grp_o,
+    output logic [5:0]             mmu_ruu_ctrl_o,
+    output logic [14:0]            mmu_eret_o,
+    output logic                   mmu_eret_valid_o,
+    output logic [14:0]            mmu_spsw_o,
+    output logic                   mmu_fault_o,
+    output logic [1:0]             mmu_fault_kind_o,
+    output logic [4:0]             mmu_fault_page_o,
+
     // Supervisor ABI observability (C# SupervisorControl).  M27 is only
     // written by IRQ entry (M3b2b); M26 and M23 are exercised here.
     output logic [1:0]             sup_mode_o,
@@ -279,6 +313,7 @@ module besm6_core_pipe #(
     `include "cpu/besm6_core_pipe_xc.svh"
     `include "cpu/besm6_core_pipe_ex_wb.svh"
     `include "cpu/besm6_core_pipe_mem_wb.svh"
+    `include "cpu/besm6_core_pipe_mmu.svh"
     `include "cpu/besm6_core_pipe_debug.svh"
     `include "cpu/besm6_core_pipe_irq.svh"
     // ---------------------------------------------------------------------
@@ -303,6 +338,7 @@ module besm6_core_pipe #(
                      !fatal_q && !halted_q && !fault_q && !fault_i &&
                      !completion_held_i && !clear_i && !flush_all_i &&
                      !vec_entry_wait_q && !ex_wb_fault_q && !wb_data_fault &&
+                     !wb_mmu_fault &&
                      !dbg_abort_commit && !irq_pre_hold && !fpu_pending &&
                      (!ex_wb_store_q || wb_store_done) &&
                      (!ex_wb_stack_q || stk_done_q);
@@ -496,6 +532,7 @@ module besm6_core_pipe #(
     // store-to-fetch policy: younger instructions have not committed, so
     // re-fetching them observes the new memory image.
     wire wb_stack_write_fire = wb_stk_fire && wb_stk_do_write &&
+                               !wb_stack_mmu_fault &&
                                (wb_stk_addr != {ADDR_W{1'b0}});
     wire wb_normal_store_fire = wb_store_accept_now &&
                                 !dbg_abort_commit && !irq_pre_hold;
@@ -535,7 +572,7 @@ module besm6_core_pipe #(
     // request is a valid/ready transaction and is held until data_ready_i.
     assign data_req_o   = mem_req_pending;
     assign data_write_o = mem_write_pending;
-    assign data_addr_o  = mem_addr_sel;
+    assign data_addr_o  = mmu_data_paddr[ADDR_W-1:0];
     assign data_wdata_o = mem_wdata_sel;
 
     // Operand store buffer and store-to-load forwarding.  This is the frozen
@@ -649,21 +686,27 @@ module besm6_core_pipe #(
                        ex_wb_extracode_q && ex_wb_ext_skip_q &&
                        !wb_ext_vector;
     wire [WORD_W-1:0] commit_a_next =
+        mmu002_grp_read_commit ? (grp_q | grp_wired_i) :
         wb_stack_commit ? wb_stack_a_next :
         ex_wb_extracode_q ? ex_wb_ext_a_q : wb_a_next;
     wire [WORD_W-1:0] commit_y_next =
+        mmu002_grp_read_commit ? arch_y :
         wb_stack_commit ? arch_y : wb_y_next;
     wire [5:0] commit_r_next =
+        mmu002_grp_read_commit ? ((arch_r & 6'b100011) | 6'b000100) :
         wb_stack_commit ? wb_stack_r_next :
         ex_wb_extracode_q ? wb_ext_r_next : wb_r_next;
     // C# ComputeDivide throws before publishing, so a div-zero intercept
     // suppresses A/Y; overflow keeps the saturated publish-then-throw result.
     wire intercept_suppress_ay = wb_intercept_take && wb_intercept_div_zero;
-    wire commit_write_a = wb_stack_commit ? 1'b1 :
+    wire commit_write_a = mmu002_grp_read_commit ? 1'b1 :
+                          wb_stack_commit ? 1'b1 :
                           (ex_wb_write_a_q && !intercept_suppress_ay);
-    wire commit_write_y = wb_stack_commit ? 1'b0 :
+    wire commit_write_y = mmu002_grp_read_commit ? 1'b0 :
+                          wb_stack_commit ? 1'b0 :
                           (ex_wb_write_y_q && !intercept_suppress_ay);
-    wire commit_write_r = wb_stack_commit ? 1'b1 : ex_wb_write_r_q;
+    wire commit_write_r = mmu002_grp_read_commit ? 1'b1 :
+                          wb_stack_commit ? 1'b1 : ex_wb_write_r_q;
     wire commit_branch_take = wb_ext_vector || wb_dbg_arm_branch ||
                               (ex_wb_branch_take_q && ex_wb_supported_q);
     wire [ADDR_W-1:0] commit_branch_addr = wb_ext_vector
@@ -723,6 +766,10 @@ module besm6_core_pipe #(
         .sup_ext_entry_i(wb_ext_vector),
         .sup_ret_take_i(sup_ret_take),
         .sup_ret_reg_i(ex_wb_reg_q),
+        .fault_entry_i(mmu_trap_entry),
+        .fault_vector_i(mmu_trap_vector),
+        .fault_return_k_i(trap_next_k_sel),
+        .fault_flags_i(arch_fault_flags),
         .sup_mode_o(sup_mode),
         .sup_saved_flags_o(sup_saved_flags),
         .sup_m26_o(sup_m26),
@@ -779,6 +826,19 @@ module besm6_core_pipe #(
                                                : dbg_fetch_addr_q;
     assign dbg_hit_o         = dbg_abort_commit;
     assign dbg_hit_cont_o    = dbg_abort_addr;
+
+    // Real RP/RZ MMU observability / trap ABI.
+    assign mmu_psw_o         = psw_q;
+    assign mmu_ruu_o         = ruu_q;
+    assign mmu_supervisor_o  = mmu_supervisor;
+    assign mmu_grp_o         = grp_q | grp_wired_i;
+    assign mmu_ruu_ctrl_o    = ruu_ctrl_q;
+    assign mmu_eret_o        = mmu_eret_q;
+    assign mmu_eret_valid_o  = mmu_eret_valid_q;
+    assign mmu_spsw_o        = spsw_q;
+    assign mmu_fault_o       = mmu_trap_q;
+    assign mmu_fault_kind_o  = mmu_fault_kind_q;
+    assign mmu_fault_page_o  = mmu_fault_page_q;
 endmodule
 
 `endif  // BESM6_CORE_PIPE_SV

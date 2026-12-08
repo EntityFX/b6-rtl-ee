@@ -1,0 +1,364 @@
+// Core-level directed testbench for the real BESM-6 RP/RZ MMU inside
+// besm6_core_pipe.  One scenario is selected with +SCENARIO=N; the testbench
+// builds a small physical memory image, boots the pipeline, optionally seeds
+// user mode or PSW at a chosen *physical* fetch address, and prints a single
+// machine-readable observation line when the core stops.
+//
+// Physical memory is flat: the core's fetch/data ports already carry the MMU
+// physical address (PADDR_W=17 truncated to the implemented 15 bits).
+`timescale 1ns/1ps
+
+module besm6_core_pipe_mmu_tb;
+    logic        clk = 1'b0;
+    logic        rst = 1'b1;
+    always #5 clk = ~clk;
+
+    logic        boot_load = 1'b0;
+    logic [14:0] boot_k = 15'o2010;
+    logic        boot_h = 1'b0;
+
+    logic        psw_load_we;
+    logic [14:0] psw_load;
+    logic        ruu_load_we;
+    logic [8:0]  ruu_load;
+    logic [47:0] grp_wired;
+    int          user_ret_k;
+    int          user_ret_h;
+    int          psw_ret_k;
+    int          psw_ret_h;
+    logic [14:0] psw_val;
+    logic        user_hit, psw_hit;
+
+    logic        fetch_req;
+    logic [14:0] fetch_addr;
+    logic        fetch_ready = 1'b1;
+    logic [47:0] fetch_data;
+    logic        fetch_fault = 1'b0;
+
+    logic        data_req;
+    logic        data_write;
+    logic [14:0] data_addr;
+    logic [47:0] data_wdata;
+    logic        data_ready = 1'b1;
+    logic [47:0] data_rdata;
+
+    logic        ext_req;
+    logic [6:0]  ext_opcode;
+    logic [14:0] ext_ea, ext_m14;
+    logic [47:0] ext_a, ext_a_in = 48'd0;
+    logic [5:0]  ext_r, ext_r_in = 6'd0;
+    logic        ext_a_we = 1'b0, ext_r_we = 1'b0;
+    logic        ext_halt = 1'b0, ext_trap = 1'b0;
+    logic        ext_done = 1'b0;
+    logic        ext_busy, ext_done_o, ext_vec_valid, ext_super;
+    logic [8:0]  ext_vec_addr;
+
+    logic        irq = 1'b0;
+    logic [8:0]  irq_vector = 9'd0;
+    logic        irq_ack;
+    logic [14:0] irq_return_k;
+    logic        irq_return_h;
+    logic        irq_supervisor;
+
+    logic        dbg_arm_valid = 1'b0;
+    logic [14:0] dbg_arm_xfer = 15'd0;
+    logic [1:0]  dbg_arm_mode = 2'd0;
+    logic [14:0] dbg_arm_watch = 15'd0;
+    logic [14:0] dbg_arm_cont = 15'd0;
+    logic [14:0] dbg_prev_abort, dbg_watch_addr, dbg_hit_cont;
+    logic        dbg_fetch_armed, dbg_mem_armed, dbg_hit;
+    logic [1:0]  dbg_mode;
+
+    logic        commit, halt, trap, unsupported, valid, hold;
+    logic [63:0] retired;
+    logic [6:0]  opcode;
+    logic [1:0]  stage;
+    logic [47:0] a, y;
+    logic [5:0]  r;
+    logic [14:0] k, c, ea, effective_addr;
+    logic [224:0] m_flat;
+
+    logic [1:0]  sup_mode;
+    logic [14:0] sup_saved_flags, sup_m26, sup_m27, sup_status;
+    logic        sup_ret;
+
+    logic [14:0] mmu_psw;
+    logic [8:0]  mmu_ruu;
+    logic        mmu_supervisor;
+    logic [47:0] mmu_grp;
+    logic [5:0]  mmu_ruu_ctrl;
+    logic [14:0] mmu_eret;
+    logic        mmu_eret_valid;
+    logic [14:0] mmu_spsw;
+    logic        mmu_fault;
+    logic [1:0]  mmu_fault_kind;
+    logic [4:0]  mmu_fault_page;
+
+    // Physical memory.
+    logic [47:0] mem [0:32767];
+    assign fetch_data = mem[fetch_addr];
+    assign data_rdata = mem[data_addr];
+
+    always_ff @(posedge clk) begin
+        if (data_req && data_write)
+            mem[data_addr] <= data_wdata;
+    end
+
+    besm6_core_pipe dut (
+        .clk(clk), .rst(rst),
+        .boot_load_i(boot_load), .boot_k_i(boot_k), .boot_h_i(boot_h),
+        .clear_i(1'b0), .completion_held_i(1'b0), .fault_i(1'b0),
+        .psw_load_we_i(psw_load_we), .psw_load_i(psw_load),
+        .ruu_load_we_i(ruu_load_we), .ruu_load_i(ruu_load),
+        .grp_wired_i(grp_wired),
+        .xc_intercept_set_i(1'b0),
+        .intercept_pending_o(), .intercept_taken_o(),
+        .flush_all_i(1'b0), .redirect_i(1'b0), .redirect_k_i(15'd0),
+        .redirect_h_i(1'b0), .ext_skip_half_i(1'b0),
+        .ext_req_o(ext_req), .ext_opcode_o(ext_opcode), .ext_ea_o(ext_ea),
+        .ext_m14_o(ext_m14), .ext_a_o(ext_a), .ext_r_o(ext_r),
+        .ext_done_i(ext_done), .ext_a_i(ext_a_in), .ext_a_we_i(ext_a_we),
+        .ext_r_i(ext_r_in), .ext_r_we_i(ext_r_we),
+        .ext_halt_i(ext_halt), .ext_trap_i(ext_trap),
+        .ext_vector_i(1'b0), .ext_busy_o(ext_busy), .ext_done_o(ext_done_o),
+        .ext_vector_valid_o(ext_vec_valid), .ext_vector_addr_o(ext_vec_addr),
+        .ext_supervisor_o(ext_super),
+        .fetch_req_o(fetch_req), .fetch_addr_o(fetch_addr),
+        .fetch_ready_i(fetch_ready), .fetch_data_i(fetch_data),
+        .fetch_fault_i(fetch_fault),
+        .data_req_o(data_req), .data_write_o(data_write),
+        .data_addr_o(data_addr), .data_wdata_o(data_wdata),
+        .data_ready_i(data_ready), .data_rdata_i(data_rdata),
+        .store_word_o(), .store_buffer_flat_o(), .store_forward_hit_o(),
+        .data_fault_i(1'b0),
+        .invalidate_valid_i(1'b0), .invalidate_addr_i(15'd0),
+        .if_pc_k_o(), .if_pc_h_o(), .if_stalled_o(),
+        .fifo_empty_o(), .fifo_full_o(), .fifo_count_o(),
+        .if_id_valid_o(), .if_id_w_o(), .if_id_k_o(), .if_id_h_o(),
+        .if_id_word_addr_o(), .if_id_word_valid_o(), .if_id_fetch_fault_o(),
+        .if_id_pred_next_k_o(), .if_id_pred_next_h_o(),
+        .id_ex_valid_o(), .id_ex_w_o(), .id_ex_k_o(), .id_ex_h_o(),
+        .id_ex_fetch_fault_o(),
+        .ex_wb_valid_o(), .ex_wb_w_o(), .ex_wb_k_o(), .ex_wb_h_o(),
+        .ex_wb_fetch_fault_o(), .ex2_valid_o(),
+        .hazard_stall_id_o(), .hazard_stall_if_o(), .hazard_flush_if_id_o(),
+        .hazard_flush_id_ex_o(), .hazard_flush_ex_wb_o(),
+        .fwd_a_o(), .fwd_y_o(), .fwd_r_o(), .fwd_c_o(), .fwd_m0_o(), .fwd_m1_o(),
+        .retired_o(retired), .retire_o(commit),
+        .a_o(a), .y_o(y), .r_o(r), .k_o(k), .h_o(), .c_o(c), .c_active_o(),
+        .m_flat_o(m_flat),
+        .pipe_unsupported_o(unsupported), .pipe_trap_o(trap),
+        .pipe_fatal_o(), .pipe_halted_o(halt), .pipe_fault_o(),
+        .mmu_psw_o(mmu_psw), .mmu_ruu_o(mmu_ruu),
+        .mmu_supervisor_o(mmu_supervisor), .mmu_grp_o(mmu_grp),
+        .mmu_ruu_ctrl_o(mmu_ruu_ctrl), .mmu_eret_o(mmu_eret),
+        .mmu_eret_valid_o(mmu_eret_valid), .mmu_spsw_o(mmu_spsw),
+        .mmu_fault_o(mmu_fault), .mmu_fault_kind_o(mmu_fault_kind),
+        .mmu_fault_page_o(mmu_fault_page),
+        .sup_mode_o(sup_mode), .sup_saved_flags_o(sup_saved_flags),
+        .sup_m26_o(sup_m26), .sup_m27_o(sup_m27), .sup_status_o(sup_status),
+        .sup_ret_o(sup_ret),
+        .irq_i(irq), .irq_vector_i(irq_vector), .irq_ack_o(irq_ack),
+        .irq_return_k_o(irq_return_k), .irq_return_h_o(irq_return_h),
+        .irq_supervisor_o(irq_supervisor),
+        .dbg_arm_valid_i(dbg_arm_valid), .dbg_arm_xfer_i(dbg_arm_xfer),
+        .dbg_arm_mode_i(dbg_arm_mode), .dbg_arm_watch_i(dbg_arm_watch),
+        .dbg_arm_cont_i(dbg_arm_cont), .dbg_prev_abort_o(dbg_prev_abort),
+        .dbg_fetch_armed_o(dbg_fetch_armed), .dbg_mem_armed_o(dbg_mem_armed),
+        .dbg_mode_o(dbg_mode), .dbg_watch_addr_o(dbg_watch_addr),
+        .dbg_hit_o(dbg_hit), .dbg_hit_cont_o(dbg_hit_cont)
+    );
+
+    function automatic logic [23:0] enc(
+        input int op, input int rf, input int addr
+    );
+        logic [3:0] lng;
+        logic [5:0] sop;
+        if (op < 64) begin
+            sop = op[5:0];
+            enc = {rf[3:0], 1'b0, 1'b0, sop, addr[11:0]};
+        end else begin
+            lng = op - 64;
+            enc = {rf[3:0], 1'b1, lng, addr[14:0]};
+        end
+    endfunction
+
+    task automatic poke(input int wa, input int hf, input int op,
+                        input int rf, input int addr);
+        logic [23:0] e;
+        e = enc(op, rf, addr);
+        if (hf) mem[wa][23:0]  = e;
+        else    mem[wa][47:24] = e;
+    endtask
+
+    localparam int OP_ATX  = 0;
+    localparam int OP_MOD  = 2;
+    localparam int OP_XTA  = 8;
+    localparam int OP_VTM  = 68;
+    localparam int OP_UJ   = 72;
+    localparam int OP_IJ   = 74;
+    localparam int OP_STOP = 75;
+
+    int scenario;
+    int cycles;
+    bit trap_seen;
+    logic [47:0] grp_wired_val;
+
+    // Mode/PSW seeding is synchronous with the retiring instruction so the
+    // update lands on the same edge as its redirect/branch.  This is the
+    // hardware's "the new mode is in force for the next fetched instruction".
+    // Mode seeding is synchronous with the taken branch's EX2 redirect: the
+    // branch target is fetched on the following cycle, so the new RUU must be
+    // installed on the same edge as the redirect.
+    assign user_hit = (user_ret_k != 0) && !rst &&
+                      dut.ex2_valid_q && dut.ex2_branch_take_q &&
+                      (int'(dut.ex2_k_q) == user_ret_k) &&
+                      (int'(dut.ex2_h_q) == user_ret_h);
+    assign psw_hit  = (psw_ret_k != 0) && !rst && commit &&
+                      (int'(dut.ex_wb_k_q) == psw_ret_k) &&
+                      (int'(dut.ex_wb_h_q) == psw_ret_h);
+    assign ruu_load_we = user_hit;
+    assign ruu_load    = 9'd0;
+    assign psw_load_we = psw_hit;
+    assign psw_load    = psw_val;
+    assign grp_wired   = grp_wired_val;
+
+    initial begin
+        for (int i = 0; i < 32768; i++) mem[i] = 48'd0;
+        scenario = 1;
+        user_ret_k = 0;
+        user_ret_h = 0;
+        psw_ret_k = 0;
+        psw_ret_h = 0;
+        psw_val = 15'd0;
+        grp_wired_val = 48'd0;
+        trap_seen = 1'b0;
+        if ($value$plusargs("SCENARIO=%d", scenario)) ;
+        if ($value$plusargs("USER_RET_K=%d", user_ret_k)) ;
+        if ($value$plusargs("USER_RET_H=%d", user_ret_h)) ;
+        if ($value$plusargs("PSW_RET_K=%d", psw_ret_k)) ;
+        if ($value$plusargs("PSW_RET_H=%d", psw_ret_h)) ;
+        if ($value$plusargs("PSW_VAL=%d", psw_val)) ;
+        if ($value$plusargs("GRP_WIRED=%h", grp_wired_val)) ;
+        // Default supervisor setup image at 0o2010.
+        poke(15'o2010, 0, OP_XTA, 0, 15'o3000);     // A = 0o140
+        poke(15'o2011, 0, OP_MOD, 0, 15'o020);      // рег 020: page1 -> 3
+        poke(15'o2012, 0, OP_VTM, 0, 15'd0);        // safe filler
+        poke(15'o2013, 0, OP_VTM, 0, 15'd0);
+        poke(15'o2014, 0, OP_VTM, 0, 15'd0);
+        mem[15'o3000] = 48'o140;                    // 3 << 5 (page 1 -> 3)
+
+        unique case (scenario)
+            1: begin
+                // Supervisor fetch must ignore RP (page1 -> 3).
+                poke(15'o2012, 0, OP_UJ, 0, 15'o2000);
+                poke(15'o2000, 0, OP_VTM, 2, 15'o1111);
+                poke(15'o2001, 0, OP_STOP, 0, 15'd0);
+                poke(15'o6000, 0, OP_VTM, 2, 15'o2222);
+                poke(15'o6001, 0, OP_STOP, 0, 15'd0);
+            end
+            2: begin
+                // User fetch maps virtual 0o2000 -> physical 0o6000.
+                poke(15'o2014, 0, OP_UJ, 0, 15'o2000);
+                poke(15'o6000, 0, OP_VTM, 2, 15'o2222);
+                poke(15'o6001, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2000, 0, OP_VTM, 9, 15'h9999);  // must not run
+                poke(15'o2001, 0, OP_STOP, 0, 15'd0);
+            end
+            3: begin
+                // User fetch from a zero RP entry -> insn_prot -> 0o500.
+                poke(15'o2011, 0, OP_UJ, 0, 15'o4000);
+                poke(15'o2012, 0, OP_VTM, 9, 15'h9999);
+                poke(15'o0500, 0, OP_VTM, 7, 15'hDEAD);
+                poke(15'o0501, 0, OP_STOP, 0, 15'd0);
+            end
+            4, 5, 6, 10: begin
+                // Data-side RZ fault / БлП / БлЗ variants.
+                poke(15'o2012, 0, OP_XTA, 0, 15'o3001);     // A = RZ mask
+                poke(15'o2013, 0, OP_MOD, 0, 15'o030);      // рег 030
+                poke(15'o2014, 0, OP_VTM, 0, 15'd0);        // pipeline spacer
+                poke(15'o2015, 0, OP_VTM, 0, 15'd0);        // pipeline spacer
+                poke(15'o2016, 0, OP_VTM, 0, 15'd0);        // left filler
+                if (scenario == 10)
+                    poke(15'o2016, 1, OP_ATX, 0, 15'o2000); // store, must fault
+                else
+                    poke(15'o2016, 1, OP_XTA, 0, 15'o2000); // load
+                poke(15'o2017, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3001] = 48'h0000000000200000;       // acc bit 22
+                mem[15'o2000] = 48'h1111;
+                mem[15'o6000] = 48'h2222;
+                poke(15'o0500, 0, OP_VTM, 7, 15'hBEEF);
+                poke(15'o0501, 0, OP_STOP, 0, 15'd0);
+            end
+            7: begin
+                // 002 0237 reads ГРП; wired bits are visible.
+                poke(15'o2012, 0, OP_MOD, 0, 15'o237);
+                poke(15'o2013, 0, OP_STOP, 0, 15'd0);
+            end
+            8: begin
+                // User-mode 002 -> illegal instruction trap.
+                poke(15'o2012, 0, OP_UJ, 0, 15'o2000);
+                poke(15'o6000, 0, OP_MOD, 0, 15'o020);
+                poke(15'o6001, 0, OP_STOP, 0, 15'd0);
+                poke(15'o0500, 0, OP_VTM, 7, 15'hCAFE);
+                poke(15'o0501, 0, OP_STOP, 0, 15'd0);
+            end
+            9: begin
+                // insn_prot -> handler fixes RP0 p2, IJ reg=3 returns to the
+                // next half in user mode; the retried fetch then succeeds.
+                poke(15'o2011, 0, OP_UJ, 0, 15'o4000);
+                poke(15'o0500, 0, OP_XTA, 0, 15'o0520);   // A = 4 << 10
+                poke(15'o0501, 0, OP_MOD, 0, 15'o020);    // RP0 p2 -> page 4
+                poke(15'o0502, 0, OP_IJ, 3, 15'd0);       // return via M27
+                mem[15'o0520] = 48'o10000;
+                // Return H=1: the right half of word 0o4000 maps to page 4.
+                poke(15'o10000, 1, OP_VTM, 7, 15'o1234);
+                poke(15'o10001, 0, OP_STOP, 0, 15'd0);
+            end
+            default: begin end
+        endcase
+
+        repeat (3) @(posedge clk);
+        rst <= 1'b0;
+        boot_load <= 1'b1;
+        boot_k <= (scenario == 1) ? 15'o2010 : 15'o2010;
+        boot_h <= 1'b0;
+        @(posedge clk);
+        boot_load <= 1'b0;
+
+        if (scenario == 5) psw_val = 15'o3;   // БлП|БлЗ: mapping and protection off
+        if (scenario == 6) psw_val = 15'o2;   // БлЗ only (protection off)
+        if (scenario == 4 || scenario == 10) psw_val = 15'd0; // mapp.+prot. on
+        // Seed user mode / PSW on the retiring instruction whose redirect or
+        // data access must see the new state.
+        unique case (scenario)
+            2: begin user_ret_k = 15'o2014; user_ret_h = 0; end
+            3: begin user_ret_k = 15'o2011; user_ret_h = 0; end
+            4, 5, 6, 10: begin psw_ret_k = 15'o2012; psw_ret_h = 0; end
+            8: begin user_ret_k = 15'o2012; user_ret_h = 0; end
+            9: begin user_ret_k = 15'o2011; user_ret_h = 0; end
+            default: begin end
+        endcase
+
+        cycles = 0;
+        while (!halt && cycles < 4000) begin
+            @(posedge clk);
+            cycles = cycles + 1;
+            if (mmu_fault && !trap_seen) begin
+                trap_seen = 1'b1;
+                $display("MMU_PIPE TRAP kind=%0d page=%0d eret=%0o spsw=%h grp=%h",
+                         mmu_fault_kind, mmu_fault_page, mmu_eret, mmu_spsw,
+                         mmu_grp);
+            end
+        end
+
+        @(negedge clk);
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d a=%h m2=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h cycles=%0d",
+                 scenario, halt, a,
+                 m_flat[15 +: 15], m_flat[90 +: 15], m_flat[120 +: 15],
+                 mmu_grp, mmu_fault_kind, mmu_fault_page, mmu_eret,
+                 mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu,
+                 mem[15'o6000], cycles);
+        $finish;
+    end
+endmodule

@@ -99,6 +99,27 @@ module besm6_cpu_top_pipe (
   output logic [14:0]              sup_status_o,
   output logic                     sup_ret_o,
 
+  // Real RP/RZ MMU privileged-state bootstrap/debug and observability.  The
+  // running OS changes PSW/RUU through the architectural instructions and the
+  // trap/return path; these ports are for the SoC supervisor block and for
+  // debug/test seeding.  Defaults leave the architectural reset image.
+  input  logic                     psw_load_we_i = 1'b0,
+  input  logic [14:0]              psw_load_i = 15'd0,
+  input  logic                     ruu_load_we_i = 1'b0,
+  input  logic [8:0]               ruu_load_i = 9'o4,
+  input  logic [47:0]              grp_wired_i = 48'd0,
+  output logic [14:0]              mmu_psw_o,
+  output logic [8:0]               mmu_ruu_o,
+  output logic                     mmu_supervisor_o,
+  output logic [47:0]              mmu_grp_o,
+  output logic [5:0]               mmu_ruu_ctrl_o,
+  output logic [14:0]              mmu_eret_o,
+  output logic                     mmu_eret_valid_o,
+  output logic [14:0]              mmu_spsw_o,
+  output logic                     mmu_fault_o,
+  output logic [1:0]               mmu_fault_kind_o,
+  output logic [4:0]               mmu_fault_page_o,
+
   // Debug-watch arm/observe (C# ProcessorDebugWatch / E67).
   input  logic                     dbg_arm_valid_i,
   input  logic [14:0]              dbg_arm_xfer_i,
@@ -168,6 +189,11 @@ module besm6_cpu_top_pipe (
     .clear_i(clear_i),
     .completion_held_i(1'b0),
     .fault_i(1'b0),
+    .psw_load_we_i(psw_load_we_i),
+    .psw_load_i(psw_load_i),
+    .ruu_load_we_i(ruu_load_we_i),
+    .ruu_load_i(ruu_load_i),
+    .grp_wired_i(grp_wired_i),
     .xc_intercept_set_i(xc_intercept_set_i),
     .intercept_pending_o(),
     .intercept_taken_o(),
@@ -282,6 +308,18 @@ module besm6_cpu_top_pipe (
     .sup_m27_o(sup_m27_o),
     .sup_status_o(sup_status_o),
     .sup_ret_o(sup_ret_o),
+
+    .mmu_psw_o(mmu_psw_o),
+    .mmu_ruu_o(mmu_ruu_o),
+    .mmu_supervisor_o(mmu_supervisor_o),
+    .mmu_grp_o(mmu_grp_o),
+    .mmu_ruu_ctrl_o(mmu_ruu_ctrl_o),
+    .mmu_eret_o(mmu_eret_o),
+    .mmu_eret_valid_o(mmu_eret_valid_o),
+    .mmu_spsw_o(mmu_spsw_o),
+    .mmu_fault_o(mmu_fault_o),
+    .mmu_fault_kind_o(mmu_fault_kind_o),
+    .mmu_fault_page_o(mmu_fault_page_o),
 
     .irq_i(irq_i),
     .irq_vector_i(irq_vector_i),

@@ -28,32 +28,50 @@
     // zero-address stack step uses no transaction and can complete directly.
     wire port_enable       = !clear_i && !halted_q && !fault_q && !fatal_q &&
                              !dbg_abort_commit;
-    wire port_stack        = port_enable && wb_stack_step;
-    wire port_store        = port_enable && !port_stack && wb_store &&
+    // "Intent" is the transaction the stage wants; port_mmu_fault then vetoes
+    // the external request but still completes the owner with a precise fault.
+    assign port_stack      = port_enable && wb_stack_step;
+    assign port_store      = port_enable && !port_stack && wb_store &&
                              wb_store_nonzero && !ex_wb_store_accepted_q;
-    wire port_read         = port_enable && !port_stack && !port_store &&
+    assign port_read       = port_enable && !port_stack && !port_store &&
                              ex_read_req && !ex_read_done_q &&
                              !ex2_store_ahead;
-    wire mem_req_pending   = (port_stack && wb_stack_txn && !wb_stack_zero) ||
-                             port_store || port_read;
-    wire mem_write_pending = port_stack ? (wb_stk_do_write && !wb_stack_zero)
-                                        : port_store;
-    wire [ADDR_W-1:0] mem_addr_sel = port_stack ? wb_stk_addr
-                                   : port_store ? ex_wb_store_addr_q
-                                   : id_ex_ea_q;
+    assign mem_addr_sel = port_stack ? wb_stk_addr
+                        : port_store ? ex_wb_store_addr_q
+                        : id_ex_ea_q;
+    wire port_stack_txn = port_stack && wb_stack_txn && !wb_stack_zero;
+    assign port_is_stack     = port_stack_txn;
+    assign mmu_data_is_write = port_stack ? wb_stk_do_write : port_store;
+    assign port_mmu_fault    = mmu_data_fault &&
+                               (port_stack_txn || port_store || port_read);
+    wire port_stack_ok = port_stack_txn && !port_mmu_fault;
+    wire port_store_ok = port_store && !port_mmu_fault;
+    wire port_read_ok  = port_read && !port_mmu_fault;
+    assign mem_req_pending   = port_stack_ok || port_store_ok || port_read_ok;
+    assign mem_write_pending = port_stack_ok ? wb_stk_do_write
+                                              : port_store_ok;
     wire [WORD_W-1:0] mem_wdata_sel = port_stack ? wb_stk_wdata
                                     : ex_wb_store_data_q;
     wire read_accept       = mem_ready && !mem_write_pending;
     wire write_accept      = mem_ready && mem_write_pending;
+    wire wb_stack_mmu_fault = port_stack_txn && port_mmu_fault;
+    assign mmu_stack_fault = wb_stack_mmu_fault;
     wire wb_stack_txn_done = !wb_stack_txn || wb_stack_zero ||
+                             wb_stack_mmu_fault ||
                              (port_stack &&
                               (wb_stk_do_write ? write_accept : read_accept));
-    wire wb_store_accept_now = wb_store && wb_store_nonzero && port_store &&
+    wire wb_store_accept_now = wb_store && wb_store_nonzero && port_store_ok &&
                                write_accept;
+    assign mmu_store_fault = port_store && port_mmu_fault;
     wire wb_store_done     = wb_store && (!wb_store_nonzero ||
-                             ex_wb_store_accepted_q || wb_store_accept_now);
+                             ex_wb_store_accepted_q || wb_store_accept_now ||
+                             mmu_store_fault);
     wire wb_store_wait     = wb_store && !wb_store_done;
-    assign ex_read_accept  = port_read && read_accept;
+    // A faulted EX read completes locally with zero data.  It is latched into
+    // ex_mmu_read_fault_q and becomes a precise MEM-WB exception.
+    assign ex_mmu_read_fault_accept = port_read && port_mmu_fault;
+    assign ex_read_accept  = (port_read_ok && read_accept) ||
+                             ex_mmu_read_fault_accept;
     wire ex_read_wait      = ex_read_req &&
                              (ex2_store_ahead ||
                               !(ex_read_done_q || ex_read_accept));
@@ -78,6 +96,10 @@
             ex_wb_fp_active_q      <= 1'b0;
             ex_wb_fp_op_q          <= FPU_NONE;
             ex_wb_extracode_q      <= 1'b0;
+            ex_wb_mmu002_q         <= 2'd0;
+            ex_wb_mmu_fault_q      <= 1'b0;
+            ex_wb_mmu_kind_q       <= 2'd0;
+            ex_wb_mmu_page_q       <= 5'd0;
             ex_wb_ext_a_q          <= {WORD_W{1'b0}};
             ex_wb_ext_r_we_q       <= 1'b0;
             ex_wb_ext_r_q          <= 6'd0;
@@ -118,6 +140,7 @@
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;
             stk_operand_q          <= {WORD_W{1'b0}};
+            stk_mmu_fault_q        <= 1'b0;
         end else if (clear_i) begin
             ex_wb_valid_q          <= 1'b0;
             ex_wb_w_q              <= 24'd0;
@@ -133,6 +156,10 @@
             ex_wb_fp_active_q      <= 1'b0;
             ex_wb_fp_op_q          <= FPU_NONE;
             ex_wb_extracode_q      <= 1'b0;
+            ex_wb_mmu002_q         <= 2'd0;
+            ex_wb_mmu_fault_q      <= 1'b0;
+            ex_wb_mmu_kind_q       <= 2'd0;
+            ex_wb_mmu_page_q       <= 5'd0;
             ex_wb_ext_a_q          <= {WORD_W{1'b0}};
             ex_wb_ext_r_we_q       <= 1'b0;
             ex_wb_ext_r_q          <= 6'd0;
@@ -173,15 +200,18 @@
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;
             stk_operand_q          <= {WORD_W{1'b0}};
+            stk_mmu_fault_q        <= 1'b0;
         end else if (flush_all_i || clear_i || hazard_flush_ex_wb_o ||
                      (retire && (wb_ext_vector || wb_intercept_take)) ||
                      irq_take || wb_sup_ret || dbg_abort_commit ||
+                     mmu_trap_entry || mmu002_redirect ||
                      wb_dbg_arm_redirect) begin
             ex_wb_valid_q <= 1'b0;
             ex_wb_store_accepted_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
             stk_done_q    <= 1'b0;
+            stk_mmu_fault_q <= 1'b0;
         end else if (wb_hold) begin
             // Hold the committing store until memory is ready.  If the store
             // handshake completed in this cycle, remember it so a following
@@ -204,6 +234,8 @@
                     stk_gap_q  <= 1'b1;
                 end
             end
+            if (wb_stack_mmu_fault)
+                stk_mmu_fault_q <= 1'b1;
         end else if (store_coh_valid && ex2_valid_q) begin
             // Self-modifying store committed while the oldest younger
             // instruction is in EX2.  It must be re-fetched, not allowed to
@@ -231,6 +263,10 @@
             ex_wb_fp_active_q      <= ex2_fp_active_q;
             ex_wb_fp_op_q          <= ex2_fp_op_q;
             ex_wb_extracode_q      <= ex2_extracode_q;
+            ex_wb_mmu002_q         <= ex2_mmu002_q;
+            ex_wb_mmu_fault_q      <= ex2_mmu_fault_q;
+            ex_wb_mmu_kind_q       <= ex2_mmu_kind_q;
+            ex_wb_mmu_page_q       <= ex2_mmu_page_q;
             ex_wb_ext_a_q          <= ex2_ext_a_q;
             ex_wb_ext_r_we_q       <= ex2_ext_r_we_q;
             ex_wb_ext_r_q          <= ex2_ext_r_q;
@@ -270,6 +306,7 @@
             stk_step_q             <= 2'd0;
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;
+            stk_mmu_fault_q        <= 1'b0;
         end
     end
 

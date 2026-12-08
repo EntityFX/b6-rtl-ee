@@ -179,9 +179,37 @@
     assign ex_sup_ret_instr = ex_is_ext &&
                               (id_ex_opcode_q == OP_IJ) &&
                               (sup_mode != 2'd0);
-    wire ex_ext_active = ex_is_ext && !ex_sup_ret_instr;
+    wire ex_ext_active = ex_is_ext && !ex_sup_ret_instr &&
+                         (id_ex_mmu002_q == 2'd0);
     // Speculative data-read fault for this instruction.  Store-side faults are
     // checked at MEM-WB where the write actually commits.
     wire ex_data_fault = ex_need_read && !wb_stack_live &&
                          !id_ex_dbg_read_kill && data_fault_i;
+
+    // ------------------------------------------------------------------
+    // 002 «рег» decode.  Only the architectural MMU/RUU/ГРП addresses are
+    // taken over here; the legacy БРЗ write addresses 0..7 (and any other
+    // undecoded form) stay on the existing extracode boundary until the
+    // write cache lands.  A user-mode 002 is always an illegal instruction.
+    // ------------------------------------------------------------------
+    assign id_mod_sel = id_ea[7:0];
+    always_comb begin
+        id_mmu002 = 2'd0;
+        if (if_id_valid_q && (id_opcode == OP_MOD) && d_valid &&
+            !d_unsupported && !d_trap) begin
+            if (!mmu_supervisor) begin
+                id_mmu002 = 2'd3;                 // user 002 -> ГРП bit 13
+            end else if (((id_mod_sel >= 8'o020) && (id_mod_sel <= 8'o027)) ||
+                         ((id_mod_sel >= 8'o030) && (id_mod_sel <= 8'o033)) ||
+                         (id_mod_sel == 8'o036) || (id_mod_sel == 8'o037) ||
+                         ((id_mod_sel >= 8'o100) && (id_mod_sel <= 8'o137))) begin
+                id_mmu002 = 2'd1;                 // RP/RZ/MGRP/GRP/RUU write
+            end else if (id_mod_sel == 8'o237) begin
+                id_mmu002 = 2'd2;                 // ГРП read into A
+            end else if ((id_mod_sel >= 8'o200) && (id_mod_sel <= 8'o207)) begin
+                id_mmu002 = 2'd3;                 // БРЗ read: explicit unsupported
+            end
+        end
+    end
+    assign id_is_mmu002 = (id_mmu002 != 2'd0);
 

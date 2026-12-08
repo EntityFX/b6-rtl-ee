@@ -45,9 +45,11 @@
         .branch_i(int_redirect || redirect_i || ext_skip_half_i ||
                   selfmod_redirect || wb_ext_vector_redirect ||
                   wb_dbg_arm_redirect || dbg_abort_commit || irq_take ||
-                  wb_sup_ret || wb_intercept_take),
+                  wb_sup_ret || wb_intercept_take || mmu_trap_entry ||
+                  mmu002_redirect),
         .ext_stall_i(ex_stack_multi),
-        .commit_flush_i(flush_all_i || clear_i || halt_flush || fault_flush),
+        .commit_flush_i(flush_all_i || clear_i || halt_flush ||
+                        fault_flush || mmu_trap_entry),
         .fwd_a_o(fwd_a_o),
         .fwd_y_o(fwd_y_o),
         .fwd_r_o(fwd_r_o),
