@@ -1423,6 +1423,53 @@ module besm6_media_tb #(
       check48("e57_floor_writes_a", 48'd1, {47'd0, last_result_we});
       expect_ok(OP_S57, 15'o0, FLOOR_TINY, "e57_floor_tiny", result);
       check48("e57_floor_tiny_a", 48'd0, result);
+
+      // Floor boundary coverage.  These literals are the exact results of the
+      // pre-pipeline single-cycle b6_floor (verified before the split), so the
+      // 2-stage FSM must reproduce them bit for bit.
+      // ra == 0 (any exponent) -> 0.
+      expect_ok(OP_S57, 15'o0, 48'h000000000000, "e57_floor_zero", result);
+      check48("e57_floor_zero_a", 48'h000000000000, result);
+      check48("e57_floor_zero_we", 48'd1, {47'd0, last_result_we});
+      // d >= 40 boundary (ea == 104) and deep overflow (ea == 127): finished
+      // straight from the normalized mantissa, no round-up.
+      expect_ok(OP_S57, 15'o0, 48'hD08000000000, "e57_floor_d40", result);
+      check48("e57_floor_d40_a", 48'hD08000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'hFE8000000000, "e57_floor_d56", result);
+      check48("e57_floor_d56_a", 48'hFE8000000000, result);
+      // d < 0: positive floors to zero, negative rounds toward -inf.
+      expect_ok(OP_S57, 15'o0, 48'h7E8000000000, "e57_floor_dneg_pos", result);
+      check48("e57_floor_dneg_pos_a", 48'h000000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'h7F8000000000, "e57_floor_dneg_neg", result);
+      check48("e57_floor_dneg_neg_a", 48'h810000000000, result);
+      // sh == 40 (ea == 64): positive is below 1 -> 0; negative fractional
+      // rounds down to -1 with the exponent bumped.
+      expect_ok(OP_S57, 15'o0, 48'h808000000000, "e57_floor_sh40_pos", result);
+      check48("e57_floor_sh40_pos_a", 48'h000000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'h818000000000, "e57_floor_sh40_neg", result);
+      check48("e57_floor_sh40_neg_a", 48'h810000000000, result);
+      // sh == 1 (ea == 103): positive drops bit 0; negative rounds away.
+      expect_ok(OP_S57, 15'o0, 48'hCE8000000001, "e57_floor_sh1_pos", result);
+      check48("e57_floor_sh1_pos_a", 48'hCE8000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'hCF7FFFFFFFFF, "e57_floor_sh1_neg", result);
+      check48("e57_floor_sh1_neg_a", 48'hCF7FFFFFFFFE, result);
+      // Negative exact integer: no fractional bits, so only finish's
+      // -2^39 representation step applies.
+      expect_ok(OP_S57, 15'o0, 48'h8D8000000000, "e57_floor_neg_int", result);
+      check48("e57_floor_neg_int_a", 48'h8B0000000000, result);
+      // +/- 2^39 mantissa normalization (positive passthrough; negative uses
+      // b6_finish_floor's magnitude bump).
+      expect_ok(OP_S57, 15'o0, 48'h848000000000, "e57_floor_p39_pos", result);
+      check48("e57_floor_p39_pos_a", 48'h848000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'h858000000000, "e57_floor_p39_neg", result);
+      check48("e57_floor_p39_neg_a", 48'h830000000000, result);
+      // h > 39 (negative 2^40 mantissa, the ea line-60 branch) and h < 39
+      // (small positive mantissa normalized left).
+      expect_ok(OP_S57, 15'o0, 48'hC90000000000, "e57_floor_hgt39", result);
+      check48("e57_floor_hgt39_a", 48'hC90000000000, result);
+      expect_ok(OP_S57, 15'o0, 48'hC80000100000, "e57_floor_hlt39", result);
+      check48("e57_floor_hlt39_a", 48'hA28000000000, result);
+
       expect_ok(OP_S57, 15'o3, 48'h123456789ABC, "e57_delay_noop", result);
       check48("e57_delay_preserves_a", 48'd0, {47'd0, last_result_we});
       expect_ok(OP_S57, 15'o5, 48'h123456789ABC, "e57_forex_zero", result);

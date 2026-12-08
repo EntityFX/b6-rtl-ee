@@ -517,6 +517,7 @@ module besm6_media #(
   localparam logic [5:0] ST_E71_IN_MSG   = 6'd41; // C# "-\r" prompt
   localparam logic [5:0] ST_E71_IN       = 6'd42; // accept one KOI-7 byte
   localparam logic [5:0] ST_E71_IN_WR    = 6'd43; // commit the accumulated word
+  localparam logic [5:0] ST_E57_FLOOR    = 6'd44; // E57 EA=0: stage 2 of floor(A)
 
   // Attach-notification kinds (attach_kind_o).
   localparam logic [1:0] ATT_ASSIGN = 2'd0;
@@ -656,9 +657,14 @@ module besm6_media #(
   `include "services/media/besm6_media_addr_functions.svh"
 
   // E57 EA=0: floor(A), matching HostedStorageService.Files.cs and the
-  // Besm6Math.Floor / E50 floor implementation.  This is a local copy of the
-  // small combinational floor core so media does not depend on besm6_math.
+  // Besm6Math.Floor / E50 floor implementation.  Stage 1 is captured in
+  // ST_IDLE and stage 2 runs in ST_E57_FLOOR, so the register-to-register
+  // path is half the old single-cycle floor core.
   `include "services/media/besm6_media_floor_functions.svh"
+
+  // Floor pipeline stage 1 -> stage 2 payload (see ST_E57_FLOOR).  Loaded
+  // before use, so it needs no reset semantics beyond the FSM reset.
+  b6_floor_pipe_t floor_pipe_q;
 
   // Indexed slices of the packed per-unit state.  Functions keep the variable
   // part-selects out of the port/process declarations (accepted by both
@@ -1451,6 +1457,7 @@ module besm6_media #(
       ctrl_q       <= 48'd0;
       a_in_q       <= 48'd0;
       a_q          <= 48'd0;
+      floor_pipe_q <= '0;
       busy_q       <= 1'b0;
       done_q       <= 1'b0;
       trap_q       <= 1'b0;
@@ -1569,9 +1576,10 @@ module besm6_media #(
                 if (svc_ea == 15'd0) begin
                   // C# E57 case 0: floor(A).  The E50 floor path uses the same
                   // semantics; BEMSH reaches this hosted entry directly.
-                  a_q         <= b6_floor(svc_a);
-                  result_we_q <= 1'b1;
-                  state_q     <= ST_DONE;
+                  // Stage 1 is registered here; stage 2 + a_q follow in
+                  // ST_E57_FLOOR so the wide floor core is not one clock.
+                  floor_pipe_q <= b6_floor_stage1(svc_a);
+                  state_q      <= ST_E57_FLOOR;
                 end else if (svc_ea == 15'd3) begin
                   // C# E57 delay: a hosted no-op, not a real timer.
                   state_q <= ST_DONE;
@@ -1637,6 +1645,14 @@ module besm6_media #(
             pend_ea_q     <= ea_i;
             pend_a_q      <= a_i;
           end
+        end
+
+        ST_E57_FLOOR: begin
+          // Stage 2 of floor(A).  a_q is written one cycle before the ST_DONE
+          // pulse raises done_o, so the CPU still observes a_o valid with done.
+          a_q         <= b6_floor_stage2(floor_pipe_q);
+          result_we_q <= 1'b1;
+          state_q     <= ST_DONE;
         end
 
         ST_CTRL: begin
