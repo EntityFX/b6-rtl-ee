@@ -1981,6 +1981,21 @@ Forwarding/redirect/MEM-WB читают регистр EX2; ветка разр�
 «оставить/откатить сплит» принимается на финальном P&R сравнением
 `fmax/CPI` с 4-stage вариантом.
 
+**Whetstone на M3.1 (hybrid, math-on, pipeline core).** Тот же EX1/EX2 на
+реальной FP-нагрузке:
+
+| Метрика (`examples/whetstone-baseline.dub`) | golden-core | M3.1 |
+|---|---:|---:|
+| retired | 4 429 759 | 4 429 759 |
+| cycles | 12 735 682 | **16 885 553** |
+| **CPI** | **2.875** | **3.812 (+32.6 %)** |
+| статус | WITHIN_TOLERANCE | **WITHIN_TOLERANCE** (8 слов / 6 токенов, max rel 1.63e-9) |
+
+То есть +32 % CPI воспроизводится и на FP-коде (не артефакт `assem`), а
+корректность M3.1 подтверждена на STOP/state exact. Это по-прежнему **hosted**
+прогон: `*50` идёт в `besm6_math`, новый MMU не задействован.
+
+
 **Native math policy (configurable).** Маска `BESM6_MATH_HW_MASK`:
 `sqrt` и `rtc` — HW по умолчанию для native; `trig`/`logexp`/`format`/
 `value-ops` — guest vector `0500+op`. Runtime-маска AND с build-маской.
