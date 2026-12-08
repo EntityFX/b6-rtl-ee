@@ -1959,6 +1959,52 @@ OOC `besm6_video_text` (WIDE128, `synth_gowin gw5a`): самая длинная 
 штрафы `|Δпорядок| + нормализация` к занятости FPU для fidelity-сравнений
 с оригиналом. Для 50-МГц машины он не нужен и не должен попадать в быстрый путь.
 
+### 2026-12-08: M3.1 EX1/EX2 и native-политика (функциональные числа)
 
+**P&R отложен владельцем до конца RTL-работы.** Ни одна новая fmax ниже не
+заявляется как результат M3.1; все цифры помечены.
 
+**M3.1 (EX1/EX2, `opt/m3core` → master).** Конвейер:
+`IF → IF/ID → ID → ID/EX → EX1 → EX1/EX2 → EX2/MEM-WB → MEM-WB`.
+Forwarding/redirect/MEM-WB читают регистр EX2; ветка разрешается в EX1 и
+применяется из регистра; на каждый RAW EX1→ID добавлен один bubble.
 
+| Метрика (`examples/assem.dub`) | 4-stage | M3.1 |
+|---|---:|---:|
+| retired | 880 206 | 880 206 |
+| cycles | 2 642 446 | **3 489 973** |
+| **CPI** | **3.002** | **3.965 (+32.1 %)** |
+
+Функционально: lockstep/ISA-sweep/random/machine — **56 passed + 136 subtests**;
+`assem.dub` PASS (state/memory/output exact). Цена +0.963 CPI/инстр — это
+регистровый redirect и +1 bubble на RAW. **fmax M3.1 не измерялась**; решение
+«оставить/откатить сплит» принимается на финальном P&R сравнением
+`fmax/CPI` с 4-stage вариантом.
+
+**Native math policy (configurable).** Маска `BESM6_MATH_HW_MASK`:
+`sqrt` и `rtc` — HW по умолчанию для native; `trig`/`logexp`/`format`/
+`value-ops` — guest vector `0500+op`. Runtime-маска AND с build-маской.
+Функционально: 74 passed, 2 skipped, 70 subtests; hosted-режим не изменён;
+`E50 000` → HW sqrt, `E50 001..007/014/017` → vector, DATE/CTIME → RTC.
+Профили: `8m33_vga_native` (all services off), `8m33_vga_sqrt`
+(`6'b100001`), `8m33_vga_mathfull`.
+
+**Измерение all-off native (P&R до запрета, до финальной политики и M3.1):**
+
+| Метрика | hosted (64K, media+print) | all-off native |
+|---|---:|---:|
+| LUT4 | 68 485 | **51 393 (−25.0 %)** |
+| DFF | 19 600 | 15 762 |
+| BSRAM | 235 | 235 |
+| `clk_soc` | 18.046 MHz | **24.842 MHz (+37.7 %)** |
+| hold | 104 | 65 |
+| `.fs` | 41 447 670 B | 41 192 694 B |
+
+Это **не финальное** число: netlist предшествует последней правке политики и
+M3.1, и P&R будет перезапущен в конце. Вывод направления: снятие аппаратных
+сервисов даёт ~25 МГц и −17k LUT; EX1/EX2 должен добавить сверху, но ценой
++32 % CPI. Hold всё ещё не закрыт (65) — структурный fabric `clk_pix`.
+
+**Per-block LUT:** `tools/lut_by_block.py` готов (JSON, иерархия), но
+измерительный рецепт делает `flatten`, поэтому таблица по блокам пока не
+заявлена; добавлены `*_attrib_*.ys` без `flatten` для будущего synth-only.
