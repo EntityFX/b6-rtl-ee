@@ -1883,4 +1883,35 @@ BCD4 + 4-chunk ×10 (print OOC 82 → 50), half-word reuse в fetch (`w_fetch`
 - 18.046 > 16.667 → профиль 16.67 проходит **по setup**; hold остаётся
   блокером для vendor EDA.
 
+### 2026-12-08: что именно ограничивает частоту
+
+Разбор `critical_paths` из routed-отчёта `pnr-20261208-013906`:
+
+| Домен | Путь | Вывод |
+|---|---|---|
+| `clk_soc` | `u_video_ui` → `u_video` (`dump_ready_q`/`cycles_digits` → `page_wdata`) | лимитер — **видео-формирователь** статуса/дампа, не CPU |
+| `clk_pix` | `u_video.page_wdata` | видео же, 31.33 MHz |
+| `clk_50m` | делитель такта | 519 MHz, не лимитер |
+
+То есть CPU сейчас **быстрее обвязки**. Но и запас ядра конечен:
+
+- OOC ядра `besm6_core_pipe_ooc` на GW5AST-138C измерен как **20.31 MHz**
+  (см. §1.2, с hold-предупреждениями). Значит даже после разрыва видео-конуса
+  полная машина на текущем RTL упирается примерно в **20 MHz**, а не в 25/33.
+- 25 MHz и выше требуют уже оптимизации CPU (EX hazard / flush / redirect,
+  FPU) после видео-шага.
+
+План по частоте (порядок и ворота):
+
+| # | Шаг | Ожидание | Класс |
+|---|---|---|---|
+| 1 | Зарегистрировать входы видео-формирователя (dump/status → `page_wdata`) | 18 → ~20 MHz | estimate; измеряется P&R |
+| 2 | Разорвать следующий путь CPU (EX hazard/redirect) | 25 MHz | estimate; измеряется P&R |
+| 3 | Hold: single-clock или vendor Gowin EDA | closure | без этого нет board-claim |
+| 4 | 33.3 MHz: domain split + pipelined memory | projection | [`domain-split-66mhz.md`](domain-split-66mhz.md) |
+| 5 | 66.7 MHz: vendor PLLA + split + память | projection | [`vendor-gowin-66mhz.md`](vendor-gowin-66mhz.md) |
+
+Ни одна из строк 1–2 ещё не измерена; это направления работ, а не обещания.
+
+
 
