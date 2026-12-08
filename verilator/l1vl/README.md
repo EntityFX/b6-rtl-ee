@@ -1,0 +1,211 @@
+# Fast Verilator L1 harness (OS Dubna native boot)
+
+This directory is the fast Verilator counterpart of
+`sv/tb/tb_besm6_os_boot.sv`.  It exists because the Icarus L1 run needs on the
+order of 10^8 RTL cycles and is far too slow for the DD verify/monitor phase.
+
+It does **not** change RTL behavior.  It instantiates the same
+`besm6_native_soc_top` (CPU + MMU + 128K `besm6_mem_sim128k` +
+`besm6_native_io` + `besm6_pult` + `besm6_bus`) with the same parameters as the
+SV testbench, and replaces only the simulation-only media backend and the SV
+testbench process with a C++ harness.
+
+## Files
+
+| File | Role |
+|---|---|
+| `sim_l1vl_main.cpp` | C++ TB: raw `eval()` clock loop, C++ `besm6_os_media` model, boot sequence, progress counters, console capture |
+| `build_l1vl.ps1` | Verilator `--cc --exe --build` wrapper (pins the SoC parameters) |
+| `run_l1vl.ps1` | Regenerates the boot-extract images, finds the raw drums, runs to first console or `--max-cycles` |
+| `README.md` | This file |
+
+There is no new RTL and no new SV testbench.  The compiled source set is the
+same native block list used by `tests/test_besm6_os_boot.py`:
+
+```
+sv/rtl/common/besm6_pkg.sv
+sv/rtl/cpu/besm6_core_pipe.sv
+sv/rtl/cpu/besm6_cpu_top_pipe.sv
+sv/rtl/soc/besm6_mem_controller.sv
+sv/rtl/soc/besm6_bus.sv
+sv/rtl/soc/besm6_mem_bsram.sv
+sv/rtl/soc/besm6_mem_sim128k.sv
+sv/rtl/soc/besm6_native_io.sv
+sv/rtl/platform/besm6_pult.sv
+sv/rtl/soc/besm6_native_soc_top.sv
+```
+
+The SoC is elaborated with the TB parameter set:
+
+```
+MEM_PROFILE=2  MEM_WORDS=131072  PHYS_ADDR_W=17
+EXT32_ENABLE=1 TIMER_RATE_HZ=300 TIMER_DIV=0
+PULT_SEQUENCER=1
+```
+
+## Build
+
+Requires the OSS CAD Suite Verilator and MinGW g++ (the same tools as the
+other `verilator/*` scripts):
+
+```powershell
+cd C:\projects\b6-rtl-ee-opt-l1vl
+pwsh -NoProfile -File verilator/l1vl/build_l1vl.ps1
+# optional: -Force, -Opt 3, -Jobs 8, -OutDir <dir>
+```
+
+Result:
+
+```
+%TEMP%\opencode\l1vl-build\Vbesm6_native_soc_top.exe
+```
+
+Clean build is ~16 s on this machine (Verilator elaboration + C++ compile).
+The generated C++ is built at `-Os`; no `--timing` scheduler and no VCD.
+
+## Run
+
+```powershell
+pwsh -NoProfile -File verilator/l1vl/run_l1vl.ps1
+# 150M cycles is the default L1 cap; stops on first console TX character.
+
+# Reproduce the current 84.3M-cycle STOP with compact output:
+pwsh -NoProfile -File verilator/l1vl/run_l1vl.ps1 -MaxCycles 85000000 `
+  -ProgressEvery 10000000 -DmaLogLimit 64 -GrpLogLimit 32 -Quiet
+
+pwsh -NoProfile -File verilator/l1vl/run_l1vl.ps1 -MaxCycles 12000000
+pwsh -NoProfile -File verilator/l1vl/run_l1vl.ps1 -RegenImages -TimerPeriod 100000
+```
+
+On this machine the C++ eval loop runs at roughly 0.3–0.6M RTL cycles/s;
+the 84.3M-cycle halt takes a few minutes instead of the hours an Icarus run
+of the same length would need.
+
+The run script calls `tools/osdubna_images.py boot-extract`, reads the manifest
+for the `dubdrum2.bin` source, derives `dubdrum1.bin` next to it, and passes the
+same five images as the Icarus TB:
+
+```
++DD_HEX=dd-drum25.hex  (drum 2, zone 0240, 35 zones)
++MS21_HEX=ms-drum21.hex (disk 3, zone 4, 32 zones)
++MS22_HEX=ms-drum22.hex (disk 3, zone 36, 32 zones)
++DRUM1_BIN=dubdrum1.bin (bank 0, raw)
++DRUM2_BIN=dubdrum2.bin (bank 1, raw)
+```
+
+The C++ media model uses the exact `besm6_os_media` layout: four banks, 256
+zones, 1032 words/zone (8 service + 1024 data), one-cycle registered
+`ready`/`rdata`, little-endian 64-bit raw images with the low 48 bits kept.
+
+The console is captured from `console_tx_we_o`/`console_tx_data_o`.  The
+harness stops at the first console character; it keeps reading until a newline
+or 200 characters (or 1M further cycles) so a banner/`!!!` line is not cut in
+half.
+
+## Markers
+
+```
+L1VL_PHASE clear ...       clear page 0
+L1VL_PHASE pult ...        pult-9 sequencer page load
+L1VL_PHASE dd ...          DD phase (stop reason)
+L1VL_FIRST_033_READ ...    first native 033 read (ERROR_OSHM / 04035)
+L1VL_DMA ...               native 033/032 read/write commands (capped)
+L1VL_PROGRESS ...          every --progress-every cycles
+L1VL_KEY_HITS ...          hits at the known DD/verify PCs
+L1VL_TOP_PCS ...           top 16 PCs by commit count
+L1VL_LAST_COMMITS ...      last 64 commits
+L1VL_RESULT ...            final status/cycles/console/DMA counts
+L1VL_CONSOLE_TEXT ...      last partial console line
+```
+
+`L1VL_KEY_HITS` includes `VERIFY_275/276/300` (the DD page verify loop) and
+`DD_ENTRY` (0o1000), `SENTINEL_175`, `DD_347`, etc.
+
+## Result (2026-12-09, base `d2fe2e8`)
+
+The default run (`--max-cycles=150000000 --timer-period=0`) stops before the
+cap because the RTL raises `halt_o`:
+
+```
+L1VL_PHASE clear ok=1 why=halt cycles=14321
+L1VL_PHASE pult  ok=1 why=sequencer cycles=132096
+L1VL_FIRST_033_READ cyc=1783092 ea=0o4035 op=0o33 target=ERROR_OSHM
+L1VL_PHASE dd    ok=0 why=halt cycles=84171141 pc=0o25411 h=1
+L1VL_STATE end   cyc=84317891 retired=9946139 k=0o25411 h=1 op=0o113
+                 a=0x9F4725EC8D9C psw=0o2013 sup=1 grp=0x300000000000 irq=1
+L1VL_RESULT      status=halt first_console=0 console_chars=0
+                 dmas=3061(r=1528,w=1533) retired=9946139 cycles=84317891
+```
+
+`0o25411` is a deliberate conditional STOP:
+
+```
+0o25410: vtm (16), aex 101      ; compare A with memory[0101]
+0o25411: uza 25412, stop        ; branch on A==0, otherwise STOP
+```
+
+The last drum test command before the failure is at cycle 82,475,115
+(`033 ea=1`, zone 0o2FC / 191, `acc=0x00800007F2FC`); its status read is at
+82,479,277.  The monitor then sets MPRP/PRP and reads the `04035` OSHM status
+at 82,686,284.  The checksum routine at `0o25646..0o25652` then runs; the
+final `uza` sees a nonzero A and executes the STOP.  No console character is
+ever transmitted (`console_chars=0`).
+
+The failing comparison is exact:
+
+```
+0o25410: vtm (16), aex 101   ; A = memory[076000] XOR memory[0o101]
+0o25411: uza 25412, stop
+
+computed checksum word (M16 -> 076000) = 0x9F4725EC8D9C
+expected memory[0o101]                 = 0xD79DE9F17167  (DD image zone 0, word 0o101)
+aex result (0o25410 h=1 A)             = 0x48DACC1DFCFB != 0 -> STOP
+```
+
+`memory[076000]` is page 31 of the DD image (the page the drum-1 test writes
+and reads back for zones 2..191).  The checksum routine is the loop at
+`0o25646/0o25647/0o25650/0o25651/0o25652` (`arx`/`utm`/`atx`/`v1m`).  This
+means the first actionable divergence is the checksum result, not a timeout.
+The SIMH golden trace's `033 4035` reads return `0` during the drum test and
+`0x18`/`0x8` much later; this harness does not expose the internal extracode
+result A, so that comparison needs a debug port or a core probe.
+
+The Icarus comparison points are exact or very close:
+
+| point | Icarus (`tb_besm6_os_boot`) | Verilator `l1vl` |
+|---|---:|---:|
+| clear phase cycles | 14,321 | 14,321 |
+| pult sequencer cycles | 132,096 | 132,096 |
+| first 033 read cycle | 1,783,105 | 1,783,092 |
+| 12M-cycle retired | 1,421,243 (docs) | 1,404,633 |
+| 12M-cycle loop PCs | 0o275/0o276/0o300 | 0o275/0o276/0o300 |
+
+The 12M retired difference is ~1.2%; the clear/pult and first-033 points show
+the clock/media model is faithful.  The `0o25411` STOP is therefore a real RTL
+state, not a harness artifact.  This is the current L1 blocker: the run does
+not get to the console, it stops in the DD verify/checksum path at 84.3M
+cycles.
+
+A formal ODT/1 trace comparison is not available from this harness because
+the C++ TB does not expose the internal `002` read / tap hierarchy.  The
+observable DD command sequence matches the documented SIMH sequence (two
+drum-2 reads of zones 0o35/0o34, drum-1 zone 0 sentinel, then the drum-1
+write/read test loop).  In the golden trace the post-test flow continues with
+`033 31 GRP_SIM` at pc 0o25500 and then the console; the RTL stops at
+`0o25411` before reaching 0o25500.  That checksum STOP is the first observable
+command-stream divergence.  The known pult-trace `delete` divergence remains
+the same as in the Icarus trace.
+
+## Known differences from the SV TB
+
+* No internal 128K memory readback: the C++ TB cannot read
+  `dut.g_mem128.u_mem.mem` through Verilator without adding public/debug ports.
+  The pult page-load check is therefore the sequencer's `done/jump` completion
+  (and the DD phase reaching the first 033 read), not the 32/32 word compare.
+* No ODT/1-compatible JSONL trace and no ring/window/fetch traces (those
+  depend on deep hierarchical references).  The optional `--trace` file is a
+  compact `l1vl/1` event log (phases, `033`/`032` commands, console); the
+  `L1VL_*` markers and the golden SIMH trace are enough for the L1
+  first-divergence check.
+* The pult phase uses the sequencer (`PULT_SEQUENCER=1`), exactly as the SV TB.
+* `timer_tick_i` defaults to 0, matching the SV TB default (`TIMER_PERIOD=0`).
