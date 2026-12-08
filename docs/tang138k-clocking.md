@@ -299,9 +299,13 @@ hierarchy -top besm6_tang138k_full_meas_top
 
 Закоммиченный рецепт 16.667 MHz
 `fpga/tang138k/besm6_tang138k_full_16m67.ys` — тот же измерительный поток с
-`chparam -set SOC_CLK_DIV 3 -set CLK_HZ 16666666` и
-`BESM6_NO_HOSTED_MATH=1`.  Это только рецепт; не запускайте его, пока P&R полной
-машины 8.33 MHz владеет общей блокировкой тяжёлой задачи.
+`-G SOC_CLK_DIV=3 -G CLK_HZ=16666666` (slang) и
+`BESM6_NO_HOSTED_MATH=1`.  Профиль harness `16m67` (`run_138k_full.ps1
+-Profile 16m67`) использует этот рецепт и `tang138k_16m67.sdc` (20/40/60 нс);
+его верхний модуль — `besm6_tang138k_full_meas_top` (board-обёртка
+`besm6_tang138k_full_16m67_top` пока не имеет проверенного CST).  Это только
+конфигурация; не запускайте её, пока P&R полной машины 8.33 MHz владеет общей
+блокировкой тяжёлой задачи.
 
 Вариант 32K использует профиль harness `8m33_32k`, который выбирает
 `besm6_tang138k_full_meas_8m33_32k.ys`, ту же цель nextpnr **8.333 MHz** и тот

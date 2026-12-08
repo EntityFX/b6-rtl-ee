@@ -36,6 +36,11 @@ PROFILES: dict[str, list[tuple[str, float, tuple[str, ...]]]] = {
         ("clk_pix", 40.0, ("pix_clk_q", "clk_pix")),
         ("clk_soc", 120.0, ("soc_clk_q", "clk_soc")),
     ],
+    "16m67": [
+        ("clk_50m", 20.0, ("clk_50m",)),
+        ("clk_pix", 40.0, ("pix_clk_q", "clk_pix")),
+        ("clk_soc", 60.0, ("soc_clk_q", "clk_soc")),
+    ],
     "6m25": [
         ("clk_50m", 20.0, ("clk_50m",)),
         ("clk_pix", 40.0, ("pix_clk_q", "clk_pix")),

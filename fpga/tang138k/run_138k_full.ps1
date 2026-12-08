@@ -59,8 +59,10 @@ param(
   # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (measurement top);
   # 8m33_32k = same clocks with MEM_PROFILE=0 (32K routing/fmax experiment);
   # 8m33_vga = the same clocks on the full 40-pin VGA/RGB666 board top;
+  # 16m67 = 16.667 MHz SoC (SOC_CLK_DIV=3, 60 ns) / 25 MHz pixel math-off
+  #          measurement top -- the next timing step above 8.33 MHz;
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
-  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '8m33_vga', '6m25', '5m')]
+  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '8m33_vga', '16m67', '6m25', '5m')]
   [string]$Profile = 'full',
   # Board-top selector.  -Top vga_board is an alias for -Profile 8m33_vga and
   # selects besm6_tang138k_vga_board_8m33.ys plus the merged 40-pin CST.  The
@@ -125,6 +127,7 @@ if (-not $Sdc) {
     '8m33'     { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '8m33_vga' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
+    '16m67'    { Join-Path $PSScriptRoot 'tang138k_16m67.sdc' }
     '6m25'     { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
     '5m'       { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
     default    { Join-Path $PSScriptRoot 'tang138k_25m.sdc' }
@@ -176,6 +179,23 @@ switch ($Profile) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-board'
     }
     if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '16m67' {
+    # 16.667 MHz SoC (50/3) / 25 MHz pixel, math-off measurement top.  The
+    # recipe elaborates besm6_tang138k_full_meas_top with slang
+    # `-G SOC_CLK_DIV=3 -G CLK_HZ=16666666`; it does not compile the board
+    # wrapper besm6_tang138k_full_16m67_top, which has 24-bit RGB/TMDS ports
+    # with no verified Dock CST.  P&R therefore uses the measurement top from
+    # the JSON (not the wrapper).
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_16m67.ys'
+    $statName = 'stat-16m67.json'
+    $synthLogName = 'synth-16m67.log'
+    $suffix = '-16m67'
+    $topModule = 'besm6_tang138k_full_meas_top'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-16m67'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 16.666 }
   }
   'nomath' {
     $ys = Join-Path $PSScriptRoot 'besm6_tang138k_full_meas_nomath.ys'
@@ -235,6 +255,7 @@ if (-not $Json) {
     '8m33'     { 'besm6_tang138k_full_meas_8m33.json' }
     '8m33_32k' { 'besm6_tang138k_full_meas_8m33_32k.json' }
     '8m33_vga' { 'besm6_tang138k_vga_board_8m33.json' }
+    '16m67'    { 'besm6_tang138k_full_16m67.json' }
     '6m25'     { 'besm6_tang138k_full_meas_6m25.json' }
     '5m'       { 'besm6_tang138k_full_meas_5m.json' }
     'nomath'   { 'besm6_tang138k_full_meas_nomath.json' }
@@ -518,9 +539,11 @@ try {
       $report = Get-ChildItem -LiteralPath $pnrOut -Filter '*-report-*.json' -File | Select-Object -First 1
       $log = Get-ChildItem -LiteralPath $pnrOut -Filter '*-pnr-*.log' -File | Select-Object -First 1
       # 8m33_vga and 8m33_32k use the same 8.333 MHz SoC / 25 MHz pixel
-      # domain table as 8m33; the full/nomath profiles use the 25m table.
+      # domain table as 8m33; the full/nomath profiles use the 25m table;
+      # 16m67 has its own 20/40/60 ns table (clk_soc 60 ns).
       $gateProfile = if ($Profile -eq '8m33_vga' -or $Profile -eq '8m33_32k') { '8m33' }
                      elseif ($Profile -in @('full', 'nomath')) { '25m' }
+                     elseif ($Profile -eq '16m67') { '16m67' }
                      else { $Profile }
       $checkT = Join-Path $repo 'tools\check_timing_domains.py'
       if ($NoRoute) {
