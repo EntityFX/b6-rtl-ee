@@ -151,42 +151,57 @@
 
 ### 6.1. Тактическая схема разработки
 
-- **Разработку ведём на текущем профиле `8m33_vga`.** Constraint (120 нс)
-  даёт огромный setup-запас, но routed-отчёт всегда показывает **реальную
-  fmax** домена; поэтому каждый шаг измеряется тем же P&R. Отдельный 50-МГц
-  constraint нужен только на финальном шаге, чтобы поймать hold/IR-drop-подобные
-  эффекты.
+- **P&R — только в конце.** Решение владельца: сначала RTL и функциональная
+  проверка (Icarus/hybrid, lockstep, `.dub`, native-загрузка ОС), затем один
+  финальный P&R. До этого routed fmax не измеряется и не заявляется; допускается
+  только synth/LTP как вспомогательная оценка площади.
 - **OSS-путь M3 — вариант B:** один такт `clk_50m_i` (50 МГц) на всю машину +
   `pix_en` 1/2 для видео. Один BUFG, без PLL, без fabric-такта пикселей.
   Это снимает и hold-блокер OSS. Vendor EDA нужен для финального signoff и,
   при желании, DSP.
-- **Порядок:** сначала ядро (M3.1→M3.3), потом сервисы/видео (M3.4), и только
-  затем переключение тактирования и 50-МГц constraint (M3.5). Иначе каждый
-  шаг будет упираться в неготовую обвязку.
+- **Порядок:** MMU/устройства/native-ОС → интеграция в ядро → функциональные
+  ворота → и только затем P&R (8m33 для сверки и 50m для цели).
 
 ### 6.2. Пакеты работ M3
 
 | Пакет | Что делаем | Файлы | Приёмка |
 |---|---|---|---|
-| **M3.1** | EX → EX1/EX2: 48-битный ALU-сумматор отдельно от сдвигателя/условий; forwarding на границе; ветка в EX2; redirect-регистр | `besm6_core_pipe.sv`, `besm6_pipe_hazard.sv`, `besm6_alu.sv` | lockstep/ISA-sweep, `.dub` (assem и др.), routed fmax |
-| **M3.2** | Память: синхронная BSRAM (выходной регистр), регистр TLB/MMU, request/response шины, снятие комбинационной цепи MMU→BSRAM | `besm6_memory_if.sv`, `besm6_pipe_mem_if.sv`, `besm6_mmu*`, bus | lockstep, MMU-тесты, fmax |
-| **M3.3** | IF1/IF2 + fetch-очередь, PC/redirect в отдельной ступени; load-use bubble | `besm6_pipe_if.sv`, `besm6_fetch_fifo.sv` | lockstep, CPI-модель, fmax |
-| **M3.4** | Media E71-путь, print-шаги, видео-конвейер (fetch→format→shift→RGB) | media/print/video | media-TB, экранные тесты, fmax |
-| **M3.5** | Один 50 МГц + `pix_en`; профиль `50m` + SDC 20 нс; vendor STA; `.fs`; плата | clock/top/SDC/runner | vendor setup+hold, `.fs`, 1 ч soak, меню→игра |
+| **M3.1** | EX → EX1/EX2: 48-битный ALU-сумматор отдельно от сдвигателя/условий; forwarding на границе; ветка в EX2; redirect-регистр | `besm6_core_pipe.sv`, `besm6_pipe_hazard.sv`, `besm6_alu.sv` | lockstep/ISA-sweep, `.dub` (assem и др.); fmax — в конце |
+| **M3.2a** | **Настоящий MMU БЭСМ-6**: РП8/TLB32, РЗ32, БлП/БлЗ, supervisor-fetch физический, user-fetch РП≠0, бит 16, fault-коды + page bits, write-only `002` | новый `besm6_mmu_rp.sv` + core decode | worked examples из `Memory_Mapping.md`, random-diff, integration lockstep |
+| **M3.2b** | Память: синхронная BSRAM, регистр TLB, request/response шины, 128K backend (`MEM_PROFILE=2`) | memory/MMU/bus | функциональные тесты, затем P&R |
+| **M3.2c** | **Native I/O**: `002/033/032`, ГРП/ПРП, таймер 250/300 Гц, пульт/ТР, барабаны/диски/Consul/принтер | `besm6_native_io.sv` | TB: drum/disk/GRP/PRP; затем интеграция |
+| **M3.3** | IF1/IF2 + fetch-очередь, PC/redirect отдельно; load-use bubble | `besm6_pipe_if.sv`, `besm6_fetch_fifo.sv` | lockstep, CPI-модель |
+| **M3.4** | Media E71/print/видео — только для hosted; native их не использует | media/print/video | соответствующие TB |
+| **M3.5** | Один 50 МГц + `pix_en`; профиль `50m` + SDC 20 нс; vendor STA; `.fs`; плата | clock/top/SDC/runner | vendor setup+hold, `.fs`, 1 ч soak |
+
+### 6.2.1. Функциональные ворота (до любого P&R)
+
+1. **M3.1**: lockstep/ISA-sweep/random + `assem.dub` через pipeline core — зелёные.
+2. **MMU RP/RZ**: worked examples (map 1→3, close page 1, open all), user-fetch
+   РП=0, supervisor-fetch физический, data-RZ в supervisor, fault page.
+3. **Native I/O**: drum worked example `001420024`, disk two-step, ГРП/МГРП
+   (включая wired), ПРП/МПРП, READY/READY2, ОШМ, timer→ГРП40, пульт.
+4. **Интеграция**: CPU+MMU+I/O в одном TB; hosted `.dub` не деградирует;
+   native-экстракоды уходят в `0500+op`; `E50 000` (sqrt) — по политике.
+5. **OS Dubna**: загрузка из `tapes/monsys.9`/`BUILD/data/base` в hybrid/Icarus
+   до консоли (`!!!`, дата, планировщик) по golden-трассе.
+6. Только после 1–5 — **P&R** (8m33 и 50m) и отчёт fmax/hold.
 
 ### 6.3. Что считается успехом на каждом шаге
 
-- Не «стало меньше», а **измеренная routed fmax** и **зелёные** lockstep/`.dub`
-  тесты. CPI может вырасти; фиксируем его в `docs/performance.md`.
+- Сначала — **зелёные функциональные тесты** (lockstep/`.dub`/OS boot); routed
+  fmax не требуется и не заявляется до финального P&R. CPI может вырасти;
+  фиксируем его в `docs/performance.md`.
 - Hold не считается закрытым до M3.5 (single-clock или vendor).
 - 50 МГц без vendor STA — **не заявляются**, даже если OSS-отчёт покажет
   положительный slack на 20 нс.
 
-### 6.4. Первый шаг
+### 6.4. Первый шаг (актуально)
 
-1. Зафиксировать результат идущего P&R (floor-сплит) как M0.
-2. Снять точный список путей ядра на Gowin OOC (по `sources`), чтобы резать
-   EX1/EX2 по данным, а не по историческому ECP5-пути.
-3. Начать M3.1 в отдельном worktree; критерий — fmax ядра и полной машины
-   выше 20 МГц при зелёном lockstep.
+1. Закрыть M3.1 функционально (lockstep + `assem.dub`), смержить.
+2. Довести standalone MMU RP/RZ и Native I/O до зелёных TB.
+3. Свести их в интеграционный TB; проверить hosted-регрессию и native-векторы.
+4. Native-загрузка OS Dubna из лент до консоли.
+5. **В конце** — P&R (8m33 сверка, 50m цель), затем отчёт.
+
 
