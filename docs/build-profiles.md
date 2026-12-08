@@ -149,6 +149,7 @@ runner: три registry-target остаются фиксированными. В
 | **core** | `besm6_core_pipe`, directed lockstep | testbench | — | `python -X utf8 -m unittest tests.test_besm6_core_pipe_lockstep -v` | Directed lockstep на выбранных программах | Полную ISA/FPU-регрессию, SoC, периферию, плату |
 | **soc** | `besm6_soc_complete_top` | testbench | Значения testbench/по умолчанию; не подразумевается `PIPE_CORE=1` | `python -X utf8 -m unittest tests.test_besm6_soc_complete -v` | Directed-сценарии шины, MMU, boot и сервисов | Обвязку платы, fit и полный регресс pipeline |
 | **r0-138k** | measurement top, 64K, полное видео, SD/print | SoC 8.333 / pixel 25 МГц — цели | `BESM6_NO_HOSTED_MATH=1` | См. команду `8m33` ниже | Измерительная маршрутизация и `.fs` measurement-топа | Пины платы, hardware, math-on и timing closure без успешного timing gate |
+| **r0-138k-16m67** | measurement top, 64K, полное видео, SD/print | SoC 16.667 / pixel 25 МГц — цели | `BESM6_NO_HOSTED_MATH=1`; `SOC_CLK_DIV=3` через slang `-G` | См. команду `16m67` ниже | Следующий шаг тайминга после 8.33 МГц на том же измерительном нетлисте | Timing closure, P&R и плату: статус станет PASS только после завершённого прогона с fmax/WNS |
 | **r0-138k-vga** | `besm6_tang138k_vga_board_top`, 40-контактный RGB666 | SoC 8.333 / pixel 25 МГц — цели | `BESM6_NO_HOSTED_MATH=1` | См. команду `8m33_vga` ниже | Артефакт board-top и проверку назначений CST | Монитор/SD/UART на железе; предложенные RGB666-пины требуют проверки |
 | **r0-138k-32k** | measurement top, `MEM_PROFILE=0`, полное видео | SoC 8.333 / pixel 25 МГц — цели | `BESM6_NO_HOSTED_MATH=1` | См. команду `8m33_32k` ниже | Эксперимент с 32K и маршрутизацией | Программы, требующие 64K; аппаратную работоспособность |
 | **full-138k** | measurement top с реальными сервисами | SoC / pixel 25 МГц — цели обёртки по умолчанию | без `BESM6_NO_HOSTED_MATH` | См. команду `full` ниже | Синтез и измерение конфигурации с math | Релиз: ранее math исчерпывал память (OOM) в techmap; нужен новый успешный прогон |
@@ -170,8 +171,17 @@ hold, CDC и I/O, которые следует оценивать отдель�
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Profile 8m33 -Stage All -RequireTimingGate
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Profile 8m33_vga -Stage All -RequireTimingGate
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Profile 8m33_32k -Stage All -RequireTimingGate
+pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Profile 16m67 -Stage All -RequireTimingGate
 pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 -Profile full -Stage All -RequireTimingGate
 ```
+
+Профиль `16m67` выбирает рецепт `besm6_tang138k_full_16m67.ys`
+(`-G SOC_CLK_DIV=3 -G CLK_HZ=16666666`, `BESM6_NO_HOSTED_MATH=1`) и
+`tang138k_16m67.sdc` с периодами 20/40/60 нс. Это измерительный нетлист
+(верхний модуль рецепта — `besm6_tang138k_full_meas_top`), а не board-обёртка
+`besm6_tang138k_full_16m67_top`: у последней 24-битный RGB/TMDS, для которого
+нет проверенного CST Dock. Профиль не доказывает закрытие — это делает только
+завершённый P&R с неотрицательным WNS и гейтом по доменам.
 
 Текущий `-Profile full` выбирает исходный **25 МГц math-on measurement top**,
 а не 8,33 МГц профиль. Измерений full math-on для заявленной 8,33 МГц

@@ -42,6 +42,14 @@ _BOARD_FEATURES = {
 # Supported targets map only to existing recipes, not invented combinations.
 # Keep their descriptions here so that changed manifest metadata cannot make
 # an existing synthesis recipe silently build a different feature set.
+#
+# The FPGA harness also exposes runner-only profiles that are NOT manifest
+# targets: 8m33_32k, 16m67, 6m25 and 5m.  Their recipes override measurement-top
+# parameters (8m33_32k via `chparam MEM_PROFILE`, 16m67 via slang
+# `-G SOC_CLK_DIV/CLK_HZ`) or are low-clock fallbacks.  _validate_binding
+# rejects free parameter overrides by design, so they run via
+# `run_138k_full.ps1 -Profile <name>` and are documented in build-profiles.md
+# without claiming the stricter manifest guarantees.
 TARGETS = {
     "core-pipe-lockstep": {
         "features": _CORE_FEATURES,
