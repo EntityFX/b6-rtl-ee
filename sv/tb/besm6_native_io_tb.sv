@@ -398,16 +398,15 @@ module tb_besm6_native_io;
     cmd_read (6'o02, 15'o237, v);
     check(v[47], "033 031 sets GRP bit 48");
     check(v[30], "033 031 sets GRP bit 31");
-    check(v[45] && v[44] && v[28] && v[27], "drum/disk free bits start raised");
+    check(!v[45] && !v[44] && !v[28] && !v[27],
+          "drum/disk free bits reset low like SIMH cpu_reset");
 
     cmd_write(6'o02, 15'o037, 48'd0);
     cmd_read (6'o02, 15'o237, v);
     check(!v[47], "GRP clear drops writable bit 48");
     check(!v[30], "GRP clear drops writable bit 31");
-    check(v[45], "drum 1 FREE survives GRP clear");
-    check(v[44], "drum 2 FREE survives GRP clear");
-    check(v[28], "disk 3 FREE survives GRP clear");
-    check(v[27], "disk 4 FREE survives GRP clear");
+    check(!v[45] && !v[44] && !v[28] && !v[27],
+          "free bits stay low through an early GRP clear");
 
     cmd_write(6'o33, 15'o031, 48'h0080_0000);
     cmd_write(6'o02, 15'o037, 48'h8000_0000_0000);
@@ -475,7 +474,7 @@ module tb_besm6_native_io;
       mem[15'o4000 + i] = 48'h0000_0000_DEAD;
 
     cmd_read(6'o02, 15'o237, v);
-    check(v[45], "drum 1 free before the exchange");
+    check(!v[45], "drum 1 free is low before any exchange");
 
     issue(6'o33, 15'o001, 48'o1420024, 1'b1);
     check(!grp[45], "starting 033 1 clears GRP drum 1 FREE");
@@ -484,6 +483,9 @@ module tb_besm6_native_io;
 
     cmd_read(6'o02, 15'o237, v);
     check(v[45], "GRP drum 1 FREE returns after the exchange");
+    cmd_write(6'o02, 15'o037, 48'd0);
+    cmd_read(6'o02, 15'o237, v);
+    check(v[45], "raised drum 1 FREE survives 002 037");
     check(mem[15'o010] == drum0_z5[0], "drum service word 0 in 010");
     check(mem[15'o017] == drum0_z5[7], "drum service word 7 in 017");
     check(mem[15'o4000] == drum0_z5[8], "drum data word 0 in 04000");
@@ -492,9 +494,12 @@ module tb_besm6_native_io;
     // Write the page back and check the media side.
     mem[15'o4000] = 48'h0000_0000_CAFE;
     issue(6'o33, 15'o001, 48'o1200024, 1'b1);
+    check(!grp[45], "second 033 1 start clears the set FREE bit");
     cmd_release();
     wait_done();
     check(drum0_z5[8] == 48'h0000_0000_CAFE, "drum write-back reaches the zone");
+    cmd_read(6'o02, 15'o237, v);
+    check(v[45], "write-back completion raises FREE again");
 
     cmd_write(6'o02, 15'o037, 48'd0);
     check(grp[45], "drum FREE survives a later GRP clear");

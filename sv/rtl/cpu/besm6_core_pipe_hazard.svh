@@ -6,7 +6,7 @@
         // EX2 is the EX1/EX2 register: the youngest forwardable producer.
         .ex_valid_i(ex2_valid_q),
         .wb_valid_i(ex_wb_valid_q),
-        .ex_we_a_i(ex2_write_a_q),
+        .ex_we_a_i(ex2_write_a_q || (ex2_mmu002_q == 2'd2)),
         .ex_we_y_i(ex2_write_y_q),
         .ex_we_r_i(ex2_write_r_q),
         .ex_we_c_i(ex2_write_c_q),
@@ -17,7 +17,7 @@
         .ex_is_load_i(ex2_is_load_q),
         // EX1 producer: result not registered, so a match stalls one cycle.
         .e1_valid_i(id_ex_valid_q),
-        .e1_we_a_i(ex_write_a),
+        .e1_we_a_i(ex_write_a || (id_ex_mmu002_q == 2'd2)),
         .e1_we_y_i(ex_write_y),
         .e1_we_r_i(ex_write_r),
         .e1_we_c_i(ex_is_c_writer),
@@ -25,7 +25,7 @@
         .e1_m_idx_i(ex_m_write_addr),
         .e1_we_m_b_i(ex_m_write_b_en),
         .e1_m_b_idx_i(ex_m_write_b_addr),
-        .wb_we_a_i(ex_wb_write_a_q),
+        .wb_we_a_i(ex_wb_write_a_q || (ex_wb_mmu002_q == 2'd2)),
         .wb_we_y_i(ex_wb_write_y_q),
         .wb_we_r_i(ex_wb_write_r_q),
         .wb_we_c_i(wb_c_write_actual),
