@@ -83,6 +83,23 @@ module besm6_cpu_top_pipe (
   // E75(16) arithmetic-intercept request, same default as besm6_cpu_top.
   input  logic                     xc_intercept_set_i = 1'b0,
 
+  // Native privileged-op observation.  OP_MOD/OP_EXT/OP_S33 are classified by
+  // the pipeline's extracode boundary as guest-vector transfers, so xc_req_o
+  // never pulses for them.  These two pass-throughs let a SoC tap the
+  // registered opcode/EA/A (xc_opcode_o/xc_ea_o/xc_a_o) while the vector is
+  // pending and substitute the native I/O completion.  They are observation
+  // only and do not alter the golden boundary.
+  output logic                     ext_vector_valid_o,
+  output logic [8:0]               ext_vector_addr_o,
+
+  // 002 «рег» retire-time write mirror for the SoC native-I/O tap.
+  output logic                     reg002_we_o,
+  output logic [7:0]               reg002_addr_o,
+  output logic [47:0]              reg002_data_o,
+  output logic                     ext_vector_commit_o,
+  output logic [14:0]              ext_vector_commit_k_o,
+  output logic                     ext_vector_commit_h_o,
+
   // Interrupt boundary.
   input  logic                     irq_i,
   input  logic [8:0]               irq_vector_i,
@@ -224,8 +241,8 @@ module besm6_cpu_top_pipe (
     .ext_vector_i(xc_vector_i),
     .ext_busy_o(),
     .ext_done_o(),
-    .ext_vector_valid_o(),
-    .ext_vector_addr_o(),
+    .ext_vector_valid_o(ext_vector_valid_o),
+    .ext_vector_addr_o(ext_vector_addr_o),
     .ext_supervisor_o(xc_supervisor_o),
 
     .fetch_req_o(pipe_fetch_req),
@@ -324,6 +341,12 @@ module besm6_cpu_top_pipe (
     .mmu_fault_o(mmu_fault_o),
     .mmu_fault_kind_o(mmu_fault_kind_o),
     .mmu_fault_page_o(mmu_fault_page_o),
+    .reg002_we_o(reg002_we_o),
+    .reg002_addr_o(reg002_addr_o),
+    .reg002_data_o(reg002_data_o),
+    .ext_vector_commit_o(ext_vector_commit_o),
+    .ext_vector_commit_k_o(ext_vector_commit_k_o),
+    .ext_vector_commit_h_o(ext_vector_commit_h_o),
 
     .irq_i(irq_i),
     .irq_vector_i(irq_vector_i),
