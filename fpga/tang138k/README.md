@@ -240,7 +240,7 @@ Tang разделяет этот порт с помощью `besm6_media_router`
 | `sv/rtl/soc/besm6_mem_bsram.sv` | выведенный 48-битный B-SRAM backend |
 | `sv/rtl/soc/besm6_mem_extsram.sv` | адаптер внешней 48-битной SRAM |
 | `sv/rtl/soc/besm6_mem_ddr3.sv` | word-порт DDR3 для 128K + поведенческая модель для SIM |
-| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | явный placeholder интеграции DDR3 |
+| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | 48-битный word ↔ 256-битный beat адаптер; по умолчанию fail-closed, см. [`docs/ddr3-integration.md`](../../docs/ddr3-integration.md) |
 | `sv/rtl/storage/besm6_sd_spi.sv` | блочное устройство SD SPI |
 | `sv/rtl/storage/besm6_media_sd_store.sv` | кэш слов/страниц поверх SD-устройства |
 | `sv/rtl/platform/besm6_tang_sd_menu.sv` | board-адаптер: загрузчик + арбитр + store, media-порт, UART/статус меню |
@@ -309,12 +309,16 @@ directed-симуляции такта/UART и делителя инициали
 - Для `besm6_tang_sd_menu` пока не заявляется модульный счётчик LUT/DFF/BSRAM:
   попытка `synth_gowin` была остановлена, чтобы не мешать параллельному синтезу
   полного SoC, занимающему RAM хоста.
-- **DDR3 — это seam, а не работающий контроллер.**  Gowin DDR3 Memory Controller
-  IP и мост слово/burst отсутствуют.  Это опциональный быстрый путь барабанов;
-  сборка Tang по умолчанию маршрутизирует барабаны на SD (`DRUM_ON_SD=1`).
-  `besm6_drum_store` даёт word-интерфейс, полную модель симуляции и резерв на
-  BSRAM, но не работающий контроллер DDR3.  Backend внешней SRAM — полностью
-  реализованный RTL-путь 128K.
+- **DDR3: адаптер реализован, вендорный контроллер — нет.**  В
+  `besm6_gowin_ddr3_word_bridge.sv` теперь есть 48-битный word ↔ 256-битный
+  beat адаптер (8-байтные слоты, маски, beat-кэш), проверенный в Icarus против
+  поведенческой модели app-интерфейса.  Сам модуль по умолчанию остаётся
+  fail-closed; для железа нужны сгенерированный Gowin DDR3 Memory Controller IP,
+  PLL/CDC и сборка, которых в этом окружении нет.  Это опциональный путь
+  барабанов; сборка Tang по умолчанию маршрутизирует барабаны на SD
+  (`DRUM_ON_SD=1`).  Backend внешней SRAM — полностью реализованный RTL-путь
+  128K.  Детали протокола, карты 1 МиБ и вендорных шагов —
+  [`docs/ddr3-integration.md`](../../docs/ddr3-integration.md).
 - Backend внешней SRAM не находится на Dock; ему нужна дочерняя плата SRAM на
   48 бит и реальный pinout.  Пины CST внешней SRAM всё ещё placeholders
   (сигнальные пины Dock — в `tang138k_dock.cst`).
