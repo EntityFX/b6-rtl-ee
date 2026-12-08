@@ -94,7 +94,7 @@
     wire [WORD_W-1:0] wb_stack_a_next;
     wire [5:0] wb_stack_r_next;
     wire wb_stack_m_b_en;
-    wire [3:0] wb_stack_m_b_addr;
+    wire [4:0] wb_stack_m_b_addr;
     wire [ADDR_W-1:0] wb_stack_m_b_next;
 
     always_comb begin

@@ -45,8 +45,8 @@
         .is_fetch(1'b1),
         .is_write(1'b0),
         .supervisor(mmu_supervisor),
-        .mmap_disable(psw_q[0]),
-        .prot_disable(psw_q[1]),
+        .mmap_disable(psw_arch[0]),
+        .prot_disable(psw_arch[1]),
         .phys_in(1'b0),
         .paddr(mmu_fetch_paddr),
         .paddr_phys(),
@@ -66,8 +66,8 @@
         .is_fetch(1'b0),
         .is_write(mmu_data_is_write),
         .supervisor(mmu_supervisor),
-        .mmap_disable(psw_q[0]),
-        .prot_disable(psw_q[1]),
+        .mmap_disable(psw_arch[0]),
+        .prot_disable(psw_arch[1]),
         .phys_in(1'b0),
         .paddr(mmu_data_paddr),
         .paddr_phys(),
@@ -98,7 +98,6 @@
     logic [4:0]  trap_page_sel;
     logic [14:0] trap_next_k_sel;
     logic        trap_next_h_sel;
-    logic        trap_right_sel;
     logic [47:0] grp_set;
     logic        trap_is_fetch;
 
@@ -107,11 +106,24 @@
                           !ext_busy && !fpu_busy;
     assign fetch_stop = fetch_prot_pending_q;
 
-    assign trap_is_fetch = fetch_prot_pending_q && pipe_drained;
-    assign wb_mmu_fault = ex_wb_valid_q && ex_wb_supported_q &&
+    // Hold MMU fault detection off for two clocks after reset.  Some harnesses
+    // deassert rst in the same delta as the first clock edge, leaving FIFO/stage
+    // valids temporarily X; without this gate a spurious insn_prot vector 0500
+    // would be taken before the kernel fetches its first instruction.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst)
+            mmu_reset_cnt_q <= 2'd0;
+        else if (mmu_reset_cnt_q != 2'd3)
+            mmu_reset_cnt_q <= mmu_reset_cnt_q + 2'd1;
+    end
+    assign mmu_alive = mmu_reset_cnt_q[1];
+
+    assign trap_is_fetch = fetch_prot_pending_q && pipe_drained && mmu_alive;
+    assign wb_mmu_fault = mmu_alive && ex_wb_valid_q && ex_wb_supported_q &&
                           (ex_wb_mmu_fault_q || mmu_store_fault ||
                            (stk_mmu_fault_q && stk_done_q) || wb_mmu_ill);
-    assign mmu_trap_entry = trap_is_fetch || wb_mmu_fault;
+    assign mmu_trap_entry = !rst && !clear_i &&
+                            (trap_is_fetch || wb_mmu_fault);
     assign mmu_trap_vector = 15'o500;
 
     always_comb begin
@@ -119,7 +131,6 @@
         trap_page_sel  = 5'd0;
         trap_next_k_sel = 15'd0;
         trap_next_h_sel = 1'b0;
-        trap_right_sel  = 1'b0;
         if (trap_is_fetch) begin
             trap_kind_sel   = 2'd1;
             trap_page_sel   = fetch_prot_page_q;
@@ -127,7 +138,6 @@
                 ? (fetch_prot_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                 : fetch_prot_k_q;
             trap_next_h_sel = ~fetch_prot_h_q;
-            trap_right_sel  = fetch_prot_h_q;
         end else begin
             trap_kind_sel   = wb_mmu_ill ? 2'd3
                             : ex_wb_mmu_fault_q ? ex_wb_mmu_kind_q : 2'd2;
@@ -137,12 +147,10 @@
             trap_next_k_sel = ex_wb_h_q
                 ? (ex_wb_k_q + {{(ADDR_W-1){1'b0}}, 1'b1}) : ex_wb_k_q;
             trap_next_h_sel = ~ex_wb_h_q;
-            trap_right_sel  = ex_wb_h_q;
         end
-        spsw_next = {1'b0, psw_q[13], 3'b000, 1'b1, trap_right_sel,
-                     3'b000, 1'b0, ruu_q[3:2], psw_q[1], psw_q[0]};
-        arch_fault_flags = {spsw_next[14:9], trap_next_h_sel,
-                            spsw_next[7:0]}; // return H for IJ reg=3
+        spsw_next = {1'b0, psw_arch[13], 3'b000, 1'b1, trap_next_h_sel,
+                     3'b000, 1'b0, ruu_q[3:2], psw_arch[1], psw_arch[0]};
+        arch_fault_flags = spsw_next; // bit8 is the resume half for IJ
         unique case (trap_kind_sel)
             2'd1: grp_set = grp_q | 48'h0000_0000_0000_4000; // INSN_PROT
             2'd2: grp_set = (grp_q & ~48'h0000_0000_0000_03E0) |
@@ -171,7 +179,8 @@
             fetch_prot_pending_q <= 1'b0;
         end else if (if_redirect) begin
             fetch_prot_pending_q <= 1'b0;
-        end else if (mmu_fetch_fault && (mmu_fetch_kind == 2'd1) &&
+        end else if (mmu_alive && mmu_fetch_fault &&
+                     (mmu_fetch_kind == 2'd1) &&
                      !fetch_prot_pending_q) begin
             fetch_prot_pending_q <= 1'b1;
             fetch_prot_page_q    <= mmu_fetch_page;
@@ -180,34 +189,104 @@
         end
     end
 
+    // ---------------------------------------------------------------------
+    // Hardware SPSW mirror.  The C# sup_flags_q (M23) is kept bit-exact for
+    // the legacy lockstep reference; the OS-facing M[027] is this parallel
+    // image, carrying the real SPSW PSW bits (БлП/БлЗ/БлПр) as well as the
+    // resume half / supervisor bits.  It is what ITA 027 reads and what IJ
+    // restores the PSW bits from.
+    // ---------------------------------------------------------------------
+    assign hw_irq_flags = (sup_status & 15'h0403) |
+                          ({13'd0, sup_mode} << 2) |
+                          ((dbg_hold_c_active ? c_active_o
+                            : (retire && wb_c_write_actual)) ? 15'h0010 : 15'd0) |
+                          (h_o ? 15'h0100 : 15'd0);
+    assign hw_ext_flags = hw_irq_flags & ~(15'h0100 | 15'h0030);
+    assign spsw_on_irq  = (hw_irq_flags & ~(15'h2003 | 15'h000C)) |
+                          ({13'd0, ruu_q[3:2]} << 2) |
+                          (psw_arch & 15'h2003);
+    assign spsw_on_ext  = (hw_ext_flags & ~(15'h2003 | 15'h000C)) |
+                          ({13'd0, ruu_q[3:2]} << 2) |
+                          (psw_arch & 15'h2003);
+
+    // 024/025 with reg=0 in supervisor mode: write only БлП/БлЗ/БлПр from V.
+    assign psw_vtm_commit = retire && ex_wb_valid_q && ex_wb_supported_q &&
+                            ((ex_wb_opcode_q == OP_VTM) ||
+                             (ex_wb_opcode_q == OP_UTM)) &&
+                            (ex_wb_reg_q == 4'd0) && abi_sup;
+
+    // The core owns all PSW policy; arch_regs only stores.  M[021] writes via
+    // ATI/STI bypass this and are handled by the arch_regs M index decode.
+    always_comb begin
+        psw_we   = 1'b0;
+        psw_next = psw_arch;
+        if (mmu_trap_entry) begin
+            psw_we   = 1'b1;
+            psw_next = psw_arch | 15'h2003;         // БлП|БлЗ|БлПр
+        end else if (sup_ret_take && psw_saved_valid_q &&
+                     (mmu_fault_entry_valid_q || abi_sup)) begin
+            psw_we   = 1'b1;
+            psw_next = (psw_arch & ~15'h2003) | (spsw_q & 15'h2003);
+        end else if (irq_take && abi_sup) begin
+            psw_we   = 1'b1;
+            psw_next = psw_arch | 15'h2003;
+        end else if (retire && ex_wb_extracode_q && ex_wb_ext_vector_q &&
+                     ex_wb_supported_q && abi_sup) begin
+            psw_we   = 1'b1;
+            psw_next = psw_arch | 15'h2003;
+        end else if (psw_load_we_i) begin
+            psw_we   = 1'b1;
+            psw_next = psw_load_i;
+        end else if (psw_vtm_commit) begin
+            psw_we   = 1'b1;
+            psw_next = (psw_arch & ~15'h2003) | (ex_wb_ea_q & 15'h2003);
+        end
+    end
+
+    // M[027] written through ATI/MTJ/J+M (primary M port).
+    assign wb_m_write_23 = retire && ex_wb_valid_q && ex_wb_supported_q &&
+                           !ex_wb_stack_q && ex_wb_m_write_en_q &&
+                           (ex_wb_m_write_addr_q == 5'd23);
+
+    // A PSW write (VTM/UTM reg=0 or ATI/STI to 021) must be visible to the
+    // next instruction.  The next instruction may already be in EX1 while the
+    // writer retires, so serialise exactly like a 002 RP/RZ write: retire the
+    // writer, flush younger work and restart at the next sequential half.
+    assign psw_index_commit = retire && ex_wb_valid_q && ex_wb_supported_q &&
+        ((ex_wb_m_write_en_q && (ex_wb_m_write_addr_q == 5'd17)) ||
+         (ex_wb_m_write_b_en_q && (ex_wb_m_write_b_addr_q == 5'd17)));
+    assign psw_redirect = psw_vtm_commit || psw_index_commit;
+
+
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            psw_q            <= 15'h200F;  // БлП|БлЗ|ПоП|ПоК|БлПр
             ruu_q            <= 9'o4;      // РежЭ: supervisor/Extracode
             ruu_ctrl_q       <= 6'd0;
             grp_q            <= 48'd0;
             mgrp_q           <= 48'd0;
             spsw_q           <= 15'd0;
+            psw_saved_valid_q <= 1'b0;
+            mmu_fault_entry_valid_q <= 1'b0;
             mmu_eret_q       <= 15'd0;
             mmu_eret_valid_q <= 1'b0;
             mmu_trap_q       <= 1'b0;
             mmu_fault_kind_q <= 2'd0;
             mmu_fault_page_q <= 5'd0;
         end else if (clear_i) begin
-            psw_q            <= 15'h200F;
             ruu_q            <= 9'o4;
             ruu_ctrl_q       <= 6'd0;
             grp_q            <= 48'd0;
             mgrp_q           <= 48'd0;
             spsw_q           <= 15'd0;
+            psw_saved_valid_q <= 1'b0;
+            mmu_fault_entry_valid_q <= 1'b0;
             mmu_eret_q       <= 15'd0;
             mmu_eret_valid_q <= 1'b0;
             mmu_trap_q       <= 1'b0;
             mmu_fault_kind_q <= 2'd0;
             mmu_fault_page_q <= 5'd0;
         end else begin
-            if (psw_load_we_i)
-                psw_q <= psw_load_i;
             if (ruu_load_we_i)
                 ruu_q <= ruu_load_i;
 
@@ -223,26 +302,42 @@
                     ruu_ctrl_q <= ex_wb_ea_q[5:0];
             end
 
-            // Internal trap entry (op_int_1).  The handler runs with mapping,
-            // protection and external interrupts disabled and enters the
-            // Interrupt RUU state; SPSW/ERET keep the pre-trap image.
+            // Internal trap entry (op_int_1).  PSW forcing is in psw_we.
             if (mmu_trap_entry) begin
                 spsw_q           <= spsw_next;
                 mmu_eret_q       <= trap_next_k_sel;
                 mmu_eret_valid_q <= 1'b1;
-                psw_q            <= psw_q | 15'h2003;  // БлП|БлЗ|БлПр
                 ruu_q            <= 9'o10;             // РежПр
                 grp_q            <= grp_set;
                 mmu_trap_q       <= 1'b1;
+                psw_saved_valid_q <= 1'b1;
+                mmu_fault_entry_valid_q <= 1'b1;
                 mmu_fault_kind_q <= trap_kind_sel;
                 mmu_fault_page_q <= trap_page_sel;
-            end else if (sup_ret_take && mmu_eret_valid_q) begin
-                // IJ reg=3 return: БлП/БлЗ/БлПр and the supervisor bits come
-                // back from SPSW; the K/H/ApplyC restore is in arch_regs.
-                psw_q <= (psw_q & ~15'h2003) | (spsw_q & 15'h2003);
+            end else if (irq_take && abi_sup) begin
+                // Native external interrupt: save the hardware SPSW image.
+                spsw_q           <= spsw_on_irq;
+                mmu_eret_valid_q <= 1'b1;
+                psw_saved_valid_q <= 1'b1;
+            end else if (retire && ex_wb_extracode_q &&
+                         ex_wb_ext_vector_q && ex_wb_supported_q && abi_sup) begin
+                // EnterExtracode: ERET is M26 (arch_regs), SPSW M23 is the
+                // masked flags plus the current PSW bits.
+                spsw_q           <= spsw_on_ext;
+                mmu_eret_valid_q <= 1'b1;
+                psw_saved_valid_q <= 1'b1;
+            end else if (wb_m_write_23) begin
+                spsw_q           <= wb_m_next;
+            end else if (sup_ret_take && psw_saved_valid_q &&
+                         (mmu_fault_entry_valid_q || abi_sup)) begin
+                // IJ return: supervisor bits come from SPSW; K/H/ApplyC and
+                // the C# M23 restore are in arch_regs.  PSW restore is in
+                // psw_we above.
                 ruu_q[3:2] <= spsw_q[3:2];
                 mmu_eret_valid_q <= 1'b0;
                 mmu_trap_q <= 1'b0;
+                psw_saved_valid_q <= 1'b0;
+                mmu_fault_entry_valid_q <= 1'b0;
             end
         end
     end

@@ -204,7 +204,7 @@
         end else if (flush_all_i || clear_i || hazard_flush_ex_wb_o ||
                      (retire && (wb_ext_vector || wb_intercept_take)) ||
                      irq_take || wb_sup_ret || dbg_abort_commit ||
-                     mmu_trap_entry || mmu002_redirect ||
+                     mmu_trap_entry || mmu002_redirect || psw_redirect ||
                      wb_dbg_arm_redirect) begin
             ex_wb_valid_q <= 1'b0;
             ex_wb_store_accepted_q <= 1'b0;

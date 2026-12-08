@@ -111,6 +111,7 @@ module besm6_core_pipe_mmu_tb;
         .psw_load_we_i(psw_load_we), .psw_load_i(psw_load),
         .ruu_load_we_i(ruu_load_we), .ruu_load_i(ruu_load),
         .grp_wired_i(grp_wired),
+        .kernel_abi_i(1'b1),
         .xc_intercept_set_i(1'b0),
         .intercept_pending_o(), .intercept_taken_o(),
         .flush_all_i(1'b0), .redirect_i(1'b0), .redirect_k_i(15'd0),
@@ -194,6 +195,8 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_ATX  = 0;
     localparam int OP_MOD  = 2;
     localparam int OP_XTA  = 8;
+    localparam int OP_ATI  = 32;
+    localparam int OP_ITA  = 34;
     localparam int OP_VTM  = 68;
     localparam int OP_UJ   = 72;
     localparam int OP_IJ   = 74;
@@ -276,9 +279,9 @@ module besm6_core_pipe_mmu_tb;
                 // Data-side RZ fault / БлП / БлЗ variants.
                 poke(15'o2012, 0, OP_XTA, 0, 15'o3001);     // A = RZ mask
                 poke(15'o2013, 0, OP_MOD, 0, 15'o030);      // рег 030
-                poke(15'o2014, 0, OP_VTM, 0, 15'd0);        // pipeline spacer
-                poke(15'o2015, 0, OP_VTM, 0, 15'd0);        // pipeline spacer
-                poke(15'o2016, 0, OP_VTM, 0, 15'd0);        // left filler
+                poke(15'o2014, 0, OP_VTM, 1, 15'd0);        // spacer (not reg 0)
+                poke(15'o2015, 0, OP_VTM, 1, 15'd0);        // spacer (not reg 0)
+                poke(15'o2016, 0, OP_VTM, 1, 15'd0);        // left filler
                 if (scenario == 10)
                     poke(15'o2016, 1, OP_ATX, 0, 15'o2000); // store, must fault
                 else
@@ -315,6 +318,49 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o10000, 1, OP_VTM, 7, 15'o1234);
                 poke(15'o10001, 0, OP_STOP, 0, 15'd0);
             end
+            11, 12: begin
+                // Extracode-style ABI: handler repairs RP, reads ГРП, then
+                // returns through M33/IRET (11) or copies M33->M32/ERET (12).
+                poke(15'o2011, 0, OP_UJ, 0, 15'o4000);
+                poke(15'o0500, 0, OP_XTA, 0, 15'o0520);
+                poke(15'o0501, 0, OP_MOD, 0, 15'o020);    // RP0 p2 -> page 4
+                if (scenario == 11) begin
+                    poke(15'o0502, 0, OP_MOD, 0, 15'o237); // read ГРП
+                    poke(15'o0503, 0, OP_IJ, 3, 15'd0);    // IRET via M27
+                end else begin
+                    poke(15'o0502, 0, OP_ITA, 0, 15'o033); // A = IRET
+                    poke(15'o0503, 0, OP_ATI, 0, 15'o032); // ERET = A
+                    poke(15'o0504, 0, OP_IJ, 2, 15'd0);    // ERET via M26
+                end
+                mem[15'o0520] = 48'o10000;
+                poke(15'o10000, 1, OP_VTM, 7, 15'o1234);
+                poke(15'o10001, 0, OP_STOP, 0, 15'd0);
+            end
+            13: begin
+                // уиа 2(0) / уиа 3(0): copyin/copyout PSW toggle.
+                poke(15'o2012, 0, OP_XTA, 0, 15'o3001);   // A = RZ mask
+                poke(15'o2013, 0, OP_MOD, 0, 15'o030);    // close page 1
+                poke(15'o2014, 0, OP_VTM, 0, 15'd2);      // БлП=0, БлЗ=1
+                poke(15'o2015, 0, OP_XTA, 0, 15'o2000);   // mapped -> 0x2222
+                poke(15'o2016, 0, OP_ATI, 0, 15'd1);      // M1 = 0x222
+                poke(15'o2017, 0, OP_VTM, 0, 15'd3);      // БлП=1, БлЗ=1
+                poke(15'o2020, 0, OP_XTA, 0, 15'o2000);   // physical -> 0x1111
+                poke(15'o2021, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3001] = 48'h0000000000200000;
+                mem[15'o2000] = 48'h1111;
+                mem[15'o6000] = 48'h2222;
+            end
+            14: begin
+                // PSW write/read through уи/счи M[021] (ATI/ITA index 017).
+                poke(15'o2010, 0, OP_XTA, 0, 15'o3002);   // A = 3
+                poke(15'o2011, 0, OP_ATI, 0, 15'o021);    // PSW = 3
+                poke(15'o2012, 0, OP_XTA, 0, 15'o2000);   // physical
+                poke(15'o2013, 0, OP_ATI, 0, 15'd1);      // M1 = 0x111
+                poke(15'o2014, 0, OP_ITA, 0, 15'o021);    // A = PSW = 3
+                poke(15'o2015, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3002] = 48'h3;
+                mem[15'o2000] = 48'h1111;
+            end
             default: begin end
         endcase
 
@@ -337,6 +383,7 @@ module besm6_core_pipe_mmu_tb;
             4, 5, 6, 10: begin psw_ret_k = 15'o2012; psw_ret_h = 0; end
             8: begin user_ret_k = 15'o2012; user_ret_h = 0; end
             9: begin user_ret_k = 15'o2011; user_ret_h = 0; end
+            11, 12: begin user_ret_k = 15'o2011; user_ret_h = 0; end
             default: begin end
         endcase
 
@@ -353,9 +400,10 @@ module besm6_core_pipe_mmu_tb;
         end
 
         @(negedge clk);
-        $display("MMU_PIPE DONE scenario=%0d halted=%0d a=%h m2=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h cycles=%0d",
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d a=%h m1=%h m2=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h mem6000=%h cycles=%0d",
                  scenario, halt, a,
-                 m_flat[15 +: 15], m_flat[90 +: 15], m_flat[120 +: 15],
+                 m_flat[0 +: 15], m_flat[15 +: 15], m_flat[90 +: 15],
+                 m_flat[120 +: 15],
                  mmu_grp, mmu_fault_kind, mmu_fault_page, mmu_eret,
                  mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu,
                  mem[15'o6000], cycles);

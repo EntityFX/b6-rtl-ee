@@ -27,12 +27,20 @@ module besm6_arch_regs (
   input  logic [5:0]               r_next_i,
   input  logic [14:0]              c_next_i,
   input  logic [14:0]              m_next_i,
-  input  logic [3:0]               m_write_addr_i,
+  input  logic [4:0]               m_write_addr_i,
   input  logic                     m_write_i,
-  // Second M write port: STI publishes M15 (pop) and M[eff&15] in one RETIRE.
+  // Second M write port: STI publishes M15 (pop) and M[eff] in one RETIRE.
   input  logic [14:0]              m_next_b_i,
-  input  logic [3:0]               m_write_addr_b_i,
+  input  logic [4:0]               m_write_addr_b_i,
   input  logic                     m_write_b_i,
+  // PSW (M[021]) write policy is owned by the core; 021 can also be written
+  // through the M index port by ATI/STI.  spsw_i is the hardware SPSW image
+  // (M[027]) for reads; it is kept by the core so the legacy C# M23 saved
+  // flags stay bit-exact.
+  input  logic                     psw_we_i = 1'b0,
+  input  logic [14:0]              psw_next_i = 15'd0,
+  input  logic [14:0]              spsw_i = 15'd0,
+  output logic [14:0]              psw_o,
   input  logic                     write_a_i,
   input  logic                     write_y_i,
   input  logic                     write_r_i,
@@ -98,12 +106,18 @@ module besm6_arch_regs (
   output logic [14:0]              ea_o,
   output logic [23:0]              w_o,
   output logic [3:0]               reg_observed_o,
-  output logic [224:0]             m_flat_o
+  output logic [224:0]             m_flat_o,
+  // Supervisor half of the register file (M16..M31).  M17 is PSW, M23 is the
+  // hardware SPSW (spsw_i), M26/M27 are ERET/IRET.  Exported separately so the
+  // existing 225-bit m_flat_o contract (M1..M15) is unchanged.
+  output logic [239:0]             m_hi_flat_o
 );
   import besm6_pkg::*;
 
   logic [14:0] k_sequential;
   logic [14:0] m_q [1:15];
+  logic [14:0] m_hi_q [16:31];
+  logic [14:0] psw_q;
   genvar mi;
 
   // Icarus Verilog 12 does not support unpacked-array module ports.  Export a
@@ -111,6 +125,8 @@ module besm6_arch_regs (
   for (mi = 1; mi <= 15; mi++) begin : gen_m_flat
     assign m_flat_o[(mi-1)*15 +: 15] = m_q[mi];
   end
+
+  assign psw_o = psw_q;
 
   // If the current instruction is in the right half (H=1), the next half-word
   // is in the next word; otherwise it is the left half of the same word.
@@ -176,6 +192,22 @@ module besm6_arch_regs (
   assign sup_m27_o         = sup_m27_q;
   assign sup_status_o      = sup_status_q;
 
+  // Supervisor half of M[].  M17 is PSW, M23 the hardware SPSW, M26/M27
+  // ERET/IRET.  The flat image is the read source for the 5-bit supervisor
+  // index (ATI/ITA/MTJ/J+M), so 017/027/032/033 are visible to the OS.
+  for (mi = 16; mi <= 31; mi++) begin : gen_m_hi_flat
+    if (mi == 17)
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = psw_q;
+    else if (mi == 23)
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = spsw_i;
+    else if (mi == 26)
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = sup_m26_q;
+    else if (mi == 27)
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = sup_m27_q;
+    else
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = m_hi_q[mi];
+  end
+
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
       a_o <= 48'd0;
@@ -194,6 +226,7 @@ module besm6_arch_regs (
       sup_m26_q    <= 15'd0;
       sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
+      for (int i = 16; i <= 31; i++) m_hi_q[i] <= 15'd0;
     end else if (clear_i) begin
       // Clear dominates fetch, retire and hold, matching C# ResolveNext.
       a_o <= 48'd0;
@@ -212,6 +245,7 @@ module besm6_arch_regs (
       sup_m26_q    <= 15'd0;
       sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
+      for (int i = 16; i <= 31; i++) m_hi_q[i] <= 15'd0;
     end else if (dbg_abort_i) begin
       // A debug-watch hit aborts the watched instruction: C# DebugFire sets
       // K=cont, IsRightHalf=false, ApplyC=false and C=0; no register or
@@ -254,11 +288,35 @@ module besm6_arch_regs (
         if (write_y_i) y_o <= y_next_i;
         if (write_r_i) r_o <= r_next_i;
         if (write_c_i) c_o <= c_next_i;
-        if (m_write_i && m_write_addr_i != 4'd0) begin
-          m_q[m_write_addr_i] <= m_next_i;
+        if (m_write_i) begin
+          if (m_write_addr_i == 5'd23)
+            sup_flags_q <= m_next_i;
+          else if (m_write_addr_i == 5'd26)
+            sup_m26_q <= m_next_i;
+          else if (m_write_addr_i == 5'd27)
+            sup_m27_q <= m_next_i;
+          else if ((m_write_addr_i != 5'd0) && (m_write_addr_i != 5'd17)) begin
+            if (m_write_addr_i < 5'd16)
+              m_q[m_write_addr_i[3:0]] <= m_next_i;
+            else
+              m_hi_q[m_write_addr_i] <= m_next_i;
+          end
+          // M[021] (PSW) is written by the dedicated psw always below.
         end
-        if (m_write_b_i && m_write_addr_b_i != 4'd0) begin
-          m_q[m_write_addr_b_i] <= m_next_b_i;
+        if (m_write_b_i) begin
+          if (m_write_addr_b_i == 5'd23)
+            sup_flags_q <= m_next_b_i;
+          else if (m_write_addr_b_i == 5'd26)
+            sup_m26_q <= m_next_b_i;
+          else if (m_write_addr_b_i == 5'd27)
+            sup_m27_q <= m_next_b_i;
+          else if ((m_write_addr_b_i != 5'd0) &&
+                   (m_write_addr_b_i != 5'd17)) begin
+            if (m_write_addr_b_i < 5'd16)
+              m_q[m_write_addr_b_i[3:0]] <= m_next_b_i;
+            else
+              m_hi_q[m_write_addr_b_i] <= m_next_b_i;
+          end
         end
 
         // ApplyC modifies exactly the next fetched instruction and is then
@@ -329,6 +387,23 @@ module besm6_arch_regs (
         end
       end
     end
+  end
+
+  // PSW (M[021]) has a single write owner.  The core drives psw_we_i for trap
+  // force, IJ return restore, IRQ/extracode force and VTM/UTM/PSW loads; ATI/
+  // STI can also write index 017 directly through the M write port.  Reset is
+  // the architectural ПСВ image: БлП|БлЗ|ПоП|ПоК|БлПр.
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst)
+      psw_q <= 15'h200F;
+    else if (clear_i)
+      psw_q <= 15'h200F;
+    else if (psw_we_i)
+      psw_q <= psw_next_i;
+    else if (retire_i && m_write_i && (m_write_addr_i == 5'd17))
+      psw_q <= m_next_i;
+    else if (retire_i && m_write_b_i && (m_write_addr_b_i == 5'd17))
+      psw_q <= m_next_b_i;
   end
 endmodule
 

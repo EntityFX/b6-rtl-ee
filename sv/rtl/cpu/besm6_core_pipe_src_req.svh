@@ -112,29 +112,47 @@
     // Second dynamic M read (M[EA&15] for ITA, M[target] for J+M).  The index
     // is known only after the address unit has resolved EA, hence the two
     // separate hazard ports m0 (reg_field) and m1 (dynamic index).
+    //
+    // ABI: with the kernel ABI enabled the supervisor register file is 32
+    // entries, selected by the low five bits of EA (017 PSW, 027 SPSW,
+    // 032 ERET, 033 IRET).  The ordinary 16-register path is unchanged.
+    wire [4:0] id_ea_idx    = abi_sup ? id_ea[4:0]
+                                      : {1'b0, id_ea[3:0]};
+    wire [4:0] id_field_idx = abi_sup ? id_c_applied[4:0]
+                                      : {1'b0, id_c_applied[3:0]};
+    assign id_m_idx = ((id_opcode == OP_MTJ) ||
+                       (id_opcode == OP_J_PLUS_M)) ? id_field_idx : id_ea_idx;
+
+    logic [4:0] id_sup_idx;
+    always_comb begin
+        id_sup_idx = id_ea_idx;
+        if ((d_m_source == MS_M_TARGET) || (d_m_source == MS_M_PLUS_M))
+            id_sup_idx = id_field_idx;
+    end
+
     always_comb begin
         id_m1_use = 1'b0;
         id_m1_idx = 4'd0;
-        if (id_supported && !id_stack_multi && (d_a_source == AS_M_EA)) begin
-            id_m1_use = 1'b1;
-            id_m1_idx = id_ea[3:0];
-        end else if (id_supported && !id_stack_multi &&
-                     (d_m_source == MS_M_TARGET)) begin
-            id_m1_use = 1'b1;
-            id_m1_idx = id_c_applied[3:0];
-        end else if (id_supported && !id_stack_multi &&
-                     (d_m_source == MS_M_PLUS_M)) begin
-            id_m1_use = 1'b1;
-            id_m1_idx = id_c_applied[3:0];
+        if (id_supported && !id_stack_multi && (id_sup_idx < 5'd16)) begin
+            if (d_a_source == AS_M_EA) begin
+                id_m1_use = 1'b1;
+                id_m1_idx = id_sup_idx[3:0];
+            end else if ((d_m_source == MS_M_TARGET) ||
+                         (d_m_source == MS_M_PLUS_M)) begin
+                id_m1_use = 1'b1;
+                id_m1_idx = id_sup_idx[3:0];
+            end
         end
     end
 
     logic [ADDR_W-1:0] id_m_target_val;
     always_comb begin
-        id_m_target_val = m_arch[id_m1_idx];
-        if (fwd_m1_o == FWD_EX)
+        id_m_target_val = (abi_sup && (id_sup_idx >= 5'd16))
+                          ? m_read_any(id_sup_idx)
+                          : m_arch[id_m1_idx];
+        if ((id_sup_idx < 5'd16) && (fwd_m1_o == FWD_EX))
             id_m_target_val = ex2_m_next;
-        else if (fwd_m1_o == FWD_WB)
+        else if ((id_sup_idx < 5'd16) && (fwd_m1_o == FWD_WB))
             id_m_target_val = wb_m_next;
     end
 

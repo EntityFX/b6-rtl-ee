@@ -18,7 +18,11 @@ Covered:
   8 user-mode 002 -> illegal-instruction trap (ГРП bit 13);
   9 insn_prot -> handler repairs RP, IJ reg=3 returns to the next half in
     user mode (trap entry/return + back-up semantics);
- 10 a store to an RZ-closed page faults before it writes.
+ 10 a store to an RZ-closed page faults before it writes;
+ 11 trap -> handler reads ГРП, repairs RP, returns via M[033] IRET;
+ 12 same but copies M[033]->M[032] and returns via ERET;
+ 13 уиа 2(0)/3(0) copyin/copyout PSW toggle;
+ 14 PSW write/read via уи/счи M[021] (ATI/ITA index 017).
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -79,8 +83,8 @@ class MmuPipeSourceTests(unittest.TestCase):
         self.assertIn("besm6_mmu_rp #(.PADDR_W(17)) u_mmu_data", mmu)
         self.assertIn("is_fetch(1'b1)", mmu)
         self.assertIn("is_write(mmu_data_is_write)", mmu)
-        self.assertIn("mmap_disable(psw_q[0])", mmu)
-        self.assertIn("prot_disable(psw_q[1])", mmu)
+        self.assertIn("mmap_disable(psw_arch[0])", mmu)
+        self.assertIn("prot_disable(psw_arch[1])", mmu)
         self.assertIn("15'o500", mmu)
 
     def test_filelist_and_wrapper_expose_the_mmu(self) -> None:
@@ -98,8 +102,8 @@ class MmuPipeSourceTests(unittest.TestCase):
         self.assertIn("48'h0000_0000_0010_0000", mmu)   # GRP bit 20
         self.assertIn("({43'd0, trap_page_sel} << 5)", mmu)  # page in 5-9
         self.assertIn("48'h0000_0000_0000_2000", mmu)   # GRP bit 13
-        self.assertIn("trap_right_sel", mmu)            # SPSW_RIGHT_INSTR
-        self.assertIn("3'b000, 1'b1, trap_right_sel", mmu)  # NEXT_RK
+        self.assertIn("trap_next_h_sel", mmu)           # resume half
+        self.assertIn("3'b000, 1'b1, trap_next_h_sel", mmu)  # NEXT_RK
         self.assertIn("15'h2003", mmu)  # force БлП|БлЗ|БлПр
 
 
@@ -169,7 +173,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual((grp >> 5) & 0x1F, 0, d)    # no page for insn
             spsw = int(field(d, "spsw"), 16)
             self.assertEqual((spsw >> 9) & 1, 1, d)      # SPSW_NEXT_RK
-            self.assertEqual((spsw >> 8) & 1, 0, d)      # faulting half H=0
+            self.assertEqual((spsw >> 8) & 1, 1, d)      # resume half H=1
 
             # 4: data RZ fault, page 1, ГРП bit 20 + page bits 5-9.
             d = self._run(vvp, out, 4)
@@ -183,7 +187,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual((grp >> 5) & 0x1F, 1, d)    # faulting page
             spsw = int(field(d, "spsw"), 16)
             self.assertEqual((spsw >> 9) & 1, 1, d)
-            self.assertEqual((spsw >> 8) & 1, 1, d)      # right half faulted
+            self.assertEqual((spsw >> 8) & 1, 0, d)      # resume half H=0
             # forced БлП|БлЗ|БлПр
             self.assertEqual(int(field(d, "psw"), 16) & 0x2003, 0x2003, d)
 
@@ -233,6 +237,33 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "page")), 1, d)
             self.assertEqual(int(field(d, "m7"), 16), 0xBEEF & 0x7FFF, d)
             self.assertEqual(int(field(d, "mem6000"), 16), 0x2222, d)
+
+            # 11: trap -> handler reads ГРП, repairs RP, returns via M[033]
+            # (IRET).  12: same but copies M[033]->M[032] and returns via ERET.
+            for scenario in (11, 12):
+                d = self._run(vvp, out, scenario)
+                self.assertEqual(int(field(d, "halted")), 1, d)
+                self.assertEqual(int(field(d, "kind")), 1, d)
+                self.assertEqual(int(field(d, "page")), 2, d)
+                self.assertEqual(int(field(d, "m7"), 16), 0o1234, d)
+                self.assertGreater(int(field(d, "grp"), 16) & (1 << 14), 0, d)
+                self.assertEqual(int(field(d, "sup")), 0, d)
+                self.assertEqual(int(field(d, "ruu"), 16), 0, d)
+                self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+
+            # 13: уиа 2(0)/3(0) copyin/copyout PSW toggle.
+            d = self._run(vvp, out, 13)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x1111, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0x2222, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0x000F, d)
+
+            # 14: PSW write/read through уи/счи M[021] (ATI/ITA 017).
+            d = self._run(vvp, out, 14)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0x3, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0x1111, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0x0003, d)
 
 
 if __name__ == "__main__":
