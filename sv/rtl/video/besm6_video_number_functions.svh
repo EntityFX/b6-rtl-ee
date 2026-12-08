@@ -23,36 +23,48 @@
     oct_digit = 8'h30 + {5'd0, v};
   endfunction
 
+  // The digit index and shift amount are small unsigned fields.  Keeping them
+  // narrow (instead of the original 32-bit signed `int`) removes a long adder
+  // chain from the DEBUG/MEM page formatter, which is the register-to-register
+  // path from the page column counter to the page RAM write data.  `digits`
+  // and `start` are constant at every call site, so their arithmetic folds.
   function automatic logic [7:0] oct_digit_at(input logic [63:0] v,
                                                input int digits,
-                                               input int n);
-    oct_digit_at = oct_digit(3'((v >> (3 * (digits - 1 - n))) & 64'h7));
+                                               input logic [5:0] n);
+    automatic logic [5:0] shift;
+    shift = 6'((digits - 1) * 3) - (n * 6'd3);
+    oct_digit_at = oct_digit(3'((v >> shift) & 64'h7));
   endfunction
 
   function automatic logic [7:0] oct_field_char(input logic [63:0] v,
                                                  input int digits,
                                                  input int start,
                                                  input logic [6:0] col);
-    automatic int off, loc, lead, n;
-    off = int'(col) - start;
-    if (off < 0)
+    automatic logic [7:0] off, loc, n;
+    automatic logic [5:0] lead;
+    if (int'(col) < start) begin
+      // Compare in the narrow column domain so the old signed 32-bit `off < 0`
+      // test does not synthesize a wide subtractor.
       oct_field_char = SPACE;
-    else begin
-      lead = digits % 3;
+    end else begin
+      off = 8'(int'(col) - start);
+      lead = 6'(digits % 3);
       if (lead == 0)
-        lead = 3;
+        lead = 6'd3;
       if (off < lead)
-        oct_field_char = oct_digit_at(v, digits, off);
+        oct_field_char = oct_digit_at(v, digits, 6'(off));
       else begin
         loc = off - lead;
         if ((loc % 4) == 0)
           oct_field_char = SPACE;
         else begin
-          n = lead + (loc / 4) * 3 + (loc % 4) - 1;
-          if (n >= digits)
+          // 8 bits keep the out-of-field value distinguishable so the
+          // `n >= digits` test still yields SPACE, exactly as before.
+          n = lead + 8'((loc / 4) * 3 + (loc % 4) - 1);
+          if (n >= 8'(digits))
             oct_field_char = SPACE;
           else
-            oct_field_char = oct_digit_at(v, digits, n);
+            oct_field_char = oct_digit_at(v, digits, 6'(n));
         end
       end
     end
@@ -64,12 +76,16 @@
                                                 input int digits,
                                                 input int start,
                                                 input logic [6:0] col);
-    automatic int off;
-    off = int'(col) - start;
-    if ((off < 0) || (off >= digits))
+    automatic logic [6:0] off;
+    if (int'(col) < start) begin
       oct_addr_char = SPACE;
-    else
-      oct_addr_char = oct_digit_at({43'd0, addr}, digits, off);
+    end else begin
+      off = 7'(int'(col) - start);
+      if (off >= 7'(digits))
+        oct_addr_char = SPACE;
+      else
+        oct_addr_char = oct_digit_at({43'd0, addr}, digits, 6'(off));
+    end
   endfunction
 
   // Hex digit `col - start` of `digits` MSB-first digits.

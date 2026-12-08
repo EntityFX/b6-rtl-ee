@@ -458,8 +458,10 @@ class TestWideSynthesis:
         # Measured baseline on the current compact core (same caveat as the
         # full build above).  This is a 138K single-page variant, not the
         # 5-BSRAM 60B profile.
+        # 2026-12-08: the narrow formatter arithmetic (number/status functions)
+        # cut this from >=6500 to 6148, so the guard tracks the lower mapping.
         assert 13 <= blocks <= 19, (blocks, counts)
-        assert 6500 <= lut <= 12000, (lut, counts)
+        assert 5500 <= lut <= 12000, (lut, counts)
 
 
 if __name__ == "__main__":

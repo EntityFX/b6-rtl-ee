@@ -33,26 +33,32 @@
     cpi_hex_char = hex_at({48'd0, cpi_value}, start, 4, col);
   endfunction
 
+  // Same narrow-index intent as oct_field_char: `STATUS_OCT_DIGITS` is a
+  // constant, so off/loc/n stay small unsigned and the status formatter does
+  // not build a 32-bit signed adder chain between the digit store and the
+  // status RAM.
   function automatic logic [7:0] status_oct_field(input logic which,
                                                    input int start,
                                                    input logic [6:0] col);
-    automatic int off, loc, lead, n;
+    automatic logic [6:0] off, loc;
+    automatic logic [5:0] lead;
+    automatic logic [6:0] n;
     automatic logic [2:0] d;
     begin
-      off = int'(col) - start;
       status_oct_field = SPACE;
-      if (off >= 0) begin
-        lead = STATUS_OCT_DIGITS % 3;
+      if (int'(col) >= start) begin
+        off = 7'(int'(col) - start);
+        lead = 6'(STATUS_OCT_DIGITS % 3);
         if (lead == 0)
-          lead = 3;
+          lead = 6'd3;
         if (off < lead) begin
           d = which ? cycles_digits_q[off] : retired_digits_q[off];
           status_oct_field = 8'h30 + {5'd0, d};
         end else begin
           loc = off - lead;
           if ((loc % 4) != 0) begin
-            n = lead + (loc / 4) * 3 + (loc % 4) - 1;
-            if (n < STATUS_OCT_DIGITS) begin
+            n = lead + 7'((loc / 4) * 3 + (loc % 4) - 1);
+            if (n < 7'(STATUS_OCT_DIGITS)) begin
               d = which ? cycles_digits_q[n] : retired_digits_q[n];
               status_oct_field = 8'h30 + {5'd0, d};
             end

@@ -387,8 +387,9 @@ def test_vga_video_wrapper_synth_compact_is_4_bsram(tmp_path: Path) -> None:
     # regression guard, not a device fit: update it together with any video
     # memory-layout change and re-run the full profile build.
     # 2026-12-07: the shared video formatters reduced this from >=9000 to 8702.
+    # 2026-12-08: narrow formatter arithmetic reduced it further to 7634.
     assert blocks == 4, (blocks, counts)
-    assert 8000 <= lut <= 13000, (lut, counts)
+    assert 6800 <= lut <= 13000, (lut, counts)
     assert "DPX9B" in output
 
 
@@ -397,8 +398,9 @@ def test_vga_video_wrapper_synth_full_is_10_bsram(tmp_path: Path) -> None:
     lut = _lut4_counts(counts)
     blocks = _bsram_blocks(counts)
     # Measured baseline on the current two-page text core (same caveat).
+    # 2026-12-08: narrow formatter arithmetic reduced LUT4 from >=10000 to 9209.
     assert blocks == 10, (blocks, counts)
-    assert 10000 <= lut <= 16000, (lut, counts)
+    assert 8500 <= lut <= 16000, (lut, counts)
 
 
 if __name__ == "__main__":
