@@ -1,0 +1,46 @@
+{
+  "schema": "os-dubna-trace-run/1",
+  "generated": "2026-12-08T10:45:47+00:00",
+  "osDubna": "C:\\projects\\os-dubna",
+  "drum": 25,
+  "images": {
+    "dubdrum1.bin": {
+      "sha256": "9a92e3fae76d18422a9dd08d01d62810cc50ee4c22963e01673a2cdb8b95badb",
+      "bytes": 2113536
+    },
+    "dubdrum2.bin": {
+      "sha256": "d856aec8b4fed9f600086e486a1916af523de4e82a34c37c350f8f51a38c28d1",
+      "bytes": 2113536
+    },
+    "disk9.bin": {
+      "sha256": "0adab2055c27e44c2c13d455aeb6c01dfdb23a7b232e2f18e4cceb0ace7918ea",
+      "bytes": 8454144
+    },
+    "disk11.bin": {
+      "sha256": "703029ec5f27fa7fea4d150533cfb2a7268eb5a62799df8b7f1ecf5ff854516b",
+      "bytes": 8454144
+    }
+  },
+  "besm6": "C:\\Users\\sysadm\\AppData\\Local\\Temp\\opencode\\simh-src\\BIN\\besm6.exe",
+  "ini": "os-dubna-trace.ini",
+  "windows": "windows.json",
+  "iotrace": true,
+  "status": "ran",
+  "command": [
+    "C:\\Users\\sysadm\\AppData\\Local\\Temp\\opencode\\simh-src\\BIN\\besm6.exe",
+    "os-dubna-trace.ini"
+  ],
+  "startedAt": "2026-12-08T10:45:47+00:00",
+  "returncode": 0,
+  "finishedAt": "2026-12-08T10:46:12+00:00",
+  "durationSeconds": 24.44,
+  "simhBanner": "БЭСМ-6 simulator V4.0-0 Current        simh git commit id: fcdb1974+uncommitted-changes | *** console on T031 | write cache [7] = '                                                '",
+  "extract": {
+    "returncode": 0,
+    "trace": "C:\\Users\\sysadm\\AppData\\Local\\Temp\\opencode\\os-dubna-trace-run\\trace.jsonl"
+  },
+  "compare": {
+    "returncode": 0,
+    "report": "C:\\Users\\sysadm\\AppData\\Local\\Temp\\opencode\\os-dubna-trace-run\\compare.json"
+  }
+}

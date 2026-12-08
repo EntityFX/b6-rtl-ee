@@ -1,0 +1,74 @@
+{"kind":"meta","schema":"odt1/1","synthetic":true,"generated":"2026-12-08T09:53:19+00:00","note":"Complete synthetic ODT/1 example from tools/os_dubna_trace_compare.py --self-test; not a SIMH capture."}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":0}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":1}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":2}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":3}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":4}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":5}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":6}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":7}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":8}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":9}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":10}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":11}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":12}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":13}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":14}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":15}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":16}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":17}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":18}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":19}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":20}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":21}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":22}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":23}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":24}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":25}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":26}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":27}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":28}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":29}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":30}
+{"kind":"io","op":"033","dir":"write","target":"drum2","seq":31}
+{"kind":"window","name":"win00","until":"M2","seq":32}
+{"kind":"reg","op":"002","dir":"write","target":"RP0","seq":33}
+{"kind":"reg","op":"002","dir":"write","target":"MGRP","seq":34}
+{"kind":"reg","op":"002","dir":"write","target":"GRP_CLEAR","seq":35}
+{"kind":"reg","op":"002","dir":"read","target":"GRP","seq":36}
+{"kind":"io","op":"033","dir":"write","target":"consul1","seq":37}
+{"kind":"io","op":"033","dir":"read","target":"READY2","seq":38}
+{"kind":"window","name":"win01","until":"M2","seq":39}
+{"kind":"io","op":"033","dir":"read","target":"consul1","seq":40}
+{"kind":"io","op":"033","dir":"write","target":"consul1","seq":41}
+{"kind":"io","op":"033","dir":"read","target":"PRP_HI","seq":42}
+{"kind":"io","op":"033","dir":"read","target":"PRP_LO","seq":43}
+{"kind":"reg","op":"002","dir":"read","target":"GRP","seq":44}
+{"kind":"window","name":"win02","until":"M3","seq":45}
+{"kind":"io","op":"033","dir":"read","target":"consul1","seq":46}
+{"kind":"io","op":"033","dir":"write","target":"consul1","seq":47}
+{"kind":"reg","op":"002","dir":"read","target":"GRP","seq":48}
+{"kind":"window","name":"win03","until":"M4","seq":49}
+{"kind":"io","op":"033","dir":"read","target":"READY","seq":50}
+{"kind":"io","op":"033","dir":"write","target":"disk3","seq":51}
+{"kind":"window","name":"win04","until":"M5","seq":52}
+{"kind":"io","op":"033","dir":"write","target":"printer1","seq":53}
+{"kind":"io","op":"032","dir":"write","target":"printer1_hammers","seq":54}
+{"kind":"io","op":"033","dir":"read","target":"READY","seq":55}
+{"kind":"reg","op":"002","dir":"read","target":"GRP","seq":56}
+{"kind":"window","name":"win05","until":"M6","seq":57}
+{"kind":"io","op":"033","dir":"read","target":"consul1","seq":58}
+{"kind":"io","op":"033","dir":"write","target":"consul1","seq":59}
+{"kind":"reg","op":"002","dir":"read","target":"GRP","seq":60}
+{"kind":"window","name":"win06","until":"M7","seq":61}
+{"kind":"con","text":"ОИЯИ. ОС ДУБНА ОТ 04/04/89","seq":62}
+{"kind":"con","text":"МОNSУS/9 W10","seq":63}
+{"kind":"con","text":"САТАLО/8 W23","seq":64}
+{"kind":"con","text":"!!!","seq":65}
+{"kind":"con","text":"04/04/89 Т=00.00.03","seq":66}
+{"kind":"con","text":"Ж00.00.04 Ж00.00.04","seq":67}
+{"kind":"con","text":"Д-2500  МС-Ф10,","seq":68}
+{"kind":"con","text":"ВЫВОД БУФЕРИЗОВАН","seq":69}
+{"kind":"con","text":"УСТАНОВИТЕ ЛИСТ НА АЦПУ-1, ЗАТЕМ ДАЙТЕ ПРИКАЗ  А1Р","seq":70}
+{"kind":"con","text":"ПЛАНИРОВЩИК","seq":71}
+{"kind":"con","text":"04/04/89 Т=00.01.00","seq":72}

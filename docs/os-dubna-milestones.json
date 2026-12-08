@@ -1,0 +1,764 @@
+{
+  "schema": "os-dubna-milestones/1",
+  "generated": "2026-12-08",
+  "base": "3181841",
+  "os_dubna": {
+    "path": "C:/projects/os-dubna",
+    "commit": "692f9c2149fd692cf41e4d2bfaf87c7e4fffe356",
+    "images": "BUILD/data/base"
+  },
+  "purpose": "Machine-checkable boot milestones for OS Dubna on BESM-6. Used by tools/os_dubna_trace_compare.py against a SIMH trace or an RTL/hybrid trace in the ODT/1 format.",
+  "status_legend": {
+    "verified-doc": "Read in C:/projects/os-dubna/docs (Boot_Process.md, OS_Dubna_Tutorial.md, Switch_Registers.md, Peripherals.md).",
+    "verified-code": "Read in OS Dubna / SIMH source; no dynamic run in this environment.",
+    "inferred": "Derived from the sources/docs but not observed in a captured trace.",
+    "captured": "Observed in a captured trace (filled by tools/os_dubna_trace.py)."
+  },
+  "canonicalization": {
+    "case": "upper",
+    "lookalikes": {
+      "А": "A",
+      "В": "B",
+      "Е": "E",
+      "К": "K",
+      "М": "M",
+      "Н": "H",
+      "О": "O",
+      "Р": "P",
+      "С": "C",
+      "Т": "T",
+      "У": "Y",
+      "Х": "X",
+      "а": "a",
+      "в": "b",
+      "е": "e",
+      "к": "k",
+      "м": "m",
+      "н": "h",
+      "о": "o",
+      "р": "p",
+      "с": "c",
+      "т": "t",
+      "у": "y",
+      "х": "x"
+    },
+    "whitespace": "collapse runs of spaces/tabs to one space; trim line ends",
+    "octal": "addresses and register numbers use 0oNNN; 48-bit words use 0xNNNNNNNNNNNN",
+    "console_match": "regex is applied to the folded uppercase console text, line by line; a pattern may also match across two adjacent lines after whitespace collapse"
+  },
+  "variants": {
+    "drum25": {
+      "boot_b6": "BUILD/pult9-25.b6 + BUILD/boot_dubna-25.b6",
+      "pult_word": "0o0000000001401200",
+      "ready_marker": "Д-2500",
+      "ready_regex": "[ДD]-2500\\s+МС-Ф10",
+      "notes": "Default: DD rebuilt on drum 25 by job newdd; keeps the input/output catalogs."
+    },
+    "drum20": {
+      "boot_b6": "BUILD/pult9.b6 + BUILD/boot_dubna.b6",
+      "pult_word": "0o0000000001400000",
+      "ready_marker": "Д-2000",
+      "ready_regex": "[ДD]-2000\\s+МС-Ф10",
+      "notes": "Archived DD on drum 20; BUILD/boot-run.ini clears the auto-input catalog too (ТР2=3730...)."
+    }
+  },
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "Сброс и очистка физической страницы 0",
+      "when": "До выбора программы 9. Состояние после reset: supervisor (РежЭ), БлП/БлЗ/БлПр/ПоП/ПоК включены, РП/РЗ = 0.",
+      "requires": [
+        "CPU reset",
+        "физические адреса 1-7 = пультовые регистры",
+        "выборка из физических 1-3"
+      ],
+      "actions": [
+        "d -ml 1 xta, vtm 1777(1)",
+        "d -ml 2 atx (1), utm -1(1)",
+        "d -ml 3 v1m 2(1), stop",
+        "run 1"
+      ],
+      "console": {
+        "inputs": [],
+        "patterns": []
+      },
+      "trace_requirements": [],
+      "evidence": [
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, item 2"
+        },
+        {
+          "source": "BUILD/dubna.ini",
+          "loc": "Clear page 0"
+        },
+        {
+          "source": "docs/Memory_Mapping.md",
+          "loc": "Reset state"
+        }
+      ],
+      "status": "verified-doc"
+    },
+    {
+      "id": "M1",
+      "title": "Программа 9 читает DD с барабана 25 (или 20), ТР1-ТР7, старт 1000",
+      "when": "DD загружен, PC=1000, STARTDD проверил контрольную сумму по слову 0101 и не остановился на STARTDD+7.",
+      "requires": [
+        "пульт/программа 9",
+        "ТР1-ТР7",
+        "барабан 2 (25) или барабан 1 (20)",
+        "128K памяти"
+      ],
+      "actions": [
+        "set cpu pult=9",
+        "load pult9-25.b6   ; drum 25: ТР7=0o0000000001401200; drum 20: pult9.b6",
+        "go",
+        "load boot_dubna-25.b6 ; drum 20: boot_dubna.b6",
+        "set cpu pult=0",
+        "d 3 0",
+        "d 2257 7777 7777 7777 7777",
+        "reset",
+        "d PC 1000",
+        "go"
+      ],
+      "console": {
+        "inputs": [],
+        "patterns": []
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": "drum2",
+          "min": 32,
+          "before": "M2",
+          "note": "программа 9: 32 страницы с зоны 0240; для drum20 target=drum1"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "write",
+          "target": "RP0",
+          "min": 1,
+          "before": "M2",
+          "note": "DD строит отображение"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "write",
+          "target": "MGRP",
+          "min": 1,
+          "before": "M2"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "write",
+          "target": "GRP_CLEAR",
+          "min": 1,
+          "before": "M2"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "read",
+          "target": "GRP",
+          "min": 1,
+          "before": "M2"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, items 3-5"
+        },
+        {
+          "source": "docs/Switch_Registers.md",
+          "loc": "Settings used by the BUILD scripts"
+        },
+        {
+          "source": "BUILD/pult9-25.b6",
+          "loc": "ТР7=0o0000000001401200"
+        },
+        {
+          "source": "BUILD/boot_dubna-25.b6",
+          "loc": "ТР1-ТР7"
+        },
+        {
+          "source": "dub_besm/dubna.dd",
+          "loc": "CALCSUM (011473), START (011105), JSTDD (011895)"
+        }
+      ],
+      "status": "verified-doc"
+    },
+    {
+      "id": "M2",
+      "title": "Баннер и список файлов на Консуле 1",
+      "when": "DD напечатал баннер и список найденных файлов, последняя строка содержит W23.",
+      "requires": [
+        "Консул 1 (tty25)",
+        "диск 3 / MS",
+        "каталоги"
+      ],
+      "actions": [],
+      "console": {
+        "inputs": [],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "ОИЯИ\\.\\s*ОС\\s*ДУБНА\\s*ОТ\\s*04/04/89",
+            "min": 1
+          },
+          {
+            "kind": "regex",
+            "regex": "W23",
+            "min": 1
+          }
+        ]
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": [
+            "consul1",
+            "tty_channel"
+          ],
+          "min": 1,
+          "before": "M2"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": "READY2",
+          "min": 0,
+          "before": "M2",
+          "note": "READY2 может появиться позже; не обязателен до баннера"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": "disk3",
+          "min": 0,
+          "before": "M2",
+          "note": "MS может читаться с диска 3 или с барабанов 21/22"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": "disk3_status",
+          "min": 0,
+          "before": "M2"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "2. Start the machine"
+        },
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, item 6"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    },
+    {
+      "id": "M3",
+      "title": "Пустая строка -> !!! (система слушает)",
+      "when": "Оператор нажал Enter; DD напечатал !!!.",
+      "requires": [
+        "ввод Консула 1",
+        "ПРП",
+        "обработчик прерывания 0501"
+      ],
+      "actions": [
+        "send \"\\r\""
+      ],
+      "console": {
+        "inputs": [
+          "\\r"
+        ],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "!!!",
+            "min": 1
+          }
+        ]
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": [
+            "consul1",
+            "EXT_4155",
+            "tty_poll"
+          ],
+          "min": 1,
+          "before": "M3"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": [
+            "consul1",
+            "tty_channel"
+          ],
+          "min": 1,
+          "before": "M3"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": "PRP_HI",
+          "min": 1,
+          "before": "M3"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": "PRP_LO",
+          "min": 1,
+          "before": "M3"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "read",
+          "target": "GRP",
+          "min": 1,
+          "before": "M3"
+        },
+        {
+          "kind": "irq",
+          "reg": "GRP",
+          "bit": "SLAVE",
+          "min": 0,
+          "before": "M3",
+          "note": "ПРП приходит как ГРП 37, если маска разрешает"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "3. The operator console"
+        },
+        {
+          "source": "docs/Peripherals.md",
+          "loc": "Instruction 033, addresses 0174/4174, PRP bits 12/11/10/9"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    },
+    {
+      "id": "M4",
+      "title": "Принята дата 040489D и время T",
+      "when": "На 040489D DD ответил 04/04/89 Т=00.00.03; на T — Ж00.00.04 Ж00.00.04.",
+      "requires": [
+        "таймер 300 Гц (ГРП 40)",
+        "ввод/вывод Консула 1",
+        "ПРП"
+      ],
+      "actions": [
+        "send \"040489D\\r\"",
+        "send \"T\\r\""
+      ],
+      "console": {
+        "inputs": [
+          "040489D\\r",
+          "T\\r"
+        ],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "04/04/89\\s*[ТT]\\s*=\\s*00\\.00\\.\\d\\d",
+            "min": 1
+          },
+          {
+            "kind": "regex",
+            "regex": "[ЖД]00\\.00\\.\\d\\d\\s+[ЖД]00\\.00\\.\\d\\d",
+            "min": 1
+          }
+        ]
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": [
+            "consul1",
+            "EXT_4155",
+            "tty_poll"
+          ],
+          "min": 2,
+          "before": "M5"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": [
+            "consul1",
+            "tty_channel"
+          ],
+          "min": 2,
+          "before": "M5"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "read",
+          "target": "GRP",
+          "min": 1,
+          "before": "M5"
+        },
+        {
+          "kind": "irq",
+          "reg": "GRP",
+          "bit": "TIMER",
+          "min": 0,
+          "before": "M5",
+          "note": "тик 300 Гц; окно может не поймать тик, поэтому min=0"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "3. The operator console, date/time"
+        },
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, item 6"
+        },
+        {
+          "source": "BUILD/deck-b1/deck.notes",
+          "loc": "год только 1989, таймер 300 Гц"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    },
+    {
+      "id": "M5",
+      "title": "Готовность: Д-2500 МС-Ф10, буферизация, приглашение АЦПУ",
+      "when": "После T DD/Ms напечатали Д-2500 МС-Ф10, ВЫВОД БУФЕРИЗОВАН и УСТАНОВИТЕ ЛИСТ НА АЦПУ-1, ЗАТЕМ ДАЙТЕ ПРИКАЗ А1Р.",
+      "requires": [
+        "MS/каталоги",
+        "диск 3/4 и/или барабаны 21/22",
+        "чтение READY"
+      ],
+      "actions": [],
+      "console": {
+        "inputs": [],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "[ДD]-2500\\s+МС-Ф10",
+            "min": 1,
+            "variant": "drum25"
+          },
+          {
+            "kind": "regex",
+            "regex": "[ДD]-2000\\s+МС-Ф10",
+            "min": 1,
+            "variant": "drum20"
+          },
+          {
+            "kind": "regex",
+            "regex": "ВЫВОД\\s+БУФЕРИЗОВАН",
+            "min": 1
+          },
+          {
+            "kind": "regex",
+            "regex": "УСТАНОВИТЕ\\s+ЛИСТ\\s+НА\\s+АЦПУ-1,\\s+ЗАТЕМ\\s+ДАЙТЕ\\s+ПРИКАЗ\\s+А1Р",
+            "min": 1
+          }
+        ]
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": [
+            "READY",
+            "READY2"
+          ],
+          "min": 1,
+          "before": "M5"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": [
+            "read",
+            "write"
+          ],
+          "target": [
+            "disk3",
+            "disk4"
+          ],
+          "min": 1,
+          "before": "M5",
+          "note": "MS/каталоги; допускается дисковая модель MS"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": [
+            "read",
+            "write"
+          ],
+          "target": [
+            "drum1",
+            "drum2"
+          ],
+          "min": 0,
+          "before": "M5",
+          "note": "если MS на настоящих барабанах 21/22"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "3. The operator console, ready lines"
+        },
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, items 6-7"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    },
+    {
+      "id": "M6",
+      "title": "A1P -> ПЛАНИРОВЩИК",
+      "when": "Оператор дал A1P; DD включил принтер и запустил планировщик, напечатав ПЛАНИРОВЩИК.",
+      "requires": [
+        "принтер (032 при ext32 или 033 014/040)",
+        "ГРП/ПРП",
+        "планировщик"
+      ],
+      "actions": [
+        "send \"A1P\\r\""
+      ],
+      "console": {
+        "inputs": [
+          "A1P\\r"
+        ],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "ПЛАНИРОВЩИК",
+            "min": 1
+          }
+        ]
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033",
+            "032"
+          ],
+          "dir": "write",
+          "target": [
+            "printer1",
+            "printer1_hammers"
+          ],
+          "min": 0,
+          "before": "M6",
+          "note": "принтер может не трогаться до печати листинга; M6 доказывается строкой ПЛАНИРОВЩИК"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": [
+            "READY",
+            "READY2"
+          ],
+          "min": 0,
+          "before": "M6"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "read",
+          "target": "GRP",
+          "min": 1,
+          "before": "M6"
+        },
+        {
+          "kind": "irq",
+          "reg": "GRP",
+          "bit": [
+            "PRN1_SYNC",
+            "PRN1_ZERO",
+            "ES_SLOW"
+          ],
+          "min": 0,
+          "before": "M6"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "3. The operator console, A1P"
+        },
+        {
+          "source": "docs/Boot_Process.md",
+          "loc": "3. Booting in SIMH, item 8"
+        },
+        {
+          "source": "docs/Peripherals.md",
+          "loc": "Printer 033 014/040-047 and 032 with ext32"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    },
+    {
+      "id": "M7",
+      "title": "Приёмка: консоль принимает и эхом возвращает строку",
+      "when": "После планировщика оператор вводит D; система эхом показывает символы и отвечает датой/временем.",
+      "requires": [
+        "консольный ввод/вывод",
+        "обработчик команд",
+        "ГРП/ПРП"
+      ],
+      "actions": [
+        "send \"D\\r\""
+      ],
+      "console": {
+        "inputs": [
+          "D\\r"
+        ],
+        "patterns": [
+          {
+            "kind": "regex",
+            "regex": "04/04/89",
+            "min": 1
+          },
+          {
+            "kind": "regex",
+            "regex": "[0-3]\\d/[0-1]\\d/\\d\\d",
+            "min": 0
+          }
+        ],
+        "echo": {
+          "input": "D",
+          "require": true,
+          "note": "tty25 log должен содержать введённый D до ответа"
+        }
+      },
+      "trace_requirements": [
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "read",
+          "target": [
+            "consul1",
+            "EXT_4155",
+            "tty_poll"
+          ],
+          "min": 1,
+          "before": "M7"
+        },
+        {
+          "kind": "io",
+          "op": [
+            "033"
+          ],
+          "dir": "write",
+          "target": [
+            "consul1",
+            "tty_channel"
+          ],
+          "min": 1,
+          "before": "M7"
+        },
+        {
+          "kind": "reg",
+          "op": "002",
+          "dir": "read",
+          "target": "GRP",
+          "min": 1,
+          "before": "M7"
+        }
+      ],
+      "evidence": [
+        {
+          "source": "docs/OS_Dubna_Tutorial.md",
+          "loc": "8. Watch and control jobs, D"
+        },
+        {
+          "source": "docs/Dubna_Commands.md",
+          "loc": "operator console D"
+        }
+      ],
+      "status": "captured",
+      "capturedAt": "2026-12-08"
+    }
+  ],
+  "observed_simh_console": {
+    "output": [
+      "033 0140 (tty_channel)",
+      "033 0174 (consul1)"
+    ],
+    "input": [
+      "033 4155 (EXT_4155)",
+      "033 4174 (consul1)",
+      "033 4100 (tty_poll)"
+    ],
+    "note": "В прогоне boot-run.py / драйвера операторский Консул на tty25 идёт через 033 0140/4155 (Videoton/Consul), а не только через 0174/4174. Оба пути допустимы."
+  }
+}

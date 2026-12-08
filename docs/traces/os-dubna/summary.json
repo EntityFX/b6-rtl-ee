@@ -1,0 +1,156 @@
+{
+  "schema": "odt1-summary/1",
+  "generated": "2026-12-08T11:03:26+00:00",
+  "eventCount": 649,
+  "counts": {
+    "irq": 55,
+    "io": 141,
+    "window": 7,
+    "pc": 5,
+    "reg": 291,
+    "xc": 99,
+    "con": 45,
+    "milestone": 6
+  },
+  "byOp": {
+    "033": 141,
+    "002": 291
+  },
+  "byTarget": {
+    "drum2": 4,
+    "drum1": 2,
+    "GRP": 106,
+    "ERROR_OSHM": 7,
+    "power": 1,
+    "RP0": 16,
+    "MPRP": 15,
+    "PRP_CLEAR": 15,
+    "GRP_CLEAR": 43,
+    "MGRP": 35,
+    "GRP_SIM": 21,
+    "tty_channel": 7,
+    "tty_poll": 7,
+    "RUU_BRO+PKP": 24,
+    "RZ3": 24,
+    "RP7": 24,
+    "MOD_107": 4,
+    "RZ0": 15,
+    "tape5_status": 4,
+    "tape6_status": 5,
+    "tape3_status": 4,
+    "disk3_cmd": 8,
+    "disk3_status": 6,
+    "disk3": 1,
+    "drum_printer": 1,
+    "mux_clear": 2,
+    "plotter": 2,
+    "PRP_HI": 3,
+    "PRP_LO": 5,
+    "EXT_4155": 12,
+    "disk4_cmd": 4,
+    "disk4_status": 2,
+    "READY2": 3
+  },
+  "byDir": {
+    "write": 268,
+    "read": 164
+  },
+  "byIrqBit": {
+    "CONS1_DONE": 3,
+    "CONS2_DONE": 4,
+    "DRUM2_FREE": 35,
+    "TIMER": 20,
+    "SLOW_CLK": 37,
+    "DRUM1_FREE": 35,
+    "CONS1_INPUT": 3,
+    "CONS2_INPUT": 3,
+    "SLAVE": 13,
+    "PANEL_REQ": 9,
+    "IMITATION": 14,
+    "BREAKPOINT": 1,
+    "DIVZERO": 5,
+    "OPRND_PROT": 13,
+    "CHAN3_FREE": 28,
+    "MUX_DONE": 3,
+    "CHAN4_FREE": 22,
+    "INSN_PROT": 1
+  },
+  "milestones": [
+    {
+      "id": "M2",
+      "seq": 619,
+      "text": "ОИЯИ. ОС ДУБНА ОТ 04/04/89 Д1"
+    },
+    {
+      "id": "M3",
+      "seq": 633,
+      "text": "!!!"
+    },
+    {
+      "id": "M4",
+      "seq": 636,
+      "text": "04/04/89 Т=00.00.04 "
+    },
+    {
+      "id": "M5",
+      "seq": 640,
+      "text": "Д-2500  МС-Ф10,    "
+    },
+    {
+      "id": "M6",
+      "seq": 645,
+      "text": "ПЛАНИРОВЩИК"
+    },
+    {
+      "id": "M7",
+      "seq": 648,
+      "text": "04/04/89 Т=00.00.17 "
+    }
+  ],
+  "milestoneIndex": 8,
+  "consoleLines": 45,
+  "windows": [
+    {
+      "name": "win00",
+      "file": "win00.trace",
+      "bytes": 3492,
+      "until": "M2"
+    },
+    {
+      "name": "win01",
+      "file": "win01.trace",
+      "bytes": 76822908,
+      "until": "M2"
+    },
+    {
+      "name": "win02",
+      "file": "win02.trace",
+      "bytes": 24849,
+      "until": "M3"
+    },
+    {
+      "name": "win03",
+      "file": "win03.trace",
+      "bytes": 81144,
+      "until": "M4"
+    },
+    {
+      "name": "win04",
+      "file": "win04.trace",
+      "bytes": 2653816,
+      "until": "M5"
+    },
+    {
+      "name": "win05",
+      "file": "win05.trace",
+      "bytes": 381108,
+      "until": "M6"
+    },
+    {
+      "name": "win06",
+      "file": "win06.trace",
+      "bytes": 47904,
+      "until": "M7"
+    }
+  ]
+}
