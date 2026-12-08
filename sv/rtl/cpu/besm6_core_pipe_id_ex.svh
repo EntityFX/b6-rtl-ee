@@ -14,7 +14,7 @@
                              wb_ext_vector_redirect || wb_dbg_arm_redirect ||
                              dbg_abort_commit || irq_take ||
                              wb_sup_ret || wb_intercept_take ||
-                             mmu_trap_entry || mmu002_redirect;
+                             mmu_trap_entry || mmu002_redirect || psw_redirect;
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -41,6 +41,7 @@
             id_ex_predec_q       <= 1'b0;
             id_ex_stack_multi_q  <= 1'b0;
             id_ex_m_target_from_eff_q   <= 1'b0;
+            id_ex_m_idx_q        <= 5'd0;
             id_ex_m_target_from_field_q <= 1'b0;
             id_ex_branch_q       <= 1'b0;
             id_ex_branch_source_q<= BS_EFFECTIVE;
@@ -86,6 +87,7 @@
             id_ex_predec_q       <= 1'b0;
             id_ex_stack_multi_q  <= 1'b0;
             id_ex_m_target_from_eff_q   <= 1'b0;
+            id_ex_m_idx_q        <= 5'd0;
             id_ex_m_target_from_field_q <= 1'b0;
             id_ex_branch_q       <= 1'b0;
             id_ex_branch_source_q<= BS_EFFECTIVE;
@@ -161,6 +163,7 @@
             id_ex_predec_q       <= id_predec;
             id_ex_stack_multi_q  <= id_stack_multi;
             id_ex_m_target_from_eff_q   <= d_m_target_from_eff;
+            id_ex_m_idx_q        <= id_m_idx;
             id_ex_m_target_from_field_q <= d_m_target_from_field;
             id_ex_branch_q       <= d_branch;
             id_ex_branch_source_q<= d_branch_source;

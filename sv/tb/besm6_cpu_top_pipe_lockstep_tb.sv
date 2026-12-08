@@ -263,6 +263,7 @@ module besm6_cpu_top_pipe_lockstep_tb;
     .clk(clk), .rst(rst),
     .clear_i(clear_i), .privileged_i(privileged_i),
     .boot_load_i(boot_load_i), .boot_k_i(boot_k_i), .boot_h_i(boot_h_i),
+    .kernel_abi_i(1'b0),
 
     .fetch_addr_o(p_fetch_addr), .fetch_req_o(p_fetch_req),
     .fetch_ready_i(p_fetch_ready), .fetch_data_i(p_fetch_data),

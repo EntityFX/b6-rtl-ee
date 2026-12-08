@@ -108,6 +108,9 @@ module besm6_cpu_top_pipe (
   input  logic                     ruu_load_we_i = 1'b0,
   input  logic [8:0]               ruu_load_i = 9'o4,
   input  logic [47:0]              grp_wired_i = 48'd0,
+  // Real-machine ABI: 32-entry supervisor M[]/PSW writes.  The SoC boundary
+  // defaults to enabled; the legacy core-to-core lockstep harness ties it 0.
+  input  logic                     kernel_abi_i = 1'b1,
   output logic [14:0]              mmu_psw_o,
   output logic [8:0]               mmu_ruu_o,
   output logic                     mmu_supervisor_o,
@@ -194,6 +197,7 @@ module besm6_cpu_top_pipe (
     .ruu_load_we_i(ruu_load_we_i),
     .ruu_load_i(ruu_load_i),
     .grp_wired_i(grp_wired_i),
+    .kernel_abi_i(kernel_abi_i),
     .xc_intercept_set_i(xc_intercept_set_i),
     .intercept_pending_o(),
     .intercept_taken_o(),

@@ -55,10 +55,10 @@
     logic [ADDR_W-1:0] ex_m_sum_mm;      // M[target] + M[reg] (MS_M_PLUS_M)
     logic [ADDR_W-1:0] ex_m_sum_pc;      // K + 1          (MS_PC)
     logic [ADDR_W-1:0] ex_m_sum_m1;      // M[selected] + 1 (MS_M_PLUS_1)
-    logic [3:0]        ex_m_write_addr;
+    logic [4:0]        ex_m_write_addr;
     logic              ex_m_write_en;
     logic [ADDR_W-1:0] ex_m_write_b_next;
-    logic [3:0]        ex_m_write_b_addr;
+    logic [4:0]        ex_m_write_b_addr;
     logic              ex_m_write_b_en;
     logic              ex_write_a;
     logic              ex_write_y;
@@ -113,9 +113,9 @@
     logic              ex2_is_load_q;
     logic              ex2_branch_take_q;
     logic [ADDR_W-1:0] ex2_branch_addr_q;
-    logic [3:0]        ex2_m_write_addr_q;
+    logic [4:0]        ex2_m_write_addr_q;
     logic              ex2_m_write_en_q;
-    logic [3:0]        ex2_m_write_b_addr_q;
+    logic [4:0]        ex2_m_write_b_addr_q;
     logic [ADDR_W-1:0] ex2_m_write_b_next_q;
     logic              ex2_m_write_b_en_q;
     logic              ex2_store_q;
@@ -184,9 +184,9 @@
     logic                ex_wb_write_c_q;
     logic                ex_wb_stack_q;
 
-    logic [3:0]          ex_wb_m_write_addr_q;
+    logic [4:0]          ex_wb_m_write_addr_q;
     logic                ex_wb_m_write_en_q;
-    logic [3:0]          ex_wb_m_write_b_addr_q;
+    logic [4:0]          ex_wb_m_write_b_addr_q;
     logic [ADDR_W-1:0]   ex_wb_m_write_b_next_q;
     logic                ex_wb_m_write_b_en_q;
     logic                ex_wb_store_q;
@@ -456,6 +456,37 @@
     wire               port_mmu_fault;
 
     // Saved RUU supervisor bits (РежЭ | РежПр).
+
+    // ---------------------------------------------------------------------
+    // ABI gate: architectural supervisor register file / PSW writes.
+    // ---------------------------------------------------------------------
+    // The bare pipeline core keeps the legacy 16-register behaviour for the
+    // lockstep/ISA/random harnesses (their reference golden core has no 32-
+    // register file).  The real machine, the SoC and the ABI tests assert
+    // kernel_abi_i, which enables the 5-bit supervisor index (M16..M31) and
+    // the VTM/UTM reg=0 PSW write.  This is an ABI feature gate, not a
+    // translation bypass: the MMU itself is always the real one.
+    wire               abi_sup;
+    wire [14:0]        psw_arch;
+    logic              psw_we;
+    logic [14:0]        psw_next;
+    logic              psw_saved_valid_q;
+    logic              mmu_fault_entry_valid_q;
+    wire [14:0]        hw_irq_flags;
+    wire [14:0]        hw_ext_flags;
+    wire [14:0]        spsw_on_irq;
+    wire [14:0]        spsw_on_ext;
+    wire               wb_m_write_23;
+    wire               wb_m_write_b_23;
+    wire               psw_vtm_commit;
+    wire               psw_index_commit;
+    wire               psw_redirect;
+    wire [4:0]         id_m_idx;
+    logic [4:0]         id_ex_m_idx_q;
+    wire [239:0]       arch_m_hi_flat;
+    logic [14:0]       m_hi_arch [16:31];
+    logic [1:0]        mmu_reset_cnt_q;
+    wire               mmu_alive;
 
     /* verilator lint_off UNUSEDSIGNAL */
     logic [ADDR_W-1:0] unused_fetch_vaddr;

@@ -71,11 +71,11 @@
 
     always_comb begin
         if (id_ex_m_target_from_eff_q)
-            ex_m_write_addr = id_ex_ea_q[3:0];
+            ex_m_write_addr = id_ex_m_idx_q;
         else if (id_ex_m_target_from_field_q)
-            ex_m_write_addr = id_ex_c_applied_q[3:0];
+            ex_m_write_addr = id_ex_m_idx_q;
         else
-            ex_m_write_addr = id_ex_reg_q;
+            ex_m_write_addr = {1'b0, id_ex_reg_q};
 
         // A branch condition uses the forwarded A/R and M[reg] that ID
         // already captured into ID/EX.  It is latched into EX2; the redirect
@@ -115,12 +115,12 @@
         // Stack forms always publish M15 through the primary port.  STI adds
         // a second M[EA&15] write unless the target is M15 itself.
         if (id_ex_stack_multi_q || id_ex_predec_q)
-            ex_m_write_addr = 4'd15;
+            ex_m_write_addr = 5'd15;
 
         ex_m_write_b_en   = id_ex_valid_q && id_ex_supported_q &&
                             (id_ex_opcode_q == OP_STI) &&
                             (id_ex_ea_q[3:0] != 4'd15);
-        ex_m_write_b_addr = id_ex_ea_q[3:0];
+        ex_m_write_b_addr = id_ex_m_idx_q;
         ex_m_write_b_next = id_ex_a_q[ADDR_W-1:0];
 
         // An extracode may publish A and R through the external service, so
@@ -134,7 +134,7 @@
         // write an extracode makes; the value also feeds WB forwarding so a
         // younger instruction reading M14 waits for the commit.
         if (ex_ext_active) begin
-            ex_m_write_addr = 4'd14;
+            ex_m_write_addr = 5'd14;
         end
 
         // ATX increments M15 only for the architectural stack form; VLM

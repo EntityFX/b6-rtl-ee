@@ -66,6 +66,7 @@
     // A debug abort owns the redirect over every other cause (C# DebugFire).
     wire if_redirect       = clear_i || mmu_trap_entry || redirect_i ||
                              selfmod_redirect || mmu002_redirect ||
+                             psw_redirect ||
                              dbg_abort_commit || int_redirect ||
                              irq_redirect ||
                              wb_ext_vector_redirect || wb_dbg_arm_redirect ||
@@ -77,6 +78,7 @@
                                      : wb_intercept_take ? 15'd16
                                      : irq_redirect ? {6'd0, irq_vector_i}
                                      : mmu002_redirect ? mmu_next_k
+                                     : psw_redirect ? mmu_next_k
                                      : selfmod_redirect ? selfmod_k
                                      : wb_ext_vector_redirect
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
@@ -95,6 +97,7 @@
                                      : wb_intercept_take ? 1'b0
                                      : irq_redirect ? 1'b0
                                      : mmu002_redirect ? mmu_next_h
+                                     : psw_redirect ? mmu_next_h
                                      : selfmod_redirect ? selfmod_h
                                      : wb_sup_ret ? wb_sup_ret_h
                                      : 1'b0;

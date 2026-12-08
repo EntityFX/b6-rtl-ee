@@ -1139,10 +1139,10 @@ module besm6_core (
     .r_next_i(r_next),
     .c_next_i(c_next),
     .m_next_i(m_next),
-    .m_write_addr_i(m_write_addr),
+    .m_write_addr_i({1'b0, m_write_addr}),
     .m_write_i(m_write_en),
     .m_next_b_i(m_write_b_next),
-    .m_write_addr_b_i(m_write_b_addr),
+    .m_write_addr_b_i({1'b0, m_write_b_addr}),
     .m_write_b_i(m_write_b_en),
     // Div-zero is the one arithmetic fault C# throws before publishing, so
     // suppress A/Y for that intercept.  Overflow already has its saturated

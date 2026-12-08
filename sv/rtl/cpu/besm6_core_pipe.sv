@@ -109,6 +109,9 @@ module besm6_core_pipe #(
     // Wired ГРП bits from the native I/O module.  002 037 cannot clear them
     // and 002 0237 always reports them.
     input  logic [47:0]            grp_wired_i = 48'd0,
+    // Architectural ABI gate: 32-entry supervisor M[]/PSW-write semantics.
+    // 0 keeps the legacy 16-register/C#-ABI harness behaviour bit-exact.
+    input  logic                   kernel_abi_i = 1'b0,
 
     // Arithmetic intercept request from the external wrapper (E75(16)).
     input  logic                   xc_intercept_set_i = 1'b0,
@@ -239,6 +242,8 @@ module besm6_core_pipe #(
     output logic [ADDR_W-1:0]      c_o,
     output logic                   c_active_o,
     output logic [224:0]           m_flat_o,
+    // Supervisor half M16..M31 (M17=PSW, M23=SPSW, M26=ERET, M27=IRET).
+    output logic [239:0]           m_hi_flat_o,
     output logic                   pipe_unsupported_o,
     output logic                   pipe_trap_o,
     output logic                   pipe_fatal_o,
@@ -715,11 +720,11 @@ module besm6_core_pipe #(
     wire [ADDR_W-1:0] commit_m_next =
         wb_stack_commit ? wb_stack_m15_next : wb_m_next;
     wire commit_m_en = wb_stack_commit ? 1'b1 : ex_wb_m_write_en_q;
-    wire [3:0] commit_m_addr =
-        wb_stack_commit ? 4'd15 : ex_wb_m_write_addr_q;
+    wire [4:0] commit_m_addr =
+        wb_stack_commit ? 5'd15 : ex_wb_m_write_addr_q;
     wire [ADDR_W-1:0] commit_m_b_next =
         wb_stack_commit ? wb_stack_m_b_next : ex_wb_m_write_b_next_q;
-    wire [3:0] commit_m_b_addr =
+    wire [4:0] commit_m_b_addr =
         wb_stack_commit ? wb_stack_m_b_addr : ex_wb_m_write_b_addr_q;
     wire commit_m_b_en =
         wb_stack_commit ? wb_stack_m_b_en : ex_wb_m_write_b_en_q;
@@ -748,6 +753,10 @@ module besm6_core_pipe #(
         .m_next_b_i(commit_m_b_next),
         .m_write_addr_b_i(commit_m_b_addr),
         .m_write_b_i(commit_m_b_en),
+        .psw_we_i(psw_we),
+        .psw_next_i(psw_next),
+        .spsw_i(spsw_q),
+        .psw_o(psw_arch),
         .write_a_i(commit_write_a && ex_wb_supported_q),
         .write_y_i(commit_write_y && ex_wb_supported_q),
         .write_r_i(commit_write_r && ex_wb_supported_q),
@@ -785,7 +794,8 @@ module besm6_core_pipe #(
         .ea_o(unused_ea),
         .w_o(unused_w),
         .reg_observed_o(unused_reg_observed),
-        .m_flat_o(m_flat_o)
+        .m_flat_o(m_flat_o),
+        .m_hi_flat_o(arch_m_hi_flat)
     );
 
     assign arch_a       = a_o;
@@ -794,6 +804,8 @@ module besm6_core_pipe #(
     assign arch_c       = c_o;
     assign arch_c_active = c_active_o;
     assign arch_m_flat  = m_flat_o;
+    assign m_hi_flat_o  = arch_m_hi_flat;
+    assign abi_sup      = kernel_abi_i;
 
     // Extracode observability.
     assign ext_busy_o          = ext_busy;
@@ -828,7 +840,7 @@ module besm6_core_pipe #(
     assign dbg_hit_cont_o    = dbg_abort_addr;
 
     // Real RP/RZ MMU observability / trap ABI.
-    assign mmu_psw_o         = psw_q;
+    assign mmu_psw_o         = psw_arch;
     assign mmu_ruu_o         = ruu_q;
     assign mmu_supervisor_o  = mmu_supervisor;
     assign mmu_grp_o         = grp_q | grp_wired_i;

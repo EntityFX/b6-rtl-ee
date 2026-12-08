@@ -94,6 +94,21 @@
     for (genvar mi = 1; mi <= 15; mi++) begin : gen_m_arch
         assign m_arch[mi] = arch_m_flat[(mi-1)*ADDR_W +: ADDR_W];
     end
+    for (genvar mh = 16; mh <= 31; mh++) begin : gen_m_hi_arch
+        assign m_hi_arch[mh] = arch_m_hi_flat[(mh-16)*ADDR_W +: ADDR_W];
+    end
+
+    // Read the 5-bit supervisor register file (M16..M31) or the ordinary
+    // 4-bit M[].  M17=PSW, M23=SPSW, M26=ERET, M27=IRET are part of the flat
+    // image produced by besm6_arch_regs.
+    function automatic logic [ADDR_W-1:0] m_read_any(input logic [4:0] idx);
+        if (idx == 5'd0)
+            m_read_any = {ADDR_W{1'b0}};
+        else if (idx < 5'd16)
+            m_read_any = m_arch[idx[3:0]];
+        else
+            m_read_any = m_hi_arch[idx];
+    endfunction
 
     // Supported M3b1 opcode sets.  The ordinary set is the M3a datapath; the
     // FPU set is the complete decoder floating group; every decoder extracode
