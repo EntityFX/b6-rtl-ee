@@ -137,6 +137,9 @@ module besm6_ext_tb;
   logic        h, c_active;
   logic [224:0] m_flat;
   logic [14:0] m14_obs;
+  logic [14:0] req_ea, req_c;
+  logic [6:0]  req_op;
+  logic        req_cap;
 
   logic [47:0] mem [0:1023];
   integer i;
@@ -192,6 +195,22 @@ module besm6_ext_tb;
       if (halted) halt_seen <= 1'b1;
       if (trap) trap_seen <= 1'b1;
       if (ext_supervisor) sup_seen <= 1'b1;
+    end
+  end
+
+  // Capture the first extracode request address and the C/ApplyC state that
+  // produced it (scenario 8 checks 033 4155 + C=016 -> EA 0o4173).
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      req_ea  <= 15'd0;
+      req_op  <= 7'd0;
+      req_c   <= 15'd0;
+      req_cap <= 1'b0;
+    end else if ((ext_req || ext_vector_valid) && !req_cap) begin
+      req_ea  <= ext_ea;
+      req_op  <= ext_opcode;
+      req_c   <= c;
+      req_cap <= 1'b1;
     end
   end
 
@@ -324,6 +343,13 @@ module besm6_ext_tb;
         mem[15'h200] = {24'h034202, 24'h0D8000};
         ext_halt_i = 1'b1;
       end
+      8: begin  // 033 4155 with C=016/ApplyC from UTC -> EA 0o4173
+        privileged = 1'b1;
+        mem[15'h200] = {24'h09000E, 24'h01B86D};  // UTC 016 ; 033 4155
+        mem[15'h201] = {24'h0D8000, 24'h000000};  // STOP
+        mem[15'h15B] = {24'h0D8000, 24'h000000};  // 0o140 + 033 vector
+        mem[15'h173] = {24'h0D8000, 24'h000000};
+      end
       default: begin
         mem[15'h200] = {24'h03C000, 24'h0D8000};
       end
@@ -342,10 +368,10 @@ module besm6_ext_tb;
       cycles = cycles + 1;
     end
 
-    $display("EXT_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d VEC_SEEN=%0d REQ_SEEN=%0d DONE_SEEN=%0d HALT_SEEN=%0d TRAP_SEEN=%0d SUP_SEEN=%0d K=%0o H=%0d A=%h R=%h M14=%0o RET=%0d VEC=%0o",
+    $display("EXT_SCEN=%0d HALT=%0d TRAP=%0d UNSUP=%0d VEC_SEEN=%0d REQ_SEEN=%0d DONE_SEEN=%0d HALT_SEEN=%0d TRAP_SEEN=%0d SUP_SEEN=%0d K=%0o H=%0d A=%h R=%h M14=%0o RET=%0d VEC=%0o REQ_EA=%05o REQ_OP=%03o REQ_C=%05o REQ_CAP=%0d",
              scen, halted, trap, unsupported, vec_seen, req_seen, done_seen,
              halt_seen, trap_seen, sup_seen, k, h, a, r, m14_obs, retired,
-             {6'b0, ext_vector_addr});
+             {6'b0, ext_vector_addr}, req_ea, req_op, req_c, req_cap);
     $finish;
   end
 endmodule
@@ -600,6 +626,10 @@ class TestBesm6Rtl(unittest.TestCase):
             6: ("TRAP=1", "DONE_SEEN=0", "K=1001 H=0", "REQ_SEEN=1"),
             7: ("HALT=1", "TRAP=0", "DONE_SEEN=0", "K=1001 H=0",
                 "REQ_SEEN=1"),
+            # C# ModifiedInstructionAddress: 033 4155 with C=016/ApplyC
+            # presents EA 0o4173 to the native I/O side.
+            8: ("VEC_SEEN=1", "SUP_SEEN=1", "TRAP=0",
+                "REQ_EA=04173", "REQ_OP=033", "REQ_C=00016", "REQ_CAP=1"),
         }
         for scen, fragments in expected.items():
             run = subprocess.run(

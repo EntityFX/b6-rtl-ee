@@ -9,7 +9,10 @@ Two kinds of checks:
   the drum worked example (control word 001420024), the disk two-step
   protocol, ГРП/МГРП and ПРП/МПРП semantics, READY/READY2, ОШМ, the timer,
   the TR1-TR7 panel inputs (including the pult-9 ``0140 1200`` boot word),
-  the Consul path, the printer and both ext32 modes.
+  the Consul path, the OS-Dubna Videoton/Consul console (033 0140 output,
+  033 4155/4173 input), the printer and both ext32 modes.  The directed
+  core-level 033 4155 + C/ApplyC -> EA 0o4173 check lives in
+  tests/test_besm6_rtl.py scenario 8.
 
 The simulation test is skipped when Icarus is absent, like the other RTL
 simulation tests.
@@ -89,6 +92,27 @@ class NativeIoRtlSource(unittest.TestCase):
         for name in ("panel1_i", "panel2_i", "panel3_i", "panel4_i",
                      "panel5_i", "panel6_i", "panel7_i"):
             self.assertIn(name, code, f"missing switch-register input {name}")
+
+    def test_videoton_console_4155_and_0140(self):
+        """033 4155 is the OS-Dubna operator input; 033 0140 is bit-serial."""
+        code = strip_comments((RTL / "besm6_native_io.sv").read_text(encoding="utf-8"))
+        # The real OS path is 4173 (4155 + C=016/ApplyC); 4155 is the C=0
+        # fallback.  Both must read the same Consul 1 character source, and
+        # 4173 must no longer be the punch-card zero stub.
+        for alias in ("155", "173"):
+            self.assertRegex(
+                code,
+                rf"7'o{alias}:\s*begin\s+rd_val\s*=\s*\{{40'd0,\s*cons_rx0_q\}}",
+                f"033 4{alias} must read cons_rx0_q",
+            )
+        self.assertIn("7'o170, 7'o171, 7'o172:", code,
+                      "04173 must not stay in the punch-card zero stub list")
+        self.assertIn("7'o140:", code, "033 0140 output must stay implemented")
+        doc = DOC.read_text(encoding="utf-8")
+        for token in ("4155", "4173", "0140", "0o16", "M16", "ApplyC", "чётн"):
+            self.assertIn(token, doc, f"docs/native-io.md must document {token}")
+        self.assertNotIn("не моделирует `M20`", doc,
+                         "the core does model C/M16 with ApplyC")
 
 
 class NativeIoUnitTestIcarus(unittest.TestCase):
