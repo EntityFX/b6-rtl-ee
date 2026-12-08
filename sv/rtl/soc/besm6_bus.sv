@@ -18,6 +18,10 @@
 //   * ready is a one-cycle completion pulse (rdata/error are valid then);
 //   * a request is never accepted twice: if req is still asserted after
 //     ready, the bus blocks that master until req is dropped and re-raised.
+// The fetch master is the one exception in practice: a taken branch can
+// redirect the IF while its previous fetch is still in flight.  The bus
+// compares the completed fetch address with the master's current address and
+// drops the stale response (see fetch_ready_o below).
 // The memory-controller port holds req and all payload stable while ready is
 // low; it never re-issues a transaction.
 //
@@ -180,7 +184,20 @@ module besm6_bus #(
                       (sel_q == SEL_SERVICE) ? SRC_SERVICE : SRC_REFRESH;
 
   // Completion pulses; rdata/error are valid together with ready.
-  assign fetch_ready_o   = complete && (sel_q == SEL_FETCH);
+  //
+  // A fetch master may redirect while its previous fetch is still in the
+  // pipeline (the IF changes PC on a taken branch).  The bus holds the issued
+  // address in q_addr, so a response is only valid for the master when the
+  // master is still requesting that same address.  Otherwise the response
+  // belongs to the abandoned fetch and must be dropped: do not pulse ready and
+  // do not set fetch_done_q, so the new request can be issued immediately.
+  // A well-behaved master that holds req/addr stable is unaffected.
+  wire fetch_addr_match = (fetch_addr_i == q_addr);
+  wire fetch_drop       = complete && (sel_q == SEL_FETCH) &&
+                          (!fetch_req_i || !fetch_addr_match);
+
+  assign fetch_ready_o   = complete && (sel_q == SEL_FETCH) &&
+                           fetch_req_i && fetch_addr_match;
   assign data_ready_o    = complete && (sel_q == SEL_DATA);
   assign service_ready_o = complete && (sel_q == SEL_SERVICE);
   assign refresh_ack_o   = complete && (sel_q == SEL_REFRESH);
@@ -215,7 +232,9 @@ module besm6_bus #(
     end else begin
       // "No re-issue": a master is blocked after completion until it drops
       // its request, so a stuck req cannot start a second transaction.
-      if (!fetch_req_i)
+      // A fetch response whose address no longer matches the master is a
+      // dropped stale response; it must not arm the no-reissue latch.
+      if (!fetch_req_i || fetch_drop)
         fetch_done_q <= 1'b0;
       else if (complete && (sel_q == SEL_FETCH))
         fetch_done_q <= 1'b1;
