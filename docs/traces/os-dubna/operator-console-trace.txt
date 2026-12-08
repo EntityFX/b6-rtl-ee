@@ -1,0 +1,47 @@
+
+БЭСМ-6 simulator V4.0-0 Current        simh git commit id: fcdb1974+uncommitted-changes
+*** console on T031
+write cache [7] = '                                                '
+write cache [6] = '                                                '
+write cache [5] = '                                                '
+write cache [4] = '                                                '
+write cache [3] = '                                                '
+write cache [2] = '                                                '
+write cache [1] = '                                                '
+write cache [0] = '                                                '
+Pult packet switch set to hardwired program 9
+write cache [7] = '                                                '
+write cache [6] = '                                                '
+write cache [5] = '                                                '
+write cache [4] = '                                                '
+write cache [3] = '                                                '
+write cache [2] = '                                                '
+write cache [1] = '                                                '
+write cache [0] = '                                                '
+Pult packet switch set to switch registers
+
+ОИЯИ. ОС ДУБНА ОТ 04/04/89 Д1
+МОNSУS/9 W10
+D73LIВ/5 W11
+М     /7 W12
+D73INР/1 W13
+D73ОUТ/3 W14
+D73SТА/6 W15
+USЕSТА/0 W16
+LINВUF/1 W17
+RОLLIВ/1 W20
+LIВRАR/2 W21
+LIВRАR/7 W22
+САТАLО/8 W23
+!!!
+040489D
+04/04/89 Т=00.00.04 
+Т
+Д00.00.04 Ж00.00.04 
+Д-2500  МС-Ф10,    
+ВЫВОД БУФЕРИЗОВАН
+УСТАНОВИТЕ ЛИСТ НА АЦПУ-1, ЗАТЕМ ДАЙТЕ ПРИКАЗ  А1Р
+А1Р
+ПЛАНИРОВЩИК
+D
+04/04/89 Т=00.00.17 

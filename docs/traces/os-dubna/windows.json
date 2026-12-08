@@ -1,0 +1,69 @@
+{
+  "schema": "odt1-windows/1",
+  "drum": 25,
+  "windows": [
+    {
+      "name": "win00",
+      "file": "win00.trace",
+      "phase": "pult",
+      "from": "M1",
+      "until": "M2",
+      "note": "program 9: 32 drum page reads"
+    },
+    {
+      "name": "win01",
+      "file": "win01.trace",
+      "phase": "dd-start",
+      "from": "M1",
+      "until": "M2",
+      "marker": "W23",
+      "note": "STARTDD -> banner/device list"
+    },
+    {
+      "name": "win02",
+      "file": "win02.trace",
+      "phase": "prompt",
+      "from": "M2",
+      "until": "M3",
+      "input": "\\r",
+      "marker": "!!!"
+    },
+    {
+      "name": "win03",
+      "file": "win03.trace",
+      "phase": "date",
+      "from": "M3",
+      "until": "M4",
+      "input": "040489D\\r",
+      "marker": "04/04/89"
+    },
+    {
+      "name": "win04",
+      "file": "win04.trace",
+      "phase": "time-ready",
+      "from": "M4",
+      "until": "M5",
+      "input": "T\\r",
+      "marker": "ЦПУ",
+      "ready": "D-2500"
+    },
+    {
+      "name": "win05",
+      "file": "win05.trace",
+      "phase": "planner",
+      "from": "M5",
+      "until": "M6",
+      "input": "A1P\\r",
+      "marker": "ПЛАНИР"
+    },
+    {
+      "name": "win06",
+      "file": "win06.trace",
+      "phase": "accept",
+      "from": "M6",
+      "until": "M7",
+      "input": "D\\r",
+      "marker": "04/04/89"
+    }
+  ]
+}

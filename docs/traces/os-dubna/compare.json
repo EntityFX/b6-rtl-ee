@@ -1,0 +1,618 @@
+{
+  "schema": "os-dubna-compare/1",
+  "trace": "C:\\Users\\sysadm\\AppData\\Local\\Temp\\opencode\\os-dubna-trace-run\\trace.jsonl",
+  "variant": "drum25",
+  "pass": true,
+  "milestones": [
+    {
+      "id": "M0",
+      "pass": true,
+      "kind": "trace-only",
+      "found": [],
+      "missing": [],
+      "note": "no console pattern"
+    },
+    {
+      "id": "M1",
+      "pass": true,
+      "kind": "trace-only",
+      "found": [],
+      "missing": [],
+      "note": "no console pattern"
+    },
+    {
+      "id": "M2",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "ОИЯИ\\.\\s*ОС\\s*ДУБНА\\s*ОТ\\s*04/04/89",
+          "matched": "OИЯИ. OC ДYБHA OT 04/04/89"
+        },
+        {
+          "regex": "W23",
+          "matched": "W23"
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "M3",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "!!!",
+          "matched": "!!!"
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "M4",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "04/04/89\\s*[ТT]\\s*=\\s*00\\.00\\.\\d\\d",
+          "matched": "04/04/89 T=00.00.04"
+        },
+        {
+          "regex": "[ЖД]00\\.00\\.\\d\\d\\s+[ЖД]00\\.00\\.\\d\\d",
+          "matched": "Д00.00.04 Ж00.00.04"
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "M5",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "[ДD]-2500\\s+МС-Ф10",
+          "matched": "Д-2500 MC-Ф10"
+        },
+        {
+          "regex": "ВЫВОД\\s+БУФЕРИЗОВАН",
+          "matched": "BЫBOД БYФEPИЗOBAH"
+        },
+        {
+          "regex": "УСТАНОВИТЕ\\s+ЛИСТ\\s+НА\\s+АЦПУ-1,\\s+ЗАТЕМ\\s+ДАЙТЕ\\s+ПРИКАЗ\\s+А1Р",
+          "matched": "YCTAHOBИTE ЛИCT HA AЦПY-1, ЗATEM ДAЙTE ПPИKAЗ A1P"
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "M6",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "ПЛАНИРОВЩИК",
+          "matched": "ПЛAHИPOBЩИK"
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "M7",
+      "pass": true,
+      "kind": "console",
+      "found": [
+        {
+          "regex": "04/04/89",
+          "matched": "04/04/89"
+        }
+      ],
+      "missing": []
+    }
+  ],
+  "requirements": [
+    {
+      "milestone": "M1",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": "drum2",
+      "bit": null,
+      "before": "M2",
+      "min": 32,
+      "count": 38,
+      "firstSeq": 1,
+      "pass": true
+    },
+    {
+      "milestone": "M1",
+      "kind": "reg",
+      "op": "002",
+      "dir": "write",
+      "target": "RP0",
+      "bit": null,
+      "before": "M2",
+      "min": 1,
+      "count": 2,
+      "firstSeq": 23,
+      "pass": true
+    },
+    {
+      "milestone": "M1",
+      "kind": "reg",
+      "op": "002",
+      "dir": "write",
+      "target": "MGRP",
+      "bit": null,
+      "before": "M2",
+      "min": 1,
+      "count": 490,
+      "firstSeq": 28,
+      "pass": true
+    },
+    {
+      "milestone": "M1",
+      "kind": "reg",
+      "op": "002",
+      "dir": "write",
+      "target": "GRP_CLEAR",
+      "bit": null,
+      "before": "M2",
+      "min": 1,
+      "count": 3889,
+      "firstSeq": 27,
+      "pass": true
+    },
+    {
+      "milestone": "M1",
+      "kind": "reg",
+      "op": "002",
+      "dir": "read",
+      "target": "GRP",
+      "bit": null,
+      "before": "M2",
+      "min": 1,
+      "count": 16047,
+      "firstSeq": 9,
+      "pass": true
+    },
+    {
+      "milestone": "M2",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": [
+        "consul1",
+        "tty_channel"
+      ],
+      "bit": null,
+      "before": "M2",
+      "min": 1,
+      "count": 2137,
+      "firstSeq": 36,
+      "pass": true
+    },
+    {
+      "milestone": "M2",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": "READY2",
+      "bit": null,
+      "before": "M2",
+      "min": 0,
+      "count": 0,
+      "firstSeq": null,
+      "pass": true
+    },
+    {
+      "milestone": "M2",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": "disk3",
+      "bit": null,
+      "before": "M2",
+      "min": 0,
+      "count": 13,
+      "firstSeq": 102,
+      "pass": true
+    },
+    {
+      "milestone": "M2",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": "disk3_status",
+      "bit": null,
+      "before": "M2",
+      "min": 0,
+      "count": 62,
+      "firstSeq": 99,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": [
+        "consul1",
+        "EXT_4155",
+        "tty_poll"
+      ],
+      "bit": null,
+      "before": "M3",
+      "min": 1,
+      "count": 2140,
+      "firstSeq": 37,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": [
+        "consul1",
+        "tty_channel"
+      ],
+      "bit": null,
+      "before": "M3",
+      "min": 1,
+      "count": 2137,
+      "firstSeq": 36,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": "PRP_HI",
+      "bit": null,
+      "before": "M3",
+      "min": 1,
+      "count": 236,
+      "firstSeq": 168,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": "PRP_LO",
+      "bit": null,
+      "before": "M3",
+      "min": 1,
+      "count": 236,
+      "firstSeq": 169,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "reg",
+      "op": "002",
+      "dir": "read",
+      "target": "GRP",
+      "bit": null,
+      "before": "M3",
+      "min": 1,
+      "count": 16061,
+      "firstSeq": 9,
+      "pass": true
+    },
+    {
+      "milestone": "M3",
+      "kind": "irq",
+      "op": null,
+      "dir": null,
+      "target": null,
+      "bit": "SLAVE",
+      "before": "M3",
+      "min": 0,
+      "count": 900,
+      "firstSeq": 29,
+      "pass": true
+    },
+    {
+      "milestone": "M4",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": [
+        "consul1",
+        "EXT_4155",
+        "tty_poll"
+      ],
+      "bit": null,
+      "before": "M5",
+      "min": 2,
+      "count": 5114,
+      "firstSeq": 37,
+      "pass": true
+    },
+    {
+      "milestone": "M4",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": [
+        "consul1",
+        "tty_channel"
+      ],
+      "bit": null,
+      "before": "M5",
+      "min": 2,
+      "count": 5103,
+      "firstSeq": 36,
+      "pass": true
+    },
+    {
+      "milestone": "M4",
+      "kind": "reg",
+      "op": "002",
+      "dir": "read",
+      "target": "GRP",
+      "bit": null,
+      "before": "M5",
+      "min": 1,
+      "count": 22870,
+      "firstSeq": 9,
+      "pass": true
+    },
+    {
+      "milestone": "M4",
+      "kind": "irq",
+      "op": null,
+      "dir": null,
+      "target": null,
+      "bit": "TIMER",
+      "before": "M5",
+      "min": 0,
+      "count": 9805,
+      "firstSeq": 3,
+      "pass": true
+    },
+    {
+      "milestone": "M5",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": [
+        "READY",
+        "READY2"
+      ],
+      "bit": null,
+      "before": "M5",
+      "min": 1,
+      "count": 1,
+      "firstSeq": 524,
+      "pass": true
+    },
+    {
+      "milestone": "M5",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": [
+        "read",
+        "write"
+      ],
+      "target": [
+        "disk3",
+        "disk4"
+      ],
+      "bit": null,
+      "before": "M5",
+      "min": 1,
+      "count": 13,
+      "firstSeq": 102,
+      "pass": true
+    },
+    {
+      "milestone": "M5",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": [
+        "read",
+        "write"
+      ],
+      "target": [
+        "drum1",
+        "drum2"
+      ],
+      "bit": null,
+      "before": "M5",
+      "min": 0,
+      "count": 2158,
+      "firstSeq": 1,
+      "pass": true
+    },
+    {
+      "milestone": "M6",
+      "kind": "io",
+      "op": [
+        "033",
+        "032"
+      ],
+      "dir": "write",
+      "target": [
+        "printer1",
+        "printer1_hammers"
+      ],
+      "bit": null,
+      "before": "M6",
+      "min": 0,
+      "count": 0,
+      "firstSeq": null,
+      "pass": true
+    },
+    {
+      "milestone": "M6",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": [
+        "READY",
+        "READY2"
+      ],
+      "bit": null,
+      "before": "M6",
+      "min": 0,
+      "count": 39,
+      "firstSeq": 524,
+      "pass": true
+    },
+    {
+      "milestone": "M6",
+      "kind": "reg",
+      "op": "002",
+      "dir": "read",
+      "target": "GRP",
+      "bit": null,
+      "before": "M6",
+      "min": 1,
+      "count": 22925,
+      "firstSeq": 9,
+      "pass": true
+    },
+    {
+      "milestone": "M6",
+      "kind": "irq",
+      "op": null,
+      "dir": null,
+      "target": null,
+      "bit": [
+        "PRN1_SYNC",
+        "PRN1_ZERO",
+        "ES_SLOW"
+      ],
+      "before": "M6",
+      "min": 0,
+      "count": 0,
+      "firstSeq": null,
+      "pass": true
+    },
+    {
+      "milestone": "M7",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "read",
+      "target": [
+        "consul1",
+        "EXT_4155",
+        "tty_poll"
+      ],
+      "bit": null,
+      "before": "M7",
+      "min": 1,
+      "count": 5120,
+      "firstSeq": 37,
+      "pass": true
+    },
+    {
+      "milestone": "M7",
+      "kind": "io",
+      "op": [
+        "033"
+      ],
+      "dir": "write",
+      "target": [
+        "consul1",
+        "tty_channel"
+      ],
+      "bit": null,
+      "before": "M7",
+      "min": 1,
+      "count": 5103,
+      "firstSeq": 36,
+      "pass": true
+    },
+    {
+      "milestone": "M7",
+      "kind": "reg",
+      "op": "002",
+      "dir": "read",
+      "target": "GRP",
+      "bit": null,
+      "before": "M7",
+      "min": 1,
+      "count": 22926,
+      "firstSeq": 9,
+      "pass": true
+    }
+  ],
+  "faults": {
+    "count": 0,
+    "first": [],
+    "failOnFault": false
+  },
+  "sequence": {
+    "label": "expected-vs-captured",
+    "coverage": 1.0,
+    "missing": [],
+    "similarity": 0.0327,
+    "goldCount": 20,
+    "candidateCount": 347,
+    "firstDivergence": {
+      "op": "insert",
+      "goldRange": [
+        1,
+        1
+      ],
+      "candRange": [
+        1,
+        254
+      ],
+      "gold": [],
+      "cand": [
+        "IO:033:write:drum1",
+        "REG:002:read:GRP",
+        "IO:033:read:ERROR_OSHM",
+        "IO:033:write:power",
+        "REG:002:write:RP0",
+        "IO:033:write:MPRP",
+        "IO:033:write:PRP_CLEAR",
+        "REG:002:write:GRP_CLEAR"
+      ]
+    }
+  },
+  "rtl": null,
+  "notes": [
+    "Console matching folds Cyrillic/Latin lookalikes and whitespace.",
+    "Trace requirements count events up to the window that ends at 'before'.",
+    "Polling/readback tokens are kept once; repeats are ignored in the sequence."
+  ]
+}

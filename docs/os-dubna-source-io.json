@@ -1,0 +1,6084 @@
+{
+  "schema": "os-dubna-source-io/1",
+  "generated": "2026-12-08T09:44:24+00:00",
+  "source_root": "C:\\projects\\os-dubna",
+  "include": [
+    "besmdisp",
+    "besmmons",
+    "besml21",
+    "besml22",
+    "besml23"
+  ],
+  "io": [
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1492,
+      "label": "",
+      "op": "EXT",
+      "arg": "140B",
+      "value_oct": "0140",
+      "direction": "write",
+      "target": "tty_channel",
+      "class": "033_0140",
+      "comment": "O U T P U T"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1507,
+      "label": "",
+      "op": "EXT",
+      "arg": "4100B",
+      "value_oct": "4100",
+      "direction": "read",
+      "target": "tty_poll",
+      "class": "033_4100",
+      "comment": "I N P U T"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1508,
+      "label": "",
+      "op": "EXT",
+      "arg": "146B",
+      "value_oct": "0146",
+      "direction": "write",
+      "target": "EXT_0146",
+      "class": "033_0146",
+      "comment": "CИHXPOHИЗAЦИЯ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1526,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1530,
+      "label": "",
+      "op": "MOD",
+      "arg": "36B",
+      "value_oct": "0036",
+      "direction": "write",
+      "target": "MGRP",
+      "class": "002_036",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1701,
+      "label": "",
+      "op": "EXT",
+      "arg": "4156B-1",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_4156B-1",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1706,
+      "label": "",
+      "op": "EXT",
+      "arg": "156B-1",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_156B-1",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1712,
+      "label": "",
+      "op": "EXT",
+      "arg": "172B",
+      "value_oct": "0172",
+      "direction": "write",
+      "target": "plotter",
+      "class": "033_0172",
+      "comment": "ПOДTBEPЖДEHИE"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1735,
+      "label": "",
+      "op": "EXT",
+      "arg": "156B-1",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_156B-1",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1739,
+      "label": "",
+      "op": "EXT",
+      "arg": "174B-1",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_174B-1",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1772,
+      "label": "",
+      "op": "EXT",
+      "arg": "4174B",
+      "value_oct": "4174",
+      "direction": "read",
+      "target": "consul1",
+      "class": "033_4174",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1775,
+      "label": "",
+      "op": "EXT",
+      "arg": "174B",
+      "value_oct": "0174",
+      "direction": "write",
+      "target": "consul1",
+      "class": "033_0174",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1787,
+      "label": "CONT2",
+      "op": "EXT",
+      "arg": "4174B",
+      "value_oct": "4174",
+      "direction": "read",
+      "target": "consul1",
+      "class": "033_4174",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1807,
+      "label": "CONT3",
+      "op": "EXT",
+      "arg": "174B",
+      "value_oct": "0174",
+      "direction": "write",
+      "target": "consul1",
+      "class": "033_0174",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1812,
+      "label": "",
+      "op": "EXT",
+      "arg": "142B",
+      "value_oct": "0142",
+      "direction": "write",
+      "target": "PRP_SIM",
+      "class": "033_0142",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1913,
+      "label": "",
+      "op": "EXT",
+      "arg": "4165B",
+      "value_oct": "4165",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4165",
+      "comment": "ЧTEHИE PПP"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1920,
+      "label": "",
+      "op": "EXT",
+      "arg": "4164B",
+      "value_oct": "4164",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4164",
+      "comment": "ЧTEHИE БAЙTA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1931,
+      "label": "",
+      "op": "EXT",
+      "arg": "155B",
+      "value_oct": "0155",
+      "direction": "write",
+      "target": "card_punch2",
+      "class": "033_0155",
+      "comment": "***"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1934,
+      "label": "",
+      "op": "EXT",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": "B ПPП"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1981,
+      "label": "",
+      "op": "EXT",
+      "arg": "4164B",
+      "value_oct": "4164",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4164",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1992,
+      "label": "",
+      "op": "EXT",
+      "arg": "165B",
+      "value_oct": "0165",
+      "direction": "write",
+      "target": "card_punch1_sol",
+      "class": "033_0165",
+      "comment": "ПOДTBEPЖДEHИE"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 1997,
+      "label": "",
+      "op": "EXT",
+      "arg": "155B",
+      "value_oct": "0155",
+      "direction": "write",
+      "target": "card_punch2",
+      "class": "033_0155",
+      "comment": "ГAШEHИE ДPП"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 2018,
+      "label": "",
+      "op": "EXT",
+      "arg": "155B",
+      "value_oct": "0155",
+      "direction": "write",
+      "target": "card_punch2",
+      "class": "033_0155",
+      "comment": "ГAШEHИE ДPП"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 2031,
+      "label": "",
+      "op": "EXT",
+      "arg": "164B",
+      "value_oct": "0164",
+      "direction": "write",
+      "target": "card_punch1_sol",
+      "class": "033_0164",
+      "comment": "БAЙT + БИT18"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 2658,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4905,
+      "label": "",
+      "op": "EXT",
+      "arg": "4175B",
+      "value_oct": "4175",
+      "direction": "read",
+      "target": "consul2",
+      "class": "033_4175",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4909,
+      "label": "",
+      "op": "EXT",
+      "arg": "4176B",
+      "value_oct": "4176",
+      "direction": "read",
+      "target": "EXT_4176",
+      "class": "033_4176",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4969,
+      "label": "",
+      "op": "EXT",
+      "arg": "4031B",
+      "value_oct": "4031",
+      "direction": "read",
+      "target": "READY",
+      "class": "033_4031",
+      "comment": "- AЦПY"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4971,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": "ПИ/ПЛ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 5045,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": "ГOTOBHOCTЬ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 5131,
+      "label": "HAЧДOЛБ",
+      "op": "EXT",
+      "arg": "141B",
+      "value_oct": "0141",
+      "direction": "write",
+      "target": "tape_format",
+      "class": "033_0141",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 5199,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 7397,
+      "label": "",
+      "op": "EXT",
+      "arg": "176B",
+      "value_oct": "0176",
+      "direction": "write",
+      "target": "EXT_0176",
+      "class": "033_0176",
+      "comment": "MЛAДШИE"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 7399,
+      "label": "",
+      "op": "EXT",
+      "arg": "175B",
+      "value_oct": "0175",
+      "direction": "write",
+      "target": "consul2",
+      "class": "033_0175",
+      "comment": "CTAPШИE"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 7414,
+      "label": "",
+      "op": "EXT",
+      "arg": "177B",
+      "value_oct": "0177",
+      "direction": "write",
+      "target": "display",
+      "class": "033_0177",
+      "comment": "TAБЛO"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 8042,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9090,
+      "label": "",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9172,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9177,
+      "label": "MUX152",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9181,
+      "label": "MAYBEWX",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9204,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9207,
+      "label": "",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9210,
+      "label": "TXDRV2",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9220,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9225,
+      "label": "",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9230,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9241,
+      "label": "",
+      "op": "EXT",
+      "arg": "4152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9246,
+      "label": "",
+      "op": "EXT",
+      "arg": "152B",
+      "value_oct": "0152",
+      "direction": "write",
+      "target": "EXT_0152",
+      "class": "033_0152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9870,
+      "label": "",
+      "op": "EXT",
+      "arg": "10B",
+      "value_oct": "0010",
+      "direction": "write",
+      "target": "pta reader1",
+      "class": "033_0010",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9984,
+      "label": "",
+      "op": "MOD",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "RZ0",
+      "class": "002_030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11130,
+      "label": "",
+      "op": "MOD",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "RP0",
+      "class": "002_020",
+      "comment": "1==>77"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11229,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": "===> M ПPП"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11244,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14759,
+      "label": "",
+      "op": "EXT",
+      "arg": "147B",
+      "value_oct": "0147",
+      "direction": "write",
+      "target": "power",
+      "class": "033_0147",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14879,
+      "label": "WAIT",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15562,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15817,
+      "label": "",
+      "op": "MOD",
+      "arg": "101B",
+      "value_oct": "0101",
+      "direction": "write",
+      "target": "RUU_BRO+PKP",
+      "class": "002_101",
+      "comment": "CBEPTKA KOMAHД"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15829,
+      "label": "",
+      "op": "MOD",
+      "arg": "107B",
+      "value_oct": "0107",
+      "direction": "write",
+      "target": "MOD_107",
+      "class": "002_107",
+      "comment": "CBEPTKA ЧИCEЛ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16528,
+      "label": "",
+      "op": "MOD",
+      "arg": "00237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16546,
+      "label": "",
+      "op": "MOD",
+      "arg": "00037B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16564,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16568,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16612,
+      "label": "/41",
+      "op": "EXT",
+      "arg": "4015B",
+      "value_oct": "4015",
+      "direction": "read",
+      "target": "pta_reader2_row",
+      "class": "033_4015",
+      "comment": "KOДA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16806,
+      "label": "",
+      "op": "EXT",
+      "arg": "4030B",
+      "value_oct": "4030",
+      "direction": "read",
+      "target": "PRP_HI",
+      "class": "033_4030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16808,
+      "label": "",
+      "op": "EXT",
+      "arg": "4034B",
+      "value_oct": "4034",
+      "direction": "read",
+      "target": "PRP_LO",
+      "class": "033_4034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16816,
+      "label": "",
+      "op": "EXT",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16820,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16910,
+      "label": "",
+      "op": "MOD",
+      "arg": "101B",
+      "value_oct": "0101",
+      "direction": "write",
+      "target": "RUU_BRO+PKP",
+      "class": "002_101",
+      "comment": "CBEPTKA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16937,
+      "label": "ECMEДЛ",
+      "op": "EXT",
+      "arg": "4027B",
+      "value_oct": "4027",
+      "direction": "read",
+      "target": "DRP",
+      "class": "033_4027",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16953,
+      "label": "",
+      "op": "EXT",
+      "arg": "4000B",
+      "value_oct": "4000",
+      "direction": "read",
+      "target": "04000?",
+      "class": "033_4000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16974,
+      "label": "",
+      "op": "EXT",
+      "arg": "155B",
+      "value_oct": "0155",
+      "direction": "write",
+      "target": "card_punch2",
+      "class": "033_0155",
+      "comment": "KAHAЛA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16976,
+      "label": "",
+      "op": "EXT",
+      "arg": "165B",
+      "value_oct": "0165",
+      "direction": "write",
+      "target": "card_punch1_sol",
+      "class": "033_0165",
+      "comment": "ПPИEMA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16978,
+      "label": "",
+      "op": "EXT",
+      "arg": "164B",
+      "value_oct": "0164",
+      "direction": "write",
+      "target": "card_punch1_sol",
+      "class": "033_0164",
+      "comment": "БAЙTA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16986,
+      "label": "",
+      "op": "EXT",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16990,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16999,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17007,
+      "label": "",
+      "op": "MOD",
+      "arg": "36B",
+      "value_oct": "0036",
+      "direction": "write",
+      "target": "MGRP",
+      "class": "002_036",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17032,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17036,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17430,
+      "label": "",
+      "op": "EXT",
+      "arg": "4153B",
+      "value_oct": "4153",
+      "direction": "read",
+      "target": "EXT_4153",
+      "class": "033_4153",
+      "comment": "*****"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17659,
+      "label": "",
+      "op": "EXT",
+      "arg": "153B",
+      "value_oct": "0153",
+      "direction": "write",
+      "target": "mux_clear",
+      "class": "033_0153",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17661,
+      "label": "",
+      "op": "EXT",
+      "arg": "153B",
+      "value_oct": "0153",
+      "direction": "write",
+      "target": "mux_clear",
+      "class": "033_0153",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18000,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18006,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": "B ГPП"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18057,
+      "label": "",
+      "op": "MOD",
+      "arg": "36B",
+      "value_oct": "0036",
+      "direction": "write",
+      "target": "MGRP",
+      "class": "002_036",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18180,
+      "label": "",
+      "op": "EXT",
+      "arg": "50B",
+      "value_oct": "0050",
+      "direction": "write",
+      "target": "printer2_hammers",
+      "class": "033_0050",
+      "comment": "ПPOГPAMMHЫЙ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19179,
+      "label": "",
+      "op": "MOD",
+      "arg": "33B",
+      "value_oct": "0033",
+      "direction": "write",
+      "target": "RZ3",
+      "class": "002_033",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19185,
+      "label": "",
+      "op": "MOD",
+      "arg": "27B",
+      "value_oct": "0027",
+      "direction": "write",
+      "target": "RP7",
+      "class": "002_027",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 35,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9186,
+      "label": "ПYCK",
+      "op": "EXT",
+      "arg": "11B",
+      "value_oct": "0011",
+      "direction": "write",
+      "target": "pta reader2",
+      "class": "033_0011",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9192,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9216,
+      "label": "",
+      "op": "EXT",
+      "arg": "171B",
+      "value_oct": "0171",
+      "direction": "write",
+      "target": "pta_punch2",
+      "class": "033_0171",
+      "comment": "AДPECAT"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9220,
+      "label": "",
+      "op": "EXT",
+      "arg": "171B",
+      "value_oct": "0171",
+      "direction": "write",
+      "target": "pta_punch2",
+      "class": "033_0171",
+      "comment": "KOД"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9228,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9232,
+      "label": "",
+      "op": "EXT",
+      "arg": "171B",
+      "value_oct": "0171",
+      "direction": "write",
+      "target": "pta_punch2",
+      "class": "033_0171",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9245,
+      "label": "",
+      "op": "EXT",
+      "arg": "171B",
+      "value_oct": "0171",
+      "direction": "write",
+      "target": "pta_punch2",
+      "class": "033_0171",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9246,
+      "label": "",
+      "op": "EXT",
+      "arg": "0",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": "CБPOC PABY"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9248,
+      "label": "",
+      "op": "EXT",
+      "arg": "4030B",
+      "value_oct": "4030",
+      "direction": "read",
+      "target": "PRP_HI",
+      "class": "033_4030",
+      "comment": "24-13PP"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9252,
+      "label": "",
+      "op": "EXT",
+      "arg": "11B",
+      "value_oct": "0011",
+      "direction": "write",
+      "target": "pta reader2",
+      "class": "033_0011",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9263,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9305,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9306,
+      "label": "",
+      "op": "EXT",
+      "arg": "4015B",
+      "value_oct": "4015",
+      "direction": "read",
+      "target": "pta_reader2_row",
+      "class": "033_4015",
+      "comment": "KOДA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9323,
+      "label": "",
+      "op": "EXT",
+      "arg": "11B",
+      "value_oct": "0011",
+      "direction": "write",
+      "target": "pta reader2",
+      "class": "033_0011",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13399,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13408,
+      "label": "",
+      "op": "EXT",
+      "arg": "167B",
+      "value_oct": "0167",
+      "direction": "write",
+      "target": "card_punch1_sol",
+      "class": "033_0167",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13521,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13770,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13834,
+      "label": "",
+      "op": "EXT",
+      "arg": "4163B",
+      "value_oct": "4163",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4163",
+      "comment": "PP 80-61"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13837,
+      "label": "",
+      "op": "EXT",
+      "arg": "4162B",
+      "value_oct": "4162",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4162",
+      "comment": "PP 60-41"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13841,
+      "label": "",
+      "op": "EXT",
+      "arg": "4161B",
+      "value_oct": "4161",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4161",
+      "comment": "PP 40-21"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13844,
+      "label": "",
+      "op": "EXT",
+      "arg": "4160B",
+      "value_oct": "4160",
+      "direction": "read",
+      "target": "card_punch1_read",
+      "class": "033_4160",
+      "comment": "PP 20-1"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13925,
+      "label": "",
+      "op": "EXT",
+      "arg": "170B",
+      "value_oct": "0170",
+      "direction": "write",
+      "target": "pta_punch1",
+      "class": "033_0170",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13939,
+      "label": "",
+      "op": "EXT",
+      "arg": "170B",
+      "value_oct": "0170",
+      "direction": "write",
+      "target": "pta_punch1",
+      "class": "033_0170",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13948,
+      "label": "",
+      "op": "MOD",
+      "arg": "36B",
+      "value_oct": "0036",
+      "direction": "write",
+      "target": "MGRP",
+      "class": "002_036",
+      "comment": "ГPП-37"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 13953,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 14010,
+      "label": "",
+      "op": "EXT",
+      "arg": "170B",
+      "value_oct": "0170",
+      "direction": "write",
+      "target": "pta_punch1",
+      "class": "033_0170",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 14075,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15809,
+      "label": "",
+      "op": "EXT",
+      "arg": "145B",
+      "value_oct": "0145",
+      "direction": "write",
+      "target": "EXT_0145",
+      "class": "033_0145",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15835,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15870,
+      "label": "",
+      "op": "EXT",
+      "arg": "4101B",
+      "value_oct": "4101",
+      "direction": "read",
+      "target": "EXT_4101",
+      "class": "033_4101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15878,
+      "label": "БAYC6",
+      "op": "EXT",
+      "arg": "4036B",
+      "value_oct": "4036",
+      "direction": "read",
+      "target": "?4036",
+      "class": "033_4036",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15943,
+      "label": "",
+      "op": "EXT",
+      "arg": "6",
+      "value_oct": "0006",
+      "direction": "write",
+      "target": "tape6",
+      "class": "033_0006",
+      "comment": "OБMEH"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15945,
+      "label": "",
+      "op": "EXT",
+      "arg": "145B",
+      "value_oct": "0145",
+      "direction": "write",
+      "target": "EXT_0145",
+      "class": "033_0145",
+      "comment": "ПYCK"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 1414,
+      "label": "",
+      "op": "MOD",
+      "arg": "27B",
+      "value_oct": "0027",
+      "direction": "write",
+      "target": "RP7",
+      "class": "002_027",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 1526,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2059,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": "Г P П"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2121,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2153,
+      "label": "",
+      "op": "EXT",
+      "arg": "4101B",
+      "value_oct": "4101",
+      "direction": "read",
+      "target": "EXT_4101",
+      "class": "033_4101",
+      "comment": "CДB"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2347,
+      "label": "",
+      "op": "EXT",
+      "arg": "100B-30B",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_100B-30B",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2571,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2576,
+      "label": "",
+      "op": "MOD",
+      "arg": "37B",
+      "value_oct": "0037",
+      "direction": "write",
+      "target": "GRP_CLEAR",
+      "class": "002_037",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2628,
+      "label": "",
+      "op": "EXT",
+      "arg": "100B-30B",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_100B-30B",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2697,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2787,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2875,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 2893,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3007,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": "KOHEЦ"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3017,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3155,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3622,
+      "label": "",
+      "op": "EXT",
+      "arg": "32B",
+      "value_oct": "0032",
+      "direction": "write",
+      "target": "KMB_KVU_SIM",
+      "class": "033_0032",
+      "comment": "БAYCA"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3775,
+      "label": "",
+      "op": "EXT",
+      "arg": "100B-30B",
+      "value_oct": null,
+      "direction": "?",
+      "target": "EXT_100B-30B",
+      "class": "unknown",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3782,
+      "label": "",
+      "op": "EXT",
+      "arg": "4100B",
+      "value_oct": "4100",
+      "direction": "read",
+      "target": "tty_poll",
+      "class": "033_4100",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3795,
+      "label": "",
+      "op": "EXT",
+      "arg": "4117B",
+      "value_oct": "4117",
+      "direction": "read",
+      "target": "es_tape_errors",
+      "class": "033_4117",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3799,
+      "label": "",
+      "op": "EXT",
+      "arg": "4115B",
+      "value_oct": "4115",
+      "direction": "read",
+      "target": "es_tape_status",
+      "class": "033_4115",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3812,
+      "label": "",
+      "op": "EXT",
+      "arg": "4110B",
+      "value_oct": "4110",
+      "direction": "read",
+      "target": "?4110",
+      "class": "033_4110",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 3815,
+      "label": "",
+      "op": "EXT",
+      "arg": "4100B",
+      "value_oct": "4100",
+      "direction": "read",
+      "target": "tty_poll",
+      "class": "033_4100",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4181,
+      "label": "",
+      "op": "EXT",
+      "arg": "4101B",
+      "value_oct": "4101",
+      "direction": "read",
+      "target": "EXT_4101",
+      "class": "033_4101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4197,
+      "label": "",
+      "op": "EXT",
+      "arg": "130B",
+      "value_oct": "0130",
+      "direction": "write",
+      "target": "tape_ctl",
+      "class": "033_0130",
+      "comment": "MФ CDC"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4493,
+      "label": "REWIND",
+      "op": "EXT",
+      "arg": "50B",
+      "value_oct": "0050",
+      "direction": "write",
+      "target": "printer2_hammers",
+      "class": "033_0050",
+      "comment": "ПEPEMOTKA"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4518,
+      "label": "",
+      "op": "EXT",
+      "arg": "16B",
+      "value_oct": "0016",
+      "direction": "write",
+      "target": "EXT_0016",
+      "class": "033_0016",
+      "comment": "(16B)"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4523,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": "OБMEH"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4544,
+      "label": "",
+      "op": "EXT",
+      "arg": "50B",
+      "value_oct": "0050",
+      "direction": "write",
+      "target": "printer2_hammers",
+      "class": "033_0050",
+      "comment": "ПOEXAЛИ"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4593,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4617,
+      "label": "",
+      "op": "EXT",
+      "arg": "4036B",
+      "value_oct": "4036",
+      "direction": "read",
+      "target": "?4036",
+      "class": "033_4036",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4620,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4629,
+      "label": "",
+      "op": "EXT",
+      "arg": "31B",
+      "value_oct": "0031",
+      "direction": "write",
+      "target": "GRP_SIM",
+      "class": "033_0031",
+      "comment": "PБYC-5(6)"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4777,
+      "label": "",
+      "op": "EXT",
+      "arg": "4101B",
+      "value_oct": "4101",
+      "direction": "read",
+      "target": "EXT_4101",
+      "class": "033_4101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 4801,
+      "label": "",
+      "op": "EXT",
+      "arg": "130B",
+      "value_oct": "0130",
+      "direction": "write",
+      "target": "tape_ctl",
+      "class": "033_0130",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 5189,
+      "label": "",
+      "op": "MOD",
+      "arg": "101B",
+      "value_oct": "0101",
+      "direction": "write",
+      "target": "RUU_BRO+PKP",
+      "class": "002_101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 5455,
+      "label": "",
+      "op": "MOD",
+      "arg": "107B",
+      "value_oct": "0107",
+      "direction": "write",
+      "target": "MOD_107",
+      "class": "002_107",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 495,
+      "label": "",
+      "op": "MOD",
+      "arg": "101B",
+      "value_oct": "0101",
+      "direction": "write",
+      "target": "RUU_BRO+PKP",
+      "class": "002_101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 513,
+      "label": "",
+      "op": "MOD",
+      "arg": "00107B",
+      "value_oct": "0107",
+      "direction": "write",
+      "target": "MOD_107",
+      "class": "002_107",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 829,
+      "label": "",
+      "op": "EXT",
+      "arg": "145B",
+      "value_oct": "0145",
+      "direction": "write",
+      "target": "EXT_0145",
+      "class": "033_0145",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 832,
+      "label": "",
+      "op": "EXT",
+      "arg": "4101B",
+      "value_oct": "4101",
+      "direction": "read",
+      "target": "EXT_4101",
+      "class": "033_4101",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1585,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1603,
+      "label": "",
+      "op": "EXT",
+      "arg": "00034B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1606,
+      "label": "",
+      "op": "EXT",
+      "arg": "00030B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1623,
+      "label": "",
+      "op": "EXT",
+      "arg": "150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1642,
+      "label": "",
+      "op": "EXT",
+      "arg": "00034B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1673,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1679,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1692,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1709,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1749,
+      "label": "",
+      "op": "EXT",
+      "arg": "04142B",
+      "value_oct": "4142",
+      "direction": "read",
+      "target": "EXT_4142",
+      "class": "033_4142",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1751,
+      "label": "",
+      "op": "EXT",
+      "arg": "04143B",
+      "value_oct": "4143",
+      "direction": "read",
+      "target": "mux_read",
+      "class": "033_4143",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1757,
+      "label": "",
+      "op": "EXT",
+      "arg": "04140B",
+      "value_oct": "4140",
+      "direction": "read",
+      "target": "EXT_4140",
+      "class": "033_4140",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1759,
+      "label": "",
+      "op": "EXT",
+      "arg": "04141B",
+      "value_oct": "4141",
+      "direction": "read",
+      "target": "EXT_4141",
+      "class": "033_4141",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1771,
+      "label": "",
+      "op": "EXT",
+      "arg": "04152B",
+      "value_oct": "4152",
+      "direction": "read",
+      "target": "EXT_4152",
+      "class": "033_4152",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1773,
+      "label": "",
+      "op": "EXT",
+      "arg": "04153B",
+      "value_oct": "4153",
+      "direction": "read",
+      "target": "EXT_4153",
+      "class": "033_4153",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1779,
+      "label": "",
+      "op": "EXT",
+      "arg": "04150B",
+      "value_oct": "4150",
+      "direction": "read",
+      "target": "card_reader1",
+      "class": "033_4150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1781,
+      "label": "",
+      "op": "EXT",
+      "arg": "04151B",
+      "value_oct": "4151",
+      "direction": "read",
+      "target": "EXT_4151",
+      "class": "033_4151",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1849,
+      "label": "",
+      "op": "EXT",
+      "arg": "00034B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1852,
+      "label": "",
+      "op": "EXT",
+      "arg": "00030B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1864,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1889,
+      "label": "",
+      "op": "EXT",
+      "arg": "4142B",
+      "value_oct": "4142",
+      "direction": "read",
+      "target": "EXT_4142",
+      "class": "033_4142",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1892,
+      "label": "",
+      "op": "EXT",
+      "arg": "4143B",
+      "value_oct": "4143",
+      "direction": "read",
+      "target": "mux_read",
+      "class": "033_4143",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1895,
+      "label": "",
+      "op": "EXT",
+      "arg": "4140B",
+      "value_oct": "4140",
+      "direction": "read",
+      "target": "EXT_4140",
+      "class": "033_4140",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1898,
+      "label": "",
+      "op": "EXT",
+      "arg": "4141B",
+      "value_oct": "4141",
+      "direction": "read",
+      "target": "EXT_4141",
+      "class": "033_4141",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1932,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1946,
+      "label": "ПPEPCИ1",
+      "op": "EXT",
+      "arg": "04150B",
+      "value_oct": "4150",
+      "direction": "read",
+      "target": "card_reader1",
+      "class": "033_4150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1957,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1959,
+      "label": "ПPEPCИ2",
+      "op": "EXT",
+      "arg": "4150B",
+      "value_oct": "4150",
+      "direction": "read",
+      "target": "card_reader1",
+      "class": "033_4150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1976,
+      "label": "",
+      "op": "EXT",
+      "arg": "150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1994,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2126,
+      "label": "",
+      "op": "EXT",
+      "arg": "04102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2151,
+      "label": "PПYBY700",
+      "op": "EXT",
+      "arg": "04102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2182,
+      "label": "",
+      "op": "EXT",
+      "arg": "00030B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "PRP_CLEAR",
+      "class": "033_0030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2191,
+      "label": "",
+      "op": "EXT",
+      "arg": "00034B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2195,
+      "label": "",
+      "op": "EXT",
+      "arg": "00150B",
+      "value_oct": "0150",
+      "direction": "write",
+      "target": "card_reader1",
+      "class": "033_0150",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2208,
+      "label": "ПPOBYBBK",
+      "op": "EXT",
+      "arg": "04102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 2212,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3304,
+      "label": "",
+      "op": "EXT",
+      "arg": "4000B",
+      "value_oct": "4000",
+      "direction": "read",
+      "target": "04000?",
+      "class": "033_4000",
+      "comment": "- HAДO !!!"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3416,
+      "label": "",
+      "op": "EXT",
+      "arg": "14B",
+      "value_oct": "0014",
+      "direction": "write",
+      "target": "printer1",
+      "class": "033_0014",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3526,
+      "label": "",
+      "op": "EXT",
+      "arg": "4031B",
+      "value_oct": "4031",
+      "direction": "read",
+      "target": "READY",
+      "class": "033_4031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3539,
+      "label": "",
+      "op": "EXT",
+      "arg": "4031B",
+      "value_oct": "4031",
+      "direction": "read",
+      "target": "READY",
+      "class": "033_4031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3543,
+      "label": "",
+      "op": "EXT",
+      "arg": "14B",
+      "value_oct": "0014",
+      "direction": "write",
+      "target": "printer1",
+      "class": "033_0014",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 3545,
+      "label": "L10721",
+      "op": "EXT",
+      "arg": "4031B",
+      "value_oct": "4031",
+      "direction": "read",
+      "target": "READY",
+      "class": "033_4031",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 4825,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6000,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6098,
+      "label": "",
+      "op": "MOD",
+      "arg": "237B",
+      "value_oct": "0237",
+      "direction": "read",
+      "target": "GRP",
+      "class": "002_237",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6204,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": "OTBЯЗKA"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6271,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6278,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6310,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6312,
+      "label": "",
+      "op": "EXT",
+      "arg": "4000B",
+      "value_oct": "4000",
+      "direction": "read",
+      "target": "04000?",
+      "class": "033_4000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6322,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6336,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6409,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 6411,
+      "label": "",
+      "op": "EXT",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "?020",
+      "class": "033_0020",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 8914,
+      "label": "",
+      "op": "MOD",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "RZ0",
+      "class": "002_030",
+      "comment": "B PЗ"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 8935,
+      "label": "",
+      "op": "MOD",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "RP0",
+      "class": "002_020",
+      "comment": "B PП"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 9909,
+      "label": "",
+      "op": "MOD",
+      "arg": "27B",
+      "value_oct": "0027",
+      "direction": "write",
+      "target": "RP7",
+      "class": "002_027",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 12706,
+      "label": "",
+      "op": "MOD",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "RP0",
+      "class": "002_020",
+      "comment": "B PП"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 12715,
+      "label": "",
+      "op": "MOD",
+      "arg": "30B",
+      "value_oct": "0030",
+      "direction": "write",
+      "target": "RZ0",
+      "class": "002_030",
+      "comment": "B PЗ"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 13840,
+      "label": "",
+      "op": "EXT",
+      "arg": "4102B",
+      "value_oct": "4102",
+      "direction": "read",
+      "target": "READY2",
+      "class": "033_4102",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 13844,
+      "label": "",
+      "op": "EXT",
+      "arg": "4030B",
+      "value_oct": "4030",
+      "direction": "read",
+      "target": "PRP_HI",
+      "class": "033_4030",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 13848,
+      "label": "",
+      "op": "EXT",
+      "arg": "173B",
+      "value_oct": "0173",
+      "direction": "write",
+      "target": "plotter",
+      "class": "033_0173",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 13863,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 14167,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 15037,
+      "label": "",
+      "op": "EXT",
+      "arg": "4035B",
+      "value_oct": "4035",
+      "direction": "read",
+      "target": "ERROR_OSHM",
+      "class": "033_4035",
+      "comment": "БЫЛO: ,EXT,4035B"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 15156,
+      "label": "",
+      "op": "EXT",
+      "arg": "34B",
+      "value_oct": "0034",
+      "direction": "write",
+      "target": "MPRP",
+      "class": "033_0034",
+      "comment": ""
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5485,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/bьbit.asm",
+      "line": 31,
+      "label": "",
+      "op": "MOD",
+      "arg": "6016B",
+      "value_oct": "6016",
+      "direction": "write",
+      "target": "MOD_016",
+      "class": "002_016",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/iьbit.asm",
+      "line": 33,
+      "label": "",
+      "op": "MOD",
+      "arg": "6016B",
+      "value_oct": "6016",
+      "direction": "write",
+      "target": "MOD_016",
+      "class": "002_016",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/pecypc.asm",
+      "line": 61,
+      "label": "",
+      "op": "MOD",
+      "arg": "7503B",
+      "value_oct": "7503",
+      "direction": "write",
+      "target": "MOD_103",
+      "class": "002_103",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/pecypc.asm",
+      "line": 69,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/t%goto.asm",
+      "line": 61,
+      "label": "",
+      "op": "MOD",
+      "arg": "421B",
+      "value_oct": "0421",
+      "direction": "write",
+      "target": "RP1",
+      "class": "002_021",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/tьparr.asm",
+      "line": 98,
+      "label": "",
+      "op": "MOD",
+      "arg": "101B",
+      "value_oct": "0101",
+      "direction": "write",
+      "target": "RUU_BRO+PKP",
+      "class": "002_101",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/tьrpl.asm",
+      "line": 142,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/tьrpl.asm",
+      "line": 145,
+      "label": "*0114B",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/tьrpl.asm",
+      "line": 146,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/пyльc.asm",
+      "line": 161,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/пyльc.asm",
+      "line": 169,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/пyльc.asm",
+      "line": 309,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/пyльc.asm",
+      "line": 310,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/пyльc.asm",
+      "line": 322,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml21/dtran/эkctpa-1.asm",
+      "line": 42,
+      "label": "",
+      "op": "MOD",
+      "arg": "20B",
+      "value_oct": "0020",
+      "direction": "write",
+      "target": "RP0",
+      "class": "002_020",
+      "comment": ""
+    },
+    {
+      "file": "besml21/libra211.l21",
+      "line": 1935,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besml21/libra211.l21",
+      "line": 10488,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml21/libra211.l21",
+      "line": 10724,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml21/libra211.l21",
+      "line": 10735,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml21/libra212.l21",
+      "line": 7161,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/aspid%w.asm",
+      "line": 86,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/p-06.asm",
+      "line": 2,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/p-08.asm",
+      "line": 2,
+      "label": "",
+      "op": "MOD",
+      "arg": "5252B",
+      "value_oct": "5252",
+      "direction": "read",
+      "target": "MOD_252",
+      "class": "002_252",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/pasbdi.asm",
+      "line": 104,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/pasgvnf.asm",
+      "line": 124,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/pasgvnf.asm",
+      "line": 126,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1382,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1383,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1384,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1385,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1386,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml22/dtran/penkta.asm",
+      "line": 1387,
+      "label": "",
+      "op": "MOD",
+      "arg": "40B",
+      "value_oct": "0040",
+      "direction": "write",
+      "target": "MOD_040",
+      "class": "002_040",
+      "comment": ""
+    },
+    {
+      "file": "besml23/lib23i.l23",
+      "line": 10936,
+      "label": "",
+      "op": "MOD",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "BRZ0",
+      "class": "002_000",
+      "comment": ""
+    },
+    {
+      "file": "besml23/lib23i.l23",
+      "line": 10961,
+      "label": "",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": ""
+    },
+    {
+      "file": "besml23/lib23t.l23",
+      "line": 6053,
+      "label": "C",
+      "op": "EXT",
+      "arg": "",
+      "value_oct": "0000",
+      "direction": "write",
+      "target": "drum_printer",
+      "class": "033_0000",
+      "comment": "*****"
+    }
+  ],
+  "extracode_calls": [
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3611,
+      "label": "",
+      "op": "E65",
+      "arg": "PB48",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3651,
+      "label": "",
+      "op": "E65",
+      "arg": "CIN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3658,
+      "label": "",
+      "op": "E65",
+      "arg": "PB48-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3719,
+      "label": "",
+      "op": "E53",
+      "arg": "RDSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3772,
+      "label": "",
+      "op": "E65",
+      "arg": "PB48-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3799,
+      "label": "",
+      "op": "E76",
+      "arg": "*DWN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3803,
+      "label": "",
+      "op": "E53",
+      "arg": "REF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3826,
+      "label": "",
+      "op": "E53",
+      "arg": "INIT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3839,
+      "label": "",
+      "op": "E53",
+      "arg": "INITMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3854,
+      "label": "",
+      "op": "E76",
+      "arg": "M*CONN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3863,
+      "label": "",
+      "op": "E65",
+      "arg": "STATMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3886,
+      "label": "",
+      "op": "E65",
+      "arg": "TEL/IS+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3895,
+      "label": "",
+      "op": "E65",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3899,
+      "label": "",
+      "op": "E52",
+      "arg": "TEL/IS+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 3989,
+      "label": "",
+      "op": "E76",
+      "arg": "*DWN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4473,
+      "label": "",
+      "op": "E65",
+      "arg": "NEVM",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4485,
+      "label": "",
+      "op": "E65",
+      "arg": "564B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4487,
+      "label": "",
+      "op": "E65",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4502,
+      "label": "",
+      "op": "E65",
+      "arg": "*TLSYS+NSS1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4529,
+      "label": "",
+      "op": "E65",
+      "arg": "FCIN+NPC",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4532,
+      "label": "",
+      "op": "E65",
+      "arg": "PB43+NPC",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4535,
+      "label": "SE*SS",
+      "op": "E65",
+      "arg": "*TLSYS+NSS1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4581,
+      "label": "",
+      "op": "E65",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4598,
+      "label": "L3",
+      "op": "E65",
+      "arg": "ALLTOISO+177B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 4617,
+      "label": "",
+      "op": "E62",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 7588,
+      "label": "",
+      "op": "E61",
+      "arg": "-",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 8248,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 8337,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9035,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9061,
+      "label": "W/ANSW",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9102,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9553,
+      "label": "",
+      "op": "E72",
+      "arg": "ЗAK",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9566,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9719,
+      "label": "",
+      "op": "E50",
+      "arg": "71B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9772,
+      "label": "",
+      "op": "E72",
+      "arg": "4",
+      "comment": "B DAYFILE"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9819,
+      "label": "",
+      "op": "E57",
+      "arg": "7",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9828,
+      "label": "",
+      "op": "E57",
+      "arg": "7",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9860,
+      "label": "",
+      "op": "E60",
+      "arg": "",
+      "comment": "OTKAЗ OT ЧИTAЛKИ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9898,
+      "label": "",
+      "op": "E72",
+      "arg": "OTKAЗ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9903,
+      "label": "",
+      "op": "E72",
+      "arg": "OTKAЗ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9907,
+      "label": "",
+      "op": "E57",
+      "arg": "4000B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9922,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9929,
+      "label": "",
+      "op": "E61",
+      "arg": "-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9935,
+      "label": "",
+      "op": "E71",
+      "arg": "OTKAЗ*71",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9951,
+      "label": "",
+      "op": "E52",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9961,
+      "label": "",
+      "op": "E52",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9993,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 9997,
+      "label": "TI2",
+      "op": "E50",
+      "arg": "67B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 10117,
+      "label": "",
+      "op": "E57",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 10127,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 10217,
+      "label": "",
+      "op": "E57",
+      "arg": "4000B",
+      "comment": "OTKAЗ OT MЛ-30"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11720,
+      "label": "L3",
+      "op": "E70",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11779,
+      "label": "",
+      "op": "E70",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11849,
+      "label": "",
+      "op": "E70",
+      "arg": "=0014",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11863,
+      "label": "",
+      "op": "E76",
+      "arg": "1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 11867,
+      "label": "",
+      "op": "E70",
+      "arg": "=0004",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 12598,
+      "label": "",
+      "op": "E50",
+      "arg": "212B",
+      "comment": "BXOД OT ,*50,212B :"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 12621,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 12763,
+      "label": "",
+      "op": "E57",
+      "arg": "4000B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13029,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13165,
+      "label": "",
+      "op": "E50",
+      "arg": "AДP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13711,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": "OCBOБOЖДEHИЯ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13772,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": "ЖДEM"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13804,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 13913,
+      "label": "",
+      "op": "E57",
+      "arg": "3",
+      "comment": "KЛИEHT BЫЙДET"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14972,
+      "label": "",
+      "op": "E64",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14974,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14975,
+      "label": "",
+      "op": "E65",
+      "arg": "TPБP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14981,
+      "label": "",
+      "op": "E65",
+      "arg": "DMOD",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14985,
+      "label": "",
+      "op": "E65",
+      "arg": "DISP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14991,
+      "label": "",
+      "op": "E65",
+      "arg": "700B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15000,
+      "label": "",
+      "op": "E65",
+      "arg": "BIT16",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15007,
+      "label": "",
+      "op": "E65",
+      "arg": "SCD+32",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15013,
+      "label": "",
+      "op": "E65",
+      "arg": "1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15090,
+      "label": "",
+      "op": "E52",
+      "arg": "БЫЛ*64",
+      "comment": "MOЖHO ДEЛATЬ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15092,
+      "label": "",
+      "op": "E53",
+      "arg": "AЦПY",
+      "comment": "ПPИ ПOЛHOM"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15095,
+      "label": "",
+      "op": "E53",
+      "arg": "AЦПY+1",
+      "comment": "MOГYT ПEЧATATЬ!"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15098,
+      "label": "",
+      "op": "E65",
+      "arg": "DISP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15104,
+      "label": "",
+      "op": "E65",
+      "arg": "DR21",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15108,
+      "label": "",
+      "op": "E65",
+      "arg": "DR22",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15112,
+      "label": "",
+      "op": "E65",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15123,
+      "label": "",
+      "op": "E57",
+      "arg": "1400B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15157,
+      "label": "WAIT",
+      "op": "E57",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16143,
+      "label": "",
+      "op": "E65",
+      "arg": "",
+      "comment": "DISPAK,*65,"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 17269,
+      "label": "",
+      "op": "E57",
+      "arg": "13B",
+      "comment": "ЗAKPЫЛИCЬ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18813,
+      "label": "",
+      "op": "E63",
+      "arg": "ГYC",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18821,
+      "label": "",
+      "op": "E63",
+      "arg": "Ш/ПOTOK",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18823,
+      "label": "",
+      "op": "E63",
+      "arg": "Ш/ПYCK",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18825,
+      "label": "",
+      "op": "E63",
+      "arg": "Ш/CBЯ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18868,
+      "label": "",
+      "op": "E52",
+      "arg": "Ш/ПYCK",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18870,
+      "label": "",
+      "op": "E52",
+      "arg": "Ш/ПOTOK",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18872,
+      "label": "",
+      "op": "E52",
+      "arg": "Ш/CBЯ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18937,
+      "label": "",
+      "op": "E63",
+      "arg": "DLIBMT+1",
+      "comment": "ИMЯ"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18940,
+      "label": "",
+      "op": "E57",
+      "arg": "2050B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18944,
+      "label": "",
+      "op": "E65",
+      "arg": "DLIBMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18947,
+      "label": "",
+      "op": "E72",
+      "arg": "=:11",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18952,
+      "label": "",
+      "op": "E70",
+      "arg": "=0010",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 18962,
+      "label": "",
+      "op": "E70",
+      "arg": "INFLOA",
+      "comment": "ПOCAДKA"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19033,
+      "label": "",
+      "op": "E52",
+      "arg": "DLIBMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19034,
+      "label": "PRIZ",
+      "op": "E63",
+      "arg": "DLIBMT+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19038,
+      "label": "",
+      "op": "E63",
+      "arg": "DLIBMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19052,
+      "label": "",
+      "op": "E63",
+      "arg": "ГYC",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19073,
+      "label": "",
+      "op": "E52",
+      "arg": "DLIBMT+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19081,
+      "label": "",
+      "op": "E53",
+      "arg": "DLIBMT+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19095,
+      "label": "",
+      "op": "E70",
+      "arg": "ПOДBOД",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19097,
+      "label": "",
+      "op": "E57",
+      "arg": "4000B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19147,
+      "label": "",
+      "op": "E52",
+      "arg": "PULT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 19167,
+      "label": "",
+      "op": "E62",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 775,
+      "label": "",
+      "op": "E65",
+      "arg": "564B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 777,
+      "label": "",
+      "op": "E65",
+      "arg": "2",
+      "comment": "A T/PASS"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 851,
+      "label": "",
+      "op": "E50",
+      "arg": "210B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1651,
+      "label": "",
+      "op": "E65",
+      "arg": "523B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1653,
+      "label": "",
+      "op": "E65",
+      "arg": "4",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1662,
+      "label": "",
+      "op": "E57",
+      "arg": "7",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1686,
+      "label": "",
+      "op": "E50",
+      "arg": "72100B+117B",
+      "comment": "CEБE B ИПЗ"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1687,
+      "label": "",
+      "op": "E70",
+      "arg": "W5",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 1964,
+      "label": "",
+      "op": "E57",
+      "arg": "400B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2359,
+      "label": "",
+      "op": "E65",
+      "arg": "526B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2746,
+      "label": "",
+      "op": "E50",
+      "arg": "72100B+117B",
+      "comment": "B AUS"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2748,
+      "label": "",
+      "op": "E57",
+      "arg": "4040B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2757,
+      "label": "",
+      "op": "E57",
+      "arg": "2400B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2771,
+      "label": "",
+      "op": "E65",
+      "arg": "B48",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2785,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2811,
+      "label": "",
+      "op": "E65",
+      "arg": "BIT30",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2815,
+      "label": "",
+      "op": "E63",
+      "arg": "B48",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2833,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": "ЗAKAЗ ПAKETA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2845,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": "ЗA CПPABKOЙ"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2866,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": "ЗAKAЗ ФAЙЛA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 2897,
+      "label": "",
+      "op": "E52",
+      "arg": "2",
+      "comment": "***"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3083,
+      "label": "",
+      "op": "E70",
+      "arg": "IW1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3089,
+      "label": "",
+      "op": "E70",
+      "arg": "IW2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3125,
+      "label": "SCHEISE",
+      "op": "E64",
+      "arg": "SCHINF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3477,
+      "label": "",
+      "op": "E65",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3492,
+      "label": "",
+      "op": "E65",
+      "arg": "DISPBASE+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3505,
+      "label": "",
+      "op": "E76",
+      "arg": "KOHTP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3524,
+      "label": "",
+      "op": "E63",
+      "arg": "DISPBASE+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3532,
+      "label": "",
+      "op": "E65",
+      "arg": "TODAY",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3539,
+      "label": "",
+      "op": "E65",
+      "arg": "TODAY",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3560,
+      "label": "",
+      "op": "E76",
+      "arg": "KOHTP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3570,
+      "label": "",
+      "op": "E76",
+      "arg": "KOHTP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3679,
+      "label": "",
+      "op": "E76",
+      "arg": "KOHTP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3681,
+      "label": "",
+      "op": "E70",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3698,
+      "label": "",
+      "op": "E76",
+      "arg": "KOHTP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3809,
+      "label": "",
+      "op": "E65",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3817,
+      "label": "",
+      "op": "E65",
+      "arg": "T1MT-30B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3826,
+      "label": "",
+      "op": "E65",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3833,
+      "label": "",
+      "op": "E76",
+      "arg": "ДAЙИMЯ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 3940,
+      "label": "",
+      "op": "E62",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4091,
+      "label": "",
+      "op": "E65",
+      "arg": "3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4102,
+      "label": "",
+      "op": "E65",
+      "arg": "ATMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4104,
+      "label": "",
+      "op": "E65",
+      "arg": "ATNMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4106,
+      "label": "",
+      "op": "E65",
+      "arg": "AГYC",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4108,
+      "label": "",
+      "op": "E65",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4219,
+      "label": "",
+      "op": "E76",
+      "arg": "HECO",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4234,
+      "label": "",
+      "op": "E65",
+      "arg": "47",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4240,
+      "label": "",
+      "op": "E65",
+      "arg": "47",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4253,
+      "label": "",
+      "op": "E70",
+      "arg": "ИHФ",
+      "comment": "COБCTBEHHO OБMEH"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4288,
+      "label": "",
+      "op": "E76",
+      "arg": "ЗAПИM",
+      "comment": "HA ЗAПИCЬ ИMEHИ"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4328,
+      "label": "",
+      "op": "E76",
+      "arg": "OШHAБ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4504,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-6"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4508,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-3"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4544,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-6"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4548,
+      "label": "",
+      "op": "E50",
+      "arg": "14",
+      "comment": "AДPEC-5"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4550,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "ПPOБEЛ-1"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4552,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-8"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4621,
+      "label": "",
+      "op": "E71",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4642,
+      "label": "",
+      "op": "E75",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4661,
+      "label": "",
+      "op": "E71",
+      "arg": "ININP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4915,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-6"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4919,
+      "label": "",
+      "op": "E50",
+      "arg": "14",
+      "comment": "AДPEC-5"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4949,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-1"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4953,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-1"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4964,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-4"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4968,
+      "label": "",
+      "op": "E50",
+      "arg": "14",
+      "comment": "AДPEC-5"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4973,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-3"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4975,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "1 ПPOБEЛ"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4977,
+      "label": "",
+      "op": "E50",
+      "arg": "9",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4986,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-14"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4990,
+      "label": "",
+      "op": "E50",
+      "arg": "13",
+      "comment": "TEKCT-4"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 4994,
+      "label": "",
+      "op": "E50",
+      "arg": "14",
+      "comment": "OCTAL-16"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5021,
+      "label": "",
+      "op": "E71",
+      "arg": "INF71",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5095,
+      "label": "",
+      "op": "E72",
+      "arg": "=:113777",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5171,
+      "label": "",
+      "op": "E72",
+      "arg": "=:10374177",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5180,
+      "label": "",
+      "op": "E70",
+      "arg": "76003B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5228,
+      "label": "",
+      "op": "E72",
+      "arg": "=:10413777",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5243,
+      "label": "",
+      "op": "E72",
+      "arg": "=:10374177",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5252,
+      "label": "",
+      "op": "E70",
+      "arg": "76003B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5309,
+      "label": "",
+      "op": "E70",
+      "arg": "76003B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5366,
+      "label": "",
+      "op": "E72",
+      "arg": "=:10413777",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5375,
+      "label": "",
+      "op": "E57",
+      "arg": "-1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 5966,
+      "label": "",
+      "op": "E52",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 6382,
+      "label": "",
+      "op": "E70",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 6386,
+      "label": "",
+      "op": "E70",
+      "arg": "",
+      "comment": "ДYБЛЬ ЗOHЫ"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 7659,
+      "label": "",
+      "op": "E71",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8075,
+      "label": "",
+      "op": "E72",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8082,
+      "label": "",
+      "op": "E72",
+      "arg": "INF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8161,
+      "label": "",
+      "op": "E57",
+      "arg": "7",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8377,
+      "label": "",
+      "op": "E72",
+      "arg": "INF",
+      "comment": "46 ЛИCT"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8444,
+      "label": "",
+      "op": "E72",
+      "arg": "INF",
+      "comment": "46 ЛИCT"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8534,
+      "label": "",
+      "op": "E57",
+      "arg": "540B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9059,
+      "label": "",
+      "op": "E57",
+      "arg": "2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9648,
+      "label": "",
+      "op": "E65",
+      "arg": "STATMT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9653,
+      "label": "",
+      "op": "E65",
+      "arg": "DISPBASE+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9657,
+      "label": "",
+      "op": "E70",
+      "arg": "BCH",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9658,
+      "label": "",
+      "op": "E72",
+      "arg": "=:11",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9663,
+      "label": "",
+      "op": "E76",
+      "arg": "DD1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9717,
+      "label": "",
+      "op": "E72",
+      "arg": "70707B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9815,
+      "label": "",
+      "op": "E53",
+      "arg": "RDSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9849,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9853,
+      "label": "",
+      "op": "E76",
+      "arg": "OP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 9876,
+      "label": "",
+      "op": "E65",
+      "arg": "7",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10085,
+      "label": "",
+      "op": "E53",
+      "arg": "R/R",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10098,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10102,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10110,
+      "label": "",
+      "op": "E50",
+      "arg": "70100B+136B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10116,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10132,
+      "label": "",
+      "op": "E52",
+      "arg": "O/A/",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10152,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10156,
+      "label": "",
+      "op": "E65",
+      "arg": "FLERBUZ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10159,
+      "label": "",
+      "op": "E65",
+      "arg": "SCJOTЛ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10175,
+      "label": "",
+      "op": "E53",
+      "arg": "SCDEBUG",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10177,
+      "label": "",
+      "op": "E76",
+      "arg": "OTKP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10200,
+      "label": "",
+      "op": "E52",
+      "arg": "PEГ34",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10208,
+      "label": "",
+      "op": "E52",
+      "arg": "ИP/35",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10216,
+      "label": "",
+      "op": "E52",
+      "arg": "ИP/35",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10224,
+      "label": "",
+      "op": "E65",
+      "arg": "S27",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10238,
+      "label": "",
+      "op": "E52",
+      "arg": "S33",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10240,
+      "label": "",
+      "op": "E52",
+      "arg": "S27",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10243,
+      "label": "",
+      "op": "E65",
+      "arg": "REGSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10246,
+      "label": "",
+      "op": "E65",
+      "arg": "S35",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10248,
+      "label": "",
+      "op": "E52",
+      "arg": "S35",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10249,
+      "label": "CHЯTЬK",
+      "op": "E65",
+      "arg": "S34",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10252,
+      "label": "",
+      "op": "E65",
+      "arg": "S34",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10254,
+      "label": "",
+      "op": "E52",
+      "arg": "S34",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10270,
+      "label": "",
+      "op": "E53",
+      "arg": "R/R",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10272,
+      "label": "",
+      "op": "E52",
+      "arg": "READ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10275,
+      "label": "",
+      "op": "E53",
+      "arg": "SCJOTЛ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10293,
+      "label": "",
+      "op": "E53",
+      "arg": "SCJOTЛ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10296,
+      "label": "",
+      "op": "E53",
+      "arg": "SCDEBUG",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10307,
+      "label": "",
+      "op": "E53",
+      "arg": "R/R",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10318,
+      "label": "",
+      "op": "E52",
+      "arg": "READ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10325,
+      "label": "",
+      "op": "E65",
+      "arg": "TMATH",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10342,
+      "label": "",
+      "op": "E53",
+      "arg": "REGSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10349,
+      "label": "",
+      "op": "E52",
+      "arg": "ФREAD",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10358,
+      "label": "",
+      "op": "E53",
+      "arg": "R/R",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10366,
+      "label": "",
+      "op": "E53",
+      "arg": "R/R",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10373,
+      "label": "",
+      "op": "E52",
+      "arg": "W/W",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10381,
+      "label": "",
+      "op": "E52",
+      "arg": "W/W",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10386,
+      "label": "",
+      "op": "E52",
+      "arg": "WRIT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10399,
+      "label": "",
+      "op": "E53",
+      "arg": "REGSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10449,
+      "label": "",
+      "op": "E72",
+      "arg": "3",
+      "comment": "ИЗ  Б C З"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10455,
+      "label": "",
+      "op": "E53",
+      "arg": "EDITOR",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10456,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10458,
+      "label": "",
+      "op": "E53",
+      "arg": "ПAPTИЗAH",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10468,
+      "label": "",
+      "op": "E63",
+      "arg": "A",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10477,
+      "label": "",
+      "op": "E53",
+      "arg": "A",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10527,
+      "label": "",
+      "op": "E76",
+      "arg": "OTKP",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10538,
+      "label": "",
+      "op": "E52",
+      "arg": "531B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10552,
+      "label": "",
+      "op": "E72",
+      "arg": "4",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 10569,
+      "label": "",
+      "op": "E50",
+      "arg": "72217B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11093,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11095,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11114,
+      "label": "",
+      "op": "E50",
+      "arg": "12",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11138,
+      "label": "",
+      "op": "E65",
+      "arg": "4",
+      "comment": "TAM ШKAЛA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11188,
+      "label": "",
+      "op": "E65",
+      "arg": "Ш/FULL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11190,
+      "label": "",
+      "op": "E65",
+      "arg": "6",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11204,
+      "label": "",
+      "op": "E65",
+      "arg": "*YCЫ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11241,
+      "label": "",
+      "op": "E72",
+      "arg": "3",
+      "comment": "ПYCK"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11256,
+      "label": "",
+      "op": "E52",
+      "arg": "NAM/J",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11266,
+      "label": "",
+      "op": "E52",
+      "arg": "NAM/J+2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11282,
+      "label": "",
+      "op": "E53",
+      "arg": "ПAPTИЗAH",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11293,
+      "label": "",
+      "op": "E52",
+      "arg": "REGSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11297,
+      "label": "",
+      "op": "E52",
+      "arg": "26B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11308,
+      "label": "",
+      "op": "E53",
+      "arg": "БЛOKAЦПY",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11338,
+      "label": "",
+      "op": "E65",
+      "arg": "ДHЗ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11342,
+      "label": "",
+      "op": "E57",
+      "arg": "2400B",
+      "comment": "ПEPEДAЧA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11348,
+      "label": "",
+      "op": "E52",
+      "arg": "NAMBUFER",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11350,
+      "label": "",
+      "op": "E52",
+      "arg": "NAMBUFER+1",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11352,
+      "label": "",
+      "op": "E52",
+      "arg": "NAMBUFER+2",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11354,
+      "label": "",
+      "op": "E52",
+      "arg": "NAMBUFER+3",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11393,
+      "label": "",
+      "op": "E52",
+      "arg": "REGSCAL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11418,
+      "label": "",
+      "op": "E57",
+      "arg": "4000B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11425,
+      "label": "",
+      "op": "E65",
+      "arg": "XNF",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11427,
+      "label": "",
+      "op": "E65",
+      "arg": "XNW",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11436,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11438,
+      "label": "",
+      "op": "E65",
+      "arg": "Ш/FULL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11442,
+      "label": "",
+      "op": "E65",
+      "arg": "*YCЫ",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11471,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS+NLMAT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11474,
+      "label": "",
+      "op": "E65",
+      "arg": "SCENDJO",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11485,
+      "label": "",
+      "op": "E65",
+      "arg": "*YCЫ+NLMAT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11505,
+      "label": "",
+      "op": "E65",
+      "arg": "BITS+NLMAT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11507,
+      "label": "",
+      "op": "E65",
+      "arg": "SCALCLTA",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11518,
+      "label": "",
+      "op": "E65",
+      "arg": "",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11531,
+      "label": "",
+      "op": "E65",
+      "arg": "T1MT-30B",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11615,
+      "label": "",
+      "op": "E52",
+      "arg": "PULT",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11629,
+      "label": "",
+      "op": "E53",
+      "arg": "CIN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11630,
+      "label": "CH/XAP1",
+      "op": "E65",
+      "arg": "CIN",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11652,
+      "label": "",
+      "op": "E76",
+      "arg": "DEL",
+      "comment": ""
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11659,
+      "label": "",
+      "op": "E76",
+      "arg": "DEL",
+      "comment": "CO CЧETA"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 11678,
+      "label": "",
+      "op": "E65",
+      "arg": "677B",
+      "comment": ""
+    }
+  ],
+  "extracode_info_words": [
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14425,
+      "op": "E50",
+      "arg": "",
+      "comment": "extracode info word"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 15174,
+      "op": "E60",
+      "arg": "",
+      "comment": "extracode info word"
+    }
+  ],
+  "extracode_switch": [
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14120,
+      "macro": "MACRO74",
+      "text": ",UJ,MACRO74.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 14409,
+      "macro": "MACRO64",
+      "text": "A/RET64:,UJ,MACRO64+2",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16114,
+      "text": "*547:,33,547B.CBOБOДHA",
+      "kind": "switch-label"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16116,
+      "macro": "MACRO50",
+      "text": ":,UJ,MACRO50",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16118,
+      "macro": "MACRO51",
+      "text": ":,UJ,MACRO51",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16122,
+      "macro": "MACRO52",
+      "text": ",UJ,MACRO52",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16124,
+      "macro": "MACRO53",
+      "text": ",UJ,MACRO53",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16125,
+      "macro": "MACRO54",
+      "text": ":,UJ,MACRO54",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16127,
+      "macro": "MACRO55",
+      "text": ":,UJ,MACRO55",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16129,
+      "macro": "MACRO56",
+      "text": ":14,VZM,MACRO56",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16131,
+      "macro": "MACRO57",
+      "text": ":14,VZM,MACRO57",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16133,
+      "macro": "MACRO60",
+      "text": ":,UJ,MACRO60",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16135,
+      "macro": "MACRO61",
+      "text": ":,UJ,MACRO61.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16140,
+      "macro": "MACRO63",
+      "text": ",UJ,MACRO63.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16141,
+      "macro": "MACRO64",
+      "text": ":,UJ,MACRO64.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16143,
+      "macro": "MACRO63",
+      "text": ":,UJ,MACRO63+2.DISPAK,*65,",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16145,
+      "macro": "MACRO66",
+      "text": ":,UJ,MACRO66.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16147,
+      "macro": "MACRO67",
+      "text": ":,UJ,MACRO67.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16149,
+      "macro": "MACRO70",
+      "text": ":,UJ,MACRO70.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16151,
+      "macro": "MACRO71",
+      "text": ":,UJ,MACRO71.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16153,
+      "macro": "MACRO72",
+      "text": ":,UJ,MACRO72.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16155,
+      "macro": "MACRO73",
+      "text": ":,UJ,MACRO73.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16157,
+      "macro": "MACRO74",
+      "text": ":,UJ,MACRO74.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16159,
+      "macro": "MACRO75",
+      "text": ":,UJ,MACRO75.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/macro67.dd1",
+      "line": 16161,
+      "macro": "MACRO76",
+      "text": ":,UJ,MACRO76.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8714,
+      "macro": "MACRO70",
+      "text": ",UJ,MACRO70S",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 8747,
+      "macro": "MACRO57",
+      "text": "C   14,VZM,MACRO57",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 14753,
+      "macro": "MACRO74",
+      "text": "13,VZM,MACRO74",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15002,
+      "macro": "MACRO71",
+      "text": ",UJ,MACRO71*",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15054,
+      "macro": "MACRO71",
+      "text": ",UJ,MACRO71*",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 15315,
+      "macro": "MACRO71",
+      "text": ",UJ,MACRO71*.HA ИCПOЛHEHИE",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/sluga.dd4",
+      "line": 5416,
+      "macro": "MACRO70",
+      "text": ",UJ,MACRO70S.",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 1118,
+      "macro": "MACRO70",
+      "text": ",UJ,MACRO70S",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 14623,
+      "macro": "MACRO74",
+      "text": ",UJ,MACRO74",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 16842,
+      "macro": "MACRO70",
+      "text": ",UJ,MACRO70",
+      "kind": "entry"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 17428,
+      "macro": "MACRO70",
+      "text": ",UJ,MACRO70S",
+      "kind": "entry"
+    }
+  ],
+  "sqrt_mentions": [
+    {
+      "file": "besmdisp/nrespost.dd3",
+      "line": 14888,
+      "label": "",
+      "text": "27,GOST,12H(KOPEHЬ)   '231'"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10336,
+      "label": "*27",
+      "text": "*27:,BLOCK,INFSQRT,INFASIN,INFALOG,INFEXP,INFERR"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10362,
+      "label": "",
+      "text": "14,VTM,*SQRT"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10397,
+      "label": "",
+      "text": "C BЫЧИCЛEHИE SQRT(X)"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10400,
+      "label": "",
+      "text": "C KOPEHЬ ИЗBЛEKAETCЯ TOЧHO ИЗ BCEX"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10402,
+      "label": "*SQRT",
+      "text": "*SQRT:,BSS,"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10410,
+      "label": "",
+      "text": ",U1A,*ERRSQRT"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10430,
+      "label": "",
+      "text": ",A*X,SQRT2"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10442,
+      "label": "*ERRSQRT",
+      "text": "*ERRSQRT:,BSS,"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10443,
+      "label": "",
+      "text": "14,VTM,INFSQRT"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10592,
+      "label": "",
+      "text": ",A-X,SQRT2/2"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10594,
+      "label": "",
+      "text": ",A+X,SQRT2"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10715,
+      "label": "SQRT2",
+      "text": "SQRT2:,LOG,4053 2404 7463 1772"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10716,
+      "label": "SQRT2/2",
+      "text": "SQRT2/2:,LOG,4013 2404 7463 1772"
+    },
+    {
+      "file": "besmdisp/tasksav.dd2",
+      "line": 10722,
+      "label": "",
+      "text": "C  KOЭФФ. ДЛЯ SQRT(C.APPROX.,TAБЛ. 130)"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 142,
+      "label": "",
+      "text": "R=SQRT((X-XOLD)**2+(Y-YOLD)**2)"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5922,
+      "label": "",
+      "text": ",CONT,SQRT"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5939,
+      "label": "",
+      "text": ",FUN,SQRT."
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5943,
+      "label": "",
+      "text": ",UZA,REALSQ.KOPEHЬ ИЗ X>0"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5944,
+      "label": "",
+      "text": ",XTA,.KOPEHЬ ИЗ X<0"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5946,
+      "label": "CSQRT",
+      "text": "CSQRT:,ENTRY,.YBEЛИЧEHA TOЧHOCTЬ"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 5954,
+      "label": "",
+      "text": ",FUN,SQRT.KOPEHЬ ИЗ MOДYЛЯ"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 6008,
+      "label": "",
+      "text": ",FUN,SQRT."
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 6850,
+      "label": "",
+      "text": ",CONT,SQRT"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 8913,
+      "label": "DSQRT",
+      "text": "DSQRT      :,NAME,"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 8917,
+      "label": "VDSQRT",
+      "text": "VDSQRT     :,SUBP,"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 9091,
+      "label": "",
+      "text": "13 ,  VJM,  VDSQRT"
+    },
+    {
+      "file": "besmmons/system1.txt",
+      "line": 13485,
+      "label": "SQRT",
+      "text": "SQRT:,ENTRY,"
+    },
+    {
+      "file": "besmmons/system2.txt",
+      "line": 7495,
+      "label": "SQRT*",
+      "text": "SQRT*:,ENTRY,"
+    },
+    {
+      "file": "besmmons/system2.txt",
+      "line": 9555,
+      "label": "VDSQRT",
+      "text": "VDSQRT     :,NAME,"
+    },
+    {
+      "file": "besml23/lib23f.l23",
+      "line": 6435,
+      "label": "",
+      "text": "15    A(LLL3)=SQRT(-A(LLL3))"
+    },
+    {
+      "file": "besml23/lib23f.l23",
+      "line": 6438,
+      "label": "",
+      "text": "17    A(LLL3)=SQRT(A(LLL3))"
+    }
+  ],
+  "os_dubna_commit": "692f9c2149fd692cf41e4d2bfaf87c7e4fffe356"
+}
