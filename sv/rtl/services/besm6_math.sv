@@ -47,6 +47,19 @@
 `ifndef BESM6_MATH_SV
 `define BESM6_MATH_SV
 
+// Build-time math sub-op mask.  In the board flow besm6_pkg.sv defines this
+// from BESM6_MATH_HW_MASK (or the native default); a standalone math compile
+// gets the same default here so it stays self-contained.
+`ifndef BESM6_MATH_HW_DEFAULT
+  `ifdef BESM6_MATH_HW_MASK
+    `define BESM6_MATH_HW_DEFAULT `BESM6_MATH_HW_MASK
+  `elsif BESM6_NATIVE_XC
+    `define BESM6_MATH_HW_DEFAULT 6'b100001
+  `else
+    `define BESM6_MATH_HW_DEFAULT 6'b111111
+  `endif
+`endif
+
 // ---------------------------------------------------------------------------
 // Combinational BESM-6 floating core.
 // ---------------------------------------------------------------------------
@@ -99,6 +112,14 @@ module besm6_math (
 );
   // Canonical opcode indices shared with besm6_pkg.
   localparam logic [6:0] C_S50 = 7'd40;
+  // Build-time sub-op classes (same bit order as besm6_pkg).
+  localparam logic [5:0] MATH_HW_MASK = `BESM6_MATH_HW_DEFAULT;
+  localparam int MATH_HW_SQRT   = 0;
+  localparam int MATH_HW_VALOPS = 1;
+  localparam int MATH_HW_TRIG   = 2;
+  localparam int MATH_HW_LOGEXP = 3;
+  localparam int MATH_HW_FORMAT = 4;
+  localparam int MATH_HW_RTC    = 5;
   localparam logic [6:0] C_S51 = 7'd41;
   localparam logic [6:0] C_S52 = 7'd42;
   localparam logic [6:0] C_S53 = 7'd43;
@@ -222,13 +243,30 @@ module besm6_math (
   // sin and cos share one range-reduction/CORDIC chain; only the quadrant
   // select differs, so the combined result costs one chain instead of two.
   logic [95:0] b6_sincos_r;
-  assign b6_sincos_r = b6_sincos(a_lat);
-  assign b6_sin_r  = b6_sincos_r[95:48];
-  assign b6_cos_r  = b6_sincos_r[47:0];
-  assign b6_atan_r = b6_atan(a_lat);
-  assign b6_asin_r = b6_asin(a_lat);
-  assign b6_log_r  = b6_log(a_lat);
-  assign b6_exp_r  = b6_exp(a_lat);
+  generate
+    if (MATH_HW_MASK[MATH_HW_TRIG]) begin : g_trig
+      assign b6_sincos_r = b6_sincos(a_lat);
+      assign b6_sin_r  = b6_sincos_r[95:48];
+      assign b6_cos_r  = b6_sincos_r[47:0];
+      assign b6_atan_r = b6_atan(a_lat);
+      assign b6_asin_r = b6_asin(a_lat);
+    end else begin : g_trig_off
+      // Compiled out: the dispatcher routes these sub-ops to the guest
+      // vector, so the CORDIC/series chains are not instantiated.
+      assign b6_sincos_r = 96'd0;
+      assign b6_sin_r    = 48'd0;
+      assign b6_cos_r    = 48'd0;
+      assign b6_atan_r   = 48'd0;
+      assign b6_asin_r   = 48'd0;
+    end
+    if (MATH_HW_MASK[MATH_HW_LOGEXP]) begin : g_logexp
+      assign b6_log_r = b6_log(a_lat);
+      assign b6_exp_r = b6_exp(a_lat);
+    end else begin : g_logexp_off
+      assign b6_log_r = 48'd0;
+      assign b6_exp_r = 48'd0;
+    end
+  endgenerate
 
   // ── BESM-6 decimal formatter for E50 017 ─────────────────────────────
   // Value = M * 2^(e-104).  V = |value| * 2^96 (192-bit fixed point).
@@ -255,6 +293,8 @@ module besm6_math (
   int          fbase;
   assign fbase = fmt_widx * 6;
 
+  generate
+    if (MATH_HW_MASK[MATH_HW_FORMAT]) begin : g_fmt
   always @* begin
     logic [191:0] V, Df, Ds, intp, fracp, p10p;
     logic [127:0] thr, thr_num;
@@ -444,6 +484,18 @@ module besm6_math (
     fmt_len = w[7:0];
     fmt_ovf = ovf;
   end
+    end else begin : g_fmt_off
+  // Formatter compiled out.  The dispatcher routes 014/017 to the guest
+  // vector, so only safe defaults remain for the unreachable F_* states.
+  always @* begin
+    for (int fi = 0; fi < 36; fi = fi + 1) fbuf[fi] = 8'h20;
+    for (int fi = 0; fi < 24; fi = fi + 1) ftmp[fi] = 8'h20;
+    for (int fi = 0; fi < 16; fi = fi + 1) fdig[fi] = 4'd0;
+    fmt_len = 8'd0;
+    fmt_ovf = 1'b0;
+  end
+    end
+  endgenerate
 
   `include "services/math/besm6_math_util_functions.svh"
 

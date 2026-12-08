@@ -65,7 +65,16 @@ module besm6_tang138k_vga_board_top #(
   parameter bit ENABLE_HDMI  = 1'b1,
   parameter bit ENABLE_SD    = 1'b1,
   // 0 = integer-divider stub; 1 = generated Gowin PLLA (supplied separately).
-  parameter int PLL_IMPL    = 0
+  parameter int PLL_IMPL    = 0,
+  // Extracode profile: 0 = hosted math/print/media services (default);
+  // 1 = native guest vectors with no hosted service.  BESM6_NATIVE_XC selects
+  // the native default; the native recipe also passes -G NATIVE_XC=1 and
+  // -D BESM6_EXTERNAL_SERVICES=1 so the service logic is tied off.
+`ifdef BESM6_NATIVE_XC
+  parameter bit NATIVE_XC   = 1'b1
+`else
+  parameter bit NATIVE_XC   = 1'b0
+`endif
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock reset key AA13
@@ -110,7 +119,8 @@ module besm6_tang138k_vga_board_top #(
     .ENABLE_INPUT(ENABLE_INPUT),
     .ENABLE_HDMI (ENABLE_HDMI),
     .ENABLE_SD   (ENABLE_SD),
-    .PLL_IMPL    (PLL_IMPL)
+    .PLL_IMPL    (PLL_IMPL),
+    .NATIVE_XC   (NATIVE_XC)
   ) dut (
     .clk_50m_i   (clk_50m_i),
     .dock_rst_n_i(dock_rst_n_i),

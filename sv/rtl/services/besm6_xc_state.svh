@@ -33,14 +33,21 @@
   logic [14:0] d_arm_watch_q;
   logic [14:0] d_arm_cont_q;
 
-  // Supervisor route decision for the request currently on the CPU bus.
-  logic        disp_vector_valid;
-  logic [8:0]  disp_vector;
-  logic        disp_service;
+  // Supervisor route decision for the request currently on the CPU bus.  The
+  // _raw names are the supervisor decision; the effective names below are the
+  // same signals after the E50..E56 sub-op hardware policy (see
+  // besm6_xc_math_policy.svh).  The FSM consumes the effective names.
+  logic        disp_vector_valid_raw;
+  logic [8:0]  disp_vector_raw;
+  logic        disp_service_raw;
   logic        disp_trap;
   logic [2:0]  disp_fault_count;
   logic        disp_fault_overflow;
   logic [3:0]  disp_fault_code;
+
+  logic        disp_vector_valid;
+  logic [8:0]  disp_vector;
+  logic        disp_service;
 
   // Latched route result presented with done_o.  A guest-vector route never
   // enters a service; a trap route never looks like a successful service.

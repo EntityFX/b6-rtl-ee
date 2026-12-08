@@ -20,6 +20,9 @@
     .service_present_we_i(1'b1),
     .service_present_o(),
     .hardware_service_mask_i(hardware_service_mask_i),
+    .math_hw_mask_i(math_hw_mask_i),
+    .math_hw_mask_we_i(math_hw_mask_we_i),
+    .math_hw_mask_o(math_hw_mask_o),
 
     // See besm6_soc_full_top: the CPU's xc_supervisor_o is high for every
     // extracode, while the dispatcher's input is the narrower boundary class.

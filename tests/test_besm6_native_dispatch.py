@@ -69,9 +69,12 @@ def find_iverilog():
     return None
 
 
-def compile_run(iverilog, vvp, sources, top, out_path):
+def compile_run(iverilog, vvp, sources, top, out_path, extra=None):
     cmd = [str(iverilog), "-g2012", "-s", top, "-I", str(RTL),
-           "-o", str(out_path), *map(str, sources)]
+           "-o", str(out_path)]
+    if extra:
+        cmd += list(extra)
+    cmd += list(map(str, sources))
     compiled = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                               timeout=300)
     if compiled.returncode != 0:
@@ -223,6 +226,8 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
   output logic h_o,
   output logic [47:0] a_o,
   output logic [5:0] r_o,
+  output logic [14:0] ea_o,
+  output logic [224:0] m_flat_o,
   output logic prof_o,
   output logic [79:0] svc_bits_o,
   // Native supervisor return ABI observations (case 0 only).
@@ -297,6 +302,7 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
     .halt_o(halt_s), .trap_o(trap_s), .unsupported_o(unsupported_s),
     .a_o(a_s), .r_o(r_s), .k_o(k_s), .h_o(h_s),
     .c_o(c_o), .c_active_o(c_active_o),
+    .ea_o(ea_o), .m_flat_o(m_flat_o),
     .profile_hosted_o(profile_mon), .service_present_o(service_bits_mon),
     .sup_mode_o(sup_mode_o),
     .sup_saved_flags_o(sup_saved_flags_o),
@@ -339,6 +345,13 @@ NATIVE_HANDLER_TB = r"""module besm6_monsys_native_case #(
       mem[15'h173] = {24'h2D0000, 24'h000000};
       mem[15'h301] = 48'h0123456789AB;
       mem[15'h302] = 48'd0;
+    end else if (CASE_ID == 3) begin
+      // Word 0 left: E50 with EA=001 (sin).  The native sqrt+RTC policy must
+      // transfer it to the guest vector 0x168; the right half is skipped.
+      mem[15'h000] = {24'h028001, 24'h000000};
+      mem[15'h001] = {24'h0D8000, 24'h000000};  // STOP
+      // Guest handler at 0500+50 = 0x168: IJ reg=2 returns via M26.
+      mem[15'h168] = {24'h2D0000, 24'h000000};
     end else begin
       mem[15'h000] = {24'h033001, 24'h000000};
       mem[15'h001] = {24'h0D8000, 24'h000000};
@@ -362,7 +375,36 @@ module tb_besm6_native_handler;
   logic [1:0] mode0;
   logic [14:0] sf0, m260, m270, st0, cc0;
   logic hp0, hsp0, ret0, ap0, seen_ret0;
+  // Native entry-state capture (M32/M27/M21/M14).
+  logic [14:0] ea0;
+  logic [224:0] mflat0;
+  logic [14:0] m14_0;
+  logic        entry_seen0;
+  logic [1:0]  entry_mode0;
+  logic [14:0] entry_flags0, entry_m260, entry_status0, entry_m14_0;
+  logic        entry_h0;
+  // Case 3: native E50 EA=001 (sin) must vector to 0x168.
+  logic h3,t3,u3,v3,s3;
+  logic [8:0] va3;
+  logic [14:0] k3;
+  logic ho3;
+  logic [47:0] a3;
+  logic [5:0] r3;
+  logic p3;
+  logic [79:0] sb3;
+  logic [1:0] mode3;
+  logic [14:0] sf3, m263, m273, st3, cc3;
+  logic hp3, hsp3, ret3, ap3;
+  logic [14:0] m14_3;
+  logic [224:0] mflat3;
+  logic        entry_seen3;
+  logic [1:0]  entry_mode3;
+  logic [14:0] entry_flags3, entry_m263, entry_status3, entry_m143;
+  logic        entry_h3;
   integer errors, guard;
+
+  assign m14_0 = mflat0[195 +: 15];  // M14 (decimal) = bits [(14-1)*15 +: 15]
+  assign m14_3 = mflat3[195 +: 15];
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst)
@@ -371,11 +413,28 @@ module tb_besm6_native_handler;
       seen_ret0 <= 1'b1;
   end
 
+  // Sample the entry state one cycle after the vector branch, while the guest
+  // handler is still in Extracode mode.  The sup_* image is stable at RETIRE.
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      entry_seen0 <= 1'b0;
+    end else if (!entry_seen0 && (mode0 == 2'd1) && (k0 == 15'h173)) begin
+      entry_seen0  <= 1'b1;
+      entry_mode0  <= mode0;
+      entry_flags0 <= sf0;
+      entry_m260   <= m260;
+      entry_status0<= st0;
+      entry_m14_0  <= m14_0;
+      entry_h0     <= ho0;
+    end
+  end
+
   besm6_monsys_native_case #(.CASE_ID(0), .PROFILE_HOSTED(1'b0),
                        .SERVICES({80{1'b1}})) c0 (
     .clk(clk), .rst(rst), .halted_o(h0), .trap_o(t0),
     .unsupported_o(u0), .seen_vector_o(v0), .seen_service_o(s0),
     .seen_vector_addr_o(va0), .k_o(k0), .h_o(ho0), .a_o(a0), .r_o(r0),
+    .ea_o(ea0), .m_flat_o(mflat0),
     .prof_o(p0), .svc_bits_o(sb0),
     .sup_mode_o(mode0), .sup_saved_flags_o(sf0),
     .sup_m26_o(m260), .sup_m27_o(m270), .sup_status_o(st0),
@@ -396,6 +455,32 @@ module tb_besm6_native_handler;
     .seen_vector_addr_o(va2), .k_o(k2), .h_o(ho2), .a_o(a2), .r_o(r2),
     .prof_o(p2), .svc_bits_o(sb2));
 
+  besm6_monsys_native_case #(.CASE_ID(3), .PROFILE_HOSTED(1'b0),
+                       .SERVICES({80{1'b1}})) c3 (
+    .clk(clk), .rst(rst), .halted_o(h3), .trap_o(t3),
+    .unsupported_o(u3), .seen_vector_o(v3), .seen_service_o(s3),
+    .seen_vector_addr_o(va3), .k_o(k3), .h_o(ho3), .a_o(a3), .r_o(r3),
+    .ea_o(), .m_flat_o(mflat3),
+    .prof_o(p3), .svc_bits_o(sb3),
+    .sup_mode_o(mode3), .sup_saved_flags_o(sf3),
+    .sup_m26_o(m263), .sup_m27_o(m273), .sup_status_o(st3),
+    .sup_privileged_o(hp3), .sup_saved_privileged_o(hsp3),
+    .sup_ret_o(ret3), .c_o(cc3), .c_active_o(ap3));
+
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      entry_seen3 <= 1'b0;
+    end else if (!entry_seen3 && (mode3 == 2'd1) && (k3 == 15'h168)) begin
+      entry_seen3  <= 1'b1;
+      entry_mode3  <= mode3;
+      entry_flags3 <= sf3;
+      entry_m263   <= m263;
+      entry_status3<= st3;
+      entry_m143   <= m14_3;
+      entry_h3     <= ho3;
+    end
+  end
+
   task automatic chk(input logic cond, input string msg);
     if (!cond) begin
       errors = errors + 1;
@@ -409,7 +494,8 @@ module tb_besm6_native_handler;
     @(negedge clk);
     rst = 1'b0;
     guard = 0;
-    while (!((h0 || t0) && (h1 || t1) && (h2 || t2)) && guard < 4000) begin
+    while (!((h0 || t0) && (h1 || t1) && (h2 || t2) && (h3 || t3)) &&
+           guard < 4000) begin
       @(posedge clk);
       guard = guard + 1;
     end
@@ -421,6 +507,9 @@ module tb_besm6_native_handler;
              h1,t1,v1,va1,s1,k1,ho1,a1,r1,p1,sb1,guard);
     $display("NATIVE_CASE absent halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h cycles=%0d",
              h2,t2,v2,va2,s2,k2,ho2,a2,r2,p2,sb2,guard);
+    $display("NATIVE_CASE e50sin halted=%0d trap=%0d vec=%0d addr=%0o service=%0d K=%0o H=%0d A=%h R=%h prof=%0d svc=%h mode=%0d flags=%h m26=%h status=%h m14=%h cycles=%0d",
+             h3,t3,v3,va3,s3,k3,ho3,a3,r3,p3,sb3,
+             entry_mode3,entry_flags3,entry_m263,entry_status3,entry_m143,guard);
 
     chk(p0 == 1'b0 && sb0 == {80{1'b1}}, "native profile controls");
     chk(v0 && va0 == 9'h173, "native vector 0x173");
@@ -441,6 +530,34 @@ module tb_besm6_native_handler;
     chk(hp0 == 1'b0 && hsp0 == 1'b0, "native return restores privilege 0");
     chk(ap0 == 1'b0, "native IJ reg=2 restores ApplyC=0");
     chk(cc0 == 15'h200, "native IJ leaves C unchanged");
+
+    // Native entry state sampled while the guest handler is active.  The
+    // directed image runs a left-half UTC (installs C/ApplyC) then a right-half
+    // *63, so the saved right-half and ApplyC must be cleared on entry.
+    $display("NATIVE_ENTRY mode=%0d flags=%h m32=%h status=%h m14=%h H=%0d seen=%0d",
+             entry_mode0, entry_flags0, entry_m260, entry_status0,
+             entry_m14_0, entry_h0, entry_seen0);
+    chk(entry_seen0, "native entry state was captured");
+    chk(entry_mode0 == 2'd1, "native entry Mode is Extracode");
+    chk(entry_status0 == 15'h0403, "native entry M21/PSW address controls set");
+    chk(entry_flags0 == 15'd0,
+        "native entry M27/SPSW clears right-half and ApplyC");
+    chk(entry_m260 == 15'h001, "native entry M32/ERET is the next word");
+    chk(entry_h0 == 1'b0, "native entry clears the right-half H flag");
+    chk(entry_m14_0 == 15'h200, "native entry M14 equals the effective address");
+
+    // Case 3: native E50 EA=001 (sin) routed to the guest handler.
+    chk(!t3 && !u3, "E50 EA=001 no trap/unsupported");
+    chk(v3 && va3 == 9'h168, "E50 EA=001 vector 0x168");
+    chk(!s3, "E50 EA=001 starts no math service");
+    chk(h3, "E50 EA=001 handler returned to STOP");
+    chk(entry_seen3, "E50 entry state was captured");
+    chk(entry_mode3 == 2'd1, "E50 entry Mode is Extracode");
+    chk(entry_status3 == 15'h0403, "E50 entry M21/PSW address controls set");
+    chk(entry_flags3 == 15'd0, "E50 entry M27/SPSW clears H and ApplyC");
+    chk(entry_m263 == 15'h001, "E50 entry M32/ERET is the next word");
+    chk(entry_h3 == 1'b0, "E50 entry clears the right-half H flag");
+    chk(entry_m143 == 15'h001, "E50 entry M14 equals EA=001");
 
     chk(p1 == 1'b1 && sb1 == {80{1'b1}}, "hosted default profile controls");
     chk(s1, "hosted default selected service");
@@ -579,11 +696,22 @@ class TestDispatchSource(unittest.TestCase):
 
     def test_tb_covers_the_required_routes(self):
         for text in ("native *20 vector", "native *21 vector",
-                     "native *63 vector", "absent service traps",
+                     "native *63 vector", "native sweep",
+                     "native sweep *20 address 0x170",
+                     "native sweep *21 address 0x171",
+                     "absent service traps",
                      "unknown trap", "default *61 hosted service",
                      "supervisor boundary not replaced by service",
                      "TB_BESM6_NATIVE_DISPATCH PASS"):
             self.assertIn(text, self.tb, f"missing TB case {text}")
+
+    def test_native_sweep_covers_every_extracode(self):
+        # E50..E77 canonical indices are 40..63; E20/E21 are 64/65.
+        self.assertIn("for (sweep_op = 40; sweep_op <= 65;",
+                      self.tb)
+        self.assertIn("9'h140 + sweep_op[8:0]", self.tb)
+        self.assertIn("cap_vec == 9'h170", self.tb)
+        self.assertIn("cap_vec == 9'h171", self.tb)
 
 
 class TestDispatchIcarus(unittest.TestCase):
@@ -611,6 +739,14 @@ class TestDispatchIcarus(unittest.TestCase):
         self.assertIn("TB_BESM6_NATIVE_DISPATCH PASS", output)
         self.assertNotIn("TB_BESM6_NATIVE_DISPATCH FAIL", output)
         self.assertNotIn("NATIVE_FAIL", output)
+        # Native route table: E50..E77 -> 0500+opcode, E20/E21 -> 0560/0561.
+        for line in (
+            "NATIVE_SWEEP op=50 vector=550",   # E50  -> 0x168
+            "NATIVE_SWEEP op=77 vector=577",   # E77  -> 0x17F
+            "NATIVE_SWEEP op=100 vector=560",  # E20  -> 0x170
+            "NATIVE_SWEEP op=101 vector=561",  # E21  -> 0x171
+        ):
+            self.assertIn(line, output)
 
     def test_native_guest_handler_returns_and_hosted_default_is_unchanged(self):
         sim = find_iverilog()
@@ -653,13 +789,32 @@ class TestDispatchIcarus(unittest.TestCase):
         ]
         output = compile_run(iverilog, vvp, sources,
                              "tb_besm6_native_handler",
-                             tmp / "tb_besm6_native_handler.vvp")
+                             tmp / "tb_besm6_native_handler.vvp",
+                             extra=["-DBESM6_NATIVE_XC=1"])
         self.assertIn("TB_BESM6_NATIVE_HANDLER PASS", output)
         self.assertNotIn("TB_BESM6_NATIVE_HANDLER FAIL", output)
         self.assertNotIn("NATIVE_HANDLER_FAIL", output)
         self.assertIn("NATIVE_CASE native", output)
         self.assertIn("NATIVE_CASE hosted", output)
         self.assertIn("NATIVE_CASE absent", output)
+        self.assertIn("NATIVE_CASE e50sin", output)
+        e50 = next(line for line in output.splitlines()
+                   if line.startswith("NATIVE_CASE e50sin "))
+        self.assertIn("addr=550", e50)      # 0o550 = 0x168
+        self.assertIn("service=0", e50)
+        self.assertIn("mode=1", e50)
+        self.assertIn("flags=0000", e50)
+        self.assertIn("m26=0001", e50)
+        self.assertIn("status=0403", e50)
+        self.assertIn("m14=0001", e50)
+        entry = next(line for line in output.splitlines()
+                     if line.startswith("NATIVE_ENTRY "))
+        self.assertIn("mode=1", entry)
+        self.assertIn("flags=0000", entry)   # right-half and ApplyC cleared
+        self.assertIn("m32=0001", entry)     # M26/ERET next word
+        self.assertIn("status=0403", entry)  # M17/PSW supervisor controls
+        self.assertIn("m14=0200", entry)     # M14 = effective address
+        self.assertIn("H=0", entry)
 
 
 if __name__ == "__main__":

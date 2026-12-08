@@ -309,6 +309,12 @@ module besm6_soc_complete_top #(
   // Zero preserves every existing machine.  A native MONSYS machine sets *70
   // (and the other device opcodes) instead of letting E70 trap to 0x178/0o570.
   input  logic [79:0] hardware_service_mask_i = 80'd0,
+  // Runtime E50..E56 sub-op mask.  Defaults to "no write", so the wrapper's
+  // build-time mask (BESM6_MATH_HW_MASK) is the reset value.  A board CSR or
+  // menu can write it to disable a compiled-in engine (e.g. sqrt) at runtime.
+  input  logic [5:0]  math_hw_mask_i = 6'h3F,
+  input  logic        math_hw_mask_we_i = 1'b0,
+  output logic [5:0]  math_hw_mask_o,
 
   // Deferred print lifecycle.
   input  logic        print_deferred_i = 1'b0,

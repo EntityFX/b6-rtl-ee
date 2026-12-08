@@ -75,7 +75,15 @@ module besm6_tang138k_full_top #(
   parameter bit          ENABLE_INPUT   = 1'b1,
   parameter bit          ENABLE_HDMI    = 1'b1,
   parameter bit          ENABLE_SD      = 1'b1,
-  parameter int          PLL_IMPL       = 0
+  parameter int          PLL_IMPL       = 0,
+  // Extracode profile: 0 = hosted services (default), 1 = native guest
+  // vectors.  BESM6_NATIVE_XC selects the native default at elaboration time;
+  // the native board recipe also passes -G NATIVE_XC=1 explicitly.
+`ifdef BESM6_NATIVE_XC
+  parameter bit          NATIVE_XC      = 1'b1
+`else
+  parameter bit          NATIVE_XC      = 1'b0
+`endif
 ) (
   input  logic        clk_50m_i,
   input  logic        dock_rst_n_i,   // active-low Dock key AA13
@@ -132,7 +140,8 @@ module besm6_tang138k_full_top #(
     .VIDEO_COMPACT(VIDEO_COMPACT),
     .VIDEO_WIDE128(VIDEO_WIDE128),
     .HDMI_PHY_IMPL(0),
-    .PLL_IMPL(PLL_IMPL)
+    .PLL_IMPL(PLL_IMPL),
+    .NATIVE_XC(NATIVE_XC)
   ) dut (
     .clk_50m_i(clk_50m_i),
     .dock_rst_n_i(dock_rst_n_i),

@@ -59,10 +59,14 @@ param(
   # 8m33 = 8.33 MHz SoC / 25 MHz pixel math-off (measurement top);
   # 8m33_32k = same clocks with MEM_PROFILE=0 (32K routing/fmax experiment);
   # 8m33_vga = the same clocks on the full 40-pin VGA/RGB666 board top;
+  # 8m33_vga_native = the same board/clocks with native extracode routing and
+  #          hosted math/print/media tied off (BESM6_NATIVE_XC +
+  #          BESM6_EXTERNAL_SERVICES); an additional profile, hosted stays the
+  #          default;
   # 16m67 = 16.667 MHz SoC (SOC_CLK_DIV=3, 60 ns) / 25 MHz pixel math-off
   #          measurement top -- the next timing step above 8.33 MHz;
   # 6m25 / 5m = lower SoC-clock fallbacks with the same 25 MHz pixel clock.
-  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '8m33_vga', '16m67', '6m25', '5m')]
+  [ValidateSet('full', 'nomath', '8m33', '8m33_32k', '8m33_vga', '8m33_vga_native', '8m33_vga_sqrt', '8m33_vga_mathfull', '16m67', '6m25', '5m')]
   [string]$Profile = 'full',
   # Board-top selector.  -Top vga_board is an alias for -Profile 8m33_vga and
   # selects besm6_tang138k_vga_board_8m33.ys plus the merged 40-pin CST.  The
@@ -116,17 +120,22 @@ if ($NoMath -and $Profile -eq 'full') { $Profile = 'nomath' }
 if ($Top -eq 'vga_board') {
   if ($Profile -eq 'full') {
     $Profile = '8m33_vga'
-  } elseif ($Profile -ne '8m33_vga') {
-    throw "-Top vga_board requires -Profile 8m33_vga (got '$Profile')."
+  } elseif ($Profile -ne '8m33_vga' -and $Profile -ne '8m33_vga_native' -and
+            $Profile -ne '8m33_vga_sqrt' -and $Profile -ne '8m33_vga_mathfull') {
+    throw "-Top vga_board requires a VGA board profile (got '$Profile')."
   }
 }
-if ($Profile -eq '8m33_vga') { $Top = 'vga_board' }
+if ($Profile -in @('8m33_vga', '8m33_vga_native', '8m33_vga_sqrt',
+                   '8m33_vga_mathfull')) { $Top = 'vga_board' }
 
 if (-not $Sdc) {
   $Sdc = switch ($Profile) {
     '8m33'     { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '8m33_32k' { Join-Path $PSScriptRoot 'tang138k_8m33.sdc' }
     '8m33_vga' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
+    '8m33_vga_native' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
+    '8m33_vga_sqrt' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
+    '8m33_vga_mathfull' { Join-Path $PSScriptRoot 'tang138k_8m33_vga.sdc' }
     '16m67'    { Join-Path $PSScriptRoot 'tang138k_16m67.sdc' }
     '6m25'     { Join-Path $PSScriptRoot 'tang138k_6m25.sdc' }
     '5m'       { Join-Path $PSScriptRoot 'tang138k_5m.sdc' }
@@ -177,6 +186,52 @@ switch ($Profile) {
     $cst = Join-Path $PSScriptRoot 'tang138k_dock_vga_rgb666.cst'
     if (-not $PSBoundParameters.ContainsKey('OutDir')) {
       $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-board'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_vga_native' {
+    # Native extracode baseline: same full machine, 40-pin VGA/RGB666 board
+    # wrapper and 8.333 MHz SoC / 25 MHz pixel clocks as 8m33_vga, but the
+    # board top elaborates with NATIVE_XC=1 and the recipe defines
+    # BESM6_EXTERNAL_SERVICES so math/print/media are tied off.  This measures
+    # the real area/timing cost of the hosted service fabric.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_vga_board_8m33_native.ys'
+    $statName = 'stat-8m33-vga-native.json'
+    $synthLogName = 'synth-8m33-vga-native.log'
+    $suffix = '-8m33-vga-native'
+    $topModule = 'besm6_tang138k_vga_board_top'
+    $cst = Join-Path $PSScriptRoot 'tang138k_dock_vga_rgb666.cst'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-native'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_vga_sqrt' {
+    # Faithful native math target: sqrt + RTC in hardware, everything else
+    # vectors to the guest handler.  Hosted print/media are tied off by the
+    # recipe so the three-config math table is comparable.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_vga_board_8m33_sqrt.ys'
+    $statName = 'stat-8m33-vga-sqrt.json'
+    $synthLogName = 'synth-8m33-vga-sqrt.log'
+    $suffix = '-8m33-vga-sqrt'
+    $topModule = 'besm6_tang138k_vga_board_top'
+    $cst = Join-Path $PSScriptRoot 'tang138k_dock_vga_rgb666.cst'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-sqrt'
+    }
+    if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
+  }
+  '8m33_vga_mathfull' {
+    # Hosted full-math upper bound: every E50..E56 engine built; print/media
+    # off.  Same board/clocks as the sqrt and all-off configs.
+    $ys = Join-Path $PSScriptRoot 'besm6_tang138k_vga_board_8m33_mathfull.ys'
+    $statName = 'stat-8m33-vga-mathfull.json'
+    $synthLogName = 'synth-8m33-vga-mathfull.log'
+    $suffix = '-8m33-vga-mathfull'
+    $topModule = 'besm6_tang138k_vga_board_top'
+    $cst = Join-Path $PSScriptRoot 'tang138k_dock_vga_rgb666.cst'
+    if (-not $PSBoundParameters.ContainsKey('OutDir')) {
+      $OutDir = Join-Path $PSScriptRoot 'logs\138k-8m33-vga-mathfull'
     }
     if (-not $PSBoundParameters.ContainsKey('Freq')) { $Freq = 8.333 }
   }
@@ -255,6 +310,9 @@ if (-not $Json) {
     '8m33'     { 'besm6_tang138k_full_meas_8m33.json' }
     '8m33_32k' { 'besm6_tang138k_full_meas_8m33_32k.json' }
     '8m33_vga' { 'besm6_tang138k_vga_board_8m33.json' }
+    '8m33_vga_native' { 'besm6_tang138k_vga_board_8m33_native.json' }
+    '8m33_vga_sqrt' { 'besm6_tang138k_vga_board_8m33_sqrt.json' }
+    '8m33_vga_mathfull' { 'besm6_tang138k_vga_board_8m33_mathfull.json' }
     '16m67'    { 'besm6_tang138k_full_16m67.json' }
     '6m25'     { 'besm6_tang138k_full_meas_6m25.json' }
     '5m'       { 'besm6_tang138k_full_meas_5m.json' }
@@ -452,7 +510,7 @@ try {
     if (-not (Test-Path -LiteralPath $cst -PathType Leaf)) {
       throw "CST not found: $cst"
     }
-    if ($Profile -eq '8m33_vga') {
+    if ($Profile -in @('8m33_vga', '8m33_vga_native', '8m33_vga_sqrt', '8m33_vga_mathfull')) {
       # The profile SDC binds exact flattened cell/pin names.  A renamed
       # divider silently drops the clock and leaves nextpnr on --freq, so
       # refuse to continue unless every create_clock target exists.
@@ -504,7 +562,7 @@ try {
     # The board-top recipe instantiates an explicit BUFG for clk_soc; the
     # GW5AST-138C chipdb has only one placeable global buffer, so stop nextpnr
     # from auto-promoting the 50 MHz input into it.
-    if ($Profile -eq '8m33_vga') { $pnrArgs += '-DisableGpClockRouting' }
+    if ($Profile -in @('8m33_vga', '8m33_vga_native', '8m33_vga_sqrt', '8m33_vga_mathfull')) { $pnrArgs += '-DisableGpClockRouting' }
     if ($Threads -gt 0) { $pnrArgs += @('-Threads', "$Threads") }
     if ($PlacerNoCtrlSet) { $pnrArgs += '-PlacerNoCtrlSet' }
     if ($PlacerCellTimeout -ge 0) { $pnrArgs += @('-PlacerCellTimeout', "$PlacerCellTimeout") }
@@ -542,6 +600,9 @@ try {
       # domain table as 8m33; the full/nomath profiles use the 25m table;
       # 16m67 has its own 20/40/60 ns table (clk_soc 60 ns).
       $gateProfile = if ($Profile -eq '8m33_vga' -or $Profile -eq '8m33_32k') { '8m33' }
+                     elseif ($Profile -eq '8m33_vga_native') { '8m33' }
+                     elseif ($Profile -eq '8m33_vga_sqrt') { '8m33' }
+                     elseif ($Profile -eq '8m33_vga_mathfull') { '8m33' }
                      elseif ($Profile -in @('full', 'nomath')) { '25m' }
                      elseif ($Profile -eq '16m67') { '16m67' }
                      else { $Profile }

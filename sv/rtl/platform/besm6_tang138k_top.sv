@@ -115,7 +115,13 @@ module besm6_tang138k_top #(
   // 50 MHz Dock oscillator wrapper.  0 = integer-divider stub (no vendor IP;
   // clk_pix = 50/2, clk_soc = 50/SOC_CLK_DIV); 1 = generated Gowin PLLA
   // wrapper, which must be supplied separately.
-  parameter int          PLL_IMPL          = 0
+  parameter int          PLL_IMPL          = 0,
+  // Extracode profile.  0 = hosted services (default, legacy behavior);
+  // 1 = native: every extracode transfers to a guest vector (0500+opcode,
+  // 0560/0561 for *20/*21) and no hosted math/print/media service is entered.
+  // The board recipe pairs this with BESM6_EXTERNAL_SERVICES so the service
+  // logic is tied off rather than merely bypassed.
+  parameter bit          NATIVE_XC         = 1'b0
 ) (
   // 50 MHz Dock oscillator (V22) and active-low reset/user key (AA13).
   input  logic        clk_50m_i,
