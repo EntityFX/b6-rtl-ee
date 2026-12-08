@@ -283,6 +283,9 @@ module tb_besm6_os_boot;
   int    commit_trace;
   int    io_trace;
   int    media_evt_count;
+  int    window_trace;
+  int    ring_dump;
+  int    fetch_trace;
   logic  phase_pult;
   int    pult_cmd_count;
 
@@ -298,6 +301,9 @@ module tb_besm6_os_boot;
     commit_trace = 0;
     io_trace = 0;
     media_evt_count = 0;
+    window_trace = 0;
+    ring_dump = 0;
+    fetch_trace = 0;
     phase_pult = 1'b0;
     pult_cmd_count = 0;
     if (!$value$plusargs("DD_HEX=%s", dd_hex)) dd_hex = "";
@@ -310,6 +316,9 @@ module tb_besm6_os_boot;
     if (!$value$plusargs("SEND_ENTER_AT=%d", send_enter_at)) send_enter_at = 0;
     if (!$value$plusargs("COMMIT_TRACE=%d", commit_trace)) commit_trace = 0;
     if (!$value$plusargs("IO_TRACE=%d", io_trace)) io_trace = 0;
+    if (!$value$plusargs("WINDOW_TRACE=%d", window_trace)) window_trace = 0;
+    if (!$value$plusargs("RING=%d", ring_dump)) ring_dump = 0;
+    if (!$value$plusargs("FETCH_TRACE=%d", fetch_trace)) fetch_trace = 0;
   end
 
   // ---------------------------------------------------------------------------
@@ -422,10 +431,15 @@ module tb_besm6_os_boot;
     string dir;
     string tgt;
     string cls;
+    string kind;
     begin
       opstr = (op == 7'o32) ? "032" : (op == 7'o33) ? "033" : "002";
       dir = read_op ? "read" : "write";
       tgt = target_name(op, ae, read_op);
+      // Icarus's %s handling of a string ternary in $fdisplay is broken
+      // (it emits an empty/space-padded field), so assign the kind first.
+      if (op == 7'o02) kind = "reg";
+      else             kind = "io";
       if (op == 7'o02)
         cls = $sformatf("002_%03o", ae[7:0]);
       else
@@ -433,7 +447,7 @@ module tb_besm6_os_boot;
       if (tr_fd != 0) begin
         $fdisplay(tr_fd,
           "{\"kind\":\"%s\",\"pc\":\"0o%0o\",\"half\":\"%s\",\"reg\":\"0o0\",\"addr\":\"0o%0o\",\"op\":\"%s\",\"acc\":\"0x%012h\",\"sup\":true,\"ruu\":\"0o%0o\",\"ea\":\"0o%0o\",\"dir\":\"%s\",\"target\":\"%s\",\"class\":\"%s\",\"v\":1,\"seq\":%0d}",
-          (op == 7'o02) ? "reg" : "io", pc, half_name(half), ae,
+          kind, pc, half_name(half), ae,
           opstr, acc, mmu_ruu, ae, dir, tgt, cls, tr_seq);
         tr_seq = tr_seq + 1;
       end
@@ -525,6 +539,72 @@ module tb_besm6_os_boot;
     phase_dd = 1'b0;
   end
 
+  // ---------------------------------------------------------------------------
+  // Retired-instruction window / ring buffer for the DD bring-up.
+  //
+  // +WINDOW_TRACE=1 prints every commit in the low-memory DD helper area
+  //   (0o100-0o140, 0o200-0o320, 0o340-0o376) and around 0o25412.
+  // +RING=1 dumps the last 256 DD commits after the phase ends (timeout or
+  //   halt), which is the useful view when the core stops somewhere unexpected.
+  // ---------------------------------------------------------------------------
+  localparam int RING_N = 256;
+  int          ring_wr;
+  int          ring_cnt;
+  int          ring_cyc_q   [0:RING_N-1];
+  logic [14:0] ring_k_q     [0:RING_N-1];
+  logic        ring_h_q     [0:RING_N-1];
+  logic [14:0] ring_pc_q    [0:RING_N-1];
+  logic        ring_ph_q    [0:RING_N-1];
+  logic [23:0] ring_w_q     [0:RING_N-1];
+  logic [6:0]  ring_op_q    [0:RING_N-1];
+  logic [47:0] ring_a_q     [0:RING_N-1];
+  logic [14:0] ring_c_q     [0:RING_N-1];
+  logic        ring_cact_q  [0:RING_N-1];
+  logic [14:0] ring_ea_q    [0:RING_N-1];
+  logic [14:0] ring_m4_q    [0:RING_N-1];
+  logic [14:0] ring_m7_q    [0:RING_N-1];
+  logic [14:0] ring_m10_q   [0:RING_N-1];
+  logic [14:0] ring_m11_q   [0:RING_N-1];
+  logic [14:0] ring_m12_q   [0:RING_N-1];
+  logic [14:0] ring_m13_q   [0:RING_N-1];
+  logic [14:0] ring_m14_q   [0:RING_N-1];
+  logic [14:0] ring_psw_q   [0:RING_N-1];
+  logic [8:0]  ring_ruu_q   [0:RING_N-1];
+  logic        ring_sup_q   [0:RING_N-1];
+
+  initial begin
+    ring_wr  = 0;
+    ring_cnt = 0;
+  end
+
+  function automatic bit in_dd_window(input logic [14:0] kk);
+    in_dd_window = ((kk >= 15'o100 && kk <= 15'o140) ||
+                    (kk >= 15'o200 && kk <= 15'o320) ||
+                    (kk >= 15'o340 && kk <= 15'o376) ||
+                    (kk >= 15'o25400 && kk <= 15'o25420));
+  endfunction
+
+  task automatic dump_ring;
+    integer i;
+    integer idx;
+    begin
+      for (i = 0; i < ring_cnt; i = i + 1) begin
+        if (ring_cnt == RING_N)
+          idx = (ring_wr + i) % RING_N;
+        else
+          idx = i;
+        $display("OSBOOT_RING cyc=%0d k=0o%0o h=%0d pc=0o%0o ph=%0d w=0x%06h op=0o%0o a=0x%012h c=0o%0o cact=%0d ea=0o%0o m4=0o%0o m7=0o%0o m10=0o%0o m11=0o%0o m12=0o%0o m13=0o%0o m14=0o%0o psw=0o%0o ruu=0o%0o sup=%0d",
+                 ring_cyc_q[idx], ring_k_q[idx], ring_h_q[idx],
+                 ring_pc_q[idx], ring_ph_q[idx], ring_w_q[idx],
+                 ring_op_q[idx], ring_a_q[idx], ring_c_q[idx],
+                 ring_cact_q[idx], ring_ea_q[idx], ring_m4_q[idx],
+                 ring_m7_q[idx], ring_m10_q[idx], ring_m11_q[idx],
+                 ring_m12_q[idx], ring_m13_q[idx], ring_m14_q[idx],
+                 ring_psw_q[idx], ring_ruu_q[idx], ring_sup_q[idx]);
+      end
+    end
+  endtask
+
   always @(posedge clk) begin
     if (tap_vec_valid && !tr_vec_seen) begin
       tr_vec_seen <= 1'b1;
@@ -544,6 +624,12 @@ module tb_besm6_os_boot;
         trace_io(tr_op, tr_ea, tr_acc,
                  tap_retire_k, tap_retire_h, tr_ea[11]);
         tr_pending <= 1'b0;
+      end else begin
+        // The 033/032 tap can retire without the vector-valid level being
+        // observed on a sampled edge.  The SoC latched the same request in
+        // tap_*_q, so record that instead of dropping the event.
+        trace_io(dut.tap_op_q, dut.tap_ea_q, dut.tap_a_q,
+                 tap_retire_k, tap_retire_h, dut.tap_ea_q[11]);
       end
     end
 
@@ -602,6 +688,69 @@ module tb_besm6_os_boot;
       $display("OSBOOT_UNSUPPORTED cyc=%0d k=0o%0o h=%0d op=0o%0o",
                cyc, k, h, opcode);
     last_unsup <= unsupported;
+  end
+
+  // DD retire ring and the focused bring-up window.
+  always @(posedge clk) begin
+    if (commit && phase_dd) begin
+      ring_cyc_q[ring_wr]  <= cyc;
+      ring_k_q[ring_wr]    <= k;
+      ring_h_q[ring_wr]    <= h;
+      ring_pc_q[ring_wr]   <= dut.u_cpu.u_pipe.ex_wb_k_q;
+      ring_ph_q[ring_wr]   <= dut.u_cpu.u_pipe.ex_wb_h_q;
+      ring_w_q[ring_wr]    <= dut.u_cpu.u_pipe.ex_wb_w_q;
+      ring_op_q[ring_wr]   <= opcode;
+      ring_a_q[ring_wr]    <= a;
+      ring_c_q[ring_wr]    <= c;
+      ring_cact_q[ring_wr] <= c_active;
+      ring_ea_q[ring_wr]   <= ea;
+      ring_m4_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[4];
+      ring_m7_q[ring_wr]   <= dut.u_cpu.u_pipe.m_arch[7];
+      ring_m10_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[10];
+      ring_m11_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[11];
+      ring_m12_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[12];
+      ring_m13_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[13];
+      ring_m14_q[ring_wr]  <= dut.u_cpu.u_pipe.m_arch[14];
+      ring_psw_q[ring_wr]  <= mmu_psw;
+      ring_ruu_q[ring_wr]  <= mmu_ruu;
+      ring_sup_q[ring_wr]  <= mmu_supervisor;
+      ring_wr <= (ring_wr == (RING_N - 1)) ? 0 : (ring_wr + 1);
+      if (ring_cnt < RING_N)
+        ring_cnt <= ring_cnt + 1;
+
+      if ((window_trace != 0) && in_dd_window(k))
+        $display("OSBOOT_WIN cyc=%0d k=0o%0o h=%0d pc=0o%0o ph=%0d w=0x%06h op=0o%0o a=0x%012h c=0o%0o cact=%0d ea=0o%0o m4=0o%0o m7=0o%0o m10=0o%0o m11=0o%0o m12=0o%0o m13=0o%0o m14=0o%0o psw=0o%0o ruu=0o%0o sup=%0d",
+                 cyc, k, h, dut.u_cpu.u_pipe.ex_wb_k_q,
+                 dut.u_cpu.u_pipe.ex_wb_h_q, dut.u_cpu.u_pipe.ex_wb_w_q,
+                 opcode, a, c, c_active, ea,
+                 dut.u_cpu.u_pipe.m_arch[4], dut.u_cpu.u_pipe.m_arch[7],
+                 dut.u_cpu.u_pipe.m_arch[10], dut.u_cpu.u_pipe.m_arch[11],
+                 dut.u_cpu.u_pipe.m_arch[12], dut.u_cpu.u_pipe.m_arch[13],
+                 dut.u_cpu.u_pipe.m_arch[14], mmu_psw, mmu_ruu,
+                 mmu_supervisor);
+    end
+  end
+
+  // Focused fetch/redirect trace for the DD bring-up.
+  always @(posedge clk) begin
+    if (phase_dd && (fetch_trace != 0)) begin
+      if (dut.cpu_fetch_req && dut.cpu_fetch_ready &&
+          (((dut.cpu_fetch_addr >= 15'o350) &&
+            (dut.cpu_fetch_addr <= 15'o370)) ||
+           ((dut.cpu_fetch_addr >= 15'o110) &&
+            (dut.cpu_fetch_addr <= 15'o120)) ||
+           ((dut.cpu_fetch_addr >= 15'o25410) &&
+            (dut.cpu_fetch_addr <= 15'o25420))))
+        $display("OSBOOT_FETCHWIN cyc=%0d addr=0o%0o data=0x%012h ifpck=0o%0o ifpch=%0d",
+                 cyc, dut.cpu_fetch_addr, dut.cpu_fetch_data,
+                 dut.u_cpu.u_pipe.if_pc_k_o, dut.u_cpu.u_pipe.if_pc_h_o);
+      if (dut.u_cpu.u_pipe.ex2_valid_q &&
+          dut.u_cpu.u_pipe.ex2_branch_take_q)
+        $display("OSBOOT_REDIR cyc=%0d ex2pc=0o%0o ex2ph=%0d target=0o%0o",
+                 cyc, dut.u_cpu.u_pipe.ex2_k_q,
+                 dut.u_cpu.u_pipe.ex2_h_q,
+                 dut.u_cpu.u_pipe.ex2_branch_addr_q);
+    end
   end
 
   // Optional native-I/O bring-up trace.
@@ -860,11 +1009,17 @@ module tb_besm6_os_boot;
     start_at(15'o1000, 1'b0);
     wait_stop(dd_max, dd_ok, dd_used, dd_why);
     phase_dd = 1'b0;
+    if (ring_dump != 0)
+      dump_ring;
     $display("OSBOOT_PHASE dd ok=%0d why=%s cycles=%0d pc=0o%0o h=%0d halt=%0d trap=%0d unsup=%0d retired=%0d",
              dd_ok, dd_why, dd_used, k, h, halt, trap, unsupported, retired);
     $display("OSBOOT_DD_STATE psw=0o%0o ruu=0o%0o sup=%0d grp=0x%012h irq=%0d native_busy=%0d",
              mmu_psw, mmu_ruu, mmu_supervisor, native_grp, native_irq,
              native_busy);
+    $display("OSBOOT_DD_MEM m115=0x%012h m116=0x%012h m363=0x%012h m366=0x%012h m367=0x%012h m471=0x%012h m472=0x%012h",
+             mem_word(15'o115), mem_word(15'o116), mem_word(15'o363),
+             mem_word(15'o366), mem_word(15'o367), mem_word(15'o471),
+             mem_word(15'o472));
     $display("OSBOOT_DD_CONSOLE line=\"%s\"", con_line);
     trace_window("win01", "M2");
 

@@ -128,10 +128,6 @@ module tb_besm6_fetch_stream;
   assign mc_rdata     = (mc_src == 2'd1) ? mc_fetch_rdata : mc_data_rdata;
   assign mc_error     = (mc_src == 2'd1) ? mc_fetch_error : mc_data_error;
 
-  assign if_ready = mc_fetch_ready;
-  assign if_data  = mc_fetch_rdata;
-  assign if_fault = mc_fetch_error;
-
   besm6_bus u_bus (
     .clk(clk),
     .rst(rst),
@@ -143,9 +139,9 @@ module tb_besm6_fetch_stream;
     .fetch_wdata_i(48'd0),
     .fetch_be_i(6'h3F),
     .fetch_size_i(2'b00),
-    .fetch_ready_o(),
-    .fetch_rdata_o(),
-    .fetch_error_o(),
+    .fetch_ready_o(if_ready),
+    .fetch_rdata_o(if_data),
+    .fetch_error_o(if_fault),
     .data_req_i(1'b0),
     .data_write_i(1'b0),
     .data_addr_i(24'd0),
