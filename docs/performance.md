@@ -1847,3 +1847,39 @@ Verilator (зависит от хоста/нагрузки, не от P&R-вар
 placement-dependent). Это BCD(2-half)+realvc; BCD4/×10 (print OOC 50) ещё не
 в этом P&R. 18.028 > 16.667 → профиль 16.67 OSS проходит по setup.
 
+### 2026-12-08: P&R после BCD4/×10/half-word/MUL4 (все merged)
+
+Первый P&R, в котором присутствуют **все** слитые RTL-оптимизации:
+BCD4 + 4-chunk ×10 (print OOC 82 → 50), half-word reuse в fetch (`w_fetch`
+1.0 → 0.5), MUL 4-я ступень FPU (core OOC 90 → 70). Профиль `8m33_vga`,
+`-RequireTimingGate`, math-off board top.
+
+| Параметр | Значение |
+|---|---:|
+| LUT4 | 68,485 / 138,240 (49.5%) |
+| DFF | 19,600 / 138,240 (14.2%) |
+| BSRAM | 235 / 340 (69.1%) |
+| ALU | 11,582 / 103,680 (11.2%) |
+| BUFG | 1 / 1 |
+| fmax clk_50m | 519.211 MHz (PASS at 50; 20 ns) |
+| fmax clk_pix | 31.334 MHz (PASS at 25; +8.086 ns) |
+| fmax clk_soc | **18.046 MHz** (PASS at 8.333; +64.587 ns) |
+| hold/min | **104** на фабричном `clk_pix` |
+| .fs | 41,447,670 B; SHA 58CCE307678AFD9DBC37AE83DDAE0D38AEA8111CD2AC2CB547B32442CAF3DD42 |
+| P&R | `logs/138k-8m33-vga-board/pnr-20261208-013906` |
+| gate | **FAIL** (только hold; setup PASS) |
+
+Что это значит честно:
+
+- Стоимость merged-оптимизаций: **+1,526 LUT4 (+2.3 %)** и **+169 DFF**
+  относительно P&R 235200 (`66,959 / 19,431`).
+- `clk_soc` 18.028 → **18.046 MHz** (+0.1 %) — в пределах шума. То есть
+  BCD4/×10/half-word/MUL4 **не подняли fmax**, несмотря на уменьшение OOC
+  задержек; лимитер полной машины теперь другой.
+- Hold 90 → **104**. Это по-прежнему структурный hold на fabric `clk_pix`
+  (1 BUFG / 0 PLL в OSS chipdb), placement-dependent. **Timing closure нет**,
+  и `--timing-allow-fail`/exit 0 closure не доказывает.
+- 18.046 > 16.667 → профиль 16.67 проходит **по setup**; hold остаётся
+  блокером для vendor EDA.
+
+
