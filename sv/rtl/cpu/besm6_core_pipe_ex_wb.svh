@@ -17,6 +17,13 @@
     wire wb_stack_step     = wb_stack_busy && !stk_gap_q;
     wire wb_stack_txn      = wb_stk_do_write || wb_stk_do_read;
     wire wb_stack_zero     = (wb_stk_addr == {ADDR_W{1'b0}});
+    // M3.1 ordering interlock.  A store that is one stage ahead of the load
+    // (in EX2) has not reached the store buffer yet.  The load must not issue
+    // its read before that older store is accepted, or it would bypass the
+    // store-to-load forwarding.  Blocking here serialises store -> load
+    // exactly as the old EX/WB port arbitration did.
+    wire ex2_store_ahead   = ex2_valid_q && ex2_store_q &&
+                             (ex2_store_addr_q != {ADDR_W{1'b0}});
     // A store/load with a live transaction owns the single data port.  A
     // zero-address stack step uses no transaction and can complete directly.
     wire port_enable       = !clear_i && !halted_q && !fault_q && !fatal_q &&
@@ -25,7 +32,8 @@
     wire port_store        = port_enable && !port_stack && wb_store &&
                              wb_store_nonzero && !ex_wb_store_accepted_q;
     wire port_read         = port_enable && !port_stack && !port_store &&
-                             ex_read_req && !ex_read_done_q;
+                             ex_read_req && !ex_read_done_q &&
+                             !ex2_store_ahead;
     wire mem_req_pending   = (port_stack && wb_stack_txn && !wb_stack_zero) ||
                              port_store || port_read;
     wire mem_write_pending = port_stack ? (wb_stk_do_write && !wb_stack_zero)
@@ -47,7 +55,8 @@
     wire wb_store_wait     = wb_store && !wb_store_done;
     assign ex_read_accept  = port_read && read_accept;
     wire ex_read_wait      = ex_read_req &&
-                             !(ex_read_done_q || ex_read_accept);
+                             (ex2_store_ahead ||
+                              !(ex_read_done_q || ex_read_accept));
     // Kept as an explicit comment/hook: a nonzero MEM-WB store owns the port
     // over a younger EX read, so the read waits for the next free cycle.
     wire ex_port_conflict  = ex_read_req && wb_store && wb_store_nonzero &&
@@ -195,79 +204,69 @@
                     stk_gap_q  <= 1'b1;
                 end
             end
-        end else if (ex_mem_hold || ex_ext_hold) begin
-            // EX must wait, so MEM-WB takes a bubble after the current
-            // instruction (which still commits on this edge).
-            ex_wb_valid_q <= 1'b0;
-            ex_wb_store_accepted_q <= 1'b0;
-            stk_step_q    <= 2'd0;
-            stk_gap_q     <= 1'b0;
-            stk_done_q    <= 1'b0;
-        end else if (selfmod_flush_id_ex) begin
-            // The younger EX instruction was discarded by store-to-fetch
-            // coherence; do not let it enter MEM-WB after the committing
-            // store.  The committing store itself still retires.
+        end else if (store_coh_valid && ex2_valid_q) begin
+            // Self-modifying store committed while the oldest younger
+            // instruction is in EX2.  It must be re-fetched, not allowed to
+            // enter MEM-WB, so insert a bubble instead of capturing EX2.
             ex_wb_valid_q <= 1'b0;
             ex_wb_store_accepted_q <= 1'b0;
             stk_step_q    <= 2'd0;
             stk_gap_q     <= 1'b0;
             stk_done_q    <= 1'b0;
         end else begin
-            ex_wb_valid_q          <= id_ex_valid_q;
-            ex_wb_w_q              <= id_ex_w_q;
-            ex_wb_k_q              <= id_ex_k_q;
-            ex_wb_h_q              <= id_ex_h_q;
-            ex_wb_fault_q          <= id_ex_fault_q || ex_data_fault;
-            ex_wb_supported_q      <= id_ex_supported_q;
-            ex_wb_opcode_q         <= id_ex_opcode_q;
-            ex_wb_ea_field_q       <= id_ex_ea_field_q;
-            ex_wb_ea_q             <= id_ex_ea_q;
-            ex_wb_reg_q            <= id_ex_reg_q;
-            ex_wb_rmode_q          <= id_ex_rmode_q;
-            ex_wb_fp_active_q      <= ex_is_fpu;
-            ex_wb_fp_op_q          <= id_ex_fp_op_q;
-            ex_wb_extracode_q      <= ex_ext_active;
-            ex_wb_ext_a_q          <= ext_a_result;
-            ex_wb_ext_r_we_q       <= ex_ext_active && ext_r_we;
-            ex_wb_ext_r_q          <= ext_r_result;
-            ex_wb_ext_halt_q       <= ex_ext_active && ext_halt;
-            ex_wb_ext_trap_q       <= ex_ext_active && ext_trap;
-            ex_wb_ext_unsup_q      <= ex_ext_active && ext_unsup;
-            ex_wb_ext_vector_q     <= ex_ext_active && ext_vector_valid;
-            ex_wb_ext_vector_addr_q<= ext_vector_addr;
-            ex_wb_ext_skip_q       <= ex_ext_active && !id_ex_h_q;
-            ex_wb_write_a_q        <= ex_ext_active ? ext_a_we : ex_write_a;
-            ex_wb_write_y_q        <= ex_write_y;
-            ex_wb_write_r_q        <= ex_ext_active
-                                      ? (id_ex_write_r_q || ext_r_we)
-                                      : ex_write_r;
-            ex_wb_write_c_q        <= id_ex_write_c_q;
-            ex_wb_stack_q          <= id_ex_stack_multi_q;
-            ex_wb_operand_read_q   <= id_ex_operand_read_q;
-            ex_wb_m_write_addr_q   <= ex_ext_active ? 4'd14 : ex_m_write_addr;
-            ex_wb_m_write_en_q     <= ex_ext_active ? ext_m14_we : ex_m_write_en;
-            ex_wb_m_write_b_addr_q <= ex_ext_active ? 4'd0 : ex_m_write_b_addr;
-            ex_wb_m_write_b_next_q <= ex_ext_active
-                                      ? {ADDR_W{1'b0}} : ex_m_write_b_next;
-            ex_wb_m_write_b_en_q   <= ex_ext_active ? 1'b0 : ex_m_write_b_en;
-            ex_wb_store_q          <= id_ex_write_memory_q;
-            ex_wb_store_addr_q     <= id_ex_ea_q;
-            ex_wb_store_data_q     <= id_ex_a_q;
+            // M3.1: MEM-WB is fed by the registered EX1/EX2 payload.  EX holds
+            // already insert a bubble in EX2, so this stage only needs its own
+            // hold/flush priorities (handled above).
+            ex_wb_valid_q          <= ex2_valid_q;
+            ex_wb_w_q              <= ex2_w_q;
+            ex_wb_k_q              <= ex2_k_q;
+            ex_wb_h_q              <= ex2_h_q;
+            ex_wb_fault_q          <= ex2_fault_q;
+            ex_wb_supported_q      <= ex2_supported_q;
+            ex_wb_opcode_q         <= ex2_opcode_q;
+            ex_wb_ea_field_q       <= ex2_ea_field_q;
+            ex_wb_ea_q             <= ex2_ea_q;
+            ex_wb_reg_q            <= ex2_reg_q;
+            ex_wb_rmode_q          <= ex2_rmode_q;
+            ex_wb_fp_active_q      <= ex2_fp_active_q;
+            ex_wb_fp_op_q          <= ex2_fp_op_q;
+            ex_wb_extracode_q      <= ex2_extracode_q;
+            ex_wb_ext_a_q          <= ex2_ext_a_q;
+            ex_wb_ext_r_we_q       <= ex2_ext_r_we_q;
+            ex_wb_ext_r_q          <= ex2_ext_r_q;
+            ex_wb_ext_halt_q       <= ex2_ext_halt_q;
+            ex_wb_ext_trap_q       <= ex2_ext_trap_q;
+            ex_wb_ext_unsup_q      <= ex2_ext_unsup_q;
+            ex_wb_ext_vector_q     <= ex2_ext_vector_q;
+            ex_wb_ext_vector_addr_q<= ex2_ext_vector_addr_q;
+            ex_wb_ext_skip_q       <= ex2_ext_skip_q;
+            ex_wb_write_a_q        <= ex2_write_a_q;
+            ex_wb_write_y_q        <= ex2_write_y_q;
+            ex_wb_write_r_q        <= ex2_write_r_q;
+            ex_wb_write_c_q        <= ex2_write_c_q;
+            ex_wb_stack_q          <= ex2_stack_q;
+            ex_wb_operand_read_q   <= ex2_operand_read_q;
+            ex_wb_m_write_addr_q   <= ex2_m_write_addr_q;
+            ex_wb_m_write_en_q     <= ex2_m_write_en_q;
+            ex_wb_m_write_b_addr_q <= ex2_m_write_b_addr_q;
+            ex_wb_m_write_b_next_q <= ex2_m_write_b_next_q;
+            ex_wb_m_write_b_en_q   <= ex2_m_write_b_en_q;
+            ex_wb_store_q          <= ex2_store_q;
+            ex_wb_store_addr_q     <= ex2_store_addr_q;
+            ex_wb_store_data_q     <= ex2_store_data_q;
             ex_wb_store_accepted_q <= 1'b0;
-            ex_wb_branch_take_q    <= ex_branch_take;
-            ex_wb_branch_addr_q    <= ex_branch_addr;
-            ex_wb_load_q           <= ex_is_load;
-            ex_wb_operand_q        <= ex_read_done_q ? ex_read_data_q
-                                   : ex_read_req   ? mem_rdata
-                                   : {WORD_W{1'b0}};
-            ex_wb_a_source_q       <= id_ex_a_source_q;
-            ex_wb_y_source_q       <= id_ex_y_source_q;
-            ex_wb_alu_op_q         <= id_ex_alu_op_q;
-            ex_wb_a_q              <= id_ex_a_q;
-            ex_wb_a_next_q         <= ex_a_next;
-            ex_wb_y_next_q         <= ex_y_next;
-            ex_wb_r_next_q         <= ex_r_next;
-            ex_wb_m_next_q         <= ex_ext_active ? id_ex_ea_q : ex_m_next;
+            ex_wb_branch_take_q    <= ex2_branch_take_q;
+            ex_wb_branch_addr_q    <= ex2_branch_addr_q;
+            ex_wb_load_q           <= ex2_is_load_q;
+            ex_wb_operand_q        <= ex2_operand_q;
+            ex_wb_a_source_q       <= ex2_a_source_q;
+            ex_wb_y_source_q       <= ex2_y_source_q;
+            ex_wb_alu_op_q         <= ex2_alu_op_q;
+            ex_wb_a_q              <= ex2_a_q;
+            ex_wb_a_next_q         <= ex2_a_next;
+            ex_wb_y_next_q         <= ex2_y_next;
+            ex_wb_r_next_q         <= ex2_r_next;
+            ex_wb_m_next_q         <= ex2_m_next;
             stk_step_q             <= 2'd0;
             stk_gap_q              <= 1'b0;
             stk_done_q             <= 1'b0;

@@ -61,17 +61,25 @@ RPK -> PVR -> SPOP -> IZOP -> RETIRE
 Golden не имеет спекулятивного fetch и forwarding-сети; он остаётся
 оракулом для lockstep.
 
-## 3. Конвейер: IF / ID / EX / MEM-WB
+## 3. Конвейер: IF / ID / EX1 / EX2 / MEM-WB
 
 ```text
-IF -> IF/ID -> ID -> ID/EX -> EX -> EX/MEM-WB -> MEM-WB
+IF -> IF/ID -> ID -> ID/EX -> EX1 -> EX1/EX2 -> EX2/MEM-WB -> MEM-WB
 ```
+
+M3.1 разнёс старый EX на две ступени. **EX1** — комбинационный
+48-битный ALU/адрес/условие ветки; **EX1/EX2** — регистр, с которого
+читают forwarding-мультиплексы, redirect и MEM-WB. Поэтому ALU-конус не
+входит в петлю forwarding/hazard и в путь redirect -> FIFO. Цена — один
+дополнительный регистр и один лишний RAW/load-use bubble.
 
 | Стадия | Основная работа | Выходы |
 |---|---|---|
 | **IF** | спекулятивный `if_pc_k/h`, выбор половины, fetch-watchpoint, FIFO, redirect | `if_id_valid/w/k/h/word_addr/word_valid/fetch_fault` |
 | **ID** | декод `W`, чтение A/Y/R/C/M, `c_applied_addr`, address unit, branch precondition, hazard | `id_ex_*` |
-| **EX** | load issue по `ea`, store addr/data, ALU/FPU, branch resolve, stack start, extracode intent | `ex_mem_*` |
+| **EX1** | 48-бит ALU (logic), EA/address, M-target, branch condition, load issue, store data, stack/extracode intent | `ex1_*` |
+| **EX1/EX2** | регистр M3.1: ALU/условие/адрес, write-enables, store/load snapshot | `ex2_*` |
+| **EX2** | result-select A/Y/R/M, redirect ветки из регистра, граница forwarding | `ex_wb_*` |
 | **MEM-WB** | memory wait/capture, финальный ALU/FPU, extracode wait/done, приоритеты, **единственный** commit, `retired_o++`, redirect | `retire_*` |
 
 ### 3.1. Единственный commit
@@ -100,13 +108,21 @@ EA        = c_applied + I[r]
 - Stack load (`addr=0, r=15`) читает `I[15]-1`; store пишет `I[15]+1`.
 - C/ApplyC — **commit-time**: из EX не форвардятся; запись C в EX даёт stall.
 
-### 3.4. EX: ALU, ветвь, load/store
+### 3.4. EX1 / EX2: ALU, ветвь, load/store
 
-- ALU: PASS/AND/OR/XOR (pipeline decoder не эмитит ADD/SUB/REVSUB; поэтому в
-  `besm6_core_pipe` стоит logic-only ALU).
-- FPU: fast path стартует в EX, результат фиксируется в MEM-WB.
-- Branch resolve в EX; цель всегда `H=0`; младший IF/ID и FIFO сбрасываются.
+- EX1: 48-битный logic-only ALU (PASS/AND/OR/XOR; decoder не эмитит
+  ADD/SUB/REVSUB), EA/M-target арифметика, 48-битное условие ветки,
+  store-data, load issue, stack/extracode intent. Результаты не
+  форвардятся напрямую.
+- EX1/EX2: регистр между ALU/условием и result-select. С него читают
+  ID-forwarding, redirect и MEM-WB.
+- EX2: result-select A/Y/R/M. Branch resolve уже защёлкнут в EX1/EX2;
+  redirect применяется из регистра (на такт позже), цель всегда `H=0`;
+  младшие IF/ID, EX1 и FIFO сбрасываются.
+- FPU: fast path стартует в EX1, результат фиксируется в MEM-WB.
 - Store не спекулятивен: данные и адрес фиксируются, commit — в MEM-WB.
+  Store, стоящий в EX2, блокирует read младшего load на один такт, чтобы
+  store-to-load forwarding не обгонялся (M3.1).
 
 ### 3.5. MEM-WB: commit и приоритеты
 
@@ -130,27 +146,30 @@ clear > debug abort > halt/trap/fault/extracode/debug transfer
 | Select | Значение |
 |---|---|
 | `FWD_NONE` | значение из `besm6_arch_regs` |
-| `FWD_EX` | результат EX (самый молодой производитель) |
+| `FWD_EX` | результат EX2 (EX1/EX2 register, самый молодой forwardable) |
 | `FWD_WB` | результат MEM-WB (старший производитель) |
 
 Правила:
 
-- RAW: **EX всегда приоритетнее WB**. Если EX-производитель не готов
+- RAW: **EX2 всегда приоритетнее WB**. Если EX2-производитель не готов
   (load/FPU/extracode), ID **stall**, а не читает старое WB-значение.
+- EX1 (комбинационный ALU/условие) не форвардится: зависимость от него
+  даёт ровно один stall, пока он не перейдёт в EX1/EX2.
 - WAW: отдельного stall нет (in-order), выбирается самый молодой производитель.
-- M: два write-порта (STI); сравниваются оба EX и оба WB; `I[0]` не пишется/не
-  форвардится.
-- C/ApplyC: commit-time; C-writer в EX даёт ровно один stall.
+- M: два write-порта (STI); сравниваются оба EX2 и оба WB; `I[0]` не
+  пишется/не форвардится.
+- C/ApplyC: commit-time; C-writer в EX1/EX2 даёт stall до commit.
 - K/H: не форвардятся, кроме `MS_PC` (VJM/VLM).
 
 Flush/stall:
 
 | Событие | Действие |
 |---|---|
-| `commit_flush_i` | flush IF/ID, ID/EX, EX/MEM-WB; без stall |
-| `branch_i` | flush IF/ID; branch доходит до MEM-WB |
+| `commit_flush_i` | flush IF/ID, ID/EX, EX1/EX2, EX2/MEM-WB; без stall |
+| `branch_i` (в EX2) | flush IF/ID + ID/EX; branch доходит до MEM-WB |
 | `ext_stall_i` | freeze IF/ID, без flush |
 | load/RAW stall | freeze IF/ID + bubble в ID/EX |
+| store-coherence redirect | flush EX1/EX2 + ID/EX + IF/ID, refetch с младшей younger |
 
 ## 5. FPU
 

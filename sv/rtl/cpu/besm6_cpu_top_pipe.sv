@@ -1,4 +1,5 @@
-// besm6_cpu_top_pipe -- SoC-facing boundary for the four-stage pipeline core.
+// besm6_cpu_top_pipe -- SoC-facing boundary for the pipeline core (M3.1
+// EX1/EX2 split).
 //
 // The external port list is identical to `besm6_cpu_top`, so the same board
 // harness, memory controller and bus adapters can drive either CPU boundary.
@@ -140,6 +141,7 @@ module besm6_cpu_top_pipe (
   logic        pipe_fetch_req;
   logic        if_id_valid;
   logic        id_ex_valid;
+  logic        ex2_valid;
   logic        ex_wb_valid;
   logic [23:0] ex_wb_w;
   logic        if_stalled;
@@ -244,6 +246,7 @@ module besm6_cpu_top_pipe (
     .ex_wb_k_o(),
     .ex_wb_h_o(),
     .ex_wb_fetch_fault_o(),
+    .ex2_valid_o(ex2_valid),
 
     .hazard_stall_id_o(),
     .hazard_stall_if_o(),
@@ -311,13 +314,15 @@ module besm6_cpu_top_pipe (
   assign xc_return_h_o      = 1'b0;
   assign xc_privileged_o    = 1'b0;
 
-  // Commit-stage observability.  `stage_o` is a 2-bit coarse view: 0=idle,
-  // 1=IF/ID, 2=ID/EX, 3=EX/MEM-WB.  `hold_o` is the pipeline IF stall.
+  // Commit-stage observability.  `stage_o` is a 2-bit coarse view:
+  // 0=idle, 1=IF/ID or ID/EX, 2=EX1/EX2, 3=EX/MEM-WB (commit).
+  // `hold_o` is the pipeline IF stall.
   assign valid_o  = ex_wb_valid;
   assign hold_o   = if_stalled;
   assign opcode_o = opcode_of(ex_wb_w);
   assign stage_o  = ex_wb_valid ? 2'd3 :
-                    id_ex_valid ? 2'd2 :
+                    ex2_valid   ? 2'd2 :
+                    id_ex_valid ? 2'd1 :
                     if_id_valid ? 2'd1 : 2'd0;
 
 endmodule

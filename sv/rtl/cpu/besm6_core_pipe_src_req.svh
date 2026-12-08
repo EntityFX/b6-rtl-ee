@@ -15,10 +15,13 @@
 
     // Forwarded M[reg] used by the address unit.
     logic [ADDR_W-1:0] id_m_reg_val;
+    // M3.1: the youngest forwardable producer is the EX1/EX2 register (EX2),
+    // not the EX1 ALU/condition cone.  An instruction still in EX1 is detected
+    // by the hazard unit and stalls ID for one cycle instead.
     always_comb begin
         id_m_reg_val = m_arch[id_m0_idx];
         if (fwd_m0_o == FWD_EX)
-            id_m_reg_val = ex_m_next;
+            id_m_reg_val = ex2_m_next;
         else if (fwd_m0_o == FWD_WB)
             id_m_reg_val = wb_m_next;
     end
@@ -41,10 +44,10 @@
     logic [ADDR_W-1:0] id_m15_au;
     always_comb begin
         id_m15_base = m_arch[15];
-        if (ex_m_write_en && (ex_m_write_addr == 4'd15))
-            id_m15_base = ex_m_next;
-        else if (ex_m_write_b_en && (ex_m_write_b_addr == 4'd15))
-            id_m15_base = ex_m_write_b_next;
+        if (ex2_m_write_en_q && (ex2_m_write_addr_q == 4'd15))
+            id_m15_base = ex2_m_next;
+        else if (ex2_m_write_b_en_q && (ex2_m_write_b_addr_q == 4'd15))
+            id_m15_base = ex2_m_write_b_next_q;
         if (ex_wb_m_write_en_q && (ex_wb_m_write_addr_q == 4'd15) &&
             !ex_wb_stack_q)
             id_m15_base = wb_m_next;
@@ -86,15 +89,15 @@
     logic [5:0]        id_r;
     always_comb begin
         id_a = arch_a;
-        if (fwd_a_o == FWD_EX)      id_a = ex_a_next;
+        if (fwd_a_o == FWD_EX)      id_a = ex2_a_next;
         else if (fwd_a_o == FWD_WB) id_a = wb_a_next;
 
         id_y = arch_y;
-        if (fwd_y_o == FWD_EX)      id_y = ex_y_next;
+        if (fwd_y_o == FWD_EX)      id_y = ex2_y_next;
         else if (fwd_y_o == FWD_WB) id_y = wb_y_next;
 
         id_r = arch_r;
-        if (fwd_r_o == FWD_EX)      id_r = ex_r_next;
+        if (fwd_r_o == FWD_EX)      id_r = ex2_r_next;
         else if (fwd_r_o == FWD_WB) id_r = wb_r_next;
     end
 
@@ -130,7 +133,7 @@
     always_comb begin
         id_m_target_val = m_arch[id_m1_idx];
         if (fwd_m1_o == FWD_EX)
-            id_m_target_val = ex_m_next;
+            id_m_target_val = ex2_m_next;
         else if (fwd_m1_o == FWD_WB)
             id_m_target_val = wb_m_next;
     end

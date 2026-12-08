@@ -1,10 +1,17 @@
-// Hazard and forwarding decision unit for the four-stage pipeline (M1).
+// Hazard and forwarding decision unit for the pipeline (M1 four-stage;
+// M3.1 adds the EX1 producer stage in front of the EX1/EX2 register).
 //
 // This module is combinational and contains no state.  It answers two
 // questions for the pipeline controller:
 //
-//   * which ID source must be bypassed from EX or from MEM-WB;
+//   * which ID source must be bypassed from EX2 (the EX1/EX2 register) or
+//     from MEM-WB;
 //   * whether ID/IF must stall or be flushed.
+//
+// M3.1: `ex_*` inputs describe EX2 (registered, forwardable unless
+// load-like); the `e1_*` inputs describe EX1 (combinational, never
+// forwardable).  A dependency on EX1 therefore stalls exactly one cycle
+// before the producer reaches EX2.
 //
 // Forward-select encoding (2 bits, also documented in docs/pipeline.md):
 //
@@ -19,10 +26,12 @@
 //     producer is not ready.  If EX is a load (or any producer whose result
 //     is only final at MEM-WB), ID stalls; it must not consume the older
 //     MEM-WB value.
-//   * EX is assumed EX-forwardable unless `ex_is_load_i` says otherwise.
+//   * EX2 is assumed forwardable unless `ex_is_load_i` says otherwise.
 //     M2 will widen this into per-destination readiness for AS_MEMORY A,
 //     XTR R, FPU/extracode results; the port names stay stable and the
 //     extra information can be added as additional `ex_*_ready_i` inputs.
+//   * EX1 has no registered result, so any ID dependency on an EX1
+//     destination stalls one cycle (the producer then becomes EX2).
 //   * C/ApplyC are commit-time state in the current core.  C is never
 //     forwarded from EX; a UTC/WTC writer in EX causes exactly one ID stall,
 //     and a MEM-WB C writer forwards normally.
@@ -63,6 +72,21 @@ module besm6_pipe_hazard (
     input  logic        ex_we_m_b_i,
     input  logic [3:0]  ex_m_b_idx_i,
     input  logic        ex_is_load_i,
+
+    // EX1 (the stage before the new EX1/EX2 register) destination ports.  An
+    // instruction still in EX1 has not reached the register yet, so its result
+    // cannot be forwarded; any ID dependency on it stalls exactly one cycle.
+    // These inputs default to inactive so the standalone hazard unit tests
+    // (and any older instantiation) keep their four-stage behaviour.
+    input  logic        e1_valid_i = 1'b0,
+    input  logic        e1_we_a_i = 1'b0,
+    input  logic        e1_we_y_i = 1'b0,
+    input  logic        e1_we_r_i = 1'b0,
+    input  logic        e1_we_c_i = 1'b0,
+    input  logic        e1_we_m_i = 1'b0,
+    input  logic [3:0]  e1_m_idx_i = 4'd0,
+    input  logic        e1_we_m_b_i = 1'b0,
+    input  logic [3:0]  e1_m_b_idx_i = 4'd0,
 
     // MEM-WB (older) destination write ports.
     input  logic        wb_we_a_i,
@@ -126,6 +150,13 @@ module besm6_pipe_hazard (
     logic wb_c_hit;
     logic wb_m0_hit;
     logic wb_m1_hit;
+    logic e1_a_hit;
+    logic e1_y_hit;
+    logic e1_r_hit;
+    logic e1_c_hit;
+    logic e1_m0_hit;
+    logic e1_m1_hit;
+    logic e1_any_hit;
 
     logic id_a_use;
     logic id_y_use;
@@ -181,6 +212,23 @@ module besm6_pipe_hazard (
                         m_hit(wb_we_m_b_i, wb_m_b_idx_i, id_m1_use,
                               id_m1_idx_i));
 
+    // EX1 hits.  The EX1 result is not registered yet, so it cannot be
+    // forwarded.  Any match stalls ID for exactly one cycle (the instruction
+    // then becomes the EX2 producer and forwards normally, unless it is
+    // load-like).  A C writer is already covered by the EX1/EX2 C rule.
+    assign e1_a_hit  = e1_valid_i && e1_we_a_i && id_a_use;
+    assign e1_y_hit  = e1_valid_i && e1_we_y_i && id_y_use;
+    assign e1_r_hit  = e1_valid_i && e1_we_r_i && id_valid_i && id_use_r_i;
+    assign e1_c_hit  = e1_valid_i && e1_we_c_i && id_c_use;
+    assign e1_m0_hit = (m_hit(e1_we_m_i, e1_m_idx_i, id_m0_use, id_m0_idx_i) ||
+                        m_hit(e1_we_m_b_i, e1_m_b_idx_i, id_m0_use,
+                              id_m0_idx_i));
+    assign e1_m1_hit = (m_hit(e1_we_m_i, e1_m_idx_i, id_m1_use, id_m1_idx_i) ||
+                        m_hit(e1_we_m_b_i, e1_m_b_idx_i, id_m1_use,
+                              id_m1_idx_i));
+    assign e1_any_hit = e1_a_hit || e1_y_hit || e1_r_hit || e1_c_hit ||
+                        e1_m0_hit || e1_m1_hit;
+
     // EX results are usable only when EX is not a load-like producer.  C is
     // never EX-forwardable (see the module comment).
     assign ex_ready = ex_valid_i && !ex_is_load_i;
@@ -212,10 +260,11 @@ module besm6_pipe_hazard (
                       wb_m1_hit ? (wb_ready ? FWD_WB : FWD_NONE) : FWD_NONE;
 
     // Stall when ID needs a value that cannot be delivered yet:
-    //   * EX load-like producer for A/Y/R/M;
-    //   * EX C writer (C is commit-time), regardless of load flag;
+    //   * EX1 producer: not registered yet -> always one bubble;
+    //   * EX2 (the EX1/EX2 register) load-like producer for A/Y/R/M;
+    //   * EX2 C writer (C is commit-time), regardless of load flag;
     //   * MEM-WB producer whose multi-cycle result is not final yet, unless a
-    //     younger ready EX producer already supplies the same register.
+    //     younger ready EX2 producer already supplies the same register.
     assign wb_need_stall = wb_valid_i && !wb_ready_i &&
                            ((wb_a_hit  && !ex_a_ok) ||
                             (wb_y_hit  && !ex_y_ok) ||
@@ -224,7 +273,8 @@ module besm6_pipe_hazard (
                             (wb_m0_hit && !ex_m0_ok) ||
                             (wb_m1_hit && !ex_m1_ok));
 
-    assign stall_use = (ex_valid_i && id_valid_i &&
+    assign stall_use = e1_any_hit ||
+                       (ex_valid_i && id_valid_i &&
                         ((ex_is_load_i &&
                           (ex_a_hit || ex_y_hit || ex_r_hit ||
                            ex_m0_hit || ex_m1_hit)) ||

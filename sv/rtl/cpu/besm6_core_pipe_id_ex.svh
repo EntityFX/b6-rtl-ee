@@ -101,7 +101,12 @@
             ex_read_done_q       <= 1'b0;
             ex_read_data_q       <= {WORD_W{1'b0}};
         end else if (flush_all_i || hazard_flush_id_ex_o ||
-                     selfmod_flush_id_ex) begin
+                     selfmod_flush_id_ex || selfmod_redirect ||
+                     ex2_branch_redirect) begin
+            // M3.1: a branch resolved in EX2 or a store-coherence redirect
+            // whose oldest younger instruction is in EX2 must kill the
+            // younger instruction in EX1 even if EX1 is otherwise holding
+            // for a data read or an extracode service.
             id_ex_valid_q <= 1'b0;
             ex_read_done_q <= 1'b0;
         end else if (ext_redirect_kill) begin

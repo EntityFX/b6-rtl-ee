@@ -177,11 +177,13 @@
     // C/ApplyC are commit-time state.  The instruction in ID gets the C value
     // installed by its immediate predecessor and ApplyC exactly when that
     // predecessor writes a nonzero C.  In a contiguous stream the predecessor
-    // is in EX, else in MEM-WB; otherwise c_active_o already belongs to ID.
+    // is in EX1; after a C stall it is in EX2 and then in MEM-WB, so EX2 must
+    // also be consulted before falling back to the committed c_active_o.
     logic              id_c_active;
     logic [ADDR_W-1:0] id_c_val;
     always_comb begin
         id_c_active = id_ex_valid_q ? id_ex_write_c_q :
+                     ex2_valid_q   ? ex2_write_c_q :
                      ex_wb_valid_q ? wb_c_write_actual : arch_c_active;
         id_c_val   = (fwd_c_o == FWD_WB) ? wb_c_next : arch_c;
     end

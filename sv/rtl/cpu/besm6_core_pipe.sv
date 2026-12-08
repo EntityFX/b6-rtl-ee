@@ -1,15 +1,24 @@
-// Four-stage pipeline core, M3a ordinary ISA + M3b1 FPU/extracode datapath.
+// Five-stage pipeline core (M3.1 EX1/EX2 split), M3a ordinary ISA +
+// M3b1 FPU/extracode datapath.
 //
-// Stage layout matches docs/pipeline.md section 2:
+// Stage layout:
 //
-//   IF  -> IF/ID -> ID -> ID/EX -> EX -> EX/MEM-WB -> MEM-WB
+//   IF -> IF/ID -> ID -> ID/EX -> EX1 -> EX1/EX2 -> EX2/MEM-WB -> MEM-WB
+//
+// EX1 is the combinational execute stage: the 48-bit logic ALU, EA/address
+// and M-target arithmetic, the wide branch condition and store-data capture.
+// The EX1/EX2 register then feeds the EX2 result select, ID forwarding, the
+// taken-branch redirect and MEM-WB.  This keeps the ALU/condition cone out of
+// the forwarding, redirect and fetch-FIFO control paths (M3.1).  The cost is
+// one extra pipeline register and one extra RAW/load-use bubble.
 //
 // M3a closes the ordinary-instruction subset described in
 // docs/pipeline.md:
 //
 //   * ID  : besm6_decoder, direct M/EA select, A/Y/R/C/M reads, forwarding;
-//   * EX  : besm6_alu, load issue by effective address, store-data capture,
-//           branch resolve and IF redirect;
+//   * EX1 : besm6_alu, load issue by effective address, store-data capture,
+//           branch condition/target; results latch into EX1/EX2;
+//   * EX2 : result select, registered branch redirect and forwarding boundary;
 //   * WB  : memory wait/ready, load capture, store commit, the *only*
 //           architectural write (fetch_capture_i + retire_i), retired_o++,
 //           the STX/XTS/ITS/STI two-step stack sequence, the second M write
@@ -19,8 +28,9 @@
 // (E50-E77).  The retimed FPU unit keeps add/sub/mul/exp/misc on a one-cycle
 // fast path and holds long DIV/PACK/UNPACK/COUNT/ANX operations in MEM-WB
 // until the unit reports a completed result.  Extracode
-// requests start in EX, wait for the external req/done boundary, and commit
-// (A/R, M14 = EA, ext_skip_half, vector branch) only in MEM-WB.  No service
+// requests start in EX1, wait for the external req/done boundary, latch into
+// EX2, and commit (A/R, M14 = EA, ext_skip_half, vector branch) only in
+// MEM-WB.  No service
 // result is invented: halt/trap/unsupported stay terminal, and a wrapper that
 // never answers leaves the instruction executing forever.
 //
@@ -182,6 +192,10 @@ module besm6_core_pipe #(
     output logic                   ex_wb_h_o,
     output logic                   ex_wb_fetch_fault_o,
 
+    // EX1/EX2 register valid (M3.1).  It is the result/redirect/forwarding
+    // boundary between the EX1 ALU+condition cone and MEM-WB.
+    output logic                   ex2_valid_o,
+
     // Hazard/forward tracing.
     output logic                   hazard_stall_id_o,
     output logic                   hazard_stall_if_o,
@@ -261,6 +275,7 @@ module besm6_core_pipe #(
     `include "cpu/besm6_core_pipe_hazard.svh"
     `include "cpu/besm6_core_pipe_id_ex.svh"
     `include "cpu/besm6_core_pipe_ex.svh"
+    `include "cpu/besm6_core_pipe_ex2.svh"
     `include "cpu/besm6_core_pipe_xc.svh"
     `include "cpu/besm6_core_pipe_ex_wb.svh"
     `include "cpu/besm6_core_pipe_mem_wb.svh"
@@ -492,7 +507,13 @@ module besm6_core_pipe #(
         selfmod_k           = {ADDR_W{1'b0}};
         selfmod_h           = 1'b0;
         if (store_coh_valid) begin
-            if (id_ex_valid_q) begin
+            // Restart from the oldest younger instruction.  M3.1 adds EX2 in
+            // front of the old EX/ID/FIFO priority chain.
+            if (ex2_valid_q) begin
+                selfmod_redirect    = 1'b1;
+                selfmod_k           = ex2_k_q;
+                selfmod_h           = ex2_h_q;
+            end else if (id_ex_valid_q) begin
                 selfmod_redirect    = 1'b1;
                 selfmod_flush_id_ex = 1'b1;
                 selfmod_k           = id_ex_k_q;
@@ -546,8 +567,14 @@ module besm6_core_pipe #(
     assign wb_hold     = wb_store_wait || fatal_q || halted_q || fault_q ||
                          completion_held_i || fault_i || vec_entry_wait_q ||
                          irq_pre_hold || fpu_pending || fpu_busy;
+    // M3.1: while a multi-step stack or an extracode sits in EX2, freeze EX1
+    // and ID exactly as the old EX-stage hold did.  This keeps a younger
+    // instruction from entering EX1 during the extra stage and being captured
+    // twice.  EX2 itself still drains to MEM-WB unless WB is holding.
+    wire ex2_special_hold = (ex2_valid_q && ex2_stack_q) || ex2_ext_hold;
     assign ex_hold     = ex_mem_hold || stack_id_hold || ex_ext_hold ||
-                         wb_hold;
+                         wb_hold || ex2_special_hold;
+    // The extracode/stack EX2 cycle also freezes the fetch stream.
     assign pipe_hold   = ex_hold || wb_hold;
 
     always_ff @(posedge clk or posedge rst) begin
