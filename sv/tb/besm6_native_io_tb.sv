@@ -10,7 +10,8 @@
 //   * ГРП/МГРП and ПРП/МПРП clear/mask semantics, SLAVE, ОШМ;
 //   * READY/READY2, timer GRP bit 40, panel switch registers and request;
 //   * 032 ext32 printer escape, 014/015 control, 040..057 hammers;
-//   * Consul 0174/4174 and the minimal 0140/4100, 0143/4143/0153 path.
+//   * Consul 0174/4174 and the OS-Dubna Videoton console 0140/4155/4173 path;
+//   * the minimal 0140/4100, 0143/4143/0153 telegraph/multiplexor path.
 `timescale 1ns/1ps
 
 module tb_besm6_native_io;
@@ -590,6 +591,43 @@ module tb_besm6_native_io;
     cmd_write(6'o33, 15'o030, 48'd0);
     check(!prp[10], "033 030 clears the Consul 2 input bit");
     check(!prp[9], "033 030 clears the Consul 1 done bit");
+
+    // -------------------------------------------------------------------------
+    // Videoton/Consul operator console (OS Dubna).
+    //
+    // The golden SIMH trace executes `033 4155(13)` for the typed operator
+    // character and `033 0140` for the bit-serial console output.  The guest
+    // field is 4155; C (M16/M[020]) = 0o16 with ApplyC makes the machine EA
+    // 0o4173.  The core models C/ApplyC, so 4173 is the real path; 4155 is
+    // the C = 0 fallback.  Both read the same Consul 1 character source.
+    // -------------------------------------------------------------------------
+    consul_rx_data_i  = 8'hB4;   // KOI-7 '4' with even parity, as traced
+    consul_rx_valid_i = 2'b01;   // Consul 1 = operator console (T031)
+    @(posedge clk);
+    #1;
+    consul_rx_valid_i = 2'b00;
+    check(prp[11], "Consul 1 input sets PRP bit 12");
+    check(ready2_o[7], "Consul 1 READY2 bit 8 is ready");
+    cmd_read(6'o33, 15'o4155, v);
+    check(v[7:0] == 8'hB4, "033 4155 reads the Videoton/Consul 1 character");
+    check(!illegal, "033 4155 is a known read, not illegal");
+    check(!stub, "033 4155 is not a stub");
+    cmd_read(6'o33, 15'o4173, v);
+    check(v[7:0] == 8'hB4, "033 4173 reads the operator character (C=016 path)");
+    check(!illegal, "033 4173 is a known read, not illegal");
+    check(!stub, "033 4173 is not a punch-card stub");
+    check(prp[11], "033 4155/4173 leave PRP input pending for 033 030");
+    cmd_read(6'o33, 15'o4174, v);
+    check(v[7:0] == 8'hB4, "033 4174 reads the same Consul 1 source");
+    cmd_write(6'o33, 15'o030, 48'd0);
+    check(!prp[11], "033 030 clears the Consul 1 input bit");
+
+    // 0140 is the 24-line bit-serial channel register, not a byte port.
+    // Every 033 0140 write in the golden trace carries 0o1000 in ACC[23:0].
+    issue(6'o33, 15'o140, 48'h0000_0000_0200, 1'b1);
+    check(tty_out_we_o, "033 0140 console output strobe");
+    check(tty_out_o == 24'h000200, "033 0140 drives the 24-bit line register");
+    cmd_release();
 
     // -------------------------------------------------------------------------
     // Minimal telegraph and multiplexor path.

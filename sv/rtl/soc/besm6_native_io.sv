@@ -55,9 +55,18 @@
 //   display board, 0153 mux clear, 0174/0175 Consul print;
 //   reads: 4003/4004 disk status, 4030/4034 ПРП halves, 4031 READY,
 //   4035 ОШМ, 4100 telegraph poll, 4102 READY2, 4143 mux read,
-//   4174/4175 Consul read, 4177 display board.  Unsupported 033 addresses
-//   return 0 on read / no-op on write and pulse stub_o (real but stubbed) or
-//   illegal_o (unmapped).
+//   4155/4173 Videoton/Consul operator input, 4174/4175 Consul read,
+//   4177 display board.  Unsupported 033 addresses return 0 on read / no-op
+//   on write and pulse stub_o (real but stubbed) or illegal_o (unmapped).
+//
+// 033 4155 / 033 4173 are the OS Dubna operator-console input read.  The
+// golden SIMH trace shows the guest executes `033 4155(13)` (R13 = 0) with
+// the address modifier C = M16 = M[020] = 0o16 and ApplyC ("RUU_MOD_RK")
+// set, so the real effective address is 0o4155 + 0o16 = 0o4173.  The trace
+// labels the event by the instruction field, 4155.  Both readings are the
+// same one-character Consul 1 source: 4173 is the real OS path, 4155 is the
+// C = 0 fallback.  A read returns cons_rx0_q and, like 033 4174, does not
+// clear the PRP input-pending bit: the OS clears it with `033 030`.
 //
 // ---------------------------------------------------------------------------
 // Storage ports
@@ -489,6 +498,14 @@ module besm6_native_io #(
         7'o100: begin rd_val = {24'd0, tty_in_i}; rd_known = 1'b1; end
         7'o102: begin rd_val = {24'd0, ready2_w}; rd_known = 1'b1; end
         7'o143: begin rd_val = {32'd0, mux_rx_q}; rd_known = 1'b1; end
+        // OS Dubna operator console: the Videoton/Consul input character.
+        // The instruction field is 4155; C (M16/M[020]) = 0o16 and ApplyC
+        // make the real effective address 0o4173 (C# ModifiedInstructionAddress
+        // is modelled by besm6_address_unit).  Accept both: 4173 is the real
+        // OS path, 4155 is the C = 0 fallback.  Same one-character source and
+        // PRP behaviour as the parallel Consul read 033 4174.
+        7'o155: begin rd_val = {40'd0, cons_rx0_q}; rd_known = 1'b1; end
+        7'o173: begin rd_val = {40'd0, cons_rx0_q}; rd_known = 1'b1; end
         7'o174: begin rd_val = {40'd0, cons_rx0_q}; rd_known = 1'b1; end
         7'o175: begin rd_val = {40'd0, cons_rx1_q}; rd_known = 1'b1; end
         7'o177: begin rd_val = {24'd0, tableau_q}; rd_known = 1'b1; end
@@ -502,7 +519,7 @@ module besm6_native_io #(
         7'o70, 7'o71,
         7'o103, 7'o104, 7'o105, 7'o106, 7'o107,
         7'o115, 7'o117, 7'o150, 7'o154,
-        7'o170, 7'o171, 7'o172, 7'o173: begin
+        7'o170, 7'o171, 7'o172: begin
                 rd_val = 48'd0;
                 rd_known = 1'b1;
                 end
