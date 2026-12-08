@@ -186,6 +186,17 @@
     .clear_i(1'b0),
     .privileged_i(1'b1),
 
+    // Extracode policy.  In the native build the supervisor and the hosted
+    // wrapper both power up non-hosted, so every non-math extracode is routed
+    // to its guest vector.  The service-present bitmap stays all ones: the
+    // math sub-op policy (BESM6_MATH_HW_MASK) is the authoritative selector
+    // for E50..E56 and a cleared bitmap bit would otherwise mask a compiled-in
+    // sqrt/RTC service.  The hosted build keeps all services present.
+    .profile_hosted_i(~NATIVE_XC),
+    .sup_profile_hosted_i(~NATIVE_XC),
+    .service_present_i({80{1'b1}}),
+    .sup_service_present_i({80{1'b1}}),
+
     .boot_enable_i(1'b1),
     .boot_done_o(boot_done),
     .boot_error_o(boot_error),

@@ -53,6 +53,11 @@ module besm6_soc_monsys_top #(
   // bits (E57/E64/E70/E71) so disk/drum/print/terminal are real hardware and
   // E70 no longer traps to vector 0x140+70 (octal 0o570).
   input  logic [79:0] native_hw_service_mask_i = 80'd0,
+  // Runtime E50..E56 sub-op mask hook (see besm6_soc_complete_top).  Reset is
+  // the wrapper build mask; default no-write keeps existing machines intact.
+  input  logic [5:0]  math_hw_mask_i = 6'h3F,
+  input  logic        math_hw_mask_we_i = 1'b0,
+  output logic [5:0]  math_hw_mask_o,
   output logic        profile_hosted_o,
   output logic [79:0] service_present_o,
 
@@ -411,6 +416,9 @@ module besm6_soc_monsys_top #(
     .profile_hosted_i(profile_hosted_i),
     .service_present_i(service_present_i),
     .hardware_service_mask_i(native_hw_service_mask_i),
+    .math_hw_mask_i(math_hw_mask_i),
+    .math_hw_mask_we_i(math_hw_mask_we_i),
+    .math_hw_mask_o(math_hw_mask_o),
     .print_deferred_i(1'b1),
     .print_finish_now_i(print_finish_req),
     .print_finished_o(print_finished_unused),

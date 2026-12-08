@@ -85,6 +85,56 @@ package besm6_pkg;
   localparam logic [8:0] EX_VECTOR_20   = 9'h170;
   localparam logic [8:0] EX_VECTOR_21   = 9'h171;
 
+  // ---------------------------------------------------------------------------
+  // Math hardware policy.  A bit set means that class of E50..E56 sub-ops is
+  // implemented by the on-chip besm6_math service; a clear bit routes the
+  // request to the guest supervisor vector 0500+opcode instead.  The build-time
+  // default comes from BESM6_MATH_HW_MASK (decimal or sized literal); the
+  // native profile defaults to sqrt + RTC so the faithful machine keeps only
+  // sqrt and the board clock in hardware.
+  //
+  //   bit 0 SQRT    E50 000
+  //   bit 1 VALOPS  E50 007 floor and other value ops
+  //   bit 2 TRIG    sin/cos/atan/asin (E50 001..004, E51..E54)
+  //   bit 3 LOGEXP  log/exp (E50 005/006, E55/E56)
+  //   bit 4 FORMAT  parse 014, decimal format 017, plotter/other
+  //   bit 5 RTC     DATE 067, CTIME/STIME and the 070200 constants
+  // ---------------------------------------------------------------------------
+  localparam int MATH_HW_SQRT   = 0;
+  localparam int MATH_HW_VALOPS = 1;
+  localparam int MATH_HW_TRIG   = 2;
+  localparam int MATH_HW_LOGEXP = 3;
+  localparam int MATH_HW_FORMAT = 4;
+  localparam int MATH_HW_RTC    = 5;
+  localparam logic [5:0] MATH_HW_ALL       = 6'b111111;
+  localparam logic [5:0] MATH_HW_NATIVE    = 6'b100001;  // sqrt + rtc
+
+`ifdef BESM6_MATH_HW_MASK
+  `define BESM6_MATH_HW_DEFAULT `BESM6_MATH_HW_MASK
+`elsif BESM6_NATIVE_XC
+  `define BESM6_MATH_HW_DEFAULT 6'b100001
+`else
+  `define BESM6_MATH_HW_DEFAULT 6'b111111
+`endif
+
+  // E50 0xx subcommands that are cheap no-ops in the hosted reference.  They
+  // are grouped with RTC (they are mostly CTIME/STIME/date family) so a
+  // native machine can keep the small clock service without the formatter.
+  function automatic logic math_e50_noop(input logic [14:0] fn);
+    case (fn)
+      15'd52, 15'd57, 15'd61, 15'd62, 15'd66, 15'd67,
+      15'd130, 15'd131, 15'd133, 15'd136, 15'd139,
+      15'd28815, 15'd28819, 15'd28830, 15'd29331,
+      15'd29824, 15'd29833, 15'd29836, 15'd29838,
+      15'd29840, 15'd29841, 15'd29842,
+      15'd30848, 15'd31161, 15'd31163, 15'd31872:
+        math_e50_noop = 1'b1;
+      default:
+        math_e50_noop = 1'b0;
+    endcase
+  endfunction
+
+
   // Canonical opcode index from tools/besm6tape.py.  Short opcodes are
   // half[17:12] (0..63); long opcodes are 64 + half[18:15] (64..79).
   // The frozen v3 gate composite has a different long-bit convention; this

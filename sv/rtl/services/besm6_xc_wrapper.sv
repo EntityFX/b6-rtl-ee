@@ -103,7 +103,11 @@ module besm6_xc_wrapper #(
   // force a service off and take precedence over these parameters.
   parameter bit          ENABLE_MATH  = 1'b1,
   parameter bit          ENABLE_PRINT = 1'b1,
-  parameter bit          ENABLE_MEDIA = 1'b1
+  parameter bit          ENABLE_MEDIA = 1'b1,
+  // Which E50..E56 sub-op classes are built into besm6_math and selected by
+  // default.  BESM6_MATH_HW_MASK sets this; the native profile defaults to
+  // sqrt + RTC.  A clear bit routes that class to the guest vector 0500+op.
+  parameter logic [5:0]  MATH_HW_MASK = `BESM6_MATH_HW_DEFAULT
 ) (
   input  logic        clk,
   input  logic        rst,
@@ -125,6 +129,12 @@ module besm6_xc_wrapper #(
   // both profiles (the native E70 disk/drum hook); zero preserves the pure
   // guest-vector native policy.
   input  logic [79:0] hardware_service_mask_i = 80'd0,
+  // Runtime math sub-op mask.  It resets to MATH_HW_MASK, is ANDed with the
+  // build mask so software cannot enable an engine that was gated out, and
+  // can be written by a board CSR/menu.  The Tang board leaves it at reset.
+  input  logic [5:0]  math_hw_mask_i = 6'h3F,
+  input  logic        math_hw_mask_we_i = 1'b0,
+  output logic [5:0]  math_hw_mask_o,
 
   // CPU supervisor classification for the current extracode request.
   input  logic        xc_supervisor_i = 1'b0,
@@ -314,34 +324,13 @@ module besm6_xc_wrapper #(
   localparam logic [2:0] SEL_MEDIA = 3'd3;
   localparam logic [2:0] SEL_SYS   = 3'd4;
 
-  `include "services/besm6_xc_service_decls.svh"
-  `include "services/besm6_xc_state.svh"
-  `include "services/besm6_xc_supervisor.svh"
-  `include "services/besm6_xc_sys_tables.svh"
-  `include "services/besm6_xc_start_mux.svh"
-  `include "services/besm6_xc_mem_mux.svh"
-  `include "services/besm6_xc_mmio.svh"
-  `include "services/besm6_xc_fsm.svh"
   // -------------------------------------------------------------------------
-  // Time-of-day / elapsed-time clock (E50 067 DATE*, CTIME/STIME).
+  // Service build policy.  Defines are compatibility overrides: an explicit
+  // legacy restriction always wins over an enabled parameter.  This block is
+  // placed before the FSM includes so MATH_ENABLED can gate the sub-op policy.
+  // Defining both *_ONLY options retains the historical result: all three
+  // services are tied off.
   // -------------------------------------------------------------------------
-  besm6_rtc #(
-    .CLK_HZ   (CLK_HZ),
-    .DATE_INIT(RTC_INIT_DATE)
-  ) u_rtc (
-    .clk        (clk),
-    .rst        (rst),
-    .date_word_o(rtc_date_word),
-    .seconds_o  (rtc_seconds),
-    .tick_o     ()
-  );
-
-  // -------------------------------------------------------------------------
-  // Service instances.
-  // -------------------------------------------------------------------------
-  // Defines are compatibility overrides: an explicit legacy restriction
-  // always wins over an enabled parameter. Defining both *_ONLY options
-  // retains the historical result: all three services are tied off.
 `ifdef BESM6_EXTERNAL_SERVICES
   localparam bit LEGACY_MATH_ENABLED = 1'b0;
   localparam bit LEGACY_PRINT_ENABLED = 1'b0;
@@ -368,6 +357,34 @@ module besm6_xc_wrapper #(
   `endif
 `endif  // BESM6_EXTERNAL_SERVICES
 
+  localparam bit MATH_ENABLED = ENABLE_MATH && LEGACY_MATH_ENABLED;
+
+  `include "services/besm6_xc_service_decls.svh"
+  `include "services/besm6_xc_state.svh"
+  `include "services/besm6_xc_supervisor.svh"
+  `include "services/besm6_xc_math_policy.svh"
+  `include "services/besm6_xc_sys_tables.svh"
+  `include "services/besm6_xc_start_mux.svh"
+  `include "services/besm6_xc_mem_mux.svh"
+  `include "services/besm6_xc_mmio.svh"
+  `include "services/besm6_xc_fsm.svh"
+  // -------------------------------------------------------------------------
+  // Time-of-day / elapsed-time clock (E50 067 DATE*, CTIME/STIME).
+  // -------------------------------------------------------------------------
+  besm6_rtc #(
+    .CLK_HZ   (CLK_HZ),
+    .DATE_INIT(RTC_INIT_DATE)
+  ) u_rtc (
+    .clk        (clk),
+    .rst        (rst),
+    .date_word_o(rtc_date_word),
+    .seconds_o  (rtc_seconds),
+    .tick_o     ()
+  );
+
+  // -------------------------------------------------------------------------
+  // Service instances.
+  // -------------------------------------------------------------------------
   generate
     if (ENABLE_MATH && LEGACY_MATH_ENABLED) begin : g_math
   besm6_math u_math (

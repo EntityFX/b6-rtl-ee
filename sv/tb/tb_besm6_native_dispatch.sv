@@ -68,6 +68,7 @@ module tb_besm6_native_dispatch;
 
   logic [224:0] m_flat;
   integer errors, cases;
+  integer sweep_op;
 
   // Simple immediate service memory.
   assign mem_ready = mem_req;
@@ -80,7 +81,11 @@ module tb_besm6_native_dispatch;
   assign media_mem_wr_ready = 1'b1;
   assign media_mem_wr_error = 1'b0;
 
-  besm6_xc_wrapper dut (
+  besm6_xc_wrapper #(
+    // Pure all-off math policy for the native vector sweep: E50..E77 must all
+    // take the guest-vector route.  The sqrt+RTC policy has its own TB.
+    .MATH_HW_MASK(6'b000000)
+  ) dut (
     .clk(clk), .rst(rst), .clear_i(clear),
     .profile_hosted_i(profile_hosted),
     .profile_we_i(profile_we),
@@ -261,6 +266,27 @@ module tb_besm6_native_dispatch;
     chk(cap_done && !cap_trap && cap_vec_valid, "native *63 vector");
     chk(cap_vec == 9'h173, "native *63 address 0x173");
     chk(!cap_service && !cap_a_we, "native *63 no service/A");
+
+    // 5b. Native sweep: E50..E77 (canonical 40..63) plus E20/E21 (64/65)
+    //     each transfer to 0500+opcode / 0560 / 0561, complete with a vector,
+    //     and start no hosted service.  This is the original architecture:
+    //     every extracode is a control transfer, not a hardware operation.
+    for (sweep_op = 40; sweep_op <= 65; sweep_op = sweep_op + 1) begin
+      cases = cases + 1;
+      do_xc(sweep_op[6:0], 15'o1234, 48'h0);
+      $display("NATIVE_SWEEP op=%0o vector=%0o service=%0d trap=%0d",
+               sweep_op, cap_vec, cap_service, cap_trap);
+      chk(cap_done && !cap_trap && cap_vec_valid,
+          "native sweep must vector");
+      if (sweep_op == 64)
+        chk(cap_vec == 9'h170, "native sweep *20 address 0x170");
+      else if (sweep_op == 65)
+        chk(cap_vec == 9'h171, "native sweep *21 address 0x171");
+      else
+        chk(cap_vec == (9'h140 + sweep_op[8:0]),
+            "native sweep address 0x140+op");
+      chk(!cap_service && !cap_a_we, "native sweep no hosted service");
+    end
 
     // 6. Native unknown opcode traps (no vector, no service).
     cases = cases + 1;

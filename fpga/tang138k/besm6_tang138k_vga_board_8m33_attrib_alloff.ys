@@ -1,0 +1,90 @@
+# Tang 138K VGA/RGB666 BOARD-TOP mapped co-synthesis, native extracode, 8.33 MHz.
+#
+# Native extracode baseline.  Identical mapping recipe and clock profile to
+# besm6_tang138k_vga_board_8m33.ys, but every extracode is routed to a guest
+# supervisor vector (0500+opcode, 0560/0561 for *20/*21) and the hosted
+# math/print/media service logic is tied off.  This is the original BESM-6
+# architecture (control transfer to a supervisor handler), not the hosted
+# accelerator profile.
+#
+# Top:   besm6_tang138k_vga_board_top
+# CST:   fpga/tang138k/tang138k_dock_vga_rgb666.cst (40 pins)
+# SDC:   fpga/tang138k/tang138k_8m33_vga.sdc (8.333 MHz SoC / 25 MHz pixel)
+#
+# Differences from the hosted 8m33_vga recipe:
+#   -D BESM6_NATIVE_XC=1       selects NATIVE_XC=1 on the board top
+#   -G NATIVE_XC=1             explicit parameter (same effect; keeps a plain
+#                              -G override working without the define)
+#   -D BESM6_EXTERNAL_SERVICES=1 ties math/print/media off so the area
+#                              difference vs the hosted build is real, not
+#                              merely a bypassed-but-inferred service fabric.
+#
+# Clock profile (same as the hosted 8m33 build):
+#   clk_soc = 50 MHz / 6 = 8_333_333 Hz
+#   clk_pix = 50 MHz / 2 = 25_000_000 Hz
+#
+# The Gowin ABC9 prefix is identical to the hosted vga board recipe.
+#
+# Run from the repository root:
+#   pwsh -NoProfile -File fpga/tang138k/run_138k_full.ps1 `
+#     -Stage All -Profile 8m33_vga_native -RequireTimingGate
+#
+# Outputs (distinct from the hosted build):
+#   fpga/tang138k/logs/138k-8m33-vga-attrib-alloff/besm6_tang138k_vga_board_8m33_attrib-alloff.json
+#   fpga/tang138k/logs/138k-8m33-vga-attrib-alloff/stat-8m33-vga-native.json
+
+read_slang --single-unit --unroll-limit 16000 \
+  -D BESM6_NATIVE_XC=1 \
+  -D BESM6_EXTERNAL_SERVICES=1 \
+  -D BESM6_GOWIN_BUFG=1 \
+  -G NATIVE_XC=1 \
+  -f fpga/tang138k/besm6_tang138k.f \
+  fpga/tang138k/gowin_clkdiv_blackbox.sv \
+  --top besm6_tang138k_vga_board_top
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_sim.v
+read_verilog -specify -DTIMING=1 -lib +/gowin/cells_xtra_gw5a.v
+hierarchy -check -top besm6_tang138k_vga_board_top
+proc
+check
+opt_expr
+check
+opt_clean
+opt -nodffe -nosdff
+fsm
+opt
+wreduce
+peepopt
+opt_clean
+opt
+memory -nomap -no-rw-check
+memory_libmap -lib +/gowin/lutrams.txt -lib +/gowin/brams.txt
+techmap -map +/gowin/lutrams_map.v -map +/gowin/brams_map_gw5a.v
+opt -fast -mux_undef -undriven -fine
+memory_map
+opt -undriven -fine
+techmap -map +/techmap.v -map +/gowin/arith_map.v
+opt -fast
+iopadmap -bits -inpad IBUF O:I -outpad OBUF I:O -toutpad TBUF ~OEN:I:O -tinoutpad IOBUF ~OEN:O:I:IO A:top
+opt_clean
+dfflegalize -cell $_DFF_?_ 0 -cell $_DFFE_?P_ 0 -cell $_SDFFE_?P?P_ r -cell $_DFFE_?P?P_ r -cell $_DLATCH_?_ x -cell $_DLATCH_?P?_ x
+techmap -map +/gowin/cells_map.v
+techmap -map +/gowin/cells_latch.v
+opt_expr -mux_undef
+simplemap
+read_verilog -icells -lib -specify -DTIMING=1 +/abc9_model.v
+abc9 -maxlut 8 -W 500
+clean
+techmap -map +/gowin/cells_map.v
+opt_lut_ins -tech gowin
+hilomap -singleton -hicell VCC V -locell GND G
+clean
+# x is a don't-care; tie it to 0 so every DFF D has a real driver. This
+# removes the zero-driver DFFs that trip nextpnr create_passthrough_luts.
+setundef -zero
+autoname
+hierarchy -check
+check -noinit
+tee -q -o fpga/tang138k/logs/138k-8m33-vga-attrib-alloff/stat-8m33-vga-native.json stat -json
+stat
+blackbox =A:whitebox
+write_json fpga/tang138k/logs/138k-8m33-vga-attrib-alloff/besm6_tang138k_vga_board_8m33_attrib-alloff.json
