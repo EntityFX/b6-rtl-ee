@@ -94,6 +94,9 @@ in-flight документ. После его слияния `[planned]` зам�
   (бывший `hybrid-media-dpi.md`).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
   SoC-stub; evidence к `boot.md` (временно остаётся до Wave 2).
+- [`pult.md`](pult.md) — пульт БЭСМ-6: ТР1–ТР7, запаянная программа 9,
+  точные слова ПЗУ, последовательность загрузки DD, риск 32/35 зон и точки
+  интеграции (panel mux, native I/O drum DMA, старт `1000`).
 - [`tang138k-clocking.md`](tang138k-clocking.md) — SoC/pixel делители Tang 138K,
   порядок 8,33 → 16,67 → 20 (PLL) → 25/33 МГц, UART/SD/RTC-делители и
   рекомендуемый первый bitstream (8,33 МГц); плюс 32K-вариант
