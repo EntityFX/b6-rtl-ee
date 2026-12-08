@@ -21,9 +21,12 @@
     assign fifo_half      = fifo_head[1];
     assign fifo_fault     = fifo_head[0];
 
-    // Internal branch redirect resolved in EX.
+    // Internal branch redirect resolved in EX1 and latched into EX2.  The
+    // redirect is applied during EX2, i.e. from a register, so the 48-bit
+    // condition and the ALU are no longer in the redirect/FIFO cone (M3.1).
     logic                   ex_branch_take;
     logic [ADDR_W-1:0]      ex_branch_addr;
+    wire                    ex2_branch_redirect = ex2_valid_q && ex2_branch_take_q;
 
     // Store-to-fetch coherence.  A committed store (normal or a stack write
     // step) discards every younger in-flight instruction and the speculative
@@ -56,7 +59,8 @@
     // E67 arm branch: the pending xfer (or PreviousDebugAbort/cont fallback)
     // is taken at the E67 RETIRE, before the sequential half advance.
     wire wb_dbg_arm_redirect = wb_dbg_arm_branch;
-    wire int_redirect      = ex_branch_take || ex_ext_redirect;
+    wire int_redirect      = ex2_branch_redirect || ex_ext_redirect ||
+                             ex2_ext_redirect;
     wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
     // A debug abort owns the redirect over every other cause (C# DebugFire).
@@ -75,9 +79,12 @@
                                          ? {6'd0, ex_wb_ext_vector_addr_q}
                                      : wb_dbg_arm_redirect ? dbg_pending_addr_q
                                      : wb_sup_ret ? wb_sup_ret_k
+                                     : ex2_branch_redirect ? ex2_branch_addr_q
+                                     : ex2_ext_redirect
+                                         ? (ex2_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
                                      : ex_ext_redirect
                                          ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
-                                     : ex_branch_addr;
+                                     : ex2_branch_addr_q;
     wire if_redirect_h     = clear_i ? 1'b0
                                      : redirect_i ? redirect_h_i
                                      : dbg_abort_commit ? 1'b0

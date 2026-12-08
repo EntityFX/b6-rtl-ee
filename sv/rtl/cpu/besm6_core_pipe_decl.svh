@@ -43,11 +43,18 @@
     logic [WORD_W-1:0]   id_ex_y_q;
     logic [5:0]          id_ex_r_q;
 
+    // -----------------------------------------------------------------
+    // EX1: the combinational stage that follows ID/EX.  It owns the 48-bit
+    // logic ALU, the wide condition compares (branch), the M/EA target
+    // arithmetic and the operand memory-request intent.  None of these
+    // results are forwarded directly any more; they are registered at the
+    // EX1/EX2 boundary below.  This is what takes the ALU/condition cone out
+    // of the forwarding and redirect paths (M3.1).
+    // -----------------------------------------------------------------
     logic [WORD_W-1:0] ex_alu_result;
-    logic [WORD_W-1:0] ex_a_next;
-    logic [WORD_W-1:0] ex_y_next;
-    logic [5:0]        ex_r_next;
-    logic [ADDR_W-1:0] ex_m_next;
+    logic [ADDR_W-1:0] ex_m_sum_mm;      // M[target] + M[reg] (MS_M_PLUS_M)
+    logic [ADDR_W-1:0] ex_m_sum_pc;      // K + 1          (MS_PC)
+    logic [ADDR_W-1:0] ex_m_sum_m1;      // M[selected] + 1 (MS_M_PLUS_1)
     logic [3:0]        ex_m_write_addr;
     logic              ex_m_write_en;
     logic [ADDR_W-1:0] ex_m_write_b_next;
@@ -67,6 +74,80 @@
     logic              mem_ready;
     logic              ex_is_ext;
     logic              ex_is_fpu;
+
+    // -----------------------------------------------------------------
+    // EX1/EX2 register.  This is the new M3.1 pipeline register.  It carries
+    // the EX1 result payload plus the operands needed by the EX2 result
+    // select.  Forwarding, the branch redirect and MEM-WB all read this
+    // register, never the EX1 combinational ALU/condition.
+    // -----------------------------------------------------------------
+    logic              ex2_valid_q;
+    logic [23:0]       ex2_w_q;
+    logic [ADDR_W-1:0] ex2_k_q;
+    logic              ex2_h_q;
+    logic              ex2_fault_q;
+    logic              ex2_supported_q;
+    logic [OPCODE_W-1:0] ex2_opcode_q;
+    logic [ADDR_W-1:0] ex2_ea_field_q;
+    logic [ADDR_W-1:0] ex2_ea_q;
+    logic [3:0]        ex2_reg_q;
+    logic [2:0]        ex2_rmode_q;
+    logic              ex2_fp_active_q;
+    logic [4:0]        ex2_fp_op_q;
+    logic              ex2_extracode_q;
+    logic [WORD_W-1:0] ex2_ext_a_q;
+    logic              ex2_ext_r_we_q;
+    logic [5:0]        ex2_ext_r_q;
+    logic              ex2_ext_halt_q;
+    logic              ex2_ext_trap_q;
+    logic              ex2_ext_unsup_q;
+    logic              ex2_ext_vector_q;
+    logic [8:0]        ex2_ext_vector_addr_q;
+    logic              ex2_ext_skip_q;
+    logic              ex2_write_a_q;
+    logic              ex2_write_y_q;
+    logic              ex2_write_r_q;
+    logic              ex2_write_c_q;
+    logic              ex2_stack_q;
+    logic              ex2_operand_read_q;
+    logic              ex2_is_load_q;
+    logic              ex2_branch_take_q;
+    logic [ADDR_W-1:0] ex2_branch_addr_q;
+    logic [3:0]        ex2_m_write_addr_q;
+    logic              ex2_m_write_en_q;
+    logic [3:0]        ex2_m_write_b_addr_q;
+    logic [ADDR_W-1:0] ex2_m_write_b_next_q;
+    logic              ex2_m_write_b_en_q;
+    logic              ex2_store_q;
+    logic [ADDR_W-1:0] ex2_store_addr_q;
+    logic [WORD_W-1:0] ex2_store_data_q;
+    logic [WORD_W-1:0] ex2_operand_q;
+    logic [2:0]        ex2_a_source_q;
+    logic [2:0]        ex2_y_source_q;
+    logic [3:0]        ex2_m_source_q;
+    logic [2:0]        ex2_alu_op_q;
+    logic              ex2_predec_q;
+    logic [WORD_W-1:0] ex2_a_q;
+    logic [WORD_W-1:0] ex2_y_q;
+    logic [5:0]        ex2_r_q;
+    logic [ADDR_W-1:0] ex2_selected_m_q;
+    logic [ADDR_W-1:0] ex2_m_reg_q;
+    logic [ADDR_W-1:0] ex2_m_target_q;
+    logic [ADDR_W-1:0] ex2_m_ea_q;
+    logic [ADDR_W-1:0] ex2_c_applied_q;
+    logic [WORD_W-1:0] ex2_alu_result_q;
+    logic [ADDR_W-1:0] ex2_m_sum_mm_q;
+    logic [ADDR_W-1:0] ex2_m_sum_pc_q;
+    logic [ADDR_W-1:0] ex2_m_sum_m1_q;
+
+    // EX2 result-select outputs (combinational from the EX1/EX2 register).
+    // They feed the ID forwarding muxes and are latched into EX/MEM-WB.
+    logic [WORD_W-1:0] ex2_a_next;
+    logic [WORD_W-1:0] ex2_y_next;
+    logic [5:0]        ex2_r_next;
+    logic [ADDR_W-1:0] ex2_m_next;
+    logic              ex2_ext_hold;      // extracode still owns the fetch stream
+    logic              ex2_ext_redirect;
 
     // Extracode boundary wires.  besm6_extracode owns the req/done ABI state;
     // the pipeline only starts it in EX, holds EX until it finishes, and
