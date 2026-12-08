@@ -61,6 +61,7 @@
 | C#-покрытие | [csharp-coverage.md](csharp-coverage.md) | какие .dub исполняет C#-референс: 162/194 OK при 100M, причины TOOL_ERROR/LIMIT |
 | Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
 | Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog; ADR/audit/cleanup/deferred dispatcher (§15–§17) |
+| 50 MHz | [`roadmap-50mhz.md`](roadmap-50mhz.md) | план 50 МГц: конвейер 6–7 ступеней, синхронная память, vendor PLL/DSP, стадии M0–M3 и ворота |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |
 | Diagrams | [`diagrams/README.md`](diagrams/README.md) | SVG/PNG, генерация, дизайн-система |
 | Publications | [`papers/paper-fpga-besm6.md`](papers/paper-fpga-besm6.md), [`papers/paper-fpga-besm6-response.md`](papers/paper-fpga-besm6-response.md), [`papers/paper-besm6-chip.md`](papers/paper-besm6-chip.md), [`papers/paper-fpga-besm6-peer-review.md`](papers/paper-fpga-besm6-peer-review.md) | препринты и рецензия; не архитектурные документы |
