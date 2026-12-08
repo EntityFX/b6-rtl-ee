@@ -220,7 +220,9 @@ immediate-ready памяти, не board-измерение.
 
 - 128K×48 = 6.29 Mb > 6.12 Mb B-SRAM → on-chip массив для 128K **никогда не
   выбирается**.
-- DDR3 — явный non-functional seam: нужен Gowin DDR3 IP + word/burst bridge.
+- DDR3 — seam: word/burst-адаптер реализован и проверен в симуляции
+  (`besm6_gowin_ddr3_word_bridge`, [`ddr3-integration.md`](ddr3-integration.md)),
+  но для железа нужны Gowin DDR3 IP, P&R и CDC; по умолчанию мост fail-closed.
 - AE350 (SD/FAT/swap) описан, но в текущем PL-build не инстанцирован
   (пунктирная рамка).
 

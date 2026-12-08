@@ -23,7 +23,7 @@ FPGA, pinout Tang Mega Dock, определения сборок MIN/FULL, пу�
 | Контроллер памяти | `besm6_mem_controller.sv` | `ADDR_W` = 15/16/17 |
 | B-SRAM 32/64K | `besm6_mem_bsram.sv` | блочная RAM на чипе |
 | внешняя SRAM | `besm6_mem_extsram.sv` | 128K через дочернюю плату |
-| DDR3-шов | `besm6_mem_ddr3.sv` | заглушка, нужен вендорный IP |
+| DDR3-шов | `besm6_mem_ddr3.sv` | word-порт; адаптер проверен в sim, нужен вендорный IP и сборка — [`ddr3-integration.md`](ddr3-integration.md) |
 | SD SPI | `besm6_sd_spi.sv` | CMD0/8/55+ACMD41/58/16/17/24 |
 | Хранилище media на SD | `besm6_media_sd_store.sv` | 6 байт/слово, кэш страниц |
 | Маршрутизатор media | `besm6_media_router.sv` | барабаны (`addr < 0xC0000`) против плотных дисков на SD |

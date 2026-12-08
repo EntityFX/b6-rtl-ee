@@ -102,6 +102,10 @@ in-flight документ. После его слияния `[planned]` зам�
   рекомендуемый первый bitstream (8,33 МГц); плюс 32K-вариант
   (`besm6_tang138k_full_8m33_32k_top`, `MEM_PROFILE=0`) — реальная машина
   32768 слов, эксперимент по routing/fmax; supporting к `boards.md` §2.1.
+- [`ddr3-integration.md`](ddr3-integration.md) — протокол app-интерфейса
+  Gowin DDR3, адаптер 48-битное слово ↔ 256-битный beat (8-байтные слоты,
+  маски, beat-кэш), карта 1 МиБ региона 128K, вендорные шаги и bring-up gate;
+  проверен только адаптер с поведенческой моделью, не железо.
 - [`packer-readiness.md`](packer-readiness.md) — статический аудит mapped JSON
   против chipdb/`gowin_pack` для GW5AST-138C: перечень примитивов, BSRAM X9,
   CLKDIV2, DSP, routed-JSON checker и checklist перед `.fs`; не является `.fs`.

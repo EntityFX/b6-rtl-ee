@@ -162,7 +162,8 @@ module besm6_tang138k_top #(
   output logic        hpd_en_o,
 
   // 1 GB DDR3 on the SOM (raw pins; used only by MEM_PROFILE=2 backend 0).
-  output logic [13:0] ddr3_a,
+  // Two x16 devices: 32-bit DQ, 15-bit row, four byte lanes.
+  output logic [14:0] ddr3_a,
   output logic [2:0]  ddr3_ba,
   output logic        ddr3_cas_n,
   output logic        ddr3_cke,
@@ -173,10 +174,10 @@ module besm6_tang138k_top #(
   output logic        ddr3_reset_n,
   output logic        ddr3_we_n,
   output logic        ddr3_odt,
-  inout  wire  [15:0] ddr3_dq,
-  inout  wire  [1:0]  ddr3_dqs_p,
-  inout  wire  [1:0]  ddr3_dqs_n,
-  output logic [1:0]  ddr3_dm,
+  inout  wire  [31:0] ddr3_dq,
+  inout  wire  [3:0]  ddr3_dqs_p,
+  inout  wire  [3:0]  ddr3_dqs_n,
+  output logic [3:0]  ddr3_dm,
 
   // External 48-bit SRAM daughterboard (used only by MEM_PROFILE=2 backend 1).
   output logic [16:0] ext_sram_addr_o,

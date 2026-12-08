@@ -36,8 +36,8 @@ module besm6_mem_ddr3 #(
   output logic [47:0]        rdata_o,
   output logic               error_o,
 
-  // DDR3 device pins (1 GB SOM device, x16, two byte lanes).
-  output logic [13:0]        ddr3_a,
+  // DDR3 device pins (1 GB SOM, two x16 devices => 32-bit DQ, 15-bit row).
+  output logic [14:0]        ddr3_a,
   output logic [2:0]         ddr3_ba,
   output logic               ddr3_cas_n,
   output logic               ddr3_cke,
@@ -48,10 +48,10 @@ module besm6_mem_ddr3 #(
   output logic               ddr3_reset_n,
   output logic               ddr3_we_n,
   output logic               ddr3_odt,
-  inout  wire  [15:0]        ddr3_dq,
-  inout  wire  [1:0]         ddr3_dqs_p,
-  inout  wire  [1:0]         ddr3_dqs_n,
-  output logic [1:0]         ddr3_dm
+  inout  wire  [31:0]        ddr3_dq,
+  inout  wire  [3:0]         ddr3_dqs_p,
+  inout  wire  [3:0]         ddr3_dqs_n,
+  output logic [3:0]         ddr3_dm
 );
 `ifdef BESM6_SIM
   logic [47:0] mem [0:WORDS-1];
@@ -75,7 +75,7 @@ module besm6_mem_ddr3 #(
   assign error_o = 1'b0;
 
   // Keep the DDR3 pins defined and inactive in the behavioral model.
-  assign ddr3_a       = 14'd0;
+  assign ddr3_a       = 15'd0;
   assign ddr3_ba      = 3'd0;
   assign ddr3_cas_n   = 1'b1;
   assign ddr3_cke     = 1'b0;
@@ -86,7 +86,7 @@ module besm6_mem_ddr3 #(
   assign ddr3_reset_n = 1'b0;
   assign ddr3_we_n    = 1'b1;
   assign ddr3_odt     = 1'b0;
-  assign ddr3_dm      = 2'b00;
+  assign ddr3_dm      = 4'b0000;
 `else
   besm6_gowin_ddr3_word_bridge #(
     .WORDS(WORDS),

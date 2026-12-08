@@ -55,7 +55,7 @@
         .error_o(mem_error)
       );
 
-      assign ddr3_a       = 14'd0;
+      assign ddr3_a       = 15'd0;
       assign ddr3_ba      = 3'd0;
       assign ddr3_cas_n   = 1'b1;
       assign ddr3_cke     = 1'b0;
@@ -66,10 +66,10 @@
       assign ddr3_reset_n = 1'b0;
       assign ddr3_we_n    = 1'b1;
       assign ddr3_odt     = 1'b0;
-      assign ddr3_dm      = 2'b00;
-      assign ddr3_dq      = 16'bz;
-      assign ddr3_dqs_p   = 2'bz;
-      assign ddr3_dqs_n   = 2'bz;
+      assign ddr3_dm      = 4'b0000;
+      assign ddr3_dq      = 32'bz;
+      assign ddr3_dqs_p   = 4'bz;
+      assign ddr3_dqs_n   = 4'bz;
 
       assign ext_sram_addr_o = 17'd0;
       assign ext_sram_dq_io  = 48'bz;
@@ -145,7 +145,7 @@
       assign ext_dq_i       = ext_sram_dq_io;
       assign ext_sram_dq_io = ext_dq_oe ? ext_dq_o : 48'bz;
 
-      assign ddr3_a       = 14'd0;
+      assign ddr3_a       = 15'd0;
       assign ddr3_ba      = 3'd0;
       assign ddr3_cas_n   = 1'b1;
       assign ddr3_cke     = 1'b0;
@@ -156,10 +156,10 @@
       assign ddr3_reset_n = 1'b0;
       assign ddr3_we_n    = 1'b1;
       assign ddr3_odt     = 1'b0;
-      assign ddr3_dm      = 2'b00;
-      assign ddr3_dq      = 16'bz;
-      assign ddr3_dqs_p   = 2'bz;
-      assign ddr3_dqs_n   = 2'bz;
+      assign ddr3_dm      = 4'b0000;
+      assign ddr3_dq      = 32'bz;
+      assign ddr3_dqs_p   = 4'bz;
+      assign ddr3_dqs_n   = 4'bz;
       assign dbg_mem_ack   = dbg_mem_req;
       assign dbg_mem_rdata = 48'd0;
     end

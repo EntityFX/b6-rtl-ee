@@ -64,8 +64,9 @@ IO_PORT "led_o[7]" IO_TYPE=LVCMOS33 DRIVE=8 BANK=0;
 
 // ---------------------------------------------------------------------------
 // DDR3 SOM (MEM_PROFILE=2, MEM_128K_BACKEND=0): constrain only after the Gowin
-// DDR3 IP pin plan is generated.  DDR3 is a 1 GB x16 device; all pins need the
-// correct bank/IO_TYPE/timing constraints.
+// DDR3 IP pin plan is generated.  The SOM is 1 GB built from two x16 devices
+// (32-bit DQ, 15-bit row, four byte lanes); all pins need the correct
+// bank/IO_TYPE/timing constraints.
 //
 // IO_LOC "ddr3_a[0]"  ...
 // IO_LOC "ddr3_dq[0]" ...

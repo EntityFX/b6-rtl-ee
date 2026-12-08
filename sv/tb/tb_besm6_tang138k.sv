@@ -28,13 +28,13 @@ module tb_besm6_tang138k;
   logic uart_tx;
   logic sd_sclk, sd_mosi, sd_cs_n;
   logic [7:0] led;
-  logic [13:0] ddr3_a;
+  logic [14:0] ddr3_a;
   logic [2:0] ddr3_ba;
   logic ddr3_cas_n, ddr3_cke, ddr3_ck_p, ddr3_ck_n, ddr3_cs_n;
   logic ddr3_ras_n, ddr3_reset_n, ddr3_we_n, ddr3_odt;
-  wire [15:0] ddr3_dq;
-  wire [1:0] ddr3_dqs_p, ddr3_dqs_n;
-  logic [1:0] ddr3_dm;
+  wire [31:0] ddr3_dq;
+  wire [3:0] ddr3_dqs_p, ddr3_dqs_n;
+  logic [3:0] ddr3_dm;
 
   logic [16:0] ext_addr;
   wire [47:0] ext_dq;
