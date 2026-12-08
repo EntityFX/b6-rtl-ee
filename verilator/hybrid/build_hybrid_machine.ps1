@@ -457,7 +457,12 @@ if (-not $buildNeeded) {
             "-Wno-fatal", "-I$RepoFwd/sv/rtl",
             "-CFLAGS", "-D_GLIBCXX_USE_CXX11_ABI=0",
             "-LDFLAGS", "-static"
-        ) + $defines + $splitArgs + $traceArgs + @(
+        )
+        if ($Keyboard) {
+            # sim_hybrid_main.cpp uses GDI/user32 for the Win32 window.
+            $genArgs += @("-LDFLAGS", "-lgdi32", "-LDFLAGS", "-luser32")
+        }
+        $genArgs += $defines + $splitArgs + $traceArgs + @(
             "-O$Opt", "--top-module", "besm6_machine_tb", "--Mdir", $OutFwd
         ) + $rtl + $tb + $cpp
         $r = Invoke-Watched $Verilator $genArgs (Join-Path $Out "build.log")

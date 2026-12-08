@@ -753,7 +753,24 @@ ServiceResult MediaModel::e57_assign(uint32_t ea, uint64_t a) {
     return ok(static_cast<uint64_t>(unit), true);
   }
 
-  return fail("E57 ASSIGN: volume id not found in catalog", false);
+  // C# parity: TapeMountService.MountTape creates an empty writable/read-only
+  // disk when no tape image matches the requested id.  2048 reaches this path
+  // after a few moves; without it the hybrid machine traps with
+  // "E57 ASSIGN: volume id not found in catalog" while C# runs to STOP.
+  // The new volume occupies an absent, unowned dense slot and joins the
+  // catalog so later ASSIGN/FIND calls see the same id.
+  {
+    const int dst = lowest_absent_unowned_slot();
+    if (dst < 0)
+      return fail("E57 ASSIGN: no absent free slot for an empty volume", false);
+    zero_slot(dst);
+    catalog_[dst].id = a & kWordMask;
+    catalog_[dst].present = true;
+    catalog_[dst].writable = write;
+    commit_mount(idx, a, write, dst, kDiskZones, false, true);
+    last_attach_.kind = 1;
+    return ok(static_cast<uint64_t>(unit), true);
+  }
 }
 
 ServiceResult MediaModel::e57_release(uint32_t ea, uint64_t a) {
