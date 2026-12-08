@@ -77,7 +77,56 @@
       assign ext_sram_cs_n_o = 1'b1;
       assign ext_sram_oe_n_o = 1'b1;
       assign ext_sram_we_n_o = 1'b1;
-    end else if (MEM_128K_BACKEND == 0) begin : g_ddr3
+    end
+`ifdef BESM6_MEM_SIM128K
+    // Simulation-only 128K backend for OS Dubna.  Select it by compiling the
+    // board top with -DBESM6_MEM_SIM128K; it is never part of a synthesis
+    // filelist (besm6_mem_sim128k itself fails closed under SYNTHESIS).
+    else if (MEM_PROFILE >= 2) begin : g_sim128k
+      besm6_mem_sim128k #(
+        .WORDS(MEM_WORDS),
+        .ADDR_W(PHYS_ADDR_W)
+      ) u_mem (
+        .clk(clk_soc),
+        .rst(rst_mem),
+        .req_i(sram_req),
+        .write_i(sram_write),
+        .addr_i(sram_addr),
+        .wdata_i(sram_wdata),
+        .be_i(sram_be),
+        .ready_o(sram_ready),
+        .rdata_o(sram_rdata),
+        .error_o(sram_error)
+      );
+
+      assign ddr3_a       = 14'd0;
+      assign ddr3_ba      = 3'd0;
+      assign ddr3_cas_n   = 1'b1;
+      assign ddr3_cke     = 1'b0;
+      assign ddr3_ck_p    = 1'b0;
+      assign ddr3_ck_n    = 1'b1;
+      assign ddr3_cs_n    = 1'b1;
+      assign ddr3_ras_n   = 1'b1;
+      assign ddr3_reset_n = 1'b0;
+      assign ddr3_we_n    = 1'b1;
+      assign ddr3_odt     = 1'b0;
+      assign ddr3_dm      = 2'b00;
+      assign ddr3_dq      = 16'bz;
+      assign ddr3_dqs_p   = 2'bz;
+      assign ddr3_dqs_n   = 2'bz;
+
+      assign ext_sram_addr_o = 17'd0;
+      assign ext_sram_dq_io  = 48'bz;
+      assign ext_sram_be_n_o = 6'h3F;
+      assign ext_sram_cs_n_o = 1'b1;
+      assign ext_sram_oe_n_o = 1'b1;
+      assign ext_sram_we_n_o = 1'b1;
+
+      assign dbg_mem_ack   = dbg_mem_req;
+      assign dbg_mem_rdata = 48'd0;
+    end
+`endif
+    else if (MEM_128K_BACKEND == 0) begin : g_ddr3
       besm6_mem_ddr3 #(
         .WORDS(MEM_WORDS),
         .ADDR_W(PHYS_ADDR_W)

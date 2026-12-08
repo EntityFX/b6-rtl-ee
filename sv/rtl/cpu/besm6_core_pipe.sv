@@ -265,6 +265,21 @@ module besm6_core_pipe #(
     output logic [1:0]             mmu_fault_kind_o,
     output logic [4:0]             mmu_fault_page_o,
 
+    // Minimal 002 «рег» commit observation for the SoC native-I/O mirror.
+    // The core still owns the architectural RP/RZ/MGRP/GRP/RUU state; this
+    // only publishes the retire-time write so a SoC can mirror 036/037 into
+    // besm6_native_io without changing pipeline behaviour.
+    output logic                   reg002_we_o,
+    output logic [7:0]             reg002_addr_o,
+    output logic [47:0]            reg002_data_o,
+
+    // Guest-vector retire tag.  Pulses on the exact instruction whose
+    // extracode vector is being applied, with its K/H.  A SoC can use this to
+    // replace the vector branch without pattern-matching opcodes.
+    output logic                   ext_vector_commit_o,
+    output logic [14:0]            ext_vector_commit_k_o,
+    output logic                   ext_vector_commit_h_o,
+
     // Supervisor ABI observability (C# SupervisorControl).  M27 is only
     // written by IRQ entry (M3b2b); M26 and M23 are exercised here.
     output logic [1:0]             sup_mode_o,
@@ -851,6 +866,18 @@ module besm6_core_pipe #(
     assign mmu_fault_o       = mmu_trap_q;
     assign mmu_fault_kind_o  = mmu_fault_kind_q;
     assign mmu_fault_page_o  = mmu_fault_page_q;
+
+    // 002 write commit mirror.  mmu002_q==1 means the core accepted the 002
+    // write itself; the address/data are the same values the core's MMU/ГРП
+    // path commits on this edge.
+    assign reg002_we_o   = retire && (ex_wb_mmu002_q == 2'd1);
+    assign reg002_addr_o = ex_wb_ea_q[7:0];
+    assign reg002_data_o = ex_wb_a_q;
+
+    // Exact guest-vector retire tag (see wb_ext_vector in this file).
+    assign ext_vector_commit_o   = wb_ext_vector;
+    assign ext_vector_commit_k_o = ex_wb_k_q;
+    assign ext_vector_commit_h_o = ex_wb_h_q;
 endmodule
 
 `endif  // BESM6_CORE_PIPE_SV
