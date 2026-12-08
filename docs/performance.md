@@ -1885,27 +1885,35 @@ BCD4 + 4-chunk ×10 (print OOC 82 → 50), half-word reuse в fetch (`w_fetch`
 
 ### 2026-12-08: что именно ограничивает частоту
 
-Разбор `critical_paths` из routed-отчёта `pnr-20261208-013906`:
+Разбор `critical_paths` из routed-отчёта `pnr-20261208-013906` **по полю
+`sources`** (имена ячеек вроде `u_video...` — артефакт Yosys `autoname`, им
+верить нельзя):
 
-| Домен | Путь | Вывод |
+| Домен | Источник в `sources` | Вывод |
 |---|---|---|
-| `clk_soc` | `u_video_ui` → `u_video` (`dump_ready_q`/`cycles_digits` → `page_wdata`) | лимитер — **видео-формирователь** статуса/дампа, не CPU |
-| `clk_pix` | `u_video.page_wdata` | видео же, 31.33 MHz |
+| `clk_soc` | `services/media/besm6_media_floor_functions.svh:60,69` (`ra >> sh`, `(64'd1 << sh) - 1`) | лимитер — **E57 floor** в media (55.4 нс), не видео и не CPU |
+| `clk_pix` | `video/besm6_video_debug_functions.svh`, `besm6_video_number_functions.svh` (page formatter) | видео-формирователь, 31.33 MHz |
 | `clk_50m` | делитель такта | 519 MHz, не лимитер |
 
-То есть CPU сейчас **быстрее обвязки**. Но и запас ядра конечен:
+Поправка: ранняя версия этого раздела называла лимитером `clk_soc` видео —
+это было неверно; `sources`-теги показывают media-floor.
 
-- OOC ядра `besm6_core_pipe_ooc` на GW5AST-138C измерен как **20.31 MHz**
-  (см. §1.2, с hold-предупреждениями). Значит даже после разрыва видео-конуса
-  полная машина на текущем RTL упирается примерно в **20 MHz**, а не в 25/33.
-- 25 MHz и выше требуют уже оптимизации CPU (EX hazard / flush / redirect,
-  FPU) после видео-шага.
+Что уже сделано по `clk_pix`: узкая беззнаковая арифметика цифр в
+`besm6_video_number_functions.svh` / `besm6_video_status_functions.svh`.
+OOC `besm6_video_text` (WIDE128, `synth_gowin gw5a`): самая длинная цепочка
+**81 → 51** ячейка, LUT1–4 **11 105 → 9 693 (−1 412)**, DFF без изменений;
+отрисовка бит-в-бит (экранные тесты). Это ещё `clk_pix`, не `clk_soc`.
+
+Запас ядра конечен: OOC `besm6_core_pipe_ooc` на GW5AST-138C измерен как
+**20.31 MHz** (§1.2, с hold-предупреждениями). То есть после floor-фикса
+полная машина на текущем RTL упрётся примерно в **20 MHz**, а не в 25/33;
+25 MHz и выше требуют оптимизации CPU (EX hazard / flush / redirect, FPU).
 
 План по частоте (порядок и ворота):
 
 | # | Шаг | Ожидание | Класс |
 |---|---|---|---|
-| 1 | Зарегистрировать входы видео-формирователя (dump/status → `page_wdata`) | 18 → ~20 MHz | estimate; измеряется P&R |
+| 1 | Разбить `b6_floor` на 2 ступени (регистр между нормализацией/сдвигом и финальным шифратором) | 18 → ~20+ MHz | estimate; измеряется P&R |
 | 2 | Разорвать следующий путь CPU (EX hazard/redirect) | 25 MHz | estimate; измеряется P&R |
 | 3 | Hold: single-clock или vendor Gowin EDA | closure | без этого нет board-claim |
 | 4 | 33.3 MHz: domain split + pipelined memory | projection | [`domain-split-66mhz.md`](domain-split-66mhz.md) |
