@@ -94,6 +94,8 @@ PROGRAM_RETIRES = {
     19: 12, 20: 16, 21: 12, 22: 12, 25: 20, 26: 24,
     29: 20, 30: 20, 31: 20, 32: 20, 33: 20, 34: 20, 35: 20, 36: 20,
     37: 20, 38: 20, 39: 20, 40: 24,
+    # Native 033 left-half command: the right-half VTM must still execute.
+    50: 8,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 
@@ -230,10 +232,12 @@ class LockstepTbTests(unittest.TestCase):
                 )
                 output = run.stdout + run.stderr
                 self.assertEqual(run.returncode, 0, output)
-                self.assertIn(
-                    f"PIPE_LOCKSTEP PASS prog={program} retired={retires}",
-                    run.stdout, output,
+                expected = (
+                    f"PIPE_NATIVE_HALF PASS retired={retires}"
+                    if program == 50
+                    else f"PIPE_LOCKSTEP PASS prog={program} retired={retires}"
                 )
+                self.assertIn(expected, run.stdout, output)
                 self.assertNotIn("FIRST_DIVERGENCE", output)
                 self.assertNotIn(": FAIL", output)
 

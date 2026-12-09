@@ -61,6 +61,13 @@
     wire wb_dbg_arm_redirect = wb_dbg_arm_branch;
     wire int_redirect      = ex2_branch_redirect || ex_ext_redirect ||
                              ex2_ext_redirect;
+    // An EX/EX2 extracode holds the fetch stream.  Guest E50..E77 consume the
+    // right half of a left-half instruction, so the resume point is the next
+    // word.  Native/supervisor 002/032/033 are ordinary half-word
+    // instructions: a left-half command resumes at the right half.
+    wire ex_ext_next_word  = (id_ex_opcode_q >= OP_S50) &&
+                             (id_ex_opcode_q <= OP_S77) || id_ex_h_q;
+    wire ex2_ext_next_word = ex2_ext_skip_q || ex2_h_q;
     wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).
     // A debug abort owns the redirect over every other cause (C# DebugFire).
@@ -86,9 +93,15 @@
                                      : wb_sup_ret ? wb_sup_ret_k
                                      : ex2_branch_redirect ? ex2_branch_addr_q
                                      : ex2_ext_redirect
-                                         ? (ex2_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
+                                         ? (ex2_k_q +
+                                            (ex2_ext_next_word
+                                             ? {{(ADDR_W-1){1'b0}}, 1'b1}
+                                             : {ADDR_W{1'b0}}))
                                      : ex_ext_redirect
-                                         ? (id_ex_k_q + {{(ADDR_W-1){1'b0}}, 1'b1})
+                                         ? (id_ex_k_q +
+                                            (ex_ext_next_word
+                                             ? {{(ADDR_W-1){1'b0}}, 1'b1}
+                                             : {ADDR_W{1'b0}}))
                                      : ex2_branch_addr_q;
     wire if_redirect_h     = clear_i ? 1'b0
                                      : mmu_trap_entry ? 1'b0
@@ -100,6 +113,10 @@
                                      : psw_redirect ? mmu_next_h
                                      : selfmod_redirect ? selfmod_h
                                      : wb_sup_ret ? wb_sup_ret_h
+                                     : ex2_ext_redirect
+                                         ? (ex2_ext_next_word ? 1'b0 : 1'b1)
+                                     : ex_ext_redirect
+                                         ? (ex_ext_next_word ? 1'b0 : 1'b1)
                                      : 1'b0;
 
     logic                   pipe_hold;
