@@ -34,9 +34,10 @@ module besm6_arch_regs (
   input  logic [4:0]               m_write_addr_b_i,
   input  logic                     m_write_b_i,
   // PSW (M[021]) write policy is owned by the core; 021 can also be written
-  // through the M index port by ATI/STI.  spsw_i is the hardware SPSW image
-  // (M[027]) for reads; it is kept by the core so the legacy C# M23 saved
-  // flags stay bit-exact.
+  // through the M index port by ATI/STI.  SPSW (M[027]) is a normal
+  // architectural register here (sup_flags_q): it is read back through the
+  // M index port, written by MTJ/ATI/STI, saved on interrupt/extracode entry,
+  // and consumed by the IJ return.
   input  logic                     psw_we_i = 1'b0,
   input  logic [14:0]              psw_next_i = 15'd0,
   // Power-on/clear PSW image.  The historical legacy core uses 0o20017
@@ -44,7 +45,6 @@ module besm6_arch_regs (
   // SIMH image 0o2017 (15'h040F, БлПр at bit 10).  The pipeline selects it from
   // kernel_abi_i; every other instantiation keeps the legacy default.
   input  logic [14:0]              psw_reset_i = 15'h200F,
-  input  logic [14:0]              spsw_i = 15'd0,
   output logic [14:0]              psw_o,
   input  logic                     write_a_i,
   input  logic                     write_y_i,
@@ -113,8 +113,9 @@ module besm6_arch_regs (
   output logic [3:0]               reg_observed_o,
   output logic [224:0]             m_flat_o,
   // Supervisor half of the register file (M16..M31).  M17 is PSW, M23 is the
-  // hardware SPSW (spsw_i), M26/M27 are ERET/IRET.  Exported separately so the
-  // existing 225-bit m_flat_o contract (M1..M15) is unchanged.
+  // architectural SPSW (sup_flags_q), M26/M27 are ERET/IRET.  Exported
+  // separately so the existing 225-bit m_flat_o contract (M1..M15) is
+  // unchanged.
   output logic [239:0]             m_hi_flat_o
 );
   import besm6_pkg::*;
@@ -157,6 +158,10 @@ module besm6_arch_regs (
   localparam logic [1:0]  SUP_MODE_EXTRACODE    = 2'd1;
   localparam logic [1:0]  SUP_MODE_INTERRUPT    = 2'd2;
   localparam logic [14:0] SUP_ADDRESS_CONTROLS  = 15'h0403;
+  // SIMH power-on M[SPSW] (besm6_cpu.c reset): MMAP|PROT disable, Extracode
+  // mode, and БлПр set = 0o2007.  The SPSW register must have a sane reset
+  // value because IJ restores the PSW from it unconditionally.
+  localparam logic [14:0] SUP_FLAGS_RESET      = 15'o2007;
 
   logic [14:0] sup_status_q;
   logic [1:0]  sup_mode_q;
@@ -204,7 +209,7 @@ module besm6_arch_regs (
     if (mi == 17)
       assign m_hi_flat_o[(mi-16)*15 +: 15] = psw_q;
     else if (mi == 23)
-      assign m_hi_flat_o[(mi-16)*15 +: 15] = spsw_i;
+      assign m_hi_flat_o[(mi-16)*15 +: 15] = sup_flags_q;
     else if (mi == 26)
       assign m_hi_flat_o[(mi-16)*15 +: 15] = sup_m26_q;
     else if (mi == 27)
@@ -227,7 +232,7 @@ module besm6_arch_regs (
       reg_observed_o <= 4'd0;
       sup_status_q <= 15'd0;
       sup_mode_q   <= SUP_MODE_MATHEMATICAL;
-      sup_flags_q  <= 15'd0;
+      sup_flags_q  <= SUP_FLAGS_RESET;
       sup_m26_q    <= 15'd0;
       sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;
@@ -246,7 +251,7 @@ module besm6_arch_regs (
       reg_observed_o <= 4'd0;
       sup_status_q <= 15'd0;
       sup_mode_q   <= SUP_MODE_MATHEMATICAL;
-      sup_flags_q  <= 15'd0;
+      sup_flags_q  <= SUP_FLAGS_RESET;
       sup_m26_q    <= 15'd0;
       sup_m27_q    <= 15'd0;
       for (int i = 1; i <= 15; i++) m_q[i] <= 15'd0;

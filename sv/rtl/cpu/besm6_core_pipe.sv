@@ -614,7 +614,21 @@ module besm6_core_pipe #(
     // Single data port arbitration: a MEM-WB stack step owns it while it runs;
     // otherwise a pending committing store or the EX read owns it.  The
     // request is a valid/ready transaction and is held until data_ready_i.
-    assign data_req_o   = mem_req_pending;
+    //
+    // SoC contract (besm6_bus): after a completion the master must drop req
+    // for at least one cycle before a new transaction, otherwise the bus's
+    // no-reissue latch blocks it.  The pipeline's data port is a combinational
+    // mux, so a store retiring while the younger load already owns the port
+    // would keep req continuously high with a *different* address (the OS
+    // 0o72164 `ATX 72212` -> `XTA 757` sequence), deadlocking the bus.  Force
+    // one turnaround cycle after every accepted data transaction.
+    logic data_port_gap_q;
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst)          data_port_gap_q <= 1'b0;
+        else if (clear_i) data_port_gap_q <= 1'b0;
+        else              data_port_gap_q <= mem_req_pending && mem_ready;
+    end
+    assign data_req_o   = mem_req_pending && !data_port_gap_q;
     assign data_write_o = mem_write_pending;
     assign data_addr_o  = mmu_data_paddr[ADDR_W-1:0];
     assign data_paddr_o = mmu_data_paddr;
@@ -797,7 +811,6 @@ module besm6_core_pipe #(
         .psw_we_i(psw_we),
         .psw_next_i(psw_next),
         .psw_reset_i(abi_sup ? 15'h040F : 15'h200F),
-        .spsw_i(spsw_q),
         .psw_o(psw_arch),
         .write_a_i(commit_write_a && ex_wb_supported_q),
         .write_y_i(commit_write_y && ex_wb_supported_q),
@@ -889,7 +902,7 @@ module besm6_core_pipe #(
     assign mmu_ruu_ctrl_o    = ruu_ctrl_q;
     assign mmu_eret_o        = mmu_eret_q;
     assign mmu_eret_valid_o  = mmu_eret_valid_q;
-    assign mmu_spsw_o        = spsw_q;
+    assign mmu_spsw_o        = sup_saved_flags;
     assign mmu_fault_o       = mmu_trap_q;
     assign mmu_fault_kind_o  = mmu_fault_kind_q;
     assign mmu_fault_page_o  = mmu_fault_page_q;

@@ -2071,3 +2071,138 @@ L1VL_GRP/MGRP: grp=0x300000000200 mgrp=0x0090A0000800
 **633 теста, 4 pre-existing падения, 10 skip**; падения те же
 (`test_besm6_rtl::port_names`, `test_besm6_rtl::datapath_contracts`,
 `test_docs_status`, `test_make_tang60b_sd` 23-vs-13).
+
+## SPSW/IJ restore: единый M027 и turnaround шины данных (`opt/ij`)
+
+Ветка `opt/ij`, worktree `C:\projects\b6-rtl-ee-opt-ij`, база `b751a90`.
+P&R и commit не выполнялись.
+
+### 1. Трассировка `psw_saved_valid_q`
+
+Флаг `psw_saved_valid_q` (внутренний, не архитектурный) ставился в трёх
+местах и снимался в одном:
+
+* `mmu_trap_entry` (внутренний trap/IRQ-вход) — `1`;
+* `irq_take && abi_sup` (внешний IRQ) — `1`;
+* EnterExtracode — `1`;
+* программная запись `MTJ 027` (`wb_m_write_23`) — `1`;
+* `sup_ret_take` (IJ) — `0`.
+
+**`STI 027` его не ставил.** Именно так OS Dubna восстанавливает SPSW в
+контексте `0o1460..0o1465`: значение приходит через второй M-порт
+(`wb_stack_m_b_*`), а `wb_m_write_23` требовал `!ex_wb_stack_q`. Поэтому к
+`0o1257 IJ` флаг был `0`, хотя `spsw_q` уже содержал `0o13` (его записал
+`MTJ 027(M14)` на предыдущем входе). RTL пропускал восстановление, PSW
+оставался `0o2013` (БлПр=1), и таймер не мог разбудить idle-монитор.
+
+### 2. Расхождение RTL с SIMH `case 0320`
+
+SIMH не имеет понятия «valid»: `IJ` всегда делает
+
+```c
+M[PSW] = (M[PSW] & PSW_WRITE_WATCH) |
+         (M[SPSW] & (SPSW_INTR_DISABLE|SPSW_MMAP_DISABLE|SPSW_PROT_DISABLE));
+```
+
+и берёт режим/полушарие из `M[SPSW]` (`SPSW_EXTRACODE|SPSW_INTERRUPT`,
+`SPSW_RIGHT_INSTR`). В RTL было две копии SPSW:
+
+* `arch_regs.sup_flags_q` — архитектурный M027: его читают `ITA/ITS`,
+  пишут `MTJ/ATI/STI`, он же используется для возврата режима/статуса;
+* `besm6_core_pipe_mmu.svh::spsw_q` — «аппаратный» дубль, который обновляли
+  только trap/IRQ/extracode и `MTJ 027`, но **не** `STI 027`; `IJ`
+  восстанавливал PSW именно из него и только при `psw_saved_valid_q=1`.
+
+То есть архитектурная запись SPSW (`STI 027`) и источник восстановления
+(`spsw_q`) расходились. SIMH-верного «valid» нет, поэтому гейт убран.
+
+### 3. Исправление
+
+* `besm6_arch_regs.sv`: M027 — единственный владелец `sup_flags_q`;
+  `m_hi_flat_o[23]` читает `sup_flags_q` (порт `spsw_i` удалён); reset
+  M[SPSW] = `0o2007` (SIMH `MMAP|PROT|EXTRACODE|INTR_DISABLE`). Запись
+  через оба M-порта (`MTJ/ATI` и `STI`) обновляет один и тот же регистр.
+* `besm6_core_pipe_mmu.svh`: убраны `spsw_q`, `spsw_on_irq/ext`,
+  `psw_saved_valid_q` и `wb_m_write_23`. `IJ` (`spsw_restore_now =
+  sup_ret_take && (mmu_fault_entry_valid_q || abi_sup)`) безусловно
+  восстанавливает PSW из `sup_saved_flags & 0o2003` и `ruu_q[3:2]` из
+  `sup_saved_flags[3:2]`; `mmu_spsw_o = sup_saved_flags`. `M[SPSW]` при
+  `IJ` не меняется, как в SIMH.
+* `sup_capture_flags` оставлен на `sup_status_q` (это уже проверенный
+  контракт `native_supervisor_return`); менять формулу входа не
+  потребовалось.
+
+### 4. Зависание `0o72164` — это не IJ, а протокол шины данных
+
+После снятия гейта PSW корректно становился `0o13`, CPU возвращался в
+idle-код и исполнял `0o72163 R ATX 72212` (запись) → `0o72164 L XTA 757`
+(чтение). Оба используют **один** порт данных CPU:
+
+```text
+L1VL_STALL ... k=0o72164 h=0 ifv=1 idv=1 ex2v=0 wbv=0
+L1VL_PIPE2  rreq=1 racc=0 rdone=0 ... mrep=1 mwrp=0 wbhold=0 e2hold=1
+L1VL_BUS    bus_state=0(IDLE) sel_q=0 q_addr=0o72212 ddone=1
+```
+
+`mem_req_pending` (и `data_req_o`) оставался высоким без паузы между
+store и load. Шина `besm6_bus` требует после завершения **опустить req
+хотя бы на такт** (latch `data_done_q` «no re-issue»); для fetch это
+учтено сравнением адреса, для data — нет. Смена адреса при непрерывном
+`req` навсегда блокировала выдачу чтения: `mc` IDLE, `data_done_q=1`,
+новых транзакций нет → `ex2_local_hold`, `retired` стоит.
+
+Исправление — в CPU, по контракту шины (`besm6_core_pipe.sv`):
+
+```systemverilog
+logic data_port_gap_q;
+always_ff @(posedge clk or posedge rst)
+  if (rst || clear_i) data_port_gap_q <= 1'b0;
+  else                data_port_gap_q <= mem_req_pending && mem_ready;
+assign data_req_o = mem_req_pending && !data_port_gap_q;
+```
+
+После каждой принятой транзакции порт данных даёт один такт `req=0`;
+`data_done_q` сбрасывается, следующая (в т.ч. чтение по другому адресу)
+выдаётся штатно. Это не маскировка: восстановлен документированный
+контракт мастера, который комбинационный mux порта нарушал.
+
+### 5. Новый результат L1 и следующий блокер
+
+Pristine images, TR7 из `boot_dubna-25.b6`, `--timer-instr-period=4000`,
+`--max-cycles=300000000`:
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=299853250 pc=0o73445 h=0
+             halt=0 trap=0 unsup=0 retired=41941175
+L1VL_TIMER_TOTAL ticks=10485 ... irq_rises=9635
+L1VL_KEY DISP_4074=2588 K_501=2588 CONS_4135=14276 DIAG_4147=1261
+L1VL_KEY EXT_5446=1338 hit73540=28 IMIT_5234=2522
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+```
+
+Зависание `0o72164` исчезло: `retired` растёт до 42M, монитор просыпается
+на таймере (`K_501=2588`, context restore `0o1456..0o1465`, `IJ`), сервис
+`0o73540` исполняется 28 раз, канальный сервис `0o5446` — 1338 раз.
+
+`!!!` пока не достигнут, и это уже **не** IJ/SPSW. На `0o1462..0o1463`
+контекст восстанавливает `M33=0o1000` и `SPSW=0o2` (супервизор, mmap
+включён): сохранённый контекст — это сам монитор/задача `0o1000`, а не
+idle-задача `0o72172`. Монитор снова и снова возвращается в `0o1000`
+(верхние PC `0o1223..0o1234`, ~927k входов за 300M), не доходит до
+`0o74605`/`0o5710`. Это прежний класс **task/context dispatch** (какая
+задача сохраняется/восстанавливается и кто получает M33), а не семантика
+`IJ`/`M[SPSW]`.
+
+### 6. Тесты
+
+* `test_besm6_core_pipe_mmu.py`, сценарии 30 (`MTJ 027` + `IJ`) и новые
+  31 (`STI 00027` + `IJ` — реальная форма `0o1460`) и 32 (`IJ` без
+  программной записи SPSW, восстановление из reset M[SPSW] `0o2007`):
+  `mmu`, `core_pipe_lockstep`, `native_dispatch`,
+  `native_supervisor_return`, `irq_native` — **29 passed**.
+* Полный `python -X utf8 -m unittest discover -s tests`
+  (IVERILOG_BIN из `C:\tools\b6-toolchain\iverilog-portable\app\bin`):
+  **633 теста, 4 pre-existing падения, 10 skip**; падения те же
+  (`test_besm6_rtl::port_names`, `test_besm6_rtl::datapath_contracts`,
+  `test_docs_status`, `test_make_tang60b_sd` 23-vs-13).

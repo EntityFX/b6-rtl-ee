@@ -383,7 +383,8 @@
     logic [5:0]        ruu_ctrl_q;      // 002 0100..0137 control bits
     logic [47:0]       grp_q;
     logic [47:0]       mgrp_q;
-    logic [14:0]       spsw_q;          // saved PSW/supervisor + NEXT_RK/RIGHT
+    // SPSW (M027) lives in besm6_arch_regs (sup_flags_q); the pipe reads it
+    // back as sup_saved_flags.  There is no parallel hardware mirror.
     logic [14:0]       mmu_eret_q;      // next-instruction return word
     logic              mmu_eret_valid_q;
     logic              mmu_trap_q;      // sticky "a trap was taken"
@@ -470,14 +471,8 @@
     wire [14:0]        psw_arch;
     logic              psw_we;
     logic [14:0]        psw_next;
-    logic              psw_saved_valid_q;
     logic              mmu_fault_entry_valid_q;
-    wire [14:0]        hw_irq_flags;
-    wire [14:0]        hw_ext_flags;
-    wire [14:0]        spsw_on_irq;
-    wire [14:0]        spsw_on_ext;
-    wire               wb_m_write_23;
-    wire               wb_m_write_b_23;
+    wire               spsw_restore_now;
     wire               psw_vtm_commit;
     wire               psw_index_commit;
     wire               psw_redirect;
