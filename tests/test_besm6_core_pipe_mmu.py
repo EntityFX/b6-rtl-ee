@@ -36,6 +36,8 @@ Covered:
  27 supervisor STI 00033 restores IRET, not M11 (OS 0o1463);
  28 OS 0o1363: WTC-armed ApplyC makes VTM 0(17) copy C into M17, and the
     following V1M 01376(17) branches to the 0o1376 context-save path.
+ 30 OS 0o1272 software IRET: MTJ 027 writes the guest SPSW and IJ reg=3
+    restores PSW БлПр (0o2000) from it, unblocking external interrupts.
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -419,6 +421,18 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
             self.assertEqual(int(field(d, "mem3001"), 16), 0o60, d)
+
+            # 30: OS Dubna 0o1272 software IRET.  PSW БлПр (0o2000) is
+            # seeded set; MTJ 027 writes the software-visible SPSW (octal
+            # 027 = decimal index 23) and IJ reg=3 returns through it.  The
+            # return must clear БлПр from the guest-written SPSW, otherwise
+            # the external interrupt level 0o501 can never be accepted.
+            d = self._run(vvp, out, 30)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertEqual(int(field(d, "psw"), 16) & 0x400, 0, d)
 
 
 if __name__ == "__main__":

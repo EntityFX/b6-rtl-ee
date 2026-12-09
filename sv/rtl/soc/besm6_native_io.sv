@@ -189,6 +189,14 @@ module besm6_native_io #(
   // divider is running.
   input  logic        timer_tick_i,
 
+  // CPU interrupt acknowledge.  The CPU's external-request input is edge
+  // sensitive (it latches one entry per 0->1 edge and expects the controller
+  // to drop its request on ack).  GRP/MGRP are levels held until software
+  // clears them, so the controller re-arms the line for one cycle after each
+  // ack; a still-pending cause then presents a fresh edge, exactly like the
+  // per-instruction `GRP & MGRP` test in SIMH and the C# pending mask.
+  input  logic        irq_ack_i = 1'b0,
+
   // -------------------------------------------------------------------------
   // Word-memory DMA port (service words and data).
   // -------------------------------------------------------------------------
@@ -571,7 +579,12 @@ module besm6_native_io #(
   assign grp         = grp_q |
                        ({(47'd0), (|(prp_q & mprp_q))} << GRP_SLAVE) |
                        ({(47'd0), panel_req_i} << GRP_PANEL_REQ);
-  assign irq         = |(grp & mgrp_q);
+  logic irq_level;
+  logic irq_rearm_q;
+  assign irq_level = |(grp & mgrp_q);
+  // Force one low cycle after an ack so a held level produces a new 0->1
+  // edge for the CPU's sticky request latch.
+  assign irq       = irq_level && !irq_rearm_q;
   assign done        = done_q;
   assign illegal     = illegal_q;
   assign stub        = stub_q;
@@ -622,6 +635,7 @@ module besm6_native_io #(
       // starting an exchange lowers it again.  Do not pre-seed them here.
       grp_q          <= 48'd0;
       mgrp_q         <= 48'd0;
+      irq_rearm_q    <= 1'b0;
       prp_q          <= 24'd0;
       mprp_q         <= 24'd0;
       oshm_q         <= 8'd0;
@@ -700,6 +714,10 @@ module besm6_native_io #(
       consul_tx_we_q  <= 1'b0;
       mux_tx_we_q     <= 1'b0;
       tty_out_we_q    <= 1'b0;
+
+      // Re-arm the edge-sensitive CPU request after every acknowledge while
+      // a level cause is still present (see irq_ack_i).
+      irq_rearm_q     <= irq_ack_i && irq_level;
 
       // Interval timer.
       if (TIMER_DIV > 0) begin

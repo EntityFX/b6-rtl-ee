@@ -675,6 +675,23 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2013, 1, OP_ATX, 0, 15'o3001);   // Mem[3001] = A
                 poke(15'o2014, 0, OP_STOP, 0, 15'd0);
             end
+            30: begin
+                // OS Dubna 0o1272 software IRET: `MTJ 027(14)` writes the
+                // software-visible SPSW (octal 027 = decimal index 23) and the
+                // next half is `IJ reg=3`.  PSW БлПр (0o2000) is seeded set;
+                // the return must restore it from SPSW=0o13 so a later
+                // external interrupt is not blocked.  `MTJ 033(12)` sets the
+                // IRET return word (octal 033 = decimal index 27).
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2060);  // M12 = return K
+                poke(15'o2010, 1, OP_MTJ, 12, 15'o33);    // IRET = M12
+                poke(15'o2011, 0, OP_VTM, 13, 15'o13);    // M13 = SPSW image
+                poke(15'o2011, 1, OP_MTJ, 13, 15'o27);    // SPSW = M13
+                poke(15'o2012, 0, OP_IJ, 3, 15'd0);       // IRET -> 0o2060
+                poke(15'o2012, 1, OP_VTM, 7, 15'h0BAD);   // must not execute
+                poke(15'o2013, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
+                poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
             default: begin end
         endcase
 
@@ -702,6 +719,9 @@ module besm6_core_pipe_mmu_tb;
                 user_ret_k = 15'o2011; user_ret_h = 0;
                 psw_ret_k = 15'o2011; psw_ret_h = 0; psw_val = 15'o2;
             end
+            // Seed БлПр (0o2000) set just before the 0o2012 IJ so the
+            // software SPSW write (MTJ 027) is what must clear it.
+            30: begin psw_ret_k = 15'o2011; psw_ret_h = 1; psw_val = 15'o2013; end
             default: begin end
         endcase
 

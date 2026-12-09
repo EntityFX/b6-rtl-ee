@@ -481,6 +481,7 @@ public:
     uint64_t irq_and_zero = 0;      // A & Mem[0o4036] == 0 -> UZA 1442 branches
     uint64_t irq_and_nonzero = 0;   // falls through to 0o1416..0o1420
     uint64_t intr_entry_logs = 0;
+    uint64_t sup_ret_logs = 0;
     std::map<uint16_t, uint64_t> m15_at_irq;   // interrupted M15 value -> count
     std::map<uint16_t, uint64_t> k_at_irq;     // interrupted K -> count
     std::map<uint16_t, uint64_t> a_at_irq;     // interrupted A high word -> count
@@ -1283,6 +1284,40 @@ public:
                              last_psw, last_key};
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
+
+            // ---- Supervisor-return / IRQ PSW interaction probe ----------
+            // The OS Dubna software IRET writes SPSW (octal 027 = decimal
+            // index 23) with MTJ and then executes IJ reg=3.  Print the
+            // SPSW mirrors and the IRQ sticky level at the return so an
+            // IJ that fails to clear PSW bit 10 (0o2000) is visible.
+            if (opt.irq_trace && sup_ret_logs < 400 &&
+                (last_k == 01223 || last_k == 01224 ||
+                 last_k == 01252 || last_k == 01253 ||
+                 last_k == 01254 || last_k == 01255 ||
+                 last_k == 01256 || last_k == 01257 ||
+                 last_k == 01272 || last_k == 01273 ||
+                 last_k == 01274 || last_k == 01000 ||
+                 last_k == 00501 || last_k == 01300)) {
+                ++sup_ret_logs;
+                std::printf(
+                    "L1VL_SUPRET cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
+                    "psw=0o%o spsw=0o%o saved=%d irq_pend=%d irq=0o%o "
+                    "take=%d sup_ret=%d mwe=%d mwa=0o%o mnext=0o%o\n",
+                    static_cast<unsigned long long>(cyc),
+                    static_cast<unsigned>(last_k), static_cast<int>(last_h),
+                    static_cast<unsigned>(last_op),
+                    static_cast<unsigned long long>(last_a),
+                    static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__spsw_q & 0x7FFF),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__psw_saved_valid_q),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pending_q),
+                    static_cast<unsigned>(top->native_irq_o),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_take),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_sup_ret),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_write_en_q),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_write_addr_q),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_next_q & 0x7FFF));
+            }
 
             // ---- Interrupt catch-point instrumentation (--irq-trace) ----
             // M15 (octal) is SV register field 13, i.e. C++ m_q[12] = m_q[014];

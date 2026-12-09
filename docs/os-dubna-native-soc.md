@@ -1803,5 +1803,141 @@ the VTM/ApplyC/context semantics are now pinned by directed tests.
 (`besm6_core` instance omits `.native_completion_i`; the arch-regs source
 contract string still expects the old `m_q[m_write_addr_i]` form).
 
+## Slow-clock gate `0o3524`/`0o75422`: IRQ/PSW root cause and fix
 
+Ветка `opt/svc`, worktree `C:\projects\b6-rtl-ee-opt-svc`, база `9a43ae0`.
+P&R и commit не выполнялись.  Образы — pristine (SHA-совпадают с
+`docs/traces/os-dubna/manifest.json`), TR7 из `boot_dubna-25.b6`.
 
+### 1. Сколько проходов `0o75422` делает SIMH до первого `0o5446`
+
+По `probe_boot.trace` (полный CPU-debug до первого `0o5446`, 36 684 967
+строк) за DD-фазу **два** прохода `0o75422`:
+
+* проход 1: `Mem[0o3524]` 0 → 1; `0o5424 AAX 677(16)` даёт `A=0`, поэтому
+  `UZA 5520` уходит на служебный гейт `0o5520`; `0o5523 U1A (15)` возвращает
+  в `0o1223`;
+* проход 2: `Mem[0o3524]` 1 → 2; `Mem[0o677+5]=0o0200000000000000`, `A≠0`,
+  поэтому `0o5424` **не** уходит на `0o5520`, а падает в `0o5425…0o5446`
+  (канальный сервис).
+
+То есть до первого `0o5446` SIMH инкрементирует `0o3524` **дважды**, а не
+один раз; `0o20` набирается уже в сервисном цикле `0o5446/0o5500/0o73540`.
+В `probe5446.trace` видно ровно эту последовательность: каждый проход
+`0o75365 → 0o73551…0o73576 → 0o75422 → 0o5420` даёт +1 (`2,3,…,0o17,0o20`),
+и на `0o3524=0o20` гейт `0o5523` падает на `0o5524 UJ 73540`; тогда
+`0o73546 XTA 2026; AOX 725; ATX 2026` ставит бит 26
+(`0o2026 = 0o0000000600000001`, `0o725 = 0o0000000400000000`), и только
+после этого исполняется `0o74605`.
+
+Первый внешний вход `0o501` в SIMH происходит **до** обоих проходов: на
+`0o1272` программа делает `MTJ 027(14)` (SPSW = 0o13, БлПр снят) и
+`IJ (3)`; PSW становится `0o3`, затем на левой границе 0o1000 срабатывает
+`GRP & MGRP ≠ 0`, и CPU входит в `0o501 → 0o4066 → 0o4074`.
+
+### 2. Почему `0o3524` оставался равен 1
+
+Две независимые ошибки RTL, обе в IRQ/PSW-взаимодействии, не в таймере и
+не в `0o75422`:
+
+1. **IJ не восстанавливал БлПр после программной записи SPSW.**
+   `besm6_core_pipe_mmu.svh` разрешал восстановление PSW на `IJ` только при
+   `psw_saved_valid_q=1`, а этот флаг ставился лишь аппаратным входом
+   (trap/IRQ/extracode).  OS Dubna пишет SPSW **программно**:
+   `0o1272 MTJ 027(14)`, затем `IJ (3)`.  В RTL после `MTJ` было
+   `spsw_q=0o13`, но `psw_saved_valid_q=0`, поэтому `IJ` оставлял
+   PSW `0o2013` (БлПр = 1).  `native_irq_o` был высоким, но `irq_block`
+   всегда истинен → `K_501=0`, внешний диспетчер не запускался, и первый же
+   проход `0o75422` уводил управление в программный `0o1300`, выбирал
+   причину `0o13` и в итоге останавливался на `0o2`.
+   SIMH `case 0320` восстанавливает БлПр из `M[SPSW]` без каких-либо
+   «valid»-флагов.
+
+2. **Запрос IRQ был фронтовой, а источник — уровневый.**
+   CPU (`besm6_core_pipe`) защёлкивает внешний запрос по фронту `irq_i`
+   и снимает `irq_pending_q` после приёма; это контракт с контроллером,
+   который обязан снять запрос по `irq_ack_o`.  `GRP_TIMER` (бит 39) и
+   `GRP_SLOW_CLK` (бит 9) — уровневые регистры: они остаются
+   установленными, пока обработчик их не погасит.  `besm6_native_io`
+   выдавал `irq = |(grp & mgrp)` и **не использовал** `irq_ack`, поэтому
+   после первого приёма уровень оставался высоким (в прогоне
+   `irq_high_cycles ≈ 207M`) и новых фронтов не было: `accepts=0…2`.
+   C#-эталон проверяет `PendingExternalInterrupts != 0` на каждом fetch,
+   SIMH — `GRP & MGRP` на каждой инструкции.
+
+### 3. Исправление
+
+* `sv/rtl/cpu/besm6_core_pipe_mmu.svh`: запись SPSW (`MTJ`/`STI` в
+  octal 027 = decimal 23) теперь ставит `psw_saved_valid_q=1`; `IJ`
+  восстанавливает БлПр из гостевой SPSW, как SIMH `case 0320`.
+* `sv/rtl/soc/besm6_native_io.sv` + `sv/rtl/soc/besm6_native_soc_top.sv`:
+  у контроллера появился вход `irq_ack_i` (подключён к `irq_ack_o` CPU).
+  После подтверждения линия `irq` принудительно опускается на один такт
+  (`irq_rearm_q`), и если причина всё ещё в `GRP & MGRP`, следующий такт
+  даёт новый фронт 0→1.  Это ровно тот контракт, который уже предполагал
+  комментарий ядра («external controller clears its own pending bit on
+  irq_ack_o»), и он не меняет фронтовую семантику ядра, C#-lockstep и
+  SoC-тесты одиночного ack.
+  Попытка сделать ядро уровненым (`irq_pending_q <= irq_i`) тоже
+  запускала сервис, но ломала lockstep с golden-ядром и тесты
+  «exactly one IRQ acknowledge» (`test_besm6_soc_irq/periph/complete`),
+  поэтому исправление локализовано на границе контроллера.
+* `verilator/l1vl/sim_l1vl_main.cpp`: диагностический `L1VL_SUPRET`
+  (под `--irq-trace`, до 400 строк) печатает PSW/SPSW/
+  `psw_saved_valid`/`irq_pending`/`irq_take`/`wb_sup_ret` на
+  `0o1223/0o1252…0o1274/0o501/0o1000`.
+
+Таймер не менялся: `--timer-instr-period=4000`, фаза 0, модель SIMH
+`fast_clk` (`CLK_DELAY=4000`, slow clock каждый 4-й тик).
+
+### 4. Новый результат L1 (pristine, 4000 инструкций/тик, 250M циклов)
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=249853250 pc=0o4074 h=0
+             halt=0 trap=0 unsup=0 retired=28495685
+L1VL_TIMER_TOTAL ticks=7123 irq_rises=110051 irq_high_cycles=12867111
+L1VL_IRQ_TOTAL accepts=108027
+L1VL_BR_TOTAL hit5523=468 hit73540=15
+L1VL_KEY DISP_4074=216053 K_501=216054 EXT_5446=702
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_WATCH cyc=117744793 k=0o73546 addr=0o2026 data=0x002006020001
+```
+
+Ключевые проверки directed-регрессии выполнены: `0o3524` проходит
+`0o0…0o17`, затем `0o20`, гейт `0o5523` вызывает `0o73540` (15 раз),
+`0o73546` ставит бит 26 (`0o2026` меняется с `0x002002020001` на
+`0x002006020001`), внешний `0o501/0o4074` работает (216k входов), а не
+только программная имитация.  Остановки на `0o2` больше нет.
+
+`!!!` пока не достигнут.  Следующий блокер — не гейт, а **доставка
+причины в `0o4074`/`0o5446`**: после `0o73540` цепочка
+`0o75234 → 0o75237 → 0o1272 → 0o1000 → 0o501 → 0o4074` приходит с
+`GRP = 0x300000000200` (бит 29 `CHAN3_FREE` уже погашен), `MGRP =
+0x0090A0000000`, поэтому `0o4075 AAX 2027` даёт 0 и `UZA 4431` уводит в
+пустой путь; `0o74605` не выдаётся.  Нужен анализ того, кто и когда
+гасит бит 29 (`033 03/04`, `033 23/24`, `033 31`) относительно
+`0o73540`, и почему канальный сервис `0o5446` не доходит до
+`0o74602/0o74605`.  Это отдельный дефект device-completion/M33-диспетчера,
+не таймер и не `0o3524`.
+
+### 5. Тесты
+
+Направленный регресс добавлен в `test_besm6_core_pipe_mmu.py` (сценарий 30):
+PSW `0o2013` засевается перед `MTJ 027` + `IJ (3)`, проверяется, что
+`IJ` восстанавливает БлПр из гостевой SPSW (`psw & 0x400 == 0`) и
+возвращается по M33.  Сценарии 1..30, `core_pipe_lockstep`,
+`core_pipe_random`, `cpu_top_pipe_lockstep`, `native_supervisor_return`,
+`native_io`, `soc_irq`, `soc_periph`, `soc_complete`: **56 passed**.
+
+Полный `python -X utf8 -m unittest discover -s tests` (IVERILOG_BIN из
+`C:\tools\b6-toolchain\iverilog-portable\app\bin`): всего **632 теста,
+4 падения, 7 skip, 621 OK**.  Падения — известные pre-existing/unrelated:
+`test_besm6_rtl::test_datapath_blocks_have_explicit_contracts`
+(arch-regs source-contract строка),
+`test_besm6_rtl::test_instance_port_names_match_module_declarations`
+(`u_extracode` без `.native_completion_i`),
+`test_docs_status::test_status_files_are_current` (`docs/status.md`
+устарел уже в базе) и `test_make_tang60b_sd::test_examples_dir_recursive…`
+(`examples` содержит 23 `.dub`, манифест ждёт 13).  Три SoC-теста
+(`soc_irq/periph/complete`), которые ломала первая (уровневая) версия
+исправления в ядре, после переноса на границу контроллера проходят.
