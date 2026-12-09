@@ -1995,6 +1995,12 @@ Forwarding/redirect/MEM-WB читают регистр EX2; ветка разр�
 корректность M3.1 подтверждена на STOP/state exact. Это по-прежнему **hosted**
 прогон: `*50` идёт в `besm6_math`, новый MMU не задействован.
 
+> Артефакт golden-core `WITHIN_TOLERANCE` (2026-12-09):
+> `%TEMP%\opencode\bg-whet-golden\bg-whet-golden-20261209\summary.json`,
+> `--fp-tolerance 1e-8`, cycles 12 735 682. Без допуска тот же прогон даёт
+> memory/output FP-mismatch (`BLOCKED`) — это FP-нормализация, а не дефект.
+> Полный набор 13 и provenance — [`hybrid-dub-regression.md`](hybrid-dub-regression.md).
+
 
 **Native math policy (configurable).** Маска `BESM6_MATH_HW_MASK`:
 `sqrt` и `rtc` — HW по умолчанию для native; `trig`/`logexp`/`format`/
