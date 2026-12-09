@@ -20,6 +20,7 @@ board top); Sky130 — только площадь.
 
 ## Статус
 
+<!-- docs-status:begin: generated from docs/status.json by tools/docs_status.py; do not edit by hand -->
 | Направление | Статус |
 |---|---|
 | Hosted `.dub` (golden) | **13/13 PASS exact** |
@@ -30,7 +31,8 @@ board top); Sky130 — только площадь.
 | Timing ECP5-85F | **7,65** baseline; **18,37** 2-stage FPU; **21,65** index-order FIFO; **22,77 МГц** grouped slow FPU¹ |
 | Площадь Sky130 HD | **0,507 мм²**, 88 609 cells (без timing) |
 | 33 / 77 МГц | **цели**, не достигнуты |
-| Native OS boot | **не доказан, вне scope** |
+| Native OS boot | **в процессе (Dubna L1): диспетчеризация консоли достигнута, !!! ещё нет** |
+<!-- docs-status:end -->
 
 ¹ ветки `fpu-pipeline` (`3e2cd4c`) и `fpu-div-pack` (`378e4fd`), block-level OOC harness; `fpu-div-pack` — seeds 1–3 (**22,77 / 20,71 / 22,03 МГц**, медиана 22,03); не Xilinx/Tang и не ASIC.
 На обеих подтверждены 13/13 hosted `.dub` (и 13/13 — на pre-FPU-split baseline). Полная матрица

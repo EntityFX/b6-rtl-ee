@@ -78,6 +78,8 @@ in-flight документ. После его слияния `[planned]` зам�
 
 Они не являются отдельными архитектурными слоями и не должны разрастаться:
 
+- [`status.md`](status.md) — генерируемый снимок статуса из [`status.json`](status.json);
+  не редактировать вручную, править JSON и запускать `tools/docs_status.py --write`.
 - [`verification.md`](verification.md) §0 — бывший `status.md`, живой снимок
   доказательств.
 - [`release-checklist.md`](release-checklist.md) — единственная приёмка R0:

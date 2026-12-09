@@ -152,6 +152,15 @@ python -X utf8 tools/monsys_retire_compare.py `
 (`docs/verification.md`). Для новой задачи сообщать фактически выполненные
 проверки и не переносить исторический PASS на изменённую конфигурацию.
 
+Статус-числа (13/13, CPI, fmax, площадь, formal, счётчики тестов, non-claims)
+живут в единственном источнике [`docs/status.json`](docs/status.json), а
+человекочитаемый снимок — в генерируемом [`docs/status.md`](docs/status.md) и
+блоке `README.md`. Не дублировать эти числа вручную: менять JSON и запускать
+`python -X utf8 tools/docs_status.py --write`, проверка — `--check`
+(входит в fast CI). Документационный lint (`tools/docs_lint.py --check`) держит
+бюджет корневых `docs/*.md`, журнал решений D1–D20 и допустимые счётчики
+прогонов.
+
 ## Ограничения
 
 - Yosys/Slang прошёл CPU-only и complete-top word-level `check -assert`
