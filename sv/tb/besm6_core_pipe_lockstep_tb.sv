@@ -1180,6 +1180,36 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0811] = 48'o0000000000002003;
     endtask
 
+    task automatic program_vtm_irq1414();
+        // The OS 0o1414 interrupt-entry block with M15 = 0o37.  M15 selects
+        // Mem[0o2025+0o37] = Mem[0o2064]; its 0o4036 mask is nonzero, so
+        // 0o1415 R UZA 01442 falls through and 0o1416..0o1420 runs,
+        // storing PSW 0o2013 into Mem[0o1516] (and 0o10 into Mem[0o2114]).
+        // This pins the sequence the real handler must reach once the
+        // channel/cause dispatcher selects 0o37 (see the catch-point notes).
+        poke(15'h0020, 0, OP_VTM, 13, 15'h001F);   // M15 = 0o37
+        poke(15'h0020, 1, OP_XTA, 13, 15'h0415);   // A = Mem[0o2025+0o37]
+        poke(15'h0021, 0, OP_ATX, 13, 15'h0415);
+        poke(15'h0021, 1, OP_ATI, 0,  15'h000F);   // M17 = A
+        poke(15'h0022, 0, OP_VTM, 0,  15'h0000);   // safe filler (no A change)
+        poke(15'h0022, 1, OP_AAX, 0,  15'h081E);   // A &= Mem[0o4036]
+        poke(15'h0023, 0, OP_UZA, 0,  15'h0322);   // branch iff zero
+        poke(15'h0023, 1, OP_XTA, 0,  15'h0006);   // TR6
+        poke(15'h0024, 0, OP_ASN, 0,  15'h0043);   // 0o103 -> >>3
+        poke(15'h0024, 1, OP_AAX, 0,  15'h01EC);   // & Mem[0o754]=0o10
+        poke(15'h0025, 0, OP_ATX, 0,  15'h044C);   // Mem[0o2114]
+        poke(15'h0025, 1, OP_AOX, 0,  15'h0811);   // | Mem[0o4021]=0o2003
+        poke(15'h0026, 0, OP_ATX, 0,  15'h034E);   // Mem[0o1516]
+        poke(15'h0026, 1, OP_UJ,  0,  15'h0026);
+        poke(15'h0322, 0, OP_UJ,  0,  15'h0322);   // must not be reached
+        imem[15'h0434] = 48'o3700000002167603;  // Mem[0o2064]
+        imem[15'h081E] = 48'o0000007777700000;  // Mem[0o4036]
+        imem[15'h0006] = 48'o7417777700000160;  // TR6
+        imem[15'h01EC] = 48'o0000000000000010;  // Mem[0o754]
+        imem[15'h0811] = 48'o0000000000002003;  // Mem[0o4021]
+    endtask
+
+
     task automatic program_selfmod();
         // A store overwrites the next-but-one instruction word, which has
         // already been speculatively fetched.  Correct behaviour is to flush
@@ -2182,6 +2212,7 @@ module besm6_core_pipe_lockstep_tb;
             90: program_aax754();
             91: program_utc_wtc_zero();
             92: program_wtc_aax();
+            94: program_vtm_irq1414();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
@@ -2342,6 +2373,20 @@ module besm6_core_pipe_lockstep_tb;
             end else begin
                 $display("PIPE_WTCAAX FAIL mem300=0x%012h", dmem[15'h0300]);
                 $fatal(1, "PIPE_WTCAAX FAIL");
+            end
+        end
+        if (prog == 94) begin : vtm_irq1414_check
+            // M15=0o37 selects Mem[0o2064] (mask nonzero), so the 0o1415 UZA
+            // falls through and 0o1416..0o1420 must store PSW 0o2013 and the
+            // 0o10 PSW-save scratch word.
+            if ((dmem[15'h034E][14:0] == 15'o2013) &&
+                (dmem[15'h044C][14:0] == 15'o10)) begin
+                $display("PIPE_IRQ1414 PASS m1516=0o%o m2114=0o%o",
+                         dmem[15'h034E][14:0], dmem[15'h044C][14:0]);
+            end else begin
+                $display("PIPE_IRQ1414 FAIL m1516=0o%o m2114=0o%o",
+                         dmem[15'h034E][14:0], dmem[15'h044C][14:0]);
+                $fatal(1, "PIPE_IRQ1414 FAIL");
             end
         end
         compare_all();

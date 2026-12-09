@@ -91,6 +91,11 @@ RETIRES = 160
 #     AOX 4021; ATX 1516) -> A=0o10 and 0o1516=0o2013.
 # 91: WTC with a zero operand clears ApplyC but leaves C unchanged.
 # 92: WTC (MOD) installs C/ApplyC; the next AAX must use field+C.
+# 94: the OS 0o1414 interrupt-entry block with M15=0o37; Mem[0o2064] has a
+#     nonzero 0o4036 mask, so 0o1415 falls through and 0o1416..0o1420 store
+#     0o1516=0o2013 (and 0o2114=0o10).  The real handler reaches this only
+#     after the channel/cause dispatcher selects 0o37 (see the catch-point
+#     notes in docs/os-dubna-native-soc.md).
 PROGRAM_RETIRES = {
     1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
     10: 160, 11: 160, 12: 160, 17: 160, 23: 160, 24: 160,
@@ -100,7 +105,7 @@ PROGRAM_RETIRES = {
     37: 20, 38: 20, 39: 20, 40: 24,
     # Native 033 left-half command: the right-half VTM must still execute.
     50: 8,
-    90: 8, 91: 8, 92: 8,
+    90: 8, 91: 8, 92: 8, 94: 20,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 
