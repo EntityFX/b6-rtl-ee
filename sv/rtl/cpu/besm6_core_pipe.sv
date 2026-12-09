@@ -395,7 +395,16 @@ module besm6_core_pipe #(
     // instruction with no debug/halt/trap/fault/vector/return block.  An
     // arithmetic intercept may fire on the same RETIRE; arch_regs gives it K
     // precedence, exactly like the golden core.
-    assign irq_take = irq_pending_q && retire && !irq_block;
+    //
+    // The external request is a *level*: SIMH's main loop takes the interrupt
+    // only while `GRP & MGRP` is still non-zero at an instruction boundary.
+    // `irq_pending_q` is an edge latch so a short controller pulse is not
+    // lost, but a cause that the monitor consumed by polling GRP (e.g. the
+    // imitation/CHAN3 fast path at 0o1224) must not later inject a spurious
+    // 0o501 entry when PSW БлПр is cleared.  Qualifying the accept with the
+    // still-asserted level keeps the edge capture and restores the SIMH
+    // semantics; a cause that is still present at the boundary is taken.
+    assign irq_take = irq_pending_q && retire && !irq_block && irq_i;
 
     // Native interrupt entry/return state (identical to the golden core).
     always_ff @(posedge clk or posedge rst) begin
