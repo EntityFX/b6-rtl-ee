@@ -365,6 +365,9 @@ module besm6_core_pipe_lockstep_tb;
     logic        d_ext_done, d_ext_a_we, d_ext_r_we;
     logic        d_ext_halt, d_ext_trap, d_ext_vector;
     logic        d_ext_busy, d_ext_done_o, d_ext_vec_valid, d_ext_super;
+    // Program 50 is the native-033 regression: enable the native completion
+    // path so a left-half 033 must execute (not skip) its right half.
+    wire         d_ext_native = (prog == 50);
     logic [8:0]  d_ext_vec_addr;
 
     assign d_ext_done   = d_ext_req && (!irq_on_ext || (d_ext_wait >= 2)) &&
@@ -511,6 +514,7 @@ module besm6_core_pipe_lockstep_tb;
         .ext_halt_i(d_ext_halt),
         .ext_trap_i(d_ext_trap),
         .ext_vector_i(d_ext_vector),
+        .ext_native_i(d_ext_native),
         .ext_busy_o(d_ext_busy),
         .ext_done_o(d_ext_done_o),
         .ext_vector_valid_o(d_ext_vec_valid),
@@ -1599,6 +1603,18 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0101] = 48'h400000000000;
     endtask
 
+    task automatic program_native_half();
+        // Native 033 is an ordinary half-word instruction: the right half
+        // after the left-half command must execute.  The native completion
+        // model answers the command, then the right-half VTM publishes M5.
+        poke(15'h0020, 0, OP_S33, 0, 15'h0000);
+        poke(15'h0020, 1, OP_VTM, 5, 15'h1234);
+        poke(15'h0021, 0, OP_UJ, 0, 15'h0021);
+        poke(15'h0021, 1, OP_UJ, 0, 15'h0021);
+        // Golden vector fallback path (the pipe uses native completion).
+        poke(15'h015B, 0, OP_IJ, 2, 15'h0000);
+    endtask
+
     task automatic program_supervisor_all();
         // Every supervisor boundary form enters 0x140+opcode and returns via
         // IJ reg=2.  The alternation exercises saved H=0/1 and M26/M23.
@@ -2112,6 +2128,7 @@ module besm6_core_pipe_lockstep_tb;
             47: program_fpu_back_to_back();
             48: program_fpu_clear();
             49: program_fpu_edges();
+            50: program_native_half();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
@@ -2232,6 +2249,19 @@ module besm6_core_pipe_lockstep_tb;
 
         // Let the final commit snapshot settle.
         @(negedge clk);
+        if (prog == 50) begin : native_half_check
+            logic [14:0] m5_50;
+            m5_50 = (d_m_flat >> 60) & 15'h7FFF;
+            if ((m5_50 == 15'h1234) && (d_retired >= 3)) begin
+                $display("PIPE_NATIVE_HALF PASS retired=%0d M5=0x%0h",
+                         d_retired, m5_50);
+            end else begin
+                $display("PIPE_NATIVE_HALF FAIL retired=%0d M5=0x%0h",
+                         d_retired, m5_50);
+                $fatal(1, "PIPE_NATIVE_HALF FAIL");
+            end
+            $finish;
+        end
         compare_all();
         $finish;
     end

@@ -13,6 +13,7 @@
 // Build with verilator/l1vl/build_l1vl.ps1; run with run_l1vl.ps1.
 
 #include "Vbesm6_native_soc_top.h"
+#include "Vbesm6_native_soc_top___024root.h"
 #include "verilated.h"
 
 #include <algorithm>
@@ -61,6 +62,7 @@ struct Options {
     std::string drum1_bin;
     std::string drum2_bin;
     std::string trace_path;
+    std::string dump_mem;
     uint64_t max_cycles = 150000000ULL;
     uint64_t clear_max = 40000ULL;
     uint64_t pult_max = 8000000ULL;
@@ -119,6 +121,7 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--drum1-bin" || key == "DRUM1_BIN") o.drum1_bin = need_val();
         else if (key == "--drum2-bin" || key == "DRUM2_BIN") o.drum2_bin = need_val();
         else if (key == "--trace" || key == "TRACE") o.trace_path = need_val();
+        else if (key == "--dump-mem" || key == "DUMP_MEM") o.dump_mem = need_val();
         else if (key == "--max-cycles" || key == "MAX_CYCLES") o.max_cycles = parse_u64(need_val());
         else if (key == "--clear-max" || key == "CLEAR_MAX") o.clear_max = parse_u64(need_val());
         else if (key == "--pult-max" || key == "PULT_MAX") o.pult_max = parse_u64(need_val());
@@ -268,6 +271,14 @@ public:
     uint64_t commits = 0;
     uint64_t dma_total = 0, dma_read = 0, dma_write = 0;
     uint64_t dma_002 = 0;
+    uint64_t last_dma_acc = 0;
+    int last_cmd_op = 0;
+    int last_cmd_ea = 0;
+    uint64_t panel_data_hits = 0, panel_fetch_hits = 0;
+    uint64_t watch2027 = 0;
+    static const int WATCH_N = 10;
+    const int watch_addr[WATCH_N] = {1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045};
+    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t console_chars = 0;
     uint64_t first_console_cyc = 0;
     bool first_console_seen = false;
@@ -310,7 +321,7 @@ public:
         uint16_t psw;
         uint8_t key;
     };
-    static const int RING_N = 64;
+    static const int RING_N = 4096;
     RingEntry ring[RING_N];
     int ring_wr = 0;
     int ring_cnt = 0;
@@ -326,6 +337,25 @@ public:
     bool last_grp_valid = false;
     uint64_t tap_total = 0;
     uint64_t grp_events = 0;
+    bool snap_25646 = false;
+    bool snap_25410 = false;
+    bool snap_25411 = false;
+    bool preloop_dumped = false;
+
+    struct LoopEntry {
+        uint64_t cyc;
+        uint16_t k;
+        uint8_t h;
+        uint8_t op;
+        uint64_t a;
+        uint16_t m1;
+        uint16_t psw;
+    };
+    static const int LOOP_RING_N = 64;
+    LoopEntry loop_ring[LOOP_RING_N];
+    int loop_ring_wr = 0;
+    int loop_ring_cnt = 0;
+    uint64_t loop_commits = 0;
 
     struct DmaEntry {
         uint64_t cyc;
@@ -506,6 +536,71 @@ public:
     uint64_t console_chars_at_first = 0;
 
     void observe() {
+        // Trace changes to the monitor words used by the console/checksum
+        // branch.  0o2027 is 0o90a0000000 in SIMH at the console path; a wrong
+        // value here sends the boot down the diagnostic checksum/STOP path.
+        if (cyc > 82000000ULL) {
+            for (int wi = 0; wi < WATCH_N; ++wi) {
+                uint64_t w = rtl_mem(watch_addr[wi]);
+                if (w != watch_val[wi]) {
+                    std::printf("L1VL_WATCH cyc=%llu k=0o%o h=%d addr=0o%o "
+                                "data=0x%012llX\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(last_k),
+                                static_cast<int>(last_h),
+                                static_cast<unsigned>(watch_addr[wi]),
+                                static_cast<unsigned long long>(w));
+                    watch_val[wi] = w;
+                }
+            }
+        }
+
+        if (top->rootp->besm6_native_soc_top__DOT__panel_data_hit) {
+            ++panel_data_hits;
+            if (panel_data_hits <= 8)
+                std::printf("L1VL_PANELDATA cyc=%llu k=0o%o h=%d psw=0o%o\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned>(last_k),
+                            static_cast<int>(last_h),
+                            static_cast<unsigned>(top->mmu_psw_o));
+        }
+        if (top->rootp->besm6_native_soc_top__DOT__panel_fetch_hit)
+            ++panel_fetch_hits;
+
+        if (cyc >= 82685900ULL && cyc <= 82685960ULL) {
+            std::printf("L1VL_CYC cyc=%llu commit=%d k=0o%o h=%d op=0o%o "
+                        "a=0x%012llX cmdv=%d cmddone=%d xc_st=%d xc_we=%d "
+                        "xc_res=0x%012llX exwb_ext_a=0x%012llX\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<int>(top->commit_o),
+                        static_cast<unsigned>(top->k_o & 0x7FFF),
+                        static_cast<int>(top->h_o),
+                        static_cast<unsigned>(top->opcode_o),
+                        static_cast<unsigned long long>(top->a_o),
+                        static_cast<int>(top->native_cmd_valid_o),
+                        static_cast<int>(top->native_done_o),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_extracode__DOT__state_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_extracode__DOT__a_we_q),
+                        static_cast<unsigned long long>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_extracode__DOT__a_res_q),
+                        static_cast<unsigned long long>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_ext_a_q));
+            std::printf("L1VL_IDEX cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
+                        "valid=%d sel_m=0o%o ea=0o%o\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_k_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_h_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_opcode_q),
+                        static_cast<unsigned long long>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_a_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_valid_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_selected_m_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_ea_q));
+            std::printf("L1VL_SKIP cyc=%llu e2ext=%d e2skip=%d ewbext=%d ewbskip=%d\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_extracode_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_ext_skip_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_extracode_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_ext_skip_q));
+        }
+
         // Console 1/2 transmitter.
         if (top->console_tx_we_o) {
             if (!first_console_seen) {
@@ -522,6 +617,9 @@ public:
             int dir_read = (ea >> 11) & 1;
             if (op == 033 || op == 032) {
                 ++dma_total;
+                last_dma_acc = acc;
+                last_cmd_op = op;
+                last_cmd_ea = ea;
                 if (dir_read) ++dma_read; else ++dma_write;
                 dma_ring[dma_ring_wr] = {cyc, static_cast<uint8_t>(op),
                                          static_cast<uint16_t>(ea), acc,
@@ -530,10 +628,15 @@ public:
                 dma_ring_wr = (dma_ring_wr + 1) % DMA_RING_N;
                 if (dma_ring_cnt < DMA_RING_N) ++dma_ring_cnt;
                 if (!opt.quiet_dma && dma_total <= opt.dma_log_limit) {
-                    std::printf("L1VL_DMA cyc=%llu op=0o%o ea=0o%o dir=%s acc=0x%012llX\n",
+                    std::printf("L1VL_DMA cyc=%llu op=0o%o ea=0o%o dir=%s acc=0x%012llX "
+                                "p31=0x%012llX p27=0x%012llX m010=0x%012llX m020=0x%012llX\n",
                                 static_cast<unsigned long long>(cyc), op, ea,
                                 dir_read ? "read" : "write",
-                                static_cast<unsigned long long>(acc));
+                                static_cast<unsigned long long>(acc),
+                                static_cast<unsigned long long>(rtl_mem(076000)),
+                                static_cast<unsigned long long>(rtl_mem(066000)),
+                                static_cast<unsigned long long>(rtl_mem(010)),
+                                static_cast<unsigned long long>(rtl_mem(020)));
                 }
                 if (trace.is_open()) {
                     trace << "{\"kind\":\"dma\",\"cyc\":" << cyc
@@ -559,6 +662,28 @@ public:
                                 static_cast<unsigned long long>(acc));
                 }
             }
+        }
+
+        if (top->native_done_o) {
+            std::printf("L1VL_DMADONE cyc=%llu op=0o%o ea=0o%o acc_in=0x%012llX "
+                        "acc_out=0x%012llX we=%d oshm=0o%o grp=0x%012llX "
+                        "p31=0x%012llX p27=0x%012llX m010=0x%012llX m020=0x%012llX\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned>(last_cmd_op),
+                        static_cast<unsigned>(last_cmd_ea),
+                        static_cast<unsigned long long>(last_dma_acc),
+                        static_cast<unsigned long long>(
+                            top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__acc_out),
+                        static_cast<int>(
+                            top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__acc_we),
+                        static_cast<unsigned>(
+                            top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__oshm_q),
+                        static_cast<unsigned long long>(
+                            top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__grp_q),
+                        static_cast<unsigned long long>(rtl_mem(076000)),
+                        static_cast<unsigned long long>(rtl_mem(066000)),
+                        static_cast<unsigned long long>(rtl_mem(010)),
+                        static_cast<unsigned long long>(rtl_mem(020)));
         }
 
         // Core-owned 002 036/037 mirror.
@@ -620,6 +745,79 @@ public:
                              last_psw, last_key};
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
+
+            // Snapshot the checksum compare points once each.
+            if (last_k == 11174 && !snap_25646) {
+                snap_25646 = true;
+                print_memory_snapshot("k25646");
+                if (!opt.dump_mem.empty())
+                    dump_memory_file(opt.dump_mem + ".k25646");
+            }
+            if (last_k == 11174 && cyc > 80000000ULL && !preloop_dumped) {
+                preloop_dumped = true;
+                std::printf("L1VL_PRELOOP_COMMITS %d\n", ring_cnt);
+                int start = (ring_cnt == RING_N) ? ring_wr : 0;
+                for (int i = 0; i < ring_cnt; ++i) {
+                    const RingEntry& e = ring[(start + i) % RING_N];
+                    std::printf("L1VL_PRELOOP cyc=%llu k=0o%o h=%d op=0o%o "
+                                "a=0x%012llX psw=0o%o\n",
+                                static_cast<unsigned long long>(e.cyc),
+                                static_cast<unsigned>(e.k),
+                                static_cast<int>(e.h),
+                                static_cast<unsigned>(e.op),
+                                static_cast<unsigned long long>(e.a),
+                                static_cast<unsigned>(e.psw));
+                }
+            }
+            if (last_k == 11016 && !snap_25410) {
+                snap_25410 = true;
+                print_memory_snapshot("k25410");
+            }
+            if (last_k == 11017 && !snap_25411) {
+                snap_25411 = true;
+                print_memory_snapshot("k25411");
+            }
+
+            if (last_k >= 2108 && last_k <= 2115) {
+                std::printf("L1VL_CONSOLEPATH cyc=%llu k=0o%o h=%d op=0o%o "
+                            "a=0x%012llX grp=0x%012llX m2027=0x%012llX "
+                            "m4440=0x%012llX m4442=0x%012llX m0702=0x%012llX "
+                            "m0710=0x%012llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned>(last_k),
+                            static_cast<int>(last_h),
+                            static_cast<unsigned>(last_op),
+                            static_cast<unsigned long long>(last_a),
+                            static_cast<unsigned long long>(top->native_grp_o),
+                            static_cast<unsigned long long>(rtl_mem(1047)),
+                            static_cast<unsigned long long>(rtl_mem(2336)),
+                            static_cast<unsigned long long>(rtl_mem(2338)),
+                            static_cast<unsigned long long>(rtl_mem(450)),
+                            static_cast<unsigned long long>(rtl_mem(456)));
+            }
+
+            // Checksum loop 0o25646..0o25652: record the architectural A and
+            // the M1 index register at each half-instruction retire.
+            if (last_k >= 11174 && last_k <= 11178) {
+                uint16_t m1 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[0]);
+                LoopEntry e = {cyc, last_k, last_h, last_op, last_a, m1, last_psw};
+                loop_ring[loop_ring_wr] = e;
+                loop_ring_wr = (loop_ring_wr + 1) % LOOP_RING_N;
+                if (loop_ring_cnt < LOOP_RING_N) ++loop_ring_cnt;
+                ++loop_commits;
+                if (loop_commits <= 100) {
+                    std::printf("L1VL_LOOP cyc=%llu k=0o%o h=%d op=0o%o "
+                                "a=0x%012llX m1=0o%o psw=0o%o\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(last_k),
+                                static_cast<int>(last_h),
+                                static_cast<unsigned>(last_op),
+                                static_cast<unsigned long long>(last_a),
+                                static_cast<unsigned>(m1),
+                                static_cast<unsigned>(last_psw));
+                }
+            }
 
             // The 033 4035 OSHM status read is the first error-status
             // indicator after the DD drum test.  The commit's A is the
@@ -894,6 +1092,82 @@ public:
         return STOP_TIMEOUT;
     }
 
+    uint64_t rtl_mem(int addr) const {
+        return top->rootp->besm6_native_soc_top__DOT__g_mem128__DOT__u_mem__DOT__mem
+                   [static_cast<size_t>(addr & 0x1FFFF)] & MASK48;
+    }
+
+    uint64_t media_mem(int bank, int zone, int word) const {
+        int idx = media->index(bank, zone, word);
+        return (idx >= 0) ? (media->mem[static_cast<size_t>(idx)] & MASK48) : 0;
+    }
+
+    // Memory/media snapshot for the checksum STOP.  Uses Verilator's public
+    // root pointer (no RTL change, no --public-flat-rw needed).
+    void print_memory_snapshot(const char* tag = "end") {
+        std::printf("L1VL_MEMSNAP tag=%s\n", tag);
+        for (int i = 0; i < 8; ++i)
+            std::printf("L1VL_RTLMEM addr=0o%o data=0x%012llX\n",
+                        076000 + i,
+                        static_cast<unsigned long long>(rtl_mem(076000 + i)));
+        std::printf("L1VL_RTLMEM addr=0o%o data=0x%012llX\n", 077777,
+                    static_cast<unsigned long long>(rtl_mem(077777)));
+        for (int a : {0100, 0101, 0102, 0103})
+            std::printf("L1VL_RTLMEM addr=0o%o data=0x%012llX\n", a,
+                        static_cast<unsigned long long>(rtl_mem(a)));
+        for (int i = 0; i < 4; ++i)
+            std::printf("L1VL_RTLMEM addr=0o%o data=0x%012llX\n", 066000 + i,
+                        static_cast<unsigned long long>(rtl_mem(066000 + i)));
+        for (int a : {0471, 0472, 04004})
+            std::printf("L1VL_RTLMEM addr=0o%o data=0x%012llX\n", a,
+                        static_cast<unsigned long long>(rtl_mem(a)));
+        // DD image / pult source words: page 0 word 0101 is the expected
+        // checksum; page 31 word 0 is the drum-1 read-back under test.
+        std::printf("L1VL_MEDIAMEM bank=1 zone=0o%o word=0o%o data=0x%012llX\n",
+                    0240, 8 + 0101,
+                    static_cast<unsigned long long>(
+                        media_mem(1, 0240, 8 + 0101)));
+        std::printf("L1VL_MEDIAMEM bank=1 zone=0o%o word=0o%o data=0x%012llX\n",
+                    0240, 8 + 0,
+                    static_cast<unsigned long long>(
+                        media_mem(1, 0240, 8 + 0)));
+        // Pult source for memory page 31: drum 2 / DD zone 0o277 (191).
+        std::printf("L1VL_MEDIAMEM bank=1 zone=0o%o word=0o%o data=0x%012llX\n",
+                    0277, 8 + 0,
+                    static_cast<unsigned long long>(
+                        media_mem(1, 0277, 8 + 0)));
+        std::printf("L1VL_MEDIAMEM bank=1 zone=0o%o word=0o%o data=0x%012llX\n",
+                    0277, 8 + 1,
+                    static_cast<unsigned long long>(
+                        media_mem(1, 0277, 8 + 1)));
+        for (int z : {0, 1, 2, 191}) {
+            std::printf("L1VL_MEDIAMEM bank=0 zone=0o%o word=0o%o data=0x%012llX\n",
+                        z, 8 + 0,
+                        static_cast<unsigned long long>(
+                            media_mem(0, z, 8 + 0)));
+        }
+        for (int z : {0, 1, 2, 191}) {
+            std::printf("L1VL_MEDIAMEM bank=0 zone=0o%o word=0o%o data=0x%012llX\n",
+                        z, 8 + 0101,
+                        static_cast<unsigned long long>(
+                            media_mem(0, z, 8 + 0101)));
+        }
+    }
+
+    void dump_memory_file(const std::string& path) {
+        if (path.empty()) return;
+        std::FILE* f = std::fopen(path.c_str(), "w");
+        if (f == nullptr) {
+            std::printf("L1VL_WARN cannot write mem dump %s\n", path.c_str());
+            return;
+        }
+        for (int a = 0; a <= 077777; ++a)
+            std::fprintf(f, "%05o %012llX\n", a,
+                         static_cast<unsigned long long>(rtl_mem(a)));
+        std::fclose(f);
+        std::printf("L1VL_MEMDUMP %s words=%d\n", path.c_str(), 077777 + 1);
+    }
+
     int run() {
         std::printf("L1VL_START max_cycles=%llu timer_period=%llu\n",
                     static_cast<unsigned long long>(opt.max_cycles),
@@ -972,10 +1246,9 @@ public:
         // Let the memory controller write queue drain before the DD phase.
         for (int i = 0; i < 256 && !cycle_limit; ++i) tick();
 
-        // The SV TB compares the loaded pages with media here.  The C++
-        // harness cannot read the internal 128K array; the pult sequencer
-        // completion plus the DD phase reaching the first 033 read is the
-        // functional check.  Print the media checksum instead.
+        // Compare the pult-loaded page 31 / page 0 with the media and the
+        // expected DD image words.
+        print_memory_snapshot("pult");
         std::printf("L1VL_PULT_DONE pages=32 media_words=%d\n", TOTAL_WORDS);
 
         // --- Phase 2: DD start at 1000 ------------------------------------
@@ -1003,6 +1276,26 @@ public:
         trace_phase("dd", (why == STOP_CONSOLE) ? 1 : 0, stop_name(why), used);
 
         print_state("end");
+        std::printf("L1VL_PANEL_HITS data=%llu fetch=%llu\n",
+                    static_cast<unsigned long long>(panel_data_hits),
+                    static_cast<unsigned long long>(panel_fetch_hits));
+        std::printf("L1VL_LOOP_TOTAL commits=%llu\n",
+                    static_cast<unsigned long long>(loop_commits));
+        for (int i = 0; i < loop_ring_cnt; ++i) {
+            int idx = (loop_ring_wr - loop_ring_cnt + i + LOOP_RING_N) % LOOP_RING_N;
+            const LoopEntry& e = loop_ring[idx];
+            std::printf("L1VL_LOOP_LAST cyc=%llu k=0o%o h=%d op=0o%o "
+                        "a=0x%012llX m1=0o%o psw=0o%o\n",
+                        static_cast<unsigned long long>(e.cyc),
+                        static_cast<unsigned>(e.k),
+                        static_cast<int>(e.h),
+                        static_cast<unsigned>(e.op),
+                        static_cast<unsigned long long>(e.a),
+                        static_cast<unsigned>(e.m1),
+                        static_cast<unsigned>(e.psw));
+        }
+        print_memory_snapshot();
+        dump_memory_file(opt.dump_mem);
         print_last_dmas();
         std::printf("L1VL_GRP_TOTAL events=%llu (logged=%llu)\n",
                     static_cast<unsigned long long>(grp_events),
