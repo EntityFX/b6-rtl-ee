@@ -385,6 +385,18 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
             self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
 
+            # 27: supervisor STI 00033 restores IRET, not M11.  The OS Dubna
+            # context restore at 0o1463 uses the 32-entry supervisor form;
+            # a four-bit dynamic target turns IRET into M11 and the following
+            # IJ reg=3 returns to the stale monitor link (0o1000 loop).
+            d = self._run(vvp, out, 27)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertEqual(int(field(d, "m11"), 16), 0, d)
+            self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -282,6 +282,7 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_S33  = 27;   // 033
     localparam int OP_ATI  = 32;
     localparam int OP_ITA  = 34;
+    localparam int OP_STI  = 33;
     localparam int OP_MTJ  = 36;
     localparam int OP_VTM  = 68;
     localparam int OP_WTC  = 67;
@@ -617,6 +618,26 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2070, 0, OP_VTM, 1, 15'o1234);   // taken marker
                 poke(15'o2070, 1, OP_STOP, 0, 15'd0);
             end
+            27: begin
+                // Supervisor STI must address the full 32-entry register
+                // file.  This is the OS Dubna context restore at 0o1463:
+                // `STI 00033` writes the saved interrupt return word into
+                // IRET (0o033).  Truncating the dynamic target to four bits
+                // writes M11 instead, so the following IJ reg=3 returns to
+                // the stale monitor link and the monitor re-enters 0o1000.
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2060);  // M12 = return K
+                poke(15'o2010, 1, OP_ITA, 0, 15'o14);     // A = M12 = 0o2060
+                poke(15'o2011, 0, OP_VTM, 15, 15'o2070);  // M15 stack pointer
+                poke(15'o2011, 1, OP_STI, 0, 15'o33);     // M33 = old A
+                poke(15'o2012, 0, OP_VTM, 1, 15'd0);      // let the stack
+                poke(15'o2012, 1, OP_VTM, 2, 15'd0);      // form commit
+                poke(15'o2013, 0, OP_VTM, 3, 15'd0);
+                poke(15'o2013, 1, OP_IJ, 3, 15'd0);       // IRET -> 0o2060
+                poke(15'o2014, 0, OP_VTM, 7, 15'h0BAD);   // must not execute
+                poke(15'o2014, 1, OP_STOP, 0, 15'd0);
+                poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
+                poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
             default: begin end
         endcase
 
@@ -660,10 +681,10 @@ module besm6_core_pipe_mmu_tb;
         end
 
         @(negedge clk);
-        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h r=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h m11=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h r=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
                  scenario, halt, k, h, a,
                  m_flat[0 +: 15], m_flat[15 +: 15], m_flat[30 +: 15],
-                 m_flat[90 +: 15], m_flat[120 +: 15],
+                 m_flat[90 +: 15], m_flat[120 +: 15], m_flat[150 +: 15],
                  mmu_grp, mmu_fault_kind, mmu_fault_page, mmu_eret,
                  mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu, r,
                  mem[15'o6000], mem[15'o3001],
