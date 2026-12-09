@@ -332,7 +332,16 @@
                 mmu_eret_valid_q <= 1'b1;
                 psw_saved_valid_q <= 1'b1;
             end else if (wb_m_write_23) begin
-                spsw_q           <= wb_m_next;
+                // SPSW (octal 027 = decimal index 23) is software-visible.
+                // The OS Dubna software IRET writes it with `MTJ 027(14)`
+                // immediately before `IJ reg=3`; SIMH's case 0320 restores
+                // PSW bit 10 (БлПр) unconditionally from M[SPSW].  A direct
+                // guest write therefore also makes the saved PSW image valid
+                // (without this, an IJ that follows a software SPSW write is
+                // silently barred from restoring БлПр, so the external
+                // interrupt level 0o501 is never accepted).
+                spsw_q            <= wb_m_next;
+                psw_saved_valid_q <= 1'b1;
             end else if (sup_ret_take && psw_saved_valid_q &&
                          (mmu_fault_entry_valid_q || abi_sup)) begin
                 // IJ return: supervisor bits come from SPSW; K/H/ApplyC and

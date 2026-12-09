@@ -506,6 +506,10 @@ module besm6_native_soc_top #(
   logic [10:0] nat_media_word;
   logic [47:0] nat_media_wdata;
   logic [47:0] nat_acc_out;
+  // CPU external-interrupt acknowledge: the native controller drops the
+  // request line for one cycle so a held GRP/MGRP cause re-arms the CPU's
+  // edge latch.
+  logic        native_irq_ack;
   logic        nat_acc_we;
   logic        nat_rp_we;
   logic [2:0]  nat_rp_index;
@@ -707,6 +711,7 @@ module besm6_native_soc_top #(
     .grp(native_grp_o),
     .prp(native_prp_o),
     .irq(native_irq_o),
+    .irq_ack_i(native_irq_ack),
     .busy(native_busy_o),
     .done(native_done_o),
     .priv_fault(native_priv_fault_o),
@@ -1044,7 +1049,7 @@ module besm6_native_soc_top #(
 
     .irq_i(native_irq_o),
     .irq_vector_i(9'o501),
-    .irq_ack_o(),
+    .irq_ack_o(native_irq_ack),
     .irq_return_k_o(),
     .irq_return_h_o(),
     .irq_supervisor_o(),
