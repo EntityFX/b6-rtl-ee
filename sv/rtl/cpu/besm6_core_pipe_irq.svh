@@ -13,8 +13,11 @@
                                   (ex_wb_opcode_q == OP_IJ) &&
                                   (sup_mode != 2'd0) && !ex_wb_extracode_q;
     // Same block set as the golden core.  A blocked cause keeps irq_pending_q
-    // set and is retried at the next RETIRE.
-    assign irq_block = dbg_abort_commit || dbg_pending_q || fatal_q ||
+    // set and is retried at the next RETIRE.  PSW БлПр (M21 bit 10, 0o2000)
+    // masks external interrupts exactly like SIMH's `! (M[PSW] &
+    // PSW_INTR_DISABLE) && (GRP & MGRP)` condition.
+    assign irq_block = (abi_sup && psw_arch[10]) ||
+                       dbg_abort_commit || dbg_pending_q || fatal_q ||
                        halted_q || fault_q || fault_i ||
                        wb_unsupported_hit || wb_fault_hit ||
                        wb_sup_ret_candidate ||

@@ -106,8 +106,8 @@ class MmuPipeSourceTests(unittest.TestCase):
         self.assertIn("({43'd0, trap_page_sel} << 5)", mmu)  # page in 5-9
         self.assertIn("48'h0000_0000_0000_2000", mmu)   # GRP bit 13
         self.assertIn("trap_next_h_sel", mmu)           # resume half
-        self.assertIn("3'b000, 1'b1, trap_next_h_sel", mmu)  # NEXT_RK
-        self.assertIn("15'h2003", mmu)  # force БлП|БлЗ|БлПр
+        self.assertIn("4'b0000, psw_arch[10], 1'b1, trap_next_h_sel", mmu)  # БлПр/NEXT_RK
+        self.assertIn("15'h0403", mmu)  # force БлП|БлЗ|БлПр (0o2003)
 
 
 class MmuPipeDirectedTests(unittest.TestCase):
@@ -152,7 +152,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "kind")), 0, d)
             self.assertEqual(int(field(d, "sup")), 1, d)
             # Architectural reset image: БлП|БлЗ|ПоП|ПоК|БлПр, RUU=РежЭ.
-            self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0x040F, d)
             self.assertEqual(int(field(d, "ruu"), 16), 0o4, d)
 
             # 2: user fetch maps virtual 0o2000 -> physical 0o6000.
@@ -192,7 +192,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual((spsw >> 9) & 1, 1, d)
             self.assertEqual((spsw >> 8) & 1, 0, d)      # resume half H=0
             # forced БлП|БлЗ|БлПр
-            self.assertEqual(int(field(d, "psw"), 16) & 0x2003, 0x2003, d)
+            self.assertEqual(int(field(d, "psw"), 16) & 0x0403, 0x0403, d)
 
             # 5: БлП|БлЗ -> data stays physical (0o2000 marker).
             d = self._run(vvp, out, 5)
@@ -231,7 +231,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "m7"), 16), 0o1234, d)
             self.assertEqual(int(field(d, "sup")), 0, d)
             self.assertEqual(int(field(d, "ruu"), 16), 0, d)
-            self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+            self.assertEqual(int(field(d, "psw"), 16), 0x040F, d)
 
             # 10: a store to an RZ-closed page faults before it can write.
             d = self._run(vvp, out, 10)
@@ -252,7 +252,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
                 self.assertGreater(int(field(d, "grp"), 16) & (1 << 14), 0, d)
                 self.assertEqual(int(field(d, "sup")), 0, d)
                 self.assertEqual(int(field(d, "ruu"), 16), 0, d)
-                self.assertEqual(int(field(d, "psw"), 16), 0x200F, d)
+                self.assertEqual(int(field(d, "psw"), 16), 0x040F, d)
 
             # 13: уиа 2(0)/3(0) copyin/copyout PSW toggle.
             d = self._run(vvp, out, 13)
@@ -337,6 +337,21 @@ class MmuPipeDirectedTests(unittest.TestCase):
             d = self._run(vvp, out, 21, ("+GRP_WIRED=20000000",))
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "m7"), 16), 0x0BAD, d)
+
+            # 22/23: supervisor VTM/UTM reg=0 is the PSW read-modify-write
+            # from SIMH case 0240/0250.  It updates only 0o2003 (БлПр is
+            # bit 10 = 0x400), does not trap, and leaves bit 13 clear.
+            d = self._run(vvp, out, 22)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "psw"), 16), 0x040F, d)
+            self.assertEqual(int(field(d, "psw"), 16) & 0x2000, 0, d)
+
+            d = self._run(vvp, out, 23)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "psw"), 16), 0x000F, d)
+            self.assertEqual(int(field(d, "psw"), 16) & 0x2000, 0, d)
 
 
 if __name__ == "__main__":

@@ -39,6 +39,11 @@ module besm6_arch_regs (
   // flags stay bit-exact.
   input  logic                     psw_we_i = 1'b0,
   input  logic [14:0]              psw_next_i = 15'd0,
+  // Power-on/clear PSW image.  The historical legacy core uses 0o20017
+  // (15'h200F, bit 13 set); the OS-facing kernel ABI uses the architectural
+  // SIMH image 0o2017 (15'h040F, БлПр at bit 10).  The pipeline selects it from
+  // kernel_abi_i; every other instantiation keeps the legacy default.
+  input  logic [14:0]              psw_reset_i = 15'h200F,
   input  logic [14:0]              spsw_i = 15'd0,
   output logic [14:0]              psw_o,
   input  logic                     write_a_i,
@@ -392,12 +397,14 @@ module besm6_arch_regs (
   // PSW (M[021]) has a single write owner.  The core drives psw_we_i for trap
   // force, IJ return restore, IRQ/extracode force and VTM/UTM/PSW loads; ATI/
   // STI can also write index 017 directly through the M write port.  Reset is
-  // the architectural ПСВ image: БлП|БлЗ|ПоП|ПоК|БлПр.
+  // the architectural ПСВ image: БлП(0)|БлЗ(1)|ПоП(2)|ПоК(3)|БлПр(10)
+  // = 0o2017 (SIMH besm6_cpu.c power-on M[PSW]).  БлПр is bit 10 (0o2000),
+  // not bit 13: the address-control mask is 0o2003 = 15'h0403.
   always_ff @(posedge clk or posedge rst) begin
     if (rst)
-      psw_q <= 15'h200F;
+      psw_q <= psw_reset_i;
     else if (clear_i)
-      psw_q <= 15'h200F;
+      psw_q <= psw_reset_i;
     else if (psw_we_i)
       psw_q <= psw_next_i;
     else if (retire_i && m_write_i && (m_write_addr_i == 5'd17))

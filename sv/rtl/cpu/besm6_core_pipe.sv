@@ -782,6 +782,7 @@ module besm6_core_pipe #(
         .m_write_b_i(commit_m_b_en),
         .psw_we_i(psw_we),
         .psw_next_i(psw_next),
+        .psw_reset_i(abi_sup ? 15'h040F : 15'h200F),
         .spsw_i(spsw_q),
         .psw_o(psw_arch),
         .write_a_i(commit_write_a && ex_wb_supported_q),
