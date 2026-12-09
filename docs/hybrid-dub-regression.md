@@ -17,7 +17,7 @@ Dubna и **не** media signoff. Icarus full-RTL остаётся эталоно
 - Прогоны **hosted**, не native OS: консоль/`!!!` OS Dubna этим не
   доказываются.
 
-## Таблица (сгенерирована)
+## Ограниченное подмножество (hello, assem)
 
 | Программа | Статус | retired | cycles | CPI | Источник |
 |---|---|---:|---:|---:|---|
@@ -38,7 +38,42 @@ Dubna и **не** media signoff. Icarus full-RTL остаётся эталоно
 - Совпадение `retired` для двух `hello` (5 735 543) ожидаемо: это одна и та же
   программа; различие ~1.6k циклов — разные сборки стенда.
 
-## Воспроизведение
+## Полный набор 13 (2026-12-09)
+
+Дефолтный hosted-набор (`DEFAULT_JOBS`: без `examples/games/*` и
+`whetstone-baseline`), прогнан целиком на `hybrid-D` с `--jobs 2`:
+**13/13 PASS**, суммарно ≈21 мин. Во всех строках state/memory/output
+совпадают с C# (`mem=0`, `dout=ok`), статус `PASS`.
+
+| Программа | Статус | retired | cycles | CPI |
+|---|---|---:|---:|---:|
+| `examples/algol.dub` | **PASS** | 787666 | 2480452 | 3.149 |
+| `examples/assem.dub` | **PASS** | 880206 | 2642446 | 3.002 |
+| `examples/b/fibonacci.dub` | **PASS** | 7887113 | 23906640 | 3.031 |
+| `examples/b/hello.dub` | **PASS** | 5735543 | 18200853 | 3.173 |
+| `examples/bemsh.dub` | **PASS** | 1043000 | 3433257 | 3.292 |
+| `examples/dhrystone-baseline-ftn.dub` | **PASS** | 6998824 | 19010372 | 2.716 |
+| `examples/dhrystone-baseline.dub` | **PASS** | 5623553 | 16118821 | 2.866 |
+| `examples/dhrystone-num1-ftn.dub` | **PASS** | 7001021 | 19016447 | 2.716 |
+| `examples/dhrystone-num10-ftn.dub` | **PASS** | 7018051 | 19063675 | 2.716 |
+| `examples/forex.dub` | **PASS** | 1326148 | 4063861 | 3.064 |
+| `examples/fortran.dub` | **PASS** | 1365277 | 4215947 | 3.088 |
+| `examples/ftn.dub` | **PASS** | 1309483 | 3970315 | 3.032 |
+| `examples/pascal.dub` | **PASS** | 1600097 | 4746872 | 2.967 |
+
+Run: `%TEMP%\opencode\bg-hybrid-full\bg-full-20261209\summary.json`
+(все строки — `fp=f48729b228763503d1ab`, exe `hybrid-D`, `--jobs 2`).
+
+Воспроизведение:
+
+```powershell
+python -X utf8 tools/dub_regression.py `
+  --out-root "$env:TEMP\opencode\bg-hybrid-full" `
+  --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-D\build\Vbesm6_machine_tb.exe" `
+  --jobs 2
+```
+
+## Воспроизведение (ограниченное подмножество)
 
 Рендер таблицы из готовых `summary.json` (без симуляции):
 
@@ -62,7 +97,7 @@ python -X utf8 tools/hybrid_dub_subset.py --run `
 Скрипт печатает таблицу, при `--markdown-out <path>` — пишет фрагмент в файл,
 и возвращает ненулевой код, если хотя бы один job не `PASS`.
 
-## Whetstone hosted baseline (2026-12-08, артефакты)
+## Whetstone hosted baseline (2026-12-08; golden-core добрано 2026-12-09, артефакты)
 
 Whetstone — FP-нагрузка на том же **hosted**-гибриде (не native OS, не media
 signoff). Строки различаются версией ядра (4-stage golden-core vs EX1/EX2 M3.1)
@@ -70,30 +105,33 @@ signoff). Строки различаются версией ядра (4-stage g
 
 | Прогон | exe | `--fp-tolerance` | Статус | retired | cycles | CPI | rtl s | Артефакт |
 |---|---|---:|---|---:|---:|---:|---:|---|
-| golden-core (4-stage) | `hybrid/dist` | нет | **BLOCKED**: STOP, но memory/output FP-mismatch | 4 429 759 | 12 735 682 | 2.875 | 153.9 | `whetstone-20261208-010237/run-20261208-010237-34944/summary.json` |
+| golden-core (4-stage) | `hybrid/dist` | `1e-8` | **WITHIN_TOLERANCE** (max rel 1.63e-9) | 4 429 759 | 12 735 682 | 2.875 | 129.0 | `bg-whet-golden-20261209/summary.json` |
 | M3.1 (EX1/EX2) | `hybrid-pipe-m31` | `1e-8` | **WITHIN_TOLERANCE** (max rel 1.63e-9) | 4 429 759 | 16 885 553 | 3.812 | 181.3 | `whet-m31-20261208-124445/run-20261208-124527-12064/summary.json` |
 
 Как читать:
 
 - `retired` одинаков (4 429 759) — это одна и та же программа; различаются
   только циклы/CPI.
-- Строка golden-core — это **сохранившийся артефакт без допуска**: программа
-  дошла до STOP, состояние точное, но память/вывод расходятся из-за
-  FP-нормализации. В `docs/performance.md` golden-core помечен
-  `WITHIN_TOLERANCE`; артефакта golden-core *с* допуском не сохранилось,
-  поэтому здесь показан именно BLOCKED-без-допуска, чтобы не заявлять
-  непроверенное. Для `WITHIN_TOLERANCE` нужен `--fp-tolerance 1e-8` (как в
-  прогоне M3.1).
+- Обе строки — `WITHIN_TOLERANCE` (8 слов / 6 токенов, max rel 1.63e-9). Без
+  `--fp-tolerance` FP-нормализация даёт memory/output mismatch (`BLOCKED`) —
+  это ожидаемо, а не дефект. Исторический прогон golden-core без допуска
+  (`whetstone-20261208-010237`, cycles 12 735 682) сохранён как подтверждение,
+  что различие чисто FP.
+- `cycles` golden-core (12 735 682) совпали с историческим артефактом, т.е.
+  `hybrid/dist` — тот же golden-core 4-stage.
 - CPI 2.875 → 3.812 (**+32.6 %**) — цена EX1/EX2 на FP-коде; это **hosted**
   числа, P&R/fmax здесь не измеряются.
 
-Воспроизведение (длинный прогон, не для фонового окна; ~150–180 s RTL):
+Воспроизведение (длинный прогон, не для фонового окна; ~130–180 s RTL):
 
 ```powershell
 python -X utf8 tools/dub_regression.py --out-root "$env:TEMP\opencode\bg-whet" `
   --only whetstone-baseline --fp-tolerance 1e-8 --sim-timeout 1200 `
   --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-pipe-m31\build\Vbesm6_machine_tb.exe"
 ```
+
+Для golden-core подставьте `verilator/hybrid/dist/Vbesm6_machine_tb.exe`
+(флаги те же).
 
 ## C#-покрытие `.dub` (2026-12-08)
 
