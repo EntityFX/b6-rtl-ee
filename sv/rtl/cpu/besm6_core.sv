@@ -1062,7 +1062,14 @@ module besm6_core (
 
     unique case (d_m_source)
       MS_ZERO:     m_next = 15'd0;
-      MS_FIELD:    m_next = ea_field;   // VTM: raw field, no ApplyC
+      // VTM/V1M/etc. address fields obey the architectural ApplyC rule
+      // (C# ModifiedInstructionAddress, SIMH addr = ADDR(addr + M[MOD]) at
+      // the top of cpu_one_inst).  The OS Dubna 0o1363 VTM 0(17) must copy
+      // the WTC-installed C into M17 so V1M 01376(17) takes the 0o1376
+      // context-save path.  The old "raw field" exception was a workaround
+      // for a premature 0o75142 path; the IJ/IRET-privilege fix is the real
+      // owner of that symptom.
+      MS_FIELD:    m_next = c_applied_addr;
       MS_EFF:      m_next = effective_addr_o;
       MS_A_LOW:    m_next = a_o[14:0];
       MS_INDEX_M:  m_next = selected_m;

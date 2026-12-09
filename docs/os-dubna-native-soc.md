@@ -1663,4 +1663,145 @@ the `0o71073` overlay/task dispatch that keeps the RTL on the user overlay
 instead of the monitor idle task `0o72172`; the `Mem[0o2026]`/`Mem[0o4003]`
 mask divergence is its first observable symptom.
 
+## VTM ApplyC restored and the cause-dispatch trace (opt/cause, base 18e4095)
+
+Branch `opt/cause`, worktree `C:\projects\b6-rtl-ee-opt-cause`.  No P&R, no
+commit.
+
+### 1. VTM ApplyC
+
+`besm6_core.sv` and `besm6_core_pipe_ex2.svh` used the raw 15-bit address field
+for `MS_FIELD` ("VTM ignores ApplyC").  That was a workaround for the
+premature `0o75142` path; the IJ/IRET-privilege fix at `b172524` is the real
+owner of that symptom.  `MS_FIELD` is now `c_applied_addr` (plain core) and
+`ex2_c_applied_q` (pipe), matching C# `ModifiedInstructionAddress` and SIMH's
+`addr = ADDR(addr + M[MOD])` before `case 0240`.
+
+Directed regressions (`besm6_core_pipe_mmu_tb`, `test_besm6_core_pipe_mmu.py`):
+
+* scenario 24 now expects `WTC 0o3002` (`C=0o601`) followed by
+  `VTM 0102(1)` to write `M1=0o703`;
+* scenario 27 still pins supervisor `STI 00033` -> IRET, now with the correct
+  long-instruction register encoding;
+* new scenario 28 is the real OS `0o1362..0o1363` sequence:
+  `WTC` arms C, `VTM 0(17)` copies C into M17, and `V1M 01376(17)` takes the
+  `0o1376` context-save path;
+* new scenario 29 proves `VTM 00060(15)` writes octal M15 (register field 13),
+  the `0o1316` pending-cause sentinel.
+
+The testbench `enc()` long-form encoder was also corrected: the opcode index
+is four bits (`half[18:15]`), not six.  The old six-bit concatenation dropped
+the top two register-field bits, so a request for M17 silently encoded M15.
+This is a testbench bug, not an RTL change.
+
+### 2. Exact cause-mask divergence
+
+The first external/interrupt cause dispatch after the DD console writes
+`Mem[0o4003]` from `Mem[0o2026]` at `0o1305`:
+
+```text
+RTL:  Mem[0o2026] = 0o000000000001 -> Mem[0o4003] = 0o1
+SIMH: Mem[0o2026] = 0o0000000600000001 -> Mem[0o4003] = 0o600000001
+```
+
+Writers of the observed words, from the SIMH full-debug trace and the RTL
+`L1VL_WATCH`/`L1VL_IRQDISP` probes:
+
+| word | writer | value |
+|---|---|---|
+| `0o2026` bit25 | `0o75253` console output entry | `| 0o2000000001` |
+| `0o2026` bit26 | `0o73546 XTA 2026; AOX 725; ATX 2026` (word `0o725 = 0o0000000400000000`) | `| 0o2000000001` |
+| `0o2025` | `0o1265 ATX 2025`, then `0o1413 R ATX 2025` | tagged context pointer |
+| `0o2025+M15` slot | `0o1300..0o1305` cause select / `0o1413` | context pointer for the selected cause |
+| `0o2105` (= `0o2025+0o60`) | initial page-2 image | `0o6000000000361` SIMH; `0xC000000000F1` RTL |
+| `0o333` | `0o25517 ATX 333` = `0o72613`, later `0o1210 ITS 33` | idle trampoline context |
+| `0o2031` bits 44/43 | `0o6425/0o6426` from `0o70027|0o70030|0o70031` | drum completion work list; drained at `0o75237` |
+
+The missing bit is **bit26**, set only by `0o73546` inside the `0o73540`
+disk/console service.  SIMH reaches `0o73540` before the software dispatch;
+the RTL does not.  The gate is `0o5523`:
+
+```text
+0o5520 XTA 3524 ; U1A 5522
+0o5522 AEX 753  ; AOX 2510 ; U1A (15)   ; A=0 -> fall through to 73540
+```
+
+`Mem[0o3524]` must be `0o753 = 0o20` for the service to run.  In the RTL first
+attempt it is `1` (`L1VL_BR ... m3524=0x1 m753=0x10`), so `U1A (15)` returns
+to `0o1223` and the service is skipped.  `0o3524` is incremented at `0o5421`
+once per `0o75422` console/slow-clock pass; the accelerated native media
+finishes the DD phase after far fewer such passes than SIMH.
+
+The skipped service has two consequences:
+
+1. `Mem[0o2026]` lacks bit26, so the next software dispatch at `0o1223 ->
+   0o1300/0o1302` computes `ANX` from the incomplete mask and selects cause
+   index `0o13` instead of a real channel/console cause.
+2. The cause slot `Mem[0o2025+0o13]` then contains `0x2C00000000D8`
+   (low 15 = `0o330`).  The `0o1363 VTM` / `0o1376` save path copies that low
+   pointer into M17 (`0o330`), and `0o1413 R ATX 2025` stores the same tagged
+   pointer.  The next interrupt entry (`0o1205 XTA 2025; ATI 17`) therefore
+   saves its context at `0o333` and the `0o1210 ITS 33` zeroes the idle
+   trampoline context.  The final `0o1463 STI 00033` pops `0`, `0o1257 IJ (3)`
+   returns to `0o0`, and the machine halts at `0o2`.
+
+With VTM ApplyC the hardware side is now correct (`0o1363 R V1M` has
+`branch=1`, `M16=0o361`/`M17=C`), so the remaining failure is purely the
+missing `0o73540` service/bit26, not a CPU instruction semantic.
+
+### 3. New L1 results
+
+Pristine images, TR7 from `boot_dubna-25.b6`, Verilator `l1vl`.
+
+Default instruction timer (`--timer-instr-period=4000`, phase 0, 130M cap):
+
+```text
+L1VL_PHASE dd ok=0 why=halt cycles=113347040 pc=0o2 h=0
+             halt=1 trap=0 unsup=0 retired=13361153
+L1VL_BR_TOTAL hit5523=1 hit73540=0
+L1VL_KEY DISP_4074=0 K_501=0 DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_WATCH addr=0o2026 data=0x000000000001 (only bit0)
+L1VL_WATCH addr=0o4003 data=0x000000000001
+L1VL_RESULT status=halt first_console=0 console_chars=0
+```
+
+The legacy cycle timer (`--timer-period=250`, `--timer-instr-period=0`)
+delivers many more `0o75422` passes and reaches the service:
+
+```text
+L1VL_WATCH addr=0o2026 data=0x100000000000 at 0o2204
+L1VL_WATCH addr=0o2026 data=0x100000000000... (bit25 at 0o75253)
+L1VL_WATCH cyc=113447129 k=0o73546 addr=0o2026 data=0x000006020001
+L1VL_BR_TOTAL hit5523=101 hit73540=3
+L1VL_KEY EXT_5446=34178
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=259853250 pc=0o75413
+             retired=32586885
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+```
+
+So bit26 can be populated and `0o73540/0o73546` runs, but the run then sits in
+the `0o73573`/`0o5446` tape/disk status poll (`EXT_5446=34178`) and never
+issues the disk3 command at `0o74605` or reaches Consul.  `DISP_4074`/`K_501`
+remain 0: the OS keeps PSW БлПр set (`0o2013`) and the external `0501` entry
+is not taken; only the software imitation path drives `0o1223`.
+
+`!!!` is not reached.  Next blocker: the **slow-clock/service gate and the
+missing external `0501` entry**.  The next concrete items are (a) why
+`0o3524` only advances once per console pass instead of reaching `0o20` under
+the documented 4000-instruction timer, i.e. how `0o75422` is meant to be
+driven, and (b) why PSW БлПр stays set so `native_irq_o` never produces the
+`0o501 -> 0o4074 -> 0o4135 -> 0o75024` dispatch.  The cause mask itself and
+the VTM/ApplyC/context semantics are now pinned by directed tests.
+
+### 4. Tests
+
+`test_besm6_core_pipe_mmu.py` (scenarios 1..29), `core_pipe_lockstep`,
+`core_pipe_isa_sweep`, `core_pipe_random`, `cpu_top_pipe_lockstep`,
+`native_io`, `native_dispatch`, `native_supervisor_return`: **46 passed**.
+`test_besm6_rtl`: 10/12 passed; the two known pre-existing failures remain
+(`besm6_core` instance omits `.native_completion_i`; the arch-regs source
+contract string still expects the old `m_q[m_write_addr_i]` form).
+
+
 

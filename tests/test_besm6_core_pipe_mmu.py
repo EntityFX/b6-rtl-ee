@@ -27,11 +27,15 @@ Covered:
  21 0o4074 GRP-cause dispatch: ANX/ATI -> M14 -> UJ 04124(M14), timer
     bit 39 selects 0o4135, imitation bit 29 selects 0o4147;
  22/23 supervisor VTM/UTM reg=0 PSW read-modify-write (0o2003 mask);
- 24 VTM ignores ApplyC (raw address field, SIMH case 0240);
+ 24 VTM applies ApplyC (C# ModifiedInstructionAddress, SIMH top-of-
+    instruction addr+M[MOD]); a WTC-armed C moves M1 to 0o703;
  25 IJ reg=3 returns through M[033] whenever RUU is supervisor, even
     when the saved SupervisorMode tag is Mathematical (OS 0o1272);
  26 back-to-back VTM -> V1M on the same index register (OS 0o1271/0o1273
-    M12 hazard: the branch must see the just-published M12).
+    M12 hazard: the branch must see the just-published M12);
+ 27 supervisor STI 00033 restores IRET, not M11 (OS 0o1463);
+ 28 OS 0o1363: WTC-armed ApplyC makes VTM 0(17) copy C into M17, and the
+    following V1M 01376(17) branches to the 0o1376 context-save path.
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -359,13 +363,15 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "psw"), 16), 0x000F, d)
             self.assertEqual(int(field(d, "psw"), 16) & 0x2000, 0, d)
 
-            # 24: VTM takes the raw field even with ApplyC armed.  A stale
-            # C=0o601 would otherwise move M1 to 0o703 and clobber the OS
-            # Dubna 0o700 one-hot dispatch table.
+            # 24: VTM applies ApplyC.  The WTC-armed C=0o601 must move the
+            # 0o102 address field to 0o703 (C# ModifiedInstructionAddress,
+            # SIMH addr = ADDR(addr + M[MOD]) before case 0240).  This is the
+            # OS Dubna 0o1363 form; the raw-field workaround was a symptom fix
+            # for the 0o75142 path that the IJ/IRET-privilege fix now owns.
             d = self._run(vvp, out, 24)
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
-            self.assertEqual(int(field(d, "m1"), 16), 0o102, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o703, d)
 
             # 25: IJ reg=3 is IRET whenever RUU is supervisor.  The reset
             # RUU is РежЭ (supervisor) while the saved mode tag is
@@ -396,6 +402,23 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
             self.assertEqual(int(field(d, "m11"), 16), 0, d)
             self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
+
+            # 28: the OS Dubna 0o1363 sequence.  WTC-armed ApplyC makes
+            # VTM 0(17) copy C into M17; V1M 01376(17) then branches to the
+            # 0o1376 context-save path instead of falling into 0o1364.
+            d = self._run(vvp, out, 28)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
+
+            # 29: VTM 00060(15) writes octal M15 (register field 13).  This is
+            # the 0o1316 pending-cause sentinel that selects the M15-indexed
+            # cause slot at 0o1361.
+            d = self._run(vvp, out, 29)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "mem3001"), 16), 0o60, d)
 
 
 if __name__ == "__main__":
