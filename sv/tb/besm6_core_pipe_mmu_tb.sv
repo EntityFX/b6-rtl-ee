@@ -275,7 +275,9 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_XTA  = 8;
     localparam int OP_AAX  = 9;    // 011: A &= operand
     localparam int OP_U1A  = 71;   // 7-bit core opcode (long form 027)
+    localparam int OP_UZA  = 70;   // 0260
 
+    localparam int OP_ANX  = 19;   // 023: A = 48 - highest_bit(A)
     localparam int OP_EXT  = 26;   // 032
     localparam int OP_S33  = 27;   // 033
     localparam int OP_ATI  = 32;
@@ -528,6 +530,34 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2015, 0, OP_VTM, 7, 15'h600D);   // taken marker
                 poke(15'o2015, 1, OP_STOP, 0, 15'd0);
                 mem[15'o752] = 48'h1000_0000_0000;        // bit 44
+                mem[15'o3000] = 48'd0;
+            end
+            21: begin
+                // The real OS Dubna handler at 0o4074..0o4103: read GRP,
+                // AND the timer/imitation mask at 0o2027, convert the
+                // highest pending bit to M14 with ANX/ATI, then
+                // UJ 04124(M14).  GRP_TIMER (bit 39) must give M14=0o11
+                // (target 04124+11=04135, the console path); imitation
+                // alone (bit 29) gives M14=0o23 (target 04147, the
+                // checksum/STOP path).  The TB uses a local base 0o2020.
+                poke(15'o2010, 0, OP_MOD, 0, 15'o237);    // A = GRP
+                poke(15'o2010, 1, OP_AAX, 0, 15'o702);    // A &= mask
+                poke(15'o2011, 0, OP_UZA, 0, 15'o2020);   // idle iff A == 0
+                poke(15'o2011, 1, OP_ANX, 0, 15'd0);      // A = highest_bit
+                poke(15'o2012, 0, OP_ATI, 0, 15'o16);     // M14 = A
+                poke(15'o2012, 1, OP_VTM, 1, 15'd0);      // let M14 commit
+                poke(15'o2013, 0, OP_VTM, 1, 15'd0);
+                poke(15'o2013, 1, OP_UJ, 14, 15'o2020);   // 2020(M14)
+                poke(15'o2014, 0, OP_VTM, 1, 15'd0);      // no-take marker
+                poke(15'o2014, 1, OP_VTM, 7, 15'h0BAD);   // no-timer path
+                poke(15'o2015, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2031, 0, OP_VTM, 7, 15'h600D);   // timer path
+                poke(15'o2031, 1, OP_STOP, 0, 15'd0);
+                poke(15'o2043, 0, OP_VTM, 7, 15'h0BAD);   // imitation path
+                poke(15'o2043, 1, OP_STOP, 0, 15'd0);
+                // Same runtime mask as SIMH at the console path: 0o90A0_0000_00,
+                // i.e. GRP bits 39 (timer), 36 (slave), 31 (panel), 29.
+                mem[15'o702] = 48'h0090_A000_0000;
                 mem[15'o3000] = 48'd0;
             end
             default: begin end
