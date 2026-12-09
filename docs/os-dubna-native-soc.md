@@ -718,3 +718,116 @@ The `!!!` is not reached; the full banner text is still empty.  A directed
 source-level regression now pins the correct split (`033 0174/0175` Consul
 output vs `033 0140` telegraph) in `tests/test_besm6_native_io.py`.
 
+## `033 4103..4106` tape status and the one-hot queue (opt/service)
+
+Branch `opt/service`, base `ef38763` (master).  Worktree
+`C:\projects\b6-rtl-ee-opt-service`.  No P&R, no commit.
+
+### Divergence 1: the tape-status reads returned zero, SIMH returns `0xFF00`
+
+The OS Dubna status poll at `0o5446` is
+
+```text
+05446 L: 033 4100(16)   ; ext 4105, M16 = 5
+05446 R: aex 3503(16)   ; A ^= previous snapshot at 0o3510
+05447 L: aax 4034       ; keep the low 24 bits
+05447 R: aex 3503(16)
+05450 L: atx 3503(16)   ; store the new snapshot
+05450 R: uj 5500
+```
+
+`033 4103/4104/4105/4106` are SIMH `case 04103..04106 -> mg_state(Aex -
+04103)`.  With no tape images attached `mg_state()` returns the controller
+offline bitmap `BITS(8) << 8 = 0xFF00`; `033 4107` (write-check) reads zero.
+`besm6_native_io` decoded the low seven bits and fell into the generic "stub
+read returns zero" list, so the RTL stored `0` in the peripheral snapshot
+(`0o3510..0o3513`) where SIMH stores `0xFF00`.  The golden SIMH trace confirms
+the value: `docs/traces/os-dubna/trace.jsonl` seq 87/91/92,
+
+```text
+{"pc":"0o5446","ea":"0o4105","class":"033_4105","result":"0xFF00"}
+{"pc":"0o5446","ea":"0o4106","class":"033_4106","result":"0xFF00"}
+{"pc":"0o5446","ea":"0o4103","class":"033_4103","result":"0xFF00"}
+```
+
+The immediate `aex 3503(16)` compares the new status with the previous
+snapshot; when both are equal the XOR is zero, so the first poll takes the
+same branch in SIMH and in the RTL either way.  The fix below is therefore a
+real status-word correction, **not** the cause of the imitation storm: with
+the fix the RTL does return `0xFF00` (verified in the L1 trace), but the run
+still stalls in the storm and never reaches `0o74605`.
+
+Fix (`sv/rtl/soc/besm6_native_io.sv`): decode `7'o103..7'o106` to
+`48'h0000_0000_FF00` and `7'o107` to zero instead of the generic stub.  A
+directed check was added to `sv/tb/besm6_native_io_tb.sv` (and runs through
+`tests/test_besm6_native_io.py`).
+
+### Divergence 2: the `0o700` one-hot dispatch table is overwritten
+
+The imitation handler at `0o75234` clears one pending bit per call:
+
+```text
+75234 L: xta 2031        ; A = pending
+75234 R: aax 2032        ; A &= enable
+75235 L: uza 1223        ; idle if none
+75235 R: anx 4032        ; A = 48 - msb
+75236 L: ati 16          ; M16 = index
+75236 R: xta 700(16)     ; one-hot word for that bit
+75237 L: aex 2031        ; pending ^= one-hot
+75237 R: atx 2031
+75240 L: aax 2032
+75240 R: uza 75243(16)   ; more pending? re-arm
+75241 L: xta 752
+75241 R: ext 31          ; 033 031: GRP |= IMITATION
+```
+
+The table at `0o700..0o707` is the SIMH one-hot image `bit47..bit40`
+(`doc/traces` and the pult image agree).  In the RTL run the pending mask is
+`0o2031 = 0x180000000000` (bits 44 and 43), so the first clear needs
+`mem[0o703] = 0x100000000000`.  A Verilator watch of `0o700..0o707` shows:
+
+```text
+L1VL_WATCH cyc=16197  addr=0o703 data=0x100000000000   ; pult load
+L1VL_WATCH cyc=113340089 addr=0o703 data=0x000000000000 ; overwritten
+L1VL_WATCH cyc=113340102 addr=0o704 data=0x000000000000
+L1VL_WATCH cyc=113340115 addr=0o705 data=0x0000000002B1
+```
+
+The store is attributed to PC `0o75142` (a `0o75000`-page routine).  SIMH's
+raw trace for the same console path never executes `0o75142`; its `0o700`
+table stays intact, so `0o75234` drains the pending mask.  With
+`mem[0o703] = 0`, the RTL's `aex 2031` is a no-op, the pending mask never
+drains, and `0o75241` re-arms `033 031` every iteration: the observed
+`IMIT_5234 = IMIT_SET_5241` storm (5712 at 120M, 13956 at 130M after the tape
+status fix).  The storm is therefore a **symptom** of the overwritten queue
+word, not the cause.
+
+The first console interrupt itself is correct: the RTL takes `0o4074` with
+`GRP = 0x308020000200` (timer 39 + imitation 29 + frees), `ANX`/`ATI` gives
+`M16 = 0o11`, `UJ 04124(16)` reaches `0o4135`, and the `0o75024` telegraph
+engine writes the first (empty) `033 0140` mask at `cyc = 113342126`.  The
+`0o77540` phase table is correctly empty (the operator console is the
+parallel Consul `033 0174/0175`, not the telegraph line).
+
+### New L1 result (Verilator, 130M cycles)
+
+```text
+L1VL_PHASE clear ok=1 why=halt cycles=14321
+L1VL_PHASE pult  ok=1 why=sequencer cycles=132096
+L1VL_FIRST_033_READ cyc=1783092 ea=0o4035
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=129853250 pc=0o3307 retired=15274468
+L1VL_KEY  DISP_4074=412  CONS_4135=956  DIAG_4147=6978
+L1VL_KEY  IMIT_5234=13956  IMIT_SET_5241=13956
+L1VL_KEY  PRODUCER_75055=0  CONSOLE_5710=0  DISKCMD_74605=0
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+```
+
+`033 4105/4106/4103` now return `0xFF00` (SIMH value).  The `!!!` banner is
+still not reached: the next blocker is the `0o700` one-hot dispatch-table
+overwrite before the first timer/interrupt window, which keeps `0o2031`
+non-empty and prevents the OS from reaching the disk/console service at
+`0o74605`.  The suspects are the `0o75000` overlay routine at `0o75142`
+(which SIMH does not execute on this path) and its stack/overlay entry; this
+is not a `033 0140`/`033 4100`, PSW, timer or `0501` issue.
+
+

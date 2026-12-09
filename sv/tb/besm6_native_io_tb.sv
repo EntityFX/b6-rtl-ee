@@ -463,6 +463,18 @@ module tb_besm6_native_io;
     cmd_read(6'o33, 15'o4102, v);
     check((v & 24'h0000A0) == 24'h0000A0, "READY2: both Consuls ready");
 
+    // Magnetic-tape status reads (033 4103..4106).  SIMH mg_state() returns
+    // the controller offline bitmap; with no tape images attached all eight
+    // units are offline, i.e. 0xFF00.  The OS Dubna 0o5446 poll reads these
+    // three controllers before the console/disk service.  A zero here would
+    // look like "all units online" and diverge from SIMH.
+    for (i = 0; i < 4; i = i + 1) begin
+      cmd_read(6'o33, 15'o4103 + i, v);
+      check(v == 24'h00FF00, "tape status 0o4103..4106 is offline 0xFF00");
+    end
+    cmd_read(6'o33, 15'o4107, v);
+    check(v == 24'h000000, "tape write-check 0o4107 reads zero");
+
     // -------------------------------------------------------------------------
     // Drum worked example: 001420024, read zone 05, page 2.
     // -------------------------------------------------------------------------
