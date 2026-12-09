@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -90,6 +91,7 @@ struct Options {
     // OS Dubna operator banner.
     uint64_t console_drain_cycles = 0;
     uint64_t progress_every = 5000000ULL;
+    bool irq_trace = false;
     bool quiet_dma = false;
 };
 
@@ -153,6 +155,7 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--tty-drain-cycles" || key == "TTY_DRAIN_CYCLES") o.tty_drain_cycles = parse_u64(need_val());
         else if (key == "--console-drain-cycles" || key == "CONSOLE_DRAIN_CYCLES") o.console_drain_cycles = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
+        else if (key == "--irq-trace" || key == "IRQ_TRACE") o.irq_trace = true;
         else if (key == "--quiet-dma") o.quiet_dma = true;
         else if (key == "--help" || key == "-h") {
             std::printf(
@@ -167,6 +170,8 @@ static Options parse_options(int argc, char** argv) {
                 "  --timer-instr-phase N (extra retired-instruction offset on the\n"
                 "                          first tick; default 0)\n"
                 "  --progress-every N\n"
+                "  --irq-trace (log IRQ catch-point state and interrupt-entry\n"
+                "               instructions 0o1414..0o1420; default off)\n"
                 "  --dma-log-limit N --grp-log-limit N --quiet-dma --trace PATH\n"
                 "  --tty-drain-cycles N (after the first decoded 0140 character;\n"
                 "                        default 0 stops immediately)\n"
@@ -461,6 +466,42 @@ public:
     int br_wr = 0, br_cnt = 0;
     uint64_t hit_5523 = 0, hit_73540 = 0;
 
+    // Interrupt catch-point instrumentation (--irq-trace).  The task's "M15"
+    // is BESM-6 octal register M15 = decimal register 13; in the Verilator
+    // register file the SV index is 13, which is C++ m_q[014] (see the
+    // [1:15] unpacked array offset).  A is the architectural A after the
+    // interrupted instruction committed.
+    uint64_t irq_accepts = 0;
+    uint64_t irq_and_zero = 0;      // A & Mem[0o4036] == 0 -> UZA 1442 branches
+    uint64_t irq_and_nonzero = 0;   // falls through to 0o1416..0o1420
+    uint64_t intr_entry_logs = 0;
+    std::map<uint16_t, uint64_t> m15_at_irq;   // interrupted M15 value -> count
+    std::map<uint16_t, uint64_t> k_at_irq;     // interrupted K -> count
+    std::map<uint16_t, uint64_t> a_at_irq;     // interrupted A high word -> count
+    struct IrqEntry {
+        uint64_t cyc;
+        uint16_t intr_k;
+        uint8_t intr_h;
+        uint8_t op;
+        uint64_t a;
+        uint16_t m15;
+        uint16_t psw;
+        uint64_t m4036;
+        uint64_t andv;
+        uint16_t iret_k;
+        uint8_t iret_h;
+    };
+    static const int IRQ_RING_N = 64;
+    IrqEntry irq_ring[IRQ_RING_N];
+    int irq_ring_wr = 0, irq_ring_cnt = 0;
+    // Pre-edge (low phase) sample of the IRQ-accept decision and the
+    // interrupted instruction's address.  irq_take is a combinational wire in
+    // the core; it reflects the posedge decision while clk is still low.
+    bool     pre_irq_take = false;
+    uint16_t pre_k = 0;
+    uint8_t  pre_h = 0;
+    uint8_t  pre_op = 0;
+
     struct LoopEntry {
         uint64_t cyc;
         uint16_t k;
@@ -746,6 +787,16 @@ public:
         int mzone = static_cast<int>(top->media_zone_o) & 0xFFF;
         int mword = static_cast<int>(top->media_word_o) & 0x7FF;
         uint64_t mwdata = top->media_wdata_o;
+
+        // Sample the IRQ-accept decision and the interrupted instruction's
+        // address while clk is still low (settled pre-edge state).  irq_take is
+        // a combinational wire; the capture happens on the following posedge.
+        if (opt.irq_trace) {
+            pre_irq_take = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_take != 0;
+            pre_k = static_cast<uint16_t>(top->k_o & 0x7FFF);
+            pre_h = static_cast<uint8_t>(top->h_o & 1);
+            pre_op = static_cast<uint8_t>(top->opcode_o);
+        }
 
         top->clk = 1;
         top->eval();
@@ -1227,6 +1278,44 @@ public:
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
 
+            // ---- Interrupt catch-point instrumentation (--irq-trace) ----
+            // M15 (octal) is decimal register 13 -> C++ m_q[014].
+            if (opt.irq_trace) {
+                uint16_t m15v = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF);
+                uint16_t m16v = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF);
+                bool bt = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__commit_branch_take != 0;
+                // Channel-completion / interrupt dispatch: 0o1301..0o1320 is
+                // the ANX cause select, 0o1361..0o1376 the save-context path.
+                bool disp = (last_k >= 01301 && last_k <= 01320) ||
+                            (last_k >= 01361 && last_k <= 01376) ||
+                            (last_k >= 01413 && last_k <= 01421);
+                if (disp && intr_entry_logs < 1200) {
+                    ++intr_entry_logs;
+                    uint64_t m67x = rtl_mem((0677 + m15v) & 077777);
+                    std::printf(
+                        "L1VL_IRQDISP cyc=%llu k=0o%o h=%d op=0o%o "
+                        "a=0x%012llX m15=0o%o m16=0o%o psw=0o%o "
+                        "grp=0x%012llX mgrp=0x%012llX m1043=0x%012llX "
+                        "m67x=0x%012llX m1516=0x%012llX branch=%d\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned>(last_k), static_cast<int>(last_h),
+                        static_cast<unsigned>(last_op),
+                        static_cast<unsigned long long>(last_a),
+                        static_cast<unsigned>(m15v),
+                        static_cast<unsigned>(m16v),
+                        static_cast<unsigned>(last_psw),
+                        static_cast<unsigned long long>(top->native_grp_o),
+                        static_cast<unsigned long long>(
+                            top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__mgrp_q),
+                        static_cast<unsigned long long>(rtl_mem(01043)),
+                        static_cast<unsigned long long>(m67x),
+                        static_cast<unsigned long long>(rtl_mem(01516)),
+                        static_cast<int>(bt));
+                }
+            }
+
             auto dump_ring = [&](const char* tag, int n) {
                 std::printf("L1VL_%s_RING %d\n", tag, n);
                 int start = (ring_cnt == RING_N) ? ring_wr : 0;
@@ -1442,6 +1531,49 @@ public:
             }
 
         }
+
+        // Interrupt catch-point capture.  pre_* were sampled in the low phase
+        // before this posedge; A/M15/PSW are read post-edge, i.e. after the
+        // interrupted instruction committed.  The saved return word is the
+        // next half-address (ex_wb_k_q + h_q, ~h_q), matching
+        // besm6_core_pipe_irq.svh irq_next_k/irq_next_h.
+        if (opt.irq_trace && pre_irq_take) {
+            uint16_t m15v = static_cast<uint16_t>(
+                top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF);
+            uint64_t a_post = top->a_o;
+            uint64_t m4036 = rtl_mem(04036);
+            uint64_t andv = a_post & m4036;
+            uint16_t iret_k = static_cast<uint16_t>((pre_k + pre_h) & 0x7FFF);
+            uint8_t iret_h = static_cast<uint8_t>((~pre_h) & 1);
+            ++irq_accepts;
+            if (andv == 0) ++irq_and_zero; else ++irq_and_nonzero;
+            ++m15_at_irq[m15v];
+            ++k_at_irq[pre_k];
+            ++a_at_irq[static_cast<uint16_t>((a_post >> 36) & 0xFFF)];
+            IrqEntry e = {cyc, pre_k, pre_h, pre_op, a_post, m15v,
+                          static_cast<uint16_t>(top->mmu_psw_o & 0x7FFF),
+                          m4036, andv, iret_k, iret_h};
+            irq_ring[irq_ring_wr] = e;
+            irq_ring_wr = (irq_ring_wr + 1) % IRQ_RING_N;
+            if (irq_ring_cnt < IRQ_RING_N) ++irq_ring_cnt;
+            if (irq_accepts <= 48) {
+                std::printf(
+                    "L1VL_IRQACCEPT n=%llu cyc=%llu intr_k=0o%o h=%d "
+                    "op=0o%o iret_k=0o%o h=%d a=0x%012llX m15=0o%o "
+                    "psw=0o%o m4036=0x%012llX and=0x%012llX %s\n",
+                    static_cast<unsigned long long>(irq_accepts),
+                    static_cast<unsigned long long>(cyc),
+                    static_cast<unsigned>(pre_k), static_cast<int>(pre_h),
+                    static_cast<unsigned>(pre_op),
+                    static_cast<unsigned>(iret_k), static_cast<int>(iret_h),
+                    static_cast<unsigned long long>(a_post),
+                    static_cast<unsigned>(m15v),
+                    static_cast<unsigned>(e.psw),
+                    static_cast<unsigned long long>(m4036),
+                    static_cast<unsigned long long>(andv),
+                    andv == 0 ? "UZA1442=BRANCH" : "UZA1442=FALLTHRU");
+            }
+        }
     }
 
     bool first_033_read_seen = false;
@@ -1597,6 +1729,44 @@ public:
                 static_cast<unsigned>(e.ea),
                 static_cast<unsigned>(e.psw),
                 e.key == 0xFF ? "-" : keys[static_cast<int>(e.key)].name);
+        }
+    }
+
+    void print_irq_summary() {
+        if (!opt.irq_trace) return;
+        std::printf("L1VL_IRQ_TOTAL accepts=%llu and_zero=%llu and_nonzero=%llu "
+                    "distinct_m15=%zu distinct_intr_k=%zu\n",
+                    static_cast<unsigned long long>(irq_accepts),
+                    static_cast<unsigned long long>(irq_and_zero),
+                    static_cast<unsigned long long>(irq_and_nonzero),
+                    m15_at_irq.size(), k_at_irq.size());
+        for (const auto& kv : m15_at_irq)
+            std::printf("L1VL_IRQ_M15 m15=0o%o count=%llu\n",
+                        static_cast<unsigned>(kv.first),
+                        static_cast<unsigned long long>(kv.second));
+        for (const auto& kv : k_at_irq)
+            std::printf("L1VL_IRQ_K k=0o%o count=%llu\n",
+                        static_cast<unsigned>(kv.first),
+                        static_cast<unsigned long long>(kv.second));
+        for (const auto& kv : a_at_irq)
+            std::printf("L1VL_IRQ_AHI ahi=0o%o count=%llu\n",
+                        static_cast<unsigned>(kv.first),
+                        static_cast<unsigned long long>(kv.second));
+        int start = (irq_ring_cnt == IRQ_RING_N) ? irq_ring_wr : 0;
+        for (int i = 0; i < irq_ring_cnt; ++i) {
+            const IrqEntry& e = irq_ring[(start + i) % IRQ_RING_N];
+            std::printf("L1VL_IRQ_LAST cyc=%llu intr_k=0o%o h=%d op=0o%o "
+                        "iret_k=0o%o h=%d a=0x%012llX m15=0o%o psw=0o%o "
+                        "and=0x%012llX %s\n",
+                        static_cast<unsigned long long>(e.cyc),
+                        static_cast<unsigned>(e.intr_k), static_cast<int>(e.intr_h),
+                        static_cast<unsigned>(e.op),
+                        static_cast<unsigned>(e.iret_k), static_cast<int>(e.iret_h),
+                        static_cast<unsigned long long>(e.a),
+                        static_cast<unsigned>(e.m15),
+                        static_cast<unsigned>(e.psw),
+                        static_cast<unsigned long long>(e.andv),
+                        e.andv == 0 ? "BRANCH" : "FALLTHRU");
         }
     }
 
@@ -1907,6 +2077,7 @@ public:
                     static_cast<unsigned long long>(irq_rises),
                     static_cast<unsigned long long>(irq_high_cycles),
                     static_cast<unsigned long long>(last_mgrp));
+        print_irq_summary();
         std::printf("L1VL_TTY_TOTAL writes=%llu samples=%llu chars=%llu\n",
                     static_cast<unsigned long long>(tty_writes),
                     static_cast<unsigned long long>(tty_samples),

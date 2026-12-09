@@ -1486,3 +1486,181 @@ RTL's DD-loop interrupt always lands on `M15 = 0o24`) and the writer of
 
 No `!!!` is reached in this branch; `CONSOLE_5710` and `DISKCMD_74605` remain
 0.
+
+## Interrupt catch-point diagnosis (`opt/irq`, base `0419cff`)
+
+Branch `opt/irq`, worktree `C:\projects\b6-rtl-ee-opt-irq`.  No RTL commit, no
+P&R.  The previous section left one question: why does the RTL's `K=0o501`
+timer interrupt catch the guest at `M15=0o24` (so `0o1415 R UZA 01442`
+branches and `0o1416..0o1420` never runs)?  This section answers it with an
+opt-in harness trace (`--irq-trace`, no RTL behaviour change) and a full-debug
+SIMH trace.
+
+### Harness instrumentation (`--irq-trace`, harness only)
+
+`verilator/l1vl/sim_l1vl_main.cpp` gained an opt-in mode that logs:
+
+* `L1VL_IRQACCEPT`: the instruction that is interrupted (pre-edge `irq_take`,
+  so the saved return word is `K+H` and the interrupted `M15`/`A`/PSW are the
+  post-commit values).  Also counts the `A & Mem[0o4036]` branch split.
+* `L1VL_IRQDISP`: every commit in the interrupt handlers
+  `0o1301..0o1320`, `0o1361..0o1376`, `0o1413..0o1421`, with `M15`, `M16`,
+  `GRP`, `MGRP`, `Mem[0o1043]`, `Mem[0o677+M15]`, `Mem[0o1516]` and the
+  branch decision.  `M15` here is the BESM-6 octal register M15 (decimal
+  register 13, `m_q[014]` in the Verilator register file).
+
+### M15 is not stuck; `0o24` is the handler's task-switch value
+
+Over a 114M-cycle run the interrupt-accept log shows the **interrupted** M15
+take only two values, `0o0` and `0o1261`, and the interrupted K is the monitor
+trampoline `0o1000 R` or the `0o71073` overlay (`0o712xx`).  `M15=0o24` at
+`0o1414` is not the interrupted state: it is written by the handler itself.
+The 0o1361 dispatch does
+
+```text
+1361 L XTA 01043          R AND 00677(M15)
+1362 L UZA 01366          R WTC 02025(M15)   ; branch iff pending bit clear
+1363 L VTM 00000(M17)     R V1M 01376(M17)
+1364 L XOR 01043          R ATX 01043        ; clear the pending bit
+1365 L UJ 01274           R UTC 00000
+...
+1366 L XTA 02025(M15) ... 1372 R VTM 00024(M15)  ; M15 = 0o24
+```
+
+When `0o1362 L UZA` branches (pending bit clear) the RTL takes the
+`0o1366` path, `0o1372 R VTM 00024` overwrites M15 with `0o24`, and `0o1413 L
+XTA 02025(M15)` reads `Mem[0o2051] = 0o2400000000005143`.  That is exactly the
+observed `M15=0o24`, `A=0o2400000000005143`.  The `0o1415 L AAX 04036`
+(`Mem[0o4036]=0o0000007777700000`) is then zero and `UZA 01442` branches.  So
+this is a **CPU counter/loop is fine** result: M15 advances and is rewritten
+by the handler, it is not stuck.
+
+### Where RTL and SIMH actually diverge: the interrupted task and its mask
+
+The full-debug SIMH window (`win03b.trace`) shows the external interrupt is
+taken at the monitor idle loop:
+
+```text
+72172 R: arx 757        ; idle task
+72172 L: u1a 72172
+----- 72172L: external interrupt -----
+00501 L: atx 2106       ; M21 = 02003
+00501 R: uj 4066
+```
+
+The RTL instead interrupts `0o1000 R` (`NTR 3`) or the `0o71073` overlay
+(`0o712xx`).  That is the previously documented **task-dispatch divergence**:
+SIMH's monitor returns to the idle task at `0o72172`, the RTL stays in the
+`0o71073` overlay.  The immediate consequence is the handler's pending-cause
+work list.  The `0o1301` front end builds `Mem[0o4003]` from
+`Mem[0o2026]`:
+
+```text
+1276 L xta 5131     R u1a 1300
+1277 L xta 2026     R uj 1302
+1302 L aox 71062    R aex 71062
+1303 L aax 71061    R aax 2033
+1304 L aox 757      R uj (M2)
+1305 L atx 4003
+```
+
+* SIMH at this point: `Mem[0o2026]=0o0000000600000001`, `Mem[0o4003]=
+  0o0000000600000001`, so `0o1310/0o1311` leaves a nonzero A, `0o1314 R ANX`
+  selects a real cause (e.g. `0o26`, `0o60`).
+* RTL: `Mem[0o2026]=0o1` and `Mem[0o4003]=0o1`, so `0o1311 R U1A 01314` is
+  not taken, the `0o1313` mask is zero, `0o1314 L UZA 01316` branches to the
+  `M15=0o60` sentinel, and `0o1362 UZA` later takes the `0o1366`/`M15=0o24`
+  path.
+
+So the catch point is different because the **channel-free/done cause state**
+in the software mask (`Mem[0o2026]`, `Mem[0o1043]`, `Mem[0o4003]`) differs, not
+because the timer tick lands on the wrong half-word.
+
+### SIMH `0o1414` also branches on the sampled causes
+
+A scan of all `0o1414 R` entries in the full-debug `win03b.trace` (17
+entries) gives handler M15 values `0o26, 0o27, 0o60, 0o13, 0o24`; every one
+has `Mem[0o2025+M15] & 0o0000007777700000 == 0`, so `UZA 01442` branches there
+too.  The `0o1415` fall-through is not the normal path; the golden
+`Mem[0o1516]=0o2013` is produced on a different cause entry (the
+`0o1420 R ATX 01516` write is the only writer of `Mem[0o1516]`).  The
+`0o2064` entry used by cause `0o37` has `0o3700000002167603` (the
+`A & 0o4036` value the earlier analysis quotes) and is the one whose mask is
+nonzero, so that path does execute `0o1416..0o1420` when it is selected.
+
+### Timer phase is not the lever
+
+The task's `--timer-instr-phase` knob was swept on the unchanged RTL
+(`--timer-instr-period=4000`, 114M cycles):
+
+| phase | IRQ accepts | `0o1416` executed | `Mem[0o1516]` |
+|---|---:|---:|---|
+| `0` | 72 | 0 | `0o2003` |
+| `1000` | 51 | 0 | `0o2003` |
+| `2000` | 31 | 0 | `0o2003` |
+| `3000` | 65 | 0 | `0o2003` |
+
+Phase changes the number of IRQs and some DMA addresses, but never makes the
+`0o1415` fall-through happen (`0o1416`/`0o1420` never commit and `0o1516`
+stays `0o2003`).  SIMH's `fast_clk` (`besm6_cpu.c` `CLK_TPS=250`,
+`CLK_DELAY=4000`) is real-time based; the harness's 4000-retired-instruction
+model is already the documented approximation and moving its phase does not
+reproduce the SIMH cause set.  The root is the channel/task state, not the
+timer phase.
+
+### Latent CPU divergence found: VTM ignores ApplyC
+
+While tracing `0o1363` a second, real CPU deviation was found (and reverted):
+SIMH applies ApplyC at the top of `cpu_one_inst` (`addr = ADDR(addr +
+M[MOD])`) before `case 0240` (VTM), and the C# reference does the same via
+`ModifiedInstructionAddress` before `ControlInstructionExecutor` VTM.  At
+`0o1362 R WTC 02025(M15)` the handler installs C and ApplyC; the following
+`0o1363 L VTM 00000(M17)` must therefore write `M17 = C` (e.g. `0o361`), so
+`0o1363 R V1M 01376(M17)` takes the `0o1376` save/return path.  The RTL and
+`besm6_core` use the raw field (`MS_FIELD = ex2_ea_field_q`/`ea_field`) and
+write `M17 = 0`, so `V1M` falls through into the `0o1364` clear-bit path.
+
+A trial change (`MS_FIELD = ex2_c_applied_q`/`c_applied_addr`, and mmu
+scenario 24 expecting `M1=0o703`) does make the dispatcher preserve the ANX
+index and reach `0o1376`; but the run then halts at `0o2` because the
+interrupted task is still the `0o71073` overlay, whose saved context is not
+the monitor idle context that SIMH restores.  The change was reverted: it is
+a genuine latent bug, but it is not sufficient while the task dispatch still
+differs, and it is outside the "do not change MOD/ApplyC" constraint of this
+task.
+
+### Directed regression
+
+`tests/test_besm6_core_pipe_lockstep.py` gains program `94`
+(`program_vtm_irq1414`): it sets `M15=0o37`, executes the literal
+`0o1414 R 002 101` / `0o1415 AAX 04036` / `UZA 01442` / `0o1416 XTA 6` /
+`ASN 103` / `AAX 754` / `ATX 2114` / `OR 4021` / `ATX 1516` block against
+`Mem[0o2064]=0o3700000002167603`, and asserts `Mem[0o1516]=0o2013` and
+`Mem[0o2114]=0o10` (`PIPE_IRQ1414 PASS`).  It is lockstepped against
+`besm6_core` and passes on both.  This pins the half-word sequence the real
+handler must reach; the remaining work is selecting `M15=0o37` from the
+channel/cause dispatcher.
+
+### Result and next blocker
+
+The 150M-cycle Verilator L1 (pristine images, `--timer-instr-period=4000`,
+phase 0) still ends inside the overlay channel scan:
+
+```text
+L1VL_FIRST_71073 cyc=113348372 retired=13361314
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=149853250 pc=0o71325 h=0
+             halt=0 trap=0 unsup=0 retired=19206216
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+             retired=19206216 cycles=150000000
+L1VL_CONSOLE_TEXT ""   L1VL_TTY_TEXT ""
+```
+
+`!!!` is not reached; `CONSOLE_5710` and `DISKCMD_74605` remain 0, and the
+run ends in the `0o71264..0o71327` channel scan of the `0o71073` overlay.
+Root cause class: **task/interrupt-cause dispatch**, not a stuck CPU loop, not
+the IRQ acknowledge half-word, and not the timer phase.  The next work item is
+the `0o71073` overlay/task dispatch that keeps the RTL on the user overlay
+instead of the monitor idle task `0o72172`; the `Mem[0o2026]`/`Mem[0o4003]`
+mask divergence is its first observable symptom.
+
+
