@@ -393,3 +393,148 @@ with `TIMER_DIV=0`), `test_besm6_core_pipe_mmu` (scenario 20 is the
 dispatch), `test_besm6_pult`, `test_besm6_mem_sim128k`, `test_besm6_os_boot`,
 and `test_besm6_fetch_redirect`.  The opt-in L1 runner reports the `0o351`
 poll exit, the `033 4035` OSHM read, and the `0o175` sentinel pass.
+
+## Bit-serial console model after `0o75024`
+
+Branch `opt/console`, base `0d9b1af`.  Worktree
+`C:\projects\b6-rtl-ee-opt-console`.  No P&R, no commit.
+
+### The device (`033 0140` / `033 4100`)
+
+`besm6_native_io` already matches SIMH `besm6_tty.c` for the telegraph
+channel:
+
+* `033 0140` (`tty_send`) writes `ACC[23:0]` to a **level register**.  It is
+  not a byte port and has no per-character done/ready flag: bit `24-n` is the
+  current output level of line `n`, line 1 = `ACC[23]`.  The RTL drives
+  `tty_out_o[23:0]` and a one-cycle `tty_out_we_o`; the value is held in
+  `tty_out_q`.
+* `033 4100` (`tty_query`) returns the 24 input levels, `TTY_IN`, on
+  `ACC[23:0]`.  In the RTL this is `tty_in_i`; the L1 harness ties it to 0,
+  which is what SIMH does when no terminal has typed.
+* There is no line-done bit to poll.  The OS makes the timing itself: it
+  writes the line mask with `033 0140`, waits, and reads the echoed input
+  word with `033 4100`.  `0o75036` is that poll; it must not gate console
+  readiness.
+
+The OS Dubna console is the bit-serial engine, not the parallel Consul:
+
+```text
+75024 L  xta 77537        ; phase counter (0..0o73)
+75024 R  a-x 757          ; 0o757 = 1: decrement, or wrap by +0o74
+75026 L  ati 15
+75026 R  atx 77537
+75027 L  xta 77540(15)    ; 60-word line-state table at 0o77540
+75027 R  aax 1133         ; mask the 24 line bits + the two top bits
+75030 L  aex 70024        ; XOR with the previous 0140 level
+75030 R  ext 140          ; 033 0140: drive the 24 lines
+75031 L  atx 70024
+75031 R  xta 77540(15)
+75032 L  asn 130
+75032 R  uza 75036
+75036 L  ext 4100         ; 033 4100: read the echoed input levels
+```
+
+`0o77540..0o77633` is a 60-phase waveform table, one 48-bit word per bit
+cell.  The OS fills it from the console output queue; while it is empty the
+engine correctly emits **nine zero masks**, one per timer tick.  The first
+`0o75024` call is therefore not supposed to print anything, and the RTL's
+`TTY_OUT=0` for those nine writes is faithful, not a data-latch bug.
+
+### Why the RTL still never prints
+
+The first external interrupt is taken one instruction too early.  SIMH
+trace evidence (`win01.trace`, first `0o4074`):
+
+```text
+04406 R  mod 36        ; MGRP = 0o90A0000000
+04407 L  ati
+04407 R  uj (15)
+25477 L  xta
+25477 R  atx 4124
+25500 L  xta 752       ; A = 0o40
+25500 R  033 031       ; GRP |= IMITATION (bit 29)
+...
+04074 L  002 0237      ; GRP = 0o308020000200 (timer + IMITATION)
+```
+
+SIMH reads `M21` (PSW) = `0o2017` at `0o4406`, i.e. `PSW_INTR_DISABLE`
+(`0o2000`) is set while the bootstrap runs.  Therefore the `MGRP` write does
+not take an interrupt immediately; the CPU reaches `0o25500`, sets the
+IMITATION bit, and only then enters `0o501`/`0o4074`.  The RTL reads PSW at
+`0o4406` as `0o17` (no disable bit), so `native_irq_o` is accepted at
+`0o4407`, before `0o25500`:
+
+```text
+113211431  0o4406 L  psw=0o17       ; RTL, no PSW_INTR_DISABLE
+113211448  0o4407 R  -> 0o501
+113211676  0o75030   TTY_OUT=0      ; first timer IRQ, GRP=0x308000000200
+113212821  0o25500   IMITATION is written too late
+113212974  0o4074    GRP=0x300020000200 -> 0o4147 (diagnostic path)
+```
+
+Consequently the `0o75024` engine runs with an empty table, and the
+`0o1223` poll sees `GRP=0x300000000200` without IMITATION.  The OS does not
+queue the banner and eventually falls into the `0o25646` checksum loop.
+
+The missing bit is the architectural `UTC`/`UTM reg=0` PSW write: SIMH
+`besm6_cpu.c` cases `0220`/`0230` do
+
+```c
+if (IS_SUPERVISOR (RUU) && reg == 0) {
+    M[PSW] &= ~(PSW_INTR_DISABLE | PSW_MMAP_DISABLE | PSW_PROT_DISABLE);
+    M[PSW] |= addr & (PSW_INTR_DISABLE | PSW_MMAP_DISABLE | PSW_PROT_DISABLE);
+}
+```
+
+The pipeline core decodes `OP_UTC`/`OP_UTM` but currently writes only C
+(`OP_UTC`) or the ordinary M index (`OP_UTM`); it does not publish the
+`reg=0` PSW form.  This is a CPU instruction/PSW issue, not the console
+device.  A correct fix must merge this write with the existing M[17] PSW
+owner: a first attempt that drove the dedicated `psw_we/psw_next` port from
+`ex_wb_ea_q` clobbered the OS's `ATI/STI 17` writes and booted only to
+`0o71376`; it was reverted.  The next step is to give the `reg=0` form the
+same PSW write port as `ATI/STI 17` (or OR the disable bits into the final
+PSW value after the M[17] write) and re-run the L1.
+
+### Harness changes (no RTL behaviour change)
+
+`verilator/l1vl/sim_l1vl_main.cpp` now:
+
+* treats the decoded bit-serial stream (`tty_sample`/`tty_emit`) as console
+  output, with `L1VL_FIRST_TTYCHAR`, `L1VL_TTY_TEXT`, and an optional
+  `--tty-drain-cycles`;
+* reports `first_tty`, `first_tty_cyc`, and `tty_chars` in `L1VL_RESULT`;
+* has `--timer-instr-phase` for calibrating the first SIMH `fast_clk` tick
+  (default 0 preserves the documented `CLK_DELAY=4000` model).
+
+### New L1 markers (150M cycles, baseline RTL)
+
+```text
+L1VL_PHASE clear ok=1 why=halt cycles=14321
+L1VL_PHASE pult  ok=1 why=sequencer cycles=132096
+L1VL_FIRST_033_READ cyc=1783092 ea=0o4035
+L1VL_MGRP cyc=113211445 mgrp=0x0090A0000000 irq=1
+L1VL_TTYWR cyc=113211764 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113230819 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113263335 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113295862 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113328219 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113360740 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113393247 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113425800 k=0o75030 data=0x000000
+L1VL_TTYWR cyc=113458757 k=0o75030 data=0x000000
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=149853250 pc=0o25651 retired=18907447
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+             first_tty=0 tty_chars=0 retired=18907447 cycles=150000000
+L1VL_TIMER_TOTAL ticks=4726 instr_period=4000 irq_rises=10
+L1VL_TTY_TEXT ""
+```
+
+So the L1 still does not produce the SIMH golden banner (`!!!`,
+`040489D`, `04/04/89`, `Д-2500 МС-Ф10`).  The console device and the
+bit-serial engine are modelled correctly; the remaining blocker is the
+`UTC/UTM reg=0` PSW write, which lets the first timer IRQ preempt the DD
+bootstrap before `0o25500`.  The next test should assert PSW bit `0o2000`
+after the `0o4404` path, then re-run this L1 and compare the first
+`0o75030` data word with the SIMH engine (the table's first non-zero phase).
