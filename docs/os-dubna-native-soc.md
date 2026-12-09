@@ -533,8 +533,113 @@ L1VL_TTY_TEXT ""
 
 So the L1 still does not produce the SIMH golden banner (`!!!`,
 `040489D`, `04/04/89`, `Д-2500 МС-Ф10`).  The console device and the
-bit-serial engine are modelled correctly; the remaining blocker is the
+bit-serial engine are modelled correctly; the remaining blocker was the
 `UTC/UTM reg=0` PSW write, which lets the first timer IRQ preempt the DD
-bootstrap before `0o25500`.  The next test should assert PSW bit `0o2000`
-after the `0o4404` path, then re-run this L1 and compare the first
-`0o75030` data word with the SIMH engine (the table's first non-zero phase).
+bootstrap before `0o25500`.
+
+## PSW status-register form fix (opt/psw, base e8d4ce7)
+
+### SIMH evidence: the OS actually uses `втм` (VTM) reg=0
+
+The DD bootstrap writes M[17] with the long supervisor `0240` (VTM) form, not
+`0220`/`0230` (which are `utc`/`wtc`).  In `win00.trace` the exact sequence is:
+
+```text
+04377 L: 00 24 02003 vtm 2003
+04400 L: 00 033 0030 ext 30
+04402 L: 00 033 0034 ext 34
+04403 L: 00 24 02003 vtm 2003
+04404 L: 00 002 0037 mod 37
+04405 L: 00 24 02003 vtm 2003
+04406 R: 00 002 0036 mod 36      ; MGRP = 0o90A0000000
+04407 L: 00 040 0000 ati
+04407 R: 15 30 00000 uj (15)     ; -> 0o25477 -> 0o25500
+```
+
+`win00` has `RUU = 044` (supervisor, РежЭ) and `M21 = 02017` at `0o4406`.
+The SIMH cases are `0240`/`0250` (`vtm`/`utm`), not `0220`/`0230`:
+
+```c
+/* besm6_cpu.c case 0240 (VTM), same in 0250 (UTM) */
+Aex = addr; M[reg] = addr; M[0] = 0;
+if (IS_SUPERVISOR (RUU) && reg == 0) {
+    M[PSW] &= ~(PSW_INTR_DISABLE | PSW_MMAP_DISABLE | PSW_PROT_DISABLE);
+    M[PSW] |= addr & (PSW_INTR_DISABLE | PSW_MMAP_DISABLE | PSW_PROT_DISABLE);
+}
+```
+
+The mask is `0o2003` = `PSW_INTR_DISABLE|MMAP_DISABLE|PROT_DISABLE`, and
+`PSW_INTR_DISABLE` is `0o2000` = bit 10 (SIMH `besm6_defs.h`), not bit 13.
+
+### The real RTL defect was the bit number, not a missing branch
+
+The pipeline already contained a merged `psw_vtm_commit` write, but every PSW
+address-control mask used `15'h2003` (bit 13) where the architecture has
+`15'h0403` (`0o2003`, bit 10).  The same transposition was in `spsw_next`
+(БлПр packed at bit 13) and in the reset image (`15'h200F`).  VTM `0o2003`
+therefore set only `БлП|БлЗ` and cleared bit 13, leaving PSW `0o20017` and
+finally `0o17` - no `PSW_INTR_DISABLE`.  In addition, the IRQ acceptance path
+did not test the PSW bit at all, so the first timer IRQ was taken at `0o4407`
+even after VTM.
+
+### RTL change
+
+* `besm6_core_pipe_mmu.svh`: PSW address-control mask `15'h2003` ->
+  `15'h0403` for the VTM/UTM form, trap force, IRQ/extracode force, IJ restore
+  and SPSW save; SPSW now copies PSW bit 10 for БлПр.
+* `besm6_arch_regs.sv`: new `psw_reset_i` selects the kernel-ABI power-on
+  image `15'h040F` (`0o2017`) in the pipeline when `kernel_abi_i=1`; the plain
+  legacy core keeps `15'h200F`.
+* `besm6_core_pipe_irq.svh`: external interrupts are blocked while
+  `psw_arch[10]` is set in kernel-ABI mode, matching SIMH
+  `! (M[PSW] & PSW_INTR_DISABLE) && (GRP & MGRP)`.
+* `besm6_core.sv`: the plain reference core no longer traps VTM/UTM reg=0.
+  The otherwise-dead M0 write is redirected to M17 with the same `0o2003`
+  read-modify-write, so it does not add a second PSW owner.
+* `besm6_extracode.sv`: native `032`/`033` no longer publish `M14 = EA`.
+  SIMH does not set M14 for the 033 IO path; the clobber broke the OS's VJM
+  subroutine call at `0o25511` (`VJM 0o72663(14)` ... `UJ (14)`), which is how
+  the OS reaches the `ATI 21` that clears `PSW_INTR_DISABLE`.
+
+This avoids both earlier failures: it keeps the single PSW owner and its
+priority chain (no new `psw_we` driver and no ATI/STI bypass), and it does not
+route the form through the ordinary M[17] port with a merged value.  The
+correction lives inside the already-merged VTM/UTM branch.
+
+### Directed regression
+
+`besm6_core_pipe_mmu_tb` scenarios 22/23 add the supervisor form directly:
+VTM reg=0 with V=`0o2003` sets exactly `0o2003` (bit 10, not bit 13) and does
+not trap; UTM reg=0 with V=`0o0003` clears БлПр again.  Scenario 14 still
+checks ATI/STI 17.
+
+### New L1 result
+
+With the fix, the first `0o4074` is no longer the pre-`0o25500` diagnostic
+path.  On the 150M/400M-cycle runs:
+
+```text
+L1VL_MGRP cyc=113211445 mgrp=0x0090A0000000 irq=1
+PSW at 0o4406 = 0o2017
+L1VL_CONSOLEPATH cyc=113341952 k=0o4074 h=0 op=0o2
+                 grp=0x308020000200 m2027=0x0090A0000000
+                 m4442=0x000000000000 m0710=0x008000000000
+L1VL_CONSOLEPATH ... k=0o4100 h=1 ... M14=0o11 -> 0o4135
+L1VL_TTYWR cyc=113342126 k=0o75030 data=0x000000
+L1VL_TTY_TOTAL writes=8209 samples=2316 chars=0
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+             retired=46322309 cycles=400000000
+```
+
+The first `0o4074` now has `GRP_TIMER` and imitation, `M14=0o11`, and reaches
+`0o4135` (console) instead of `0o4147`.  The timer/IRQ path is coherent, but
+every `0o75030` write is still zero: the OS's `0o77540` 60-phase waveform
+table stays empty.  The 400M-cycle run then spends its time in the
+`0o1220`/`0o1460` DMA-write loop (`dma_write=128652`) and never emits a
+non-zero phase or console text.
+
+So the PSW form, the PSW interrupt mask, and the `033` M14 clobber are fixed.
+The next blocker is the console output queue / waveform-table producer (the
+path that fills `0o77540` before `0o75024` can emit a non-zero `033 0140`
+mask), not the console device and not the PSW form.  The console device itself
+needed no change.

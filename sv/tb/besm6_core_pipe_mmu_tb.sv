@@ -283,6 +283,7 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_ATI  = 32;
     localparam int OP_ITA  = 34;
     localparam int OP_VTM  = 68;
+    localparam int OP_UTM  = 69;
     localparam int OP_UJ   = 72;
     localparam int OP_IJ   = 74;
     localparam int OP_STOP = 75;
@@ -559,6 +560,21 @@ module besm6_core_pipe_mmu_tb;
                 // i.e. GRP bits 39 (timer), 36 (slave), 31 (panel), 29.
                 mem[15'o702] = 48'h0090_A000_0000;
                 mem[15'o3000] = 48'd0;
+            end
+            22: begin
+                // Supervisor втм reg=0: PSW read-modify-write of exactly
+                // БлП(0)|БлЗ(1)|БлПр(10) from V=0o2003.  This is the OS
+                // Dubna DD bootstrap form at 0o4403 (SIMH case 0240); it
+                // must set bit 10 (0o2000), not bit 13, and must not trap.
+                poke(15'o2010, 0, OP_VTM, 0, 15'o2003);
+                poke(15'o2011, 0, OP_STOP, 0, 15'd0);
+            end
+            23: begin
+                // Same form via слиа (UTM) to clear БлПр again: V=0o0003
+                // leaves only MMAP|PROT.  Exercises the second opcode.
+                poke(15'o2010, 0, OP_VTM, 0, 15'o2003);
+                poke(15'o2011, 0, OP_UTM, 0, 15'o0003);
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
             end
             default: begin end
         endcase

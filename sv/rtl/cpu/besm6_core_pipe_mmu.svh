@@ -148,7 +148,10 @@
                 ? (ex_wb_k_q + {{(ADDR_W-1){1'b0}}, 1'b1}) : ex_wb_k_q;
             trap_next_h_sel = ~ex_wb_h_q;
         end
-        spsw_next = {1'b0, psw_arch[13], 3'b000, 1'b1, trap_next_h_sel,
+        // SPSW bit 10 is БлПр (0o2000), bit 9 is NEXT_RK (ГД./ДК2), and
+        // bit 8 is RIGHT_INSTR (ПрК = resume half).  The old packing put the
+        // copied PSW БлПр at bit 13, which is not a PSW field.
+        spsw_next = {4'b0000, psw_arch[10], 1'b1, trap_next_h_sel,
                      3'b000, 1'b0, ruu_q[3:2], psw_arch[1], psw_arch[0]};
         arch_fault_flags = spsw_next; // bit8 is the resume half for IJ
         unique case (trap_kind_sel)
@@ -202,14 +205,16 @@
                             : (retire && wb_c_write_actual)) ? 15'h0010 : 15'd0) |
                           (h_o ? 15'h0100 : 15'd0);
     assign hw_ext_flags = hw_irq_flags & ~(15'h0100 | 15'h0030);
-    assign spsw_on_irq  = (hw_irq_flags & ~(15'h2003 | 15'h000C)) |
+    assign spsw_on_irq  = (hw_irq_flags & ~(15'h0403 | 15'h000C)) |
                           ({13'd0, ruu_q[3:2]} << 2) |
-                          (psw_arch & 15'h2003);
-    assign spsw_on_ext  = (hw_ext_flags & ~(15'h2003 | 15'h000C)) |
+                          (psw_arch & 15'h0403);
+    assign spsw_on_ext  = (hw_ext_flags & ~(15'h0403 | 15'h000C)) |
                           ({13'd0, ruu_q[3:2]} << 2) |
-                          (psw_arch & 15'h2003);
+                          (psw_arch & 15'h0403);
 
     // 024/025 with reg=0 in supervisor mode: write only БлП/БлЗ/БлПр from V.
+    // The architectural mask is 0o2003 = 15'h0403: БлПр is PSW bit 10
+    // (0o2000), not bit 13.  This is the SIMH besm6_cpu.c case 0240/0250.
     assign psw_vtm_commit = retire && ex_wb_valid_q && ex_wb_supported_q &&
                             ((ex_wb_opcode_q == OP_VTM) ||
                              (ex_wb_opcode_q == OP_UTM)) &&
@@ -222,24 +227,24 @@
         psw_next = psw_arch;
         if (mmu_trap_entry) begin
             psw_we   = 1'b1;
-            psw_next = psw_arch | 15'h2003;         // БлП|БлЗ|БлПр
+            psw_next = psw_arch | 15'h0403;         // БлП|БлЗ|БлПр
         end else if (sup_ret_take && psw_saved_valid_q &&
                      (mmu_fault_entry_valid_q || abi_sup)) begin
             psw_we   = 1'b1;
-            psw_next = (psw_arch & ~15'h2003) | (spsw_q & 15'h2003);
+            psw_next = (psw_arch & ~15'h0403) | (spsw_q & 15'h0403);
         end else if (irq_take && abi_sup) begin
             psw_we   = 1'b1;
-            psw_next = psw_arch | 15'h2003;
+            psw_next = psw_arch | 15'h0403;
         end else if (retire && ex_wb_extracode_q && ex_wb_ext_vector_q &&
                      ex_wb_supported_q && abi_sup) begin
             psw_we   = 1'b1;
-            psw_next = psw_arch | 15'h2003;
+            psw_next = psw_arch | 15'h0403;
         end else if (psw_load_we_i) begin
             psw_we   = 1'b1;
             psw_next = psw_load_i;
         end else if (psw_vtm_commit) begin
             psw_we   = 1'b1;
-            psw_next = (psw_arch & ~15'h2003) | (ex_wb_ea_q & 15'h2003);
+            psw_next = (psw_arch & ~15'h0403) | (ex_wb_ea_q & 15'h0403);
         end
     end
 

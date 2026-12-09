@@ -98,6 +98,7 @@ module besm6_extracode (
 
   logic        vector_q;
   logic        sup_q;
+  logic        native_q;
   logic        halt_q;
   logic        trap_q;
   logic        unsup_q;
@@ -195,9 +196,13 @@ module besm6_extracode (
   assign a_we_o     = a_we_q;
   assign r_result_o = r_res_q;
   assign r_we_o     = r_we_q;
-  // M14 is the effective address for every accepted extracode; the core
-  // publishes it on RETIRE while EX_DONE is still held.
-  assign m14_we_o   = (state_q == EX_DONE);
+  // M14 is the effective address for every accepted *extracode* (E50..E77,
+  // E20/E21).  The native privileged 032/033 commands are ordinary IO
+  // instructions in SIMH (besm6_cpu.c does not publish M14 for them), so they
+  // must not disturb M14: 033 031 is used inside the OS DD bootstrap's
+  // subroutine at 0o6425, and clobbering M14 breaks the VJM/return chain before
+  // the ATI 21 that clears PSW_INTR_DISABLE.
+  assign m14_we_o   = (state_q == EX_DONE) && !native_q;
 
   always_ff @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -211,6 +216,7 @@ module besm6_extracode (
       priv_q   <= 1'b0;
       vector_q <= 1'b0;
       sup_q    <= 1'b0;
+      native_q <= 1'b0;
       halt_q   <= 1'b0;
       trap_q   <= 1'b0;
       unsup_q  <= 1'b0;
@@ -230,6 +236,7 @@ module besm6_extracode (
       priv_q   <= 1'b0;
       vector_q <= 1'b0;
       sup_q    <= 1'b0;
+      native_q <= 1'b0;
       halt_q   <= 1'b0;
       trap_q   <= 1'b0;
       unsup_q  <= 1'b0;
@@ -251,6 +258,7 @@ module besm6_extracode (
             priv_q   <= privileged_i;
             vector_q <= 1'b0;
             sup_q    <= 1'b1;
+            native_q <= is_native_privileged;
             halt_q   <= 1'b0;
             trap_q   <= 1'b0;
             unsup_q  <= 1'b0;

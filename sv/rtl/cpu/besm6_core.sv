@@ -252,7 +252,9 @@ module besm6_core (
   logic [14:0] m_write_b_next;
   logic [3:0]  m_write_b_addr;
   logic        c_write_en;
-  logic        privileged_reg0_form;
+  logic        psw_reg0_form;
+  logic [14:0] psw_reg0_next;
+  logic [14:0] psw_arch;
   logic        trap_any;
 
   // Native interrupt entry state.  The level is edge-detected into a sticky
@@ -548,12 +550,17 @@ module besm6_core (
   assign privileged_eff = privileged_i || irq_active_q ||
                           (sup_mode != 2'd0);
 
-  // Supervisor status-register forms (VTM/UTM with reg=0) are not modelled by
-  // the plain M0=zero rule.  Raise an explicit trap instead of silently
-  // discarding the write.
-  assign privileged_reg0_form = privileged_eff &&
+  // Supervisor status-register forms (VTM/UTM with reg=0) update PSW bits
+  // БлП|БлЗ|БлПр (0o2003) from the address/effective address, exactly like
+  // SIMH besm6_cpu.c cases 0240/0250.  They are a *read-modify-write* of
+  // M[021], not an unsupported/trapping form.  The ordinary M write target
+  // for these forms is M0 (constant zero), so redirecting that write to M17
+  // is conflict-free and preserves the single PSW owner in besm6_arch_regs.
+  assign psw_reg0_form = privileged_eff &&
       (reg_field == 4'd0) && (opcode == OP_VTM || opcode == OP_UTM);
-  assign trap_any = d_trap || privileged_reg0_form;
+  assign trap_any = d_trap;
+  assign psw_reg0_next = (psw_arch & ~15'h0403) |
+                         (effective_addr_o & 15'h0403);
 
   // ------------------------------------------------------------------
   // Native interrupt entry/return.
@@ -565,7 +572,8 @@ module besm6_core (
   // RETIRE.  The edge detector also prevents a level held through the
   // acknowledge from entering twice.
   // ------------------------------------------------------------------
-  assign irq_block = dbg_abort || dbg_pending_q || d_halted || fault_i ||
+  assign irq_block = psw_arch[10] ||
+                     dbg_abort || dbg_pending_q || d_halted || fault_i ||
                      trap_any || ext_halt || ext_trap || ext_unsupported ||
                      (d_extracode && ext_vector_valid_eff) || sup_ret_take;
 
@@ -1142,9 +1150,9 @@ module besm6_core (
     .y_next_i(y_next),
     .r_next_i(r_next),
     .c_next_i(c_next),
-    .m_next_i(m_next),
-    .m_write_addr_i({1'b0, m_write_addr}),
-    .m_write_i(m_write_en),
+    .m_next_i(psw_reg0_form ? psw_reg0_next : m_next),
+    .m_write_addr_i(psw_reg0_form ? 5'd17 : {1'b0, m_write_addr}),
+    .m_write_i(m_write_en || psw_reg0_form),
     .m_next_b_i(m_write_b_next),
     .m_write_addr_b_i({1'b0, m_write_b_addr}),
     .m_write_b_i(m_write_b_en),
@@ -1174,6 +1182,7 @@ module besm6_core (
     .sup_m26_o(sup_m26),
     .sup_m27_o(sup_m27),
     .sup_status_o(sup_status),
+    .psw_o(psw_arch),
     .a_o(a_o),
     .y_o(y_o),
     .r_o(r_o),
