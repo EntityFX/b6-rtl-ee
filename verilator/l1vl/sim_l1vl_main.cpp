@@ -72,8 +72,15 @@ struct Options {
     // (250 Hz at the simulator's nominal 1 MIPS).  This is the default L1
     // timer model; a non-zero --timer-period selects the cycle-based model.
     uint64_t timer_instr_period = 4000;
+    // Extra retired-instruction offset applied once, to the first tick.  SIMH
+    // schedules fast_clk from a calibrated real-time clock, so the first tick
+    // after reset is not necessarily exactly CLK_DELAY instructions after the
+    // retired count starts.  The default 0 keeps the documented CLK_DELAY
+    // model; the L1 comparison can calibrate the phase to the SIMH trace.
+    int64_t timer_instr_phase = 0;
     uint64_t dma_log_limit = 512;
     uint64_t grp_log_limit = 256;
+    uint64_t tty_drain_cycles = 0;  // 0: stop on first decoded line-serial char
     uint64_t progress_every = 5000000ULL;
     bool quiet_dma = false;
 };
@@ -132,8 +139,10 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--dd-max" || key == "DD_MAX") o.dd_max = parse_u64(need_val());
         else if (key == "--timer-period" || key == "TIMER_PERIOD") o.timer_period = parse_u64(need_val());
         else if (key == "--timer-instr-period" || key == "TIMER_INSTR_PERIOD") o.timer_instr_period = parse_u64(need_val());
+        else if (key == "--timer-instr-phase" || key == "TIMER_INSTR_PHASE") o.timer_instr_phase = static_cast<int64_t>(std::strtoll(need_val().c_str(), nullptr, 10));
         else if (key == "--dma-log-limit") o.dma_log_limit = parse_u64(need_val());
         else if (key == "--grp-log-limit") o.grp_log_limit = parse_u64(need_val());
+        else if (key == "--tty-drain-cycles" || key == "TTY_DRAIN_CYCLES") o.tty_drain_cycles = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
         else if (key == "--quiet-dma") o.quiet_dma = true;
         else if (key == "--help" || key == "-h") {
@@ -146,8 +155,12 @@ static Options parse_options(int argc, char** argv) {
                 "  --timer-period N (cycle model, default 0 = off)\n"
                 "  --timer-instr-period N (instruction model, default 4000;\n"
                 "                          used when --timer-period=0, 0 = off)\n"
+                "  --timer-instr-phase N (extra retired-instruction offset on the\n"
+                "                          first tick; default 0)\n"
                 "  --progress-every N\n"
-                "  --dma-log-limit N --grp-log-limit N --quiet-dma --trace PATH\n");
+                "  --dma-log-limit N --grp-log-limit N --quiet-dma --trace PATH\n"
+                "  --tty-drain-cycles N (after the first decoded 0140 character;\n"
+                "                        default 0 stops immediately)\n");
             std::exit(0);
         } else {
             // Unknown option: leave it to Verilator's plusarg parser.
@@ -290,6 +303,12 @@ public:
     uint64_t console_chars = 0;
     uint64_t first_console_cyc = 0;
     bool first_console_seen = false;
+    // The OS Dubna operator console is driven through the 033 0140 bit-serial
+    // channel (decoded by tty_sample), not through the parallel Consul 0174
+    // path.  Treat the first decoded line-serial character as a console hit too.
+    uint64_t first_tty_cyc = 0;
+    bool first_tty_seen = false;
+    uint64_t tty_drain_cycles = 0;   // 0: stop on the first decoded character
     bool console_stop = false;
     bool cycle_limit = false;
     bool stopped = false;
@@ -430,7 +449,13 @@ public:
         : top(t), media(m), opt(o),
           pc_hist(32768, 0), key_hits(KEY_COUNT, 0) {
         init_pins();
-        timer_instr_next = opt.timer_instr_period;
+        tty_drain_cycles = opt.tty_drain_cycles;
+        int64_t first_tick = static_cast<int64_t>(opt.timer_instr_period) +
+                             opt.timer_instr_phase;
+        if (opt.timer_instr_period == 0)
+            timer_instr_next = 0;
+        else
+            timer_instr_next = static_cast<uint64_t>(first_tick < 1 ? 1 : first_tick);
     }
 
     void init_pins() {
@@ -522,11 +547,25 @@ public:
         const char* s = tty_process(line, sym);
         tty_codes.push_back(sym);
         if (s) tty_text += s;
+        if (!first_tty_seen) {
+            first_tty_seen = true;
+            first_tty_cyc = cyc;
+            std::printf("L1VL_FIRST_TTYCHAR cyc=%llu retired=%llu line=%d "
+                        "sym=0o%o \"%s\"\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned long long>(top->retired_o),
+                        line, static_cast<unsigned>(sym), s ? s : "");
+            if (tty_drain_cycles == 0)
+                console_stop = true;
+        }
         if (tty_chars <= 256) {
             std::printf("L1VL_TTYCHAR cyc=%llu line=%d sym=0o%o \"%s\"\n",
                         static_cast<unsigned long long>(cyc), line,
                         static_cast<unsigned>(sym), s ? s : "");
         }
+        if ((s && (std::strchr(s, '\n') || std::strchr(s, '\r'))) ||
+            tty_text.size() >= 200)
+            console_stop = true;
     }
 
     void tty_sample(uint32_t out) {
@@ -1250,7 +1289,12 @@ public:
             if (top->trap_o) { used = cyc - start_cyc; return STOP_TRAP; }
             if (top->unsupported_o) { used = cyc - start_cyc; return STOP_UNSUPPORTED; }
             if (cycle_limit) { used = cyc - start_cyc; return STOP_CYCLELIMIT; }
-            if (first_console_seen && console_stop) {
+            if ((first_console_seen || first_tty_seen) && console_stop) {
+                used = cyc - start_cyc;
+                return STOP_CONSOLE;
+            }
+            if (first_tty_seen && tty_drain_cycles != 0 &&
+                cyc - first_tty_cyc >= tty_drain_cycles) {
                 used = cyc - start_cyc;
                 return STOP_CONSOLE;
             }
@@ -1258,7 +1302,7 @@ public:
         }
         used = cyc - start_cyc;
         if (cycle_limit) return STOP_CYCLELIMIT;
-        if (first_console_seen && console_stop) return STOP_CONSOLE;
+        if ((first_console_seen || first_tty_seen) && console_stop) return STOP_CONSOLE;
         return STOP_TIMEOUT;
     }
 
@@ -1463,7 +1507,6 @@ public:
                     static_cast<unsigned long long>(tty_writes),
                     static_cast<unsigned long long>(tty_samples),
                     static_cast<unsigned long long>(tty_chars));
-        std::printf("L1VL_TTY_TEXT \"%s\"\n", tty_text.c_str());
         std::printf("L1VL_PANEL_HITS data=%llu fetch=%llu\n",
                     static_cast<unsigned long long>(panel_data_hits),
                     static_cast<unsigned long long>(panel_fetch_hits));
@@ -1492,20 +1535,25 @@ public:
         print_top_pcs();
         print_ring();
 
-        bool milestone = first_console_seen;
+        bool milestone = first_console_seen || first_tty_seen;
         std::printf("L1VL_RESULT status=%s first_console=%d first_console_cyc=%llu "
-                    "console_chars=%llu dmas=%llu dma_read=%llu dma_write=%llu "
+                    "console_chars=%llu first_tty=%d first_tty_cyc=%llu "
+                    "tty_chars=%llu dmas=%llu dma_read=%llu dma_write=%llu "
                     "retired=%llu cycles=%llu\n",
                     milestone ? "console" : stop_name(why),
                     first_console_seen ? 1 : 0,
                     static_cast<unsigned long long>(first_console_cyc),
                     static_cast<unsigned long long>(console_chars),
+                    first_tty_seen ? 1 : 0,
+                    static_cast<unsigned long long>(first_tty_cyc),
+                    static_cast<unsigned long long>(tty_chars),
                     static_cast<unsigned long long>(dma_total),
                     static_cast<unsigned long long>(dma_read),
                     static_cast<unsigned long long>(dma_write),
                     static_cast<unsigned long long>(top->retired_o),
                     static_cast<unsigned long long>(cyc));
         std::printf("L1VL_CONSOLE_TEXT \"%s\"\n", console_line.c_str());
+        std::printf("L1VL_TTY_TEXT \"%s\"\n", tty_text.c_str());
         if (trace.is_open()) {
             trace << "{\"kind\":\"result\",\"status\":\""
                   << (milestone ? "console" : stop_name(why))

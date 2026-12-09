@@ -97,10 +97,20 @@ The C++ media model uses the exact `besm6_os_media` layout: four banks, 256
 zones, 1032 words/zone (8 service + 1024 data), one-cycle registered
 `ready`/`rdata`, little-endian 64-bit raw images with the low 48 bits kept.
 
-The console is captured from `console_tx_we_o`/`console_tx_data_o`.  The
-harness stops at the first console character; it keeps reading until a newline
-or 200 characters (or 1M further cycles) so a banner/`!!!` line is not cut in
-half.
+The parallel Consul console is captured from
+`console_tx_we_o`/`console_tx_data_o`.  The OS Dubna operator console on the
+DD bootstrap is the **bit-serial** `033 0140` channel, not `033 0174`; the
+harness therefore treats the decoded `tty_sample` stream as console output too.
+`L1VL_FIRST_TTYCHAR` is the first decoded line-serial character and
+`L1VL_TTY_TEXT` is the captured text.  `--tty-drain-cycles=N` keeps running
+for N cycles after that first character (default 0 stops immediately; use
+e.g. 2000000 for a banner).  The parallel path still uses
+`L1VL_CONSOLE`/`L1VL_CONSOLE_TEXT`.
+
+`--timer-instr-phase=N` adds a one-time retired-instruction offset to the
+first `fast_clk` tick (default 0 keeps `CLK_DELAY=4000`).  It is a calibration
+knob for comparing against SIMH's calibrated real-time clock, not part of the
+documented timer model.
 
 ## Timer model (SIMH fast_clk)
 

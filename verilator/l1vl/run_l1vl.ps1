@@ -26,6 +26,8 @@ param(
     [uint64]$MaxCycles = 150000000,
     [uint64]$TimerPeriod = 0,
     [uint64]$TimerInstrPeriod = 4000,
+    [int64]$TimerInstrPhase = 0,
+    [uint64]$TtyDrainCycles = 0,
     [uint64]$ProgressEvery = 5000000,
     [uint64]$DmaLogLimit = 1024,
     [uint64]$GrpLogLimit = 64,
@@ -73,6 +75,8 @@ $argsList = @(
     "--max-cycles=$MaxCycles",
     "--timer-period=$TimerPeriod",
     "--timer-instr-period=$TimerInstrPeriod",
+    "--timer-instr-phase=$TimerInstrPhase",
+    "--tty-drain-cycles=$TtyDrainCycles",
     "--progress-every=$ProgressEvery",
     "--dma-log-limit=$DmaLogLimit",
     "--grp-log-limit=$GrpLogLimit",
@@ -90,7 +94,7 @@ if ($Quiet) {
 $timer.Stop()
 
 "--- L1VL summary ---"
-Select-String -Path $log -Pattern '^L1VL_(PHASE|FIRST_CONSOLE|FIRST_033_READ|RESULT|CONSOLE_TEXT|PROGRESS)' |
+Select-String -Path $log -Pattern '^L1VL_(PHASE|FIRST_CONSOLE|FIRST_TTYCHAR|FIRST_033_READ|RESULT|CONSOLE_TEXT|TTY_TEXT|PROGRESS)' |
     ForEach-Object { $_.Line }
 "wall: {0:n1} s   log: {1}" -f $timer.Elapsed.TotalSeconds, $log
 exit $rc
