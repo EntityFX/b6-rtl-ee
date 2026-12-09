@@ -930,7 +930,7 @@ class NativeSupervisorReturnSourceTests(unittest.TestCase):
 
     def test_core_classifies_ij_as_return_only_in_supervisor_mode(self):
         for text in (
-            "assign sup_ret_instr = (opcode == OP_IJ) && (sup_mode != 2'd0);",
+            "assign sup_ret_instr = (opcode == OP_IJ) && privileged_eff;",
             "assign sup_ret_take = retire_o && sup_ret_instr",
             "assign sup_ext_entry = retire_o && d_extracode && ext_vector_valid_eff",
             "assign ext_start = izop_o && d_extracode &&",

@@ -25,7 +25,13 @@ Covered:
  14 PSW write/read via уи/счи M[021] (ATI/ITA index 017);
  20 0o351 GRP poll -> AAX -> U1A on the wired drum2-FREE bit;
  21 0o4074 GRP-cause dispatch: ANX/ATI -> M14 -> UJ 04124(M14), timer
-    bit 39 selects 0o4135, imitation bit 29 selects 0o4147.
+    bit 39 selects 0o4135, imitation bit 29 selects 0o4147;
+ 22/23 supervisor VTM/UTM reg=0 PSW read-modify-write (0o2003 mask);
+ 24 VTM ignores ApplyC (raw address field, SIMH case 0240);
+ 25 IJ reg=3 returns through M[033] whenever RUU is supervisor, even
+    when the saved SupervisorMode tag is Mathematical (OS 0o1272);
+ 26 back-to-back VTM -> V1M on the same index register (OS 0o1271/0o1273
+    M12 hazard: the branch must see the just-published M12).
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -352,6 +358,32 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
             self.assertEqual(int(field(d, "psw"), 16), 0x000F, d)
             self.assertEqual(int(field(d, "psw"), 16) & 0x2000, 0, d)
+
+            # 24: VTM takes the raw field even with ApplyC armed.  A stale
+            # C=0o601 would otherwise move M1 to 0o703 and clobber the OS
+            # Dubna 0o700 one-hot dispatch table.
+            d = self._run(vvp, out, 24)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "m1"), 16), 0o102, d)
+
+            # 25: IJ reg=3 is IRET whenever RUU is supervisor.  The reset
+            # RUU is РежЭ (supervisor) while the saved mode tag is
+            # Mathematical, exactly like the OS Dubna 0o1272 return.
+            d = self._run(vvp, out, 25)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
+
+            # 26: VTM -> V1M on the same M register.  The branch must see the
+            # newly published M12 (OS Dubna 0o1271 -> 0o1273).
+            d = self._run(vvp, out, 26)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertNotEqual(int(field(d, "m7"), 16), 0x0BAD, d)
 
 
 if __name__ == "__main__":

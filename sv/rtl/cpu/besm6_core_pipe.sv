@@ -377,8 +377,13 @@ module besm6_core_pipe #(
                            (ex_wb_ext_halt_q || ex_wb_ext_trap_q ||
                             ex_wb_ext_unsup_q);
     assign halt_flush = wb_stop_commit || wb_ext_terminal;
+    // ReturnFromInterrupt is selected by supervisor privilege, not by the
+    // saved SupervisorMode tag.  SIMH besm6_cpu.c case 0320 accepts IJ in any
+    // supervisor RUU state; the OS Dubna manual SPSW restore can leave
+    // sup_mode at Mathematical while RUU is still supervisor, and the guest
+    // then executes IJ reg=3 expecting M33 to redirect it.
     assign wb_sup_ret = wb_commit && ex_wb_supported_q &&
-                        (ex_wb_opcode_q == OP_IJ) && (sup_mode != 2'd0) &&
+                        (ex_wb_opcode_q == OP_IJ) && mmu_supervisor &&
                         !ex_wb_extracode_q;
     assign sup_ret_take = wb_sup_ret;
     assign wb_intercept_take = wb_commit && wb_intercept_cond;

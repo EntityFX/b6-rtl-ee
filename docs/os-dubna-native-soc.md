@@ -830,4 +830,121 @@ non-empty and prevents the OS from reaching the disk/console service at
 (which SIMH does not execute on this path) and its stack/overlay entry; this
 is not a `033 0140`/`033 4100`, PSW, timer or `0501` issue.
 
+## `0o75142` context save, `0o700`, and IJ/IRET (opt/dispatch, base 2c9774e)
+
+Worktree `C:\projects\b6-rtl-ee-opt-dispatch`, branch `opt/dispatch`, base
+`2c9774e`.  No P&R, no commit.
+
+### Decoded routine `0o75137..0o75167`
+
+`0o75137` is a monitor/context-save entry, reached through the low-memory
+vector `0o560 UJ 75137`:
+
+```text
+75137 L: XTA 75140        R: UJ 73324
+75140 L: XTA 00000        R: AMX 05141
+75141 L: ITA 00017        R: WTC 02025    ; C = mem[02025] = 0o601, ApplyC
+75142 L: VTM 00102(M15)   R: ITS 00016    ; M15 = 0o102; push A at M15
+75143 L: ITS 00027        R: XTS 01012    ; push two more context words
+75144 L: AND 02117        R: UZA 75151
+...
+```
+
+The routine builds a small scratch stack at `0o102..` for the monitor
+context.  `0o700..0o707` is **not** part of that stack: it is the OS one-hot
+software-interrupt table (bit 47..40), loaded by the pult at
+`cyc=16197`.  `VTM` must set `I[r]` from the raw address field (SIMH
+`besm6_cpu.c` case `0240`: `Aex = addr; M[reg] = addr`).  The pipeline had
+`MS_FIELD = c_applied` (`addr + ApplyC*C`), so the `WTC 02025` at `0o75141`
+left `C=0o601` armed and `VTM 00102(M15)` wrote `M15 = 0o102 + 0o601 =
+0o703`.  The following `ITS`/`ITS`/`XTS` wrote `0o703/0o704/0o705`,
+clobbering the one-hot table.  With `mem[0o703]=0`, `0o75234`'s `aex 2031`
+cannot clear bit 44, and `0o75241` re-arms `033 031` forever.
+
+### RTL vs SIMH entry path
+
+At `0o1272 R` the OS executes `IJ 0(M3)` = long `0320` IRET through
+`M[033]`.  Before `0o1272`, `0o1271 L MTJ 00033(M12)` had loaded `M33` with
+`M12 = 0o1000`, and `0o1272 L MTJ 00027(M12)` had loaded the SPSW image
+`M23 = 0o13`.
+
+SIMH accepts the IRET because `IS_SUPERVISOR(RUU)` is true (`RUU = 0o50`),
+returns to `0o1000`, executes `0o1000 R UJ 1273`, then `0o1273 V1M
+1274(M12)` -> `0o1274`, and continues through the monitor to `0o74602`/
+`0o74605` and the Consul output at `0o75710`.
+
+The RTL's `sup_mode` tag was `0` (Mathematical) even though `RUU` was
+supervisor.  `wb_sup_ret` was gated on `sup_mode != 0`, so the IRET was
+classified as an extracode.  The CPU vectored through the `0o560`/`0o612`
+path, entered `0o75137`, and executed the context save with the C-applied
+stack base.  `DISP_4074`/`K_501` were never hit on that path.
+
+### Fix
+
+* `besm6_core_pipe.sv`, `besm6_core_pipe_id.svh`,
+  `besm6_core_pipe_src_req.svh`, `besm6_core_pipe_irq.svh`: IJ is a
+  supervisor return whenever `mmu_supervisor` is true, matching SIMH
+  `IS_SUPERVISOR(RUU)`; the plain `besm6_core` uses `privileged_eff`.
+* `besm6_core_pipe_ex2.svh`: `MS_FIELD` uses `ex2_ea_field_q` (raw field),
+  and `besm6_core.sv` uses `ea_field`; VTM no longer absorbs ApplyC.
+* Directed regressions: `besm6_core_pipe_mmu_tb` scenarios 24 (VTM ignores
+  ApplyC; `M1=0o102`, not `0o703`), 25 (IJ reg=3 returns through `M33` in
+  supervisor Mathematical mode, the OS `0o1272` form), and 26 (back-to-back
+  VTM -> V1M on `M12`).  The lockstep golden `PROG=8` supervisor seed was
+  aligned with the pipeline's reset `RUU=РежЭ` so the sparse opcode sweep
+  compares instruction semantics rather than reset mode.
+
+All directed/regression suites pass:
+`core_pipe_mmu` (26 scenarios), `core_pipe_lockstep` (programs 1..50),
+`core_pipe_isa_sweep` (80 opcodes), `native_io` (incl. timer),
+`pult`, `os_media`, `os_boot` (static), `fetch_redirect`, `mem_sim128k`,
+`irq_native`, `native_supervisor_return`, `native_dispatch`, `cpu_top`,
+`core_pipe_random`, `machine_pipe`.
+
+### New L1 result
+
+The Verilator L1 (`verilator/l1vl`, `--max-cycles=600000000`,
+`--console-drain-cycles=4000000`) no longer shows the imitation storm:
+`IMIT_5234=232`, `IMIT_SET_5241=2`, and the pending mask `0o2031` drains.
+A 114M-cycle run with a direct watch on `0o700/0o701/0o703` shows only the
+original pult image (`0o700=0x8000_0000_0000`, `0o701=0x4000_0000_0000`,
+`0o703=0x1000_0000_0000`) and no later overwrite.  The first timer dispatch
+still has `GRP=0x308020000200`, `M14=0o11`, and reaches `0o4135`.
+
+However, the L1 still does not reach `0o74605`/`0o75710` and does not emit
+the `!!!` banner.  The 600M-cycle run ends:
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=599853250 pc=0o4407 h=1
+             halt=0 trap=0 unsup=0 retired=72092008
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+             first_tty=0 tty_chars=0 dmas=517802
+             retired=72092008 cycles=600000000
+L1VL_TIMER_TOTAL ticks=18023 instr_period=4000 irq_rises=14799
+L1VL_KEY DD_ENTRY=482856 GRPSET_4403=482732 DISKCMD_74605=0
+L1VL_KEY DISP_4074=0 CONSOLE_5710=0 CONS_4135=29366
+L1VL_KEY IMIT_5234=232 IMIT_SET_5241=2
+L1VL_TOP_PC 0o1456=5794224 0o3312=3862816 0o3313=3862816
+            0o3314=2172834 0o3310=1931408 0o3311=1207130
+```
+
+After the IRET fix the CPU follows `0o1000 -> 0o1273 -> 0o1274`, but then
+re-enters the `0o3312..0o3314` `VLM 03312(M13)` block loop 3.86M times and
+the `0o1456 STI/VLM` loop 5.79M times; `0o1000` is re-entered 482,856
+times and the disk/console continuation is never selected.  The `0o700`
+one-hot table is not overwritten and the imitation storm is gone
+(`IMIT_SET_5241=2`), so the next blocker is this post-IRET monitor/block
+loop (the `M13` loop counter / block-copy continuation), not the
+`0o700` dispatch table.  The Consul `033 0174/0175` path is therefore not
+yet exercised and the banner text is still empty.
+
+The exact next step is to compare the `M13` value entering `0o3310` with
+SIMH at the same guest-instruction index and find why the block-copy loop
+does not terminate at the expected count; `0o3314 R UJ 0(M14)` and the
+`VLM 03312(M13)` increment are the first candidates.  The `0o1000` entry is
+the monitor continuation/return target, so the repeat count also points at
+the status word that gates the `0o74602` call (the `0o5446`/`0o5500`
+path) or a media-completion edge: the RTL polls `0o5446` 2,754 times but
+never reaches `0o74605`.
+
 

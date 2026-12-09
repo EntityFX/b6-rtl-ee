@@ -204,7 +204,7 @@
     // not start the service controller, publish M14, or consume an operand.
     assign ex_sup_ret_instr = ex_is_ext &&
                               (id_ex_opcode_q == OP_IJ) &&
-                              (sup_mode != 2'd0);
+                              mmu_supervisor;
     wire ex_ext_active = ex_is_ext && !ex_sup_ret_instr &&
                          (id_ex_mmu002_q == 2'd0);
     // Speculative data-read fault for this instruction.  Store-side faults are
