@@ -1397,17 +1397,21 @@ L1VL_CONSOLE_TEXT ""
 L1VL_TTY_TEXT ""
 ```
 
+The `opt/aax` worktree reproduces this run bit-for-bit (same
+`FIRST_71073 = 113348372`, `retired = 35269505`, `dmas = 16388`,
+`CONSOLE_5710 = 0`), so the state is not a stale build.
+
 The TR7 switch value is now faithful, but the `0o71073` overlay still runs and
 still loops in `0o71264`; no console character is produced.  The image and
 switch fixes are necessary (the previous values were wrong) but not
 sufficient.
 
-### 6. Next blocker: the overlay's saved PSW / descriptor inputs
+### 6. ApplyC/MOD is not the blocker
 
 At 114M the RTL physical page 0 has (SIMH at `0o74605` in parentheses):
 
 ```text
-0o1516 = 0o2003   (0o2013)   <<< PSW bit 0o10 (ПоК) missing
+0o1516 = 0o2003   (0o2013)   -- not overwritten by the 0o1420 ATX
 0o1530..0o1534 = 1          (1)
 0o1541 = 0        (0o260000000)
 0o1563 = 1        (1)
@@ -1415,44 +1419,70 @@ At 114M the RTL physical page 0 has (SIMH at `0o74605` in parentheses):
 0o1571 = 0        (0o37160000000)
 ```
 
-`0o1516` is written by the interrupt entry at `0o1420`:
+The earlier ApplyC/MOD hypothesis was tested against the SIMH source and a
+full SIMH instruction trace, and it is **wrong**:
 
-```text
-0o1416  XTA 6        ; A = TR6 = 7417 7777 0000 0160
-0o1416  ASN 103      ; shift right 0o103 (67) > 48 -> A = 0
-0o1417  AAX 754      ; A += Mem[0o754] (= 0o10 in both images)
-0o1417  ATX 2114     ; Mem[0o2114] = A (SIMH: 0o10)
-0o1420  AOX 4021     ; A |= Mem[0o4021] (= 0o2003 in both)
-0o1420  ATX 1516     ; Mem[0o1516] = 0o2013 in SIMH, 0o2003 in RTL
-```
+* `0o1414 R` is `002 101` (`mod 101`, the "рег" instruction).  In SIMH
+  `cmd_002` it only writes the RUU control bits (`BRO`/`PKP`/`PKL`) from the
+  address; it does **not** load `M[020]` and does **not** set `RUU_MOD_RK`.
+  `M[020]`/C and `RUU_MOD_RK` are installed only by `UTC` (`0220`) and
+  `WTC` (`0230`, SIMH's "мод").
+* `AAX 754` is opcode `011` = logical **AND**, not addition.  `XTA 6`
+  loads `TR6 = 0o7417 7777 0000 0160`; `ASN 103` shifts **right by 3**
+  (`n = (0o103 & 0o177) - 64`, exactly as `besm6_cpu.c` case `036`), so
+  `A = 0o0741 7777 7000 0016`; `AAX 754` ANDs it with `Mem[0o754] = 0o10`
+  and yields `0o10`.  `AOX 4021` ORs `0o2003`, so the SIMH value at
+  `0o1420` is `0o2013`.
+* The `0o1416..0o1420` half-words are only executed when the preceding
+  `0o1415 R UZA 1442` does **not** branch.  `UZA` is a logical-mode branch
+  on `A == 0`; after `0o1415 L AAX 4036` the RTL's A is exactly zero, so
+  it branches.  The full SIMH trace shows the same branch in most
+  interrupt entries; it falls through only when the interrupted program
+  left A with bits overlapping `Mem[0o4036]` (e.g. the `M15 = 0o37`
+  entry, where A is `0o3700 0000 0216 7603`).  The RTL's interrupt entry
+  catches the DD loop at `M15 = 0o24` (A = `0o2400 0000 0000 5143`), a
+  state SIMH also visits (and branches in).  The root cause is therefore
+  the interrupt catch point / interrupted DD state, not the effective
+  address of `AAX 754`.
 
-SIMH's `AAX 754` adds 0o10; the RTL's does not.  The preceding `0o1414
-MOD 101` has loaded `M20 = Mem[0o101] & 0o77777 = 0o70547` in both images,
-so the effective address of `AAX 754` depends on the MOD/`ApplyC` state
-(`0o754` vs `0o754 + 0o70547 = 0o71523`).  The next focused check is the
-`MOD`/`AAX` effective address and the `RUU_MOD_RK` bit in the pipe core; the
-`0o71523` word itself is identical in the SIMH and RTL overlay.
-`0o1541`/`0o1571` are the job descriptors the `0o71073` overlay reads; SIMH
-has non-zero descriptors by the time the overlay runs, the RTL has zero.
+A directed pipe-core regression (`prog 90`) now pins the correct
+arithmetic.  With `TR6`, `Mem[0o754]=0o10` and `Mem[0o4021]=0o2003` it
+executes `XTA 6; ASN 103; AAX 754; ATX 2114; AOX 4021; ATX 1516` and
+checks `0o2114 = 0o10` and `0o1516 = 0o2013`; it is also lockstepped
+against the golden core.  Two further directed cases prove the real
+ApplyC rules:
 
-The next investigation is therefore the source of the `0o10` bit in the
-interrupt-entry PSW (the `0o1414..0o1420` path) and the writer of
-`0o1541`/`0o1571` before the first `0o71073` dispatch.  These are the inputs
-that make the overlay return in SIMH but loop in the RTL.  Everything else
+* `prog 92` — `WTC` installs C and ApplyC; the following `AAX` uses
+  `field + C` as its effective address (`0xFF00 & 0d0F0F` at
+  `0o200+0o200 = 0o400`, not the `0o200` distractor).
+* `prog 91` — `WTC` with a zero operand leaves C unchanged but clears
+  ApplyC, so the next instruction must not apply C.
+
+Both pass on the pipe and on the golden core, and `tests/
+test_besm6_core_pipe_lockstep.py` runs all three.  The `0o1541`/`0o1571`
+job descriptors remain zero because the `0o1416..0o1420` PSW save is
+never reached in the RTL run, not because a MOD/ApplyC load is wrong.
+
+The next investigation is therefore the interrupt catch point (why the
+RTL's DD-loop interrupt always lands on `M15 = 0o24`) and the writer of
+`0o1541`/`0o1571` before the first `0o71073` dispatch.  Everything else
 (drum/page mapping, the `0o60000 -> 0o70000` overlay copy, the pult
-`1` bitmap, and the `0o5500` gate) is now confirmed identical.
+`1` bitmap, and the `0o5500` gate) is confirmed identical.
 
 ### 7. Tests
 
 * `python -m pytest tests/test_l1vl_boot_images.py` -> 4 passed
   (image provenance, no DD selftest pattern, `.b6` switch registers, script
   guard).
-* Baseline subset (core lockstep, isa sweep, core_pipe_mmu, random,
-  native_io, pult, os_media, os_boot, fetch_redirect, mem128k, irq_native,
-  native_supervisor_return, native_dispatch, cpu_top, machine_pipe):
-  56 passed, 22 skipped.  The only failure is
-  `test_besm6_mem_sim128k.py::...` with the pre-existing
-  iverilog/vvp `0xC0000135` DLL environment issue, not an RTL regression.
+* Directed core-pipe regression: `test_besm6_core_pipe_lockstep.py`
+  (now including the `XTA 6; ASN 103; AAX 754; ...` image and the
+  `WTC`/ApplyC cases), `core_pipe_mmu`, `isa_sweep`, `native_dispatch`,
+  `native_supervisor_return`, `cpu_top_pipe_lockstep`,
+  `core_pipe_random`, `fpu_unit`, `machine_pipe`, `cpu_top`,
+  `pipeline_lockstep_compare`: 58 passed.
+* Baseline subset (as before, excluding the documented
+  `test_besm6_mem_sim128k` `0xC0000135` DLL environment issue and the
+  `test_besm6_rtc` Yosys techmap env issue): green.
 
 No `!!!` is reached in this branch; `CONSOLE_5710` and `DISKCMD_74605` remain
 0.

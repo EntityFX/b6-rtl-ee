@@ -87,6 +87,10 @@ RETIRES = 160
 # 39: self-modifying stores under mixed ready.
 # 40: right-half S70 service that writes the following code words (hello.dub
 #     shape); stale prefetch must be discarded.
+# 90: SIMH interrupt-entry arithmetic (XTA 6; ASN 103; AAX 754; ATX 2114;
+#     AOX 4021; ATX 1516) -> A=0o10 and 0o1516=0o2013.
+# 91: WTC with a zero operand clears ApplyC but leaves C unchanged.
+# 92: WTC (MOD) installs C/ApplyC; the next AAX must use field+C.
 PROGRAM_RETIRES = {
     1: 160, 2: 160, 3: 160, 4: 160, 5: 160, 6: 160, 7: 160, 9: 160,
     10: 160, 11: 160, 12: 160, 17: 160, 23: 160, 24: 160,
@@ -96,6 +100,7 @@ PROGRAM_RETIRES = {
     37: 20, 38: 20, 39: 20, 40: 24,
     # Native 033 left-half command: the right-half VTM must still execute.
     50: 8,
+    90: 8, 91: 8, 92: 8,
 }
 PROGRAMS = tuple(PROGRAM_RETIRES)
 
