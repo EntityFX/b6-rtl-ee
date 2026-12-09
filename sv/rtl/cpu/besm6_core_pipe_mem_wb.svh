@@ -136,8 +136,18 @@
         endcase
     end
 
+    // ITS is the read side of the same supervisor stack protocol used by STI:
+    // SIMH case 043 does `A = mmu_load(Aex & (IS_SUPERVISOR(RUU) ? 037 :
+    // 017))`.  The OS Dubna context save at 0o1207..0o1210 uses ITS 33/32/27
+    // to push IRET/ERET/SPSW; truncating the target to four bits pushes
+    // M13/M12/M7 instead, so the later 0o1456 STI restore returns through the
+    // stale monitor link (0o1000 loop).  Use the same 5-bit supervisor index
+    // as the STI write side.
     assign wb_stack_a_next = (ex_wb_opcode_q == OP_ITS)
-        ? {{(WORD_W-ADDR_W){1'b0}}, m_arch[wb_stack_ea[3:0]]}
+        ? {{(WORD_W-ADDR_W){1'b0}},
+           ((abi_sup && mmu_supervisor && (wb_stack_rg >= 5'd16))
+              ? m_hi_arch[wb_stack_rg]
+              : m_arch[wb_stack_rg[3:0]])}
         : stk_operand_q;
     assign wb_stack_r_next = (arch_r & 6'b100011) | 6'b000100;
     assign wb_stack_m_b_en   = (ex_wb_opcode_q == OP_STI) && !wb_sti_t15;

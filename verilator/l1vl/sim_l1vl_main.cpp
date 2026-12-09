@@ -96,6 +96,12 @@ struct Options {
     // Focused diagnostic for the CHAN3/GRP completion path: log GRP/MGRP/irq
     // and the core IRQ latch at the dispatch and channel-service PCs.
     bool chan3_trace = false;
+    // Per-instruction context trace for a cycle window.  Diagnostic only; it
+    // does not change RTL behavior.  Used for the OS-Dubna task/context diff
+    // against the SIMH trace around 0o1205..0o1465.
+    uint64_t pctrace_cyc_lo = 0;
+    uint64_t pctrace_cyc_hi = 0;
+    uint64_t pctrace_limit = 40000;
 };
 
 static bool file_exists(const std::string& path) {
@@ -160,6 +166,9 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
         else if (key == "--irq-trace" || key == "IRQ_TRACE") o.irq_trace = true;
         else if (key == "--chan3-trace" || key == "CHAN3_TRACE") o.chan3_trace = true;
+        else if (key == "--pctrace-cyc-lo") o.pctrace_cyc_lo = parse_u64(need_val());
+        else if (key == "--pctrace-cyc-hi") o.pctrace_cyc_hi = parse_u64(need_val());
+        else if (key == "--pctrace-limit") o.pctrace_limit = parse_u64(need_val());
         else if (key == "--quiet-dma") o.quiet_dma = true;
         else if (key == "--help" || key == "-h") {
             std::printf(
@@ -527,6 +536,7 @@ public:
     int loop_ring_wr = 0;
     int loop_ring_cnt = 0;
     uint64_t loop_commits = 0;
+    uint64_t pctrace_n = 0;
 
     struct DmaEntry {
         uint64_t cyc;
@@ -862,8 +872,10 @@ public:
         if (console_drain_cycles != 0) {
             // Banner capture mode: keep running for a fixed window after the
             // first Consul character instead of stopping at the first line or
-            // at the "!!!" milestone.
-            if (cyc >= first_console_cyc + console_drain_cycles)
+            // at the "!!!" milestone.  Only arm the window once a character
+            // has actually arrived; otherwise it fires at cycle 0+window.
+            if (first_console_seen &&
+                cyc >= first_console_cyc + console_drain_cycles)
                 console_stop = true;
         } else {
             if (console_chars - console_chars_at_first >= 200)
@@ -1316,6 +1328,56 @@ public:
                              last_psw, last_key};
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
+
+            // ---- Per-instruction context trace (diagnostic) --------------
+            // Full architectural state for the OS-Dubna monitor/idle context
+            // window, so the RTL can be diffed instruction-by-instruction
+            // against the SIMH probe_boot.trace.  The stack-frame words
+            // 0o333/0o335 and the idle-task constants are printed explicitly
+            // because 0o1456..0o1463 restores M33/SPSW from them.
+            if (opt.pctrace_cyc_hi != 0 &&
+                cyc >= opt.pctrace_cyc_lo && cyc <= opt.pctrace_cyc_hi &&
+                pctrace_n < opt.pctrace_limit) {
+                ++pctrace_n;
+                uint16_t m14 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[013] & 0x7FFF);
+                uint16_t m15 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF);
+                uint16_t m16 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF);
+                uint16_t m17 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[016] & 0x7FFF);
+                uint16_t m27 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF);
+                uint16_t m32 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m26_q & 0x7FFF);
+                uint16_t m33 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m27_q & 0x7FFF);
+                std::printf(
+                    "L1VL_PCT cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX ea=0o%o "
+                    "psw=0o%o m14=0o%o m15=0o%o m16=0o%o m17=0o%o "
+                    "m27=0o%o m32=0o%o m33=0o%o irq=%d take=%d ret=%d "
+                    "w333=0x%012llX w335=0x%012llX w72661=0x%012llX "
+                    "w4022=0x%012llX m17mem=0x%012llX\n",
+                    static_cast<unsigned long long>(cyc),
+                    static_cast<unsigned>(last_k), static_cast<int>(last_h),
+                    static_cast<unsigned>(last_op),
+                    static_cast<unsigned long long>(last_a),
+                    static_cast<unsigned>(last_ea),
+                    static_cast<unsigned>(last_psw),
+                    static_cast<unsigned>(m14), static_cast<unsigned>(m15),
+                    static_cast<unsigned>(m16), static_cast<unsigned>(m17),
+                    static_cast<unsigned>(m27), static_cast<unsigned>(m32),
+                    static_cast<unsigned>(m33),
+                    static_cast<int>(top->native_irq_o),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_take),
+                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_sup_ret),
+                    static_cast<unsigned long long>(rtl_mem(0333)),
+                    static_cast<unsigned long long>(rtl_mem(0335)),
+                    static_cast<unsigned long long>(rtl_mem(072661)),
+                    static_cast<unsigned long long>(rtl_mem(04022)),
+                    static_cast<unsigned long long>(rtl_mem(m17)));
+            }
 
             // ---- Supervisor-return / IRQ PSW interaction probe ----------
             // The OS Dubna software IRET writes SPSW (octal 027 = decimal

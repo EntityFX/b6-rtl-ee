@@ -458,6 +458,16 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
             self.assertNotEqual(int(field(d, "psw"), 16) & 0x400, 0, d)
 
+            # 33: supervisor ITS 00033 reads IRET (M33), not its four-bit
+            # alias M13.  This is the read side of the OS Dubna context save
+            # at 0o1207..0o1210; a truncated read pushes M13/M12/M7, so the
+            # later 0o1456 STI restore returns through the stale 0o1000 link.
+            d = self._run(vvp, out, 33)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0o1234, d)
+
 
 if __name__ == "__main__":
     unittest.main()

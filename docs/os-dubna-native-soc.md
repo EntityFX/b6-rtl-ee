@@ -2206,3 +2206,154 @@ idle-задача `0o72172`. Монитор снова и снова возвр�
   **633 теста, 4 pre-existing падения, 10 skip**; падения те же
   (`test_besm6_rtl::port_names`, `test_besm6_rtl::datapath_contracts`,
   `test_docs_status`, `test_make_tang60b_sd` 23-vs-13).
+
+## Task/context selection: supervisor `ITS` high-index read (`opt/task2`, base `30bc473`)
+
+### 1. Intended task save/restore
+
+The OS Dubna task save is a high-register (M27/M32/M33) operation.  The
+read-only Macro-67 sources in `C:\projects\os-dubna\besmdisp` confirm the
+intended block (`ПОЛУПР: LC,BLOCK,AC,SR,AR,M33,M32,M27,I16,I15,I14,I13`,
+`TASKSAV:`) and the high-register transfers:
+
+```text
+save:    XTA M33; ATI 33B; XTA M32; ATI 32B; XTA M27; ATI 27B; ...
+restore: XTA M33; ATI 33B; XTA M27; ATI 27B; XTA M32; ATI 32B; ...
+```
+
+(`tasksav.dd2` ~16960-16985 / 17470-17500; the restore order differs from
+the save order, and the octal RTL PCs are not literal `.map` symbols.)
+The corresponding native interrupt stack form is the `0o1205..0o1210`
+save and the `0o1456..0o1465` restore in `probe_boot.trace`.  In SIMH
+`besm6_cpu.c` both `STI` and `ITS` address `Aex & (IS_SUPERVISOR(RUU) ?
+037 : 017)`; the write side (`STI`) was already fixed in `opt/ij`, but the
+read side (`ITS`) still truncated the target to four bits.
+
+### 2. Per-instruction diff (save side)
+
+`docs/traces/os-dubna/trace.jsonl` and `probe_boot.trace` give the SIMH
+sequence; the L1 `--pctrace-cyc-lo/--pctrace-cyc-hi` harness option logs
+the same PCs in the RTL.  The first differing architectural result is at
+**`0o1207` right half, `ITS 00033`**:
+
+| PC/half | instruction | SIMH result | RTL (before fix) |
+|---|---|---|---|
+| `0o1207` R | `ITS 00033` | `A = M33` (`0o72163`/`0o72172` idle IRET) | `A = M13` (`0o18D6`/`0o1000`) |
+| `0o1210` L | `ITS 00032` | `A = M32` (`0`) | `A = M12` (`0o2`) |
+| `0o1210` R | `ITS 00027` | `A = M27/SPSW` (`0o13`/`0o2013`) | `A = M7` (`0o2`) |
+
+The alias is exactly `target & 0o17`: `0o33 -> 0o13` (M13), `0o32 ->
+0o12` (M12), `0o27 -> 0o7` (M7).  These values are pushed into the
+persistent task frame (`0o364/0o365/0o366` in the traced iteration,
+`0o333/0o335` for the idle task's pre-seeded IRET/SPSW).  The restore
+then executes the matching `0o1462`/`0o1463`:
+
+| PC/half | instruction | register | SIMH source/value | RTL (before fix) |
+|---|---|---|---|---|
+| `0o1461` R | `STX 02115` (pop) | `A <- [366]` | `0o13` | `0o2` (M7) |
+| `0o1462` L | `STI 00027` | `M27 <- old A` | `[366]=0o13` SPSW | `[366]=0o2` SPSW |
+| `0o1462` R | `STI 00032` | `M32 <- old A` | `[365]=0` M32 | `[365]=0o2` M32 |
+| `0o1463` L | `STI 00033` | `M33 <- old A` | `[364]=0o72163` M33 | `[364]=0o18D6`/`0o1000` M33 |
+
+so `IJ` at `0o1257` (reg=3) returns to the stale monitor link `0o1000`
+instead of the interrupted idle task.  At `0o1456` the idle task's frame
+is the one written by `0o72656` (`atx 333` = `0o72613` M33, `atx 335` =
+`0o2013` SPSW); `M15=0`, `M16=0o77765..0`, `M17=0o355..0o327` all match
+SIMH.  The divergence is the saved values, not the stack walk, timer
+phase, GRP/MGRP or the `0o1223` cause select.
+
+### 3. Root cause
+
+A context-save bug, not timing/fidelity:
+
+```text
+ITS:  A = M[EA & (supervisor ? 0o37 : 0o17)]
+```
+
+`besm6_core_pipe_mem_wb.svh` used `m_arch[wb_stack_ea[3:0]]`, so a
+supervisor `ITS 00033/00032/00027` read the four-bit aliases
+M13/M12/M7.  The OS then saved those aliases instead of M33/M32/M27;
+the later `STI` restore loaded them into M33/M32/SPSW and `IJ` returned
+through the stale `0o1000` monitor link.  This is the read-side
+counterpart of the already-fixed `STI` write side.
+
+### 4. Fix
+
+`sv/rtl/cpu/besm6_core_pipe_mem_wb.svh`:
+
+```diff
+-assign wb_stack_a_next = (ex_wb_opcode_q == OP_ITS)
+-    ? {{(WORD_W-ADDR_W){1'b0}}, m_arch[wb_stack_ea[3:0]]}
+-    : stk_operand_q;
++assign wb_stack_a_next = (ex_wb_opcode_q == OP_ITS)
++    ? {{(WORD_W-ADDR_W){1'b0}},
++       ((abi_sup && mmu_supervisor && (wb_stack_rg >= 5'd16))
++          ? m_hi_arch[wb_stack_rg]
++          : m_arch[wb_stack_rg[3:0]])}
++    : stk_operand_q;
+```
+
+`wb_stack_rg` is the same 5-bit supervisor index already used by the
+`STI` write port; user/legacy mode keeps the four-bit read, exactly like
+SIMH's `017` mask.  No task number, memory address or timer phase is
+hard-coded.
+
+### 5. Directed regression
+
+`sv/tb/besm6_core_pipe_mmu_tb.sv` scenario 33 seeds `M33=0o1234` through
+`STI 00033`, poisons M13/M12/M7, then executes `ITS 00033`; it must leave
+`A=0o1234` (M33), not M13.  `tests/test_besm6_core_pipe_mmu.py` asserts
+`a == 0o1234`.  Control: with the old `m_arch[wb_stack_ea[3:0]]` line the
+scenario fails (`a=0`/poison), with the fix it passes.  The L1 trace also
+shows the idle task restored: `0o1464` with `M33=0o72172`, `SPSW=0o413`,
+and `DD_ENTRY` drops from ~927k to a handful.  Post-fix save-side values
+are visible at `0o1210 L` (`A=0o72172`, loaded from M33) and `0o1211 L`
+(`A=0o413`, loaded from M27/SPSW); before the fix they were the four-bit
+aliases (`0o18D6`/`0o2`).
+
+### 6. New L1 result and next blocker
+
+Pristine images, TR7 from `boot_dubna-25.b6`, `--timer-instr-period=4000`,
+`--max-cycles=300000000`:
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=114546294 pc=0o23603 h=1
+             halt=0 trap=0 unsup=0 retired=13401105
+L1VL_TIMER_TOTAL ticks=3350 instr_period=4000 irq_rises=26
+L1VL_KEY DISP_4074=26 K_501=26 CONS_4135=22 DIAG_4147=2
+L1VL_KEY IMIT_5234=4 EXT_5446=2
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_FROZEN cyc=114693044 retired=13401105 (no commit for 1M cycles)
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+```
+
+The `0o1000` re-entry loop is gone (`DD_ENTRY=13` vs ~927k), the idle
+path is selected (`0o1464 M33=0o72172/SPSW=0o413`), and the monitor
+advances into `0o235xx..0o236xx`.  The next blocker is a pipeline
+deadlock at `0o23603 h=1`:
+
+```text
+L1VL_PIPE id_ex(k=0o23603 h=1 op=0o70)
+          ex2(k=0o23603 h=0 op=0o44)
+          wb (k=0o23603 h=0 op=0o44 ea=0o2042 reg=16 sup=1 fault=0)
+L1VL_PIPE2 rreq=0 racc=0 e2hold=1 chold=0
+L1VL_BUS   bus_state=0(IDLE) fdone=0 ddone=0
+L1VL_STALL idv=1 ex2v=0 wbv=0 ipend=1 irq=0 take=0
+```
+
+The commit point holds a supervisor `MTJ/J+M` (`op 0o44`, source
+register 16) while a younger extracode (`op 0o70`) is in ID/EX; EX2 is
+held with no memory request and no retire for 1M cycles.  This is a
+separate M-source/extracode hazard, not the task/context path; `!!!`,
+`0o74605` and `0o5710` are still not reached.
+
+### 7. Tests
+
+* `test_besm6_core_pipe_mmu` (including new scenario 33), `core_pipe_lockstep`,
+  `irq_native`, `soc_irq`, `cpu_top_pipe_lockstep`, `core_pipe_isa_sweep`,
+  `core_pipe_random`, `native_dispatch`, `native_supervisor_return`.
+* Full `python -X utf8 -m unittest discover -s tests`
+  (`IVERILOG_BIN` from `C:\tools\b6-toolchain\iverilog-portable\app\bin`):
+  **633 tests, 4 pre-existing failures, 10 skipped**; same failures
+  (`test_besm6_rtl::port_names`, `test_besm6_rtl::datapath_contracts`,
+  `test_docs_status`, `test_make_tang60b_sd` 23-vs-13).
