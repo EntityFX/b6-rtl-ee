@@ -409,6 +409,8 @@ public:
     bool snap_25410 = false;
     bool snap_25411 = false;
     bool preloop_dumped = false;
+    uint64_t hit_71264 = 0;
+    bool dumped_71 = false;
 
     struct LoopEntry {
         uint64_t cyc;
@@ -1070,11 +1072,11 @@ public:
                             "m15=0o%o m16=0o%o m17=0o%o psw=0o%o\n",
                             static_cast<unsigned long long>(cyc),
                             keys[ki].name,
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[012] & 0x7FFF),
                             static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[013] & 0x7FFF),
                             static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF),
                             static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF),
                             static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[016] & 0x7FFF),
-                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[017] & 0x7FFF),
                             static_cast<unsigned>(top->mmu_psw_o & 0x7FFF));
             }
             last_k = static_cast<uint16_t>(k & 0x7FFF);
@@ -1088,6 +1090,19 @@ public:
                              last_psw, last_key};
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
+
+            if (last_k == 071264 && last_h == 0) {
+                ++hit_71264;
+                if (!dumped_71) {
+                    dumped_71 = true;
+                    uint32_t m1 = static_cast<uint32_t>(
+                        top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[0] & 0x7FFF);
+                    std::printf("L1VL_CHAN cyc=%llu m1=0o%o m1530=0x%012llX\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(m1),
+                                static_cast<unsigned long long>(rtl_mem((01530 + m1) & 077777)));
+                }
+            }
 
             // Snapshot the checksum compare points once each.
             if (last_k == 11174 && !snap_25646) {

@@ -109,7 +109,18 @@
 
     assign wb_stack_ea = ex_wb_ea_field_q + wb_sel_m +
                          (arch_c_active ? arch_c : {ADDR_W{1'b0}});
-    assign wb_sti_t15 = (wb_stack_ea[3:0] == 4'd15);
+    // Supervisor STI addresses the full 32-entry register file:
+    // 0o020..0o037 are RP/RZ/MGRP/GRP/PSW/SPSW/ERET/IRET.  Truncating the
+    // dynamic target to four bits turns the OS Dubna context restore
+    // `STI 0o033` (IRET) into M11, so a later IJ reg=3 returns to the stale
+    // monitor link instead of the interrupted task.  The ordinary form keeps
+    // the historical 16-register index.  (The ITS *read* stays on the
+    // four-bit path; the OS context restore uses STI and the legacy core has
+    // only 16 registers.)
+    wire [4:0] wb_stack_rg = (abi_sup && mmu_supervisor)
+                             ? wb_stack_ea[4:0]
+                             : {1'b0, wb_stack_ea[3:0]};
+    assign wb_sti_t15 = (wb_stack_rg == 5'd15);
     assign wb_sti_load_addr = wb_sti_t15
         ? wb_a_low : (wb_m15 - {{(ADDR_W-1){1'b0}}, 1'b1});
 
@@ -130,7 +141,7 @@
         : stk_operand_q;
     assign wb_stack_r_next = (arch_r & 6'b100011) | 6'b000100;
     assign wb_stack_m_b_en   = (ex_wb_opcode_q == OP_STI) && !wb_sti_t15;
-    assign wb_stack_m_b_addr = wb_stack_ea[3:0];
+    assign wb_stack_m_b_addr = wb_stack_rg;
     assign wb_stack_m_b_next = wb_a_low;
 
     assign wb_stack_live = ex_wb_valid_q && ex_wb_supported_q && ex_wb_stack_q;

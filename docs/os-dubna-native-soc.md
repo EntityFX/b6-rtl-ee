@@ -947,4 +947,181 @@ the status word that gates the `0o74602` call (the `0o5446`/`0o5500`
 path) or a media-completion edge: the RTL polls `0o5446` 2,754 times but
 never reaches `0o74605`.
 
+The next section resolves this: the `0o3310`/`0o3312` counts are *correct*
+(4 and 8 iterations, exactly SIMH), and the real cause is the supervisor
+`STI 0o033` target being truncated to four bits during the `0o1460`
+context restore.
+
+## Monitor-loop root cause: supervisor `STI 0o033` truncated to M11
+
+Branch `opt/monitor`, worktree `C:\projects\b6-rtl-ee-opt-monitor`, base
+`7faf55e`.  No P&R, no commit.
+
+### 1. The decoded loop is bounded and matches SIMH
+
+`0o3307..0o3314` is the monitor's MMU/context restore, called by
+`VJM 03307(M14)` from `0o1447`, `0o32440`, `0o44157`, `0o44276` and
+`0o55571`:
+
+```text
+3307 L  UTM 00044(M15)    ; M15 += 0o44 (reserve the saved context block)
+3307 R  VTM 77775(M13)    ; M13 = -3 (0o77775)
+3310 L  XTA 00000(M15)    ; pop one word (M15--, A = Mem[M15])
+3310 R  MOD 00033(M13)    ; write protection register RZ[0o30..0o33]
+3311 L  VLM 03310(M13)    ; while M13 != 0: M13++, branch to 0o3310
+3311 R  VTM 77771(M13)    ; M13 = -7 (0o77771)
+3312 L  XTA 00000(M15)    ; pop
+3312 R  ASN 00070         ; A >>= 8
+3313 L  UNPACK 04041      ; extract the packed page descriptor
+3313 R  MOD 00027(M13)    ; write RP[0o20..0o27]
+3314 L  VLM 03312(M13)    ; while M13 != 0: M13++, branch to 0o3312
+3314 R  UJ 00000(M14)     ; return to the caller's link (M14)
+```
+
+`VLM` uses the raw field and no index register as an address; the register
+is only the counter.  `VTM` sets the counter from the raw field.  SIMH shows
+the counters exactly at `0o77775, 0o77776, 0o77777, 0` (4 bodies) and
+`0o77771..0` (8 bodies).  (The counter is register index 13 decimal.  SIMH's
+register dump prints it as `M15` because its `M%o` names are octal; the L1
+harness `m15` reads the same cell.)  The RTL's top-PC counts are exactly 2:1
+(`0o3312 = 3,862,816` vs `0o3310 = 1,931,408`), i.e. 8 vs 4 bodies, so the
+`VLM` increment and the `0o3314 R UJ 0(M14)` return are correct.  The loop
+is not the bug; it is called ~482k times because the monitor re-enters
+`0o1000` that many times.
+
+`0o1456` is the matching stack pop into M1..M13:
+
+```text
+1456 L  STI 00014(M14)    ; target = (0o14 + M14) & 0o37; A = Mem[M15-1]
+1456 R  VLM 01456(M14)    ; M14 = 0o77765..0 (12 bodies, targets 1..12)
+1457 L  VTM 01223(M14)    ; M14 = 0o1223 (the dispatcher)
+1460..1465 STX/STI       ; restore M27 (SPSW), M32 (ERET), M33 (IRET), then
+                          ; UJ 0(M14) -> 0o1223
+```
+
+`0o1223` is the interrupt/idle dispatcher: `MOD 0237` reads GRP, `AND
+02027` masks it, `U1A 04076` branches to the cause dispatch when
+`GRP & MGRP != 0`; otherwise `0o1257 R IJ 0(M3)` returns through IRET.
+
+The monitor re-entry loop is therefore:
+
+```text
+0o1000 (NTR 3; UJ 1273)
+  -> 0o1273 V1M 01274(M14)  ; taken iff M14 (register index 12) != 0
+  -> 0o1274 monitor continuation ... -> 0o1456 restore -> 0o1223
+  -> 0o1257 IJ reg=3 (IRET) -> 0o1000
+```
+
+### 2. RTL vs SIMH at `0o1273` and `0o1463`
+
+SIMH at the same guest instruction has:
+
+```text
+0o1271 L  MTJ 00033(M14)   M33 = M14 = 0o1000   (monitor return link)
+0o1271 R  VTM 00013(M14)   M14 = 0o13
+0o1272 L  MTJ 00027(M14)   M27 = 0o13
+0o1272 R  IJ 0(M3)         PC = M33 = 0o1000
+0o1000 L  NTR 3
+0o1000 R  UJ 1273
+0o1273 L  V1M 01274(M14)   M14 = 0o13 != 0 -> 0o1274   (SIMH continues)
+```
+
+The RTL reached `0o1273` with register index 12 = 0 and fell through to
+`0o1273 R VJM 04371(M13)`, i.e. the `0o4371` "no pending GRP" path
+(`0o4371..0o4407`), and then back into `0o1274 ... 0o1456 -> 0o1223 ->
+0o1257 IJ -> 0o1000`.  That is the 482,856-entry loop.
+
+The register that actually kept the RTL in the loop is **M33 (IRET)**.
+`0o1463 L STI 00033` is the OS's final context-restore step: it must
+overwrite the monitor link in IRET with the interrupted task's return
+address (`0o10112` in the SIMH trace).  The RTL's MEM-WB stack form used
+`wb_stack_m_b_addr = wb_stack_ea[3:0]`, truncating `0o033` to `0o013`:
+
+```text
+expected (SIMH):  M33 (register index 27) = 0o10112
+RTL:              M11 (register index 11) = 0o10112; M33 stays 0o1000
+```
+
+The same truncation hit `STI 00027` (SPSW -> M7) and `STI 00032`
+(ERET -> M2).  The subsequent `0o1223 -> 0o1257 IJ` therefore returned to
+`0o1000` instead of the task, and the monitor re-entered the trampoline
+forever.  The `M14 = 0` at `0o1273` is a symptom of the same missing task
+return: `0o1260..0o1272` is only executed on a fresh interrupt entry and
+sets `M14 = 0o13` at `0o1271 R`; the RTL never got there again.
+
+### 3. Fix
+
+`sv/rtl/cpu/besm6_core_pipe_mem_wb.svh`: use the full five-bit supervisor
+stack index when the kernel ABI is enabled and the instruction retires in
+supervisor mode; keep the historical four-bit form for user/legacy mode:
+
+```systemverilog
+wire [4:0] wb_stack_rg = (abi_sup && mmu_supervisor)
+                         ? wb_stack_ea[4:0]
+                         : {1'b0, wb_stack_ea[3:0]};
+assign wb_sti_t15        = (wb_stack_rg == 5'd15);
+assign wb_stack_m_b_addr = wb_stack_rg;
+```
+
+`wb_sti_t15` now also distinguishes the real `M15` (`0o017`) from the
+supervisor `0o037` target.  The `ITS` read remains on the historical
+four-bit path: the OS Dubna context restore uses `STI`, and changing the
+ITS read in the same step made the random core lockstep diverge from the
+legacy `besm6_core` (which has only the 16-register file), so that change
+was reverted.
+
+Directed regression: `besm6_core_pipe_mmu_tb` scenario 27 executes
+`VTM 12,0o2060; ITA 12; VTM 15,0o2070; STI 0o33; IJ reg=3` and checks the
+branch returns to `0o2060` (M1 marker `0o1234`) with M11 still zero.  With
+the old four-bit target it writes M11 and returns to zero (loop).
+
+### 4. New L1 result (clean 250M-cycle run)
+
+With the final fix (`--max-cycles=250000000`, `--timer-instr-period=4000`,
+`--timer-period=0`):
+
+```text
+L1VL_PHASE clear ok=1 why=halt cycles=14321 pc=0o3
+L1VL_PHASE pult  ok=1 why=sequencer cycles=132096 pc=0o3
+L1VL_FIRST_033_READ cyc=1783092 ea=0o4035 op=0o33 target=ERROR_OSHM
+L1VL_CHAN cyc=113413567 m1=0o77777 m1530=0x000000000000
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=249853250 pc=0o71267 h=0
+             halt=0 trap=0 unsup=0 retired=35267685
+L1VL_TIMER_TOTAL ticks=8816 instr_period=4000 irq_rises=6262
+L1VL_KEY DD_ENTRY=822 K_501=12436 DISP_4074=12436
+L1VL_KEY DISP_4103=6266 CONS_4135=10952 DIAG_4147=790
+L1VL_KEY IMIT_5234=1580 IMIT_SET_5241=2
+L1VL_KEY GRPSET_4403=2 EXT_5446=1026
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_TOP_PC 0o71315=1484005 0o71326=1483988 0o71266=1483940
+            0o71327=1483861 0o71325=1483742 0o71314=1483733
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+             first_tty=0 tty_chars=0 dmas=16468
+             retired=35267685 cycles=250000000
+L1VL_CONSOLE_TEXT ""
+L1VL_TTY_TEXT ""
+```
+
+The 482,856-entry `0o1000` loop is gone (`DD_ENTRY` 822,
+`GRPSET_4403` 2) and `0o1456`/`0o3310`/`0o3312` no longer appear in the
+top PCs.  The OS now returns to the interrupted task and services the
+timer every 4000 instructions (`DISP_4074=12436`,
+`CONS_4135=10952`).
+
+The first `0o71264` channel-program scan starts at cycle 113,413,567
+with `M1=-1` (the five-word index into the `0o1530` table) and
+`mem[0o1527]=0`; it scans backwards by 5 and repeats instead of
+selecting `0o74602`.  A 700M-cycle run was also made; it was stopped at
+500M cycles still in the same `0o713xx` scan (last progress
+`cyc=500000000 k=0o71322`), with no console output.  The RTL still does
+not reach `0o74602`/`0o74605` (`DISKCMD_74605=0`) and Consul
+`033 0174/0175` is not exercised (`CONSOLE_5710=0`).  The next blocker is
+therefore the `0o71264` channel/printer service loop: the OS is waiting
+for a device/buffer-completion edge, not for the monitor return.  The
+first SIMH disk3 command is at `0o74605 033 0023` immediately after the
+`0o5446` tape-status polls (`trace.jsonl` seq 87/91/92 -> 94), so the
+missing transition is the one that fills the `0o1530` channel table
+before that call.
+
+
 
