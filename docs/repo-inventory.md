@@ -57,6 +57,30 @@
 - Большие артефакты не коммитить; фиксировать путь, SHA-256 и scope в
   evidence manifest (см. [`build-profiles.md`](build-profiles.md)).
 
+## Снимок 2026-12-09: worktree/branches (report-only)
+
+Проверка выполнена фоновым агентом; **ничего не удалялось**. Действие по всем
+строкам — «оставить».
+
+- `git worktree prune --dry-run -v` — **пусто** (нет prunable-деревьев), exit 0.
+  Все каталоги из `git worktree list` существуют.
+- Активные/грязные (не удалять): `-agent-filelists` (3), `-agent-profile-tests`
+  (1), `-agent-service-tests` (1), `-layers` (241), `-opt-l1long` (4),
+  `-ref-core-reset` (1), `-ref-docs` (1), `-ref-layering` (187). У всех — свои
+  незакоммиченные изменения; подтверждения владельца нет.
+- Чистые, но нужные: `-opt-job2048` (-90), `-opt-monitor` (0/0), `-opt-ossoc`
+  (-31), `-refmedia`/`-refvideo` (-160), `%TEMP%/opencode/b6-base-wt`
+  (detached, база сравнения) — оставить.
+- Текущее дерево `b6-rtl-ee`: ветка `opt/bg-backlog` (фоновые подзадачи),
+  dirty 1 (untracked `verilator/hybrid/dist/dist.7z`, не коммитить).
+- Локальные ветки: 10 не влиты в `master`; влитых много, но по правилу 4 они
+  не удаляются автоматически. Веток с `gone` upstream нет.
+- **Замечание по здоровью репозитория (не чинилось):** `git count-objects -v`
+  сообщает `warning: no corresponding .pack` для ряда `pack-*.idx` в
+  `.git/objects/pack`. Это потенциально неполное состояние pack-файлов; `gc`,
+  repack и удаление `.idx` в фоне **не выполнялись** (риск для активного
+  агента). Передать владельцу для проверки `git fsck` в спокойном окне.
+
 ## Правила
 
 1. Не запускать `git clean`, `reset --hard` и принудительное удаление worktree.
