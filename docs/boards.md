@@ -1097,6 +1097,40 @@ SCLK/MOSI/CS во время init; сохраните скриншот и CSV.  
 «bring-up консоли пройден на железе».  До тех пор: битстрим — placeholder,
 хост-инструмент проверен, поведение платы не заявляется.
 
+### 6.8 Офлайн-подготовка vendor/платы (без сборки, 2026-12-09)
+
+Это подготовка к следующему окну сборки, а не её результат: RTL/прошивка не
+меняются, P&R/битстрим/fmax здесь не запускаются и не заявляются.
+
+- **Gowin EDA (Education).** Поставить актуальную Education-версию, проверить,
+  что в ней есть устройство **GW5AST-LV138PG484A** и утилиты `gw_sh`,
+  `gowin_pack`, `programmer`; зафиксировать версию и источник лицензии в
+  `versions.txt`. Education-лицензия может ограничивать часть IP — отметить,
+  что именно недоступно.
+- **PLL 50/25 (`IDIV`/`MDIV`/`ODIV`).** Вход платы — 50 MHz (V22). Для
+  пиксельного клока 25.000 MHz и SoC-клока нужны конкретные `IDIV/MDIV/ODIV`;
+  вычислить и проверить в Gowin IP-конфигураторе офлайн, **не** прошивая плату.
+  Значения пока **UNKNOWN** (placeholder, см. §7); заявлять PLL lock/fmax нельзя
+  без routed-отчёта.
+- **DDR3 128K bring-up.** 128K слов можно держать в BSRAM (384 SP) или в DDR3;
+  DDR3-путь — placeholder (`besm6_mem_ddr3.sv`, см.
+  [`ddr3-integration.md`](ddr3-integration.md)). Офлайн: сверить pinout DDR3,
+  init-последовательность и выбор IP с документацией Sipeed; сборку/калибровку
+  не запускать.
+- **Проверка CST/SDC (read-only).** `tools/check_board_cst.py` на текущем
+  merged CST и `tools/check_sdc_pins.py` на уже существующем Yosys-JSON
+  (артефакт, не новая сборка):
+  `CST CHECK: PASS (40 pins = 18 standard + 22 RGB666)`;
+  все 3 `create_clock` (`clk_50m` 20 ns, `clk_pix` 40 ns, `clk_soc` 120 ns)
+  привязаны в
+  `fpga/tang138k/logs/138k-8m33-vga-board/besm6_tang138k_vga_board_8m33.json`.
+- **UNKNOWN (не проверено на железе):** RGB666 → панель/распиновка; UART RX
+  **V14 vs Y14** (зависит от ревизии Dock); клавиши (F1/F2/F3/Enter/R) и их
+  активный уровень; SD tie-off (CD/WP, CS/SCLK/MOSI), реальная SD-карта.
+
+Всё перечисленное — **offline/estimate**, без заявлений о bitstream, fmax,
+closure или bring-up.
+
 ## 7. Проверено / placeholder / не заявляется
 
 **Проверено (исходники/RTL/sim/хост-тест):**
