@@ -518,10 +518,22 @@ module besm6_native_io #(
                 rd_val = 48'h0000000FFFFF; // card punch check, all ones
                 rd_known = 1'b1;
                 end
+        // Magnetic-tape status (033 4103..4106).  SIMH `mg_state()` returns
+        // the controller's offline bitmap; with no tape images attached to the
+        // native SoC all eight units are offline, i.e. 0xFF00 (BITS(8) << 8).
+        // `Aex - 04103` selects controller 0..3, so all four reads are the
+        // same word.  033 4107 (write-check) reads zero in SIMH.
+        7'o103, 7'o104, 7'o105, 7'o106: begin
+                rd_val = 48'h0000_0000_FF00;
+                rd_known = 1'b1;
+                end
+        7'o107: begin
+                rd_val = 48'd0;
+                rd_known = 1'b1;
+                end
         // Documented stub reads; they return zero but are not illegal.
         7'o00, 7'o12, 7'o14, 7'o15, 7'o27,
         7'o70, 7'o71,
-        7'o103, 7'o104, 7'o105, 7'o106, 7'o107,
         7'o115, 7'o117, 7'o150, 7'o154,
         7'o170, 7'o171, 7'o172: begin
                 rd_val = 48'd0;
