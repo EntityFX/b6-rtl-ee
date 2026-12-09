@@ -287,6 +287,7 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_ATI  = 32;
     localparam int OP_ITA  = 34;
     localparam int OP_STI  = 33;
+    localparam int OP_ITS  = 35;
     localparam int OP_MTJ  = 36;
     localparam int OP_VTM  = 68;
     localparam int OP_WTC  = 67;
@@ -726,6 +727,25 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2012, 0, OP_STOP, 0, 15'd0);
                 poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
                 poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
+            33: begin
+                // Supervisor ITS must read the full 32-entry register file.
+                // This is the OS Dubna context save at 0o1207..0o1210:
+                // `ITS 00033/00032/00027` push IRET/ERET/SPSW.  Truncating
+                // the read target to four bits pushes M13/M12/M7 instead, so
+                // the 0o1456 STI restore returns to the stale monitor link.
+                poke(15'o2010, 0, OP_VTM, 11, 15'h0BAD);  // M13 poison
+                poke(15'o2010, 1, OP_VTM, 10, 15'h0BEE);  // M12 poison
+                poke(15'o2011, 0, OP_VTM, 7, 15'h0BEE);   // M7 poison
+                poke(15'o2011, 1, OP_VTM, 2, 15'o1234);   // M2 = marker
+                poke(15'o2012, 0, OP_ITA, 0, 15'o2);      // A = M2 = 0o1234
+                poke(15'o2012, 1, OP_VTM, 15, 15'o2070);  // M15 stack pointer
+                poke(15'o2013, 0, OP_STI, 0, 15'o33);     // M33 = old A
+                poke(15'o2013, 1, OP_VTM, 3, 15'd0);      // let M33 settle
+                poke(15'o2014, 0, OP_VTM, 4, 15'd0);
+                poke(15'o2014, 1, OP_ITS, 0, 15'o33);     // push A, A = M33
+                poke(15'o2015, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2015, 1, OP_STOP, 0, 15'd0);
             end
             default: begin end
         endcase
