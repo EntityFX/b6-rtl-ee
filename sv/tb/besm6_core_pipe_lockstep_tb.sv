@@ -1135,6 +1135,51 @@ module besm6_core_pipe_lockstep_tb;
         imem[15'h0BCC] = 48'h000000003333;
     endtask
 
+    task automatic program_wtc_aax();
+        // Literal "MOD 101; AAX 754": WTC installs C and ApplyC; the next AAX
+        // must use field+C as its effective address.
+        poke(15'h0020, 0, OP_XTA, 0, 15'h0100);   // A = 0xFF00
+        poke(15'h0020, 1, OP_WTC, 0, 15'h0101);   // C = 0x200, ApplyC
+        poke(15'h0021, 0, OP_AAX, 0, 15'h0200);   // EA = 0x400
+        poke(15'h0021, 1, OP_ATX, 0, 15'h0300);
+        poke(15'h0022, 0, OP_UJ,  0, 15'h0022);
+        imem[15'h0100] = 48'h00000000FF00;
+        imem[15'h0101] = 48'h000000000200;
+        imem[15'h0200] = 48'h00000000FFFF;   // would win without ApplyC
+        imem[15'h0400] = 48'h000000000F0F;   // correct operand
+    endtask
+
+    task automatic program_utc_wtc_zero();
+        // SIMH rule: WTC with a zero operand leaves C unchanged but clears
+        // ApplyC; the next instruction must not apply C.
+        poke(15'h0020, 0, OP_VTM, 15, 15'h0000);
+        poke(15'h0020, 1, OP_UTC, 0, 15'h0100);   // C=0x100, ApplyC
+        poke(15'h0021, 0, OP_WTC, 0, 15'h0040);   // EA=0x140, mem=0
+        poke(15'h0021, 1, OP_XTA, 0, 15'h0200);   // EA must be 0x200
+        poke(15'h0022, 0, OP_ATX, 0, 15'h0400);
+        poke(15'h0022, 1, OP_UJ,  0, 15'h0022);
+        imem[15'h0140] = 48'd0;
+        imem[15'h0200] = 48'h00000000AAAA;
+        imem[15'h0300] = 48'h00000000BBBB;
+    endtask
+
+    task automatic program_aax754();
+        // SIMH interrupt-entry arithmetic at 0o1416.  TR6 =
+        // 0o7417_7777_0000_0160, ASN 103 -> >>3, AAX 754 (AND) with
+        // Mem[0o754]=0o10 -> A=0o10, AOX 4021 -> 0o2013.
+        // Addresses here are numeric (hex literal convention of this TB).
+        poke(15'h0020, 0, OP_XTA, 0, 15'h0006);   // A = Mem[6] = TR6
+        poke(15'h0020, 1, OP_ASN, 0, 15'h0043);   // 0o103
+        poke(15'h0021, 0, OP_AAX, 0, 15'h01EC);   // 0o754
+        poke(15'h0021, 1, OP_ATX, 0, 15'h044C);   // 0o2114
+        poke(15'h0022, 0, OP_AOX, 0, 15'h0811);   // 0o4021
+        poke(15'h0022, 1, OP_ATX, 0, 15'h034E);   // 0o1516
+        poke(15'h0023, 0, OP_UJ,  0, 15'h0023);
+        imem[15'h0006] = 48'o7417777700000160;
+        imem[15'h01EC] = 48'o0000000000000010;
+        imem[15'h0811] = 48'o0000000000002003;
+    endtask
+
     task automatic program_selfmod();
         // A store overwrites the next-but-one instruction word, which has
         // already been speculatively fetched.  Correct behaviour is to flush
@@ -2134,6 +2179,9 @@ module besm6_core_pipe_lockstep_tb;
             48: program_fpu_clear();
             49: program_fpu_edges();
             50: program_native_half();
+            90: program_aax754();
+            91: program_utc_wtc_zero();
+            92: program_wtc_aax();
             8: begin
                 if (!$value$plusargs("IMEM=%s", imem_path)) begin
                     $display("PIPE_LOCKSTEP FAIL prog=8 missing +IMEM");
@@ -2266,6 +2314,35 @@ module besm6_core_pipe_lockstep_tb;
                 $fatal(1, "PIPE_NATIVE_HALF FAIL");
             end
             $finish;
+        end
+        // Directed SIMH-regression checks (these programs are also lockstepped
+        // against the golden core by compare_all()).
+        if (prog == 90) begin : aax754_check
+            if ((dmem[15'o2114][14:0] == 15'o10) &&
+                (dmem[15'o1516][14:0] == 15'o2013)) begin
+                $display("PIPE_AAX754 PASS mem2114=0o%o mem1516=0o%o",
+                         dmem[15'o2114][14:0], dmem[15'o1516][14:0]);
+            end else begin
+                $display("PIPE_AAX754 FAIL mem2114=0o%o mem1516=0o%o",
+                         dmem[15'o2114][14:0], dmem[15'o1516][14:0]);
+                $fatal(1, "PIPE_AAX754 FAIL");
+            end
+        end
+        if (prog == 91) begin : wtc_zero_check
+            if (dmem[15'h0400] == 48'h00000000AAAA) begin
+                $display("PIPE_WTCZERO PASS mem400=0x%012h", dmem[15'h0400]);
+            end else begin
+                $display("PIPE_WTCZERO FAIL mem400=0x%012h", dmem[15'h0400]);
+                $fatal(1, "PIPE_WTCZERO FAIL");
+            end
+        end
+        if (prog == 92) begin : wtc_aax_check
+            if (dmem[15'h0300] == 48'h000000000F00) begin
+                $display("PIPE_WTCAAX PASS mem300=0x%012h", dmem[15'h0300]);
+            end else begin
+                $display("PIPE_WTCAAX FAIL mem300=0x%012h", dmem[15'h0300]);
+                $fatal(1, "PIPE_WTCAAX FAIL");
+            end
         end
         compare_all();
         $finish;
