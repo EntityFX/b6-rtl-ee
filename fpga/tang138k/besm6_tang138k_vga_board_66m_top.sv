@@ -22,7 +22,7 @@
 //
 // 66.667 MHz = 50 MHz * 4/3; the integer divider stub cannot make it, so this
 // build needs the generated vendor PLLA (PLL_IMPL=1).  See
-// `besm6_gowin_pll_66m_template.sv` and docs/vendor-gowin-66mhz.md.
+// `besm6_gowin_pll_66m_template.sv` and docs/roadmap-frequency.md.
 //
 // Board ties identical to `besm6_tang138k_vga_board_top`:
 //   key_i[2] -> 1'b1, ps2_clk_i/ps2_data_i -> 1'b1 (no such Dock pins),

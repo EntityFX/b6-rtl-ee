@@ -1,7 +1,7 @@
 // besm6_tang138k_full_33m_pll_top -- 33.333 MHz ("native" BESM-6 clock) profile.
 //
 // TARGET: this is the long-term performance target, not a bring-up profile.
-// Reaching it requires a staged program (see docs/roadmap-33mhz.md); the
+// Reaching it requires a staged program (see docs/roadmap-frequency.md); the
 // current routed full machine is 8.79 MHz and the core-only OOC is 20.31 MHz.
 //
 // 33.333 MHz cannot be produced by the integer stub: 50/33.333 = 1.5 input
@@ -22,7 +22,7 @@
 // the generated PLLA wrapper is supplied, so this top elaborates but does not
 // run in simulation and has no OSS bitstream (apycula/gowin_pack does not
 // implement the GW5AST-138C PLLA fuse map).  No timing/bitstream claim follows
-// from this file.  See docs/tang138k-clocking.md and docs/roadmap-33mhz.md.
+// from this file.  See docs/tang138k-clocking.md and docs/roadmap-frequency.md.
 //
 // Board ports match besm6_tang138k_full_top (the RGB666 board wrapper derives
 // from the same full_top; a 33 MHz board artifact is a later stage).

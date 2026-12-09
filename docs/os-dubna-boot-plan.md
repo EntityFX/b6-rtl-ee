@@ -634,7 +634,7 @@ versus data load and store», «Reset state».
 
 ### 4.5 Тайминг для 50 МГц (M3.2)
 
-`docs/roadmap-50mhz.md` уже фиксирует: lookup в **IF1/EX1**, результат
+`docs/roadmap-frequency.md` уже фиксирует: lookup в **IF1/EX1**, результат
 **зарегистрировать**, физический адрес не должен комбинационно идти в BSRAM в
 том же такте; BSRAM — синхронное чтение с выходным регистром (1 такт).
 
@@ -1066,7 +1066,7 @@ native profile, без `E57/E70/E71`-сервисов; загрузка прог
   `besm6_tang138k_top.sv`; `sv/rtl/soc/besm6_mem_bsram.sv`,
   `besm6_mem_extsram.sv`, `besm6_mem_ddr3.sv`,
   `besm6_gowin_ddr3_word_bridge.sv`;
-- `docs/monsys.md`, `docs/boards.md`, `docs/roadmap-50mhz.md`,
+- `docs/monsys.md`, `docs/boards.md`, `docs/roadmap-frequency.md`,
   `docs/microarchitecture.md`, `fpga/tang138k/README.md`.
 
 ## Приложение B. Открытые вопросы

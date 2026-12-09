@@ -5,7 +5,7 @@
 ссылается на канонические документы слоёв вместо копирования их таблиц статуса:
 [`verification.md`](verification.md), [`performance.md`](performance.md),
 [`boards.md`](boards.md), [`monsys.md`](monsys.md),
-[`menu-boot-proof.md`](menu-boot-proof.md), [`timing-gate.md`](timing-gate.md)
+[`menu-boot-proof.md`](menu-boot-proof.md), [`performance.md`](performance.md)
 и [`cdc-register.md`](cdc-register.md).
 
 > **Итог: R0 не принят.** Аппаратура не запускалась. Существует routed `.fs`
@@ -174,7 +174,7 @@ Pre-route оценка для той же попытки была 21.58 MHz на
 ограничении. Hold: routed-отчёт/лог имеет 10 предупреждений hold/min с
 отрицательным slack `clk_soc`; это записано как **FAIL (сообщён отрицательный
 hold slack, а не полный hold signoff)**, с оговорками потока в
-[`timing-gate.md`](timing-gate.md). Внутридоменный fmax и меж­доменные
+[`performance.md`](performance.md). Внутридоменный fmax и меж­доменные
 max-задержки инструмент гейта выводит отдельно; это разделение **PASS**.
 
 Следовательно R0.2 — **FAIL**: пиксельный домен 25.000 MHz не достигнут.
@@ -440,7 +440,7 @@ Routed-артефакт — реальный `.fs` для `GW5AST-138C`, пол�
 
 | Ветка | Выполненные коммиты | Статус | Доказательство |
 |---|---|---|---|
-| `perf/fanout-reset` | `426b43f` RTL, `e2289f3` инструмент fanout; слито через `5f73483`/`1528e6a` | **RTL слит; тайминг не измерен.** 8 копий сброса `clk_soc` + 4 копии сброса `clk_pix`; цепи до репликации с **8,912 / 5,062 / 2,611** нагрузками разделены по доменам. Логическая функция не изменена; заявлений о fmax/WNS нет. | [`fanout-report.md`](fanout-report.md) (таблица нагрузок, репликация, проверка) |
+| `perf/fanout-reset` | `426b43f` RTL, `e2289f3` инструмент fanout; слито через `5f73483`/`1528e6a` | **RTL слит; тайминг не измерен.** 8 копий сброса `clk_soc` + 4 копии сброса `clk_pix`; цепи до репликации с **8,912 / 5,062 / 2,611** нагрузками разделены по доменам. Логическая функция не изменена; заявлений о fmax/WNS нет. | [`performance.md`](performance.md) (таблица нагрузок, репликация, проверка) |
 | `perf/video-page-ram` | `cdbef12` RTL, `6adfea2` docs; слито через `acd7362`/`d05eae1` | **RTL слит; тайминг не измерен.** Предрендер page-RAM DEBUG/MENU убирает форматтер из пути пиксельной развёртки; направленное сравнение framebuffer даёт **0 различающихся ячеек** для DEBUG, MEMORY и MENU при обеих геометриях 128x48 и 80x30. Оценка ~**6 DPX9B** для 128x48; арифметический бюджет **235/340**, 105 свободно. | [`video-prerender-fallback.md`](video-prerender-fallback.md) §4, [`video-text.md`](video-text.md) |
 | `perf/core-fetch` | `be7b538` RTL, `3a3cc68` тест `+CYCLE_REPORT` | **Отложен как эксперимент, не слит.** Регистрирует redirect ветвления EX на такт раньше IF; CPI `assem` **+0.213** (3.0373 → 3.2503). Измерения тайминга нет; не входит в R0. | Ветка `perf/core-fetch`, коммиты `be7b538`, `3a3cc68` |
 

@@ -204,7 +204,7 @@ ODIV   = 40     -> CLKOUT0 20.000 MHz   (exact)
 Обёртка — `fpga/tang138k/besm6_tang138k_full_33m_pll_top.sv`; constraints —
 `fpga/tang138k/tang138k_33m.sdc`.  `apycula`/`gowin_pack` не реализует fuse-карту
 PLLA для GW5AST-138C, поэтому профиль существует только в vendor Gowin EDA.
-Это **цель программы** [`roadmap-33mhz.md`](roadmap-33mhz.md), а не текущий
+Это **цель программы** [`roadmap-frequency.md`](roadmap-frequency.md), а не текущий
 результат: routed 8.79 MHz, core-only OOC 20.31 MHz, FPU-цепочка 134 ячейки.
 
 ### 3.3 Профиль 66.667 MHz (только PLLA)
@@ -214,7 +214,7 @@ PLLA для GW5AST-138C, поэтому профиль существует то
 `fpga/tang138k/besm6_tang138k_full_66m_pll_top.sv`, constraints —
 `fpga/tang138k/tang138k_66m.sdc` (15 нс SoC / 40 нс pixel).  Как и 33.333,
 это только vendor Gowin EDA (OSS-chipdb не имеет fuse-карты PLLA для
-GW5AST-138C).  Это цель S5 в [`roadmap-33mhz.md`](roadmap-33mhz.md); текущие
+GW5AST-138C).  Это цель S5 в [`roadmap-frequency.md`](roadmap-frequency.md); текущие
 измеренные значения — routed 8.79 MHz, core OOC 20.31 MHz.
 
 ## 4. Параметры сборки

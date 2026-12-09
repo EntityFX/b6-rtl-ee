@@ -1916,8 +1916,8 @@ OOC `besm6_video_text` (WIDE128, `synth_gowin gw5a`): самая длинная 
 | 1 | Разбить `b6_floor` на 2 ступени (регистр между нормализацией/сдвигом и финальным шифратором) | 18 → ~20+ MHz | estimate; измеряется P&R |
 | 2 | Разорвать следующий путь CPU (EX hazard/redirect) | 25 MHz | estimate; измеряется P&R |
 | 3 | Hold: single-clock или vendor Gowin EDA | closure | без этого нет board-claim |
-| 4 | 33.3 MHz: domain split + pipelined memory | projection | [`domain-split-66mhz.md`](domain-split-66mhz.md) |
-| 5 | 66.7 MHz: vendor PLLA + split + память | projection | [`vendor-gowin-66mhz.md`](vendor-gowin-66mhz.md) |
+| 4 | 33.3 MHz: domain split + pipelined memory | projection | [`roadmap-frequency.md`](roadmap-frequency.md) |
+| 5 | 66.7 MHz: vendor PLLA + split + память | projection | [`roadmap-frequency.md`](roadmap-frequency.md) |
 
 Ни одна из строк 1–2 ещё не измерена; это направления работ, а не обещания.
 
@@ -2023,3 +2023,69 @@ M3.1, и P&R будет перезапущен в конце. Вывод нап�
 **Per-block LUT:** `tools/lut_by_block.py` готов (JSON, иерархия), но
 измерительный рецепт делает `flatten`, поэтому таблица по блокам пока не
 заявлена; добавлены `*_attrib_*.ys` без `flatten` для будущего synth-only.
+
+## Сведённые P&R/аналитические отчёты (2026-12-09)
+
+В этот раздел сведены пять прежних read-only анализов, чтобы не держать
+per-milestone файлы. Полные тексты — в git-истории до сведения (2026-12-09).
+Цифры сохраняют исходные метки measured/estimate; closure не заявляется.
+
+### Hold на `clk_pix`
+
+- Routed P&R `pnr-20261207-213239`: **109 hold/min** нарушений, все на
+  `posedge clk_pix`; setup проходит с запасом (`clk_pix` 36.969 МГц при 25,
+  `clk_soc` 11.494 при 8.333, `clk_50m` 425.894 при 50).
+- В 10 худших путях отрицательный `clk-skew` (−1.97…−2.81 нс) больше задержки
+  данных (0.94…1.53 нс): это **распределение фабричного `clk_pix`**, а не
+  логическая глубина.
+- `clk_pix` — toggle-FF от `besm6_tang_clock.sv`, не глобальный: единственный
+  BUFG в OSS-chipdb отдан `clk_soc`; второго BUFG/CLKDIV2/PLL нет.
+- **Вердикт:** RTL-only closure 109 невозможен; нужен vendor Gowin EDA
+  (второй глобальный такт/PLL + hold-fix) или single-clock+CE. Не заявляется.
+
+### Fan-out критических сетей
+
+- Статический подсчёт нагрузок mapped-netlist (до репликации), не STA.
+- Крупнейшие: `clk_soc` 15 290, `soc_rst` 8 912 (`besm6_print` ×1999),
+  menu-reset 5 062 (`besm6_dub_menu`), `clk_pix` 2 702, `vid_rst` 2 611.
+- Вывод: reset/CE fan-out — кандидат на репликацию/переделку, но это не
+  fmax-измерение; полный отчёт — в git-истории.
+
+### Тайминговый гейт
+
+- Профили: `8m33` (20/40/120 нс), `6m25` (20/40/160), `5m` (20/40/200),
+  `25m` (20/40, `clk_soc`=`clk_pix`).
+- nextpnr-himbaechel принимает только `create_clock`/`get_ports|pins`/
+  (no-op) `set_false_path`; `create_generated_clock`/`set_clock_groups`/
+  `set_max_delay`/`multiply_by`/`divide_by` отклоняются — делители объявляются
+  независимыми первичными клоками, меж­доменная фаза не моделируется.
+- **PASS** только при одном вхождении домена, совпадении периода и routed
+  slack ≥ 0; иначе FAIL/NOT CHECKED. Глобальный «PASS at 8.33» отклоняется.
+- `tools/check_timing_domains.py` и `tools/check_sdc_pins.py` — обязательные
+  гейты; манифест фиксирует SHA коммита/JSON/CST и точную команду.
+
+### Готовность packer
+
+- Статический аудит mapped JSON GW5AST-138C: 68 933 top-cells (97 917 с
+  подмодулями); LUT 60 434, широкий mux 8 241, ALU 11 233, DFF 17 751,
+  BSRAM 222, I/O 33. DSP/PLL/SERDES/DDR3 — **0 экземпляров**.
+- После трассировки (2026-12-06) получены routed JSON и `.fs`;
+  `tools/check_routed_primitives.py` проходит. Артефакт — measurement-top,
+  manifest `-NoSdc`/пиксельный клок; это **не** заявление о тайминге/плате.
+- Утилизация packer: LUT4 72 574/138 240, ALU 12 140, DFF 17 751,
+  MUX2_LUT5 7 204.
+
+### Готовность board-top
+
+- Статический аудит, не fit/bitstream/плата.
+- `besm6_tang138k_vga_board_top` выставляет 40 бит; `tang138k_dock_vga_rgb666.cst`
+  назначает все 40 (18 стандартных Dock + 22 RGB666). Рецепт есть, **не
+  запускался**.
+- Полный board top — 60 бит I/O; реальный `tang138k_dock.cst` назначает 18;
+  42 не назначены (PS/2, sync/DE, RGB24, page_sel, TMDS). Нужен выбор
+  обёртки/CST.
+- Остаются UNKNOWN: RGB666/панель, UART RX V14 vs Y14, полярность клавиш,
+  tie-off SD; см. также `docs/tangconsole-138k-pinout.md`.
+
+**Sources merged:** `hold-109-analysis.md`, `fanout-report.md`,
+`timing-gate.md`, `packer-readiness.md`, `boardtop-readiness.md`.

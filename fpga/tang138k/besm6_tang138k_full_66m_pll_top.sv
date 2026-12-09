@@ -2,8 +2,8 @@
 //
 // TARGET: this is the aggressive performance goal, not a bring-up profile.
 // Current measured state: routed full machine 8.79 MHz, core-only OOC
-// 20.31 MHz, FFU/CPU pipeline work in progress.  See docs/roadmap-33mhz.md
-// and docs/domain-split-66mhz.md.  No timing/closure claim follows.
+// 20.31 MHz, FFU/CPU pipeline work in progress.  See docs/roadmap-frequency.md
+// and docs/roadmap-frequency.md.  No timing/closure claim follows.
 //
 // 66.666 MHz = 50 MHz * 4/3; the integer stub cannot produce it (50/66.666 =
 // 0.75 cycles, non-integer), so only the vendor PLLA (PLL_IMPL=1) is legal.

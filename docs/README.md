@@ -1,6 +1,6 @@
 # Документация BESM-6-FPGA
 
-**Дата: 2026-12-06.** Единственный индекс документации. Проект — RTL-реализация
+**Дата: 2026-12-09.** Единственный индекс документации. Проект — RTL-реализация
 БЭСМ-6 на FPGA: точная ISA, hosted/диагностический стенд, профили MIN (Tang
 60K) и FULL (Tang 138K), VGA/PS-2/SD. Документы организованы **по слоям
 архитектуры**, а не по вехам.
@@ -8,6 +8,10 @@
 > **Правило:** один архитектурный слой = один документ. Никаких per-milestone
 > дубликатов. Исторические отчёты слиты в канонический документ и удалены; в
 > конце каждого merged-документа есть короткий список **Sources merged**.
+>
+> **2026-12-09:** планы частот (25/33/50/66 МГц) сведены в
+> [`roadmap-frequency.md`](roadmap-frequency.md); P&R-аналитика
+> (hold/fanout/timing-gate/packer/boardtop) — в [`performance.md`](performance.md).
 
 ## С чего начать
 
@@ -59,9 +63,9 @@
 | Boards | [`boards.md`](boards.md) | Tang 60K/138K, A200T, Zynq: матрица, пины, MIN/FULL, VGA/HDMI/PS-2, bring-up |
 | Verification | [`verification.md`](verification.md) | регресс, CDC, P&R, Verilator, multi-job, RTL/export |
 | C#-покрытие | [csharp-coverage.md](csharp-coverage.md) | какие .dub исполняет C#-референс: 162/194 OK при 100M, причины TOOL_ERROR/LIMIT |
-| Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics |
+| Performance | [`performance.md`](performance.md) | area/fmax, 60K/138K бюджеты, backlog, DSP, print/media, economics; сведены hold/fanout/timing-gate/packer/boardtop |
 | Roadmap | [`roadmap.md`](roadmap.md) | 13 фаз, gates, MIN/FULL, critical path, quality backlog; ADR/audit/cleanup/deferred dispatcher (§15–§17) |
-| 50 MHz | [`roadmap-50mhz.md`](roadmap-50mhz.md) | план 50 МГц: конвейер 6–7 ступеней, синхронная память, vendor PLL/DSP, стадии M0–M3 и ворота |
+| Frequencies | [`roadmap-frequency.md`](roadmap-frequency.md) | 25/33/50/66 МГц: канон — 50 МГц + `pix_en`; конвейер, память, vendor PLL/DSP, ворота |
 | Education | [`edu/README.md`](edu/README.md) | студенческое руководство, лабы, quick reference |
 | Diagrams | [`diagrams/README.md`](diagrams/README.md) | SVG/PNG, генерация, дизайн-система |
 | Publications | [`papers/paper-fpga-besm6.md`](papers/paper-fpga-besm6.md), [`papers/paper-fpga-besm6-response.md`](papers/paper-fpga-besm6-response.md), [`papers/paper-besm6-chip.md`](papers/paper-besm6-chip.md), [`papers/paper-fpga-besm6-peer-review.md`](papers/paper-fpga-besm6-peer-review.md) | препринты и рецензия; не архитектурные документы |
@@ -106,12 +110,10 @@ in-flight документ. После его слияния `[planned]` зам�
   Gowin DDR3, адаптер 48-битное слово ↔ 256-битный beat (8-байтные слоты,
   маски, beat-кэш), карта 1 МиБ региона 128K, вендорные шаги и bring-up gate;
   проверен только адаптер с поведенческой моделью, не железо.
-- [`packer-readiness.md`](packer-readiness.md) — статический аудит mapped JSON
-  против chipdb/`gowin_pack` для GW5AST-138C: перечень примитивов, BSRAM X9,
-  CLKDIV2, DSP, routed-JSON checker и checklist перед `.fs`; не является `.fs`.
-- [`boardtop-readiness.md`](boardtop-readiness.md) — статический аудит
-  board-top портов против реального Dock CST: 18/60 назначено, VGA/RGB/TMDS/
-  PS-2 gaps, дубликаты CST и checklist; не является fit/bitstream.
+- [`performance.md`](performance.md) §«Сведённые P&R/аналитические отчёты» —
+  hold на `clk_pix`, fan-out, тайминговый гейт, готовность packer и board-top
+  (бывшие `hold-109-analysis`, `fanout-report`, `timing-gate`,
+  `packer-readiness`, `boardtop-readiness`); не является fit/bitstream/closure.
 - [`tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md) — публичный
   pinout-ресёрч Sipeed для Dock/Console 138K: точные HDMI/RGB666-LCD balls,
   PMOD/Console UNKNOWN, proposed `tang138k_dock_rgb666_lcd.cst`; не fit.

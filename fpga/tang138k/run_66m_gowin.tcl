@@ -7,7 +7,7 @@
 # point for a machine that has Gowin EDA (commercial >= 1.9.9 or educational
 # >= 1.9.11.03 for GW5AST-138C).
 #
-# Chosen top / CST / SDC (see docs/vendor-gowin-66mhz.md):
+# Chosen top / CST / SDC (see docs/roadmap-frequency.md):
 #   top : besm6_tang138k_vga_board_66m_top   (66.667 MHz, PLL_IMPL=1)
 #   cst : tang138k_dock_vga_rgb666.cst       (40 pins = 18 Dock + 22 RGB666)
 #   sdc : tang138k_66m.sdc                   (15 ns SoC / 40 ns pixel)
