@@ -22,7 +22,10 @@ Covered:
  11 trap -> handler reads ГРП, repairs RP, returns via M[033] IRET;
  12 same but copies M[033]->M[032] and returns via ERET;
  13 уиа 2(0)/3(0) copyin/copyout PSW toggle;
- 14 PSW write/read via уи/счи M[021] (ATI/ITA index 017).
+ 14 PSW write/read via уи/счи M[021] (ATI/ITA index 017);
+ 20 0o351 GRP poll -> AAX -> U1A on the wired drum2-FREE bit;
+ 21 0o4074 GRP-cause dispatch: ANX/ATI -> M14 -> UJ 04124(M14), timer
+    bit 39 selects 0o4135, imitation bit 29 selects 0o4147.
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -323,6 +326,17 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "m7"), 16), 0x600D, d)
             self.assertNotEqual(int(field(d, "m1"), 16), 0x0BAD, d)
             self.assertEqual(int(field(d, "a"), 16), 1 << 44, d)
+
+            # 21: the 0o4074 GRP-cause dispatch.  ANX/ATI turn the highest
+            # pending GRP bit into M14 and UJ 04124(M14) selects the path:
+            #   GRP_TIMER (bit 39) -> M14=0o11 -> 04135 (console),
+            #   imitation (bit 29) -> M14=0o23 -> 04147 (checksum/STOP).
+            d = self._run(vvp, out, 21, ("+GRP_WIRED=8020000000",))
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0x600D, d)
+            d = self._run(vvp, out, 21, ("+GRP_WIRED=20000000",))
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0x0BAD, d)
 
 
 if __name__ == "__main__":

@@ -102,12 +102,42 @@ harness stops at the first console character; it keeps reading until a newline
 or 200 characters (or 1M further cycles) so a banner/`!!!` line is not cut in
 half.
 
+## Timer model (SIMH fast_clk)
+
+SIMH does not tie the interval timer to host or RTL clock cycles.  Its
+`fast_clk()` runs at `CLK_TPS = 250` Hz and is scheduled with
+`sim_activate_after(1000000/CLK_TPS)`, which SIMH converts to the calibrated
+instruction rate.  On the BESM-6's nominal 1 MIPS this is the source's
+`CLK_DELAY = 4000`: **one tick per 4000 retired guest instructions**, with
+the non-standard slow clock (`GRP` bit 9) raised on every fourth tick.
+
+The L1 harness therefore drives `timer_tick_i` from `retired_o`, not from
+`cyc`.  The default is `--timer-instr-period=4000`; `0` disables the timer.
+`--timer-period=N` is kept as a legacy RTL-cycle accelerator for experiments
+(it cannot match SIMH's guest-instruction phase at CPI ~8.4).  A non-zero
+`--timer-period` takes precedence and uses the cycle model.
+
+`L1VL_TIMER` logs the first 16 ticks; `L1VL_TIMER_TOTAL` reports the tick
+count and `irq_rises`, the number of native `0501` interrupt-level edges.
+The 0o4074 dispatch is visible in `L1VL_CONSOLEPATH`:
+
+```
+GRP & 0o2027   -> ANX -> M14 = 48 - highest_bit
+GRP_TIMER (39) -> M14 = 0o11 -> UJ 04124(14) = 04135 (console)
+only bit 29    -> M14 = 0o23 -> UJ 04124(14) = 04147 (checksum/STOP)
+```
+
 ## Markers
 
 ```
 L1VL_PHASE clear ...       clear page 0
 L1VL_PHASE pult ...        pult-9 sequencer page load
 L1VL_PHASE dd ...          DD phase (stop reason)
+L1VL_TIMER ...             first 16 retired-instruction timer ticks
+L1VL_MGRP ...              native MGRP changes (the 0501 mask)
+L1VL_CONSOLEPATH ...       GRP/A/memory at the 0o4074..0o4115 dispatch
+L1VL_TTYWR ...             033 0140 bit-serial line writes (raw mask)
+L1VL_TTYCHAR ...           decoded 50-baud tty characters
 L1VL_FIRST_033_READ ...    first native 033 read (ERROR_OSHM / 04035)
 L1VL_DMA ...               native 033/032 read/write commands (capped)
 L1VL_PROGRESS ...          every --progress-every cycles
@@ -115,13 +145,32 @@ L1VL_KEY_HITS ...          hits at the known DD/verify PCs
 L1VL_TOP_PCS ...           top 16 PCs by commit count
 L1VL_LAST_COMMITS ...      last 64 commits
 L1VL_RESULT ...            final status/cycles/console/DMA counts
+L1VL_TIMER_TOTAL ...       timer ticks and native IRQ edges
 L1VL_CONSOLE_TEXT ...      last partial console line
 ```
 
 `L1VL_KEY_HITS` includes `VERIFY_275/276/300` (the DD page verify loop) and
 `DD_ENTRY` (0o1000), `SENTINEL_175`, `DD_347`, etc.
 
-## Result (2026-12-09, base `d2fe2e8`)
+## Result after the timer fix (base `84bf415`)
+
+With the instruction-based timer (`--timer-instr-period=4000`) the first
+`0o4074` GRP read is at cycle 113,211,590 and sees
+`GRP=0x308000000200` (GRP_TIMER bit 39).  The mask `0o90A0000000` leaves
+`A=0x008000000000`; `ANX` gives 9, `ATI 016` sets `M14=0o11`, and
+`UJ 04124(14)` reaches `0o4135` (18 hits).  A later imitation-only dispatch
+reaches `0o4147` once, matching SIMH.  There is no `0o25411` halt.  The run
+reaches the 150M-cycle cap in the `0o25646..0o25652` checksum loop
+(`retired=18,907,447`).  Native MGRP becomes `0x0090A0000000` just before
+the first `0o4074` (same as SIMH) and `native_irq_o` has 10 edges; the OS
+keeps MGRP zero outside the console window, so the timer is polled.
+
+No console character is captured yet.  `033 0140` writes are all zero in
+the nine calls the RTL makes; the first `0o75024` call is identical to
+SIMH (`M13=0`, `mem[77537]=0`, `mem[70024]=0`).  The remaining blocker is
+the console service/queue path after `0o75024`, plus the checksum loop.
+
+## Historical result (2026-12-09, base `d2fe2e8`)
 
 The default run (`--max-cycles=150000000 --timer-period=0`) stops before the
 cap because the RTL raises `halt_o`:

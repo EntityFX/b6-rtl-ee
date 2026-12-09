@@ -95,6 +95,11 @@ module besm6_native_soc_top #(
   output logic [1:0]  console_tx_unit_o,
   output logic        console_tx_we_o,
 
+  // Bit-serial tty lines 1..24 (033 0140 output / 033 4100 input).
+  input  logic [23:0] tty_in_i = 24'd0,
+  output logic [23:0] tty_out_o,
+  output logic        tty_out_we_o,
+
   // Drum/disk image port (besm6_os_media or a host wrapper).
   output logic        media_req_o,
   output logic        media_we_o,
@@ -763,9 +768,9 @@ module besm6_native_soc_top #(
     .mux_tx_we_o(),
     .mux_rx_i(16'd0),
     .mux_rx_valid_i(1'b0),
-    .tty_out_o(),
-    .tty_out_we_o(),
-    .tty_in_i(24'd0),
+    .tty_out_o(tty_out_o),
+    .tty_out_we_o(tty_out_we_o),
+    .tty_in_i(tty_in_i),
     .ready_o(),
     .ready2_o(),
     .oshm_o(),

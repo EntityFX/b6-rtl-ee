@@ -68,6 +68,10 @@ struct Options {
     uint64_t pult_max = 8000000ULL;
     uint64_t dd_max = 0;  // 0 -> max_cycles
     uint64_t timer_period = 0;
+    // SIMH CLK_DELAY: one GRP_TIMER tick every 4000 guest instructions
+    // (250 Hz at the simulator's nominal 1 MIPS).  This is the default L1
+    // timer model; a non-zero --timer-period selects the cycle-based model.
+    uint64_t timer_instr_period = 4000;
     uint64_t dma_log_limit = 512;
     uint64_t grp_log_limit = 256;
     uint64_t progress_every = 5000000ULL;
@@ -127,6 +131,7 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--pult-max" || key == "PULT_MAX") o.pult_max = parse_u64(need_val());
         else if (key == "--dd-max" || key == "DD_MAX") o.dd_max = parse_u64(need_val());
         else if (key == "--timer-period" || key == "TIMER_PERIOD") o.timer_period = parse_u64(need_val());
+        else if (key == "--timer-instr-period" || key == "TIMER_INSTR_PERIOD") o.timer_instr_period = parse_u64(need_val());
         else if (key == "--dma-log-limit") o.dma_log_limit = parse_u64(need_val());
         else if (key == "--grp-log-limit") o.grp_log_limit = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
@@ -138,7 +143,10 @@ static Options parse_options(int argc, char** argv) {
                 "  --drum1-bin PATH --drum2-bin PATH\n"
                 "  --max-cycles N (default 150000000)\n"
                 "  --clear-max N --pult-max N --dd-max N\n"
-                "  --timer-period N (default 0) --progress-every N\n"
+                "  --timer-period N (cycle model, default 0 = off)\n"
+                "  --timer-instr-period N (instruction model, default 4000;\n"
+                "                          used when --timer-period=0, 0 = off)\n"
+                "  --progress-every N\n"
                 "  --dma-log-limit N --grp-log-limit N --quiet-dma --trace PATH\n");
             std::exit(0);
         } else {
@@ -288,7 +296,7 @@ public:
 
     std::vector<uint64_t> pc_hist;
     std::vector<uint64_t> key_hits;
-    static const int KEY_COUNT = 14;
+    static const int KEY_COUNT = 18;
 
     struct KeyPc {
         const char* name;
@@ -309,6 +317,10 @@ public:
         {"DDTRACE_25407", 025407},
         {"DDTRACE_25652", 025652},
         {"AAX_351",    00351},
+        {"DISP_4074",  004074},   // GRP read / interrupt-cause dispatch
+        {"DISP_4103",  004103},   // UJ base+M14: console vs diagnostic path
+        {"CONS_4135",  004135},   // timer bit present: console path
+        {"DIAG_4147",  004147},   // timer bit missing: checksum/STOP path
     };
 
     struct RingEntry {
@@ -335,6 +347,11 @@ public:
     uint8_t last_key = 0;
     uint64_t last_grp = 0;
     bool last_grp_valid = false;
+    bool last_irq = false;
+    uint64_t irq_rises = 0;
+    uint64_t irq_high_cycles = 0;
+    uint64_t last_mgrp = 0;
+    bool mgrp_valid = false;
     uint64_t tap_total = 0;
     uint64_t grp_events = 0;
     bool snap_25646 = false;
@@ -387,7 +404,21 @@ public:
     // timer
     bool timer_tick_q = false;
     uint64_t timer_count = 0;
+    uint64_t timer_instr_next = 0;
+    uint64_t timer_ticks = 0;
     bool phase_dd = false;
+
+    // Bit-serial tty model (SIMH tt_print).  Lines 1..24 use
+    // mask = 1 << (24 - line) in the 033 0140 register.
+    uint8_t  tty_active[25] = {0};
+    uint8_t  tty_sym[25] = {0};
+    uint8_t  tty_outreg[25] = {0};   // 0 RUS, 1 LAT, 2 DIG
+    uint32_t tty_sending = 0;
+    uint64_t tty_samples = 0;
+    uint64_t tty_chars = 0;
+    uint64_t tty_writes = 0;
+    std::string tty_text;
+    std::vector<int> tty_codes;
 
     // non-fatal image warnings
     bool images_ok = true;
@@ -399,6 +430,7 @@ public:
         : top(t), media(m), opt(o),
           pc_hist(32768, 0), key_hits(KEY_COUNT, 0) {
         init_pins();
+        timer_instr_next = opt.timer_instr_period;
     }
 
     void init_pins() {
@@ -424,6 +456,7 @@ public:
         top->ruu_load_i = 04;  // 9'o4
         top->console_rx_data_i = 0;
         top->console_rx_valid_i = 0;
+        top->tty_in_i = 0;
         top->media_rdata_i = 0;
         top->media_ready_i = 0;
         top->media_present_i = 0xF;
@@ -447,22 +480,124 @@ public:
             case 025407: return 11;
             case 025652: return 12;
             case 00351: return 13;
+            case 004074: return 14;
+            case 004103: return 15;
+            case 004135: return 16;
+            case 004147: return 17;
             default: return -1;
         }
     }
 
-    void update_timer() {
-        if (!phase_dd || opt.timer_period == 0) {
-            timer_tick_q = false;
-            timer_count = 0;
-        } else if (timer_count >= (opt.timer_period - 1)) {
-            timer_tick_q = true;
-            timer_count = 0;
-        } else {
-            timer_tick_q = false;
-            ++timer_count;
+    // MTK-2 teletype registers (SIMH besm6_tty.c).  Output is bit-serial on
+    // line N through 033 0140; the fast clock samples the TT lines every
+    // CLK_TPS/50 = 5 ticks (50 baud).
+    const char* tty_process(int line, uint8_t sym) {
+        static const char* rus[32] = {
+            nullptr, "Т", "\r", "О", " ", "Х", "Н", "М", "\n", "Л", "Р", "Г",
+            "И", "П", "Ц", "Ж", "Е", "З", "Д", "Б", "С", "Ы", "Ф", "Ь",
+            "А", "В", "Й", nullptr, "У", "Я", "К", nullptr};
+        static const char* lat[32] = {
+            nullptr, "T", "\r", "O", " ", "H", "N", "M", "\n", "L", "R", "G",
+            "I", "P", "C", "V", "E", "Z", "D", "B", "S", "Y", "F", "X",
+            "A", "W", "J", nullptr, "U", "Q", "K", nullptr};
+        static const char* dig[32] = {
+            nullptr, "5", "\r", "9", " ", "Щ", ",", ".", "\n", ")", "4", "Ш",
+            "8", "0", ":", "=", "3", "+", "$", "?", "'", "6", "Э", "/",
+            "-", "2", "Ю", nullptr, "7", "1", "(", nullptr};
+        sym ^= 31;   // Baudot TTYs are inverted
+        if (sym == 0)  { tty_outreg[line] = 0; return ""; }
+        if (sym == 033){ tty_outreg[line] = 2; return ""; }
+        if (sym == 037){ tty_outreg[line] = 1; return ""; }
+        const char* s = nullptr;
+        switch (tty_outreg[line]) {
+            case 0: s = rus[sym]; break;
+            case 1: s = lat[sym]; break;
+            default: s = dig[sym]; break;
         }
-        top->timer_tick_i = timer_tick_q ? 1 : 0;
+        return s ? s : "";
+    }
+
+    void tty_emit(int line, uint8_t sym) {
+        ++tty_chars;
+        const char* s = tty_process(line, sym);
+        tty_codes.push_back(sym);
+        if (s) tty_text += s;
+        if (tty_chars <= 256) {
+            std::printf("L1VL_TTYCHAR cyc=%llu line=%d sym=0o%o \"%s\"\n",
+                        static_cast<unsigned long long>(cyc), line,
+                        static_cast<unsigned>(sym), s ? s : "");
+        }
+    }
+
+    void tty_sample(uint32_t out) {
+        ++tty_samples;
+        for (int num = 1; num <= 24; ++num) {
+            int bit = 24 - num;
+            uint32_t mask = 1u << bit;
+            int c = (out & mask) != 0;
+            int idx = tty_active[num] * 2 + c;
+            if (idx == 0) continue;
+            if (idx == 1) {
+                tty_sending |= mask;
+                tty_active[num] = 1;
+            } else if (idx == 12) {
+                tty_emit(num, tty_sym[num]);
+                tty_active[num] = 0;
+                tty_sym[num] = 0;
+                tty_sending &= ~mask;
+            } else if (idx == 13) {
+                tty_emit(num, 0);
+                tty_active[num] = 0;
+                tty_sym[num] = 0;
+                tty_sending &= ~mask;
+            } else {
+                if (c) tty_sym[num] |= static_cast<uint8_t>(1u << (5 - tty_active[num]));
+                ++tty_active[num];
+            }
+        }
+    }
+
+    void update_timer() {
+        bool tick = false;
+        if (opt.timer_period != 0) {
+            // Legacy cycle-based accelerator.  Only the DD phase is timed;
+            // this model cannot match SIMH's guest-instruction phase because
+            // the RTL CPI is not 1.
+            if (!phase_dd) {
+                timer_count = 0;
+            } else if (timer_count >= (opt.timer_period - 1)) {
+                tick = true;
+                timer_count = 0;
+            } else {
+                ++timer_count;
+            }
+        } else if (opt.timer_instr_period != 0) {
+            // SIMH fast_clk model: one timer tick per CLK_DELAY (4000)
+            // retired guest instructions, independent of RTL cycles/CPI.
+            uint64_t r = top->retired_o;
+            if (r >= timer_instr_next) {
+                tick = true;
+                uint64_t steps =
+                    (r - timer_instr_next) / opt.timer_instr_period + 1;
+                timer_instr_next += steps * opt.timer_instr_period;
+            }
+        }
+        if (tick) {
+            ++timer_ticks;
+            // SIMH fast_clk(): tt_print()/tt_receive() at 50 baud.
+            if ((timer_ticks % 5) == 0)
+                tty_sample(top->tty_out_o);
+            if (timer_ticks <= 16) {
+                std::printf("L1VL_TIMER tick=%llu cyc=%llu retired=%llu "
+                            "next_retired=%llu\n",
+                            static_cast<unsigned long long>(timer_ticks),
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(top->retired_o),
+                            static_cast<unsigned long long>(timer_instr_next));
+            }
+        }
+        timer_tick_q = tick;
+        top->timer_tick_i = tick ? 1 : 0;
     }
 
     // One full clock: negedge -> posedge -> negedge.  The media model and the
@@ -601,6 +736,19 @@ public:
                         static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_ext_skip_q));
         }
 
+        // Bit-serial tty register writes (033 0140).  Log the raw line mask;
+        // the 50-baud decoder samples it every fifth timer tick.
+        if (top->tty_out_we_o) {
+            ++tty_writes;
+            if (tty_writes <= 512) {
+                std::printf("L1VL_TTYWR cyc=%llu k=0o%o h=%d data=0x%06llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned>(last_k),
+                            static_cast<int>(last_h),
+                            static_cast<unsigned long long>(top->tty_out_o & 0xFFFFFF));
+            }
+        }
+
         // Console 1/2 transmitter.
         if (top->console_tx_we_o) {
             if (!first_console_seen) {
@@ -711,6 +859,26 @@ public:
             }
         }
 
+        // Native external-interrupt level (|(GRP & MGRP)); count edges so the
+        // 0501 delivery is observable even when the final level is low.
+        {
+            bool irq_now = top->native_irq_o != 0;
+            if (irq_now && !last_irq) ++irq_rises;
+            if (irq_now) ++irq_high_cycles;
+            last_irq = irq_now;
+        }
+        {
+            uint64_t mgrp = top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__mgrp_q;
+            if (mgrp != last_mgrp || !mgrp_valid) {
+                last_mgrp = mgrp;
+                mgrp_valid = true;
+                std::printf("L1VL_MGRP cyc=%llu mgrp=0x%012llX irq=%d\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(mgrp),
+                            static_cast<int>(top->native_irq_o));
+            }
+        }
+
         if (top->native_grp_o != last_grp || !last_grp_valid) {
             last_grp = top->native_grp_o;
             last_grp_valid = true;
@@ -760,12 +928,14 @@ public:
                 for (int i = 0; i < ring_cnt; ++i) {
                     const RingEntry& e = ring[(start + i) % RING_N];
                     std::printf("L1VL_PRELOOP cyc=%llu k=0o%o h=%d op=0o%o "
-                                "a=0x%012llX psw=0o%o\n",
+                                "a=0x%012llX ea=0o%o mem=0x%012llX psw=0o%o\n",
                                 static_cast<unsigned long long>(e.cyc),
                                 static_cast<unsigned>(e.k),
                                 static_cast<int>(e.h),
                                 static_cast<unsigned>(e.op),
                                 static_cast<unsigned long long>(e.a),
+                                static_cast<unsigned>(e.ea),
+                                static_cast<unsigned long long>(rtl_mem(e.ea)),
                                 static_cast<unsigned>(e.psw));
                 }
             }
@@ -1169,9 +1339,11 @@ public:
     }
 
     int run() {
-        std::printf("L1VL_START max_cycles=%llu timer_period=%llu\n",
+        std::printf("L1VL_START max_cycles=%llu timer_period=%llu "
+                    "timer_instr_period=%llu\n",
                     static_cast<unsigned long long>(opt.max_cycles),
-                    static_cast<unsigned long long>(opt.timer_period));
+                    static_cast<unsigned long long>(opt.timer_period),
+                    static_cast<unsigned long long>(opt.timer_instr_period));
         trace_open();
 
         // Reset (12 posedges high, 4 low), matching the SV TB.
@@ -1276,6 +1448,22 @@ public:
         trace_phase("dd", (why == STOP_CONSOLE) ? 1 : 0, stop_name(why), used);
 
         print_state("end");
+        if (!opt.dump_mem.empty())
+            dump_memory_file(opt.dump_mem + ".end");
+        std::printf("L1VL_TIMER_TOTAL ticks=%llu instr_period=%llu "
+                    "cycle_period=%llu irq_rises=%llu irq_high_cycles=%llu "
+                    "mgrp=0x%012llX\n",
+                    static_cast<unsigned long long>(timer_ticks),
+                    static_cast<unsigned long long>(opt.timer_instr_period),
+                    static_cast<unsigned long long>(opt.timer_period),
+                    static_cast<unsigned long long>(irq_rises),
+                    static_cast<unsigned long long>(irq_high_cycles),
+                    static_cast<unsigned long long>(last_mgrp));
+        std::printf("L1VL_TTY_TOTAL writes=%llu samples=%llu chars=%llu\n",
+                    static_cast<unsigned long long>(tty_writes),
+                    static_cast<unsigned long long>(tty_samples),
+                    static_cast<unsigned long long>(tty_chars));
+        std::printf("L1VL_TTY_TEXT \"%s\"\n", tty_text.c_str());
         std::printf("L1VL_PANEL_HITS data=%llu fetch=%llu\n",
                     static_cast<unsigned long long>(panel_data_hits),
                     static_cast<unsigned long long>(panel_fetch_hits));

@@ -181,9 +181,78 @@ outcome.
 
 The SoC taps the core-owned `002 036/037` writes (`cpu_reg002_we`) and
 mirrors them into `besm6_native_io`, so MGRP and the device interrupt mask
-stay coherent.  `native_io.irq` is still not exercised by the L1 path
-(`irq=0`); the external `0501` interrupt delivery remains untested, not
-proven working.  Documented in `besm6_native_soc_top.sv`.
+stay coherent.  `native_io.irq` does drive the core's external `0501` entry:
+the timer run counts `irq_rises` on `native_irq_o` and reaches `0o501`
+(`K_501` hits are the two halves of each entry).  The first entries are the
+`033 031` imitation write; later ones are the timer bit.  The IRQ entry/return
+semantics are also covered by `tests/test_besm6_core_pipe_lockstep.py`
+(cases 29/31/36) and `tests/test_besm6_irq_native.py`.  Documented in
+`besm6_native_soc_top.sv`.
+
+### Timer contract: instruction tick, not RTL cycles
+
+The OS does not use the timer as a free-running RTL-clock divider.  The
+SIMH model is `fast_clk()` in `BESM6/besm6_cpu.c`:
+
+```c
+#define CLK_TPS 250                     /* Fast Clock Ticks Per Second */
+#define CLK_DELAY 4000                  /* Uncalibrated instructions/tick */
+GRP |= GRP_TIMER;                       /* bit 39, every tick */
+if ((counter & 3) == 0)
+    GRP |= GRP_SLOW_CLK;                /* bit 9, every fourth tick */
+```
+
+SIMH schedules the tick with `sim_activate_after(1000000/CLK_TPS)`, which it
+converts to the calibrated instruction rate.  At the BESM-6's nominal 1 MIPS
+this is the source's own `CLK_DELAY = 4000` retired guest instructions.  The
+L1 harness therefore drives `timer_tick_i` from `retired_o` with period 4000
+(`--timer-instr-period`, default 4000), not from RTL cycles.  The RTL CPI on
+this workload is ~8.4, so any fixed cycle period has the wrong phase relative
+to the guest program.
+
+The OS **polls** the GRP; it does not rely on a separate timer vector.  At the
+DD monitor interrupt entry the handler at `0o501` reaches:
+
+```text
+0o4074 L: 002 0237      A = GRP
+0o4074 R: ATX 02114     save GRP
+0o4075 L: AND 02027     A &= 0o90A0000000 (39,36,31,29)
+0o4075 R: UZA 04431     if no pending bit, idle
+0o4100 L: ANX 0           A = 48 - highest_bit(A)
+0o4100 R: ATI 016         M14 = A
+0o4101 L: XTA 00677
+0o4101 R: XOR 04440
+0o4102 R: 002 037         GRP &= A
+0o4103 L: UJ 04124(M14)   target = 04124 + M14
+```
+
+`ANX` returns `48 - bit_index` of the highest pending bit.  Thus:
+
+| GRP source | highest bit | M14 | UJ target | path |
+|---|---:|---:|---:|---|
+| `GRP_TIMER` (39) + imitation (29) | 39 | 0o11 | **0o4135** | console/printer bring-up |
+| imitation only (29) | 29 | 0o23 | 0o4147 | diagnostic checksum, later STOP |
+
+The SIMH golden trace shows exactly this at its first `0o4074` read:
+`GRP = 0x308020000200` (timer 39 + imitation 29 + slow clock 9 + drum frees)
+and `M16` (M14) `= 0o11`.  The RTL before this fix read
+`GRP = 0x300020000000` (no timer, no slow clock), produced `M14 = 0o23`, and
+took `0o4147`.
+
+The timer interrupt *is* the external `0501` entry: `native_irq_o` is
+`|(native GRP & native MGRP)`, and the core takes the `irq_i` edge at the
+external vector.  The L1 run now counts these edges (`irq_rises`); the first
+`0o501` entry comes from the `033 031` simulated-interrupt write of imitation
+bit 29, and later entries from the timer bit.  `002 036/037` are mirrored into
+`besm6_native_io`, so the mask seen by `native_irq_o` is the OS mask.
+
+Directed checks:
+
+* `sv/tb/besm6_timer_tb.sv`: with `TIMER_DIV=0`, one external tick sets
+  GRP bit 39 only; the fourth tick sets bit 9; `002 037` clears both without
+  resetting the four-tick phase; an unmasked bit 39 raises `irq`.
+* `besm6_core_pipe_mmu_tb.sv` scenario 21: the real `0o4074` dispatch with
+  GRP bit 39 -> M14=0o11 and GRP bit 29 alone -> M14=0o23.
 
 ### The `0o175` sentinel check and the raw-drum load
 
@@ -251,14 +320,61 @@ Concrete remaining blockers, in priority order:
    walk/checksum loop; it needs more simulation time (the per-word media
    handshake makes each 033 transfer much slower than SIMH) or the next real
    divergence after the DD load.  The `0o175` sentinel blocker is fixed.
-2. **MGRP/IRQ delivery.**  The write tap exists, but `native_irq` / the
-   `0501` external interrupt return path is still unverified.
+2. **MGRP/IRQ delivery.**  Now verified for the console window: MGRP is
+   `0x0090A0000000` just before the first `0o4074`, `native_irq_o` edges,
+   and the core enters `0o501`.  The return/IRET branch through the whole
+   L1 is not separately asserted.
 3. **Pult CPU path stop.**  With `PULT_SEQUENCER=0`, the CPU pult-9 loop
    loads 32/32 pages but does not reach `STOP 1` at word 5; L1 uses the
    sequencer.
 4. **Pult trace fidelity.**  The synthetic 32-page pult trace still differs
    from the golden pult 002/033 sequence, so the SIMH trace comparator stops
    in the pult phase (coverage stays low).
+
+### New L1 result: timer fix reaches the console path, not yet text
+
+Baseline on the same base with the timer off (`--timer-period=0`): the first
+`0o4074` GRP read sees `GRP=0x300020000000` (no bit 39), `A=0x20000000`
+after the `AND 02027`, `ANX` gives `M14=0o23`, and `UJ 04124(14)` goes to
+`0o4147`; the run stops at `0o25411` after 114,696,404 cycles /
+13,546,041 retired instructions.
+
+With `--timer-instr-period=4000`:
+
+```text
+L1VL_CONSOLEPATH cyc=113211590 k=0o4074 h=0 op=0o2 a=0x000000000000
+                 grp=0x308000000200 m2027=0x0090A0000000 ...
+L1VL_CONSOLEPATH cyc=113211617 k=0o4075 h=1 op=0o106 a=0x008000000000
+```
+
+The GRP now has `GRP_TIMER` (bit 39).  `ANX` returns 9, `ATI 016` writes
+`M14=0o11`, and `UJ 04124(14)` reaches **`0o4135`** (18 hits) and then the
+console routine at `0o75024`/`0o75030`.  The later imitation-only dispatch
+does reach `0o4147` once, matching the golden SIMH second `0o4074` read
+(`GRP=0x300020000200`, `M16/M14=0o23`).  `0o25411` is no longer reached.
+
+The run continues to the DD checksum loop at `0o25646..0o25652` and reaches
+the 150M-cycle cap (`why=cyclelimit`, `pc=0o25652`, retired 18,907,447).  The
+timer and external `0501` path are exercised and coherent: just before the
+first `0o4074` the native MGRP becomes `0x0090A0000000` (the same value SIMH
+has at the first `0o75024`); `native_irq_o` is high for 2383 cycles and has
+10 edges, and `K_501` hits 20 (both halves of 10 entries).  The OS enables
+MGRP only around the console/interrupt window and keeps it zero elsewhere,
+so the timer is mostly **polled** through `002 0237`, as in the SIMH model.
+
+The first console character is still not captured, but the timer/GRP/IRQ
+dispatch is no longer the blocker.  `0o75030` writes the `033 0140`
+bit-serial line and `0o75036` polls `033 4100`.  The SoC now exposes
+`tty_out`/`tty_in`, and the harness decodes `TTY_OUT` with SIMH's 50-baud
+`tt_print` state machine.  A SIMH breakpoint at the first `0o75024` shows
+`M13=0`, `M14=0o13`, `M15=0o4`, `mem[77537]=0`, `mem[70024]=0`, so the
+first call legitimately writes a zero line mask; RTL matches that call
+(the same `ACC`, and the same `0o1133`/`0o3507`/`0o4015` masks) and then
+runs nine such calls with `TTY_OUT[23:0]=0` before entering the
+`0o75314/0o75315/0o75322` loop (about 53k iterations) and the `0o25646`
+checksum loop.  The remaining work is the console service/queue path after
+`0o75024` (and the checksum loop it falls into), not the timer or the `0501`
+entry.
 
 ## Testing
 
@@ -271,7 +387,9 @@ python -X utf8 -m pytest tests/test_besm6_os_media.py `
 ```
 
 Passing: `test_besm6_os_media` (directed raw-bin loader), `test_besm6_native_io`
-(6), `test_besm6_core_pipe_mmu` (4; scenario 20 is the `mod 237` -> `AAX` ->
-`U1A` poll), `test_besm6_pult`, `test_besm6_mem_sim128k`, `test_besm6_os_boot`,
+(now 7; the new `besm6_timer_tb` checks GRP bit 39 / slow clock bit 9 cadence
+with `TIMER_DIV=0`), `test_besm6_core_pipe_mmu` (scenario 20 is the
+`mod 237` -> `AAX` -> `U1A` poll; scenario 21 is the `0o4074` ANX/ATI/M14
+dispatch), `test_besm6_pult`, `test_besm6_mem_sim128k`, `test_besm6_os_boot`,
 and `test_besm6_fetch_redirect`.  The opt-in L1 runner reports the `0o351`
 poll exit, the `033 4035` OSHM read, and the `0o175` sentinel pass.

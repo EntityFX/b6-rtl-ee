@@ -67,6 +67,8 @@ class NativeIoRtlSource(unittest.TestCase):
                         "missing RTL source: besm6_native_io.sv")
         self.assertTrue((TB / "besm6_native_io_tb.sv").is_file(),
                         "missing testbench: besm6_native_io_tb.sv")
+        self.assertTrue((TB / "besm6_timer_tb.sv").is_file(),
+                        "missing testbench: besm6_timer_tb.sv")
         self.assertTrue(DOC.is_file(), "missing docs/native-io.md")
 
     def test_no_initial_or_readmemh(self):
@@ -135,6 +137,27 @@ class NativeIoUnitTestIcarus(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertIn("TB_BESM6_NATIVE_IO PASS", run.stdout)
         self.assertNotIn("TB_BESM6_NATIVE_IO FAIL", run.stdout)
+        self.assertNotIn("FAIL ", run.stdout)
+
+    def test_timer_slow_clock_contract_tb(self):
+        """GRP_TIMER every tick, GRP_SLOW_CLK every fourth (SIMH fast_clk)."""
+        sim = find_iverilog()
+        if sim is None:
+            self.skipTest("iverilog not found; set IVERILOG_BIN or install Icarus")
+        iverilog, vvp = sim
+        tmp = Path(tempfile.mkdtemp(prefix="besm6_timer_"))
+        vvp_file = tmp / "besm6_timer_tb.vvp"
+        compiled = subprocess.run(
+            [str(iverilog), "-g2012", "-s", "besm6_timer_tb",
+             "-o", str(vvp_file),
+             str(RTL / "besm6_native_io.sv"),
+             str(TB / "besm6_timer_tb.sv")],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+        run = subprocess.run([str(vvp), str(vvp_file)], cwd=ROOT,
+                             capture_output=True, text=True)
+        self.assertIn("TB_BESM6_TIMER PASS", run.stdout)
         self.assertNotIn("FAIL ", run.stdout)
 
 
