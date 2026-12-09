@@ -638,8 +638,83 @@ table stays empty.  The 400M-cycle run then spends its time in the
 `0o1220`/`0o1460` DMA-write loop (`dma_write=128652`) and never emits a
 non-zero phase or console text.
 
-So the PSW form, the PSW interrupt mask, and the `033` M14 clobber are fixed.
-The next blocker is the console output queue / waveform-table producer (the
-path that fills `0o77540` before `0o75024` can emit a non-zero `033 0140`
-mask), not the console device and not the PSW form.  The console device itself
-needed no change.
+## Console path correction: the banner is Consul `033 0174/0175`, not `033 0140`
+
+Investigation of the golden SIMH run (`docs/traces/os-dubna`) shows that the
+operator console transcript (`tty25`) is the **parallel Consul** channel, not
+the 24-line bit-serial telegraph channel:
+
+* `attach tty25 console` makes unit 25 the SIMH console.  `besm6_tty.c`
+  `line_kind(25)` returns `LINE_CONSUL` (`CONSUL_FIRST = TTY_MAX + 1 = 031`),
+  so `033 0174` / `033 0175` (`besm6_cpu.c: case 0174/0175 -> consul_print`)
+  are the bytes that reach `run-log.txt` / `operator-console-trace.txt`.
+* `033 0140` (`case 0140 -> tty_send`) is the separate 24-line telegraph
+  register.  It is real and must stay unchanged, but it does **not** carry the
+  banner.  The `0o77540..0o77633` 60-word table is that telegraph channel's
+  line-state waveform table; it is also physically inside DD load page 31
+  (`0o76000..0o77777`), so every DD page-31 read legitimately overwrites it.
+* `docs/native-io.md` already documents this split (`033 0140` telegraph vs
+  `033 0174/0175` Consul print).  The earlier L1 notes confused the two.
+
+Therefore the empty `0o77540` table is **not** why no console text appears.
+The `033 0140`/`033 4100` device needs no change (confirmed again).
+
+## Harness instrumentation (no RTL behaviour change)
+
+`verilator/l1vl/sim_l1vl_main.cpp` now logs, in addition to the existing
+console/queue probes:
+
+* every change of `mem[0o77540..0o77633]` (`L1VL_PHASE_TAB`) and the first
+  non-zero cell (`L1VL_FIRST_PHASE`, `L1VL_PHASE_TABLE`), with the committing
+  PC;
+* the first non-zero `033 0140` write (`L1VL_FIRST_NONZERO_0140`);
+* the imitation/console-queue PCs `0o75055` (telegraph table producer),
+  `0o75220/0o75234/0o75241`, `0o6425`, `0o75710` (Consul output entry),
+  `0o4403/0o4407` and `0o74605` (disk/console setup), together with
+  `mem[0o2031]/[0o2032]/[0o70027]/[0o70030]/[0o70031]`, `mem[0o700/701/752]`
+  and M11..M15/PSW (`L1VL_QUEUE`, `L1VL_QUEUE_REG`).
+
+## Actual L1 blocker after the console-path correction
+
+With the corrected view, the run to 115M cycles shows:
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=... retired=13549563
+L1VL_KEY CONS_4135         hits=96
+L1VL_KEY DIAG_4147         hits=796
+L1VL_KEY IMIT_5234         hits=1592
+L1VL_KEY IMIT_SET_5241     hits=1592
+L1VL_KEY PRODUCER_75055    hits=0
+L1VL_KEY CONSOLE_5710      hits=0
+L1VL_KEY GRPSET_4403       hits=2
+L1VL_KEY DISKCMD_74605     hits=0
+L1VL_KEY EXT_5446          hits=4
+```
+
+`dma_write` is dominated by `033 031` `GRP_SIM` writes from `0o75241`
+(`acc=0x20`, sets GRP bit 29 = IMITATION).  A 400M-cycle run reaches
+`dma_write=128652`; those are almost all `0o75241` imitation writes, not
+drum writes.  The OS is in a software-interrupt (imitation) storm: the
+pending mask `0o2031 & 0o2032` keeps a bit set, so `0o75234` keeps re-arming
+`0o75241`.  The service path never reaches the Consul output routine
+(`0o757xx`/`0o571xx`) nor the disk/console setup continuation at `0o74605`.
+
+The first missing transition versus SIMH is therefore after the `0o5446`
+status reads (`033 4105/4106/4103`) and before the `0o74602 -> 0o4403 ->
+0o74605` console/disk setup.  The golden executes `0o74605 033 20(M16)` with
+EA `0o23` (disk 3 command); the RTL never executes any `033 23/24` or
+`033 3/4` command, so the disk controller never completes and the OS never
+gets past the imitation wait.  `0o74605` is the continuation called through
+`0o74602` (`vjm 74602(17)` at `0o64476`/`0o64536` and their copies) after the
+drum/console service; the RTL reaches `0o4403`/`0o4407` only on the earlier
+bootstrap MGRP write, not on the `0o74602` call, and never selects the
+`0o4140`/`0o4145` dispatch entries that lead into that service.
+
+So the next blocker is the **OS console/disk service path**, not the
+`033 0140` phase table and not the PSW/timer/`0501` path.  `033 0140` and
+`033 4100` need no change.
+
+The `!!!` is not reached; the full banner text is still empty.  A directed
+source-level regression now pins the correct split (`033 0174/0175` Consul
+output vs `033 0140` telegraph) in `tests/test_besm6_native_io.py`.
+

@@ -116,6 +116,30 @@ class NativeIoRtlSource(unittest.TestCase):
         self.assertNotIn("не моделирует `M20`", doc,
                          "the core does model C/M16 with ApplyC")
 
+    def test_operator_console_is_consul_0174_0175(self):
+        """The banner console is the parallel Consul print (033 0174/0175).
+
+        SIMH attaches tty25 as Consul 0 and prints through
+        ``besm6_cpu.c: case 0174/0175 -> consul_print``.  ``033 0140`` is the
+        separate 24-line telegraph register.  Both must stay, and the print
+        path must raise the Consul DONE bits so the OS can drain its queue.
+        """
+        code = strip_comments((RTL / "besm6_native_io.sv").read_text(encoding="utf-8"))
+        self.assertRegex(
+            code,
+            r"(?s)7'o174,\s*7'o175:\s*begin.*?consul_tx_we_q\s*<=\s*1'b1",
+            "033 0174/0175 must drive the Consul print register (consul_tx_we)",
+        )
+        self.assertRegex(
+            code,
+            r"(?s)PRP_CONS1_DONE.*PRP_CONS2_DONE",
+            "033 0174/0175 must raise the matching PRP DONE bit",
+        )
+        doc = (ROOT / "docs" / "os-dubna-native-soc.md").read_text(encoding="utf-8")
+        for token in ("0174", "0175", "Consul", "0140"):
+            self.assertIn(token, doc,
+                          f"docs/os-dubna-native-soc.md must document {token}")
+
 
 class NativeIoUnitTestIcarus(unittest.TestCase):
     def test_native_io_tb(self):

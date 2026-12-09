@@ -297,9 +297,22 @@ public:
     int last_cmd_ea = 0;
     uint64_t panel_data_hits = 0, panel_fetch_hits = 0;
     uint64_t watch2027 = 0;
-    static const int WATCH_N = 10;
-    const int watch_addr[WATCH_N] = {1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045};
-    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    // 0o2027/0o2030..0o2032 and 0o700xx are the OS software-interrupt
+    // (imitation) pending masks; 0o77537 is the 0140 phase index and
+    // 0o77540..0o77633 the 60-cell line-state table.
+    static const int WATCH_N = 18;
+    const int watch_addr[WATCH_N] = {
+        1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045,
+        1049, 1050, 70027, 70030, 70031, 0x1E0 /*=0o740*/, 0x1C1 /*=0o701*/, 0x1EA /*=0o752*/};
+    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    // 60-word line-state table watch (one 48-bit word per bit cell).
+    uint64_t phase_tab[64] = {0};
+    bool phase_tab_init = false;
+    uint64_t phase_changes = 0;
+    bool phase_nonzero_seen = false;
+    uint64_t phase_nonzero_cyc = 0;
+    uint64_t phase_nonzero_idx = 0;
+    uint64_t phase_nonzero_val = 0;
     uint64_t console_chars = 0;
     uint64_t first_console_cyc = 0;
     bool first_console_seen = false;
@@ -315,7 +328,7 @@ public:
 
     std::vector<uint64_t> pc_hist;
     std::vector<uint64_t> key_hits;
-    static const int KEY_COUNT = 18;
+    static const int KEY_COUNT = 28;
 
     struct KeyPc {
         const char* name;
@@ -339,7 +352,17 @@ public:
         {"DISP_4074",  004074},   // GRP read / interrupt-cause dispatch
         {"DISP_4103",  004103},   // UJ base+M14: console vs diagnostic path
         {"CONS_4135",  004135},   // timer bit present: console path
-        {"DIAG_4147",  004147},   // timer bit missing: checksum/STOP path
+        {"DIAG_4147",  004147},   // timer bit missing / imitation path
+        {"PRODUCER_75055", 075055}, // 60-cell phase-table producer
+        {"IMIT_5220",  075220},     // imitation dispatcher (clears 0o2031 bit)
+        {"IMIT_5234",  075234},     // imitation request pump
+        {"IMIT_SET_5241", 075241},  // raise GRP imitation (033 031)
+        {"IRQ_IMIT_6425", 006425},  // interrupt entry: 2031 |= 70027|70030|70031
+        {"CONSOLE_5710", 075710},   // Consul 0174/0175 console output routine
+        {"GRPSET_4403", 004403},    // PSW/GRP setup used as a monitor helper
+        {"GRPSET_RET_4407", 004407},// return uj 0(M13) -> disk3 command path
+        {"DISKCMD_74605", 074605},  // 033 20(M16) disk3/4 command
+        {"EXT_5446", 005446},       // OSHM/console status poll
     };
 
     struct RingEntry {
@@ -436,6 +459,7 @@ public:
     uint64_t tty_samples = 0;
     uint64_t tty_chars = 0;
     uint64_t tty_writes = 0;
+    bool nonzero_tty_seen = false;
     std::string tty_text;
     std::vector<int> tty_codes;
 
@@ -509,6 +533,16 @@ public:
             case 004103: return 15;
             case 004135: return 16;
             case 004147: return 17;
+            case 075055: return 18;
+            case 075220: return 19;
+            case 075234: return 20;
+            case 075241: return 21;
+            case 006425: return 22;
+            case 075710: return 23;
+            case 004403: return 24;
+            case 004407: return 25;
+            case 074605: return 26;
+            case 005446: return 27;
             default: return -1;
         }
     }
@@ -710,6 +744,44 @@ public:
     uint64_t console_chars_at_first = 0;
 
     void observe() {
+        // 60-word 0140 line-state table (0o77540..0o77633).  Every entry is
+        // one 48-bit word per bit cell; the OS produces it from the console
+        // output queue.  Log every change (bounded) so the producer is
+        // directly attributable to a committed PC.
+        {
+            if (cyc > 80000000ULL) {
+            for (int i = 0; i < 60; ++i) {
+                uint64_t v = rtl_mem(077540 + i);
+                if (!phase_tab_init) { phase_tab[i] = v; continue; }
+                if (v != phase_tab[i]) {
+                    ++phase_changes;
+                    if (phase_changes <= 128) {
+                        std::printf("L1VL_PHASE_TAB cyc=%llu idx=0o%o "
+                                    "data=0x%012llX k=0o%o h=%d\n",
+                                    static_cast<unsigned long long>(cyc), i,
+                                    static_cast<unsigned long long>(v),
+                                    static_cast<unsigned>(last_k),
+                                    static_cast<int>(last_h));
+                    }
+                    phase_tab[i] = v;
+                    if (v && !phase_nonzero_seen) {
+                        phase_nonzero_seen = true;
+                        phase_nonzero_cyc = cyc;
+                        phase_nonzero_idx = static_cast<uint64_t>(i);
+                        phase_nonzero_val = v;
+                        std::printf("L1VL_FIRST_PHASE cyc=%llu idx=0o%o "
+                                    "data=0x%012llX k=0o%o h=%d\n",
+                                    static_cast<unsigned long long>(cyc), i,
+                                    static_cast<unsigned long long>(v),
+                                    static_cast<unsigned>(last_k),
+                                    static_cast<int>(last_h));
+                    }
+                }
+            }
+            phase_tab_init = true;
+            }
+        }
+
         // Trace changes to the monitor words used by the console/checksum
         // branch.  0o2027 is 0o90a0000000 in SIMH at the console path; a wrong
         // value here sends the boot down the diagnostic checksum/STOP path.
@@ -779,12 +851,22 @@ public:
         // the 50-baud decoder samples it every fifth timer tick.
         if (top->tty_out_we_o) {
             ++tty_writes;
+            uint64_t tty_data = top->tty_out_o & 0xFFFFFF;
+            if (tty_data != 0 && !nonzero_tty_seen) {
+                nonzero_tty_seen = true;
+                std::printf("L1VL_FIRST_NONZERO_0140 cyc=%llu k=0o%o h=%d "
+                            "data=0x%06llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned>(last_k),
+                            static_cast<int>(last_h),
+                            static_cast<unsigned long long>(tty_data));
+            }
             if (tty_writes <= 512) {
                 std::printf("L1VL_TTYWR cyc=%llu k=0o%o h=%d data=0x%06llX\n",
                             static_cast<unsigned long long>(cyc),
                             static_cast<unsigned>(last_k),
                             static_cast<int>(last_h),
-                            static_cast<unsigned long long>(top->tty_out_o & 0xFFFFFF));
+                            static_cast<unsigned long long>(tty_data));
             }
         }
 
@@ -941,6 +1023,41 @@ public:
             int ki = key_index(k & 0x7FFF);
             ++pc_hist[static_cast<size_t>(k & 0x7FFF)];
             if (ki >= 0) ++key_hits[static_cast<size_t>(ki)];
+            // Imitation / console-queue diagnostics: log the first commits of
+            // the interesting routine entry points together with the pending
+            // masks, so a self-re-arming interrupt loop is obvious.
+            if (ki >= 18 && key_hits[static_cast<size_t>(ki)] <= 24) {
+                std::printf("L1VL_QUEUE cyc=%llu pc=%s k=0o%o h=%d op=0o%o "
+                            "a=0x%012llX grp=0x%012llX m2031=0x%012llX "
+                            "m2032=0x%012llX m70027=0x%012llX "
+                            "m70030=0x%012llX m70031=0x%012llX "
+                            "m700=0x%012llX m701=0x%012llX m752=0x%012llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            keys[ki].name,
+                            static_cast<unsigned>(k & 0x7FFF),
+                            static_cast<int>(h),
+                            static_cast<unsigned>(op),
+                            static_cast<unsigned long long>(a),
+                            static_cast<unsigned long long>(top->native_grp_o),
+                            static_cast<unsigned long long>(rtl_mem(02031)),
+                            static_cast<unsigned long long>(rtl_mem(02032)),
+                            static_cast<unsigned long long>(rtl_mem(070027)),
+                            static_cast<unsigned long long>(rtl_mem(070030)),
+                            static_cast<unsigned long long>(rtl_mem(070031)),
+                            static_cast<unsigned long long>(rtl_mem(0700)),
+                            static_cast<unsigned long long>(rtl_mem(0701)),
+                            static_cast<unsigned long long>(rtl_mem(0752)));
+                std::printf("L1VL_QUEUE_REG cyc=%llu pc=%s m13=0o%o m14=0o%o "
+                            "m15=0o%o m16=0o%o m17=0o%o psw=0o%o\n",
+                            static_cast<unsigned long long>(cyc),
+                            keys[ki].name,
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[013] & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[016] & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[017] & 0x7FFF),
+                            static_cast<unsigned>(top->mmu_psw_o & 0x7FFF));
+            }
             last_k = static_cast<uint16_t>(k & 0x7FFF);
             last_h = h;
             last_op = op;
@@ -1507,6 +1624,14 @@ public:
                     static_cast<unsigned long long>(tty_writes),
                     static_cast<unsigned long long>(tty_samples),
                     static_cast<unsigned long long>(tty_chars));
+        std::printf("L1VL_PHASE_TABLE changes=%llu nonzero=%d idx=0o%o "
+                    "val=0x%012llX cyc=%llu phase_ctr=0o%o\n",
+                    static_cast<unsigned long long>(phase_changes),
+                    phase_nonzero_seen ? 1 : 0,
+                    static_cast<unsigned>(phase_nonzero_idx),
+                    static_cast<unsigned long long>(phase_nonzero_val),
+                    static_cast<unsigned long long>(phase_nonzero_cyc),
+                    static_cast<unsigned>(rtl_mem(077537) & 0x7F));
         std::printf("L1VL_PANEL_HITS data=%llu fetch=%llu\n",
                     static_cast<unsigned long long>(panel_data_hits),
                     static_cast<unsigned long long>(panel_fetch_hits));
