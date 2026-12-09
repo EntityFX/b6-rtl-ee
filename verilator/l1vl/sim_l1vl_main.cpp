@@ -93,6 +93,9 @@ struct Options {
     uint64_t progress_every = 5000000ULL;
     bool irq_trace = false;
     bool quiet_dma = false;
+    // Focused diagnostic for the CHAN3/GRP completion path: log GRP/MGRP/irq
+    // and the core IRQ latch at the dispatch and channel-service PCs.
+    bool chan3_trace = false;
 };
 
 static bool file_exists(const std::string& path) {
@@ -156,6 +159,7 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--console-drain-cycles" || key == "CONSOLE_DRAIN_CYCLES") o.console_drain_cycles = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
         else if (key == "--irq-trace" || key == "IRQ_TRACE") o.irq_trace = true;
+        else if (key == "--chan3-trace" || key == "CHAN3_TRACE") o.chan3_trace = true;
         else if (key == "--quiet-dma") o.quiet_dma = true;
         else if (key == "--help" || key == "-h") {
             std::printf(
@@ -1238,6 +1242,34 @@ public:
             int ki = key_index(k & 0x7FFF);
             ++pc_hist[static_cast<size_t>(k & 0x7FFF)];
             if (ki >= 0) ++key_hits[static_cast<size_t>(ki)];
+            if (opt.chan3_trace) {
+                int kk = k & 0x7FFF;
+                bool want = (kk == 004074 || kk == 00501 || kk == 01000 ||
+                             kk == 01223 || kk == 01224 || kk == 01257 ||
+                             kk == 073540 || kk == 073541 || kk == 073547 ||
+                             (kk >= 075234 && kk <= 075245) ||
+                             kk == 074602 || kk == 074605);
+                if (want && cyc >= 100000000ULL) {
+                    uint64_t ipend = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pending_q;
+                    uint64_t ilvl = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_level_q;
+                    uint64_t spsw = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__spsw_q;
+                    std::printf("L1VL_CHAN3 cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
+                                "psw=0o%o grp=0x%012llX mgrp=0x%012llX irq=%d "
+                                "ipend=%d ilvl=%d sup=%d spsw=0o%o\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(kk), static_cast<int>(h),
+                                static_cast<unsigned>(op),
+                                static_cast<unsigned long long>(a),
+                                static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+                                static_cast<unsigned long long>(top->native_grp_o),
+                                static_cast<unsigned long long>(
+                                    top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__mgrp_q),
+                                static_cast<int>(top->native_irq_o),
+                                static_cast<int>(ipend), static_cast<int>(ilvl),
+                                static_cast<int>(top->mmu_supervisor_o),
+                                static_cast<unsigned>(spsw));
+                }
+            }
             // Imitation / console-queue diagnostics: log the first commits of
             // the interesting routine entry points together with the pending
             // masks, so a self-re-arming interrupt loop is obvious.

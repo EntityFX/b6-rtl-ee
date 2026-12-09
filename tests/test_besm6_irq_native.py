@@ -76,5 +76,26 @@ class NativeIrqIcarusTests(unittest.TestCase):
         self.assertNotIn("IRQ_NATIVE_ERROR", run.stdout, run.stdout)
 
 
+class NativeIrqLevelContractTests(unittest.TestCase):
+    """External IRQ acceptance is qualified by the still-asserted level.
+
+    SIMH's main loop tests `GRP & MGRP` at every instruction boundary; it has
+    no edge latch that survives a blocked window.  The OS Dubna monitor
+    sometimes consumes a GRP cause by polling (the 0o1224 -> 0o4076 imitation
+    fast path) before PSW БлПр is cleared, so an edge-only accept would later
+    inject a spurious 0o501 entry with the cause already cleared.  This guard
+    keeps the fix that makes `irq_take` require `irq_i` (the controller level)
+    in place, while `irq_pending_q` still captures a short pulse.
+    """
+
+    def test_pipe_irq_take_requires_current_level(self):
+        src = (RTL / "besm6_core_pipe.sv").read_text(encoding="utf-8")
+        compact = " ".join(src.split())
+        self.assertRegex(
+            compact,
+            r"assign irq_take = irq_pending_q && retire && !irq_block && irq_i;",
+            "besm6_core_pipe irq_take must be level-qualified (SIMH GRP & MGRP)")
+
+
 if __name__ == "__main__":
     unittest.main()
