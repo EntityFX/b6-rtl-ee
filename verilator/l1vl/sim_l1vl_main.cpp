@@ -1252,7 +1252,7 @@ public:
                 if (want && cyc >= 100000000ULL) {
                     uint64_t ipend = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pending_q;
                     uint64_t ilvl = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_level_q;
-                    uint64_t spsw = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__spsw_q;
+                    uint64_t spsw = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q;
                     std::printf("L1VL_CHAN3 cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
                                 "psw=0o%o grp=0x%012llX mgrp=0x%012llX irq=%d "
                                 "ipend=%d ilvl=%d sup=%d spsw=0o%o\n",
@@ -1333,15 +1333,15 @@ public:
                 ++sup_ret_logs;
                 std::printf(
                     "L1VL_SUPRET cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
-                    "psw=0o%o spsw=0o%o saved=%d irq_pend=%d irq=0o%o "
+                    "psw=0o%o spsw=0o%o sflags=0o%o irq_pend=%d irq=0o%o "
                     "take=%d sup_ret=%d mwe=%d mwa=0o%o mnext=0o%o\n",
                     static_cast<unsigned long long>(cyc),
                     static_cast<unsigned>(last_k), static_cast<int>(last_h),
                     static_cast<unsigned>(last_op),
                     static_cast<unsigned long long>(last_a),
                     static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
-                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__spsw_q & 0x7FFF),
-                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__psw_saved_valid_q),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
                     static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pending_q),
                     static_cast<unsigned>(top->native_irq_o),
                     static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_take),
@@ -1349,6 +1349,31 @@ public:
                     static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_write_en_q),
                     static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_write_addr_q),
                     static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_m_next_q & 0x7FFF));
+            }
+
+            // ---- Context save/restore window (--irq-trace) --------------
+            // 0o1204..0o1212 saves the interrupted task's M27/M32/M33 via
+            // ITS+store; 0o1456..0o1465 pops them back with STI.  Print every
+            // commit so the SPSW value that IJ later restores is visible.
+            if (opt.irq_trace &&
+                ((last_k >= 01204 && last_k <= 01212) ||
+                 (last_k >= 01456 && last_k <= 01465))) {
+                std::printf(
+                    "L1VL_CTX cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
+                    "ea=0o%o m15=0o%o supsw=0o%o m27=0o%o m26=0o%o "
+                    "psw=0o%o stkop=0x%012llX stkrg=0o%o\n",
+                    static_cast<unsigned long long>(cyc),
+                    static_cast<unsigned>(last_k), static_cast<int>(last_h),
+                    static_cast<unsigned>(last_op),
+                    static_cast<unsigned long long>(last_a),
+                    static_cast<unsigned>(last_ea),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m27_q & 0x7FFF),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m26_q & 0x7FFF),
+                    static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+                    static_cast<unsigned long long>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__stk_operand_q & 0xFFFFFFFFFFFFULL),
+                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_stack_rg));
             }
 
             // ---- Interrupt catch-point instrumentation (--irq-trace) ----
@@ -1769,6 +1794,89 @@ public:
             static_cast<unsigned long long>(console_chars));
     }
 
+    // Detailed snapshot used when the DD phase stops without a console: shows
+    // whether the pipeline is stalled (no commit) and which instruction owns
+    // the freeze, together with the idle-loop code bytes.
+    void print_stall_snapshot() {
+        std::printf(
+            "L1VL_STALL cyc=%llu retired=%llu k=0o%o h=%d psw=0o%o "
+            "spsw=0o%o supsw=0o%o status=0o%o ruu=0o%o "
+            "ifv=%d idv=%d ex2v=%d wbv=%d trap=%d fetchprot=%d "
+            "iwants=%d ipre=%d ipend=%d irq=%d take=%d sup_ret=%d\n",
+            static_cast<unsigned long long>(cyc),
+            static_cast<unsigned long long>(top->retired_o),
+            static_cast<unsigned>(last_k), static_cast<int>(last_h),
+            static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_status_q & 0x7FFF),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ruu_q & 0x1FF),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__if_id_valid_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_valid_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_valid_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_valid_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__mmu_trap_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__fetch_prot_pending_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_wants),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pre_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_pending_q),
+            static_cast<int>(top->native_irq_o),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__irq_take),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_sup_ret));
+        std::printf(
+            "L1VL_PIPE2 rreq=%d racc=%d rdone=%d e2sa=%d "
+            "mrep=%d mwrp=%d "
+            "wbhold=%d e2hold=%d "
+            "chold=%d fault_i=%d stallif=%d\n",
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_read_req),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_read_accept),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_read_done_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_store_ahead),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__mem_req_pending),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__mem_write_pending),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_hold),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_local_hold),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__completion_held_i),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__fault_i),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__stall_if_total));
+        std::printf(
+            "L1VL_BUS bus_state=%d sel_q=%d q_addr=0o%o fdone=%d ddone=%d "
+            "mc_state=%d mc_count=%d mc_head=%d\n",
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_bus__DOT__state),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_bus__DOT__sel_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_bus__DOT__q_addr),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_bus__DOT__fetch_done_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_bus__DOT__data_done_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_mc__DOT__state),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_mc__DOT__count),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_mc__DOT__head));
+        std::printf(
+            "L1VL_PIPE id_ex(k=0o%o h=%d op=0o%o ea=0o%o reg=%o) "
+            "ex2(k=0o%o h=%d op=0o%o) wb(k=0o%o h=%d op=0o%o ea=0o%o "
+            "reg=%o sup=%d fault=%d store=%d stk=%d stkdone=%d)\n",
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_k_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_h_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_opcode_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_ea_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__id_ex_reg_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_k_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_h_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex2_opcode_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_k_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_h_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_opcode_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_ea_q),
+            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_reg_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_supported_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_fault_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_store_q),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__wb_stack_live),
+            static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__stk_done_q));
+        for (int a = 072155; a <= 072177; ++a)
+            std::printf("L1VL_IDLEMEM addr=0o%o data=0x%012llX\n", a,
+                        static_cast<unsigned long long>(rtl_mem(a)));
+    }
+
     void print_top_pcs() {
         std::printf("L1VL_TOP_PCS\n");
         std::vector<std::pair<uint64_t, int>> v;
@@ -1962,11 +2070,26 @@ public:
     }
 
     StopReason wait_stop(uint64_t limit, uint64_t start_cyc, uint64_t& used) {
+        uint64_t frozen_ret = top->retired_o;
+        uint64_t frozen_cyc = 0;
         while ((cyc - start_cyc) < limit) {
             if (top->halt_o) { used = cyc - start_cyc; return STOP_HALT; }
             if (top->trap_o) { used = cyc - start_cyc; return STOP_TRAP; }
             if (top->unsupported_o) { used = cyc - start_cyc; return STOP_UNSUPPORTED; }
             if (cycle_limit) { used = cyc - start_cyc; return STOP_CYCLELIMIT; }
+            // A permanently frozen retire counter is a pipeline/bus deadlock.
+            // Stop early (after a generous settle window) so the stall snapshot
+            // can be captured without burning the rest of the cycle budget.
+            if (top->retired_o != frozen_ret) {
+                frozen_ret = top->retired_o;
+                frozen_cyc = cyc;
+            } else if (cyc > 50000000ULL && (cyc - frozen_cyc) > 1000000ULL) {
+                std::printf("L1VL_FROZEN cyc=%llu retired=%llu (no commit for 1M cycles)\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(top->retired_o));
+                used = cyc - start_cyc;
+                return STOP_CYCLELIMIT;
+            }
             if ((first_console_seen || first_tty_seen) && console_stop) {
                 used = cyc - start_cyc;
                 return STOP_CONSOLE;
@@ -2170,6 +2293,8 @@ public:
         trace_phase("dd", (why == STOP_CONSOLE) ? 1 : 0, stop_name(why), used);
 
         print_state("end");
+        if (why != STOP_CONSOLE)
+            print_stall_snapshot();
         if (!opt.dump_mem.empty())
             dump_memory_file(opt.dump_mem + ".end");
         std::printf("L1VL_TIMER_TOTAL ticks=%llu instr_period=%llu "

@@ -38,6 +38,9 @@ Covered:
     following V1M 01376(17) branches to the 0o1376 context-save path.
  30 OS 0o1272 software IRET: MTJ 027 writes the guest SPSW and IJ reg=3
     restores PSW БлПр (0o2000) from it, unblocking external interrupts.
+ 31 OS 0o1460 context restore writes SPSW with STI 00027; IJ must restore
+    from that same architectural M[027].
+ 32 IJ restores from M[SPSW] unconditionally (no "saved valid" flag).
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -433,6 +436,27 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "sup")), 1, d)
             self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
             self.assertEqual(int(field(d, "psw"), 16) & 0x400, 0, d)
+
+            # 31: the OS 0o1460 context restore writes SPSW with STI 00027,
+            # not MTJ.  IJ must restore the PSW address controls from that same
+            # architectural M[027].
+            d = self._run(vvp, out, 31)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertEqual(int(field(d, "psw"), 16) & 0x400, 0, d)
+            self.assertEqual(int(field(d, "spsw"), 16) & 0x400, 0, d)
+
+            # 32: SIMH case 0320 restores from M[SPSW] unconditionally.  No
+            # guest SPSW write has happened, so IJ must use the reset M[SPSW]
+            # (SIMH 0o2007, БлПр set) instead of skipping the restore.
+            d = self._run(vvp, out, 32)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "m1"), 16), 0o1234, d)
+            self.assertNotEqual(int(field(d, "psw"), 16) & 0x400, 0, d)
 
 
 if __name__ == "__main__":

@@ -692,6 +692,41 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
                 poke(15'o2060, 1, OP_STOP, 0, 15'd0);
             end
+            31: begin
+                // OS Dubna 0o1460 context restore: the task SPSW reaches M027
+                // through `STI 00027`, whose published value is the *old* A
+                // (A is then refilled from the supervisor stack).  The second
+                // M-write port must update the one architectural SPSW register,
+                // otherwise IJ restores the stale hardware-entry value.
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2060);  // M12 = return K
+                poke(15'o2010, 1, OP_VTM, 15, 15'o3001);  // stack pointer
+                poke(15'o2011, 0, OP_XTA, 0, 15'o3002);   // A = 0o13
+                poke(15'o2011, 1, OP_VTM, 3, 15'd0);      // spacers: let A settle
+                poke(15'o2012, 0, OP_VTM, 4, 15'd0);
+                poke(15'o2012, 1, OP_VTM, 5, 15'd0);
+                poke(15'o2013, 0, OP_STI, 0, 15'o27);     // SPSW(M23) = A
+                poke(15'o2013, 1, OP_MTJ, 12, 15'o33);    // IRET = M12
+                poke(15'o2014, 0, OP_IJ, 3, 15'd0);       // IRET -> 0o2060
+                poke(15'o2014, 1, OP_VTM, 7, 15'h0BAD);   // must not execute
+                poke(15'o2015, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
+                poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+                mem[15'o3002] = 48'o13;                   // A source (SPSW)
+                mem[15'o3000] = 48'd0;                    // stack pop word
+            end
+            32: begin
+                // SIMH case 0320 has no "saved valid" flag: IJ always restores
+                // the PSW address controls from M[SPSW].  No guest SPSW write
+                // has happened, so the restore must sample the SIMH reset
+                // M[SPSW] = 0o2007 (БлПр set), not skip the restore.
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2060);  // M12 = return K
+                poke(15'o2010, 1, OP_MTJ, 12, 15'o33);    // IRET = M12
+                poke(15'o2011, 0, OP_IJ, 3, 15'd0);       // IRET -> 0o2060
+                poke(15'o2011, 1, OP_VTM, 7, 15'h0BAD);   // must not execute
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
+                poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
             default: begin end
         endcase
 
@@ -722,6 +757,10 @@ module besm6_core_pipe_mmu_tb;
             // Seed БлПр (0o2000) set just before the 0o2012 IJ so the
             // software SPSW write (MTJ 027) is what must clear it.
             30: begin psw_ret_k = 15'o2011; psw_ret_h = 1; psw_val = 15'o2013; end
+            // 31: the SPSW is written by the preceding STI 00027.
+            31: begin psw_ret_k = 15'o2013; psw_ret_h = 1; psw_val = 15'o2013; end
+            // 32: no guest SPSW write at all; IJ still restores from M[SPSW].
+            32: begin psw_ret_k = 15'o2010; psw_ret_h = 1; psw_val = 15'o2013; end
             default: begin end
         endcase
 

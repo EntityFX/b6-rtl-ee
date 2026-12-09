@@ -193,24 +193,18 @@
     end
 
     // ---------------------------------------------------------------------
-    // Hardware SPSW mirror.  The C# sup_flags_q (M23) is kept bit-exact for
-    // the legacy lockstep reference; the OS-facing M[027] is this parallel
-    // image, carrying the real SPSW PSW bits (БлП/БлЗ/БлПр) as well as the
-    // resume half / supervisor bits.  It is what ITA 027 reads and what IJ
-    // restores the PSW bits from.
+    // SPSW (M027) is one architectural register, owned by besm6_arch_regs as
+    // sup_flags_q and read back here as sup_saved_flags.  It is the single
+    // source for the ITA/STI read, the MTJ/STI guest write, the hardware
+    // entry save and the IJ restore.  SIMH besm6_cpu.c case 0320 restores the
+    // PSW address controls from M[SPSW] unconditionally; the architecture has
+    // no "saved valid" flag, so the restore is gated only by the ABI/return
+    // context.  (A parallel spsw_q mirror used to be updated only on hardware
+    // entry and MTJ, so an OS context restore written with STI 027 was
+    // invisible to the restore path.)
     // ---------------------------------------------------------------------
-    assign hw_irq_flags = (sup_status & 15'h0403) |
-                          ({13'd0, sup_mode} << 2) |
-                          ((dbg_hold_c_active ? c_active_o
-                            : (retire && wb_c_write_actual)) ? 15'h0010 : 15'd0) |
-                          (h_o ? 15'h0100 : 15'd0);
-    assign hw_ext_flags = hw_irq_flags & ~(15'h0100 | 15'h0030);
-    assign spsw_on_irq  = (hw_irq_flags & ~(15'h0403 | 15'h000C)) |
-                          ({13'd0, ruu_q[3:2]} << 2) |
-                          (psw_arch & 15'h0403);
-    assign spsw_on_ext  = (hw_ext_flags & ~(15'h0403 | 15'h000C)) |
-                          ({13'd0, ruu_q[3:2]} << 2) |
-                          (psw_arch & 15'h0403);
+    assign spsw_restore_now = sup_ret_take &&
+                              (mmu_fault_entry_valid_q || abi_sup);
 
     // 024/025 with reg=0 in supervisor mode: write only БлП/БлЗ/БлПр from V.
     // The architectural mask is 0o2003 = 15'h0403: БлПр is PSW bit 10
@@ -228,10 +222,11 @@
         if (mmu_trap_entry) begin
             psw_we   = 1'b1;
             psw_next = psw_arch | 15'h0403;         // БлП|БлЗ|БлПр
-        end else if (sup_ret_take && psw_saved_valid_q &&
-                     (mmu_fault_entry_valid_q || abi_sup)) begin
+        end else if (spsw_restore_now) begin
+            // IJ return: SIMH `M[PSW] = (M[PSW] & WRITE_WATCH) |
+            // (M[SPSW] & (INTR|MMAP|PROT_DISABLE))` - unconditional.
             psw_we   = 1'b1;
-            psw_next = (psw_arch & ~15'h0403) | (spsw_q & 15'h0403);
+            psw_next = (psw_arch & ~15'h0403) | (sup_saved_flags & 15'h0403);
         end else if (irq_take && abi_sup) begin
             psw_we   = 1'b1;
             psw_next = psw_arch | 15'h0403;
@@ -247,11 +242,6 @@
             psw_next = (psw_arch & ~15'h0403) | (ex_wb_ea_q & 15'h0403);
         end
     end
-
-    // M[027] written through ATI/MTJ/J+M (primary M port).
-    assign wb_m_write_23 = retire && ex_wb_valid_q && ex_wb_supported_q &&
-                           !ex_wb_stack_q && ex_wb_m_write_en_q &&
-                           (ex_wb_m_write_addr_q == 5'd23);
 
     // A PSW write (VTM/UTM reg=0 or ATI/STI to 021) must be visible to the
     // next instruction.  The next instruction may already be in EX1 while the
@@ -270,8 +260,6 @@
             ruu_ctrl_q       <= 6'd0;
             grp_q            <= 48'd0;
             mgrp_q           <= 48'd0;
-            spsw_q           <= 15'd0;
-            psw_saved_valid_q <= 1'b0;
             mmu_fault_entry_valid_q <= 1'b0;
             mmu_eret_q       <= 15'd0;
             mmu_eret_valid_q <= 1'b0;
@@ -283,8 +271,6 @@
             ruu_ctrl_q       <= 6'd0;
             grp_q            <= 48'd0;
             mgrp_q           <= 48'd0;
-            spsw_q           <= 15'd0;
-            psw_saved_valid_q <= 1'b0;
             mmu_fault_entry_valid_q <= 1'b0;
             mmu_eret_q       <= 15'd0;
             mmu_eret_valid_q <= 1'b0;
@@ -307,50 +293,33 @@
                     ruu_ctrl_q <= ex_wb_ea_q[5:0];
             end
 
-            // Internal trap entry (op_int_1).  PSW forcing is in psw_we.
+            // Internal trap entry (op_int_1).  PSW forcing and the SPSW
+            // (M027) image are owned by arch_regs; this block only drives the
+            // return-word / mode observability.
             if (mmu_trap_entry) begin
-                spsw_q           <= spsw_next;
                 mmu_eret_q       <= trap_next_k_sel;
                 mmu_eret_valid_q <= 1'b1;
                 ruu_q            <= 9'o10;             // РежПр
                 grp_q            <= grp_set;
                 mmu_trap_q       <= 1'b1;
-                psw_saved_valid_q <= 1'b1;
                 mmu_fault_entry_valid_q <= 1'b1;
                 mmu_fault_kind_q <= trap_kind_sel;
                 mmu_fault_page_q <= trap_page_sel;
             end else if (irq_take && abi_sup) begin
-                // Native external interrupt: save the hardware SPSW image.
-                spsw_q           <= spsw_on_irq;
+                // Native external interrupt: arch_regs saves M23/M27.
                 mmu_eret_valid_q <= 1'b1;
-                psw_saved_valid_q <= 1'b1;
             end else if (retire && ex_wb_extracode_q &&
                          ex_wb_ext_vector_q && ex_wb_supported_q && abi_sup) begin
                 // EnterExtracode: ERET is M26 (arch_regs), SPSW M23 is the
                 // masked flags plus the current PSW bits.
-                spsw_q           <= spsw_on_ext;
                 mmu_eret_valid_q <= 1'b1;
-                psw_saved_valid_q <= 1'b1;
-            end else if (wb_m_write_23) begin
-                // SPSW (octal 027 = decimal index 23) is software-visible.
-                // The OS Dubna software IRET writes it with `MTJ 027(14)`
-                // immediately before `IJ reg=3`; SIMH's case 0320 restores
-                // PSW bit 10 (БлПр) unconditionally from M[SPSW].  A direct
-                // guest write therefore also makes the saved PSW image valid
-                // (without this, an IJ that follows a software SPSW write is
-                // silently barred from restoring БлПр, so the external
-                // interrupt level 0o501 is never accepted).
-                spsw_q            <= wb_m_next;
-                psw_saved_valid_q <= 1'b1;
-            end else if (sup_ret_take && psw_saved_valid_q &&
-                         (mmu_fault_entry_valid_q || abi_sup)) begin
+            end else if (spsw_restore_now) begin
                 // IJ return: supervisor bits come from SPSW; K/H/ApplyC and
                 // the C# M23 restore are in arch_regs.  PSW restore is in
-                // psw_we above.
-                ruu_q[3:2] <= spsw_q[3:2];
+                // psw_we above.  SIMH leaves M[SPSW] untouched.
+                ruu_q[3:2] <= sup_saved_flags[3:2];
                 mmu_eret_valid_q <= 1'b0;
                 mmu_trap_q <= 1'b0;
-                psw_saved_valid_q <= 1'b0;
                 mmu_fault_entry_valid_q <= 1'b0;
             end
         end
