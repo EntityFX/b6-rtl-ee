@@ -55,13 +55,14 @@
 
         unique case (ex2_m_source_q)
             MS_ZERO:     ex2_m_next = {ADDR_W{1'b0}};
-            // VTM sets I[r] from the raw 15-bit address field.  Unlike a
-            // normal effective address it must not absorb ApplyC (SIMH
-            // besm6_cpu.c case 0240: M[reg] = addr).  The OS Dubna context
-            // save at 0o75142 relies on this: a stale C=0o601 from the
-            // preceding WTC must not move the scratch stack from 0o102 to
-            // the 0o700 one-hot dispatch table.
-            MS_FIELD:    ex2_m_next = ex2_ea_field_q;
+            // VTM and the other address-field forms obey ApplyC, exactly like
+            // the C# ModifiedInstructionAddress and SIMH's top-of-instruction
+            // addr = ADDR(addr + M[MOD]).  The OS Dubna 0o1363 VTM 0(17)
+            // copies the WTC-installed C into M17 so V1M 01376(17) selects
+            // the 0o1376 context save.  The old "raw field" exception was a
+            // workaround for a premature 0o75142 path that is now owned by
+            // the IJ/IRET-privilege fix.
+            MS_FIELD:    ex2_m_next = ex2_c_applied_q;
             MS_EFF:      ex2_m_next = ex2_ea_q;
             MS_A_LOW:    ex2_m_next = ex2_a_q[ADDR_W-1:0];
             MS_INDEX_M:  ex2_m_next = ex2_selected_m_q;

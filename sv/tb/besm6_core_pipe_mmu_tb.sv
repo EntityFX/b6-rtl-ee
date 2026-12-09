@@ -243,8 +243,12 @@ module besm6_core_pipe_mmu_tb;
             sop = op[5:0];
             enc = {rf[3:0], 1'b0, 1'b0, sop, addr[11:0]};
         end else begin
+            // Long form: half[23:20]=register field, half[19]=long flag,
+            // half[18:15]=opcode index (op-64), half[14:0]=address.  The
+            // opcode index is four bits; using six bits here shifted the
+            // register field and silently encoded M15 for M17.
             lng = op - 64;
-            enc = {rf[3:0], 1'b1, lng, addr[14:0]};
+            enc = {rf[3:0], 1'b1, lng[3:0], addr[14:0]};
         end
     endfunction
 
@@ -581,13 +585,14 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2012, 0, OP_STOP, 0, 15'd0);
             end
             24: begin
-                // VTM sets I[r] from the raw address field.  ApplyC armed by
-                // the preceding WTC must not move the target: SIMH case 0240
-                // is M[reg] = addr, not addr + C.  Without this, the OS Dubna
-                // context save at 0o75142 sets M15 = 0o102 + C = 0o703 and
-                // overwrites the 0o700 one-hot dispatch table.
+                // VTM obeys ApplyC like every address-field instruction
+                // (C# ModifiedInstructionAddress; SIMH addr = ADDR(addr +
+                // M[MOD]) before case 0240).  With C = 0o601 armed by the
+                // preceding WTC, VTM 0102(1) writes M1 = 0o102 + 0o601 =
+                // 0o703.  The old raw-field workaround is gone; the 0o75142
+                // symptom it masked is owned by the IJ/IRET-privilege fix.
                 poke(15'o2010, 0, OP_WTC, 0, 15'o3002);   // C = 0o601, ApplyC
-                poke(15'o2010, 1, OP_VTM, 1, 15'o0102);   // M1 = 0o102 (not 0o703)
+                poke(15'o2010, 1, OP_VTM, 1, 15'o0102);   // M1 = 0o703
                 poke(15'o2011, 0, OP_STOP, 0, 15'd0);
                 mem[15'o3002] = 48'o601;
             end
@@ -637,6 +642,38 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2014, 1, OP_STOP, 0, 15'd0);
                 poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
                 poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
+            28: begin
+                // OS Dubna 0o1362..0o1363: the handler's WTC 02025(M15)
+                // installs C and ApplyC; the following VTM 0(17) copies that
+                // C into M17, so V1M 01376(17) sees M17 != 0 and takes the
+                // 0o1376 context-save path.  With the old raw-field VTM,
+                // M17 stayed 0 and V1M fell through into the 0o1364 clear-bit
+                // path, leaving the pending cause mask nonempty.
+                poke(15'o2010, 0, OP_WTC, 0, 15'o3002);   // C = 0o5143, ApplyC
+                poke(15'o2010, 1, OP_VTM, 15, 15'd0);     // M17 = C
+                poke(15'o2011, 0, OP_V1M, 15, 15'o1376);  // taken iff M17 != 0
+                poke(15'o2011, 1, OP_VTM, 7, 15'h0BAD);   // fall-through marker
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                poke(15'o1376, 0, OP_VTM, 1, 15'o1234);   // save-path marker
+                poke(15'o1376, 1, OP_STOP, 0, 15'd0);
+                mem[15'o3002] = 48'o5143;
+            end
+            29: begin
+                // VTM 60(15) must set octal M15 (register field 13).  The
+                // 0o1316 sentinel is `VTM 00060(15)`; a missed write leaves
+                // M15=0 and the 0o1361 cause select reads Mem[02025] instead
+                // of Mem[02025+M15].  Copy M15 through ITA 15 -> M1 so the
+                // harness can observe it.
+                poke(15'o2010, 0, OP_VTM, 13, 15'o0060);  // octal M15 = 0o60
+                poke(15'o2010, 1, OP_VTM, 1, 15'd0);      // let M15 commit
+                poke(15'o2011, 0, OP_VTM, 2, 15'd0);
+                poke(15'o2011, 1, OP_VTM, 3, 15'd0);
+                poke(15'o2012, 0, OP_VTM, 4, 15'd0);
+                poke(15'o2012, 1, OP_VTM, 5, 15'd0);
+                poke(15'o2013, 0, OP_ITA, 0, 15'o0015);   // A = M[0o15] (M15)
+                poke(15'o2013, 1, OP_ATX, 0, 15'o3001);   // Mem[3001] = A
+                poke(15'o2014, 0, OP_STOP, 0, 15'd0);
             end
             default: begin end
         endcase
