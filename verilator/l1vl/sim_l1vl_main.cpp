@@ -307,12 +307,20 @@ public:
     // 0o2027/0o2030..0o2032 and 0o700xx are the OS software-interrupt
     // (imitation) pending masks; 0o77537 is the 0140 phase index and
     // 0o77540..0o77633 the 60-cell line-state table.
-    static const int WATCH_N = 19;
+    static const int WATCH_N = 39;
     const int watch_addr[WATCH_N] = {
         1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045,
         1049, 1050, 70027, 70030, 70031, 0x1C0 /*=0o700*/, 0x1C1 /*=0o701*/,
-        0x1C3 /*=0o703*/, 0x1EA /*=0o752*/};
-    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        0x1C3 /*=0o703*/, 0x1EA /*=0o752*/,
+        // OS Dubna channel table: 0o1527 gate + 5-word descriptors at 0o1530+.
+        0x357 /*=0o1527*/, 0x358 /*=0o1530*/, 0x359 /*=0o1531*/,
+        0x35A /*=0o1532*/, 0x35B /*=0o1533*/, 0x35C /*=0o1534*/,
+        0x35D /*=0o1535*/, 0x35E /*=0o1536*/, 0x35F /*=0o1537*/,
+        0x360 /*=0o1540*/, 0x361 /*=0o1541*/, 0x362 /*=0o1542*/,
+        0x363 /*=0o1543*/, 0x364 /*=0o1544*/,
+        // 0o5500 service-gate words.
+        0753, 0757, 02510, 03524, 03525, 05533};
+    uint64_t watch_val[WATCH_N] = {};
     // 60-word line-state table watch (one 48-bit word per bit cell).
     uint64_t phase_tab[64] = {0};
     bool phase_tab_init = false;
@@ -411,6 +419,24 @@ public:
     bool preloop_dumped = false;
     uint64_t hit_71264 = 0;
     bool dumped_71 = false;
+    bool early_chan_dump = false;
+    // 0o5523 U1A(M15): taken -> return to the interrupted task (0o1223);
+    // not taken -> run the disk/console service at 0o73540.  Log the A and
+    // the memory words that form the condition, because this is the
+    // RTL-vs-SIMH divergence at the console/disk path.
+    struct BrEntry {
+        uint64_t cyc;
+        uint16_t k;
+        uint8_t h;
+        uint64_t a;
+        uint64_t m753, m2510, m3524, m757, m3522;
+        uint16_t m15;
+        uint16_t psw;
+    };
+    static const int BR_N = 32;
+    BrEntry br_ring[BR_N];
+    int br_wr = 0, br_cnt = 0;
+    uint64_t hit_5523 = 0, hit_73540 = 0;
 
     struct LoopEntry {
         uint64_t cyc;
@@ -806,8 +832,10 @@ public:
         // Trace changes to the monitor words used by the console/checksum
         // branch.  0o2027 is 0o90a0000000 in SIMH at the console path; a wrong
         // value here sends the boot down the diagnostic checksum/STOP path.
-        if (cyc > 82000000ULL) {
+        {
             for (int wi = 0; wi < WATCH_N; ++wi) {
+                const bool is_chan = (wi >= 19);
+                if (!is_chan && cyc <= 82000000ULL) continue;
                 uint64_t w = rtl_mem(watch_addr[wi]);
                 if (w != watch_val[wi]) {
                     std::printf("L1VL_WATCH cyc=%llu k=0o%o h=%d addr=0o%o "
@@ -818,6 +846,26 @@ public:
                                 static_cast<unsigned>(watch_addr[wi]),
                                 static_cast<unsigned long long>(w));
                     watch_val[wi] = w;
+                    if (is_chan && cyc < 82000000ULL && !early_chan_dump) {
+                        early_chan_dump = true;
+                        std::printf("L1VL_EARLY_CHAN_RING %d\n", 80);
+                        int start = (ring_cnt == RING_N) ? ring_wr : 0;
+                        int first = (ring_cnt > 80) ? (ring_cnt - 80) : 0;
+                        for (int i = first; i < ring_cnt; ++i) {
+                            const RingEntry& e = ring[(start + i) % RING_N];
+                            std::printf("L1VL_EARLY_CHAN_PC cyc=%llu k=0o%o h=%d "
+                                        "op=0o%o a=0x%012llX ea=0o%o "
+                                        "mem=0x%012llX psw=0o%o\n",
+                                        static_cast<unsigned long long>(e.cyc),
+                                        static_cast<unsigned>(e.k),
+                                        static_cast<int>(e.h),
+                                        static_cast<unsigned>(e.op),
+                                        static_cast<unsigned long long>(e.a),
+                                        static_cast<unsigned>(e.ea),
+                                        static_cast<unsigned long long>(rtl_mem(e.ea)),
+                                        static_cast<unsigned>(e.psw));
+                        }
+                    }
                 }
             }
         }
@@ -1091,8 +1139,42 @@ public:
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
 
-            if (last_k == 071264 && last_h == 0) {
-                ++hit_71264;
+            if ((last_k == 05523 && last_h == 0) || (last_k == 073540 && last_h == 0)) {
+                const bool at5523 = (last_k == 05523);
+                if (at5523) ++hit_5523; else ++hit_73540;
+                uint16_t m16 = static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF);
+                BrEntry e = {cyc, last_k, last_h, last_a,
+                             rtl_mem(0753), rtl_mem(02510), rtl_mem(03524),
+                             rtl_mem(0757), rtl_mem((03522 + m16) & 077777),
+                             static_cast<uint16_t>(
+                                 top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[014] & 0x7FFF),
+                             static_cast<uint16_t>(last_psw)};
+                br_ring[br_wr] = e;
+                br_wr = (br_wr + 1) % BR_N;
+                if (br_cnt < BR_N) ++br_cnt;
+                if (hit_5523 + hit_73540 <= 32) {
+                    std::printf("L1VL_BR cyc=%llu k=0o%o h=%d a=0x%012llX "
+                                "m753=0x%012llX m2510=0x%012llX m3524=0x%012llX "
+                                "m757=0x%012llX m3522=0x%012llX m15=0o%o psw=0o%o "
+                                "rmr=0o%o\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(last_k),
+                                static_cast<int>(last_h),
+                                static_cast<unsigned long long>(last_a),
+                                static_cast<unsigned long long>(e.m753),
+                                static_cast<unsigned long long>(e.m2510),
+                                static_cast<unsigned long long>(e.m3524),
+                                static_cast<unsigned long long>(e.m757),
+                                static_cast<unsigned long long>(e.m3522),
+                                static_cast<unsigned>(e.m15),
+                                static_cast<unsigned>(e.psw),
+                                static_cast<unsigned>(
+                                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__r_o));
+                }
+            }
+
+            if (last_k == 071264 && last_h == 0) {                ++hit_71264;
                 if (!dumped_71) {
                     dumped_71 = true;
                     uint32_t m1 = static_cast<uint32_t>(
@@ -1101,6 +1183,32 @@ public:
                                 static_cast<unsigned long long>(cyc),
                                 static_cast<unsigned>(m1),
                                 static_cast<unsigned long long>(rtl_mem((01530 + m1) & 077777)));
+                    // Show how the CPU got here: the last 200 retired
+                    // half-instructions, including the interrupt/IRET path.
+                    std::printf("L1VL_CHAN_RING %d\n", 200);
+                    int start = (ring_cnt == RING_N) ? ring_wr : 0;
+                    int first = (ring_cnt > 200) ? (ring_cnt - 200) : 0;
+                    for (int i = first; i < ring_cnt; ++i) {
+                        const RingEntry& e = ring[(start + i) % RING_N];
+                        std::printf("L1VL_CHAN_PC cyc=%llu k=0o%o h=%d op=0o%o "
+                                    "a=0x%012llX ea=0o%o mem=0x%012llX psw=0o%o\n",
+                                    static_cast<unsigned long long>(e.cyc),
+                                    static_cast<unsigned>(e.k),
+                                    static_cast<int>(e.h),
+                                    static_cast<unsigned>(e.op),
+                                    static_cast<unsigned long long>(e.a),
+                                    static_cast<unsigned>(e.ea),
+                                    static_cast<unsigned long long>(rtl_mem(e.ea)),
+                                    static_cast<unsigned>(e.psw));
+                    }
+                    std::printf("L1VL_CHAN_MEM 0o1520..0o1550\n");
+                    for (int a = 01520; a <= 01550; ++a)
+                        std::printf("L1VL_CHAN_MEM 0o%o=0x%012llX\n", a,
+                                    static_cast<unsigned long long>(rtl_mem(a)));
+                    std::printf("L1VL_CHAN_MEM 0o71256..0o71340\n");
+                    for (int a = 071256; a <= 071340; ++a)
+                        std::printf("L1VL_CHAN_MEM 0o%o=0x%012llX\n", a,
+                                    static_cast<unsigned long long>(rtl_mem(a)));
                 }
             }
 
@@ -1670,6 +1778,27 @@ public:
         std::printf("L1VL_PANEL_HITS data=%llu fetch=%llu\n",
                     static_cast<unsigned long long>(panel_data_hits),
                     static_cast<unsigned long long>(panel_fetch_hits));
+        std::printf("L1VL_BR_TOTAL hit5523=%llu hit73540=%llu\n",
+                    static_cast<unsigned long long>(hit_5523),
+                    static_cast<unsigned long long>(hit_73540));
+        for (int i = 0; i < br_cnt; ++i) {
+            int idx = (br_wr - br_cnt + i + BR_N) % BR_N;
+            const BrEntry& e = br_ring[idx];
+            std::printf("L1VL_BR_LAST cyc=%llu k=0o%o h=%d a=0x%012llX "
+                        "m753=0x%012llX m2510=0x%012llX m3524=0x%012llX "
+                        "m757=0x%012llX m3522=0x%012llX m15=0o%o psw=0o%o\n",
+                        static_cast<unsigned long long>(e.cyc),
+                        static_cast<unsigned>(e.k),
+                        static_cast<int>(e.h),
+                        static_cast<unsigned long long>(e.a),
+                        static_cast<unsigned long long>(e.m753),
+                        static_cast<unsigned long long>(e.m2510),
+                        static_cast<unsigned long long>(e.m3524),
+                        static_cast<unsigned long long>(e.m757),
+                        static_cast<unsigned long long>(e.m3522),
+                        static_cast<unsigned>(e.m15),
+                        static_cast<unsigned>(e.psw));
+        }
         std::printf("L1VL_LOOP_TOTAL commits=%llu\n",
                     static_cast<unsigned long long>(loop_commits));
         for (int i = 0; i < loop_ring_cnt; ++i) {

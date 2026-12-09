@@ -1125,3 +1125,164 @@ before that call.
 
 
 
+
+## `0o71264` channel scan: decoded (and the premise correction)
+
+Branch `opt/chan`, worktree `C:\projects\b6-rtl-ee-opt-chan`, base
+`99f50e3` (master).  No P&R, no commit.
+
+### 1. The code at `0o71264` is a drum-loaded user job, not the monitor
+
+`0o71073` (the IRET target before the scan) and `0o71264` are in the
+**user area** (short-format segment `070000..077777`).  The bytes are not
+in the archived DD/MS source; they match `dubdrum2.bin` word 33796
+(zone 0o40, data word 0o772, low 48 bits) exactly.  The RTL memory at
+`0o71000..0o71377` is a valid user program; the **SIMH memory at the same
+addresses is data** (`0o71073 = 0o240`, `0o71074 = 0o40`, ...).  SIMH never
+executes `0o712xx` in the whole 5446 -> 74605 window.
+
+So `0o71264..0o71327` is a **user job's channel-status scanner**, not the
+monitor's channel/printer service.  It is not on SIMH's path to
+`0o74602`/`0o74605`.
+
+### 2. The scan and the `0o1530` table
+
+The scanner is:
+
+```text
+71256 L XTA 72061        R ATX 5136
+71257 L VTM 3            R XTA 0
+71260 L ATX 1074         R ATX 72051
+71261 L ATX 72044        R ATX 72045
+71262 L ATX 72052        R ATX 72053
+71263 L WTC 1023         R VTM -1(1)        ; M1 = -1
+71264 L XTA 72013        R UZA 71273         ; job-active gate
+71265 L ITA 1            R ASN 105
+71266 L UZA 71273        R VJM 71314(13)
+71267 L U1A 71303        R XTA 72047
+71270 L AEX 5137         R UZA 71303
+71271 L XTA 72052        R ARX 757
+71272 L ATX 72052        R UJ 71303
+71303 L UTM -5(1)        R VZM 71352(1)      ; M1 -= 5, stop at M1 == 0
+71304 L UTM 4(1)         R UJ 71264           ; net -1 per iteration
+71314 L XTA 1530(1)      R ASN 133           ; table[M1]
+71315 L AAX 4013         R U1A 71325
+71316 L XTA 6157(2)      R WTC 5137
+71317 L AAX 654          R UZA 71321
+71321 L XTA 5136         R AEX 757
+71322 L UZA 71325
+71325 L ATX 72047        R ITA 1
+71326 L AEX 75700        R UZA 71341
+71327 L XTA 1530(1)      R AAX 72021
+71330 L UJ (13)                              ; return to caller
+71331 L XTA 1530(1)      R ASN 133
+71332 L AAX 4013         R ATI 3
+71333 L WTC 2025(3)      R XTA 41
+71334 L AAX 4014         R U1A (13)
+71335 L WTC 2025(3)      R XTA 5
+71336 L AAX 4011         R UZA 71314
+71342 L ITA 1            R ATX 72051
+71343 L ATX 72045        R XTA 72052
+...
+71352 L VTM 2003         R XTA 75673
+...
+71376 L ATX 1530(1)      R XTA 6157(2)      ; write a table word
+```
+
+* `0o1530(1)` is indexed by **M1**.  The table is a set of
+  **bitmaps/status words**, not 5-word descriptors.  The visible entries
+  in this boot are `0o1530..0o1534` and `0o1563..0o1570` (the 1 bits),
+  and later `0o1541`/`0o1571` (large values written by the job).
+* The loop tail is `UTM -5(1); VZM 71352(1); UTM 4(1)` = **net -1 per
+  iteration**, with the `VZM` exit when `M1 - 5 == 0`.  It therefore
+  scans the entire 15-bit address space (`0o1527, 0o1526, ... 0,
+  0o77777, ...`) before wrapping to `0o1530`.  There is no 5-word stride;
+  the `-5` is cancelled by the `+4`.
+* `mem[0o1527]` is just the first slot read with `M1 = -1`; it is **0 in
+  both SIMH and RTL** and is not the gate.
+* Nothing in this routine selects `0o74602`.  The `0o74602` call in SIMH
+  comes from the **monitor/idle task path** (`0o73540 -> 0o1223 ->
+  0o10112 -> 0o5536 -> ... -> 0o74602`), not from `0o71264`.
+
+### 3. Exact RTL-vs-SIMH state at the same point
+
+SIMH at `0o74605` (`probe_chan3-run.log`) and RTL at 114.2M cycles
+(`mem.bin`) differ in the low data table:
+
+```text
+addr    SIMH                 RTL
+01530   0000000000000001     0000000000000001
+01531   0000000000000000     0000000000000001   <<<
+01532   0000000000000000     0000000000000001   <<<
+01533   0000000000000000     0000000000000001   <<<
+01534   0000000000000000     0000000000000001   <<<
+01541   0000000260000000     0000000000000000   <<<
+01563   0000000000000001     0000000000000001
+01564   0000000000000000     0000000000000001   <<<
+...
+01570   0000000000000000     0000000000000001   <<<
+01571   0000037160000000     0000000000000000   <<<
+01627   0000000000000001     0000000000000001
+```
+
+The RTL's extra 1s come from the **DD drum page 0** loaded by the pult:
+`dubdrum2.bin` zone 0o240 data words 0o1530..0o1534 are all 1.  SIMH has
+the same 1s immediately after the pult (checked at a `break 01000`), so
+the pult/page load itself is faithful.  SIMH later rewrites
+`0o1531..0o1534` to 0 and writes the job descriptors at `0o1541`/`0o1571`
+during the DD/monitor initialisation; the RTL does not.
+
+### 4. The gate now reaches `0o73540`, but IRET returns to the user job
+
+The 0o5500 service gate was instrumented:
+
+```text
+0o5520 XTA 3524        ; M1 = slow-clock/scan counter
+0o5520 U1A 5522
+0o5521 XTA 757         ; 1
+0o5521 ATX 2507
+0o5522 AEX 753         ; ^ 0o20
+0o5522 AOX 2510        ; | 0
+0o5523 U1A (15)        ; branch to M15 = 0o1223 -> IRET
+0o5523 MTJ 17(15)
+0o5524 XTA 712
+0o5524 UJ 73540        ; disk/console service
+```
+
+`mem[0o3524]` is incremented by `0o5420` once per `0o75422` tick and
+cycles 0..0o37; the branch at `0o5523` is taken while
+`mem[3524] != mem[753] (0o20)`.  A 250M-cycle run shows
+`L1VL_BR_TOTAL hit5523=685 hit73540=21`, so the RTL **does** reach
+`0o73540` 21 times.  It still never reaches `0o74605`:
+
+```text
+L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=249853250 pc=0o71267
+             retired=35267685
+```
+
+The reason is the **interrupted task**.  `0o73540` returns to `0o1223`,
+which does an IRET through M33.  In SIMH M33 = `0o10112` (the monitor
+task that calls `0o5536` and later `0o74602`); in the RTL M33 =
+`0o71073` (the user job that scans `0o1530`).  The RTL therefore resumes
+the user job instead of the monitor.
+
+The task at `0o71073` is loaded from `dubdrum2.bin` zone 0o40 and is a
+**real user job**; SIMH's task at this point is the idle/monitor loop at
+`0o72172` (`XTA COUNT, ARX BIT1, ATX COUNT, AEX MAXCOUNT, U1A`).  The
+remaining divergence is therefore **which task the OS dispatches**, not
+the `0o1530` table and not a missing `033` DMA completion.
+
+### 5. Next blocker
+
+The next item is the **job/task dispatch state** that makes the RTL run
+the drum-zone-0o40 user job while SIMH runs the monitor/idle task.  The
+candidate inputs are the DD page-0 job table (`0o1530..0o1571`) and the
+task queue words at `0o1500..0o1523`; the RTL table is missing the
+descriptors at `0o1541`/`0o1571` and retains the pult image at
+`0o1531..0o1534`/`0o1564..0o1570`.  The `0o5500` slow-clock gate and the
+`0o73540` service routine themselves are now confirmed to execute.
+
+No `!!!` was reached in this branch; `CONSOLE_5710` and
+`DISKCMD_74605` remain 0.
