@@ -1286,3 +1286,173 @@ descriptors at `0o1541`/`0o1571` and retains the pult image at
 
 No `!!!` was reached in this branch; `CONSOLE_5710` and
 `DISKCMD_74605` remain 0.
+
+## Task/M33 divergence: corrected memory analysis and boot-switch fix
+
+Branch `opt/task`, worktree `C:\projects\b6-rtl-ee-opt-task`, base `7d8f932`.
+No P&R, no commit.
+
+### 1. The `0o71000` "memory divergence" is not real
+
+The previous section compared SIMH's `examine` output with the RTL physical
+memory dump and concluded that SIMH had data at `0o71073` while the RTL had
+code.  That comparison was invalid for three reasons:
+
+* SIMH prints a 48-bit word as four octal groups.  The "`0o71073 = 0o240`,
+  `0o71074 = 0o40`" observation read only the first group of
+  `0240 0003 0010 5141` and `0040 0006 0036 0152`.  The full 48-bit words are
+  `0o240000300105141` / `0o40000600360152`, exactly the RTL values
+  `0x0A0003008A61` / `0x02000601E06A`.
+* `examine` prints `1531: thru 1534: same as above` for repeated values.  The
+  previous section read that as ``0o1531..0o1534 = 0``.  It means the values
+  are the **same as `0o1530`**, i.e. all `1`.  SIMH therefore keeps the pult
+  `1`s at `0o1531..0o1534` and `0o1564..0o1570` too.  The job table is not
+  different.
+* SIMH's `examine` is a virtual access through the TLB; the RTL dump is
+  physical.  At `0o5446` SIMH has `M21 = 0o2013` (physical mode) but the
+  read path still applies `TLB[addr >> 10]`, so virtual and physical views can
+  differ when page 0 is remapped.
+
+A direct side-by-side comparison of SIMH at `0o74605` with the RTL 250M dump
+shows the same user overlay: `0o71000..0o71777` is the block copied from
+`0o60000..0o67777` (drum zone `0o270`/`0o30`) in both machines.  The only
+differences are later job-state writes (`0o1516`, `0o1530`, `0o1541`,
+`0o1571`) that the RTL writes while running the overlay.
+
+### 2. Both machines dispatch the `0o71073` overlay
+
+A full SIMH debug trace (`probe_boot.trace`, pristine images) shows that SIMH
+also sets `M33 = 0o71073`, at the `0o1463 STI 00033` context restore:
+
+```text
+01462 R: sti 32   Memory Read [05146] = 0o71073   ; task context word
+01463 L: sti 33   M33 = 0o71073
+```
+
+The context block is at `0o5145..0o5153`, not the low `0o333` idle block.
+SIMH then runs `0o71073`, returns to the monitor and later has
+`M33 = 0o10112` at `0o74605`.  The RTL runs the same overlay but never
+returns: it loops in the `0o71264` channel scan
+(`L1VL_FIRST_71073 cyc=113348372`, top PCs `0o71314..0o71327`).  The M33
+difference in the previous table is therefore a **later snapshot** of a
+stuck task, not the first cause.
+
+### 3. Confirmed harness bug: boot switch register 7
+
+`verilator/l1vl/sim_l1vl_main.cpp` restored the **pult** TR7
+(`0o0000000001401200`, the drum КУС) after the pult instead of the
+`BUILD/boot_dubna-25.b6` switch register 7
+(`0000 0300 0140 1200` = `0o0000030001401200`).  The missing `0300` group is
+the machine/dispatcher configuration (bits 35:24, including the dispatcher
+instance and the КУС used when the monitor calls the dispatcher from disk).
+The fix:
+
+```cpp
+static const uint64_t TR7_BOOT = 0x0000C0060280ULL;  // 0o0000030001401200
+```
+
+Directed regression: `tests/test_l1vl_boot_images.py::
+test_boot_switch_registers_match_b6` parses `boot_dubna-25.b6` and checks all
+seven `TRn_BOOT` constants.  It fails on the previous value and passes now.
+
+### 4. Image provenance: the SIMH drums are read/write
+
+The SIMH drum units are attached `-e` and the DD selftest writes test
+patterns into `BUILD/data/base/dubdrum1.bin`/`dubdrum2.bin`.  A later
+`boot-extract` then bakes those patterns into `dd-drum25.hex`.  The tracked
+golden images are `dubdrum2.bin = d856aec8...` and
+`dubdrum1.bin = 9a92e3fa...` (`docs/traces/os-dubna/manifest.json`); the
+working copies are `9ed31ba2...`/`84cccb6d...` after a SIMH run, and the old
+`dd-drum25.hex` differed in 3072 words (the last three DD zones,
+`0o300..0o302`, were the `E739CE739CE7` selftest pattern instead of the
+image data).
+
+`verilator/l1vl/run_l1vl.ps1` now checks the drum SHA-256 against the golden
+manifest, recovers the pristine blobs from the os-dubna git HEAD when the
+working copy is dirty, and regenerates `dd-drum25.hex` from the pristine
+drum.  `tests/test_l1vl_boot_images.py` pins this
+(`test_dd_extract_has_no_selftest_pattern`,
+`test_run_script_guards_image_provenance`).  This is reproducibility hygiene;
+it does **not** by itself change the `0o71073` dispatch (the pristine run
+still enters `0o71073` at cycle 113,348,372).
+
+### 5. New L1 result (pristine images + TR7 fix)
+
+The full 250M-cycle run (`run_l1vl.ps1`, pristine images, TR7 fix) gives:
+
+```text
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=249853250 pc=0o71322 h=0
+             retired=35269505
+L1VL_FIRST_71073 cyc=113348372 retired=13361314
+L1VL_TIMER_TOTAL ticks=8817 irq_rises=6180
+L1VL_BR_TOTAL hit5523=685 hit73540=21
+L1VL_KEY DD_ENTRY=738 K_501=12274 DISP_4074=12274
+         CONSOLE_5710=0 DISKCMD_74605=0 EXT_5446=1026
+L1VL_TOP_PC 0o71315=1484331 0o71266=1484257 0o71326=1484254
+            0o71327=1484188 0o71325=1484076 0o71314=1484041
+L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
+            first_tty=0 tty_chars=0 dmas=16388 retired=35269505
+            cycles=250000000
+L1VL_CONSOLE_TEXT ""
+L1VL_TTY_TEXT ""
+```
+
+The TR7 switch value is now faithful, but the `0o71073` overlay still runs and
+still loops in `0o71264`; no console character is produced.  The image and
+switch fixes are necessary (the previous values were wrong) but not
+sufficient.
+
+### 6. Next blocker: the overlay's saved PSW / descriptor inputs
+
+At 114M the RTL physical page 0 has (SIMH at `0o74605` in parentheses):
+
+```text
+0o1516 = 0o2003   (0o2013)   <<< PSW bit 0o10 (ПоК) missing
+0o1530..0o1534 = 1          (1)
+0o1541 = 0        (0o260000000)
+0o1563 = 1        (1)
+0o1564..0o1570 = 1          (1)
+0o1571 = 0        (0o37160000000)
+```
+
+`0o1516` is written by the interrupt entry at `0o1420`:
+
+```text
+0o1416  XTA 6        ; A = TR6 = 7417 7777 0000 0160
+0o1416  ASN 103      ; shift right 0o103 (67) > 48 -> A = 0
+0o1417  AAX 754      ; A += Mem[0o754] (= 0o10 in both images)
+0o1417  ATX 2114     ; Mem[0o2114] = A (SIMH: 0o10)
+0o1420  AOX 4021     ; A |= Mem[0o4021] (= 0o2003 in both)
+0o1420  ATX 1516     ; Mem[0o1516] = 0o2013 in SIMH, 0o2003 in RTL
+```
+
+SIMH's `AAX 754` adds 0o10; the RTL's does not.  The preceding `0o1414
+MOD 101` has loaded `M20 = Mem[0o101] & 0o77777 = 0o70547` in both images,
+so the effective address of `AAX 754` depends on the MOD/`ApplyC` state
+(`0o754` vs `0o754 + 0o70547 = 0o71523`).  The next focused check is the
+`MOD`/`AAX` effective address and the `RUU_MOD_RK` bit in the pipe core; the
+`0o71523` word itself is identical in the SIMH and RTL overlay.
+`0o1541`/`0o1571` are the job descriptors the `0o71073` overlay reads; SIMH
+has non-zero descriptors by the time the overlay runs, the RTL has zero.
+
+The next investigation is therefore the source of the `0o10` bit in the
+interrupt-entry PSW (the `0o1414..0o1420` path) and the writer of
+`0o1541`/`0o1571` before the first `0o71073` dispatch.  These are the inputs
+that make the overlay return in SIMH but loop in the RTL.  Everything else
+(drum/page mapping, the `0o60000 -> 0o70000` overlay copy, the pult
+`1` bitmap, and the `0o5500` gate) is now confirmed identical.
+
+### 7. Tests
+
+* `python -m pytest tests/test_l1vl_boot_images.py` -> 4 passed
+  (image provenance, no DD selftest pattern, `.b6` switch registers, script
+  guard).
+* Baseline subset (core lockstep, isa sweep, core_pipe_mmu, random,
+  native_io, pult, os_media, os_boot, fetch_redirect, mem128k, irq_native,
+  native_supervisor_return, native_dispatch, cpu_top, machine_pipe):
+  56 passed, 22 skipped.  The only failure is
+  `test_besm6_mem_sim128k.py::...` with the pre-existing
+  iverilog/vvp `0xC0000135` DLL environment issue, not an RTL regression.
+
+No `!!!` is reached in this branch; `CONSOLE_5710` and `DISKCMD_74605` remain
+0.

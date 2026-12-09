@@ -34,6 +34,11 @@ param(
     [uint64]$GrpLogLimit = 64,
     [string]$Images = "",
     [switch]$RegenImages,
+    # Emergency escape hatch for experiments: boot a drum image that does not
+    # match the golden SIMH manifest.  This is NOT reproducible and is exactly
+    # what silently corrupted earlier L1 runs (see the image-provenance guard
+    # below), so it is off by default.
+    [switch]$AllowDirtyImages,
     [switch]$Quiet
 )
 
@@ -50,17 +55,111 @@ if (-not (Test-Path -LiteralPath $Exe)) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not $Images) { $Images = Join-Path $OutDir "images" }
 $Manifest = Join-Path $Images "l1-boot-manifest.json"
-if ($RegenImages -or -not (Test-Path -LiteralPath $Manifest)) {
+
+# ---------------------------------------------------------------------------
+# Image-provenance guard.
+#
+# The OS Dubna SIMH drum images are attached read/write: every SIMH boot (and
+# every DD selftest it runs) writes test patterns into the working copies under
+# BUILD/data/base.  A later `boot-extract` then bakes those test patterns into
+# dd-drum25.hex, and the L1 harness boots a different machine than the golden
+# trace.  The golden hashes are recorded in docs/traces/os-dubna/manifest.json.
+# Always derive the boot images from a source whose SHA-256 matches the golden
+# manifest; if the working copy is dirty, recover the pristine blob from the
+# os-dubna git HEAD instead of silently booting contaminated data.
+# ---------------------------------------------------------------------------
+$GoldenManifest = Join-Path $Repo "docs/traces/os-dubna/manifest.json"
+$GoldenDrum2 = $null
+$GoldenDrum1 = $null
+if (Test-Path -LiteralPath $GoldenManifest) {
+    $g = Get-Content -Raw -LiteralPath $GoldenManifest | ConvertFrom-Json
+    $GoldenDrum2 = $g.images.'dubdrum2.bin'.sha256.ToLowerInvariant()
+    $GoldenDrum1 = $g.images.'dubdrum1.bin'.sha256.ToLowerInvariant()
+}
+
+if (-not $env:OSDUBNA_IMAGES) {
+    $SourceImages = "C:\projects\os-dubna\BUILD\data\base"
+} else {
+    $SourceImages = $env:OSDUBNA_IMAGES
+}
+$SrcDrum2 = Join-Path $SourceImages "dubdrum2.bin"
+$SrcDrum1 = Join-Path $SourceImages "dubdrum1.bin"
+$SrcDisk9 = Join-Path $SourceImages "disk9.bin"
+
+function Get-Sha256([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+$SrcDrum2Sha = Get-Sha256 $SrcDrum2
+$SrcDrum1Sha = Get-Sha256 $SrcDrum1
+$Dirty = $false
+if ($GoldenDrum2) {
+    if ($SrcDrum2Sha -ne $GoldenDrum2) { $Dirty = $true }
+} elseif (-not $SrcDrum2Sha) {
+    throw "drum image not found: $SrcDrum2"
+}
+if ($GoldenDrum1 -and $SrcDrum1Sha -ne $GoldenDrum1) { $Dirty = $true }
+
+$BootDrum2 = $SrcDrum2
+$BootDrum1 = $SrcDrum1
+$BootDisk9 = $SrcDisk9
+if ($Dirty) {
+    if ($AllowDirtyImages) {
+        Write-Warning "drum SHA-256 $SrcDrum2Sha != golden $GoldenDrum2; using dirty image (-AllowDirtyImages)"
+    } else {
+        $OsRepo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $SourceImages))
+        $Git = Get-Command git -ErrorAction SilentlyContinue
+        if (-not $Git) {
+            throw ("drum image is dirty ($SrcDrum2Sha != golden $GoldenDrum2) and git " +
+                   "is unavailable to recover the pristine blob from $OsRepo")
+        }
+        $Pristine = Join-Path $Images "pristine-src"
+        New-Item -ItemType Directory -Force -Path $Pristine | Out-Null
+        foreach ($f in @("dubdrum1.bin", "dubdrum2.bin")) {
+            $dest = Join-Path $Pristine $f
+            # cmd redirection is byte-preserving; PowerShell `>` is not.
+            & cmd /c "git -C `"$OsRepo`" show HEAD:BUILD/data/base/$f > `"$dest`""
+            if ($LASTEXITCODE -ne 0) { throw "git show HEAD:BUILD/data/base/$f failed" }
+        }
+        $BootDrum2 = Join-Path $Pristine "dubdrum2.bin"
+        $BootDrum1 = Join-Path $Pristine "dubdrum1.bin"
+        if ((Get-Sha256 $BootDrum2) -ne $GoldenDrum2) {
+            throw "recovered drum2 does not match golden SHA-256 $GoldenDrum2"
+        }
+        if ($GoldenDrum1 -and (Get-Sha256 $BootDrum1) -ne $GoldenDrum1) {
+            throw "recovered drum1 does not match golden SHA-256 $GoldenDrum1"
+        }
+        Write-Host "images: working drum is dirty; using pristine git HEAD blobs"
+    }
+}
+
+$NeedRegen = $RegenImages -or -not (Test-Path -LiteralPath $Manifest) -or $Dirty
+if (-not $NeedRegen -and (Test-Path -LiteralPath $Manifest)) {
+    $old = Get-Content -Raw -LiteralPath $Manifest | ConvertFrom-Json
+    $odd = $old.artifacts | Where-Object { $_.role -eq "dd-drum25" } | Select-Object -First 1
+    if ($GoldenDrum2 -and (-not $odd -or $odd.source_sha256.ToLowerInvariant() -ne $GoldenDrum2)) {
+        $NeedRegen = $true
+    }
+}
+if ($NeedRegen) {
     New-Item -ItemType Directory -Force -Path $Images | Out-Null
-    & $Python -X utf8 (Join-Path $Repo "tools/osdubna_images.py") boot-extract --out $Images
+    & $Python -X utf8 (Join-Path $Repo "tools/osdubna_images.py") boot-extract `
+        --drum $BootDrum2 --disk $BootDisk9 --out $Images
     if ($LASTEXITCODE -ne 0) { throw "boot-extract failed ($LASTEXITCODE)" }
 }
 
 $m = Get-Content -Raw -LiteralPath $Manifest | ConvertFrom-Json
 $dd = $m.artifacts | Where-Object { $_.role -eq "dd-drum25" } | Select-Object -First 1
 if (-not $dd) { throw "manifest has no dd-drum25 artifact" }
+if ($GoldenDrum2 -and -not $AllowDirtyImages) {
+    if ($dd.source_sha256.ToLowerInvariant() -ne $GoldenDrum2) {
+        throw "boot-extract used a non-golden drum source_sha256 $($dd.source_sha256)"
+    }
+}
 $drum2 = $dd.source
-$drum1 = Join-Path (Split-Path -Parent $drum2) "dubdrum1.bin"
+$drum1 = if (Test-Path -LiteralPath $BootDrum1) { $BootDrum1 } else {
+    Join-Path (Split-Path -Parent $drum2) "dubdrum1.bin" }
 $ddHex = Join-Path $Images "dd-drum25.hex"
 $ms21Hex = Join-Path $Images "ms-drum21.hex"
 $ms22Hex = Join-Path $Images "ms-drum22.hex"

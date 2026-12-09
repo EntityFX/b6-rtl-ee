@@ -41,7 +41,11 @@ static const uint64_t TR3_BOOT = 0x000000000000ULL;
 static const uint64_t TR4_BOOT = 0x000000FFFFFFULL;
 static const uint64_t TR5_BOOT = 0x000001000000ULL;
 static const uint64_t TR6_BOOT = 0x00F0FFFF000070ULL;
-static const uint64_t TR7_BOOT = 0x000000060280ULL;
+// BUILD/boot_dubna-25.b6, switch register 7: 0000 0300 0140 1200.
+// The 0300 group (bits 35:24) is the machine/task configuration; dropping it
+// (the previous 0x000000060280 value) leaves the OS configuring a different
+// machine and scheduling the user overlay 0o71073 instead of the monitor.
+static const uint64_t TR7_BOOT = 0x0000C0060280ULL;  // 0o0000030001401200
 
 static const int DD_ZONE = 0240;   // drum 25 in dubdrum2.bin (octal 240)
 static const int MS21_ZONE = 4;    // disk9 physical zones 4..35
@@ -307,7 +311,7 @@ public:
     // 0o2027/0o2030..0o2032 and 0o700xx are the OS software-interrupt
     // (imitation) pending masks; 0o77537 is the 0140 phase index and
     // 0o77540..0o77633 the 60-cell line-state table.
-    static const int WATCH_N = 39;
+    static const int WATCH_N = 58;
     const int watch_addr[WATCH_N] = {
         1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045,
         1049, 1050, 70027, 70030, 70031, 0x1C0 /*=0o700*/, 0x1C1 /*=0o701*/,
@@ -319,8 +323,24 @@ public:
         0x360 /*=0o1540*/, 0x361 /*=0o1541*/, 0x362 /*=0o1542*/,
         0x363 /*=0o1543*/, 0x364 /*=0o1544*/,
         // 0o5500 service-gate words.
-        0753, 0757, 02510, 03524, 03525, 05533};
+        0753, 0757, 02510, 03524, 03525, 05533,
+        // Task/page witnesses: the pult loads page 28 (0o70000) from drum
+        // zone 0o274.  A later write of that page is the task-selection
+        // divergence, so every change is traced with the DMA state.
+        070000, 070200, 071000, 071073, 071074, 060000, 076000,
+        // Job table tail / descriptor words SIMH initialises.
+        01564, 01570, 01571, 01563,
+        // Saved-context stack area seen by the 0o1463 STI 00033.
+        01525, 01526, 01527, 01542,
+        // Task-context block at 0o333 (saved PC) / 0o335 (saved PSW).
+        0332, 0333, 0334, 0335};
     uint64_t watch_val[WATCH_N] = {};
+    // Supervisor register witnesses: M33 is the IRET target that decides the
+    // resumed task, M11 is the legacy four-bit truncation witness, M32/M27
+    // are the ERET/SPSW halves of the same context restore.
+    uint16_t prev_m11 = 0, prev_m27 = 0, prev_m32 = 0, prev_m33 = 0;
+    bool m_watch_init = false;
+    uint64_t m33_changes = 0;
     // 60-word line-state table watch (one 48-bit word per bit cell).
     uint64_t phase_tab[64] = {0};
     bool phase_tab_init = false;
@@ -419,6 +439,9 @@ public:
     bool preloop_dumped = false;
     uint64_t hit_71264 = 0;
     bool dumped_71 = false;
+    bool first_71073 = false;
+    bool first_72613 = false;
+    uint64_t sti33_hits = 0;
     bool early_chan_dump = false;
     // 0o5523 U1A(M15): taken -> return to the interrupted task (0o1223);
     // not taken -> run the disk/console service at 0o73540.  Log the A and
@@ -838,13 +861,37 @@ public:
                 if (!is_chan && cyc <= 82000000ULL) continue;
                 uint64_t w = rtl_mem(watch_addr[wi]);
                 if (w != watch_val[wi]) {
-                    std::printf("L1VL_WATCH cyc=%llu k=0o%o h=%d addr=0o%o "
-                                "data=0x%012llX\n",
-                                static_cast<unsigned long long>(cyc),
-                                static_cast<unsigned>(last_k),
-                                static_cast<int>(last_h),
-                                static_cast<unsigned>(watch_addr[wi]),
-                                static_cast<unsigned long long>(w));
+                    if (is_chan) {
+                        std::printf("L1VL_WATCH cyc=%llu k=0o%o h=%d addr=0o%o "
+                                    "data=0x%012llX op=0o%o ea=0o%o a=0x%012llX "
+                                    "dstate=%d dphase=%d dbase=0o%o dzone=0o%o "
+                                    "didx=%d dcount=%d src=%d mctrl=%d host=%d\n",
+                                    static_cast<unsigned long long>(cyc),
+                                    static_cast<unsigned>(last_k),
+                                    static_cast<int>(last_h),
+                                    static_cast<unsigned>(watch_addr[wi]),
+                                    static_cast<unsigned long long>(w),
+                                    static_cast<unsigned>(last_op),
+                                    static_cast<unsigned>(last_ea),
+                                    static_cast<unsigned long long>(last_a),
+                                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_state),
+                                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_phase),
+                                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_data_base),
+                                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_zone),
+                                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_idx),
+                                    static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_data_count),
+                                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_src_media),
+                                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__d_media_ctrl),
+                                    static_cast<int>(top->rootp->besm6_native_soc_top__DOT__host_pending_q));
+                    } else {
+                        std::printf("L1VL_WATCH cyc=%llu k=0o%o h=%d addr=0o%o "
+                                    "data=0x%012llX\n",
+                                    static_cast<unsigned long long>(cyc),
+                                    static_cast<unsigned>(last_k),
+                                    static_cast<int>(last_h),
+                                    static_cast<unsigned>(watch_addr[wi]),
+                                    static_cast<unsigned long long>(w));
+                    }
                     watch_val[wi] = w;
                     if (is_chan && cyc < 82000000ULL && !early_chan_dump) {
                         early_chan_dump = true;
@@ -867,6 +914,47 @@ public:
                         }
                     }
                 }
+            }
+        }
+
+        // Supervisor context registers: M11/M27/M32/M33.  M33 is the IRET
+        // target (the resumed task); the OS writes it from the saved context
+        // stack at 0o1463 STI 00033.  Trace every change so the task choice is
+        // attributable to a committed instruction (last_k/last_h/last_a).
+        {
+            auto mreg = [&](int idx) -> uint16_t {
+                return static_cast<uint16_t>(
+                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[idx] & 0x7FFF);
+            };
+            uint16_t m11 = mreg(011), m27 = mreg(027), m32 = mreg(032), m33 = mreg(033);
+            uint16_t m17 = mreg(015);  // decimal index 15 == octal 017 (stack pointer)
+            if (!m_watch_init) {
+                prev_m11 = m11; prev_m27 = m27; prev_m32 = m32; prev_m33 = m33;
+                m_watch_init = true;
+            }
+            // M11 alone is noise (loop counters); only the context registers
+            // M27/M32/M33 decide the resumed task.
+            if (m27 != prev_m27 || m32 != prev_m32 || m33 != prev_m33) {
+                ++m33_changes;
+                if (m33_changes <= 4096) {
+                    std::printf("L1VL_MREG cyc=%llu k=0o%o h=%d op=0o%o "
+                                "ea=0o%o a=0x%012llX m11=0o%o m17=0o%o "
+                                "m27=0o%o m32=0o%o m33=0o%o psw=0o%o sup=%d "
+                                "stack=0o%o\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(last_k),
+                                static_cast<int>(last_h),
+                                static_cast<unsigned>(last_op),
+                                static_cast<unsigned>(last_ea),
+                                static_cast<unsigned long long>(last_a),
+                                static_cast<unsigned>(m11), static_cast<unsigned>(m17),
+                                static_cast<unsigned>(m27),
+                                static_cast<unsigned>(m32), static_cast<unsigned>(m33),
+                                static_cast<unsigned>(last_psw),
+                                static_cast<int>(top->mmu_supervisor_o),
+                                static_cast<unsigned>(rtl_mem((m17 - 1) & 077777)));
+                }
+                prev_m11 = m11; prev_m27 = m27; prev_m32 = m32; prev_m33 = m33;
             }
         }
 
@@ -1138,6 +1226,62 @@ public:
                              last_psw, last_key};
             ring_wr = (ring_wr + 1) % RING_N;
             if (ring_cnt < RING_N) ++ring_cnt;
+
+            auto dump_ring = [&](const char* tag, int n) {
+                std::printf("L1VL_%s_RING %d\n", tag, n);
+                int start = (ring_cnt == RING_N) ? ring_wr : 0;
+                int first = (ring_cnt > n) ? (ring_cnt - n) : 0;
+                for (int i = first; i < ring_cnt; ++i) {
+                    const RingEntry& e = ring[(start + i) % RING_N];
+                    std::printf("L1VL_%s_PC cyc=%llu k=0o%o h=%d op=0o%o "
+                                "a=0x%012llX ea=0o%o mem=0x%012llX psw=0o%o\n",
+                                tag,
+                                static_cast<unsigned long long>(e.cyc),
+                                static_cast<unsigned>(e.k),
+                                static_cast<int>(e.h),
+                                static_cast<unsigned>(e.op),
+                                static_cast<unsigned long long>(e.a),
+                                static_cast<unsigned>(e.ea),
+                                static_cast<unsigned long long>(rtl_mem(e.ea)),
+                                static_cast<unsigned>(e.psw));
+                }
+            };
+
+            // The first user-area task dispatch: whoever enters 0o71073 first
+            // decides whether the RTL resumes the user job instead of the
+            // monitor/idle task.  Dump the preceding commits.
+            if (!first_71073 && last_k == 071073 && last_h == 0) {
+                first_71073 = true;
+                std::printf("L1VL_FIRST_71073 cyc=%llu retired=%llu\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(top->retired_o));
+                dump_ring("FIRST71073", 120);
+            }
+            if (!first_72613 && last_k == 072613 && last_h == 0) {
+                first_72613 = true;
+                std::printf("L1VL_FIRST_72613 cyc=%llu retired=%llu\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(top->retired_o));
+            }
+
+            // 0o1463 STI 00033: the context restore pops the next M33 (IRET
+            // target) from the task stack at M17-1.  Print the source word.
+            if (last_k == 01463 && last_h == 0) {
+                ++sti33_hits;
+                if (sti33_hits <= 4096) {
+                    uint16_t m17 = static_cast<uint16_t>(
+                        top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[015] & 0x7FFF);
+                    std::printf("L1VL_STI33 cyc=%llu m17=0o%o stack=0o%o "
+                                "m33=0o%o m32=0o%o m27=0o%o a=0x%012llX\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned>(m17),
+                                static_cast<unsigned>(rtl_mem(m17 & 077777)),
+                                static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[033] & 0x7FFF),
+                                static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[032] & 0x7FFF),
+                                static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[027] & 0x7FFF),
+                                static_cast<unsigned long long>(last_a));
+                }
+            }
 
             if ((last_k == 05523 && last_h == 0) || (last_k == 073540 && last_h == 0)) {
                 const bool at5523 = (last_k == 05523);
