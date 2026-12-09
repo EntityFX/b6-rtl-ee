@@ -62,6 +62,54 @@ python -X utf8 tools/hybrid_dub_subset.py --run `
 Скрипт печатает таблицу, при `--markdown-out <path>` — пишет фрагмент в файл,
 и возвращает ненулевой код, если хотя бы один job не `PASS`.
 
+## Whetstone hosted baseline (2026-12-08, артефакты)
+
+Whetstone — FP-нагрузка на том же **hosted**-гибриде (не native OS, не media
+signoff). Строки различаются версией ядра (4-stage golden-core vs EX1/EX2 M3.1)
+и, соответственно, исполняемым файлом.
+
+| Прогон | exe | `--fp-tolerance` | Статус | retired | cycles | CPI | rtl s | Артефакт |
+|---|---|---:|---|---:|---:|---:|---:|---|
+| golden-core (4-stage) | `hybrid/dist` | нет | **BLOCKED**: STOP, но memory/output FP-mismatch | 4 429 759 | 12 735 682 | 2.875 | 153.9 | `whetstone-20261208-010237/run-20261208-010237-34944/summary.json` |
+| M3.1 (EX1/EX2) | `hybrid-pipe-m31` | `1e-8` | **WITHIN_TOLERANCE** (max rel 1.63e-9) | 4 429 759 | 16 885 553 | 3.812 | 181.3 | `whet-m31-20261208-124445/run-20261208-124527-12064/summary.json` |
+
+Как читать:
+
+- `retired` одинаков (4 429 759) — это одна и та же программа; различаются
+  только циклы/CPI.
+- Строка golden-core — это **сохранившийся артефакт без допуска**: программа
+  дошла до STOP, состояние точное, но память/вывод расходятся из-за
+  FP-нормализации. В `docs/performance.md` golden-core помечен
+  `WITHIN_TOLERANCE`; артефакта golden-core *с* допуском не сохранилось,
+  поэтому здесь показан именно BLOCKED-без-допуска, чтобы не заявлять
+  непроверенное. Для `WITHIN_TOLERANCE` нужен `--fp-tolerance 1e-8` (как в
+  прогоне M3.1).
+- CPI 2.875 → 3.812 (**+32.6 %**) — цена EX1/EX2 на FP-коде; это **hosted**
+  числа, P&R/fmax здесь не измеряются.
+
+Воспроизведение (длинный прогон, не для фонового окна; ~150–180 s RTL):
+
+```powershell
+python -X utf8 tools/dub_regression.py --out-root "$env:TEMP\opencode\bg-whet" `
+  --only whetstone-baseline --fp-tolerance 1e-8 --sim-timeout 1200 `
+  --hybrid-exe "$env:TEMP\opencode\vlmachine\hybrid-pipe-m31\build\Vbesm6_machine_tb.exe"
+```
+
+## C#-покрытие `.dub` (2026-12-08)
+
+Агрегат прогона `tools/csharp_all_dubs.py` (референс — C#-хост, **не** машина
+и **не** native OS):
+
+| Лимит | OK | LIMIT | TOOL_ERROR | Время | Артефакт |
+|---|---:|---:|---:|---:|---|
+| 100 млн | **162** | **15** | **17** | 78.5 s | `%TEMP%\opencode\cs-batch-100m\summary.json` |
+
+162/194 = 83.5 % примеров доходят до STOP в C#. `whetstone-baseline` входит в
+OK (4 429 759 инструкций, STOP); `whetstone-longbottom*` — в LIMIT. Разбивка по
+категориям и 17 TOOL_ERROR — [`csharp-coverage.md`](csharp-coverage.md).
+
+Это **hosted**-данные: ни native OS/`!!!`, ни RTL-signoff, ни fmax.
+
 ## Что это НЕ доказывает
 
 - Не native OS boot и не `!!!`: диспетчеризация консоли OS Dubna на этом
