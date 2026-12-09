@@ -460,7 +460,7 @@ module besm6_core (
   // ReturnFromInterrupt operation, not a new extracode vector.  Outside
   // supervisor mode the historical RTL vector behavior is preserved so no
   // existing machine changes behavior.
-  assign sup_ret_instr = (opcode == OP_IJ) && (sup_mode != 2'd0);
+  assign sup_ret_instr = (opcode == OP_IJ) && privileged_eff;
   assign sup_ret_take = retire_o && sup_ret_instr && !dbg_abort && !fault_i &&
                         !trap_any && !d_halted && !ext_halt && !ext_trap &&
                         !ext_unsupported && !ext_vector_valid_eff;
@@ -1062,7 +1062,7 @@ module besm6_core (
 
     unique case (d_m_source)
       MS_ZERO:     m_next = 15'd0;
-      MS_FIELD:    m_next = c_applied_addr;
+      MS_FIELD:    m_next = ea_field;   // VTM: raw field, no ApplyC
       MS_EFF:      m_next = effective_addr_o;
       MS_A_LOW:    m_next = a_o[14:0];
       MS_INDEX_M:  m_next = selected_m;

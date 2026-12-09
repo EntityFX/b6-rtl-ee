@@ -282,11 +282,14 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_S33  = 27;   // 033
     localparam int OP_ATI  = 32;
     localparam int OP_ITA  = 34;
+    localparam int OP_MTJ  = 36;
     localparam int OP_VTM  = 68;
+    localparam int OP_WTC  = 67;
     localparam int OP_UTM  = 69;
     localparam int OP_UJ   = 72;
     localparam int OP_IJ   = 74;
     localparam int OP_STOP = 75;
+    localparam int OP_V1M  = 77;
 
     int scenario;
     int cycles;
@@ -575,6 +578,44 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2010, 0, OP_VTM, 0, 15'o2003);
                 poke(15'o2011, 0, OP_UTM, 0, 15'o0003);
                 poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+            end
+            24: begin
+                // VTM sets I[r] from the raw address field.  ApplyC armed by
+                // the preceding WTC must not move the target: SIMH case 0240
+                // is M[reg] = addr, not addr + C.  Without this, the OS Dubna
+                // context save at 0o75142 sets M15 = 0o102 + C = 0o703 and
+                // overwrites the 0o700 one-hot dispatch table.
+                poke(15'o2010, 0, OP_WTC, 0, 15'o3002);   // C = 0o601, ApplyC
+                poke(15'o2010, 1, OP_VTM, 1, 15'o0102);   // M1 = 0o102 (not 0o703)
+                poke(15'o2011, 0, OP_STOP, 0, 15'd0);
+                mem[15'o3002] = 48'o601;
+            end
+            25: begin
+                // IRET is selected by supervisor privilege, not by the saved
+                // SupervisorMode tag.  RUU resets to РежЭ (supervisor) while
+                // arch_regs' sup_mode starts Mathematical; IJ reg=3 must still
+                // return through M[033].  This is the OS Dubna 0o1272 form.
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2060);  // M12 = return K
+                poke(15'o2010, 1, OP_MTJ, 12, 15'o33);    // M33 = M12
+                poke(15'o2011, 0, OP_IJ, 3, 15'd0);       // IRET -> 0o2060
+                poke(15'o2011, 1, OP_VTM, 7, 15'h0BAD);   // must not execute
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2060, 0, OP_VTM, 1, 15'o1234);   // return marker
+                poke(15'o2060, 1, OP_STOP, 0, 15'd0);
+            end
+            26: begin
+                // Back-to-back VTM -> V1M on the same index register.  The
+                // OS Dubna 0o1273 V1M 1274(M12) must observe the M12=0o13
+                // just written by 0o1271 VTM 13(M12); a stale EX value makes
+                // the branch fall through into the VJM 04371(M13) call and
+                // the monitor loops instead of continuing to the console.
+                poke(15'o2010, 0, OP_VTM, 12, 15'o2070);  // M12 = 0o2070
+                poke(15'o2010, 1, OP_V1M, 12, 15'o2070);  // taken iff M12 != 0
+                poke(15'o2011, 0, OP_VTM, 7, 15'h0BAD);   // not-taken marker
+                poke(15'o2011, 1, OP_VTM, 7, 15'h0BAD);
+                poke(15'o2012, 0, OP_STOP, 0, 15'd0);
+                poke(15'o2070, 0, OP_VTM, 1, 15'o1234);   // taken marker
+                poke(15'o2070, 1, OP_STOP, 0, 15'd0);
             end
             default: begin end
         endcase

@@ -144,7 +144,7 @@
     // the C# return operation, not a new extracode vector.  It forms no EA and
     // reads no operand; the saved M26/M27/M23 image restores K/H/ApplyC/mode.
     assign id_sup_ret_instr = if_id_valid_q && (id_opcode == OP_IJ) &&
-                              (sup_mode != 2'd0);
+                              mmu_supervisor;
 
     // The stack forms rely on the decoder's multi-transfer fields.  Checking
     // them here keeps every one of those decoder outputs live and turns a

@@ -405,7 +405,12 @@ module besm6_core_pipe_lockstep_tb;
         .boot_k_i(boot_k),
         .boot_h_i(boot_h),
         .clear_i(env_clear),
-        .privileged_i(1'b0),
+        // PROG=8 is the sparse canonical-opcode image.  The pipeline resets
+        // with RUU=РежЭ (supervisor) while besm6_core has no RUU register and
+        // defaults to privileged_i=0.  Seed the golden to the same supervisor
+        // context for that image so IJ/IRET and supervisor forms compare
+        // instruction semantics rather than reset-mode mismatch.
+        .privileged_i(prog == 8),
         .phase_fetch_i(1'b1),
         .fetch_valid_i(fetch_enable),
         .fetch_data_i(g_fetch_data),

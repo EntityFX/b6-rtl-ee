@@ -112,6 +112,11 @@ first `fast_clk` tick (default 0 keeps `CLK_DELAY=4000`).  It is a calibration
 knob for comparing against SIMH's calibrated real-time clock, not part of the
 documented timer model.
 
+`--console-drain-cycles=N` keeps the run alive for N cycles after the first
+parallel Consul (`033 0174/0175`) character, instead of stopping at the first
+line or at the `!!!` milestone.  It is used to capture the complete OS Dubna
+operator banner.
+
 ## Timer model (SIMH fast_clk)
 
 SIMH does not tie the interval timer to host or RTL clock cycles.  Its

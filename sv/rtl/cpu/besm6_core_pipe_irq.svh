@@ -11,7 +11,7 @@
     assign irq_next_h = ~ex_wb_h_q;
     assign wb_sup_ret_candidate = ex_wb_valid_q && ex_wb_supported_q &&
                                   (ex_wb_opcode_q == OP_IJ) &&
-                                  (sup_mode != 2'd0) && !ex_wb_extracode_q;
+                                  mmu_supervisor && !ex_wb_extracode_q;
     // Same block set as the golden core.  A blocked cause keeps irq_pending_q
     // set and is retried at the next RETIRE.  PSW БлПр (M21 bit 10, 0o2000)
     // masks external interrupts exactly like SIMH's `! (M[PSW] &

@@ -55,7 +55,13 @@
 
         unique case (ex2_m_source_q)
             MS_ZERO:     ex2_m_next = {ADDR_W{1'b0}};
-            MS_FIELD:    ex2_m_next = ex2_c_applied_q;
+            // VTM sets I[r] from the raw 15-bit address field.  Unlike a
+            // normal effective address it must not absorb ApplyC (SIMH
+            // besm6_cpu.c case 0240: M[reg] = addr).  The OS Dubna context
+            // save at 0o75142 relies on this: a stale C=0o601 from the
+            // preceding WTC must not move the scratch stack from 0o102 to
+            // the 0o700 one-hot dispatch table.
+            MS_FIELD:    ex2_m_next = ex2_ea_field_q;
             MS_EFF:      ex2_m_next = ex2_ea_q;
             MS_A_LOW:    ex2_m_next = ex2_a_q[ADDR_W-1:0];
             MS_INDEX_M:  ex2_m_next = ex2_selected_m_q;

@@ -81,6 +81,10 @@ struct Options {
     uint64_t dma_log_limit = 512;
     uint64_t grp_log_limit = 256;
     uint64_t tty_drain_cycles = 0;  // 0: stop on first decoded line-serial char
+    // Continue for N cycles after the first parallel Consul character (instead
+    // of stopping at the first newline / "!!!").  Used to capture the complete
+    // OS Dubna operator banner.
+    uint64_t console_drain_cycles = 0;
     uint64_t progress_every = 5000000ULL;
     bool quiet_dma = false;
 };
@@ -143,6 +147,7 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--dma-log-limit") o.dma_log_limit = parse_u64(need_val());
         else if (key == "--grp-log-limit") o.grp_log_limit = parse_u64(need_val());
         else if (key == "--tty-drain-cycles" || key == "TTY_DRAIN_CYCLES") o.tty_drain_cycles = parse_u64(need_val());
+        else if (key == "--console-drain-cycles" || key == "CONSOLE_DRAIN_CYCLES") o.console_drain_cycles = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
         else if (key == "--quiet-dma") o.quiet_dma = true;
         else if (key == "--help" || key == "-h") {
@@ -160,7 +165,9 @@ static Options parse_options(int argc, char** argv) {
                 "  --progress-every N\n"
                 "  --dma-log-limit N --grp-log-limit N --quiet-dma --trace PATH\n"
                 "  --tty-drain-cycles N (after the first decoded 0140 character;\n"
-                "                        default 0 stops immediately)\n");
+                "                        default 0 stops immediately)\n"
+                "  --console-drain-cycles N (after the first Consul 0174/0175\n"
+                "                        character; default 0 stops at !!! or EOL)\n");
             std::exit(0);
         } else {
             // Unknown option: leave it to Verilator's plusarg parser.
@@ -300,11 +307,12 @@ public:
     // 0o2027/0o2030..0o2032 and 0o700xx are the OS software-interrupt
     // (imitation) pending masks; 0o77537 is the 0140 phase index and
     // 0o77540..0o77633 the 60-cell line-state table.
-    static const int WATCH_N = 18;
+    static const int WATCH_N = 19;
     const int watch_addr[WATCH_N] = {
         1047, 1048, 2052, 2336, 2338, 2132, 2141, 456, 450, 1045,
-        1049, 1050, 70027, 70030, 70031, 0x1E0 /*=0o740*/, 0x1C1 /*=0o701*/, 0x1EA /*=0o752*/};
-    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        1049, 1050, 70027, 70030, 70031, 0x1C0 /*=0o700*/, 0x1C1 /*=0o701*/,
+        0x1C3 /*=0o703*/, 0x1EA /*=0o752*/};
+    uint64_t watch_val[WATCH_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     // 60-word line-state table watch (one 48-bit word per bit cell).
     uint64_t phase_tab[64] = {0};
     bool phase_tab_init = false;
@@ -322,6 +330,7 @@ public:
     uint64_t first_tty_cyc = 0;
     bool first_tty_seen = false;
     uint64_t tty_drain_cycles = 0;   // 0: stop on the first decoded character
+    uint64_t console_drain_cycles = 0;  // >0: keep running after first Consul char
     bool console_stop = false;
     bool cycle_limit = false;
     bool stopped = false;
@@ -474,6 +483,7 @@ public:
           pc_hist(32768, 0), key_hits(KEY_COUNT, 0) {
         init_pins();
         tty_drain_cycles = opt.tty_drain_cycles;
+        console_drain_cycles = opt.console_drain_cycles;
         int64_t first_tick = static_cast<int64_t>(opt.timer_instr_period) +
                              opt.timer_instr_phase;
         if (opt.timer_instr_period == 0)
@@ -733,12 +743,21 @@ public:
             if (!console_line.empty() || first_console_seen)
                 std::printf("L1VL_CONSOLE_LINE \"%s\"\n", console_line.c_str());
             console_line.clear();
-            if (first_console_seen) console_stop = true;
+            if (first_console_seen && console_drain_cycles == 0)
+                console_stop = true;
         }
-        if (console_chars - console_chars_at_first >= 200)
-            console_stop = true;
-        if (console_line.find("!!!") != std::string::npos)
-            console_stop = true;
+        if (console_drain_cycles != 0) {
+            // Banner capture mode: keep running for a fixed window after the
+            // first Consul character instead of stopping at the first line or
+            // at the "!!!" milestone.
+            if (cyc >= first_console_cyc + console_drain_cycles)
+                console_stop = true;
+        } else {
+            if (console_chars - console_chars_at_first >= 200)
+                console_stop = true;
+            if (console_line.find("!!!") != std::string::npos)
+                console_stop = true;
+        }
     }
 
     uint64_t console_chars_at_first = 0;
@@ -1154,6 +1173,7 @@ public:
                 osh_ring_wr = (osh_ring_wr + 1) % OSH_RING_N;
                 if (osh_ring_cnt < OSH_RING_N) ++osh_ring_cnt;
             }
+
         }
     }
 
