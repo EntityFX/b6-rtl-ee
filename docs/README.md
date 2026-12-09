@@ -113,6 +113,10 @@ in-flight документ. После его слияния `[planned]` зам�
   Gowin DDR3, адаптер 48-битное слово ↔ 256-битный beat (8-байтные слоты,
   маски, beat-кэш), карта 1 МиБ региона 128K, вендорные шаги и bring-up gate;
   проверен только адаптер с поведенческой моделью, не железо.
+- [`os-dubna-dd-source-map.md`](os-dubna-dd-source-map.md) — карта исходников
+  диспетчера DD (`besmdisp/*.dd*`): блок контекста `M33/M32/M27`, save/restore,
+  `TASKSAV`, `WAIT/LPWAIT/OPENWAIT`; привязка к адресам трасс по
+  последовательностям инструкций (адресной карты нет). Read-only справочник.
 - [`performance.md`](performance.md) §«Сведённые P&R/аналитические отчёты» —
   hold на `clk_pix`, fan-out, тайминговый гейт, готовность packer и board-top
   (бывшие `hold-109-analysis`, `fanout-report`, `timing-gate`,
