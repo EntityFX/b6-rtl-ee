@@ -43,6 +43,25 @@ EXT32_ENABLE=1 TIMER_RATE_HZ=300 TIMER_DIV=0
 PULT_SEQUENCER=1
 ```
 
+## Image provenance (read this before comparing L1 runs)
+
+The SIMH drum units are attached read/write.  A SIMH boot (and its DD
+selftest) permanently writes test patterns into
+`BUILD/data/base/dubdrum1.bin`/`dubdrum2.bin`; a later `boot-extract` then
+bakes them into `dd-drum25.hex`.  The tracked golden images are
+`dubdrum2.bin = d856aec8...` / `dubdrum1.bin = 9a92e3fa...`
+(`docs/traces/os-dubna/manifest.json`).  `run_l1vl.ps1` now:
+
+* compares the working drum SHA-256 with the golden manifest;
+* if dirty, recovers the pristine blobs from the os-dubna git HEAD into
+  `<images>/pristine-src` (never boots the dirty working copy);
+* regenerates `dd-drum25.hex` from the pristine drum and checks the
+  manifest `source_sha256`.
+
+`-AllowDirtyImages` is an explicit experiment-only escape hatch and is off by
+default.  `tests/test_l1vl_boot_images.py` pins the guard and the
+`BUILD/boot_dubna-25.b6` switch registers (including TR7 = `0o0000030001401200`).
+
 ## Build
 
 Requires the OSS CAD Suite Verilator and MinGW g++ (the same tools as the
