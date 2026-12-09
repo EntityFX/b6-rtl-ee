@@ -42,8 +42,8 @@ Dubna и **не** media signoff. Icarus full-RTL остаётся эталоно
 
 Дефолтный hosted-набор (`DEFAULT_JOBS`: без `examples/games/*` и
 `whetstone-baseline`), прогнан целиком на `hybrid-D` с `--jobs 2`:
-**13/13 PASS**, суммарно ≈21 мин. Во всех строках state/memory/output
-совпадают с C# (`mem=0`, `dout=ok`), статус `PASS`.
+**13/13 PASS**, суммарно 1723 s RTL / ≈15 мин wall (`--jobs 2`). Во всех
+строках state/memory/output совпадают с C# (`mem=0`, `dout=ok`), статус `PASS`.
 
 | Программа | Статус | retired | cycles | CPI |
 |---|---|---:|---:|---:|
