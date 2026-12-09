@@ -97,7 +97,8 @@ in-flight документ. После его слияния `[planned]` зам�
   и волны миграции A–G; перенос выполнен, корневые фасады удалены
   (89 `.sv` и 94 `.svh`-фрагмента).
 - [`verification.md`](verification.md) §5.2 — hybrid C++ media через DPI
-  (бывший `hybrid-media-dpi.md`).
+  (бывший `hybrid-media-dpi.md`); ограниченная hosted-регрессия `.dub` и её
+  воспроизводимый скрипт — [`hybrid-dub-regression.md`](hybrid-dub-regression.md).
 - [`menu-boot-proof.md`](menu-boot-proof.md) — simulation proof меню → drum 1 →
   SoC-stub; evidence к `boot.md` (временно остаётся до Wave 2).
 - [`pult.md`](pult.md) — пульт БЭСМ-6: ТР1–ТР7, запаянная программа 9,
