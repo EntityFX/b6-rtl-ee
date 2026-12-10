@@ -53,8 +53,11 @@ module besm6_core_pipe_mmu_tb;
     logic        ext_halt = 1'b0, ext_trap = 1'b0;
     logic        ext_done = 1'b0;
     logic        ext_native = 1'b1;
+    logic        ext_vector = 1'b0;
     logic        ext_busy, ext_done_o, ext_vec_valid, ext_super;
     logic [8:0]  ext_vec_addr;
+    logic        vec_seen;
+    logic [8:0]  vec_seen_addr;
 
     // Directed native-service observations for the 032/033 ABI scenarios.
     logic        svc_seen;
@@ -131,6 +134,19 @@ module besm6_core_pipe_mmu_tb;
         end
     end
 
+    // Guest-vector observation for the E50..E77 transfer scenarios.  With
+    // vector mode disabled the controller waits in EX_REQ for an external
+    // service (which only completes 032/033 here), so no vector appears.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            vec_seen      <= 1'b0;
+            vec_seen_addr <= 9'd0;
+        end else if (ext_vec_valid) begin
+            vec_seen      <= 1'b1;
+            vec_seen_addr <= ext_vec_addr;
+        end
+    end
+
     // Native 032/033 service: complete the request with a deterministic A
     // value on reads, and no A write on writes.
     always_ff @(posedge clk or posedge rst) begin
@@ -182,7 +198,7 @@ module besm6_core_pipe_mmu_tb;
         .ext_done_i(ext_done), .ext_a_i(ext_a_in), .ext_a_we_i(ext_a_we),
         .ext_r_i(ext_r_in), .ext_r_we_i(ext_r_we),
         .ext_halt_i(ext_halt), .ext_trap_i(ext_trap),
-        .ext_vector_i(1'b0), .ext_native_i(ext_native),
+        .ext_vector_i(ext_vector), .ext_native_i(ext_native),
         .ext_busy_o(ext_busy), .ext_done_o(ext_done_o),
         .ext_vector_valid_o(ext_vec_valid), .ext_vector_addr_o(ext_vec_addr),
         .ext_supervisor_o(ext_super),
@@ -294,12 +310,14 @@ module besm6_core_pipe_mmu_tb;
     localparam int OP_UTM  = 69;
     localparam int OP_UJ   = 72;
     localparam int OP_IJ   = 74;
+    localparam int OP_E70  = 56;   // 070: disk/drum extracode
     localparam int OP_STOP = 75;
     localparam int OP_V1M  = 77;
 
     int scenario;
     int cycles;
     int boot_addr;
+    int ext_vector_arg;
     bit trap_seen;
     logic [47:0] grp_wired_val;
 
@@ -332,8 +350,10 @@ module besm6_core_pipe_mmu_tb;
         psw_ret_h = 0;
         psw_val = 15'd0;
         grp_wired_val = 48'd0;
+        ext_vector_arg = -1;
         trap_seen = 1'b0;
         if ($value$plusargs("SCENARIO=%d", scenario)) ;
+        if ($value$plusargs("EXT_VECTOR=%d", ext_vector_arg)) ;
         if ($value$plusargs("USER_RET_K=%d", user_ret_k)) ;
         if ($value$plusargs("USER_RET_H=%d", user_ret_h)) ;
         if ($value$plusargs("PSW_RET_K=%d", psw_ret_k)) ;
@@ -747,6 +767,35 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2015, 0, OP_STOP, 0, 15'd0);
                 poke(15'o2015, 1, OP_STOP, 0, 15'd0);
             end
+            34: begin
+                // OS Dubna 0o23603: a supervisor MTJ that touches the
+                // 32-entry register file (`MTJ 020(14)`, i.e. M16 = M14),
+                // immediately followed by E70.  SIMH/reference takes the
+                // ordinary extracode supervisor vector 0o140+070 = 0o570.
+                // If the SoC leaves xc_vector_i low, E70 waits in EX_REQ for
+                // an external service that only completes 032/033 and the
+                // pipeline freezes with no retire.  EXT_VECTOR=1 is the
+                // reference routing; EXT_VECTOR=0 is the deadlock control.
+                ext_vector = (ext_vector_arg >= 0) ? ext_vector_arg[0] : 1'b1;
+                poke(15'o2010, 0, OP_VTM, 14, 15'o2460);  // M14 = vector marker
+                poke(15'o2010, 1, OP_MTJ, 14, 15'o020);   // M16 = M14 (high reg)
+                poke(15'o2011, 0, OP_VTM, 3, 15'd0);      // let MTJ commit
+                poke(15'o2011, 1, OP_VTM, 4, 15'd0);
+                poke(15'o2012, 0, OP_E70, 0, 15'o0);      // E70 -> vector 0o570
+                poke(15'o2012, 1, OP_STOP, 0, 15'd0);     // must not run
+                poke(15'o570, 0, OP_VTM, 7, 15'o6005);    // vector target marker
+                poke(15'o570, 1, OP_STOP, 0, 15'd0);
+            end
+            35: begin
+                // Supervisor MTJ writes a high register (M16 = M14) and the
+                // very next ITA reads it back.  ITA M[EA] with EA 0o20 selects
+                // the 32-entry supervisor file, so the read must observe the
+                // value MTJ published, not the stale committed M16.
+                poke(15'o2010, 0, OP_VTM, 14, 15'o1234);  // M14 = marker
+                poke(15'o2010, 1, OP_MTJ, 14, 15'o020);   // M16 = M14
+                poke(15'o2011, 0, OP_ITA, 0, 15'o020);    // A = M16
+                poke(15'o2011, 1, OP_STOP, 0, 15'd0);
+            end
             default: begin end
         endcase
 
@@ -797,7 +846,7 @@ module besm6_core_pipe_mmu_tb;
         end
 
         @(negedge clk);
-        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h m11=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h r=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h cycles=%0d",
+        $display("MMU_PIPE DONE scenario=%0d halted=%0d k=%0o h=%0d a=%h m1=%h m2=%h m3=%h m7=%h m9=%h m11=%h grp=%h kind=%0d page=%0d eret=%0o spsw=%h sup=%0d psw=%h ruu=%h r=%h mem6000=%h mem3001=%h svc_seen=%0d svc_op=%0d svc_ea=%0o svc_a=%h svc_a_we=%0d fhi=%h dhi=%h vec_seen=%0d vec_addr=%0o cycles=%0d",
                  scenario, halt, k, h, a,
                  m_flat[0 +: 15], m_flat[15 +: 15], m_flat[30 +: 15],
                  m_flat[90 +: 15], m_flat[120 +: 15], m_flat[150 +: 15],
@@ -805,7 +854,8 @@ module besm6_core_pipe_mmu_tb;
                  mmu_spsw, mmu_supervisor, mmu_psw, mmu_ruu, r,
                  mem[15'o6000], mem[15'o3001],
                  svc_seen, svc_opcode, svc_ea, svc_a, svc_a_we,
-                 fetch_hi_seen, data_hi_seen, cycles);
+                 fetch_hi_seen, data_hi_seen, vec_seen, vec_seen_addr,
+                 cycles);
         $finish;
     end
 endmodule

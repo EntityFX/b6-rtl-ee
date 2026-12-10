@@ -2311,28 +2311,13 @@ are visible at `0o1210 L` (`A=0o72172`, loaded from M33) and `0o1211 L`
 (`A=0o413`, loaded from M27/SPSW); before the fix they were the four-bit
 aliases (`0o18D6`/`0o2`).
 
-### 6. New L1 result and next blocker
+### 6. Pipeline deadlock at `0o23603`: E70 had no responder
 
 Pristine images, TR7 from `boot_dubna-25.b6`, `--timer-instr-period=4000`,
-`--max-cycles=300000000`:
+`--max-cycles=300000000`.  The freeze reproduces exactly:
 
 ```text
 L1VL_PHASE dd ok=0 why=cyclelimit cycles=114546294 pc=0o23603 h=1
-             halt=0 trap=0 unsup=0 retired=13401105
-L1VL_TIMER_TOTAL ticks=3350 instr_period=4000 irq_rises=26
-L1VL_KEY DISP_4074=26 K_501=26 CONS_4135=22 DIAG_4147=2
-L1VL_KEY IMIT_5234=4 EXT_5446=2
-L1VL_KEY DISKCMD_74605=0 CONSOLE_5710=0
-L1VL_FROZEN cyc=114693044 retired=13401105 (no commit for 1M cycles)
-L1VL_RESULT status=cyclelimit first_console=0 console_chars=0
-```
-
-The `0o1000` re-entry loop is gone (`DD_ENTRY=13` vs ~927k), the idle
-path is selected (`0o1464 M33=0o72172/SPSW=0o413`), and the monitor
-advances into `0o235xx..0o236xx`.  The next blocker is a pipeline
-deadlock at `0o23603 h=1`:
-
-```text
 L1VL_PIPE id_ex(k=0o23603 h=1 op=0o70)
           ex2(k=0o23603 h=0 op=0o44)
           wb (k=0o23603 h=0 op=0o44 ea=0o2042 reg=16 sup=1 fault=0)
@@ -2341,19 +2326,110 @@ L1VL_BUS   bus_state=0(IDLE) fdone=0 ddone=0
 L1VL_STALL idv=1 ex2v=0 wbv=0 ipend=1 irq=0 take=0
 ```
 
-The commit point holds a supervisor `MTJ/J+M` (`op 0o44`, source
-register 16) while a younger extracode (`op 0o70`) is in ID/EX; EX2 is
-held with no memory request and no retire for 1M cycles.  This is a
-separate M-source/extracode hazard, not the task/context path; `!!!`,
-`0o74605` and `0o5710` are still not reached.
+There is **no MTJ/extracode hazard here**: `wbv=0` and `ex2v=0`, so the
+`ex2`/`wb` MTJ payloads are stale register contents.  The only live
+instruction is the E70 at `0o23603 h=1` in ID/EX.  `e2hold` is
+`ex2_local_hold = ex_mem_hold || ex_ext_hold`; with `rreq=0`, `mrep=0`
+and no fault/fatal/halt, `ex_mem_hold=0`.  The hold is `ex_ext_hold`:
+the E70 service never reaches a boundary.
 
-### 7. Tests
+`besm6_native_soc_top` tied `xc_vector_i` low, and its only native
+completion (`xc_native_done`) answers 032/033.  For E70 the controller
+therefore takes `start_service` (`is_known_ext`, not supervisor, not
+E20/E21) -> `EX_REQ` -> `req_o=1`, and no block ever asserts `ext_done`.
+`ext_boundary_done` stays 0 and `ex_ext_hold` freezes EX1/ID forever, so
+nothing retires.
 
-* `test_besm6_core_pipe_mmu` (including new scenario 33), `core_pipe_lockstep`,
+The SIMH reference does **not** request an external service for E70.  In
+`docs/traces/os-dubna/trace.jsonl` the same instruction is
+`xc pc=0o23603 half=R op=070 ... vector=0o570`, followed by
+`pc 0o570`.  Ordinary extracodes E50..E77 (and E20/E21) take the
+architectural supervisor vector `0o140 + opcode`.
+
+**Fix** (`sv/rtl/soc/besm6_native_soc_top.sv`):
+
+```diff
+-    .xc_vector_i(1'b0),
++    .xc_vector_i(1'b1),
+     .xc_native_i(1'b1),
+```
+
+`xc_native_i` still wins for 032/033 (`is_native_privileged`), so those
+two keep the clean req/done completion path; every other known extracode
+now vectors exactly as in SIMH.
+
+### 7. High-register M read hazard (also fixed)
+
+While validating the MTJ path, a separate correctness bug surfaced:
+M16..M31 bypass the four-bit forwarding network and `arch_regs` updates
+their image only at RETIRE.  A supervisor `MTJ 020(14)` (M16 = M14)
+followed by `ITA 020` therefore read the stale M16 (directed scenario 35:
+`A=0` before the fix, `A=0o1234` after).
+
+**Fix** (`sv/rtl/cpu/besm6_core_pipe_src_req.svh`,
+`besm6_core_pipe_hazard.svh`): `hi_m_stall` holds ID while any EX1, EX2
+or WB writer targets the same five-bit M index, and is added to
+`stall_if_total`.  This is a real hazard fix (scenario 35) but it is
+**not** the `0o23603` deadlock and it does not change the L1 trace below
+(cycle-identical with and without it), so the DD path does not exercise
+it before the next blocker.
+
+### 8. New L1 result: Consul banner reached, `!!!` still blocked
+
+Pristine images, TR7, `--timer-instr-period=4000`,
+`--max-cycles=150000000`:
+
+```text
+L1VL_FIRST_CONSOLE cyc=131601873 data=0o212 ch='.'
+L1VL_KEY name=K_570 pc=0o570 hits=1
+L1VL_KEY name=DISKCMD_74605 pc=0o74605 hits=3
+L1VL_KEY name=CONSOLE_5710 pc=0o75710 hits=0
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=149853250 pc=0o72173 h=1
+             halt=0 trap=0 unsup=0 retired=17433307
+L1VL_RESULT status=console first_console=1 first_console_cyc=131601873
+            console_chars=86 first_tty=0 tty_chars=0
+            dmas=7383 dma_read=3404 dma_write=3979 retired=17433307
+```
+
+The deadlock is gone: E70 vectors to `0o570` (`K_570=1`), `DD_ENTRY`
+stays small (68), the idle task is reached (`0o72172`), and the first
+Consul output arrives at cycle 131,601,873.  The banner bytes use the
+BESM-6 KOI-7 console code (bit 7 set); stripping bit 7 and decoding
+KOI-7 gives:
+
+```text
+ОИЯИ. ОС ДУБНА ОТ 04/04/89 Д1
+```
+
+which matches the reference milestone M2.  `DISKCMD_74605` is executed
+(3 hits) and the banner is emitted through Consul `033 0174` writes.
+
+The monitor then prints, five times, the KOI-7 text `КЧ БРЗ-0` (a
+checksum/self-test diagnostic) and falls into the idle task at
+`0o72172`; it never emits the expected `W10..W23` catalog listing or
+`!!!`, and never reaches the operator-input poll at `0o75710`
+(`CONSOLE_5710=0`).  **Next blocker:** the post-banner DD "БРЗ"
+checksum/diagnostic fails before the catalog listing; this is a data /
+catalog-read correctness issue, not the extracode deadlock and not the
+M16..M31 read hazard.  `!!!` and `CONSOLE_5710 > 0` are therefore still
+not reached.
+
+### 9. Tests
+
+* `test_besm6_core_pipe_mmu` (new scenarios 33, 34, 35), `core_pipe_lockstep`,
   `irq_native`, `soc_irq`, `cpu_top_pipe_lockstep`, `core_pipe_isa_sweep`,
   `core_pipe_random`, `native_dispatch`, `native_supervisor_return`.
+* Scenario 34 is the directed deadlock regression: a supervisor
+  `MTJ 020(14)` followed by E70 must vector to `0o570` and retire.  With
+  `+EXT_VECTOR=0` the same program freezes in `EX_REQ` (control).
+* Scenario 35 is the high-register read regression: `MTJ 020(14)` then
+  `ITA 020` must return `0o1234`.
 * Full `python -X utf8 -m unittest discover -s tests`
   (`IVERILOG_BIN` from `C:\tools\b6-toolchain\iverilog-portable\app\bin`):
-  **633 tests, 4 pre-existing failures, 10 skipped**; same failures
-  (`test_besm6_rtl::port_names`, `test_besm6_rtl::datapath_contracts`,
-  `test_docs_status`, `test_make_tang60b_sd` 23-vs-13).
+  **633 tests, 4 pre-existing failures, 10 skipped**; same failures as the
+  baseline (`test_besm6_rtl::port_names`,
+  `test_besm6_rtl::datapath_contracts`,
+  `test_docs_status::test_root_doc_budget_is_frozen` for the unbudgeted
+  `docs/os-dubna-dd-source-map.md`, and `test_make_tang60b_sd` 23-vs-13).
+  `python -X utf8 tools/docs_status.py --write` regenerated `docs/status.md`
+  after this L1 update so `test_status_files_are_current` stays green.

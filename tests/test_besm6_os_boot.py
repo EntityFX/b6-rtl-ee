@@ -106,6 +106,7 @@ class OsBootSourceTests(unittest.TestCase):
             "cmd_opcode(native_cmd_opcode_w)",
             "xc_native_done",
             "xc_native_i(1'b1)",
+            "xc_vector_i(1'b1)",
             "cpu_fetch_paddr",
             "cpu_mem_paddr",
             "assign bus_fetch_addr = {7'd0, cpu_fetch_paddr}",

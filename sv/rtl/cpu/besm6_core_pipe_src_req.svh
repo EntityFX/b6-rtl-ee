@@ -164,6 +164,28 @@
             id_m_target_val = wb_m_next;
     end
 
+    // High (M16..M31) reads bypass the four-bit forwarding network: the only
+    // source is arch_regs' high image, which updates at RETIRE.  A younger
+    // read of the same high index must therefore wait until every older
+    // in-flight writer of that index commits.  Without this, a supervisor
+    // `MTJ 020(14)` followed by `ITA 020` reads the stale committed M16.
+    wire id_hi_m_read = id_supported && !id_stack_multi &&
+                        (id_sup_idx >= 5'd16) &&
+                        ((d_a_source == AS_M_EA) ||
+                         (d_m_source == MS_M_TARGET) ||
+                         (d_m_source == MS_M_PLUS_M));
+    wire hi_m_stall =
+        id_hi_m_read &&
+        ((id_ex_valid_q && id_ex_supported_q &&
+          ((ex_m_write_en && (ex_m_write_addr == id_sup_idx)) ||
+           (ex_m_write_b_en && (ex_m_write_b_addr == id_sup_idx)))) ||
+         (ex2_valid_q && ex2_supported_q &&
+          ((ex2_m_write_en_q && (ex2_m_write_addr_q == id_sup_idx)) ||
+           (ex2_m_write_b_en_q && (ex2_m_write_b_addr_q == id_sup_idx)))) ||
+         (ex_wb_valid_q && ex_wb_supported_q &&
+          ((ex_wb_m_write_en_q && (ex_wb_m_write_addr_q == id_sup_idx)) ||
+           (ex_wb_m_write_b_en_q && (ex_wb_m_write_b_addr_q == id_sup_idx)))));
+
     always_comb begin
         id_use_a = 1'b0;
         id_use_y = 1'b0;

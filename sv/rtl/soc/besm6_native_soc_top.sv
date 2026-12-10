@@ -30,6 +30,14 @@
 // still substitutes the guest-vector branch with the sequential next half and
 // is mutually excluded with the 032/033 command at native_io.cmd_valid.
 //
+// All *ordinary* extracodes (E50..E77, E20/E21) keep the architectural
+// supervisor-vector transfer (0o140 + opcode; 0o170/0o171 for E20/E21), which
+// is what SIMH does when no hardware device owns the opcode.  That is why
+// xc_vector_i is tied high here: with it low, besm6_extracode sends an E70
+// (disk/drum) to the external req/done service, but this SoC only completes
+// 032/033, so the instruction sits in EX_REQ forever and the pipeline freezes.
+// xc_native_i still wins for 032/033, so those two never take the vector.
+//
 // Limits, deliberately not hidden
 // -------------------------------
 //  * 002 020..037/0100..0177/0237 are intercepted inside the core and never
@@ -1041,7 +1049,7 @@ module besm6_native_soc_top #(
     .xc_halt_i(1'b0),
     .xc_trap_i(1'b0),
     .xc_unsupported_i(1'b0),
-    .xc_vector_i(1'b0),
+    .xc_vector_i(1'b1),
     .xc_native_i(1'b1),
     .xc_intercept_set_i(1'b0),
     .ext_vector_valid_o(cpu_xc_vector_valid),

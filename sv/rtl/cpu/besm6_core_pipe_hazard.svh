@@ -75,5 +75,5 @@
               (id_m1_idx == ex_wb_m_write_b_addr_q)));
     end
 
-    assign stall_if_total = hazard_stall_if_o || wb_sec_stall;
+    assign stall_if_total = hazard_stall_if_o || wb_sec_stall || hi_m_stall;
 
