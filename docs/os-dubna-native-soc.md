@@ -2433,3 +2433,98 @@ not reached.
   `docs/os-dubna-dd-source-map.md`, and `test_make_tang60b_sd` 23-vs-13).
   `python -X utf8 tools/docs_status.py --write` regenerated `docs/status.md`
   after this L1 update so `test_status_files_are_current` stays green.
+
+### 10. `КЧ БРЗ-0` after the banner: internal-fault ГРП bit encoding
+
+Branch `opt/catalog`, base `c690832`, worktree
+`C:\projects\b6-rtl-ee-opt-catalog`.  No P&R, no commit.
+
+#### What the message is
+
+`КЧ БРЗ-0` is not a catalog read error and not a media error.  It is printed by
+the dispatcher's control-interrupt error routine (`besmdisp/macro67.dd1`,
+`ERRPRI`; the literal is `T KЧБPЗ: ,ISO,12H'12'KЧ БPЗ-0'12'''`).  It is the
+report for a **write-cache (БРЗ) parity error**: `GRP_CHECK` set,
+`GRP_RAM_CHECK` clear, and the offending БРЗ line in `GRP` bits 0–2.  SIMH
+raises exactly that combination only from `STOP_CACHE_CHECK` in
+`mmu_load()`.  This RTL does not model свёртка/parity tags at all
+(`besm6_mmu_rp.sv` scope note, `besm6_pipe_mem_if.sv` hardwires the control
+bits), so the message could only be a **misdiagnosis of a different internal
+fault**.
+
+#### Root cause: internal-fault ГРП bits were one position too high
+
+`besm6_core_pipe_mmu.svh` encoded every internal-fault ГРП field one bit above
+the SIMH/`os-dubna-boot-plan` positions (`ГРП 20/14/13/15`, page `5–9`
+1-based = bits `4–8` 0-based):
+
+| fault | SIMH `besm6_cpu.c` | old RTL |
+|---|---|---|
+| `INSN_PROT` | `0o20000` = `0x2000` | `0x4000` |
+| `OPRND_PROT` | `0o2000000` = `0x80000`, page bits 4–8 | `0x100000`, page bits 5–9 |
+| `ILL_INSN` | `0o10000` = `0x1000` | `0x2000` |
+| `INSN_CHECK` (default) | `0o40000` = `0x4000` | `0x8000` |
+
+An operand-protection fault therefore set `GRP_CHECK` (`0x100000`), so the
+dispatcher believed the write cache had a parity error, printed `КЧ БРЗ-0`
+and abandoned the startup before the `W10..W23` device list.
+
+The underlying fault is the dispatcher's protection self-test at `0o76530`:
+`VTM 02000` (БлП=0, БлЗ=0) followed by `XTA 1(M14)` with
+`M14 = 0o34000`, `RZ = FFFFFFFF`, i.e. a load from the closed page `0o16`.
+SIMH classifies it as `STOP_OPERAND_PROT`, which is the intended event.
+
+**Fix** (`sv/rtl/cpu/besm6_core_pipe_mmu.svh`):
+
+```diff
+-2'd1: grp_set = grp_q | 48'h0000_0000_0000_4000; // INSN_PROT
+-2'd2: grp_set = (grp_q & ~48'h0000_0000_0000_03E0) |
+-                ({43'd0, trap_page_sel} << 5) |
+-                48'h0000_0000_0010_0000;         // OPRND_PROT
+-2'd3: grp_set = grp_q | 48'h0000_0000_0000_2000; // ILL_INSN
+-default: grp_set = grp_q | 48'h0000_0000_0000_8000; // CHECK
++2'd1: grp_set = grp_q | 48'h0000_0000_0000_2000; // INSN_PROT
++2'd2: grp_set = (grp_q & ~48'h0000_0000_0000_01F0) |
++                ({43'd0, trap_page_sel} << 4) |
++                48'h0000_0000_0008_0000;         // OPRND_PROT
++2'd3: grp_set = grp_q | 48'h0000_0000_0000_1000; // ILL_INSN
++default: grp_set = grp_q | 48'h0000_0000_0000_4000; // INSN_CHECK
+```
+
+#### Directed regression
+
+* Scenario 36 (`besm6_core_pipe_mmu_tb.sv`): a right-half (`H=1`)
+  operand-protection fault with a handler that does `IJ reg=3`.  It must
+  land on the next half (`0o2017 L`, marker `M7=0x7777`) and report
+  `GRP_OPRND_PROT` bit 19 with the page in bits 4–8.  This pins the SIMH
+  `STOP_OPERAND_PROT` "advance PC" rule used by the `0o76530` self-test.
+* The existing scenarios 3/4/8/11/12 assertions were corrected from the old
+  `1<<14` / `1<<20` / `1<<13` / page `>>5` to `1<<13` / `1<<19` / `1<<12` /
+  page `>>4`.
+* Harness `L1VL_TRAP` / `L1VL_GRPINT` / `L1VL_RZWR` markers are
+  diagnostic-only and do not change RTL behavior.
+
+#### New L1 result (pristine images, TR7, `--timer-instr-period=4000`, 150M)
+
+```text
+L1VL_FIRST_CONSOLE cyc=127295526 data=0o212 ch='.'
+L1VL_KEY K_500=101810 K_501=32 K_570=1
+L1VL_KEY DISKCMD_74605=3 CONSOLE_5710=0
+L1VL_PHASE dd ok=0 why=cyclelimit cycles=149853250 pc=0o4206 retired=18813168
+L1VL_RESULT status=console first_console=1 console_chars=31 dmas=7420
+L1VL_CONSOLE_TEXT " s dubna  4/4/8 d1"
+```
+
+The `КЧ БРЗ-0` lines are gone, the banner now appears about 4.3M cycles
+earlier, and `DD_ENTRY` fell from 68 to 34.  `!!!` and `CONSOLE_5710 > 0` are
+**still not reached**.
+
+**Next blocker.** The `0o76530` protection self-test re-faults 101,810 times
+(`K_500`) at the same instruction (`XTA 1(M14)`, `k=0o76530 h=1`,
+`ea=0o34001`, page `0o16`, `RZ=FFFFFFFF`, `psw=0o2010`); the dispatcher
+handler returns to the faulting half instead of the `0o76531` `VTM 02003`
+that would disable protection.  A longer run (400M cycles) then reaches the
+dispatcher's exchange timeout path (`macro67.dd1` `EN TIM` / `KO MД`) and
+prints `НЕТ ПР.КМД-3` and `НЕТ ПР.КМД-4` (`console_chars=57`) before the cap,
+still without the `W10..W23` list.  That is a separate device-completion /
+task-context problem, not the ГРП encoding.

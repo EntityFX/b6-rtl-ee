@@ -796,6 +796,26 @@ module besm6_core_pipe_mmu_tb;
                 poke(15'o2011, 0, OP_ITA, 0, 15'o020);    // A = M16
                 poke(15'o2011, 1, OP_STOP, 0, 15'd0);
             end
+            36: begin
+                // Directed operand-protection resume regression (OS Dubna
+                // 0o76530 pattern): БлЗ cleared, a right-half (H=1) data load
+                // faults, and the handler returns with `IJ reg=3`.  SIMH
+                // STOP_OPERAND_PROT advances PC past the faulting half, so
+                // IRET must land on 0o2017 L (the marker), not re-execute the
+                // faulting right half at 0o2016.
+                poke(15'o2012, 0, OP_XTA, 0, 15'o3001);   // A = RZ mask
+                poke(15'o2013, 0, OP_MOD, 0, 15'o030);    // RZ = page bits
+                poke(15'o2014, 0, OP_VTM, 1, 15'd0);      // spacers (not reg 0)
+                poke(15'o2015, 0, OP_VTM, 1, 15'd0);
+                poke(15'o2016, 0, OP_VTM, 1, 15'd0);      // left filler
+                poke(15'o2016, 1, OP_XTA, 0, 15'o2000);   // faulting load, H=1
+                poke(15'o2017, 0, OP_VTM, 7, 15'h7777);   // resume marker
+                poke(15'o2017, 1, OP_STOP, 0, 15'd0);
+                mem[15'o3001] = 48'h0000000000200000;     // acc bit 22
+                mem[15'o2000] = 48'h1111;
+                poke(15'o0500, 0, OP_IJ, 3, 15'd0);       // IRET via M33
+                poke(15'o0500, 1, OP_STOP, 0, 15'd0);
+            end
             default: begin end
         endcase
 
@@ -809,13 +829,14 @@ module besm6_core_pipe_mmu_tb;
 
         if (scenario == 5) psw_val = 15'o3;   // БлП|БлЗ: mapping and protection off
         if (scenario == 6) psw_val = 15'o2;   // БлЗ only (protection off)
-        if (scenario == 4 || scenario == 10) psw_val = 15'd0; // mapp.+prot. on
+        if (scenario == 4 || scenario == 10 || scenario == 36) psw_val = 15'd0; // mapp.+prot. on
         // Seed user mode / PSW on the retiring instruction whose redirect or
         // data access must see the new state.
         unique case (scenario)
             2: begin user_ret_k = 15'o2014; user_ret_h = 0; end
             3: begin user_ret_k = 15'o2011; user_ret_h = 0; end
             4, 5, 6, 10: begin psw_ret_k = 15'o2012; psw_ret_h = 0; end
+            36: begin psw_ret_k = 15'o2012; psw_ret_h = 0; end
             8: begin user_ret_k = 15'o2012; user_ret_h = 0; end
             9: begin user_ret_k = 15'o2011; user_ret_h = 0; end
             11, 12: begin user_ret_k = 15'o2011; user_ret_h = 0; end

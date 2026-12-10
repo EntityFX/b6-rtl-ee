@@ -455,6 +455,14 @@ public:
     uint64_t irq_high_cycles = 0;
     uint64_t last_mgrp = 0;
     bool mgrp_valid = false;
+    // Internal-fault observability: the OS decodes GRP bits 0..23 for the
+    // control-interrupt cause.  Log every trap entry and every change of those
+    // bits so a spurious protection/check fault is attributable.
+    bool prev_mmu_trap = false;
+    uint64_t trap_logs = 0;
+    uint64_t last_grp_internal = 0;
+    bool grp_internal_valid = false;
+    uint64_t grp_internal_events = 0;
     uint64_t tap_total = 0;
     uint64_t grp_events = 0;
     bool snap_25646 = false;
@@ -888,6 +896,93 @@ public:
     uint64_t console_chars_at_first = 0;
 
     void observe() {
+        // ---- Internal-fault (control interrupt) observability --------------
+        // The OS Dubna dispatcher reads GRP (002 0237) and decodes bits 0..23:
+        // GRP_CHECK (bit 20) with GRP_RAM_CHECK (bit 3) clear means a БРЗ
+        // write-cache parity error; the block number is in bits 0..2.  Log
+        // every precise MMU trap and every change of those low GRP bits so a
+        // spurious operand-protection fault (and its GRP encoding) is visible.
+        {
+            bool trap = top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__mmu_trap_entry != 0;
+            if (trap && !prev_mmu_trap) {
+                ++trap_logs;
+                if (trap_logs <= 512) {
+                    std::printf(
+                        "L1VL_TRAP cyc=%llu k=0o%o h=%d op=0o%o a=0x%012llX "
+                        "ea=0o%o fetch=%d kind=%d page=o%o wbkind=%d wbpage=o%o "
+                        "grp=0x%012llX mmugrp=0x%012llX psw=0o%o sup=%d rz=%08X\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_k_q & 0x7FFF),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_h_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_opcode_q),
+                        static_cast<unsigned long long>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_a_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_ea_q),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__trap_is_fetch),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__trap_kind_sel),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__trap_page_sel),
+                        static_cast<int>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_mmu_kind_q),
+                        static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_mmu_page_q),
+                        static_cast<unsigned long long>(top->native_grp_o),
+                        static_cast<unsigned long long>(top->mmu_grp_o),
+                        static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+                        static_cast<int>(top->mmu_supervisor_o),
+                        static_cast<unsigned>(
+                            top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__g_mmu_rp__DOT__u_mmu_data__DOT__rz_q));
+                    if (trap_logs == 1) {
+                        // One-shot fault-site / handler dump: the instruction
+                        // word at the faulting PC, the internal-entry vector,
+                        // and the saved context registers.
+                        uint16_t fk = static_cast<uint16_t>(
+                            top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__ex_wb_k_q & 0x7FFF);
+                        std::printf("L1VL_TRAPWORD 0o%o=0x%012llX 0o%o=0x%012llX\n",
+                            static_cast<unsigned>(fk),
+                            static_cast<unsigned long long>(rtl_mem(fk)),
+                            static_cast<unsigned>(fk + 1),
+                            static_cast<unsigned long long>(rtl_mem(fk + 1)));
+                        for (int a = 0; a < 020; ++a)
+                            std::printf("L1VL_TRAPVEC 0o%o=0x%012llX\n", 0500 + a,
+                                        static_cast<unsigned long long>(rtl_mem(0500 + a)));
+                        for (int r = 1; r <= 15; ++r)
+                            std::printf("L1VL_TRAPM M%d=0o%o\n", r,
+                                static_cast<unsigned>(
+                                    top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_q[r] & 0x7FFF));
+                        std::printf("L1VL_TRAPSUP m16=0o%o m17=0o%o m26=0o%o m27=0o%o "
+                                    "spsw=0o%o status=0o%o eret=0o%o iret=0o%o "
+                                    "m2025=0x%012llX m2026=0x%012llX\n",
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__m_hi_q[0] & 0x7FFF),
+                            static_cast<unsigned>(top->mmu_psw_o & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m26_q & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m27_q & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_flags_q & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_status_q & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m26_q & 0x7FFF),
+                            static_cast<unsigned>(top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__u_regs__DOT__sup_m27_q & 0x7FFF),
+                            static_cast<unsigned long long>(rtl_mem(02025)),
+                            static_cast<unsigned long long>(rtl_mem(02026)));
+                    }
+                }
+            }
+            prev_mmu_trap = trap;
+
+            uint64_t gi = top->native_grp_o & 0x0000000000FFFFFFULL;
+            if (!grp_internal_valid) { last_grp_internal = gi; grp_internal_valid = true; }
+            if (gi != last_grp_internal) {
+                ++grp_internal_events;
+                if (grp_internal_events <= 512) {
+                    std::printf("L1VL_GRPINT cyc=%llu grp_low=0x%06llX k=0o%o h=%d "
+                                "op=0o%o a=0x%012llX full=0x%012llX\n",
+                                static_cast<unsigned long long>(cyc),
+                                static_cast<unsigned long long>(gi),
+                                static_cast<unsigned>(last_k),
+                                static_cast<int>(last_h),
+                                static_cast<unsigned>(last_op),
+                                static_cast<unsigned long long>(last_a),
+                                static_cast<unsigned long long>(top->native_grp_o));
+                }
+                last_grp_internal = gi;
+            }
+        }
+
         // 60-word 0140 line-state table (0o77540..0o77633).  Every entry is
         // one 48-bit word per bit cell; the OS produces it from the console
         // output queue.  Log every change (bounded) so the producer is
@@ -1188,10 +1283,25 @@ public:
 
         // Core-owned 002 036/037 mirror.
         if (top->cpu_reg002_we_o) {
+            unsigned ra = static_cast<unsigned>(top->cpu_reg002_addr_o);
+            // Log every ПЗ (RZ) write: protection is what decides the OS Dubna
+            // operand-protection self-test, and a stale/ignored RZ write keeps
+            // the fault handler retrying the same instruction forever.
+            if (ra >= 030 && ra <= 033) {
+                std::printf("L1VL_RZWR cyc=%llu k=0o%o h=%d addr=0o%o "
+                            "data=0x%012llX rz=0x%08X\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned>(last_k),
+                            static_cast<int>(last_h),
+                            ra,
+                            static_cast<unsigned long long>(top->cpu_reg002_data_o),
+                            static_cast<unsigned>(
+                                top->rootp->besm6_native_soc_top__DOT__u_cpu__DOT__u_pipe__DOT__g_mmu_rp__DOT__u_mmu_data__DOT__rz_q));
+            }
             if (reg002_count < 16) {
                 std::printf("L1VL_REG002 cyc=%llu addr=0o%o data=0x%012llX\n",
                             static_cast<unsigned long long>(cyc),
-                            static_cast<unsigned>(top->cpu_reg002_addr_o),
+                            ra,
                             static_cast<unsigned long long>(top->cpu_reg002_data_o));
             }
             ++reg002_count;
