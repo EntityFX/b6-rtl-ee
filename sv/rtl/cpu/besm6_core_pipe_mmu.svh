@@ -154,13 +154,22 @@
         spsw_next = {4'b0000, psw_arch[10], 1'b1, trap_next_h_sel,
                      3'b000, 1'b0, ruu_q[3:2], psw_arch[1], psw_arch[0]};
         arch_fault_flags = spsw_next; // bit8 is the resume half for IJ
+        // The internal-fault ГРП encoding must match SIMH besm6_cpu.c:
+        //   ILL_INSN   0o10000 -> bit 13 (0-based 12) = 0x1000
+        //   INSN_CHECK 0o40000 -> bit 15 (0-based 14) = 0x4000
+        //   INSN_PROT  0o20000 -> bit 14 (0-based 13) = 0x2000
+        //   OPRND_PROT 0o2000000 -> bit 20 (0-based 19) = 0x80000, page 4..8
+        //   RAM/CACHE CHECK 0o4000000 -> CHECK, block bits 0..2
+        // The previous constants were one bit too high, so an operand
+        // protection fault set GRP_CHECK and the OS Dubna dispatcher
+        // diagnosed it as a БРЗ write-cache parity error ("КЧ БРЗ-0").
         unique case (trap_kind_sel)
-            2'd1: grp_set = grp_q | 48'h0000_0000_0000_4000; // INSN_PROT
-            2'd2: grp_set = (grp_q & ~48'h0000_0000_0000_03E0) |
-                            ({43'd0, trap_page_sel} << 5) |
-                            48'h0000_0000_0010_0000;         // OPRND_PROT
-            2'd3: grp_set = grp_q | 48'h0000_0000_0000_2000; // ILL_INSN
-            default: grp_set = grp_q | 48'h0000_0000_0000_8000; // CHECK
+            2'd1: grp_set = grp_q | 48'h0000_0000_0000_2000; // INSN_PROT
+            2'd2: grp_set = (grp_q & ~48'h0000_0000_0000_01F0) |
+                            ({43'd0, trap_page_sel} << 4) |
+                            48'h0000_0000_0008_0000;         // OPRND_PROT
+            2'd3: grp_set = grp_q | 48'h0000_0000_0000_1000; // ILL_INSN
+            default: grp_set = grp_q | 48'h0000_0000_0000_4000; // INSN_CHECK
         endcase
     end
 

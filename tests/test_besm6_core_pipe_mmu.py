@@ -46,6 +46,8 @@ Covered:
     extracode must take 0o570 and retire, not wait in EX_REQ.
  35 high-register MTJ -> ITA: the younger read must wait for the older
     M16..M31 write to commit (stale-read hazard).
+ 36 operand-protection resume: a right-half data fault must return to the
+    next half (SIMH STOP_OPERAND_PROT advances PC), not the faulting half.
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -121,10 +123,10 @@ class MmuPipeSourceTests(unittest.TestCase):
     def test_trap_protocol_bits(self) -> None:
         mmu = (ROOT / "sv" / "rtl" / "cpu" /
                "besm6_core_pipe_mmu.svh").read_text(encoding="utf-8")
-        self.assertIn("48'h0000_0000_0000_4000", mmu)   # GRP bit 14
-        self.assertIn("48'h0000_0000_0010_0000", mmu)   # GRP bit 20
-        self.assertIn("({43'd0, trap_page_sel} << 5)", mmu)  # page in 5-9
-        self.assertIn("48'h0000_0000_0000_2000", mmu)   # GRP bit 13
+        self.assertIn("48'h0000_0000_0000_2000", mmu)   # GRP_INSN_PROT (1-based bit 14)
+        self.assertIn("48'h0000_0000_0008_0000", mmu)   # GRP_OPRND_PROT (bit 20)
+        self.assertIn("({43'd0, trap_page_sel} << 4)", mmu)  # page in bits 4-8
+        self.assertIn("48'h0000_0000_0000_1000", mmu)   # GRP_ILL_INSN (bit 13)
         self.assertIn("trap_next_h_sel", mmu)           # resume half
         self.assertIn("4'b0000, psw_arch[10], 1'b1, trap_next_h_sel", mmu)  # БлПр/NEXT_RK
         self.assertIn("15'h0403", mmu)  # force БлП|БлЗ|БлПр (0o2003)
@@ -192,8 +194,8 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "page")), 2, d)
             self.assertEqual(int(field(d, "eret"), 8), 0o4000, d)
             grp = int(field(d, "grp"), 16)
-            self.assertTrue(grp & (1 << 14), d)          # GRP_INSN_PROT
-            self.assertEqual((grp >> 5) & 0x1F, 0, d)    # no page for insn
+            self.assertTrue(grp & (1 << 13), d)          # GRP_INSN_PROT
+            self.assertEqual((grp >> 4) & 0x1F, 0, d)    # no page for insn
             spsw = int(field(d, "spsw"), 16)
             self.assertEqual((spsw >> 9) & 1, 1, d)      # SPSW_NEXT_RK
             self.assertEqual((spsw >> 8) & 1, 1, d)      # resume half H=1
@@ -206,8 +208,8 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "page")), 1, d)
             self.assertEqual(int(field(d, "eret"), 8), 0o2017, d)
             grp = int(field(d, "grp"), 16)
-            self.assertTrue(grp & (1 << 20), d)          # GRP_OPRND_PROT
-            self.assertEqual((grp >> 5) & 0x1F, 1, d)    # faulting page
+            self.assertTrue(grp & (1 << 19), d)          # GRP_OPRND_PROT
+            self.assertEqual((grp >> 4) & 0x1F, 1, d)    # faulting page
             spsw = int(field(d, "spsw"), 16)
             self.assertEqual((spsw >> 9) & 1, 1, d)
             self.assertEqual((spsw >> 8) & 1, 0, d)      # resume half H=0
@@ -233,13 +235,13 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "a"), 16), 0x2, d)
 
-            # 8: user-mode 002 -> illegal instruction (ГРП bit 13).
+            # 8: user-mode 002 -> illegal instruction (ГРП bit 12).
             d = self._run(vvp, out, 8)
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "m7"), 16), 0xCAFE & 0x7FFF, d)
             self.assertEqual(int(field(d, "kind")), 3, d)
             grp = int(field(d, "grp"), 16)
-            self.assertTrue(grp & (1 << 13), d)          # GRP_ILL_INSN
+            self.assertTrue(grp & (1 << 12), d)          # GRP_ILL_INSN
             self.assertEqual(int(field(d, "sup")), 1, d)
 
             # 9: insn_prot -> handler repairs RP, IJ reg=3 returns to the
@@ -269,7 +271,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
                 self.assertEqual(int(field(d, "kind")), 1, d)
                 self.assertEqual(int(field(d, "page")), 2, d)
                 self.assertEqual(int(field(d, "m7"), 16), 0o1234, d)
-                self.assertGreater(int(field(d, "grp"), 16) & (1 << 14), 0, d)
+                self.assertGreater(int(field(d, "grp"), 16) & (1 << 13), 0, d)
                 self.assertEqual(int(field(d, "sup")), 0, d)
                 self.assertEqual(int(field(d, "ruu"), 16), 0, d)
                 self.assertEqual(int(field(d, "psw"), 16), 0x040F, d)
@@ -500,6 +502,20 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
             self.assertEqual(int(field(d, "sup")), 1, d)
             self.assertEqual(int(field(d, "a"), 16), 0o1234, d)
+
+            # 36: operand-protection resume.  A right-half (H=1) data load
+            # faults with БлЗ clear, exactly like the OS Dubna 0o76530
+            # protection self-test.  SIMH STOP_OPERAND_PROT advances PC past
+            # the faulting half, so the handler's IJ reg=3 must land on
+            # 0o2017 L (the marker) rather than re-execute 0o2016 R.
+            d = self._run(vvp, out, 36)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 2, d)       # oprnd_prot
+            self.assertEqual(int(field(d, "m7"), 16), 0x7777, d)
+            self.assertEqual(int(field(d, "eret"), 8), 0o2017, d)
+            grp = int(field(d, "grp"), 16)
+            self.assertTrue(grp & (1 << 19), d)                 # GRP_OPRND_PROT
+            self.assertEqual((grp >> 4) & 0x1F, 1, d)           # faulting page
 
 
 if __name__ == "__main__":
