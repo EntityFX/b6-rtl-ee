@@ -325,4 +325,3 @@ module besm6_extracode (
 endmodule
 
 `endif  // BESM6_EXTRACODE_SV
-\n  input  logic        native_completion_i

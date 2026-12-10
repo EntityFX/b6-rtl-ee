@@ -253,7 +253,7 @@ module besm6_media_sd_store #(
 
   // BASE_SECTOR + 12 * page, as a raw SD sector number.
   function automatic logic [31:0] page_sector(input logic [PAGE_W-1:0] page);
-    page_sector = (BASE_SECTOR) + ({16'd0, page} << 3) +
+    page_sector = 32'(BASE_SECTOR) + ({16'd0, page} << 3) +
                   ({16'd0, page} << 2);
   endfunction
 
@@ -350,7 +350,7 @@ module besm6_media_sd_store #(
       pend_addr_q    <= '0;
       pend_wdata_q   <= 48'd0;
       pend_page_q    <= '0;
-      work_sector_q  <= d0;
+      work_sector_q  <= 32'd0;
       work_idx_q     <= '0;
       flush_mode_q   <= 1'b0;
       load_byte_q    <= 9'd0;
@@ -446,15 +446,15 @@ module besm6_media_sd_store #(
             // Index of the lowest set dirty bit.  A fixed loop with a
             // sentinel avoids a `break`, which Icarus 12 does not support.
             wb_sel = -1;
-            for (reg b = 0; b < PAGE_SECTORS; b = b + 1) begin
+            for (int b = 0; b < PAGE_SECTORS; b = b + 1) begin
               if (cache_dirty_q[b] && (wb_sel < 0))
                 wb_sel = b;
             end
-            work_idx_q    <= SEC_IDX_W(wb_sel);
-            work_sector_q <= page_sector(cache_page_q) + (wb_sel);
+            work_idx_q    <= SEC_IDX_W'(wb_sel);
+            work_sector_q <= page_sector(cache_page_q) + 32'(wb_sel);
             wb_byte_q     <= 9'd0;
-            wb_word_q     <= sector_word(SEC_IDX_W(wb_sel));
-            wb_lane_q     <= sector_lane(SEC_IDX_W(wb_sel));
+            wb_word_q     <= sector_word(SEC_IDX_W'(wb_sel));
+            wb_lane_q     <= sector_lane(SEC_IDX_W'(wb_sel));
             state         <= ST_WB_REQ;
           end
         end

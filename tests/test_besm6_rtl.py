@@ -436,6 +436,11 @@ class TestBesm6Rtl(unittest.TestCase):
         for key in ("decoder", "alu", "address", "regs", "memory", "control",
                     "extracode", "core"):
             text = self.sources[key]
+            # Line comments can contain ');' (for example the PSW bit note
+            # "(15'h200F, bit 13 set);").  Strip them *before* locating the
+            # module header, otherwise the non-greedy match stops inside the
+            # comment and silently truncates the port list.
+            text = re.sub(r"//[^\n]*", "", text)
             match = re.search(r"module\s+(\w+)\s*\((.*?)\);", text, re.S)
             self.assertIsNotNone(match, key)
             body = re.sub(r"//.*", "", match.group(2))

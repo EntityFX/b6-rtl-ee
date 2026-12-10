@@ -1190,6 +1190,15 @@ module besm6_core (
     .sup_ret_reg_i(reg_field),
     .psw_next_i(psw_next_i),
     .psw_we_i(psw_we_i),
+    // The golden core keeps the legacy PSW reset image and leaves the native
+    // internal-fault trap entry off; the pipeline core drives these.  Connect
+    // them to their declared defaults so the instance port set matches the
+    // module (and the source-level contract check stays exact).
+    .psw_reset_i(15'h200F),
+    .fault_entry_i(1'b0),
+    .fault_vector_i(15'o500),
+    .fault_return_k_i(15'd0),
+    .fault_flags_i(15'd0),
     .sup_mode_o(sup_mode),
     .sup_saved_flags_o(sup_saved_flags),
     .sup_m26_o(sup_m26),
@@ -1206,7 +1215,8 @@ module besm6_core (
     .ea_o(ea_o),
     .w_o(w_q),
     .reg_observed_o(),
-    .m_flat_o(m_flat)
+    .m_flat_o(m_flat),
+    .m_hi_flat_o()
   );
 
   // Halt the machine for STOP or for an extracode halt/trap/unsupported

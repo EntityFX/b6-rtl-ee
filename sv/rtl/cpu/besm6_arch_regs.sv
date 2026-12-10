@@ -307,7 +307,6 @@ module besm6_arch_regs (
             sup_m27_q <= m_next_i;
           else if ((m_write_addr_i != 5'd0) && (m_write_addr_i != 5'd17)) begin
             if (m_write_addr_i < 5'd16)
-              m_q[m_write_addr_i[3:0]] <= m_next_i;
               m_q[m_write_addr_i] <= m_next_i;
             else
               m_hi_q[m_write_addr_i] <= m_next_i;

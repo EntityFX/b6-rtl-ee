@@ -290,14 +290,19 @@ def compile_tb(out_dir: Path, sim: tuple[Path, Path]) -> Path:
     return vvp
 
 
-def run_case(vvp: Path, sim: tuple[Path, Path], out_dir: Path,
+def run_case(vvp: Path, sim: tuple[Path, Path] | None, out_dir: Path,
              name: str, args: dict[str, str]) -> dict:
-    _, vvpexe = sim
     transcript = out_dir / f"transcript-{name}.txt"
     log_path = out_dir / f"log-{name}.txt"
     plusargs = [f"+{key}={value}" for key, value in args.items()]
     plusargs.append(f"+TRANSCRIPT={transcript.as_posix()}")
-    cmd = [str(vvpexe), str(vvp), *plusargs]
+    # ``sim`` is the Icarus (iverilog, vvp) pair; when a prebuilt Verilator
+    # ``--binary`` executable is supplied, ``vvp`` *is* the executable and the
+    # command line carries only the plusargs.
+    if sim is None:
+        cmd = [str(vvp), *plusargs]
+    else:
+        cmd = [str(sim[1]), str(vvp), *plusargs]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                           timeout=1800)
     log = proc.stdout + proc.stderr
@@ -457,15 +462,24 @@ def cmd_run(args: argparse.Namespace) -> int:
     else:
         build = json.loads(build_file.read_text(encoding="utf-8"))
 
-    sim = find_iverilog(args.iverilog_bin)
-    if sim is None:
-        print("iverilog/vvp not found; set IVERILOG_BIN", file=sys.stderr)
-        return 2
-    try:
-        vvp = compile_tb(out, sim)
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
+    verilator_exe = getattr(args, "verilator_exe", None)
+    if verilator_exe:
+        vvp = Path(verilator_exe).resolve()
+        if not vvp.is_file():
+            print(f"verilator executable not found: {vvp}", file=sys.stderr)
+            return 2
+        sim = None
+        print(f"verilator: {vvp}")
+    else:
+        sim = find_iverilog(args.iverilog_bin)
+        if sim is None:
+            print("iverilog/vvp not found; set IVERILOG_BIN", file=sys.stderr)
+            return 2
+        try:
+            vvp = compile_tb(out, sim)
+        except RuntimeError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     cases = []
     for case in make_cases(build):
@@ -522,13 +536,20 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--build", action="store_true",
                    help="rebuild the card images before running")
     r.add_argument("--iverilog-bin", default=None)
+    r.add_argument("--verilator-exe", default=None,
+                   help="prebuilt Verilator --binary executable for "
+                        "tb_besm6_menu_boot (skips the Icarus compile)")
     r.set_defaults(func=cmd_run)
 
     a = sub.add_parser("all", help="build, then compile and run")
     a.add_argument("--out", default=str(default_out))
     a.add_argument("--iverilog-bin", default=None)
+    a.add_argument("--verilator-exe", default=None,
+                   help="prebuilt Verilator --binary executable for "
+                        "tb_besm6_menu_boot (skips the Icarus compile)")
     a.set_defaults(func=lambda ns: cmd_run(argparse.Namespace(
-        out=ns.out, build=True, iverilog_bin=ns.iverilog_bin)))
+        out=ns.out, build=True, iverilog_bin=ns.iverilog_bin,
+        verilator_exe=ns.verilator_exe)))
 
     args = parser.parse_args(argv)
     return args.func(args)
