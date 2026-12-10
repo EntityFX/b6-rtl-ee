@@ -29,6 +29,8 @@ param(
     [int64]$TimerInstrPhase = 0,
     [uint64]$TtyDrainCycles = 0,
     [uint64]$ConsoleDrainCycles = 0,
+    [string]$ConsoleIn = "",
+    [uint64]$ConsoleInStartCyc = 0,
     [uint64]$ProgressEvery = 5000000,
     [uint64]$DmaLogLimit = 1024,
     [uint64]$GrpLogLimit = 64,
@@ -183,6 +185,13 @@ $argsList = @(
     "--grp-log-limit=$GrpLogLimit",
     "--trace=$trace"
 )
+
+if ($ConsoleIn -ne "") {
+    $argsList += @("--console-in=$ConsoleIn")
+}
+if ($ConsoleInStartCyc -ne 0) {
+    $argsList += @("--console-in-start-cyc=$ConsoleInStartCyc")
+}
 
 $timer = [Diagnostics.Stopwatch]::StartNew()
 if ($Quiet) {

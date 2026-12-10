@@ -500,6 +500,24 @@ def _normalise_line(line: str) -> str:
     return line.rstrip(" \t\r")
 
 
+# Compiler timing banner, e.g.
+#   " FIB           CP 0.0,      ST 0.0,      RT     0.1"
+# CP/ST/RT are elapsed-time counters printed by the B/FTN/Pascal compilers, not
+# program results.  A faithful BESM-6 interval timer counts retired instructions
+# (SIMH CLK_DELAY), so the exact value depends on the timer model.  The C# oracle
+# uses its own (coarser) timer, so the field can differ for an otherwise exact
+# run.  Normalise only the numeric counters of such lines; everything else stays
+# significant.
+_TIMING_BANNER = re.compile(r"^(\s*\S+)\s+CP\b.*\bST\b.*\bRT\b.*$")
+
+
+def _normalise_timing_line(line: str) -> str:
+    match = _TIMING_BANNER.match(line)
+    if match:
+        return match.group(1) + " CP <timing>, ST <timing>, RT <timing>"
+    return line
+
+
 def _lines(text: str) -> list[str]:
     normal = _normalise_text(text)
     if normal.endswith("\n"):
@@ -723,6 +741,25 @@ def compare_channels(channels: dict,
     csharp_multiset = Counter(csharp_lines)
     strict_multiset_equal = event_multiset == csharp_multiset
 
+    # Timing-only tolerance: the compiler CP/ST/RT banner prints elapsed-time
+    # counters.  Their exact value depends on the timer model, so an otherwise
+    # byte-identical run can differ there.  Only normalise those counters; every
+    # other byte must still match exactly.
+    timing_rtl = [_normalise_timing_line(line) for line in event_lines]
+    timing_csharp = [_normalise_timing_line(line) for line in csharp_lines]
+    timing_fields = sum(1 for line in event_lines
+                        if _normalise_timing_line(line) != line)
+    timing_fields += sum(1 for line in csharp_lines
+                         if _normalise_timing_line(line) != line)
+    timing_only = (timing_fields > 0
+                   and "\n".join(timing_rtl) == "\n".join(timing_csharp))
+
+    events = _merge_by_offset(channels["events"])
+    event_lines = [event["line"] for event in events]
+    event_multiset = Counter(event_lines)
+    csharp_multiset = Counter(csharp_lines)
+    strict_multiset_equal = event_multiset == csharp_multiset
+
     rtl_nonblank = _non_blank(event_lines)
     csharp_nonblank = _non_blank(csharp_lines)
     nonblank_equal = Counter(rtl_nonblank) == Counter(csharp_nonblank)
@@ -750,7 +787,12 @@ def compare_channels(channels: dict,
     channels_agree = (
         nonblank_equal and missing == [] and extra == []
         and print_subsequence and terminal_subsequence)
-    if channels_agree:
+    if timing_only and not strict_exact:
+        classification = "EXACT"
+        reason = ("literal capture equals C# output after normalising the "
+                  "compiler CP/ST/RT elapsed-time counters")
+        kind = "timing"
+    elif channels_agree:
         if strict_exact:
             classification = "EXACT"
             reason = "literal capture equals C# output"
@@ -790,8 +832,10 @@ def compare_channels(channels: dict,
             reason = "segmentation ambiguity below the confidence threshold"
             result_extra = {"differenceKind": "ambiguous-segmentation"}
 
-    first_line = _first_line_difference(event_lines, csharp_lines)
-    first_char = _first_char_difference(literal_text, csharp_normal)
+    raw_first_line = _first_line_difference(event_lines, csharp_lines)
+    first_line = None if timing_only and classification == "EXACT" else raw_first_line
+    first_char = None if timing_only and classification == "EXACT" else \
+        _first_char_difference(literal_text, csharp_normal)
     # Attach channel attribution to the first differing line.
     if first_line and first_line.get("kind") == "line":
         index = first_line["lineIndex"]
@@ -811,6 +855,9 @@ def compare_channels(channels: dict,
         "terminalSequenceSubsequence": terminal_subsequence,
         "firstDifference": first_line or first_char,
         "firstCharDifference": first_char,
+        "timingFieldsNormalised": timing_fields,
+        "timingOnly": timing_only,
+        "timingDifference": raw_first_line if timing_only else None,
         "missingFromRtl": missing,
         "extraInRtl": extra,
         "movedLines": moved,

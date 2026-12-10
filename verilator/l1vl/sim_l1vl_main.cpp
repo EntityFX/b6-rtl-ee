@@ -90,6 +90,15 @@ struct Options {
     // of stopping at the first newline / "!!!").  Used to capture the complete
     // OS Dubna operator banner.
     uint64_t console_drain_cycles = 0;
+    // Scripted operator input on Consul 0, mirroring SIMH's `send "..."` on
+    // tty25 (see docs/traces/os-dubna/simh-trace.ini).  One character is
+    // delivered through console_rx_valid_i/data_i at a time, gated on the OS
+    // arming the Consul-1 input interrupt (MPRP bit 11) and on the guest
+    // having read the previous character.  Escapes (\r \n \t \\ \xNN) are
+    // decoded at startup.
+    std::string console_in;
+    // Optional explicit arm cycle.  0 = arm when MPRP bit 11 is set.
+    uint64_t console_in_start_cyc = 0;
     uint64_t progress_every = 5000000ULL;
     bool irq_trace = false;
     bool quiet_dma = false;
@@ -122,6 +131,59 @@ static uint64_t parse_u64(const std::string& s) {
 
 static bool starts_with(const std::string& s, const char* p) {
     return s.rfind(p, 0) == 0;
+}
+
+// Decode the small escape set accepted by --console-in.  A literal backslash
+// before anything else is kept.  This mirrors what a shell/`send` string would
+// carry without requiring the user to embed raw control bytes in argv.
+static std::vector<uint8_t> decode_escapes(const std::string& s) {
+    std::vector<uint8_t> out;
+    out.reserve(s.size());
+    auto hexval = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < s.size(); ++i) {
+        char c = s[i];
+        if (c != '\\' || i + 1 >= s.size()) { out.push_back(static_cast<uint8_t>(c)); continue; }
+        char n = s[++i];
+        switch (n) {
+            case 'r': out.push_back(0x0D); break;
+            case 'n': out.push_back(0x0A); break;
+            case 't': out.push_back(0x09); break;
+            case 'e': out.push_back(0x1B); break;
+            case '0': out.push_back(0x00); break;
+            case '\\': out.push_back('\\'); break;
+            case 'x': {
+                int h = (i + 1 < s.size()) ? hexval(s[i + 1]) : -1;
+                int l = (i + 2 < s.size()) ? hexval(s[i + 2]) : -1;
+                if (h >= 0 && l >= 0) { out.push_back(static_cast<uint8_t>((h << 4) | l)); i += 2; }
+                else out.push_back('x');
+                break;
+            }
+            default: out.push_back(static_cast<uint8_t>(n)); break;
+        }
+    }
+    return out;
+}
+
+// Consul/Videoton operator input encoding.  This mirrors SIMH's VT340 path
+// (vt_fix + even parity in bit 7), which is what the OS Dubna operator console
+// actually receives:
+//   CR/LF -> 0x03 (ETX = Enter), DEL -> 0x08, else the ASCII byte;
+//   bit 7 is set when the low 7 bits have an odd number of ones so the 8-bit
+//   code carries even parity.
+// The raw SIMH trace values confirm this: '0'->0x30, '4'->0xB4, 'T'->0xD4,
+// 'A'->0x41, '1'->0xB1, 'P'->0x50, Enter->0x03.
+static uint8_t consul_encode(uint8_t c) {
+    if (c == '\r' || c == '\n') c = 0x03;
+    else if (c == 0x7F) c = 0x08;
+    unsigned ones = 0;
+    for (int i = 0; i < 8; ++i) ones += (c >> i) & 1u;
+    if (ones & 1u) c |= 0x80;
+    return c;
 }
 
 static Options parse_options(int argc, char** argv) {
@@ -163,6 +225,8 @@ static Options parse_options(int argc, char** argv) {
         else if (key == "--grp-log-limit") o.grp_log_limit = parse_u64(need_val());
         else if (key == "--tty-drain-cycles" || key == "TTY_DRAIN_CYCLES") o.tty_drain_cycles = parse_u64(need_val());
         else if (key == "--console-drain-cycles" || key == "CONSOLE_DRAIN_CYCLES") o.console_drain_cycles = parse_u64(need_val());
+        else if (key == "--console-in" || key == "CONSOLE_IN") o.console_in = need_val();
+        else if (key == "--console-in-start-cyc" || key == "CONSOLE_IN_START_CYC") o.console_in_start_cyc = parse_u64(need_val());
         else if (key == "--progress-every") o.progress_every = parse_u64(need_val());
         else if (key == "--irq-trace" || key == "IRQ_TRACE") o.irq_trace = true;
         else if (key == "--chan3-trace" || key == "CHAN3_TRACE") o.chan3_trace = true;
@@ -189,7 +253,12 @@ static Options parse_options(int argc, char** argv) {
                 "  --tty-drain-cycles N (after the first decoded 0140 character;\n"
                 "                        default 0 stops immediately)\n"
                 "  --console-drain-cycles N (after the first Consul 0174/0175\n"
-                "                        character; default 0 stops at !!! or EOL)\n");
+                "                        character; default 0 stops at !!! or EOL)\n"
+                "  --console-in STR (scripted Consul-0 operator input; escapes\n"
+                "                    \\r \\n \\t \\\\ \\xNN; delivered one char at a\n"
+                "                    time once MPRP bit 11 is armed)\n"
+                "  --console-in-start-cyc N (arm scripted input at cycle N;\n"
+                "                    default 0 = arm on MPRP bit 11)\n");
             std::exit(0);
         } else {
             // Unknown option: leave it to Verilator's plusarg parser.
@@ -593,6 +662,19 @@ public:
     std::string tty_text;
     std::vector<int> tty_codes;
 
+    // Scripted Consul-0 operator input (SIMH `send` on tty25).
+    std::vector<uint8_t> cons_in;
+    size_t   cons_in_pos = 0;
+    bool     cons_in_armed = false;
+    bool     cons_in_inflight = false;  // a char is in cons_rx0_q, not yet read
+    bool     cons_in_pulse = false;     // assert valid at the next posedge
+    bool     cons_in_ready = false;     // OS reached the W23 device-list milestone
+    uint64_t cons_in_sent = 0;
+    uint64_t cons_in_taken = 0;
+    // Printable console text seen so far, used to detect the W23 milestone
+    // exactly like the SIMH script's `go until "W23"`.
+    std::string console_all;
+
     // non-fatal image warnings
     bool images_ok = true;
 
@@ -605,6 +687,8 @@ public:
         init_pins();
         tty_drain_cycles = opt.tty_drain_cycles;
         console_drain_cycles = opt.console_drain_cycles;
+        cons_in = decode_escapes(opt.console_in);
+        for (auto& b : cons_in) b = consul_encode(b);
         int64_t first_tick = static_cast<int64_t>(opt.timer_instr_period) +
                              opt.timer_instr_phase;
         if (opt.timer_instr_period == 0)
@@ -804,6 +888,69 @@ public:
         top->timer_tick_i = tick ? 1 : 0;
     }
 
+    // Scripted Consul-0 input.  Called just before the posedge so that
+    // console_rx_valid_i/data_i are stable when the SoC latches them.
+    //
+    // SIMH's `attach tty25 console` + `send "..."` puts characters in a host
+    // queue; consul_receive() moves one character into the one-deep CONSUL_IN
+    // register and sets PRP CONS1_INPUT (bit 11).  The OS arms its input
+    // interrupt with MPRP bit 11 before reading `033 4155/4173`, so we key the
+    // first character on that mask and then deliver the next character only
+    // after the guest has consumed the previous one.
+    void console_in_pre_edge() {
+        top->console_rx_valid_i = 0;
+        top->console_rx_data_i = 0;
+        if (cons_in.empty() || cons_in_pulse) return;
+        if (!cons_in_armed) {
+            uint64_t mgrp = top->rootp->besm6_native_soc_top__DOT__u_native_io__DOT__mprp_q & 0xFFFFFFULL;
+            if (opt.console_in_start_cyc != 0) {
+                if (cyc >= opt.console_in_start_cyc) {
+                    cons_in_armed = true;
+                    std::printf("L1VL_CONSIN_ARM cyc=%llu why=start-cyc\n",
+                                static_cast<unsigned long long>(cyc));
+                }
+            } else if (cons_in_ready) {
+                // Mirror `go until "W23"` + `send`: only inject once the OS
+                // has printed the full device list (last entry W23) and is
+                // ready to accept operator input.
+                cons_in_armed = true;
+                std::printf("L1VL_CONSIN_ARM cyc=%llu why=W23 mprp=0x%06llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(mgrp));
+            } else if (cyc >= 200000000ULL && (mgrp & (1ULL << 11))) {
+                // Fallback: if the device-list text never matched (e.g. a
+                // missing device changed the listing) but the OS has enabled
+                // Consul-0 input interrupts, start anyway.
+                cons_in_armed = true;
+                std::printf("L1VL_CONSIN_ARM cyc=%llu why=fallback mprp=0x%06llX\n",
+                            static_cast<unsigned long long>(cyc),
+                            static_cast<unsigned long long>(mgrp));
+            }
+        }
+        if (!cons_in_armed || cons_in_inflight) return;
+        if (cons_in_pos >= cons_in.size()) return;
+        top->console_rx_data_i = cons_in[cons_in_pos];
+        top->console_rx_valid_i = 1;
+        cons_in_pulse = true;
+    }
+
+    void console_in_post_edge() {
+        if (!cons_in_pulse) return;
+        cons_in_pulse = false;
+        cons_in_inflight = true;
+        ++cons_in_sent;
+        unsigned ch = cons_in[cons_in_pos];
+        std::printf("L1VL_CONSIN_SEND cyc=%llu idx=%llu data=0o%03o ch='%c'\n",
+                    static_cast<unsigned long long>(cyc),
+                    static_cast<unsigned long long>(cons_in_pos),
+                    ch, (ch >= 0x20 && ch < 0x7F) ? static_cast<char>(ch) : '.');
+        ++cons_in_pos;
+        if (cons_in_pos >= cons_in.size())
+            std::printf("L1VL_CONSIN_DONE cyc=%llu sent=%llu\n",
+                        static_cast<unsigned long long>(cyc),
+                        static_cast<unsigned long long>(cons_in_sent));
+    }
+
     // One full clock: negedge -> posedge -> negedge.  The media model and the
     // interval timer are registered at the same posedge as the SoC.
     void tick() {
@@ -827,6 +974,7 @@ public:
             pre_op = static_cast<uint8_t>(top->opcode_o);
         }
 
+        console_in_pre_edge();
         top->clk = 1;
         top->eval();
         ++cyc;
@@ -839,6 +987,7 @@ public:
         update_timer();
         top->eval();
         observe();
+        console_in_post_edge();
 
         top->clk = 0;
         top->eval();
@@ -870,11 +1019,24 @@ public:
                   << ",\"data\":" << static_cast<unsigned>(data) << "}\n";
         }
         if (data >= 0x20 && data < 0x7F) console_line.push_back(ch);
+        if (data >= 0x20 && data < 0x7F) {
+            if (console_all.size() < 4096) console_all.push_back(ch);
+            if (!cons_in_ready && console_all.size() >= 3 &&
+                console_all.find("W23") != std::string::npos) {
+                cons_in_ready = true;
+                std::printf("L1VL_CONSIN_READY cyc=%llu why=W23\n",
+                            static_cast<unsigned long long>(cyc));
+            }
+        }
         if (data == 0x0D || data == 0x0A) {
             if (!console_line.empty() || first_console_seen)
                 std::printf("L1VL_CONSOLE_LINE \"%s\"\n", console_line.c_str());
             console_line.clear();
-            if (first_console_seen && console_drain_cycles == 0)
+            // With a scripted operator session, a newline is normal traffic
+            // (the OS echoes the command); only the !!! milestone or the cycle
+            // limit stops the run.  Without a script, keep the historical
+            // first-line stop so banner captures stay short.
+            if (first_console_seen && console_drain_cycles == 0 && cons_in.empty())
                 console_stop = true;
         }
         if (console_drain_cycles != 0) {
@@ -886,9 +1048,11 @@ public:
                 cyc >= first_console_cyc + console_drain_cycles)
                 console_stop = true;
         } else {
-            if (console_chars - console_chars_at_first >= 200)
+            if (cons_in.empty() && console_chars - console_chars_at_first >= 200)
                 console_stop = true;
-            if (console_line.find("!!!") != std::string::npos)
+            // A single-Enter script is the M2 acceptance check: stop at !!!
+            // Long scripts continue past !!! toward later milestones.
+            if (cons_in.size() <= 1 && console_line.find("!!!") != std::string::npos)
                 console_stop = true;
         }
     }
@@ -1247,6 +1411,23 @@ public:
                     std::printf("L1VL_FIRST_033_READ cyc=%llu ea=0o%o op=0o%o target=%s\n",
                                 static_cast<unsigned long long>(cyc), ea, op,
                                 target_name(op, ea, 1));
+                }
+                // Consul-0 input read: 033 4155/4173 (Videoton/Consul 1 path)
+                // and 033 4174 (parallel Consul).  The guest has now consumed
+                // the character we left in cons_rx0_q, so release the next.
+                if (op == 033 && dir_read) {
+                    unsigned a7 = static_cast<unsigned>(ea) & 0177u;
+                    if (a7 == 0155u || a7 == 0173u || a7 == 0174u) {
+                        if (cons_in_inflight) {
+                            cons_in_inflight = false;
+                            ++cons_in_taken;
+                            std::printf("L1VL_CONSIN_TAKEN cyc=%llu n=%llu ea=0o%o acc=0x%012llX\n",
+                                        static_cast<unsigned long long>(cyc),
+                                        static_cast<unsigned long long>(cons_in_taken),
+                                        ea,
+                                        static_cast<unsigned long long>(acc));
+                        }
+                    }
                 }
             } else if (op == 002) {
                 ++dma_002;
