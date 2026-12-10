@@ -506,7 +506,16 @@ PSW value after the M[17] write) and re-run the L1.
   `--tty-drain-cycles`;
 * reports `first_tty`, `first_tty_cyc`, and `tty_chars` in `L1VL_RESULT`;
 * has `--timer-instr-phase` for calibrating the first SIMH `fast_clk` tick
-  (default 0 preserves the documented `CLK_DELAY=4000` model).
+  (default 0 preserves the documented `CLK_DELAY=4000` model);
+* adds scripted Consul-0 operator input via `--console-in='\\r'` (SIMH
+  `send \"...\"` on tty25).  One character is delivered through
+  `console_rx_valid_i/data_i` at a time, gated on the OS arming the Consul-1
+  input interrupt (MPRP bit 11) and on the guest having read the previous
+  character.  Escapes (`\\r`, `\\n`, `\\t`, `\\\\`, `\\xNN`) are decoded;
+  CR→0x03 (ETX=Enter) with even-parity bit 7 set.  The first character is
+  injected only after the OS has printed the device list milestone `W23`,
+  mirroring `go until "W23"` in the SIMH trace script.  The command sequence
+  to reach `!!!` is: `\\r` → `040489D\\r` → `T\\r` → `A1P\\r` → `D\\r`.
 
 ### New L1 markers (150M cycles, baseline RTL)
 
