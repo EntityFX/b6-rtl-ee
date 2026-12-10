@@ -398,7 +398,14 @@ module besm6_media_sd_store #(
               flush_done_q  <= 1'b1;
               state         <= ST_IDLE;
             end
-          end else if (rd_req_i || wr_req_i) begin
+          end else if ((rd_req_i || wr_req_i) &&
+                       !rd_ready_q && !wr_ready_q) begin
+            // A new request is accepted only when no response pulse is being
+            // presented.  The consumer holds its request (and address) high
+            // through the cycle the ready pulse is sampled; accepting again in
+            // that same cycle would latch the address one word behind, which
+            // shifts every subsequent read (the drum-1 job card then reaches
+            // MONSYS as "NONTEXT CARD").
             pend_write_q <= wr_req_i;
             pend_addr_q  <= wr_req_i ? wr_addr_i : rd_addr_i;
             pend_wdata_q <= wr_wdata_i;
