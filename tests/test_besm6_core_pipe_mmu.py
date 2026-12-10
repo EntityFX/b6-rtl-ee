@@ -41,6 +41,11 @@ Covered:
  31 OS 0o1460 context restore writes SPSW with STI 00027; IJ must restore
     from that same architectural M[027].
  32 IJ restores from M[SPSW] unconditionally (no "saved valid" flag).
+ 33 supervisor ITS reads the full 5-bit register file (M33, not M13).
+ 34 supervisor MTJ (high register file) + E70 vector: the ordinary
+    extracode must take 0o570 and retire, not wait in EX_REQ.
+ 35 high-register MTJ -> ITA: the younger read must wait for the older
+    M16..M31 write to commit (stale-read hazard).
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -463,6 +468,34 @@ class MmuPipeDirectedTests(unittest.TestCase):
             # at 0o1207..0o1210; a truncated read pushes M13/M12/M7, so the
             # later 0o1456 STI restore returns through the stale 0o1000 link.
             d = self._run(vvp, out, 33)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "sup")), 1, d)
+            self.assertEqual(int(field(d, "a"), 16), 0o1234, d)
+
+            # 34: OS Dubna 0o23603.  A supervisor MTJ that touches the
+            # 32-entry register file (`MTJ 020(14)`, M16 = M14) followed by
+            # E70.  With the reference guest-vector routing the E70 must
+            # transfer to 0o140+070 = 0o570 and retire; with xc_vector_i low
+            # it waits forever in EX_REQ for a service this harness only
+            # provides for 032/033, so the control run must not halt.
+            d = self._run(vvp, out, 34)
+            self.assertEqual(int(field(d, "halted")), 1, d)
+            self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
+            self.assertEqual(int(field(d, "vec_seen")), 1, d)
+            self.assertEqual(int(field(d, "vec_addr"), 8), 0o570, d)
+            self.assertEqual(int(field(d, "m7"), 16), 0o6005, d)
+
+            d = self._run(vvp, out, 34, ("+EXT_VECTOR=0",))
+            self.assertEqual(int(field(d, "halted")), 0, d)
+            self.assertEqual(int(field(d, "vec_seen")), 0, d)
+
+            # 35: a high-register MTJ write (M16 = M14) immediately followed
+            # by ITA M[020] must observe the published value.  M16..M31 bypass
+            # the four-bit forwarding network, so the hazard unit has to hold
+            # ID while the older writer is still in flight; without the stall
+            # the ITA reads the stale committed M16.
+            d = self._run(vvp, out, 35)
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "kind")), 0, d)       # no trap
             self.assertEqual(int(field(d, "sup")), 1, d)
