@@ -144,9 +144,23 @@
             trap_page_sel   = ex_wb_mmu_fault_q ? ex_wb_mmu_page_q
                             : stk_mmu_fault_q ? stk_mmu_page_q
                             : mmu_data_page;
-            trap_next_k_sel = ex_wb_h_q
-                ? (ex_wb_k_q + {{(ADDR_W-1){1'b0}}, 1'b1}) : ex_wb_k_q;
-            trap_next_h_sel = ~ex_wb_h_q;
+            // Data-side faults (load/store/stack/data-check) are detected
+            // *after* the PC advance in SIMH (besm6_cpu.c: the store/load and
+            // the `PC += 1`/`RIGHT ^= 1` advance both happen inside the same
+            // instruction).  STOP_OPERAND_PROT / STOP_INSN_ADDR_MATCH then do
+            //   if (RUU & RIGHT) ++PC;  RUU ^= RIGHT;
+            // before op_int_1, which leaves M[IRET] = K + 1 and
+            // SPSW_RIGHT_INSTR = the faulting half H.  The dispatcher uses
+            // that pair to reconstruct the faulting word (IRET - 1) and its
+            // half; the old `K + H` / `~H` form told it a right-half fault was
+            // a left-half fault, so it rewound to the word start and re-ran the
+            // dispatcher protection self-test at 0o76530 forever.
+            //
+            // The fetch-side fault is different: SIMH fetches *before* the
+            // advance, so its handler yields IRET = K + H, RIGHT = ~H (that
+            // path is unchanged above).
+            trap_next_k_sel = ex_wb_k_q + {{(ADDR_W-1){1'b0}}, 1'b1};
+            trap_next_h_sel = ex_wb_h_q;
         end
         // SPSW bit 10 is БлПр (0o2000), bit 9 is NEXT_RK (ГД./ДК2), and
         // bit 8 is RIGHT_INSTR (ПрК = resume half).  The old packing put the
