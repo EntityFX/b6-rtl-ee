@@ -46,8 +46,9 @@ Covered:
     extracode must take 0o570 and retire, not wait in EX_REQ.
  35 high-register MTJ -> ITA: the younger read must wait for the older
     M16..M31 write to commit (stale-read hazard).
- 36 operand-protection resume: a right-half data fault must return to the
-    next half (SIMH STOP_OPERAND_PROT advances PC), not the faulting half.
+ 36 operand-protection return: a right-half data fault returns IRET = K+1
+    with SPSW.RIGHT_INSTR = H (the faulting half), matching SIMH
+    STOP_OPERAND_PROT (the fault is raised after the PC advance).
 
 The directed scenarios are skipped cleanly when Icarus is not installed.
 """
@@ -212,7 +213,7 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual((grp >> 4) & 0x1F, 1, d)    # faulting page
             spsw = int(field(d, "spsw"), 16)
             self.assertEqual((spsw >> 9) & 1, 1, d)
-            self.assertEqual((spsw >> 8) & 1, 0, d)      # resume half H=0
+            self.assertEqual((spsw >> 8) & 1, 1, d)      # faulting half H=1 (data: IRET=K+1, RIGHT=H)
             # forced БлП|БлЗ|БлПр
             self.assertEqual(int(field(d, "psw"), 16) & 0x0403, 0x0403, d)
 
@@ -503,16 +504,20 @@ class MmuPipeDirectedTests(unittest.TestCase):
             self.assertEqual(int(field(d, "sup")), 1, d)
             self.assertEqual(int(field(d, "a"), 16), 0o1234, d)
 
-            # 36: operand-protection resume.  A right-half (H=1) data load
+            # 36: operand-protection return.  A right-half (H=1) data load
             # faults with БлЗ clear, exactly like the OS Dubna 0o76530
-            # protection self-test.  SIMH STOP_OPERAND_PROT advances PC past
-            # the faulting half, so the handler's IJ reg=3 must land on
-            # 0o2017 L (the marker) rather than re-execute 0o2016 R.
+            # protection self-test.  A data fault is raised after the SIMH PC
+            # advance, so STOP_OPERAND_PROT leaves IRET = K + 1 (0o2017) and
+            # SPSW_RIGHT_INSTR = H = 1.  A raw IJ reg=3 resumes at 0o2017 R
+            # (the marker), and the dispatcher reconstructs the word skip
+            # itself from (IRET, SPSW.RIGHT).
             d = self._run(vvp, out, 36)
             self.assertEqual(int(field(d, "halted")), 1, d)
             self.assertEqual(int(field(d, "kind")), 2, d)       # oprnd_prot
             self.assertEqual(int(field(d, "m7"), 16), 0x7777, d)
-            self.assertEqual(int(field(d, "eret"), 8), 0o2017, d)
+            self.assertEqual(int(field(d, "eret"), 8), 0o2017, d)  # K + 1
+            # SPSW bit 8 (RIGHT_INSTR) records the faulting half H = 1.
+            self.assertEqual(int(field(d, "spsw"), 16) & 0x100, 0x100, d)
             grp = int(field(d, "grp"), 16)
             self.assertTrue(grp & (1 << 19), d)                 # GRP_OPRND_PROT
             self.assertEqual((grp >> 4) & 0x1F, 1, d)           # faulting page
