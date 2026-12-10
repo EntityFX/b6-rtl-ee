@@ -50,6 +50,16 @@ DEFAULT_CLK_HZ = PROFILES[DEFAULT_PROFILE]  # reference "real machine" SoC clock
 DECODE_LABELS = {"GOST": "gost", "KOI-7": "koi7", "auto": "auto"}
 DEFAULT_DECODE = "GOST"
 
+# Two run modes.  ``hosted`` runs a .dub image on the hybrid RTL CPU and
+# compares with the C# reference (no OS).  ``os`` boots the real Dubna MONSYS
+# through the SD/FAT menu (prove_menu_job_run) and runs the selected job as the
+# guest OS would, decoding the guest *64 output.
+MODES = {
+    "Hosted .dub (vs C#)": "hosted",
+    "OS Dubna (MONSYS boot)": "os",
+}
+DEFAULT_MODE = "Hosted .dub (vs C#)"
+
 
 def format_performance(result: dict, clk_hz: int) -> str:
     """Emulation-speed counter: cycles/s and % of the selected real clock."""
@@ -180,6 +190,111 @@ def format_terminal(job_dir: Path) -> str:
     return "\n\n".join(parts) + "\n" if parts else "no terminal/log artifacts\n"
 
 
+# ---------------------------------------------------------------------------
+# OS Dubna (menu -> MONSYS) formatters.  The artifacts come from
+# tools/prove_menu_job_run.py: result.json (parsed menu/stop/reg), the menu
+# transcript, and the guest *64 char stream (rtl-output.chr).
+# ---------------------------------------------------------------------------
+def format_os_registers(result: dict) -> str:
+    parsed = result.get("parsed") or {}
+    reg = parsed.get("reg") or {}
+    stop = parsed.get("stop") or {}
+    lines = [
+        "mode     OS Dubna (menu -> MONSYS)",
+        f"job      {result.get('job')}",
+        f"tbpass   {parsed.get('rawPass')}",
+        "",
+    ]
+    for key in ("reason", "retired", "cycles", "K", "H", "op"):
+        if key in stop:
+            lines.append(f"{key:9s} {stop[key]}")
+    lines += ["", f"{'field':6s} value"]
+    for key in ("A", "Y", "K", "H", "R", "C", "MFLAT"):
+        if key in reg:
+            lines.append(f"{key:6s} {reg[key]}")
+    checks = result.get("checks") or {}
+    if checks:
+        lines += ["", "checks:"]
+        for key, value in checks.items():
+            lines.append(f"  {key:14s} {value}")
+    return "\n".join(lines) + "\n"
+
+
+def format_os_dumps(result: dict, out: Path) -> str:
+    parsed = result.get("parsed") or {}
+    lines = [
+        "menu scan: " + json.dumps(parsed.get("scan") or {}),
+        "menu done: " + json.dumps(parsed.get("done") or {}),
+        "card:      " + json.dumps(parsed.get("card") or {}),
+        "memory:    " + json.dumps(result.get("memory")),
+        "",
+        "--- artifacts ---",
+    ]
+    try:
+        for path in sorted(out.iterdir()):
+            if path.is_file():
+                lines.append(f"{path.name:26s} {path.stat().st_size:>10d} B")
+    except OSError as exc:
+        lines.append(str(exc))
+    return "\n".join(lines) + "\n"
+
+
+def format_os_terminal(transcript: str, log: str) -> str:
+    parts = []
+    if transcript:
+        parts.append("--- menu transcript ---\n"
+                     + transcript.replace("\r\r\n", "\r\n").replace(
+                         "\r\n", "\n"))
+    markers = [line for line in log.splitlines()
+               if line.startswith(("MENU_JOB", "TB_BESM6", "card:", "result:",
+                                   "wall:", "json:"))]
+    if markers:
+        parts.append("--- run markers ---\n" + "\n".join(markers))
+    return "\n\n".join(parts) + "\n" if parts else "no OS output\n"
+
+
+def format_os_perf(result: dict, log: str) -> str:
+    import re
+    parsed = result.get("parsed") or {}
+    stop = parsed.get("stop") or {}
+    out = result.get("output") or {}
+    wall = next((line.split(":", 1)[1].strip() for line in log.splitlines()
+                 if line.startswith("wall:")), "?")
+    # ``retired`` is not in parsed.stop; take it from the STOP marker line.
+    retired = stop.get("retired")
+    cycles = stop.get("cycles")
+    match = re.search(
+        r"MENU_JOB_STOP reason=(\w+) ret=(\d+) cycles=(\d+)", log)
+    if match:
+        if retired is None:
+            retired = match.group(2)
+        if cycles is None:
+            cycles = match.group(3)
+    lines = [
+        f"wall          {wall}",
+        f"cycles        {cycles}",
+        f"retired       {retired}",
+        f"chars         {out.get('chars')}",
+    ]
+    try:
+        cyc = int(cycles)
+        ret = int(retired)
+        if ret:
+            lines.append(f"CPI           {cyc / ret:.3f}")
+        wall_match = re.search(r"wall:\s*([0-9.]+)\s*s", log)
+        if wall_match and cyc:
+            wsec = float(wall_match.group(1))
+            if wsec > 0:
+                lines.append(
+                    f"speed         {cyc / wsec / 1e3:,.1f} kcycles/s "
+                    f"({cyc / wsec / 1e6:.3f} MHz)")
+    except (TypeError, ValueError, ZeroDivisionError):
+        pass
+    lines += ["", "OS Dubna boot via SD/FAT menu -> real MONSYS; not a board/P&R claim."]
+    return "\n".join(lines) + "\n"
+
+
+
 class App:
     def __init__(self, root: tk.Tk, hybrid: Path,
                  clk_hz: int = DEFAULT_CLK_HZ,
@@ -243,6 +358,16 @@ class App:
         self.decode_box.pack(side=tk.RIGHT)
         self.decode_box.bind("<<ComboboxSelected>>", self.on_decode)
         ttk.Label(bar, text="кодек:").pack(side=tk.RIGHT, padx=(8, 0))
+
+        # Run-mode switch: hosted .dub vs C#, or OS Dubna (MONSYS boot).
+        self.mode = MODES[DEFAULT_MODE]
+        self.mode_var = tk.StringVar(value=DEFAULT_MODE)
+        self.mode_box = ttk.Combobox(
+            bar, textvariable=self.mode_var, values=list(MODES),
+            state="readonly", width=24)
+        self.mode_box.pack(side=tk.RIGHT)
+        self.mode_box.bind("<<ComboboxSelected>>", self.on_mode)
+        ttk.Label(bar, text="режим:").pack(side=tk.RIGHT, padx=(8, 0))
 
         self.notebook = ttk.Notebook(right)
         self.notebook.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -320,15 +445,28 @@ class App:
         self.decode = DECODE_LABELS.get(self.decode_var.get(), "gost")
         self.status.set(f"кодек={self.decode} — применится к следующему запуску")
 
+    def on_mode(self, _event=None) -> None:
+        self.mode = MODES.get(self.mode_var.get(), "hosted")
+        self.status.set(
+            f"режим={self.mode} — применится к следующему запуску")
+
+    def dispatch(self, job: str, mode: str) -> None:
+        if mode == "os":
+            self.worker_os(job)
+        else:
+            self.worker(job)
+
     def run_selected(self) -> None:
         sel = self.listbox.curselection()
         if not sel:
             return
         job = self.jobs[sel[0]]
         self.run_button.config(state=tk.DISABLED)
-        self.status.set(f"running {job} ...")
-        self.set_tab(TABS[0], f"running {job} ...\n")
-        threading.Thread(target=self.worker, args=(job,), daemon=True).start()
+        mode = self.mode
+        self.status.set(f"running {job} [{mode}] ...")
+        self.set_tab(TABS[0], f"running {job} [{mode}] ...\n")
+        threading.Thread(target=self.dispatch, args=(job, mode),
+                         daemon=True).start()
 
     def worker(self, job: str) -> None:
         stem = Path(job).stem
@@ -369,6 +507,87 @@ class App:
         self.q.put(("done", result, printer, registers, dumps, terminal,
                     log, png, performance))
 
+    def _menu_exe(self) -> Path:
+        """Locate (or build once) the Verilator menu->MONSYS executable."""
+        base = Path(tempfile.gettempdir()) / "opencode"
+        for name in ("vmenu-job", "vmenu-tb"):
+            exe = base / name / "Vtb_besm6_menu_job_run.exe"
+            if exe.is_file():
+                return exe
+        out = base / "vmenu-job"
+        script = ROOT / "verilator" / "menu" / "build_menu_job.ps1"
+        proc = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", str(script), "-Force",
+             "-OutDir", str(out)],
+            cwd=ROOT, capture_output=True, text=True)
+        exe = out / "Vtb_besm6_menu_job_run.exe"
+        if not exe.is_file():
+            raise RuntimeError(
+                "menu Verilator build failed\n"
+                + (proc.stdout or "")[-2000:] + (proc.stderr or "")[-2000:])
+        return exe
+
+    def worker_os(self, job: str) -> None:
+        """OS Dubna variant: menu/SD/FAT -> real MONSYS -> selected .dub."""
+        stem = Path(job).stem
+        out = Path(tempfile.gettempdir()) / "opencode" / (
+            f"os-gui-{time.strftime('%Y%m%d-%H%M%S')}-{stem}")
+        try:
+            exe = self._menu_exe()
+        except Exception as exc:  # noqa: BLE001 - surface any build failure
+            self.q.put(("os_error", str(exc)))
+            return
+        cmd = [
+            sys.executable, "-X", "utf8",
+            str(ROOT / "tools" / "prove_menu_job_run.py"),
+            "--job", job,
+            "--out", str(out),
+            "--verilator-exe", str(exe),
+            "--maxc", "40000000",
+        ]
+        try:
+            proc = subprocess.run(cmd, cwd=ROOT, capture_output=True,
+                                  text=True)
+        except OSError as exc:
+            self.q.put(("os_error", str(exc)))
+            return
+        log = (proc.stdout or "") + (proc.stderr or "")
+        result: dict = {}
+        result_path = out / "result.json"
+        if result_path.is_file():
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        printer = ""
+        png = None
+        chr_path = out / "rtl-output.chr"
+        if chr_path.is_file():
+            png, printer = mr.render_chr(
+                chr_path, ROOT / "reports" / f"os-gui-{stem}.png",
+                decode=self.decode)
+        transcript = ""
+        tpath = out / "transcript.txt"
+        if tpath.is_file():
+            transcript = tpath.read_bytes().decode("latin-1")
+        self.q.put(("os", job, result, log, printer, png, transcript, out))
+
+    def _show_os(self, job: str, result: dict, log: str, printer: str,
+                 png, transcript: str, out: Path) -> None:
+        parsed = result.get("parsed") or {}
+        stop = parsed.get("stop") or {}
+        reason = stop.get("reason", "?")
+        retired = stop.get("retired", "?")
+        cycles = stop.get("cycles", "?")
+        tbpass = "PASS" if parsed.get("rawPass") else "?"
+        self.last_result = None
+        self.status.set(
+            f"OS Dubna: {reason} ret={retired} cycles={cycles} TB={tbpass}"
+            + (f"  АЦПУ={png}" if png else ""))
+        self.set_tab(TABS[0], log)
+        self.set_tab(TABS[1], format_os_registers(result))
+        self.set_tab(TABS[2], format_os_dumps(result, out))
+        self.set_tab(TABS[3], printer if printer else "(no printer output)")
+        self.set_tab(TABS[4], format_os_terminal(transcript, log))
+        self.set_tab(TABS[5], format_os_perf(result, log))
+
     def poll(self) -> None:
         try:
             item = self.q.get_nowait()
@@ -379,6 +598,16 @@ class App:
         if item[0] == "error":
             self.status.set("failed")
             messagebox.showerror("fast harness", item[1])
+            self.root.after(100, self.poll)
+            return
+        if item[0] == "os_error":
+            self.status.set("OS Dubna boot failed")
+            messagebox.showerror("OS Dubna", item[1])
+            self.root.after(100, self.poll)
+            return
+        if item[0] == "os":
+            (_, job, result, log, printer, png, transcript, out) = item
+            self._show_os(job, result, log, printer, png, transcript, out)
             self.root.after(100, self.poll)
             return
         (_, result, printer, registers, dumps, terminal, log, png,
