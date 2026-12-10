@@ -1120,11 +1120,14 @@ module besm6_core (
   // A left-half extracode (H already advanced to 1) consumes the whole word.
   // The E67 debug branch (dbg_pending_q) targets xfer and also wins over the
   // sequential half advance.
-  // Only the guest extracode group E50..E77 skips the right half.  The native
-  // and supervisor instructions 002/032/033 etc. are ordinary half-word
-  // instructions; SIMH executes the right half after a left-half 033.
+  // SIMH besm6_cpu.c groups only the guest extracodes э50..э77 (octal 050..077)
+  // and the long-address э20/э21 (octal 0200/0210) under `stop_as_extracode`:
+  // they trap to 0o500 and resume at the *next word*.  Every other extracode
+  // (002 mod, 032 ext, 033 s33, 046/047, and IJ=0o112/iret) is an ordinary
+  // half-word instruction that resumes at the right half.  Never skip those.
   assign ext_skip_half = d_extracode && h_o &&
-                         (opcode >= OP_S50) && (opcode <= OP_S77);
+                         (((opcode >= OP_S50) && (opcode <= OP_S77)) ||
+                          (opcode == OP_S20) || (opcode == OP_S21));
   assign ext_logical_r = (opcode >= OP_S50) && (opcode <= OP_S77);
   // E67 arming keeps C/ApplyC: hold ApplyC across the E67 RETIRE.
   assign dbg_hold_c_active = d_extracode && (opcode == OP_S67);

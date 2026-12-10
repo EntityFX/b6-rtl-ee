@@ -61,12 +61,17 @@
     wire wb_dbg_arm_redirect = wb_dbg_arm_branch;
     wire int_redirect      = ex2_branch_redirect || ex_ext_redirect ||
                              ex2_ext_redirect;
-    // An EX/EX2 extracode holds the fetch stream.  Guest E50..E77 consume the
-    // right half of a left-half instruction, so the resume point is the next
-    // word.  Native/supervisor 002/032/033 are ordinary half-word
-    // instructions: a left-half command resumes at the right half.
-    wire ex_ext_next_word  = (id_ex_opcode_q >= OP_S50) &&
-                             (id_ex_opcode_q <= OP_S77) || id_ex_h_q;
+    // An EX/EX2 extracode holds the fetch stream.  SIMH `stop_as_extracode`
+    // makes only the guest extracodes э50..э77 (octal 050..077) and the
+    // long-address э20/э21 (octal 0200/0210) consume the whole word and
+    // resume at the next word.  All other extracodes (002/032/033/046/047 and
+    // IJ=0o112/iret) are ordinary half-word instructions and resume at the
+    // right half.
+    wire ex_ext_whole_word = ((id_ex_opcode_q >= OP_S50) &&
+                              (id_ex_opcode_q <= OP_S77)) ||
+                             (id_ex_opcode_q == OP_S20) ||
+                             (id_ex_opcode_q == OP_S21);
+    wire ex_ext_next_word  = id_ex_h_q || ex_ext_whole_word;
     wire ex2_ext_next_word = ex2_ext_skip_q || ex2_h_q;
     wire irq_redirect      = irq_take;
     // clear_i is a reset-class redirect to K=0/H=0 (the golden clear_i rule).

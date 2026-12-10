@@ -244,15 +244,16 @@
             ex2_ext_unsup_q        <= ex_ext_active && ext_unsup;
             ex2_ext_vector_q       <= ex_ext_active && ext_vector_valid;
             ex2_ext_vector_addr_q  <= ext_vector_addr;
-            // Only the guest extracode group E50..E77 consumes the right
-            // half of its word.  Native/supervisor instructions 002/032/033
-            // (and the other privileged forms) are ordinary half-word
-            // instructions: the right half still executes.  SIMH executes
-            // the right half after a left-half `ext 30` (033 030), and the
-            // OS Dubna console path depends on it.
+            // SIMH besm6_cpu.c `stop_as_extracode`: only the guest экстракоды
+            // э50..э77 (octal 050..077) and long-address э20/э21 (octal
+            // 0200/0210) consume the whole word and resume at the next word.
+            // 002/032/033/046/047 and IJ (0o112/iret) are ordinary half-word
+            // instructions; the right half still executes.
             ex2_ext_skip_q         <= ex_ext_active && !id_ex_h_q &&
-                                      (id_ex_opcode_q >= OP_S50) &&
-                                      (id_ex_opcode_q <= OP_S77);
+                                      (((id_ex_opcode_q >= OP_S50) &&
+                                        (id_ex_opcode_q <= OP_S77)) ||
+                                       (id_ex_opcode_q == OP_S20) ||
+                                       (id_ex_opcode_q == OP_S21));
             ex2_write_a_q          <= ex_ext_active ? ext_a_we : ex_write_a;
             ex2_write_y_q          <= ex_write_y;
             ex2_write_r_q          <= ex_ext_active
