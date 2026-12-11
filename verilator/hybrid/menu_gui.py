@@ -35,16 +35,19 @@ import menu_runner as mr  # noqa: E402
 
 TABS = ("Запуск/Лог", "Регистры", "Дампы", "АЦПУ", "Терминал", "Производительность")
 PROFILES = {
+    "10 MHz (10m)": 10_000_000,      # original BESM-6 clock baseline
     "8.333 MHz (8m33)": 8_333_333,
-    "10 MHz (10m)": 10_000_000,
     "12.5 MHz (12m5)": 12_500_000,
     "16.667 MHz (16m67)": 16_666_667,
     "25 MHz (25m)": 25_000_000,
     "33.333 MHz (PLLA)": 33_333_333,
     "66.667 MHz (PLLA)": 66_666_667,
 }
-DEFAULT_PROFILE = "8.333 MHz (8m33)"
-DEFAULT_CLK_HZ = PROFILES[DEFAULT_PROFILE]  # reference "real machine" SoC clock
+# The original BESM-6 ran at ~10 MHz; that is the reference for model-time
+# scaling.  8.33/12.5/16.67/25/33.33/66.67 are FPGA PLL profiles, not the
+# original machine.
+DEFAULT_PROFILE = "10 MHz (10m)"
+DEFAULT_CLK_HZ = PROFILES[DEFAULT_PROFILE]  # original BESM-6 reference clock
 # GUI label -> menu_runner.decode_chr_text mode.  GOST stays the default so
 # existing *64 jobs render as before; 2048 and the other games print KOI-7.
 DECODE_LABELS = {"GOST": "gost", "KOI-7": "koi7", "auto": "auto"}
@@ -73,7 +76,7 @@ def format_performance(result: dict, clk_hz: int) -> str:
         f"retired      {retired}",
         f"rtl wall     {rtl_s} s" if isinstance(rtl_s, (int, float))
         else "rtl wall     ?",
-        f"reference    {clk_hz / 1e6:.3f} MHz (real machine SoC clock)",
+        f"reference    {clk_hz / 1e6:.3f} MHz (selected profile; original BESM-6 = 10 MHz)",
         "",
         f"{'metric':26s} {'value':>18s}",
     ]
