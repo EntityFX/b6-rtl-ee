@@ -343,7 +343,7 @@ ADDR     +0                    +1                    +2
   `0 000 000 000 000 000` для нуля.
 * Элементы управления и шов описаны в
   [`menu-ui-design.md`](menu-ui-design.md) §9 и
-  [`tang-video-ui.md`](tang-video-ui.md) §CDC.
+  `tang-video-ui.md` §CDC.
 
 ## Отладочный bundle
 

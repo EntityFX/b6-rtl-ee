@@ -13,7 +13,7 @@
 - карту клавиш терминала UART для встроенного USB-JTAG/UART.
 
 Блоки теперь подключены к верхним уровням плат Tang через
-[`tang-video-ui.md`](tang-video-ui.md): `besm6_input_frontend` создаёт экземпляры
+`tang-video-ui.md`: `besm6_input_frontend` создаёт экземпляры
 `besm6_ps2_rx`, `besm6_ui_keys`, `besm6_uart_key` и `besm6_tang_input`, который
 объединяет их события страниц/терминала; `besm6_tang_video_ui` создаёт фронтенд
 со своим параметром `ENABLE_INPUT`.  Верхние уровни платы предоставляют `key_i`,
@@ -47,7 +47,7 @@
 [`fpga/tang60k/tang60k_dock.cst`](../fpga/tang60k/tang60k_dock.cst) и
 [`fpga/tang138k/tang138k_dock.cst`](../fpga/tang138k/tang138k_dock.cst)
 (AB13/Y12/AA13) и перечислены в
-[`docs/tangconsole-138k-pinout.md`](tangconsole-138k-pinout.md).  Клавиши имеют
+`docs/tangconsole-138k-pinout.md`.  Клавиши имеют
 активный низкий уровень, поэтому активному высокому `rst_btn_i` нужен инвертор
 в обёртке платы.  Устаревший
 [`fpga/tang60k/tang60k_keyboard_placeholder.cst`](../fpga/tang60k/tang60k_keyboard_placeholder.cst)
@@ -245,7 +245,7 @@ PS/2 и управляйте тем же `page_sel_q`.  Добавьте одн�
   `key_i[2:0]`, активный низкий `dock_rst_n_i` и сигнал 50 МГц `clk_50m_i`.
   `besm6_tang_video_ui` создаёт экземпляры `besm6_ps2_rx`, `besm6_ui_keys` и
   `besm6_uart_key`; `besm6_tang_input` объединяет их события
-  страниц/терминала.  См. [`tang-video-ui.md`](tang-video-ui.md).
+  страниц/терминала.  См. `tang-video-ui.md`.
 - Создавайте блоки клавиатуры с тактовой SoC платы (`CLK_HZ=33_000_000` с PLL
   на 33 МГц или заглушкой деления на 2 с 25 МГц) и `BAUD=115200`.  Приёмник
   UART использует тот же физический `uart_rx_i`, что и существующий консольный

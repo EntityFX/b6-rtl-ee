@@ -401,7 +401,7 @@ includes, список файлов, define, параметры, исходни�
 памяти; требуемое доказательство — строка финального состояния, один финальный
 образ на 32768 слов и декодированный вывод. `--trace-on-fail` включает один
 ограниченный повтор, привязанный к retired-счётчику сбоя. О четырёх циклах и
-правиле media-signoff см. [`simulation-loops.md`](simulation-loops.md).
+правиле media-signoff см. `simulation-loops.md`.
 
 Статусы:
 
@@ -880,7 +880,7 @@ full-RTL media sign-off; DPI shim не cycle-accurate, поэтому не ср�
 Числа выше исторические (до слияния изменений math/print/media/video).
 Согласованное переизмерение, отпечатанный кэш сборки и ограниченная регрессия
 `--jobs` описаны в `verilator/hybrid/README.md`; четыре цикла симуляции и
-правило media-signoff — в [`simulation-loops.md`](simulation-loops.md). Hybrid
+правило media-signoff — в `simulation-loops.md`. Hybrid
 PASS не заменяет реальные тесты media RTL, интеграцию board-top, протокол SD
 или видео.
 

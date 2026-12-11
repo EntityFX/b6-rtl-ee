@@ -6,13 +6,13 @@
 1 бит SDIO/MMC или SPI.  Dock 60K и 138K используют одну и ту же dockboard:
 **HDMI/DVI TX/RX**, USB3 CH569 (device), USB-JTAG/UART, SD, PMOD, 3
 пользовательские клавиши.  **Нет PS/2 и нет USB host**; TMDS-пины HDMI/DVI и
-варианты клавиатуры перечислены в [`../tang60k/README.md`](../tang60k/README.md) §1.1.
+варианты клавиатуры перечислены в `../tang60k/README.md` §1.1.
 Опциональная обёртка TMDS 640×480 и файл ограничений пинов Dock общие с
 профилем 60K; см. [`../../docs/boards.md`](../../docs/boards.md).
 Текстовое видео/UI и клавиатурные входы здесь тоже интегрированы: топ 138K
 по умолчанию использует полную трёхстраничную историю видео (`VIDEO_COMPACT=0`),
 берёт осциллятор 50 MHz на V22 через `besm6_tang_clock` и использует активную
-низким уровнем клавишу сброса AA13.  См. [`../../docs/tang-video-ui.md`](../../docs/tang-video-ui.md).
+низким уровнем клавишу сброса AA13.  См. `../../docs/tang-video-ui.md`.
 
 Этот каталог добавляет board-профиль, **не меняя поведение 32K direct/identity
 по умолчанию** у SoC БЭСМ-6.  Это прежде всего результат уровня
@@ -193,7 +193,7 @@ Tang разделяет этот порт с помощью `besm6_media_router`
   генерирует два независимых stub-такта: `clk_pix = 50/2 = 25 MHz` (пиксельный
   такт VGA, никогда не понижается) и `clk_soc = 50/SOC_CLK_DIV`
   (SoC/UART/SD/RTC/таймер).  Профили — 25/16.67/12.5/10/8.33 MHz для
-  `SOC_CLK_DIV=2/3/4/5/6`; см. [`docs/tang138k-clocking.md`](../../docs/tang138k-clocking.md).
+  `SOC_CLK_DIV=2/3/4/5/6`; см. `docs/tang138k-clocking.md`.
   Рекомендуемый первый bitstream — `SOC_CLK_DIV=6` (SoC 8.33 MHz, пиксель
   25 MHz) через `besm6_tang138k_full_8m33_top`; предварительная оценка
   маршрутизации для полной машины — 9.09 MHz, поэтому это отправная точка, а
@@ -240,7 +240,7 @@ Tang разделяет этот порт с помощью `besm6_media_router`
 | `sv/rtl/soc/besm6_mem_bsram.sv` | выведенный 48-битный B-SRAM backend |
 | `sv/rtl/soc/besm6_mem_extsram.sv` | адаптер внешней 48-битной SRAM |
 | `sv/rtl/soc/besm6_mem_ddr3.sv` | word-порт DDR3 для 128K + поведенческая модель для SIM |
-| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | 48-битный word ↔ 256-битный beat адаптер; по умолчанию fail-closed, см. [`docs/ddr3-integration.md`](../../docs/ddr3-integration.md) |
+| `sv/rtl/soc/besm6_gowin_ddr3_word_bridge.sv` | 48-битный word ↔ 256-битный beat адаптер; по умолчанию fail-closed, см. `docs/ddr3-integration.md` |
 | `sv/rtl/storage/besm6_sd_spi.sv` | блочное устройство SD SPI |
 | `sv/rtl/storage/besm6_media_sd_store.sv` | кэш слов/страниц поверх SD-устройства |
 | `sv/rtl/platform/besm6_tang_sd_menu.sv` | board-адаптер: загрузчик + арбитр + store, media-порт, UART/статус меню |
@@ -318,7 +318,7 @@ directed-симуляции такта/UART и делителя инициали
   барабанов; сборка Tang по умолчанию маршрутизирует барабаны на SD
   (`DRUM_ON_SD=1`).  Backend внешней SRAM — полностью реализованный RTL-путь
   128K.  Детали протокола, карты 1 МиБ и вендорных шагов —
-  [`docs/ddr3-integration.md`](../../docs/ddr3-integration.md).
+  `docs/ddr3-integration.md`.
 - Backend внешней SRAM не находится на Dock; ему нужна дочерняя плата SRAM на
   48 бит и реальный pinout.  Пины CST внешней SRAM всё ещё placeholders
   (сигнальные пины Dock — в `tang138k_dock.cst`).

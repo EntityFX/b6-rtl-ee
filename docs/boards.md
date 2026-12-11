@@ -23,7 +23,7 @@ FPGA, pinout Tang Mega Dock, определения сборок MIN/FULL, пу�
 | Контроллер памяти | `besm6_mem_controller.sv` | `ADDR_W` = 15/16/17 |
 | B-SRAM 32/64K | `besm6_mem_bsram.sv` | блочная RAM на чипе |
 | внешняя SRAM | `besm6_mem_extsram.sv` | 128K через дочернюю плату |
-| DDR3-шов | `besm6_mem_ddr3.sv` | word-порт; адаптер проверен в sim, нужен вендорный IP и сборка — [`ddr3-integration.md`](ddr3-integration.md) |
+| DDR3-шов | `besm6_mem_ddr3.sv` | word-порт; адаптер проверен в sim, нужен вендорный IP и сборка — `ddr3-integration.md` |
 | SD SPI | `besm6_sd_spi.sv` | CMD0/8/55+ACMD41/58/16/17/24 |
 | Хранилище media на SD | `besm6_media_sd_store.sv` | 6 байт/слово, кэш страниц |
 | Маршрутизатор media | `besm6_media_router.sv` | барабаны (`addr < 0xC0000`) против плотных дисков на SD |
@@ -136,7 +136,7 @@ Board top выставляет `clk_50m_i` (V22) и управляет `besm6_ta
 `PLL_IMPL=1` ожидает сгенерированную обёртку Gowin PLLA.  Рекомендуемый первый
 битстрим использует заглушку при `SOC_CLK_DIV=6` (SoC 8.33 MHz / пиксели
 25 MHz); порядок — 8.33 -> 16.67 -> 20 (PLL) -> 25/33.  См.
-[`tang138k-clocking.md`](tang138k-clocking.md).
+`tang138k-clocking.md`.
 
 **Вариант A (рекомендуемый первый битстрим): заглушка 8.33 MHz.**  Без вендорного
 IP.  Pre-route оценка полной машины — 9.09 MHz, поэтому 8.33 MHz — первый
@@ -528,7 +528,7 @@ V22 50 MHz  ->  /2      ->  clk_pix = 25.0 MHz      (always)
 `PIX_CLK_HZ = 25_000_000` при `PLL_IMPL=0`, поэтому UART, SD init, RTC и тайминг
 видео/клавиатуры следуют выбранному профилю.  На 25 MHz делитель UART равен 217,
 а полупериод SD init — 32 (≈385 kHz, ниже предела SD 400 kHz).  См.
-[`tang138k-clocking.md`](tang138k-clocking.md) для таблицы профилей;
+`tang138k-clocking.md` для таблицы профилей;
 рекомендуемый первый битстрим — `SOC_CLK_DIV=6` (SoC 8.33 MHz, пиксели 25 MHz).
 
 Видеоядро (`sv/rtl/video/besm6_video_text.sv`) генерирует 640×480@60:
@@ -1114,7 +1114,7 @@ SCLK/MOSI/CS во время init; сохраните скриншот и CSV.  
   без routed-отчёта.
 - **DDR3 128K bring-up.** 128K слов можно держать в BSRAM (384 SP) или в DDR3;
   DDR3-путь — placeholder (`besm6_mem_ddr3.sv`, см.
-  [`ddr3-integration.md`](ddr3-integration.md)). Офлайн: сверить pinout DDR3,
+  `ddr3-integration.md`). Офлайн: сверить pinout DDR3,
   init-последовательность и выбор IP с документацией Sipeed; сборку/калибровку
   не запускать.
 - **Проверка CST/SDC (read-only).** `tools/check_board_cst.py` на текущем

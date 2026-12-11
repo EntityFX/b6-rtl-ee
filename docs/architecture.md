@@ -29,14 +29,14 @@
 | **Verification** | Уровни доказательств, регресс, CDC, P&R, Verilator, RTL status | `.dub`, TB, Icarus/Verilator/Yosys/nextpnr | PASS = STOP + state + 32768 слов + output; skipped/TIMEOUT ≠ PASS | 13/13, 36 formal, 0 lint | [`verification.md`](verification.md) |
 | **Performance** | Площадь, fmax, бюджеты, backlog, экономика | LUT4/ALU/DFF/BSRAM, CPI, MIPS | Generic cells ≠ LUT/µm²/fmax; оценки не складываются | ECP5 OOC, Gowin OOC, Sky130 area | [`performance.md`](performance.md) |
 | **Roadmap** | 13 фаз, gates, MIN/FULL, critical path, risks; ADR/audit/cleanup/deferred dispatcher | фазы/гейты/артефакты | Фаза закрыта только измерением или симуляционным транскриптом | acceptance matrix | [`roadmap.md`](roadmap.md) |
-| **Education** | Студенческое руководство и лабы | `.dub`, меню, страницы, octal | Учебный пакет не меняет архитектурный контракт | лабы + quick reference | [`edu/README.md`](edu/README.md) |
+| **Education** | Студенческое руководство и лабы | `.dub`, меню, страницы, octal | Учебный пакет не меняет архитектурный контракт | лабы + quick reference | `edu/README.md` |
 
 ### 1.1. Схемы
 
 - [`diagrams/08-besm6-machine.svg`](diagrams/08-besm6-machine.svg) — машина с периферией: SoC, 64K×48 BSRAM, SD/FAT и media, видео/UI, ввод, RTC, clock/reset.
 - [`diagrams/09-besm6-core.svg`](diagrams/09-besm6-core.svg) — конвейерное ядро: IF/ID/EX/MEM-WB, fetch FIFO, hazard/forwarding, порты памяти и экстракодов.
 - [`diagrams/10-besm6-pipeline-soc.svg`](diagrams/10-besm6-pipeline-soc.svg) — детальная схема «ядро + SoC»: стадии, hazard/forwarding, redirect-источники, debug, шина/MMU/память, сервисы, измеренные критические пути и латентности.
-  - редактируемый источник: [`diagrams/10-besm6-pipeline-soc.drawio`](diagrams/10-besm6-pipeline-soc.drawio); правила и экспорт — [`diagrams/README.md`](diagrams/README.md).
+  - редактируемый источник: [`diagrams/10-besm6-pipeline-soc.drawio`](diagrams/10-besm6-pipeline-soc.drawio); правила и экспорт — `diagrams/README.md`.
 
 Обе схемы — логическая RTL-архитектура. Это **не** timing-отчёт, не fit и не подтверждение железа; статусы (pixel 25 МГц, hosted math OFF, VGA/RGB666) отмечены на схеме машины.
 
@@ -140,7 +140,7 @@ immediate-ready памяти, не board-измерение.
 ## 5. Схемы
 
 Оформление — [`diagrams/DESIGN.md`](diagrams/DESIGN.md); исходники и
-перегенерация — [`diagrams/README.md`](diagrams/README.md). Формат: **SVG**
+перегенерация — `diagrams/README.md`. Формат: **SVG**
 (вектор) + **PNG** (просмотр).
 
 Обозначения: белый блок — реализованный RTL; жирный заголовок — модуль;
@@ -221,7 +221,7 @@ immediate-ready памяти, не board-измерение.
 - 128K×48 = 6.29 Mb > 6.12 Mb B-SRAM → on-chip массив для 128K **никогда не
   выбирается**.
 - DDR3 — seam: word/burst-адаптер реализован и проверен в симуляции
-  (`besm6_gowin_ddr3_word_bridge`, [`ddr3-integration.md`](ddr3-integration.md)),
+  (`besm6_gowin_ddr3_word_bridge`, `ddr3-integration.md`),
   но для железа нужны Gowin DDR3 IP, P&R и CDC; по умолчанию мост fail-closed.
 - AE350 (SD/FAT/swap) описан, но в текущем PL-build не инстанцирован
   (пунктирная рамка).

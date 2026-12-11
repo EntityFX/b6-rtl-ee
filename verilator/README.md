@@ -78,7 +78,7 @@
 Полный menu/job-тестбенч (`tb_besm6_menu_job_run`) собирается под Verilator
 `--binary --timing` скриптом [`menu/build_menu_job.ps1`](menu/build_menu_job.ps1);
 запуск — через `tools/prove_menu_job_run.py --verilator-exe`. Подробности,
-измерения и текущий блокер — в [`menu/README.md`](menu/README.md).
+измерения и текущий блокер — в `menu/README.md`.
 
 ## Требования и версии
 
@@ -127,7 +127,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verilator\build.ps1 -Fast -O
 ```
 
 Полные команды, ожидаемый эффект и риски — в
-[`FAST_DEV.md`](FAST_DEV.md). Тот же режим есть у `verilator\hybrid`,
+`FAST_DEV.md`. Тот же режим есть у `verilator\hybrid`,
 `verilator\hier` и `verilator\video`.
 
 ## Запуск

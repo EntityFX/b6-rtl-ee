@@ -16,7 +16,7 @@ board top); Sky130 — только площадь.
 ![Общая схема SoC](docs/diagrams/01-general-soc.png)
 
 Общая схема SoC. Подробнее — [`docs/architecture.md`](docs/architecture.md);
-исходники схем — [`docs/diagrams/`](docs/diagrams/README.md).
+исходники схем — `docs/diagrams/`.
 
 ## Статус
 
@@ -215,10 +215,10 @@ Verilator lint — **0 warnings**. Generic synthesis проходит structural
 - [`docs/roadmap.md`](docs/roadmap.md) — 13 фаз, Definition of Done и backlog.
 - [`docs/roadmap.md`](docs/roadmap.md) — ADR-лог, audit, cleanup и deferred
   dispatcher (§15–§17).
-- [`docs/papers/paper-fpga-besm6.md`](docs/papers/paper-fpga-besm6.md) — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
-- [`docs/papers/paper-fpga-besm6-response.md`](docs/papers/paper-fpga-besm6-response.md) — ответ на рецензию (M1–M12, S1–S10).
-- [`docs/papers/paper-besm6-chip.md`](docs/papers/paper-besm6-chip.md) — общий RTL/verification companion.
-- [`docs/papers/paper-fpga-besm6-peer-review.md`](docs/papers/paper-fpga-besm6-peer-review.md) — peer review.
+- `docs/papers/paper-fpga-besm6.md` — «RTL-архитектура и FPGA-профили БЭСМ-6: верификация и измеренные результаты»: RTL, четыре профиля, paged MMU, SD, ECP5/Gowin/Sky130, CPI/IPS.
+- `docs/papers/paper-fpga-besm6-response.md` — ответ на рецензию (M1–M12, S1–S10).
+- `docs/papers/paper-besm6-chip.md` — общий RTL/verification companion.
+- `docs/papers/paper-fpga-besm6-peer-review.md` — peer review.
 
 ## Аналоги и место проекта
 
