@@ -56,7 +56,7 @@
 | Microarchitecture | [`microarchitecture.md`](microarchitecture.md) | IF/ID/EX/MEM-WB, hazard, FPU, CPI, история конвейера |
 | SoC / bus / MMU / extracodes | [`soc.md`](soc.md) | official top, память/IRQ/DMA, extracode ABI, paging/swap |
 | Storage | `storage.md` [planned] → [`dub-loader.md`](dub-loader.md) | SD/FAT, `.JOB`, барабаны/диски/ленты; пока in-flight loader |
-| Boot / MONSYS | `boot.md` [planned] → [`monsys.md`](monsys.md) | меню → COSY drum → MONSYS → транслятор; evidence — [`menu-boot-proof.md`](menu-boot-proof.md) |
+| Boot / MONSYS | [`boot.md`](boot.md) | процесс загрузки ОС: hosted / меню → MONSYS / native; evidence — [`menu-boot-proof.md`](menu-boot-proof.md) |
 | Video / UI | `video.md` [planned] → [`video-text.md`](video-text.md) | текст 80×30/128×48, страницы, VGA; in-flight |
 | Input | `input.md` [planned] → [`keyboard-input.md`](keyboard-input.md) | PS/2, UART-терминал, 3 клавиши; in-flight |
 | Debug | `debug.md` [planned] → [`menu-ui-design.md`](menu-ui-design.md) | E67 watch/E75 intercept + DEBUG/МЕМ UI; in-flight |
